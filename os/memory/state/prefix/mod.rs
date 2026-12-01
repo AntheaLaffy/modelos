@@ -497,9 +497,6 @@ pub unsafe fn acquire_prefix(
 /// # Safety
 /// One owner, same stable Entry and backing; no Move or SAVE is in flight.
 pub(crate) unsafe fn invalidate_entry(e: *mut Entry) -> Result<()> {
-    if storage(e, 1).is_err() || (*e).cache.is_null() {
-        return Err(Error::Stale);
-    }
     if (*e).phase != READY && (*e).phase != INVALIDATED {
         return Err(Error::Busy);
     }

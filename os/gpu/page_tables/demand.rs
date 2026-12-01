@@ -145,7 +145,7 @@ impl<const T: usize> PageTables<T> {
         match result {
             Ok(fence) => {
                 // The ledger keeps the physical range, as `map_part` does.
-                let _ = memory.note_mapped(object.id, 0, object.bytes, va);
+                let _ = memory.note_mapped(object.id);
                 Ok(Demand {
                     context,
                     fault,

@@ -375,8 +375,7 @@ impl<'a> Inputs<'a> {
         }
         for a in self.assignments() {
             a.reservation()
-                .release_writer_after_fence(done.id())
-                .map_err(kv_error)?;
+                .release_writer_after_fence();
         }
         Ok(())
     }

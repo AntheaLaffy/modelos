@@ -766,7 +766,7 @@ macro_rules! instance_methods {
 
     /// Publish the existing failure transition with its entry point. This is
     /// a failure receipt, never a substitute for an activation/work fence.
-    fn fail_at(&mut self, label: &[u8], error: Error) {
+    pub(crate) fn fail_at(&mut self, label: &[u8], error: Error) {
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         crate::log::note(
             label,

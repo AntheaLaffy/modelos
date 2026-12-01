@@ -239,12 +239,12 @@ pub fn publish_kv(
         token: 0,
     }];
     let id = StepId::reserve_after(0).unwrap();
-    lease.begin_write(id.get(), position, batch[0].count).unwrap();
+    lease.begin_write(id.get(), position, batch[0].count);
     let (step, _) = complete_step(id.get(), &batch);
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
     };
     let record = lease.commit_item(&done, tokens, keep).unwrap();
     assert_eq!(unsafe { commit_batch(&record, 1) }, 0);
-    unsafe { lease.release_writer_after_fence(done.id()) }.unwrap();
+    unsafe { lease.release_writer_after_fence() };
 }

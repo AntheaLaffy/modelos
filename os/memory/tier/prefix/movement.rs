@@ -14,7 +14,7 @@ pub(super) struct Moving {
 }
 // A radix placement label, not an allocation/pin or a reconstructed address.
 // Migration requires distinct source/destination labels while the original
-// Snapshot Object (including its generation) remains the physical authority.
+// Snapshot Object remains the physical authority.
 pub(super) fn backing(object: ObjectId, tier: Tier) -> u64 {
     ((tier as u64) << 33) | (u64::from(object.slot) + 1)
 }
@@ -53,8 +53,8 @@ impl Store {
         if self.pending.is_some() || self.disk_busy() {
             return Err(Error::State);
         }
-        let f = self.frames.get_mut(slot).ok_or(Error::Stale)?;
-        let snapshot = f.snapshot.as_ref().ok_or(Error::Stale)?;
+        let f = &mut self.frames[slot];
+        let snapshot = f.snapshot.as_ref().unwrap();
         if !f.valid || f.buffer.is_some() || !f.refs.is_empty() || f.mapping_retained() {
             return Err(Error::State);
         }
@@ -146,7 +146,7 @@ impl Store {
         let f = &mut *self.frames[slot];
         let current = memory
             .get(f.snapshot.as_ref().ok_or(Error::State)?.object())
-            .map_err(|_| Error::Stale)?;
+            .map_err(|_| Error::Engine)?;
         // A refused/cancelled spill and successful readback still consume RAM
         // even before the original RAM region owner is reconstructed.
         f.planned = current.location.tier == Tier::Ram;

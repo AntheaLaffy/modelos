@@ -25,6 +25,9 @@ impl<B> MemoryRegion<B> {
     }
 
     pub fn slice(&self, offset: u64, bytes: u64) -> Result<MemoryRegion<&B>> {
+        if bytes == 0 || offset.checked_add(bytes).is_none_or(|end| end > self.bytes) {
+            return Err(Error::Invalid);
+        }
         Ok(MemoryRegion {
             address: self.address + offset,
             bytes,
@@ -48,6 +51,9 @@ impl<B> MemoryRegion<B> {
         offset: u64,
         bytes: u64,
     ) -> Result<MemoryRegion<RegionWrite<'_, B>>> {
+        if bytes == 0 || offset.checked_add(bytes).is_none_or(|end| end > self.bytes) {
+            return Err(Error::Invalid);
+        }
         let address = self.address + offset;
         Ok(MemoryRegion {
             address,
@@ -67,6 +73,9 @@ impl<B> MemoryRegion<B> {
         &mut self,
         at: u64,
     ) -> Result<[MemoryRegion<RegionWrite<'_, B>>; 2]> {
+        if at == 0 || at >= self.bytes {
+            return Err(Error::Invalid);
+        }
         let part = |address, bytes| MemoryRegion {
             address,
             bytes,
@@ -101,6 +110,9 @@ impl<'a> MemoryRegion<&'a Mapping> {
     /// A contiguous GPU VA window of this live MMU-fenced Mapping. This
     /// borrows the Mapping and cannot create a second writable DMA owner.
     pub fn mapped(mapping: &'a Mapping, offset: u64, bytes: u64) -> Result<Self> {
+        if bytes == 0 || offset.checked_add(bytes).is_none_or(|end| end > mapping.bytes()) {
+            return Err(Error::Invalid);
+        }
         Ok(Self {
             backing: mapping,
             object: Some(mapping.object()),
@@ -292,6 +304,14 @@ mod tests {
     fn splitting_one_allocation_produces_disjoint_cpu_and_device_views() {
         let mut bytes = [0u8; 32];
         let mut region = unsafe { MemoryRegion::fixture(bytes.as_mut_ptr(), 0x4000, bytes.len()) };
+        for (offset, length) in [(0, 0), (32, 1), (31, 2), (u64::MAX, 2)] {
+            assert!(matches!(region.slice(offset, length), Err(Error::Invalid)));
+            assert!(matches!(region.slice_mut(offset, length), Err(Error::Invalid)));
+        }
+        for at in [0, 32, 33, u64::MAX] {
+            assert!(matches!(region.split_at_mut(at), Err(Error::Invalid)));
+        }
+        assert_eq!(region.slice(31, 1).unwrap().address(), 0x401f);
         let [mut first, mut second] = region.split_at_mut(13).unwrap();
         assert_eq!((first.address(), first.bytes()), (0x4000, 13));
         assert_eq!((second.address(), second.bytes()), (0x400d, 19));

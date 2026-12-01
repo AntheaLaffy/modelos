@@ -574,8 +574,7 @@ impl<'a> Native<'a> {
             }
             for a in self.compiler.inputs.assignments() {
                 if a.reservation().writer() == Some(serial) {
-                    unsafe { a.reservation().release_writer_after_fence(serial) }
-                        .map_err(kv_error)?;
+                    unsafe { a.reservation().release_writer_after_fence() };
                 }
             }
             unsafe { self.compiler.inputs.clear_assignments() };
@@ -770,13 +769,7 @@ impl<'a> Native<'a> {
             // Claim all target writers before preparing any declared draft data.
             for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
                 a.reservation()
-                    .check_begin(round.serial, w.position, w.count)
-                    .map_err(kv_error)?;
-            }
-            for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
-                a.reservation()
-                    .begin_write(round.serial, w.position, w.count)
-                    .map_err(kv_error)?;
+                    .begin_write(round.serial, w.position, w.count);
             }
         }
         let program = match preparation.cached(Geometry::Hybrid(signature.0, signature.1)) {
@@ -1052,8 +1045,7 @@ impl<'a> Native<'a> {
                 return Err(Error::Quarantined);
             }
             for a in self.compiler.inputs.assignments() {
-                unsafe { a.reservation().discard_append_after_fence(&proof) }
-                    .map_err(super::kv_error)?;
+                unsafe { a.reservation().release_writer_after_fence() };
             }
             self.device.clear_prepared()?;
             unsafe { worker.clear() }?;

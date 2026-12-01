@@ -985,7 +985,7 @@ mod tests {
             assert_eq!(objects::with_memory(|m| m.owner(grant_id)), Ok(7));
             let (chunk, bytes) = tier.chunk(1).unwrap();
             let va = 0x7f00_0000_0000;
-            objects::with_memory(|m| m.note_mapped(chunk, 0, bytes, va)).unwrap();
+            objects::with_memory(|m| m.note_mapped(chunk)).unwrap();
             gpu[1].store(va, Ordering::Release);
             tier.minimum_slots.set(1);
             tier.tier().unwrap().2[2 * POOL_CHUNK] = 2;

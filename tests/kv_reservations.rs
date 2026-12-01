@@ -91,7 +91,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     let mut pool = KvPool::<4>::from_backing(&m, pool_backing).unwrap();
     let r = pool.reserve(&mut m, handle(0), KvDemand::new(7, 4, 3).unwrap()).unwrap();
     assert_eq!(r.version().valid, 0);
-    assert!(r.begin_write(1, 0, 3).is_err());
+    assert_eq!(r.writer(), None);
     // EMULATED initial data/MMU fence. This is no physical initialization proof.
     unsafe { r.initialize_after_fence() }.unwrap();
     let initial = r.version();
@@ -116,11 +116,11 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     let id = StepId::reserve_after(0).unwrap();
     let serial = id.get();
     let consumed = [10, 11, 12];
-    r.begin_write(serial, work[0].position, work[0].count).unwrap();
+    r.begin_write(serial, work[0].position, work[0].count);
     let unposted = Step::<1>::new(serial, &[], &work).unwrap();
     let unposted = unsafe { unposted.retirement() }.unwrap();
     assert!(matches!(r.commit_item(&unposted, &consumed, 2), Err(Error::Invalid)));
-    assert_eq!(r.begin_write(serial + 1, 0, 3), Err(Error::Busy));
+    assert_eq!(r.writer(), Some(serial));
     let mut step = Step::<1>::new(serial, &nodes, &work).unwrap();
     let mut queue = CpuQueue::<1>::new();
     let (mut device, mut worker) = queue.split().unwrap();
@@ -134,26 +134,17 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         panic!("the original worker must return the completion");
     };
     assert!(done.succeeded());
-    let foreign_id = StepId::reserve_after(serial).unwrap();
-    let (foreign, _) = support::complete_step(foreign_id.get(), &work);
-    let Some(foreign_done) = (unsafe { foreign.retirement() }) else {
-        panic!("the separate modeled Step must complete");
-    };
-    assert!(foreign_done.succeeded());
-    assert!(matches!(r.commit_item(&foreign_done, &consumed, 2), Err(Error::Stale)));
-    assert_eq!(unsafe { r.discard_append_after_fence(&foreign_done) }, Err(Error::Stale));
     let invalid = r.commit_item(&done, &[10, -1, 12], 2).unwrap();
     assert_eq!(unsafe { commit_batch(&invalid, 1) }, -22);
     assert_eq!(r.version(), initial);
     assert_eq!(r.writer(), Some(serial));
     let record = r.commit_item(&done, &consumed, 2).unwrap();
     assert_eq!(unsafe { commit_batch(&record, 1) }, 0);
-    unsafe { r.release_writer_after_fence(done.id()) }.unwrap();
+    unsafe { r.release_writer_after_fence() };
     assert_eq!(done.token(0), None);
     assert_eq!((r.version().position, r.version().history), (2, [10, 11]));
 
-    let keep_zero = StepId::reserve_after(0).unwrap().get();
-    assert_eq!(r.begin_write(keep_zero, 3, 1), Err(Error::Stale));
+    assert_eq!(r.writer(), None);
     let before = r.version();
     support::publish_kv(&r, 2, &[12], 0);
     assert_eq!(
@@ -169,7 +160,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     }];
     let cancel_id = StepId::reserve_after(0).unwrap();
     let cancel_serial = cancel_id.get();
-    r.begin_write(cancel_serial, cancel_work[0].position, cancel_work[0].count).unwrap();
+    r.begin_write(cancel_serial, cancel_work[0].position, cancel_work[0].count);
     let mut step = Step::<1>::new(cancel_serial, &nodes, &cancel_work).unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     step.cancel();
@@ -184,22 +175,23 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert!(!drained.succeeded());
     assert_eq!(drained.status(), Status::Cancelled);
     assert!(matches!(r.commit_item(&drained, &[12, 13], 2), Err(Error::Invalid)));
-    assert_eq!(unsafe { r.discard_append_after_fence(&drained) }, Ok(()));
+    unsafe { r.release_writer_after_fence() };
     assert_eq!(r.version(), before);
     assert_eq!(r.writer(), None);
     pool.release(&mut m, r).ok().unwrap();
     pool.retire(&mut m).ok().unwrap();
 }
 #[test]
-fn foreign_release_and_capacity_failure_retain_exact_object_owners() {
+fn independent_owners_and_capacity_failure_retain_their_reservations() {
     let mut m = memory();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 16, 16).unwrap();
     let mut a = KvPool::<1>::from_backing(&m, pool_backing).unwrap();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 16, 16).unwrap();
     let mut b = KvPool::<1>::from_backing(&m, pool_backing).unwrap();
     let r = a.reserve(&mut m, handle(0), KvDemand::new(1, 5, 1).unwrap()).unwrap();
-    let (error, r) = b.release(&mut m, r).err().unwrap();
-    assert_eq!(error, Error::Stale);
+    let other = b.reserve(&mut m, handle(0), KvDemand::new(1, 5, 1).unwrap()).unwrap();
+    assert_ne!(r.object(), other.object());
+    b.release(&mut m, other).ok().unwrap();
     assert!(a.reserve(&mut m, handle(1), KvDemand::new(2, 1, 1).unwrap()).is_err());
     assert_eq!(a.token_stats().allocations, 1);
     let (error, a) = a.retire(&mut m).err().unwrap();
@@ -208,15 +200,6 @@ fn foreign_release_and_capacity_failure_retain_exact_object_owners() {
     a.release(&mut m, r).ok().unwrap();
     a.retire(&mut m).ok().unwrap();
     b.retire(&mut m).ok().unwrap();
-    let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 16, 16).unwrap();
-    let mut a = KvPool::<1>::from_backing(&m, pool_backing).unwrap();
-    let id = a.object();
-    m.free(id).unwrap();
-    assert_eq!(
-        a.reserve(&mut m, handle(0), KvDemand::new(1, 1, 1).unwrap()).err(),
-        Some(Error::Stale)
-    );
-    assert_eq!(a.token_stats().allocations, 0);
 }
 #[test]
 fn dynamic_257_real_request_pins_use_the_existing_broker_capacity() {
@@ -295,7 +278,7 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
         Some(Error::Busy)
     );
     let id = StepId::reserve_after(0).unwrap();
-    r.begin_write(id.get(), w[0].position, w[0].count).unwrap();
+    r.begin_write(id.get(), w[0].position, w[0].count);
     // The actual CPU state publication uses the SAME canonical Commit. The
     // physical KV/Step completion here is emulated, not a hardware receipt.
     let (step, _) = support::complete_step(id.get(), &w);
@@ -304,7 +287,7 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
     };
     let record = r.commit_item(&done, &[9, 10, 11, 12], 4).unwrap();
     assert_eq!(unsafe { commit_batch(&record, 1) }, 0);
-    unsafe { r.release_writer_after_fence(done.id()) }.unwrap();
+    unsafe { r.release_writer_after_fence() };
     assert_eq!(r.version().position, 4);
     drop(metadata);
     drop(assignments);
@@ -351,10 +334,8 @@ fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
         assert_eq!(pool.token_stats(), before);
     }
     let r = pool.reserve(&mut m, handle(0), KvDemand::new(1, 1, 1).unwrap()).unwrap();
-    let mut foreign = ObjectMemory::<16, 32>::new(72);
-    let (error, r) = pool.release(&mut foreign, r).err().unwrap();
-    assert_eq!(error, Error::Stale);
     assert_eq!(pool.token_stats().allocations, 1);
+    assert_eq!(m.free(pool.object()), Err(Error::Busy));
     pool.release(&mut m, r).ok().unwrap();
     pool.retire(&mut m).ok().unwrap();
     assert_eq!(m.stats(Tier::Vram), initial);
@@ -423,11 +404,10 @@ fn failed_backing_handoff_returns_its_exact_owner_and_no_initialization_claim() 
     assert_eq!(error, Error::Busy);
     assert_eq!(backing.object(), id);
     m.try_unpin(pin).ok().unwrap();
-    let foreign = ObjectMemory::<16, 32>::new(72);
-    let (error, backing) = KvPool::<8>::from_backing(&foreign, backing).err().unwrap();
-    assert_eq!(error, Error::Stale);
-    assert_eq!(backing.object(), id);
-    backing.retire(&mut m).ok().unwrap();
+    let pool = KvPool::<8>::from_backing(&m, backing).ok().unwrap();
+    assert_eq!(pool.object(), id);
+    assert_eq!(pool.token_stats().allocations, 0);
+    pool.retire(&mut m).ok().unwrap();
 }
 
 /// A 6 MiB KV pool in three 2 MiB extents, none physically after the one

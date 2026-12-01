@@ -186,7 +186,7 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
         count: 1,
         token: 13,
     }];
-    r.begin_write(id.get(), work[0].position, work[0].count).unwrap();
+    r.begin_write(id.get(), work[0].position, work[0].count);
     let mut unchanged = vec![empty; 128];
     assert!(layout
         .checkpoint_regions(&schema, 1, &assignment, &mut unchanged)
@@ -198,7 +198,7 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
     };
     let record = r.commit_item(&done, &[13], 0).unwrap();
     assert_eq!(unsafe { commit_batch(&record, 1) }, 0);
-    unsafe { r.release_writer_after_fence(done.id()) }.unwrap();
+    unsafe { r.release_writer_after_fence() };
     assert_eq!(r.version().position, 3);
 }
 

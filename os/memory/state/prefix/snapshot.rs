@@ -1,196 +1,94 @@
 // SPDX-License-Identifier: MIT
-//! Snapshot metadata participates in the Engine's actual Step. There is no
-//! provider loop, allocator, transport, opaque model pointer or function table.
-//! Keys and tier accounting remain in the sole radix in the parent module.
-use crate::memory::{state, Error as MemoryError, Lease, ObjectId, ObjectMemory, Tier};
-use crate::resources::{Completion, ExecutionError, Ticket};
+//! Snapshot backing and transfer pins. The owner invalidates prepared copies
+//! when its state changes and collects the Step's completion before retirement.
+use crate::memory::{state, Error as MemoryError, Lease, ObjectId, ObjectMemory};
+use crate::resources::{Completion, ExecutionError};
 use state::abi::{FrameLayout, Version};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    Invalid,
-    Stale,
     Storage(MemoryError),
-    Codec(i32),
     Device(ExecutionError),
 }
-/// A successful copy is not itself a prefix hit. The radix separately admits
-/// all dependency tokens and publishes only a completed, frozen Snapshot.
 #[must_use = "Keep the frame Object until the radix entry and all readers retire"]
 pub struct Snapshot {
     object: ObjectId,
-    owner: ObjectId,
     version: Version,
-    frame_bytes: u64,
     payload_bytes: u64,
-    schema_bytes: usize,
 }
-/// Owns the frame pin until the exact copy's completion is collected.
-#[must_use = "Retain the frame pin through the exact copy fence"]
+#[must_use = "Retain the frame pin through the copy fence"]
 pub struct Transfer {
     snapshot: Snapshot,
-    frozen: Option<Version>,
     lease: Lease,
-    ticket: Ticket,
-    completion: Option<Result<(), Error>>,
+    save: bool,
 }
-
 pub enum RetiredTransfer {
     Copied(Snapshot),
-    /// No Snapshot was produced, but the frame backing is free to retire.
     SaveFailed(ObjectId, Error),
-    /// The failed copy leaves the original Snapshot available for retry.
     RestoreFailed(Snapshot, Error),
 }
-
 impl Snapshot {
-    /// Prepare the actual frame before posting SAVE. `version` names the
-    /// projected prefix and `frozen` names the producing state. They share
-    /// one lineage, and the model declares which prefixes it can project.
+    /// Prepare a SAVE in the owner's constructed RAM frame.
     /// # Safety
-    /// `prefix` is the exclusive CPU alias of `object`'s schema prefix.
-    /// Keep the source at `frozen` and the mapped frame and every device view
-    /// live until all accepted users drain.
+    /// The schema prefix belongs to object. Keep the source and frame live
+    /// until the copy fences; invalidate the prepared copy on owner changes.
     pub unsafe fn prepare_save<const O: usize, const R: usize>(
         memory: &mut ObjectMemory<O, R>,
         object: ObjectId,
-        owner: ObjectId,
         version: Version,
-        frozen: Version,
         schema: &[u8],
         frame: FrameLayout,
         prefix: &mut [u8],
-        ticket: Ticket,
     ) -> Result<Transfer, Error> {
-        version.checkpoint().map_err(Error::Codec)?;
-        frozen.checkpoint().map_err(Error::Codec)?;
-        if version.epoch != frozen.epoch || version.position > frozen.position {
-            return Err(Error::Stale);
-        }
-        if owner.namespace == 0
-            || owner.generation == 0
-            || ticket.step == 0
-            || schema.is_empty()
-            || prefix.len() < schema.len()
-            || schema.len() as u64 > frame.space.records
-        {
-            return Err(Error::Invalid);
-        }
-        let transfer = Self {
-            object,
-            owner,
-            version,
-            frame_bytes: frame.bytes,
-            payload_bytes: frame.space.payload_bytes,
-            schema_bytes: schema.len(),
-        }
-        .prepare_transfer(memory, ticket, Some(frozen))
-        .map_err(|(error, _)| error)?;
+        let lease = memory.pin(object).map_err(Error::Storage)?;
         prefix[..schema.len()].copy_from_slice(schema);
-        Ok(transfer)
+        Ok(Transfer {
+            snapshot: Self { object, version, payload_bytes: frame.space.payload_bytes },
+            lease,
+            save: true,
+        })
     }
-    pub fn object(&self) -> ObjectId {
-        self.object
-    }
-    pub fn version(&self) -> Version {
-        self.version
-    }
-    pub fn payload_bytes(&self) -> u64 {
-        self.payload_bytes
-    }
-    /// Called after any required Disk->RAM Move and mapping have fenced.
-    /// Exact immutable schema and logical Instance identity survive parking.
+    pub fn object(&self) -> ObjectId { self.object }
+    pub fn version(&self) -> Version { self.version }
+    pub fn payload_bytes(&self) -> u64 { self.payload_bytes }
+    /// Pin the owner-selected RAM snapshot after any readback and mapping fence.
     /// # Safety
-    /// `prefix` is the actual CPU-visible prefix of the retained frame Object;
-    /// the Engine separately retains target writer ownership and its Step.
+    /// The owner selected this schema for its Instance and retains its target
+    /// writer and Step through completion. The backing is already in RAM.
     pub unsafe fn prepare_restore<const O: usize, const R: usize>(
         self,
         memory: &mut ObjectMemory<O, R>,
-        owner: ObjectId,
-        schema: &[u8],
-        prefix: &[u8],
-        ticket: Ticket,
     ) -> Result<Transfer, (Error, Self)> {
-        let saved_schema = prefix.get(..self.schema_bytes);
-        if ticket.step == 0 || owner != self.owner || saved_schema != Some(schema) {
-            return Err((Error::Stale, self));
-        }
-        self.prepare_transfer(memory, ticket, None)
-    }
-
-    fn prepare_transfer<const O: usize, const R: usize>(
-        self,
-        memory: &mut ObjectMemory<O, R>,
-        ticket: Ticket,
-        frozen: Option<Version>,
-    ) -> Result<Transfer, (Error, Self)> {
-        let lease = match memory.get(self.object) {
-            Ok(backing) if backing.location.tier == Tier::Ram && backing.bytes >= self.frame_bytes => {
-                memory.pin(self.object)
-            }
-            Ok(_) => return Err((Error::Invalid, self)),
-            Err(error) => Err(error),
-        };
-        match lease {
-            Ok(lease) => Ok(Transfer {
-                snapshot: self,
-                frozen,
-                lease,
-                ticket,
-                completion: None,
-            }),
+        match memory.pin(self.object) {
+            Ok(lease) => Ok(Transfer { snapshot: self, lease, save: false }),
             Err(error) => Err((Error::Storage(error), self)),
         }
     }
 }
 impl Transfer {
-    /// Settle the frame pin using the actual copy's completion. A SAVE must
-    /// also supply the current producer Version it kept frozen. The caller
-    /// publishes a copied frame only after its enclosing Step succeeds.
+    /// Collect the completion routed by the original Step, then release its pin.
     pub fn finish<const O: usize, const R: usize>(
-        mut self,
-        memory: &mut ObjectMemory<O, R>,
-        c: Completion,
-        copied: Version,
-        current: Option<Version>,
-    ) -> Result<RetiredTransfer, (Error, Self)> {
-        if c.ticket != self.ticket {
-            return Err((Error::Stale, self));
-        }
-        let completion = *self.completion.get_or_insert_with(|| match c.result {
-            Err(error) => Err(Error::Device(error)),
-            Ok(()) if copied != self.snapshot.version || current != self.frozen => Err(Error::Stale),
-            Ok(()) => Ok(()),
-        });
-        let save = self.frozen.is_some();
-        let snapshot = self.unpin(memory)?;
-        Ok(match (completion, save) {
-            (Ok(()), _) => RetiredTransfer::Copied(snapshot),
-            (Err(error), true) => RetiredTransfer::SaveFailed(snapshot.object, error),
-            (Err(error), false) => RetiredTransfer::RestoreFailed(snapshot, error),
-        })
-    }
-
-    /// Withdraw the sole copy Op before device acceptance. A RESTORE
-    /// returns its original Snapshot; an unposted SAVE produced none.
-    #[cfg(any(feature = "kernel", test))]
-    pub(in crate::memory) fn withdraw<const O: usize, const R: usize>(
         self,
         memory: &mut ObjectMemory<O, R>,
-        drained: &crate::model::program::CompletedStep<'_>,
+        completion: Completion,
+    ) -> Result<RetiredTransfer, (Error, Self)> {
+        let save = self.save;
+        let snapshot = self.unpin(memory)?;
+        Ok(match (completion.result, save) {
+            (Ok(()), _) => RetiredTransfer::Copied(snapshot),
+            (Err(error), true) => RetiredTransfer::SaveFailed(snapshot.object, Error::Device(error)),
+            (Err(error), false) => RetiredTransfer::RestoreFailed(snapshot, Error::Device(error)),
+        })
+    }
+    /// Release an unaccepted copy after its owner cancels the prepared Step.
+    /// # Safety
+    /// No device accepted this copy; its prepared mapping borrows are cleared.
+    pub unsafe fn cancel<const O: usize, const R: usize>(
+        self,
+        memory: &mut ObjectMemory<O, R>,
     ) -> Result<Option<Snapshot>, (Error, Self)> {
-        if drained.id() != self.ticket.step
-            || self.ticket.op != 0
-            || !drained.batch().is_empty()
-            || drained.status() != crate::resources::Status::Cancelled
-            || drained.was_accepted()
-            || self.completion.is_some()
-        {
-            return Err((Error::Stale, self));
-        }
-        let restore = self.frozen.is_none();
+        let restore = !self.save;
         Ok(restore.then_some(self.unpin(memory)?))
     }
-
     fn unpin<const O: usize, const R: usize>(
         mut self,
         memory: &mut ObjectMemory<O, R>,

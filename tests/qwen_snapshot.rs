@@ -85,17 +85,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     let ticket = Ticket { step: 51, op: 0 };
     let mut prefix = vec![0u8; 32];
     let save = unsafe {
-        Snapshot::prepare_save(
-            &mut owner.memory,
-            frame_map.object(),
-            pool.object(),
-            version,
-            version,
-            &schema,
-            frame,
-            &mut prefix,
-            ticket,
-        )
+        Snapshot::prepare_save(&mut owner.memory, frame_map.object(), version, &schema, frame, &mut prefix)
     }
     .unwrap();
     let payload = MappedRange::new(&frame_map, frame.payload, layout.space.payload_bytes).unwrap();
@@ -133,36 +123,16 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         frame_bytes[dest..dest + c.bytes as usize]
             .copy_from_slice(&source_bytes[at..at + c.bytes as usize]);
     }
-    // A wrong completion does not publish the frame or drop its pin.
-    let (error, save) = save
-        .finish(
-            &mut owner.memory,
-            Completion {
-                ticket: Ticket { step: 52, ..ticket },
-                result: Ok(()),
-                busy_ns: 0,
-            },
-            version,
-            Some(version),
-        )
-        .err()
-        .unwrap();
-    assert_eq!(error, memory::state::prefix::snapshot::Error::Stale);
     assert_eq!(
         owner.memory.free(frame_map.object()),
         Err(memory::Error::Busy)
     );
     let RetiredTransfer::Copied(snapshot) = save
-        .finish(
-            &mut owner.memory,
-            Completion {
+        .finish(&mut owner.memory, Completion {
                 ticket,
                 result: Ok(()),
                 busy_ns: 0,
-            },
-            version,
-            Some(version),
-        )
+            })
         .ok()
         .unwrap()
     else {
@@ -184,13 +154,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     assert_eq!(layout.space, target_layout.space);
     assert_ne!(target_regions[0].address, regions[0].address);
     let restore = unsafe {
-        snapshot.prepare_restore(
-            &mut owner.memory,
-            pool.object(),
-            &target_schema,
-            &prefix,
-            ticket,
-        )
+        snapshot.prepare_restore(&mut owner.memory)
     }
     .ok()
     .unwrap();
@@ -227,7 +191,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     );
     let (step, completion) = support::snapshot_copy_step(ticket);
     let RetiredTransfer::Copied(snapshot) = restore
-        .finish(&mut owner.memory, completion, version, None)
+        .finish(&mut owner.memory, completion)
         .ok()
         .unwrap()
     else {
@@ -264,10 +228,10 @@ fn pending_writer_foreign_mapping_aliases_and_short_buffers_cannot_project_state
     let mapped = owner.map_object(pool.object(), 0x100000000);
     let range = MappedRange::new(&mapped, 0, mapped.bytes()).unwrap();
     let mut layers = layers(range.address(), 2304);
-    source.begin_write(42, 128, 1).unwrap();
+    source.begin_write(42, 128, 1);
     assert!(KvCheckpoint::new(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).is_err());
     unsafe {
-        source.release_writer_after_fence(42).unwrap();
+        source.release_writer_after_fence();
     }
     let foreign = owner.map(0x300000000, 16384);
     let wrong = MappedRange::new(&foreign, 0, foreign.bytes()).unwrap();
@@ -342,30 +306,15 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
     let mut prefix = [0; 32];
     let ticket = Ticket { step: 71, op: 0 };
     let save = unsafe {
-        Snapshot::prepare_save(
-            &mut owner.memory,
-            object,
-            pool.object(),
-            layout.version,
-            layout.frozen,
-            &schema,
-            frame,
-            &mut prefix,
-            ticket,
-        )
+        Snapshot::prepare_save(&mut owner.memory, object, layout.version, &schema, frame, &mut prefix)
     }
     .unwrap();
     let RetiredTransfer::Copied(snapshot) = save
-        .finish(
-            &mut owner.memory,
-            Completion {
+        .finish(&mut owner.memory, Completion {
                 ticket,
                 result: Ok(()),
                 busy_ns: 0,
-            },
-            layout.version,
-            Some(source.version()),
-        )
+            })
         .ok()
         .unwrap()
     else {

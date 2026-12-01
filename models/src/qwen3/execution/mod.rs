@@ -468,13 +468,11 @@ impl<'a> Native<'a> {
         for (work, assignment) in batch.iter().zip(assignments) {
             assignment
                 .reservation()
-                .begin_write(serial, work.position, work.count)
-                .expect("exclusive owner writer");
+                .begin_write(serial, work.position, work.count);
         }
         if let Err(error) = self.device.prepare(submission) {
             for assignment in assignments {
-                unsafe { assignment.reservation().release_writer_after_fence(serial) }
-                    .expect("no Op was posted");
+                unsafe { assignment.reservation().release_writer_after_fence() };
             }
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(error);
@@ -513,8 +511,7 @@ impl<'a> Native<'a> {
             Err((error, _, bound, _)) => {
                 self.device.clear_prepared()?;
                 for assignment in assignments {
-                    unsafe { assignment.reservation().release_writer_after_fence(serial) }
-                        .map_err(kv_error)?;
+                    unsafe { assignment.reservation().release_writer_after_fence() };
                 }
                 drop(bound);
                 unsafe { self.compiler.inputs.clear_assignments() };
@@ -599,12 +596,9 @@ impl<'a> Native<'a> {
         let state = if validation.is_ok() {
             unsafe { self.compiler.inputs.commit_work(&proof, step_batch, &[]) }
         } else {
-            self.compiler
-                .inputs
-                .assignments()
-                .iter()
-                .try_for_each(|a| unsafe { a.reservation().discard_append_after_fence(&proof) })
-                .map_err(kv_error)
+            self.compiler.inputs.assignments().iter()
+                .for_each(|a| unsafe { a.reservation().release_writer_after_fence() });
+            Ok(())
         };
         // An unknown publication/abort failure retains the actual Program,
         // immutable Step and all pins for recovery; it cannot become idle.

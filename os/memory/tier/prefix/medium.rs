@@ -644,7 +644,7 @@ impl Store {
         if self.pending.is_some() || self.moving.is_some() {
             return Err(Error::State);
         }
-        let frame = self.frames.get_mut(slot).filter(|f| f.snapshot.is_some()).ok_or(Error::Stale)?;
+        let frame = &mut self.frames[slot];
         if !frame.valid || frame.entry.readers != 0 {
             return Err(Error::State);
         }

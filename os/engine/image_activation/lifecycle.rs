@@ -489,6 +489,7 @@ impl Completed {
         ) {
             Ok(progress) => progress,
             Err(error) => {
+                instance.fail_at(b"ROLE_INSTANCE_FAILED step=prefix_copy image_layout=", error);
                 self.log(c"ROLE_IMAGE prefix_service_failed", space);
                 return Err(error);
             }

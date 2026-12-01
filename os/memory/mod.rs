@@ -538,7 +538,7 @@ impl Entry {
 pub const HOLDS: usize = 32;
 
 fn owner_word(owner: u64) -> u32 {
-    owner as u32
+    u32::try_from(owner).unwrap_or(u32::MAX)
 }
 
 /// An in-flight Op pins the current version; consume this once after its fence.
@@ -717,7 +717,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         Ok(())
     }
     /// Account for a live GPU mapping until its unmap fences.
-    pub fn note_mapped(&mut self, id: ObjectId, _offset: u64, _bytes: u64, _va: u64) -> Result<()> {
+    pub fn note_mapped(&mut self, id: ObjectId) -> Result<()> {
         let at = self.index(id)?;
         self.entries[at].maps += 1;
         Ok(())
@@ -1343,7 +1343,7 @@ mod tests {
         assert_eq!(m.hold(0, MIB), Err(Error::Invalid));
         // Shrink: Flash gives its surplus chunk back once its mapping retired.
         m.act_for(1);
-        m.note_mapped(surplus, 0, 4 * MIB, 0x7f00_0000_0000)
+        m.note_mapped(surplus)
             .unwrap();
         assert_eq!(m.free(surplus), Err(Error::Busy));
         m.note_unmapped(surplus, 0, 0x7f00_0000_0000);

@@ -541,7 +541,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
             Ok(fence) => {
                 // The ledger keeps the physical range these PTEs now name,
                 // until the unmap fences (`PendingUnmap::finish`).
-                let _ = memory.note_mapped(id, offset, bytes, va);
+                let _ = memory.note_mapped(id);
                 Ok(PendingMap {
                     mapping: Mapping {
                         id,

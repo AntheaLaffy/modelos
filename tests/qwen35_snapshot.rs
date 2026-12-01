@@ -241,14 +241,14 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         .is_err());
     assert!(short_header.iter().all(|&b| b == 0xa5));
     assert!(unchanged.iter().all(|r| *r == sentinel));
-    source.begin_write(42, 3, 1).unwrap();
+    source.begin_write(42, 3, 1);
     assert_eq!(
         view.encode(&mut short_header, &mut unchanged),
         Err(modelos_core::Error::State)
     );
     assert!(short_header.iter().all(|&b| b == 0xa5));
     assert!(unchanged.iter().all(|r| *r == sentinel));
-    unsafe { source.release_writer_after_fence(42) }.unwrap();
+    unsafe { source.release_writer_after_fence() };
     if roundtrip {
         let frame = modelos_core::memory::state::transfer::frame_layout(l.space).unwrap();
         let frame_map = owner.map_in(Tier::Ram, 0x2400000000, frame.bytes);
@@ -259,17 +259,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         let ticket = Ticket { step: 51, op: 0 };
         let mut prefix = vec![0; l.schema_bytes];
         let save = unsafe {
-            Snapshot::prepare_save(
-                &mut owner.memory,
-                frame_map.object(),
-                logical_owner,
-                version,
-                version,
-                &header,
-                frame,
-                &mut prefix,
-                ticket,
-            )
+            Snapshot::prepare_save(&mut owner.memory, frame_map.object(), version, &header, frame, &mut prefix)
         }
         .unwrap();
         let payload = MappedRange::new(&frame_map, frame.payload, l.space.payload_bytes).unwrap();
@@ -314,31 +304,12 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             let at = (c.destination - frame_map.virtual_address()) as usize;
             saved[at..at + c.bytes as usize].copy_from_slice(&src[..c.bytes as usize]);
         }
-        let (error, save) = save
-            .finish(
-                &mut owner.memory,
-                Completion {
-                    ticket: Ticket { step: 52, ..ticket },
-                    result: Ok(()),
-                    busy_ns: 0,
-                },
-                version,
-                Some(version),
-            )
-            .err()
-            .unwrap();
-        assert_eq!(error, memory::state::prefix::snapshot::Error::Stale);
         let RetiredTransfer::Copied(snapshot) = save
-            .finish(
-                &mut owner.memory,
-                Completion {
+            .finish(&mut owner.memory, Completion {
                     ticket,
                     result: Ok(()),
                     busy_ns: 0,
-                },
-                version,
-                Some(version),
-            )
+                })
             .ok()
             .unwrap()
         else {
@@ -353,28 +324,8 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         prefix.copy_from_slice(&saved[..l.schema_bytes]);
         let payload = MappedRange::new(&frame_map, frame.payload, l.space.payload_bytes).unwrap();
         let release = MappedRange::new(&frame_map, frame.release, 4).unwrap();
-        let mut bad_header = target_header.clone();
-        bad_header[80] ^= 1;
-        let (error, snapshot) = unsafe {
-            snapshot.prepare_restore(
-                &mut owner.memory,
-                logical_owner,
-                &bad_header,
-                &prefix,
-                ticket,
-            )
-        }
-        .err()
-        .unwrap();
-        assert_eq!(error, memory::state::prefix::snapshot::Error::Stale);
         let transfer = unsafe {
-            snapshot.prepare_restore(
-                &mut owner.memory,
-                logical_owner,
-                &target_header,
-                &prefix,
-                ticket,
-            )
+            snapshot.prepare_restore(&mut owner.memory)
         }
         .ok()
         .unwrap();
@@ -408,7 +359,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         assert_eq!(target.version().position, 0);
         let (step, completion) = support::snapshot_copy_step(ticket);
         let RetiredTransfer::Copied(snapshot) = transfer
-            .finish(&mut owner.memory, completion, version, None)
+            .finish(&mut owner.memory, completion)
             .ok()
             .unwrap()
         else {

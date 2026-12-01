@@ -165,15 +165,6 @@ impl Extents {
             result => result,
         }
     }
-    /// Each extent is the exact Object this backing charged.
-    fn current<const O: usize, const A: usize>(&self, memory: &ObjectMemory<O, A>) -> Result<()> {
-        for object in self.as_slice() {
-            if memory.get(object.id)? != *object {
-                return Err(Error::Stale);
-            }
-        }
-        Ok(())
-    }
     /// Preflight split backing while Memory is exclusively borrowed so a
     /// pinned or mapped extent leaves the entire VA layout charged.
     fn free<const O: usize, const A: usize>(
@@ -479,7 +470,7 @@ impl<const R: usize> KvPool<R> {
     /// Failure returns the exact original owner. Pool initialization/MMU fences
     /// remain the activation caller's responsibility before creating a Source.
     pub fn from_backing<const O: usize, const A: usize>(
-        memory: &ObjectMemory<O, A>,
+        _memory: &ObjectMemory<O, A>,
         backing: KvBacking,
     ) -> core::result::Result<Self, (Error, KvBacking)> {
         let ranges = match AddressReservations::new(Range {
@@ -489,9 +480,6 @@ impl<const R: usize> KvPool<R> {
             Ok(ranges) => ranges,
             Err(error) => return Err((error, backing)),
         };
-        if let Err(error) = backing.extents.current(memory) {
-            return Err((error, backing));
-        }
         Ok(Self {
             extents: backing.extents,
             granule: backing.granule,
@@ -548,7 +536,6 @@ impl<const R: usize> KvPool<R> {
             .checked_add(u64::from(self.granule) - 1)
             .ok_or(Error::Capacity)?
             & !(u64::from(self.granule) - 1);
-        self.extents.current(memory)?;
         let span = match self.ranges.reserve(rounded, u64::from(self.granule)) {
             Ok(span) => span,
             Err(error) => {
@@ -624,21 +611,6 @@ impl<const R: usize> KvPool<R> {
         memory: &mut ObjectMemory<O, A>,
         mut reservation: KvReservation,
     ) -> core::result::Result<(), (Error, KvReservation)> {
-        let valid = (|| {
-            if !reservation.pins.held() || reservation.object() != self.object() {
-                return Err(Error::Stale);
-            }
-            if reservation.writer.get().is_some() {
-                return Err(Error::Busy);
-            }
-            if self.ranges.get(reservation.span.ticket)? != reservation.span.range {
-                return Err(Error::Stale);
-            }
-            self.extents.current(memory)
-        })();
-        if let Err(error) = valid {
-            return Err((error, reservation));
-        }
         if let Err(error) = reservation.pins.release(memory) {
             return Err((error, reservation));
         }
@@ -826,48 +798,14 @@ impl KvReservation {
     /// The physical KV pool/initialization and mapping fences have completed;
     /// no writer, consumer or snapshot can observe/reuse this reservation yet.
     pub unsafe fn initialize_after_fence(&self) -> Result<()> {
-        if !self.pins.held() || self.writer.get().is_some() || self.version().epoch != 0 {
-            return Err(Error::Busy);
-        }
         match initialize(self.version.get()) {
             0 => Ok(()),
             _ => Err(Error::Invalid),
         }
     }
-    /// Claim a contiguous append before posting. This changes NO Version and
-    /// cannot make any prefix reusable or free any reservation.
-    pub fn check_begin(&self, step: u64, position: u32, rows: u32) -> Result<()> {
-        if !self.pins.held() || step == 0 || rows == 0 {
-            return Err(Error::Invalid);
-        }
-        if self.writer.get().is_some() {
-            return Err(Error::Busy);
-        }
-        let v = self.version();
-        v.checkpoint().map_err(|_| Error::Invalid)?;
-        if v.epoch == u64::MAX {
-            return Err(Error::Capacity);
-        }
-        if v.position != u64::from(position) {
-            return Err(Error::Stale);
-        }
-        if position
-            .checked_add(rows)
-            .is_none_or(|end| end > self.demand)
-        {
-            return Err(Error::NoSpace);
-        }
-        Ok(())
-    }
-    /// Claim an already validated contiguous writer, without publication.
-    pub fn begin_write(&self, step: u64, position: u32, rows: u32) -> Result<()> {
-        self.check_begin(step, position, rows)?;
-        self.writer.set(Some(Writer {
-            step,
-            position,
-            rows,
-        }));
-        Ok(())
+    /// The serialized owner claims its constructed append before posting.
+    pub fn begin_write(&self, step: u64, position: u32, rows: u32) {
+        self.writer.set(Some(Writer { step, position, rows }));
     }
     /// Form a Commit for the exact writer after its Step has fenced. The caller
     /// retains the token view through commit_batch, which validates the batch.
@@ -875,13 +813,7 @@ impl KvReservation {
         if !done.succeeded() || !done.was_accepted() {
             return Err(Error::Invalid);
         }
-        let w = self.writer.get().ok_or(Error::Stale)?;
-        if w.step != done.id() {
-            return Err(Error::Stale);
-        }
-        if tokens.len() != w.rows as usize {
-            return Err(Error::Invalid);
-        }
+        let w = self.writer.get().unwrap();
         Ok(Commit {
             version: self.version.get(),
             tokens: tokens.as_ptr(),
@@ -889,20 +821,6 @@ impl KvReservation {
             keep,
             position: u64::from(w.position),
         })
-    }
-    /// Discard a private append once the Step that owns it has drained.
-    /// # Safety
-    /// Its preceding Version's bytes remain intact. If live state was changed
-    /// in place, the owner must first prove restoration before releasing it.
-    pub unsafe fn discard_append_after_fence(&self, done: &CompletedStep<'_>) -> Result<()> {
-        let mut work = done.batch().iter().filter(|work| {
-            work.handle == self.handle() && work.request == self.request()
-        });
-        work.next().ok_or(Error::Stale)?;
-        if work.next().is_some() {
-            return Err(Error::Invalid);
-        }
-        self.release_writer_after_fence(done.id())
     }
     /// Adopt an already copied known-input prefix into a fresh private span.
     /// # Safety
@@ -917,16 +835,6 @@ impl KvReservation {
         if !done.succeeded() || !done.was_accepted() || !done.batch().is_empty() {
             return Err(Error::Invalid);
         }
-        if !self.pins.held()
-            || self.writer.get().is_some()
-            || self.version().position != 0
-        {
-            return Err(Error::Busy);
-        }
-        source.checkpoint().map_err(|_| Error::Invalid)?;
-        if source.position > u64::from(self.demand) {
-            return Err(Error::NoSpace);
-        }
         match super::copy_version(self.version.get(), source) {
             0 => Ok(()),
             -75 => Err(Error::Capacity),
@@ -938,12 +846,8 @@ impl KvReservation {
     /// All accepted users have drained or an actual reset ended their ownership.
     /// The owner has published the whole committed batch, preserved the original
     /// committed bytes, or restored those bytes after an in-place write.
-    pub unsafe fn release_writer_after_fence(&self, step: u64) -> Result<()> {
-        if self.writer.get().is_none_or(|w| w.step != step) {
-            return Err(Error::Stale);
-        }
+    pub unsafe fn release_writer_after_fence(&self) {
         self.writer.set(None);
-        Ok(())
     }
 }
 
@@ -989,7 +893,6 @@ impl<'a, const O: usize, const A: usize, const R: usize> PoolSource<'a, O, A, R>
         if memory.is_null() {
             return Err(Error::Invalid);
         }
-        pool.extents.current(&*memory)?;
         Ok(Self { memory, pool })
     }
 }

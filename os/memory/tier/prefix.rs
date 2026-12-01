@@ -132,24 +132,18 @@ impl Frame {
         &mut self,
         transfer: &mut Option<Transfer>,
         completion: Completion,
-        current: Option<memory::Version>,
     ) -> Result<bool> {
         let copy = transfer.take().ok_or(Error::State)?;
-        match objects::with_memory(|m| copy.finish(m, completion, self.layout.version, current)) {
+        match objects::with_memory(|m| copy.finish(m, completion)) {
             Ok(RetiredTransfer::Copied(snapshot)) => {
                 self.snapshot = Some(snapshot);
                 Ok(true)
             }
-            Ok(RetiredTransfer::SaveFailed(_, _)) if current.is_some() => Ok(false),
+            Ok(RetiredTransfer::SaveFailed(_, _)) => Err(Error::Engine),
             Ok(RetiredTransfer::RestoreFailed(snapshot, _)) => {
                 self.snapshot = Some(snapshot);
-                if current.is_none() {
-                    Ok(false)
-                } else {
-                    Err(Error::State)
-                }
+                Err(Error::Engine)
             }
-            Ok(RetiredTransfer::SaveFailed(_, _)) => Err(Error::State),
             Err((_, copy)) => {
                 *transfer = Some(copy);
                 Err(Error::Engine)
@@ -535,16 +529,13 @@ impl Pending {
     }
 
     #[cfg(any(feature = "kernel", test))]
-    unsafe fn withdraw_copy<const O: usize, const R: usize>(
+    unsafe fn cancel_copy<const O: usize, const R: usize>(
         &mut self,
         frame: &mut Frame,
         memory: &mut memory::ObjectMemory<O, R>,
     ) -> Result<()> {
-        let Some(drained) = self.step.as_ref().and_then(|step| step.retirement()) else {
-            return Err(Error::State);
-        };
         let transfer = self.transfer.take().ok_or(Error::State)?;
-        match transfer.withdraw(memory, &drained) {
+        match transfer.cancel(memory) {
             Ok(Some(snapshot)) => {
                 frame.snapshot = Some(snapshot);
                 self.finish_restore(frame, Ok(()), 0)?;
@@ -571,7 +562,7 @@ impl Pending {
         adoption: Result<()>,
         busy_ns: u64,
     ) -> Result<bool> {
-        // A withdrawn or fenced copy no longer borrows the snapshot.
+        // A cancelled or fenced copy no longer borrows the snapshot.
         // Report any adoption failure after retiring the mapping.
         self.release_prefix()?;
         if !frame.valid && !frame.entry.cache.is_null() {
@@ -585,7 +576,7 @@ impl Pending {
     }
 }
 /// The copy channel the activation owner lends each Store's shadow saves.
-/// An absent checkout can be retried. A quarantined channel stays with its
+/// An absent checkout can be retried. A failed channel stays with its
 /// original owner, so unstarted shadows must retire and new saves copy
 /// straight to RAM on their model's channel.
 #[cfg(feature = "kernel")]
@@ -593,7 +584,6 @@ pub(crate) enum CopyEngine {
     Absent,
     Free(crate::gpu::device::channels::Taken<'static>),
     Lent,
-    Quarantined,
 }
 /// This handle moves; its live radix headers and Entry/node/key storage never
 /// do. Image lends its original Space and mappings once per owner pass.
@@ -990,7 +980,7 @@ impl Store {
             .iter_mut()
             .find(|op| op.ticket == ticket)
             .or_else(|| self.pending.as_mut().filter(|op| op.ticket == ticket))
-            .ok_or(Error::Stale)?;
+            .ok_or(Error::State)?;
         op.cancel();
         if op.done && op.kind == Kind::Save && op.published {
             let f = &mut self.frames[op.slot];
@@ -1007,7 +997,7 @@ impl Store {
             .pending
             .as_ref()
             .filter(|p| p.ticket == ticket && p.kind == Kind::Save)
-            .ok_or(Error::Stale)?;
+            .ok_or(Error::State)?;
         if op.shadow_version.is_some() {
             let op = self.pending.take().unwrap();
             let result = if op.cancelled {
@@ -1036,7 +1026,7 @@ impl Store {
             .pending
             .as_ref()
             .filter(|p| p.ticket == ticket && p.kind == Kind::Restore)
-            .ok_or(Error::Stale)?;
+            .ok_or(Error::State)?;
         if !op.done || self.frames[op.slot].mapping_retained() {
             return Ok(PrefixRestore::Pending(ticket));
         }
@@ -1067,7 +1057,7 @@ impl Store {
         let saving = self
             .pending
             .as_mut()
-            .filter(|p| !p.done && p.kind == Kind::Save)
+            .filter(|p| !p.done)
             .map(|p| {
                 p.cancel();
                 p.slot
@@ -1283,13 +1273,7 @@ impl Store {
                         StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())
                     }
                 };
-                let actual = native.checkpoint(op.work, copy, &mut f.schema, &mut f.regions)?;
-                if actual.version != f.layout.version
-                    || actual.space != f.layout.space
-                    || op.kind == Kind::Save && actual.frozen != f.layout.frozen
-                {
-                    return Err(Error::Stale);
-                }
+                native.checkpoint(op.work, copy, &mut f.schema, &mut f.regions)?;
                 let map: Option<&'static Mapping> = f
                     .mapping
                     .mapped
@@ -1429,17 +1413,7 @@ impl Store {
                     .map_err(|_| Error::Capacity)?;
                     f.entry.slot = op.slot;
                     let save = match objects::with_memory(|m| {
-                        Snapshot::prepare_save(
-                            m,
-                            object,
-                            self.owner,
-                            f.layout.version,
-                            f.layout.frozen,
-                            &f.schema,
-                            f.frame,
-                            prefix,
-                            ticket,
-                        )
+                        Snapshot::prepare_save(m, object, f.layout.version, &f.schema, f.frame, prefix)
                     }) {
                         Ok(save) => save,
                         Err(_) => {
@@ -1451,12 +1425,12 @@ impl Store {
                 } else {
                     let snapshot = f.snapshot.take().unwrap();
                     let restore = match objects::with_memory(|m| {
-                        snapshot.prepare_restore(m, self.owner, &f.schema, prefix, ticket)
+                        snapshot.prepare_restore(m)
                     }) {
                         Ok(r) => r,
                         Err((_, s)) => {
                             f.snapshot = Some(s);
-                            return Err(Error::Stale);
+                            return Err(Error::State);
                         }
                     };
                     restore
@@ -1495,7 +1469,7 @@ impl Store {
         // Drop stale compiler Mapping borrows BEFORE Image park/rebinding.
         f.refs.clear();
         let Some(completion) = op.completion else {
-            objects::with_memory(|m| op.withdraw_copy(f, m))?;
+            objects::with_memory(|m| op.cancel_copy(f, m))?;
             if op.shadowed {
                 self.shadows.as_mut().unwrap().release(op.ring);
                 op.shadowed = false;
@@ -1519,10 +1493,10 @@ impl Store {
                 }
                 op.shadowed = false;
             }
-            Self::finish_save(f, op, completion, current, complete)?;
+            Self::finish_save(f, op, completion, complete)?;
         } else {
             let saved = f.layout.version;
-            let restored = f.finish_transfer(&mut op.transfer, completion, None)?;
+            let restored = f.finish_transfer(&mut op.transfer, completion)?;
             // The retained Store owns the exact copy and its collected fence.
             let adoption = match (restored, op.cancelled, step.retirement()) {
                 (false, _, _) => Err(Error::Engine),
@@ -1550,10 +1524,9 @@ impl Store {
         f: &mut Frame,
         op: &mut Pending,
         completion: Completion,
-        current: memory::Version,
         complete: bool,
     ) -> Result<()> {
-        let copied = f.finish_transfer(&mut op.transfer, completion, Some(current))?;
+        let copied = f.finish_transfer(&mut op.transfer, completion)?;
         let published = copied && complete && !op.cancelled;
         if !published || op.shadow_version.is_none() {
             Self::finish_radix_save(f, op, published)?;
@@ -1585,7 +1558,7 @@ impl Store {
     /// Once that Move fences, the engine goes back for the other Stores'
     /// saves; this save stays with the failed Store. A channel that reports
     /// an error stays here too, and the other Stores then copy on their
-    /// models' own channels (`CopyEngine::Quarantined`).
+    /// models' own channels (`CopyEngine::Absent`).
     #[cfg(feature = "kernel")]
     pub(crate) unsafe fn return_copy(&mut self, copy: &mut CopyEngine) -> bool {
         use crate::gpu::device::channels::Taken;
@@ -1602,7 +1575,8 @@ impl Store {
             crate::log::puts(
                 c"ROLE_PREFIX_COPY failed_owner channel_error; saves_on_model_channels\n",
             );
-            *copy = CopyEngine::Quarantined;
+            op.cancel();
+            *copy = CopyEngine::Absent;
             return true;
         }
         let Some(mover) = op.mover.take() else {
@@ -1632,7 +1606,8 @@ impl Store {
                 crate::log::puts(
                     c"ROLE_PREFIX_COPY failed_owner channel_error; saves_on_model_channels\n",
                 );
-                CopyEngine::Quarantined
+                op.cancel();
+                CopyEngine::Absent
             }
         };
         true
@@ -1648,8 +1623,7 @@ impl Store {
             shadows.release(op.ring);
         }
         let completion = op.completion.ok_or(Error::State)?;
-        let current = op.shadow_version.ok_or(Error::State)?;
-        Self::finish_save(f, op, completion, current, complete)
+        Self::finish_save(f, op, completion, complete)
     }
 
     /// Move committed saves' shadows to RAM on the copy engine, in order and
@@ -1674,7 +1648,7 @@ impl Store {
             if op.mover.is_none() {
                 // No Move was accepted. Cancel either on retirement or when
                 // the original COPY channel can no longer be lent.
-                if op.cancelled || matches!(copy, CopyEngine::Quarantined) {
+                if op.cancelled || matches!(copy, CopyEngine::Absent) {
                     op.cancel();
                     f.refs.clear();
                     Self::finish_shadow_copy(f, op, self.shadows.as_deref_mut(), false)?;
@@ -2245,29 +2219,14 @@ mod tests {
             let schema = alloc::vec![5;32];
             let mut prefix = [0; 32];
             let ticket = Ticket { step: 9, op: 0 };
-            let save = Snapshot::prepare_save(
-                memory,
-                object,
-                store.owner,
-                version,
-                version,
-                &schema,
-                frame,
-                &mut prefix,
-                ticket,
-            )
+            let save = Snapshot::prepare_save(memory, object, version, &schema, frame, &mut prefix)
             .unwrap();
             let RetiredTransfer::Copied(snapshot) = save
-                .finish(
-                    memory,
-                    Completion {
+                .finish(memory, Completion {
                         ticket,
                         result: Ok(()),
                         busy_ns: 0,
-                    },
-                    version,
-                    Some(version),
-                )
+                    })
                 .ok()
                 .unwrap()
             else {
@@ -2359,7 +2318,7 @@ mod tests {
             gpu.prefix.frames.reserve(128);
             assert_eq!(gpu.prefix.frames[slot].entry(), entry);
             assert_eq!((*entry).readers, 1);
-            assert_eq!(gpu.poll_prefix_restore(22), Err(Error::Stale));
+            assert_eq!(gpu.poll_prefix_restore(22), Err(Error::State));
             assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Pending(21)));
             struct BusyCopy;
             impl Device for BusyCopy {
@@ -2375,7 +2334,7 @@ mod tests {
             let snapshot = frame.snapshot.take().unwrap();
             let object = snapshot.object();
             let transfer = snapshot
-                .prepare_restore(&mut m, gpu.prefix.owner, &frame.schema, &frame.schema, ticket)
+                .prepare_restore(&mut m)
                 .ok()
                 .unwrap();
             let mut step = Step::new(
@@ -2397,7 +2356,7 @@ mod tests {
             assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Pending(21)));
             assert!(!gpu.prefix.is_idle(), "cancellation is not a transfer fence");
             gpu.prefix.pending.as_mut().unwrap()
-                .withdraw_copy(&mut gpu.prefix.frames[slot], &mut m)
+                .cancel_copy(&mut gpu.prefix.frames[slot], &mut m)
                 .unwrap();
             assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Miss));
             assert_eq!((*entry).readers, 0);
@@ -2432,6 +2391,7 @@ mod tests {
             );
             s.invalidate().unwrap();
             assert_eq!((*entry).readers, 1);
+            assert!(s.pending.as_ref().unwrap().cancelled);
             assert!(!s.frames[slot].valid);
             assert!(s.frames[slot].snapshot.is_some());
             let p = s.pending.as_mut().unwrap();
@@ -2439,10 +2399,7 @@ mod tests {
             p.done = true;
             assert_eq!(
                 s.poll_restore(21),
-                Ok(PrefixRestore::Restored(PrefixReceipt {
-                    consumed: 2,
-                    source: Tier::Ram
-                }))
+                Ok(PrefixRestore::Miss)
             );
             assert_eq!(
                 s.start_restore(work(), &[9, 10, 11], 7, 23),

@@ -390,30 +390,15 @@ impl Cached {
         let ticket = Ticket { step: 9, op: 0 };
         let schema = [19; 32];
         let mut prefix = [0; 32];
-        let save = Snapshot::prepare_save(
-            &mut memory,
-            object,
-            owner,
-            version,
-            version,
-            &schema,
-            frame,
-            &mut prefix,
-            ticket,
-        )
+        let save = Snapshot::prepare_save(&mut memory, object, version, &schema, frame, &mut prefix)
         .unwrap();
         queue.0.borrow_mut().ram[..32].copy_from_slice(&prefix);
         let RetiredTransfer::Copied(snapshot) = save
-            .finish(
-                &mut memory,
-                Completion {
+            .finish(&mut memory, Completion {
                     ticket,
                     result: Ok(()),
                     busy_ns: 0,
-                },
-                version,
-                Some(version),
-            )
+                })
             .ok()
             .unwrap()
         else {

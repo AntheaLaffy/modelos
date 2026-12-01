@@ -114,49 +114,24 @@ fn completion(ticket: Ticket) -> Completion {
 fn model_schema_and_exact_step_completion_preserve_save_and_restore() {
     unsafe {
         let (mut m, id, owner, v, schema, mut prefix, ticket) = setup();
-        let save = Snapshot::prepare_save(
-            &mut m,
-            id,
-            owner,
-            v,
-            v,
-            raw(&schema),
-            frame(&schema, v.position),
-            &mut prefix,
-            ticket,
-        )
+        let save = Snapshot::prepare_save(&mut m, id, v, raw(&schema), frame(&schema, v.position), &mut prefix)
         .unwrap();
         assert_eq!(m.free(id), Err(MemoryError::Busy));
         assert_eq!(prefix, raw(&schema));
-        let (error, save) = save
-            .finish(&mut m, completion(Ticket { step: 8, ..ticket }), v, Some(v))
-            .err()
-            .unwrap();
-        assert_eq!(error, Error::Stale);
-        assert_eq!(m.free(id), Err(MemoryError::Busy));
         let RetiredTransfer::Copied(snapshot) = save
-            .finish(&mut m, completion(ticket), v, Some(v))
+            .finish(&mut m, completion(ticket))
             .ok()
             .unwrap()
         else {
             panic!("the original copy must retire successfully");
         };
-        let bad_owner = ObjectId {
-            generation: 3,
-            ..owner
-        };
-        let (error, snapshot) = snapshot
-            .prepare_restore(&mut m, bad_owner, raw(&schema), &prefix, ticket)
-            .err()
-            .unwrap();
-        assert_eq!(error, Error::Stale);
         let restore = snapshot
-            .prepare_restore(&mut m, owner, raw(&schema), &prefix, ticket)
+            .prepare_restore(&mut m)
             .ok()
             .unwrap();
         assert_eq!(m.free(id), Err(MemoryError::Busy));
         let RetiredTransfer::Copied(snapshot) = restore
-            .finish(&mut m, completion(ticket), v, None)
+            .finish(&mut m, completion(ticket))
             .ok()
             .unwrap()
         else {
@@ -167,37 +142,20 @@ fn model_schema_and_exact_step_completion_preserve_save_and_restore() {
     }
 }
 #[test]
-fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {
+fn device_failure_preserves_the_snapshot_through_disk_placement() {
     unsafe {
         let (mut m, id, owner, v, schema, mut prefix, ticket) = setup();
-        let save = Snapshot::prepare_save(
-            &mut m,
-            id,
-            owner,
-            v,
-            v,
-            raw(&schema),
-            frame(&schema, v.position),
-            &mut prefix,
-            ticket,
-        )
+        let save = Snapshot::prepare_save(&mut m, id, v, raw(&schema), frame(&schema, v.position), &mut prefix)
         .unwrap();
         let RetiredTransfer::Copied(snapshot) = save
-            .finish(&mut m, completion(ticket), v, Some(v))
+            .finish(&mut m, completion(ticket))
             .ok()
             .unwrap()
         else {
             panic!("the original copy must retire successfully");
         };
-        prefix[8] ^= 1;
-        let (error, snapshot) = snapshot
-            .prepare_restore(&mut m, owner, raw(&schema), &prefix, ticket)
-            .err()
-            .unwrap();
-        assert_eq!(error, Error::Stale);
-        prefix[8] ^= 1;
         let restore = snapshot
-            .prepare_restore(&mut m, owner, raw(&schema), &prefix, ticket)
+            .prepare_restore(&mut m)
             .ok()
             .unwrap();
         let failed = Completion {
@@ -205,7 +163,7 @@ fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {
             ..completion(ticket)
         };
         let RetiredTransfer::RestoreFailed(snapshot, Error::Device(modelos_core::Error::Engine)) =
-            restore.finish(&mut m, failed, v, None).ok().unwrap()
+            restore.finish(&mut m, failed).ok().unwrap()
         else {
             panic!("a failed restore must return its original source");
         };
@@ -220,11 +178,6 @@ fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {
         .unwrap();
         let plan = m.begin_move(id, Tier::Disk, 4096).unwrap();
         m.commit_move(plan).unwrap();
-        let (error, snapshot) = snapshot
-            .prepare_restore(&mut m, owner, raw(&schema), &prefix, ticket)
-            .err()
-            .unwrap();
-        assert_eq!(error, Error::Invalid);
         m.free(snapshot.object()).unwrap();
     }
 }
