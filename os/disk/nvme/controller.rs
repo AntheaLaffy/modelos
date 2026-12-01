@@ -153,29 +153,6 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
     fn byte(&self, offset: usize) -> u8 {
         unsafe { ptr::read_volatile(self.identify.pointer().add(offset)) }
     }
-    fn namespace_data(&self) -> Result<Namespace> {
-        let mut blocks = [0u8; 8];
-        for (i, byte) in blocks.iter_mut().enumerate() {
-            *byte = self.byte(i);
-        }
-        let format = self.byte(26) & 15;
-        if self.byte(26) & 0xf0 != 0
-            || format > self.byte(25)
-            || self.byte(29) != 0
-        {
-            return Err(Error::Invalid);
-        }
-        let offset = 128 + format as usize * 4;
-        if self.byte(offset) != 0 || self.byte(offset + 1) != 0 {
-            return Err(Error::Invalid);
-        }
-        Namespace::new(
-            self.namespace_id,
-            u64::from_le_bytes(blocks),
-            self.byte(offset + 2),
-            self.max_bytes,
-        )
-    }
     /// Each call advances a bounded owner action and returns promptly. Caller
     /// deadlines/cancellation are policy; they never manufacture a DMA fence.
     pub fn poll(&mut self) -> Result<Progress> {
@@ -283,7 +260,27 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
             }
             Stage::NamespacePoll => {
                 if self.admin_done()? {
-                    self.namespace = Some(self.namespace_data()?);
+                    let mut blocks = [0u8; 8];
+                    for (i, byte) in blocks.iter_mut().enumerate() {
+                        *byte = self.byte(i);
+                    }
+                    let format = self.byte(26) & 15;
+                    if self.byte(26) & 0xf0 != 0
+                        || format > self.byte(25)
+                        || self.byte(29) != 0
+                    {
+                        return Err(Error::Invalid);
+                    }
+                    let offset = 128 + format as usize * 4;
+                    if self.byte(offset) != 0 || self.byte(offset + 1) != 0 {
+                        return Err(Error::Invalid);
+                    }
+                    self.namespace = Some(Namespace::new(
+                        self.namespace_id,
+                        u64::from_le_bytes(blocks),
+                        self.byte(offset + 2),
+                        self.max_bytes,
+                    )?);
                     self.stage = Stage::CqPost;
                 }
             }

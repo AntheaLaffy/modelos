@@ -356,19 +356,6 @@ fn accepted_features(offered: u32, writable: bool) -> Result<u32> {
     Ok((offered & FEATURE_MQ) | if writable { FEATURE_FLUSH } else { 0 })
 }
 
-/// The features the device offered, so a cleared `FEATURES_OK` is read rather
-/// than guessed.
-///
-/// # Safety
-/// The boot core owns the serial port.
-#[cfg(feature = "kernel")]
-unsafe fn report_features(index: u16, low: u32, high: u32) {
-    crate::log::note(
-        b"ROLE_MODEL_DISK_FEATURES index=",
-        &[(b"", index as u64), (b" low=", low as u64), (b" high=", high as u64)],
-    );
-}
-
 /// The stage a model disk's bring-up refused, so one code in the log names
 /// its own cause.
 ///
@@ -532,7 +519,11 @@ impl ModelDisk {
         // device clear `FEATURES_OK`.
         let offered_low = virtio::device_features(&device, 0);
         let offered_high = virtio::device_features(&device, 1);
-        report_features(index, offered_low, offered_high);
+        #[cfg(feature = "kernel")]
+        crate::log::note(
+            b"ROLE_MODEL_DISK_FEATURES index=",
+            &[(b"", index as u64), (b" low=", offered_low as u64), (b" high=", offered_high as u64)],
+        );
         let low = accepted_features(offered_low, writable).map_err(|_| {
             report_stage(index, "write_authority", Refusal::ReadOnly);
             Refusal::ReadOnly
