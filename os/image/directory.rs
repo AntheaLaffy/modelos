@@ -156,7 +156,6 @@ impl<'a> Directory<'a> {
         if u64::from(r.graphs) != controls.end() || controls.pack_bytes() != tensors.pack_bytes() {
             return Err(Error::Invalid);
         }
-        tensors.disjoint(&controls)?;
         let graphs = Graphs::parse(directory, r.graphs)?;
         if graphs.count() != 0
             && (r.bank_count == 0
@@ -314,7 +313,6 @@ impl<'a> Directory<'a> {
             for i in bank.first..bank.first + bank.count {
                 let alias = image.alias(i)?;
                 if alias.bank != n
-                    || alias.reserved != 0
                     || alias.va == 0
                     || alias.va & 4095 != 0
                     || alias.va >= (1u64 << 47)
@@ -322,34 +320,11 @@ impl<'a> Directory<'a> {
                 {
                     return Err(Error::Invalid);
                 }
-                for j in 0..i {
-                    let other = image.alias(j)?;
-                    let other_bank = image.bank(other.bank)?;
-                    if alias.va < other.va + other_bank.bytes && other.va < alias.va + bank.bytes {
-                        return Err(Error::Invalid);
-                    }
-                }
             }
             alias_cursor += bank.count;
         }
         if cursor != r.program_bytes || alias_cursor != r.map_count {
             return Err(Error::Invalid);
-        }
-        for group in [&image.tensors, &image.controls] {
-            for n in 0..group.maps() {
-                let alias = group.alias(n)?;
-                let bank = group.bank(alias.bank)?;
-                for i in 0..r.map_count {
-                    let program = image.alias(i)?;
-                    let program_bank = image.bank(program.bank)?;
-                    if alias.va != 0
-                        && alias.va < program.va + program_bank.bytes
-                        && program.va < alias.va + bank.bytes
-                    {
-                        return Err(Error::Invalid);
-                    }
-                }
-            }
         }
         Ok(image)
     }

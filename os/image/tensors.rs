@@ -132,23 +132,11 @@ impl<'a> Tensors<'a> {
             for j in map..map + b.aliases {
                 let a = t.alias(j)?;
                 if a.bank != n
-                    || a.reserved != 0
                     || a.va & 4095 != 0
                     || a.va >= (1u64 << 47)
                     || b.bytes > (1u64 << 47) - a.va
                 {
                     return Err(Error::Invalid);
-                }
-                for k in 0..j {
-                    let other = t.alias(k)?;
-                    let other_bank = t.bank(other.bank)?;
-                    if a.va != 0
-                        && other.va != 0
-                        && a.va < other.va + other_bank.bytes
-                        && other.va < a.va + b.bytes
-                    {
-                        return Err(Error::Invalid);
-                    }
                 }
             }
             part += b.count;
@@ -194,20 +182,6 @@ impl<'a> Tensors<'a> {
             self.data,
             self.wire.aliases as usize + index as usize * size_of::<Alias>(),
         )
-    }
-    pub fn disjoint(&self, other: &Self) -> Result<()> {
-        for i in 0..self.maps() {
-            let a = self.alias(i)?;
-            let b = self.bank(a.bank)?;
-            for j in 0..other.maps() {
-                let x = other.alias(j)?;
-                let y = other.bank(x.bank)?;
-                if a.va != 0 && x.va != 0 && a.va < x.va + y.bytes && x.va < a.va + b.bytes {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
-        Ok(())
     }
     /// An unplaced alias names a view; its address comes from the MMU owner.
     pub fn unplaced(&self) -> bool {
