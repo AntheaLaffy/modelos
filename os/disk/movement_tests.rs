@@ -235,7 +235,7 @@ fn cancel_and_fenced_failure_abort_only_after_the_real_terminal_fence() {
             if !before_post {
                 assert_eq!(j.as_mut().poll(&mut m).unwrap(), MoveStatus::Pending);
             }
-            j.as_mut().cancel().unwrap();
+            j.as_mut().cancel();
             assert_eq!(drain(&mut j, &mut m, &q), MoveStatus::Cancelled);
             assert_eq!(m.get(id).unwrap().location.tier, Tier::Ram);
             assert_eq!(m.stats(Tier::Disk).free_bytes, 4096);

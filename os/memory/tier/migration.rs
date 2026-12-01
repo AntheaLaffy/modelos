@@ -112,7 +112,7 @@ impl<Q: BlockQueue> Migration<Q> {
         }
         Ok(unsafe { self.get_unchecked_mut() }.reader.take())
     }
-    pub fn cancel(self: Pin<&mut Self>) -> Result<()> {
+    pub fn cancel(self: Pin<&mut Self>) {
         unsafe { Pin::new_unchecked(&mut self.get_unchecked_mut().io) }.cancel()
     }
     /// One original owner pass. ObjectMemory and radix change together only

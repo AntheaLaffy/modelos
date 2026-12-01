@@ -102,10 +102,10 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         }
         Ok(())
     }
-    pub fn cancel(self: Pin<&mut Self>) -> Result<()> {
-        let j = unsafe { self.get_unchecked_mut() };
-        j.step.as_mut().ok_or(Error::State)?.cancel();
-        Ok(())
+    pub fn cancel(self: Pin<&mut Self>) {
+        if let Some(step) = unsafe { self.get_unchecked_mut() }.step.as_mut() {
+            step.cancel();
+        }
     }
     fn fault<const O: usize, const R: usize>(
         &mut self,
