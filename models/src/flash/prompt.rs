@@ -259,6 +259,9 @@ impl<'a> Prompt<'a> {
 }
 
 #[cfg(test)]
+#[path = "prompt_tests.rs"]
+mod tests;
+#[cfg(test)]
 #[path = "../../../tests/support/gpu_program.rs"]
 mod capacity_support;
 #[cfg(test)]
