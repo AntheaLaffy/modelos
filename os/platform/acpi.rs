@@ -7,14 +7,9 @@ const LIMIT: u64 = 64 << 40;
 const MAX_TABLE: usize = 1 << 20;
 /// An immutable firmware table in the retained boot direct map.
 pub struct Table {
-    physical: u64,
     bytes: &'static [u8],
 }
 impl Table {
-    /// Actual physical location, not an allocator handle or a writable alias.
-    pub fn physical(&self) -> u64 {
-        self.physical
-    }
     /// Whole validated SDT including its original 36-byte header.
     pub fn bytes(&self) -> &[u8] {
         self.bytes
@@ -45,10 +40,7 @@ unsafe fn table(address: u64) -> Option<Table> {
         return None;
     }
     let bytes = physical(address, n)?;
-    sdt(bytes).then_some(Table {
-        physical: address,
-        bytes,
-    })
+    sdt(bytes).then_some(Table { bytes })
 }
 fn root_pointer(b: &[u8]) -> Option<(u64, usize)> {
     if b.len() < 20 || &b[..8] != b"RSD PTR " || !checksum(&b[..20]) {
@@ -153,43 +145,6 @@ unsafe fn efi_rsdp() -> Option<u64> {
     }
     let bytes = usize::try_from(entries).ok()?.checked_mul(CONFIG_ENTRY)?;
     config_rsdp(physical(array, bytes)?)
-}
-/// What the loader actually handed over, for the boot log. Each field is a
-/// fact the walk below reads; together they say which route can work.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Loader {
-    /// `boot_params.acpi_rsdp_addr`.
-    pub rsdp: u64,
-    /// `efi_info.efi_loader_signature`, `'EL64'` on a 64-bit EFI boot.
-    pub signature: u32,
-    /// The system table address, low and high halves joined.
-    pub system_table: u64,
-    /// `NumberOfTableEntries` from that table, or zero when unreadable.
-    pub entries: u64,
-    /// The ACPI root the configuration table names, if any.
-    pub config: u64,
-}
-/// Read the loader's handoff without choosing anything.
-///
-/// # Safety
-/// Same as `root`: after the direct map exists and firmware memory is readable.
-pub unsafe fn loader() -> Loader {
-    let mut facts = Loader::default();
-    let page = envelope::boot_params();
-    if page.is_null() {
-        return facts;
-    }
-    facts.rsdp = ptr::read_unaligned(page.add(0x70).cast::<u64>());
-    facts.signature = ptr::read_unaligned(page.add(EFI_INFO).cast::<u32>());
-    facts.system_table = efi_system_table().unwrap_or(0);
-    if facts.system_table != 0 {
-        if let Some(head) = physical(facts.system_table, SYSTAB_HEAD) {
-            facts.entries =
-                u64::from_le_bytes(head[SYSTAB_ENTRIES..SYSTAB_ENTRIES + 8].try_into().unwrap());
-        }
-    }
-    facts.config = efi_rsdp().unwrap_or(0);
-    facts
 }
 unsafe fn root() -> Option<(u64, usize)> {
     let page = envelope::boot_params();

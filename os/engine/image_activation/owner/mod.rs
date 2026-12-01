@@ -400,7 +400,7 @@ impl Owner {
         Self {
             schedule_table: crate::engine::policy::schedule::Table::configured(),
             models,
-            boot: crate::platform::boot::Boot::new(envelope::role_now_ns()),
+            boot: crate::platform::boot::Boot::new(),
             system_ptr,
             gpu_settled: false,
             gpu_space: None,
@@ -484,7 +484,7 @@ impl Owner {
         })();
         if let Err(code) = start {
             self.native_image_done = true;
-            self.boot.fail(envelope::role_now_ns());
+            self.boot.fail();
             puts(c"ROLE_NATIVE_IMAGE source_error code=");
             envelope::role_hex(code as u64);
             puts(c"; owners_retained\n");
@@ -665,14 +665,14 @@ impl Owner {
                     // for that source as a GPU fallback.
                 }
                 Err((code, _)) => {
-                    self.boot.fail(envelope::role_now_ns());
+                    self.boot.fail();
                     puts(c"ROLE_NATIVE_RESOURCES channels_error code=");
                     envelope::role_hex(*code as u64);
                     puts(c"; owners_retained\n");
                 }
             }
         } else {
-            self.boot.fail(envelope::role_now_ns());
+            self.boot.fail();
             puts(c"ROLE_NATIVE_RESOURCES private_space_error; owners_retained code=");
             if let Some(Err((code, _))) = self.gpu_space.as_ref() {
                 envelope::role_hex(*code as u64);
@@ -843,7 +843,7 @@ impl Owner {
             Ok(()) => self.runtime_operation = None,
             Err(error) => {
                 self.restore_failed = true;
-                self.boot.fail(unsafe { envelope::role_now_ns() });
+                self.boot.fail();
                 puts(c"ROLE_IMAGE_LOAD_RESULT_ERROR code=");
                 unsafe { envelope::role_hex(error as u64) };
                 puts(c"; completed_owners_retained\n");
@@ -1176,7 +1176,7 @@ impl Owner {
                     .and_then(|r| r.as_ref().err())
                     .map(|(e, _)| *e)
             })
-            .or_else(|| self.boot.stopped().map(|_| crate::Error::State));
+            .or_else(|| self.boot.failed.map(|_| crate::Error::State));
         let error = error?;
         if error == crate::Error::Capacity && unsafe { self.defer_code_capacity() }.unwrap_or(false)
         {
@@ -1412,7 +1412,7 @@ impl Owner {
                     Ok(false) => {}
                     Err(code) => {
                         self.native_image_done = true;
-                        self.boot.fail(envelope::role_now_ns());
+                        self.boot.fail();
                         puts(c"ROLE_NATIVE_IMAGE_ERROR phase=");
                         for byte in image.phase().bytes() {
                             envelope::write_byte(byte);
@@ -1440,7 +1440,7 @@ impl Owner {
                 },
                 Some(Err((code, _))) => {
                     self.native_image_done = true;
-                    self.boot.fail(envelope::role_now_ns());
+                    self.boot.fail();
                     puts(c"ROLE_NATIVE_IMAGE_ERROR prepare_code=");
                     envelope::role_hex(*code as u64);
                     puts(c"; owners_retained\n");
@@ -1455,7 +1455,7 @@ impl Owner {
     pub(crate) unsafe fn registration(
         &mut self,
     ) -> Option<crate::Result<crate::image::activation::registration::Registration>> {
-        if !self.native_image_done || self.body.is_some() || self.boot.stopped().is_some() {
+        if !self.native_image_done || self.body.is_some() || self.boot.failed.is_some() {
             return None;
         }
         let image = self.native_image.as_mut()?.as_mut().ok()?;
@@ -1552,7 +1552,7 @@ impl Owner {
             }
             Err(error) => {
                 self.body_done = true;
-                self.boot.fail(envelope::role_now_ns());
+                self.boot.fail();
                 puts(c"ROLE_IMAGE_REGISTRATION_ERROR code=");
                 envelope::role_hex(error as u64);
                 puts(c"; original_metadata_and_reader_retained\n");
@@ -1753,7 +1753,7 @@ impl Owner {
             }
             Err(error) => {
                 self.body_done = true;
-                self.boot.fail(envelope::role_now_ns());
+                self.boot.fail();
                 puts(if self.graph_body {
                     c"ROLE_GRAPH_BODY_ERROR "
                 } else {
@@ -1967,7 +1967,7 @@ impl Owner {
                 // The reader cannot go back: keep it, posted nothing, unused.
                 core::mem::forget(parts);
                 self.body_done = true;
-                self.boot.fail(envelope::role_now_ns());
+                self.boot.fail();
                 return Err(error);
             }
             registered.defer_activation()?;
@@ -2114,7 +2114,7 @@ impl Owner {
                     }
                     Err(code) => {
                         self.native_upload_done = true;
-                        self.boot.fail(envelope::role_now_ns());
+                        self.boot.fail();
                         puts(c"ROLE_NATIVE_UPLOAD_ERROR channel_code=");
                         envelope::role_hex(code as u64);
                         puts(c"; owners_retained\n");
@@ -2186,7 +2186,7 @@ impl Owner {
                         }
                         Err(code) => {
                             self.native_upload_done = true;
-                            self.boot.fail(envelope::role_now_ns());
+                            self.boot.fail();
                             puts(c"ROLE_NATIVE_UPLOAD_ERROR code=");
                             envelope::role_hex(code as u64);
                             puts(c" map_index=");
@@ -2200,7 +2200,7 @@ impl Owner {
                     },
                     Err((code, upload, _channel)) => {
                         self.native_upload_done = true;
-                        self.boot.fail(envelope::role_now_ns());
+                        self.boot.fail();
                         puts(c"ROLE_NATIVE_UPLOAD_ERROR prepare_code=");
                         envelope::role_hex(*code as u64);
                         if let Some(u) = upload {
@@ -2226,7 +2226,7 @@ impl Owner {
                 self.native_code_started = true;
                 if let Err(code) = self.graph_code_start() {
                     self.native_code_done = true;
-                    self.boot.fail(envelope::role_now_ns());
+                    self.boot.fail();
                     puts(c"ROLE_GRAPH_CODE_ERROR start_code=");
                     envelope::role_hex(code as u64);
                     puts(c" site=");
@@ -2366,7 +2366,7 @@ impl Owner {
                         Ok(false) => {}
                         Err(error) => {
                             self.native_code_done = true;
-                            self.boot.fail(envelope::role_now_ns());
+                            self.boot.fail();
                             puts(c"ROLE_NATIVE_CODE_ERROR code=");
                             envelope::role_hex(error as u64);
                             puts(c" map_index=");
@@ -2385,7 +2385,7 @@ impl Owner {
                     },
                     Err((error, code)) => {
                         self.native_code_done = true;
-                        self.boot.fail(envelope::role_now_ns());
+                        self.boot.fail();
                         puts(c"ROLE_NATIVE_CODE_ERROR prepare_code=");
                         envelope::role_hex(*error as u64);
                         if let Some(code) = code {
@@ -2693,7 +2693,7 @@ impl Owner {
                         }
                         Err(error) => {
                             self.native_resources_done = true;
-                            self.boot.fail(envelope::role_now_ns());
+                            self.boot.fail();
                             puts(c"ROLE_NATIVE_RESOURCES init_error code=");
                             envelope::role_hex(error as u64);
                             let (index, mmu, entry) = resources.errors();
@@ -2712,7 +2712,7 @@ impl Owner {
                     },
                     Err((error, resources)) => {
                         self.native_resources_done = true;
-                        self.boot.fail(envelope::role_now_ns());
+                        self.boot.fail();
                         puts(c"ROLE_NATIVE_RESOURCES init_error prepare_code=");
                         envelope::role_hex(*error as u64);
                         if let Some(resources) = resources {
@@ -2806,7 +2806,7 @@ impl Owner {
                                             self.native_acceptance =
                                                 Some(Err((code, Some(acceptance))));
                                         }
-                                        self.boot.fail(envelope::role_now_ns());
+                                        self.boot.fail();
                                         puts(c"ROLE_GRAPH_WEIGHTS_ERROR code=");
                                         envelope::role_hex(code as u64);
                                         puts(c"; owners_retained\n");
@@ -2843,7 +2843,7 @@ impl Owner {
                 .err(),
             (Some(Err((error, retained))), _, _) => {
                 self.native_acceptance_done = true;
-                self.boot.fail(envelope::role_now_ns());
+                self.boot.fail();
                 puts(c"ROLE_NATIVE_ACCEPTANCE prepare_error code=");
                 envelope::role_hex(*error as u64);
                 if let Some(a) = retained.as_ref() {
@@ -2863,7 +2863,7 @@ impl Owner {
     }
     unsafe fn acceptance_failed(&mut self, error: crate::Error) {
         self.native_acceptance_done = true;
-        self.boot.fail(envelope::role_now_ns());
+        self.boot.fail();
         puts(c"ROLE_NATIVE_ACCEPTANCE bind_error code=");
         envelope::role_hex(error as u64);
         if let Some(Ok(a)) = self.native_acceptance.as_ref() {
@@ -2971,13 +2971,11 @@ impl Owner {
                 registered.observe_wake(row.total, row.end);
             }
         }
-        let _ = self
-            .boot
-            .enter(crate::platform::boot::Stage::TextOwner, now);
-        let _ = self.boot.enter(crate::platform::boot::Stage::Serving, now);
+        self.boot.enter(crate::platform::boot::Stage::TextOwner);
+        self.boot.enter(crate::platform::boot::Stage::Serving);
         if let Err(code) = self.continue_images() {
             self.native_catalogue_done = true;
-            self.boot.fail(envelope::role_now_ns());
+            self.boot.fail();
             puts(c"ROLE_NATIVE_IMAGE source_error continuation_code=");
             envelope::role_hex(code as u64);
             puts(c"; owners_retained\n");

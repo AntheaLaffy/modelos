@@ -219,7 +219,7 @@ impl Owner {
         if let Err(code) = self.prepare_graph_programs() {
             self.graph_residency = Some(Err(code));
             self.graph_residency_done = true;
-            self.boot.fail(envelope::role_now_ns());
+            self.boot.fail();
             puts(c"ROLE_GRAPH_RESIDENCY_ERROR programs_code=");
             envelope::role_hex(code as u64);
             puts(c"; owners_retained\n");
@@ -304,7 +304,7 @@ impl Owner {
                     Err(code) => {
                         self.graph_residency = Some(Err(code));
                         self.graph_residency_done = true;
-                        self.boot.fail(envelope::role_now_ns());
+                        self.boot.fail();
                         puts(c"ROLE_GRAPH_RESIDENCY_ERROR demand_code=");
                         envelope::role_hex(code as u64);
                         puts(c"; owners_retained\n");
@@ -540,7 +540,7 @@ impl Owner {
                 }));
                 if let Some(Err(code)) = self.graph_residency.as_ref() {
                     self.graph_residency_done = true;
-                    self.boot.fail(envelope::role_now_ns());
+                    self.boot.fail();
                     puts(c"ROLE_GRAPH_RESIDENCY_ERROR code=");
                     envelope::role_hex(*code as u64);
                     puts(c"; owners_retained\n");
@@ -553,7 +553,7 @@ impl Owner {
                         bind_graph_tensors(body, mappings, self.graph_program_vram.is_some())
                     }) {
                         self.graph_residency_done = true;
-                        self.boot.fail(envelope::role_now_ns());
+                        self.boot.fail();
                         puts(c"ROLE_GRAPH_RESIDENCY_ERROR cache_binding; owners_retained\n");
                         envelope::role_hex(code as u64);
                         return;
@@ -575,7 +575,7 @@ impl Owner {
                 Ok(false) => {}
                 Err(code) => {
                     self.graph_residency_done = true;
-                    self.boot.fail(envelope::role_now_ns());
+                    self.boot.fail();
                     puts(c"ROLE_GRAPH_RESIDENCY_ERROR code=");
                     envelope::role_hex(code as u64);
                     puts(c" mmu=");

@@ -184,17 +184,14 @@ impl Owner {
                 Err(code) => {
                     self.disk_done = true;
                     self.payloads_done = true;
-                    self.images.startup().fail(envelope::role_now_ns());
+                    self.images.startup().fail();
                     puts(c"ROLE_DISK_ERROR code=");
                     envelope::role_hex(code.code());
                     puts(c"\n");
                 }
                 Ok(Some(disk)) => {
                     self.disk_done = true;
-                    let _ = self.images.startup().enter(
-                        crate::platform::boot::Stage::ImageMetadata,
-                        envelope::role_now_ns(),
-                    );
+                    self.images.startup().enter(crate::platform::boot::Stage::ImageMetadata);
                     puts(c"ROLE_STARTUP phase=image_metadata\n");
                     let block_bytes = disk.block_bytes();
                     match crate::platform::system::System::open(disk, block_bytes) {
@@ -234,7 +231,7 @@ impl Owner {
                                 }
                                 Err(code) => {
                                     self.payloads_done = true;
-                                    self.images.startup().fail(envelope::role_now_ns());
+                                    self.images.startup().fail();
                                     puts(c"ROLE_BOOT_PAYLOADS handoff_error=");
                                     envelope::role_hex(code as u64);
                                     puts(c"\n");
@@ -244,7 +241,7 @@ impl Owner {
                         Err((code, failed)) => {
                             self.system_ptr.write(failed);
                             self.payloads_done = true;
-                            self.images.startup().fail(envelope::role_now_ns());
+                            self.images.startup().fail();
                             puts(c"ROLE_SYSTEM_IMAGE_ERROR code=");
                             envelope::role_hex(code.code());
                             puts(c"\n");
@@ -272,10 +269,7 @@ impl Owner {
                             .finish()
                             .ok()
                             .unwrap();
-                        let _ = self.images.startup().enter(
-                            crate::platform::boot::Stage::GpuBootRestore,
-                            envelope::role_now_ns(),
-                        );
+                        self.images.startup().enter(crate::platform::boot::Stage::GpuBootRestore);
                         puts(c"ROLE_STARTUP phase=gpu_boot_restore\n");
                         // The selected model disk's header and directory
                         // are read here, before any GPU owner exists: its
@@ -290,7 +284,7 @@ impl Owner {
                     Ok(false) => {}
                     Err(code) => {
                         self.payloads_done = true;
-                        self.images.startup().fail(envelope::role_now_ns());
+                        self.images.startup().fail();
                         puts(c"ROLE_BOOT_PAYLOADS_ERROR code=");
                         envelope::role_hex(code as u64);
                         puts(c"\n");
@@ -298,7 +292,7 @@ impl Owner {
                 }
             } else if self.initialization.is_some() {
                 self.payloads_done = true;
-                self.images.startup().fail(envelope::role_now_ns());
+                self.images.startup().fail();
                 puts(c"ROLE_BOOT_PAYLOADS prepare_error; owners_retained\n");
             }
         }
@@ -312,16 +306,13 @@ impl Owner {
                     Ok(true) => {
                         self.restore_done = true;
                         puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
-                        let _ = self.images.startup().enter(
-                            crate::platform::boot::Stage::NativeAcceptance,
-                            envelope::role_now_ns(),
-                        );
+                        self.images.startup().enter(crate::platform::boot::Stage::NativeAcceptance);
                         self.images.attach_gpu(gpu);
                     }
                     Ok(false) => {}
                     Err(code) => {
                         self.restore_done = true;
-                        self.images.startup().fail(envelope::role_now_ns());
+                        self.images.startup().fail();
                         puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
                         envelope::role_hex(code as u64);
                         if let Some(refusal) = gpu.execution_refusal() {
@@ -380,7 +371,7 @@ impl Owner {
                         }
                     }
                     puts(c"\n");
-                    self.images.startup().fail(envelope::role_now_ns());
+                    self.images.startup().fail();
                     if owner.gpu_absent() {
                         puts(c"ROLE_GPU_BOOTSTRAP not_present; control_plane_only\n");
                     } else {

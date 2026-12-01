@@ -30,14 +30,6 @@ pub mod zero_page {
 
 use crate::resources::Range;
 
-/// Sum the type-1 (usable) entries of an E820 map. The boot prints this
-/// figure, so it is kept separate from the map's own storage and testable
-/// without a machine.
-pub fn usable_bytes(map: &[Range]) -> u64 {
-    map.iter()
-        .fold(0u64, |total, range| total.saturating_add(range.bytes))
-}
-
 /// Read the E820 map from a zero page at `zero_page`, which must already be
 /// mapped at its virtual address. Only type-1 entries are returned; the
 /// caller decides what to reserve out of them.
@@ -71,7 +63,7 @@ pub use kernel_entry::{role_fault, start_kernel};
 
 #[cfg(feature = "kernel")]
 mod kernel_entry {
-    use super::{usable_bytes, zero_page};
+    use super::zero_page;
 
     use crate::platform::{envelope, processor};
 
@@ -104,21 +96,11 @@ mod kernel_entry {
         processor::role_core_init(0);
         puts(c"ROLE_BOOT rust entry; boot envelope; no rest_init\n");
 
-        let ram = usable_bytes(envelope::ram_ranges());
+        let ram: u64 = envelope::ram_ranges().iter().map(|range| range.bytes).sum();
         puts(c"ROLE_RAM bytes=");
         envelope::role_hex(ram);
         puts(c"\n");
 
-        // What the loader actually handed over, before anything walks to it.
-        // A zero RSDP with a zero system table is a boot that published no
-        // ACPI anywhere; a zero RSDP with a signature is a UEFI handoff whose
-        // root is in the configuration table.
-        let loader = crate::platform::acpi::loader();
-        crate::log::print_fields(b"ROLE_ACPI", &[
-            (b" rsdp=", loader.rsdp), (b" sig=", loader.signature as u64),
-            (b" systab=", loader.system_table), (b" entries=", loader.entries),
-            (b" config=", loader.config),
-        ]);
         processor::role_start_aps();
         puts(c"ROLE_READY cores started\n");
         owner_loop(models)
@@ -223,37 +205,6 @@ mod kernel_entry {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn usable_bytes_sums_only_what_it_is_given() {
-        let map = [
-            Range {
-                address: 0x100000,
-                bytes: 0x1000,
-            },
-            Range {
-                address: 0x200000,
-                bytes: 0x2000,
-            },
-        ];
-        assert_eq!(usable_bytes(&map), 0x3000);
-        assert_eq!(usable_bytes(&[]), 0);
-    }
-
-    #[test]
-    fn usable_bytes_saturates_rather_than_wraps() {
-        let map = [
-            Range {
-                address: 0,
-                bytes: u64::MAX,
-            },
-            Range {
-                address: 0,
-                bytes: 0x1000,
-            },
-        ];
-        assert_eq!(usable_bytes(&map), u64::MAX);
-    }
 
     #[test]
     fn the_zero_page_offsets_are_the_ones_linux_fixes() {
