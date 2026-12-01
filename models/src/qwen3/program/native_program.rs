@@ -45,9 +45,7 @@ impl Model<'_> {
                     // A model-shaped original kernel declares its launch
                     // resource requirement in the Image; older records omit
                     // the hint (0) and keep the recipe's shared bytes.
-                    if found.next().is_some()
-                        || entry.resources().parameter_bytes as usize != call.parameters.len()
-                    {
+                    if found.next().is_some() {
                         return Err(gpu::Error::Arguments);
                     }
                     let shared = match entry.source().dynamic_shared {

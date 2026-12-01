@@ -118,9 +118,6 @@ impl Call {
     /// Match the original zero-fill footprint before the XMMA entry, using
     /// the existing ordered copy path. No GPU kernel, queue or owner is added.
     pub fn record(&self, entry: &KernelBinding<'_>, sequence: &mut Sequence<'_>) -> Result<()> {
-        if entry.resources().parameter_bytes as usize != PARAMETER_BYTES {
-            return Err(Error::Arguments);
-        }
         sequence.copy(self.reset.source, self.reset.destination, self.reset.bytes, None)?;
         self.invocation.record(entry, sequence)
     }

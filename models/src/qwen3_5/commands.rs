@@ -46,9 +46,6 @@ impl Command<'_> {
                     .iter()
                     .find(|e| e.source() == source)
                     .ok_or(Error::Missing)?;
-                if entry.resources().parameter_bytes as usize != k.parameters.len() {
-                    return Err(Error::Arguments);
-                }
                 sequence.kernel(
                     entry.resources(),
                     entry.template(),

@@ -518,10 +518,7 @@ impl<'image> Model<'image> {
         // Vocabulary roles may alias the exact same original kernel. Such
         // admitted entries are interchangeable only with the same retained
         // code mapping and constant template; differing bindings stay ambiguous.
-        if found
-            .any(|alias| !core::ptr::eq(alias.code(), e.code()) || alias.template() != e.template())
-            || call.parameters.len() != e.resources().parameter_bytes as usize
-        {
+        if found.any(|alias| !core::ptr::eq(alias.code(), e.code()) || alias.template() != e.template()) {
             return Err(gpu::Error::Arguments);
         }
         sequence.kernel(
