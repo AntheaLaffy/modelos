@@ -37,7 +37,7 @@ routing and current placement, and emits CPU nodes for the existing owner
 Step. Its typed `Layer::run` is the serial owner form over the same queue.
 The same three-window original final-layer cohort passes all 53,760 CPU
 output floats on all seven actual AP workers, bitwise against both the
-serial guest and Strata. `Layer::run_workers` drains each exact ticket through
+serial guest and Strata. The owner drains each exact ticket through
 `CpuPool`, and each AP picks its own ring up in `ap_idle` by calling
 `dispatch::poll`; private scratch/output and the published table remain pinned
 until every Assignment acknowledges stop. This proves AP execution, with no

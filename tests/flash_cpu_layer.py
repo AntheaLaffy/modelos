@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 from tools.paths import paths, build_locks
 
 
-def commands(manifest, output, workers=0):
+def commands(manifest, output):
     binary = paths['build'] / 'tests/flash-cpu-layer/check'
     result = []
     for case in manifest['cases']:
@@ -30,7 +30,7 @@ def commands(manifest, output, workers=0):
             if not path.is_file():
                 raise FileNotFoundError(path)
             blobs.append(str(blob['expert']) + '=' + str(path))
-        result.append([str(binary), *(['--workers', str(workers)] if workers else []), str(directory), str(output / directory.name),
+        result.append([str(binary), str(directory), str(output / directory.name),
             *[str(case[key]) for key in ('input_width', 'hidden_width', 'gate_up_type',
                 'down_type', 'tokens', 'top_k', 'experts')],
             ','.join(map(str, case['cpu_rows'])),
@@ -51,12 +51,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--inputs', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--workers', type=int, default=0, help='host thread control using typed AP assignments')
     parser.add_argument('--build', action='store_true', help='replace the canonical CPU production object')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
     manifest = json.loads(args.inputs.read_text())
-    cohort = commands(manifest, args.output, args.workers)
+    cohort = commands(manifest, args.output)
     if args.dry_run:
         print(json.dumps({'build': args.build, 'commands': cohort,
             'child_address_space_bytes': 8 << 30, 'case_timeout_seconds': 60}, indent=2))
@@ -87,7 +86,7 @@ def main():
                         '-Clink-arg=' + str(paths['build'] / 'offload/cpu-production/production.o'),
                         'tests/flash_cpu_layer.rs', '-o', str(binary)], log, 180).check_returncode()
             for command in cohort:
-                destination = Path(command[4 if args.workers else 2])
+                destination = Path(command[2])
                 destination.mkdir()
                 with (destination / 'run.log').open('w') as log:
                     completed = run(command, log, 60)
