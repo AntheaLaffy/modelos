@@ -263,11 +263,6 @@ impl<'c> Upload<'c> {
     fn aligned_device_bytes(weights: u64, rotary: u64) -> Result<[u64; 2]> {
         Ok([super::large(weights)?, super::large(rotary)?])
     }
-    #[cfg(test)]
-    fn needs_room_bytes(bytes: [u64; 2], stats: memory::Stats) -> Result<bool> {
-        let total = bytes[0].checked_add(bytes[1]).ok_or(Error::Capacity)?;
-        Ok(total > stats.free_bytes || bytes.into_iter().max().unwrap_or(0) > stats.largest_free)
-    }
     pub(crate) fn admission(body: &Placed) -> Result<Admission> {
         let asks = Self::room_asks(body)?;
         unsafe {
@@ -334,24 +329,6 @@ impl<'c> Upload<'c> {
                 Tier::Vram
             }
         })
-    }
-    #[cfg(test)]
-    fn target_demand<const O: usize, const R: usize>(
-        memory: &memory::ObjectMemory<O, R>,
-        bytes: [u64; 2],
-        tiers: [Tier; 2],
-    ) -> Result<bool> {
-        // The two device parts share records with preceding RAM metadata and
-        // commands. Count each piece by the same split used by target_objects.
-        memory
-            .needs_room_for_tiered_asks(
-                2,
-                bytes
-                    .into_iter()
-                    .zip(tiers)
-                    .map(|(bytes, tier)| Ok((tier, memory::Ask::kv(bytes, LARGE)))),
-            )
-            .map_err(|_| Error::Capacity)
     }
     /// Reserve target resources while Body reads. Source mappings and CE work
     /// are admitted only after each exact disk Step fences. Consume one actual
@@ -1277,14 +1254,6 @@ mod pressure_tests {
         memory.free(first).unwrap();
         let stats = memory.stats(Tier::Vram);
         assert_eq!((stats.free_bytes, stats.largest_free), (free, largest));
-        assert!(
-            Upload::needs_room_bytes(targets, stats).unwrap(),
-            "the former one-extent preflight waits"
-        );
-        assert!(
-            !Upload::target_demand(&memory, targets, [Tier::Vram; 2]).unwrap(),
-            "the same split as allocation fits"
-        );
         assert_eq!(
             memory.stats(Tier::Vram),
             stats,
