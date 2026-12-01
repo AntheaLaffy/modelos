@@ -727,3 +727,69 @@ fn step_baseline_follows_short_steps_and_damps_long_ones() {
         held = next;
     }
 }
+
+#[test]
+fn deadlines_come_from_the_requests_still_producing() {
+    let mut c = instance(Policy::Deadline, 2);
+    assert_eq!(c.earliest_deadline(), None);
+    assert_eq!(c.earliest_on_time(0), None);
+    c.admit(admission(1, 10), &[3, 4]).unwrap();
+    c.admit(admission(2, 20), &[3, 4]).unwrap();
+    assert_eq!(c.earliest_deadline(), Some(10));
+    assert_eq!(c.earliest_on_time(0), Some(10));
+    assert_eq!(c.earliest_on_time(10), Some(10));
+    assert_eq!(c.earliest_on_time(15), Some(20));
+    assert_eq!(c.earliest_on_time(21), None);
+}
+
+#[test]
+fn waiting_deadline_keeps_the_earliest_nonzero_one() {
+    let mut c = instance(Policy::Deadline, 1);
+    assert_eq!(c.waiting_deadline(), None);
+    c.note_waiting_deadline(0);
+    assert_eq!(c.waiting_deadline(), None);
+    c.note_waiting_deadline(30);
+    c.note_waiting_deadline(40);
+    assert_eq!(c.waiting_deadline(), Some(30));
+    c.note_waiting_deadline(20);
+    c.note_waiting_deadline(0);
+    assert_eq!(c.waiting_deadline(), Some(20));
+}
+
+#[test]
+fn reserved_state_tokens_round_each_request_up_to_the_granule() {
+    let mut c = instance(Policy::Deadline, 2);
+    assert_eq!(c.reserved_state_tokens(8), Ok(0));
+    c.admit(admission(1, 10), &[3, 4]).unwrap();
+    c.admit(admission(2, 20), &[3, 4, 5]).unwrap();
+    // Demands are 2 + 2 = 4 and 3 + 2 = 5 tokens.
+    assert_eq!(c.reserved_state_tokens(1), Ok(9));
+    assert_eq!(c.reserved_state_tokens(4), Ok(12));
+    assert_eq!(c.reserved_state_tokens(8), Ok(16));
+}
+
+#[test]
+fn the_state_ceiling_is_the_sequence_bound_until_the_model_lays_out_less() {
+    let mut c = instance(Policy::Deadline, 1);
+    assert_eq!(c.state_ceiling(), 32);
+    c.note_state_ceiling(100);
+    assert_eq!(c.state_ceiling(), 32);
+    c.note_state_ceiling(10);
+    assert_eq!(c.state_ceiling(), 10);
+}
+
+#[test]
+fn a_state_refusal_is_taken_once_and_only_while_no_request_is_owned() {
+    let mut c = instance(Policy::Deadline, 1);
+    assert!(!c.state_refused());
+    assert_eq!(c.take_state_refusal(), None);
+    assert!(c.refuse_state_demand(0));
+    assert!(c.state_refused());
+    assert_eq!(c.take_state_refusal(), Some(1));
+    assert_eq!(c.take_state_refusal(), None);
+    assert!(!c.state_refused());
+    let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
+    assert!(!c.refuse_state_demand(64));
+    assert!(!c.state_refused());
+    c.cancel(1, h).unwrap();
+}
