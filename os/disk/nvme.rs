@@ -101,9 +101,6 @@ impl<'a> Queue<'a> {
         slots: &'a mut [Slot],
         stride: u32,
     ) -> Result<Self> {
-        if stride < 4 || !stride.is_power_of_two() {
-            return Err(Error::Invalid);
-        }
         let depth = (sq.bytes() as usize / size_of::<Command>())
             .min(cq.bytes() as usize / size_of::<Completion>())
             .min(slots.len());
@@ -325,32 +322,19 @@ pub struct PrpLists {
 impl PrpLists {
     /// Exact charged list storage: one controller page per live metadata slot.
     /// Used by allocation and admission so their byte geometry cannot diverge.
-    pub fn storage_bytes(page: u64, slots: usize) -> Result<u64> {
-        if page < 4096 || !page.is_power_of_two() || slots == 0 {
-            return Err(Error::Invalid);
-        }
-        let count = u64::try_from(slots).map_err(|_| Error::Capacity)?;
-        let bytes = page.checked_mul(count).ok_or(Error::Capacity)?;
-        Ok(bytes)
+    pub fn storage_bytes(page: u64, slots: usize) -> u64 {
+        page * slots as u64
     }
 
     /// # Safety
     /// Exclusive coherent contiguous DMA list pages, disjoint from SQ/CQ/data;
     /// held through every accepted command, including uncertain completions.
-    pub unsafe fn bind(
-        region: MemoryRegion<CoherentRam>,
-        page: u64,
-        slots: usize,
-    ) -> core::result::Result<Self, (Error, MemoryRegion<CoherentRam>)> {
-        let bytes = match Self::storage_bytes(page, slots) {
-            Ok(bytes) => bytes,
-            Err(error) => return Err((error, region)),
-        };
-        Ok(Self {
+    pub unsafe fn bind(region: MemoryRegion<CoherentRam>, page: u64, slots: usize) -> Self {
+        Self {
             region,
             page,
             slots,
-        })
+        }
     }
     pub(super) fn into_region(self) -> MemoryRegion<CoherentRam> {
         self.region

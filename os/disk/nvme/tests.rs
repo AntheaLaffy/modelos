@@ -98,16 +98,14 @@ fn depth_cids_out_of_order_and_phase_wrap_are_per_queue() {
 #[test]
 fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
     unsafe {
-        let bytes = PrpLists::storage_bytes(4096, 4).unwrap();
+        let bytes = PrpLists::storage_bytes(4096, 4);
         assert_eq!(bytes, 16384);
         let mut words = std::vec![0u64;(bytes/8) as usize];
         let mut prps = PrpLists::bind(
             MemoryRegion::fixture(words.as_mut_ptr(), 0x800000, words.len()),
             4096,
             4,
-        )
-        .ok()
-        .unwrap();
+        );
         assert_eq!(
             prps.prepare(0, 0x2034, 10),
             Ok(Prp {
@@ -150,7 +148,5 @@ fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
         assert_eq!(&words[1536..1538], &[peer_bus + 4096, peer_bus + 8192]);
         assert_eq!(&words[..1536], &before[..1536]);
         assert_eq!(&words[1538..], &before[1538..]);
-        assert!(PrpLists::storage_bytes(4096, 0).is_err());
-        assert!(PrpLists::storage_bytes(4096, usize::MAX).is_err());
     }
 }

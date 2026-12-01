@@ -145,12 +145,7 @@ impl Startup {
         let block_bytes = namespace.alignment() as u32;
         let held = self.held.as_mut().ok_or(Refusal::Invalid)?;
         let prp_region = self.prps.take().ok_or(Refusal::Invalid)?;
-        let prps = PrpLists::bind(prp_region, c.page_bytes(), DEPTH).map_err(|(_, region)| {
-            self.prps = Some(region);
-            self.failed = true;
-            report("prp_storage", Refusal::Invalid);
-            Refusal::Invalid
-        })?;
+        let prps = PrpLists::bind(prp_region, c.page_bytes(), DEPTH);
         let transfers = slots::<DmaTransfer>(&mut held[2]);
         let controller = self.controller.take().ok_or(Refusal::Invalid)?;
         let queue = match NvmeBlockQueue::new(controller, prps, Ram, transfers) {
@@ -264,7 +259,7 @@ impl Disk {
                 .map_err(|_| Refusal::Capacity)?;
         let identify = MemoryRegion::allocate_ram(4, 4096, page_bytes)
             .map_err(|_| Refusal::Capacity)?;
-        let prp_bytes = PrpLists::storage_bytes(page_bytes, DEPTH).map_err(|_| Refusal::Invalid)?;
+        let prp_bytes = PrpLists::storage_bytes(page_bytes, DEPTH);
         let prps = MemoryRegion::allocate_ram(4, prp_bytes, page_bytes)
             .map_err(|_| Refusal::Capacity)?;
 
