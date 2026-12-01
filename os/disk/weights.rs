@@ -328,8 +328,8 @@ pub struct Plan {
 impl Plan {
     /// The command for one load: a sector-aligned span of `source.bytes`
     /// starting at the sector at or below `source.offset`, whole sectors
-    /// long, and no longer reachable past `capacity`.
-    pub fn of(source: FileRange, capacity: u64) -> Result<Self> {
+    /// long.
+    pub fn of(source: FileRange) -> Result<Self> {
         let first = source.offset & !511;
         // A sector offset is under the arena's one-sector front pad.
         let leading = (source.offset - first) as usize;
@@ -337,7 +337,6 @@ impl Plan {
             .bytes
             .checked_add(leading as u64 + 511)
             .map(|n| n & !511)
-            .filter(|n| first.checked_add(*n).is_some_and(|end| end <= capacity))
             .ok_or(Error::Invalid)?;
         Ok(Self {
             leading,
@@ -430,7 +429,7 @@ impl ReadLanes {
             return Ok(None);
         };
         let slot = self.slots[lane].as_mut().unwrap();
-        let planned = Plan::of(source, disk.capacity)?;
+        let planned = Plan::of(source)?;
         let from = disk._pin.as_ref().unwrap();
         let mut target = slot
             .bounce

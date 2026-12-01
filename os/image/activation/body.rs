@@ -1481,15 +1481,7 @@ impl Body {
             }
             // The source is the disk this load comes from: the metadata disk
             // for a payload span, the weight source for a logical one.
-            let capacity = if weight {
-                self.weight_disk.as_ref().ok_or(Error::State)?.capacity
-            } else {
-                self.part
-                    .offset
-                    .checked_add(self.part.bytes)
-                    .ok_or(Error::Capacity)?
-            };
-            let planned = Plan::of(source, capacity)?;
+            let planned = Plan::of(source)?;
             read.leading = planned.leading;
             read.logical = planned.logical;
             read.transfer = planned.transfer;
