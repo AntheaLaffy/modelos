@@ -32,7 +32,6 @@ use modelos_core::{
 /// through its device fence.
 pub struct Preparation<'a, G: Copy + Eq> {
     image: ObjectId,
-    worker_copy_max: usize,
     template: UnsafeCell<Option<TemplateStorage<'a>>>,
     // The original charged CPU arenas. Only the exclusive owner reborrows
     // them after every installed template reader and Step ticket is gone.
@@ -88,7 +87,7 @@ impl StepStorage {
 }
 impl<'a, G: Copy + Eq> Preparation<'a, G> {
     pub fn new(image: ObjectId, preparation: PreparationHandoff<'a>) -> Result<Self> {
-        let (template, supplied_slots, worker_copy_max) = preparation.into_parts();
+        let (template, supplied_slots, _) = preparation.into_parts();
         let (descriptors, push, relocations) = template.into_parts();
         let (_, descriptors) = required(descriptors)?;
         let (_, push) = required(push)?;
@@ -139,7 +138,6 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         let slots = BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1]);
         Ok(Self {
             image,
-            worker_copy_max,
             template: UnsafeCell::new(Some(template)),
             template_memory,
             slots,
@@ -152,9 +150,6 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         &self.slots
     }
 
-    pub(crate) fn worker_copy_max(&self) -> usize {
-        self.worker_copy_max
-    }
     /// # Safety
     /// The owner keeps the installed recording until its last ticket retires.
     pub(crate) unsafe fn cached(&self, geometry: G) -> Option<&InstalledProgram<'a>> {
