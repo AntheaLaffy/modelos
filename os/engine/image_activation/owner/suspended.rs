@@ -289,7 +289,9 @@ impl Owner {
             },
             suspended: Some(pause),
         };
-        self.retained_activations.as_mut().unwrap().suspend(wake);
+        let retained = self.retained_activations.as_mut().unwrap();
+        retained.waking.retain(|&(id, _)| id != instance);
+        retained.suspended.push(wake);
         self.restoring = None;
         self.current_source = None;
         self.restore_failed = false;

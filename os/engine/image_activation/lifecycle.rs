@@ -275,15 +275,6 @@ impl Completed {
             .as_ref()
             .is_some_and(Resources::park_needs_ram)
     }
-    /// A Ready Instance's growth that found no backing and waits for RAM.
-    fn growth_waits(&self) -> bool {
-        self.growth_wait.is_some()
-            && !self.growing
-            && self.operation.is_none()
-            && !self.pressure
-            && !self.evicting_ram
-            && !self.retiring
-    }
     /// Whether a growth keeps the weights mapped for its wake
     /// (`Upload::rejoin`): when it extends the held KV in place (`ReservedState::in_place`), whose grown
     /// state was reserved beside them. A park that drops them lets another
@@ -850,7 +841,7 @@ pub struct Retained {
     slots: Vec<Completed>,
     /// Evicted Images taken for a wake, with the RAM they need back: held
     /// out of the RAM caches until the woken Image returns here (`push`).
-    waking: Vec<(u64, u64)>,
+    pub(crate) waking: Vec<(u64, u64)>,
     /// The last RAM refusal named (Instance, need), so a refusal repeated
     /// pass after pass is one line until it changes or the wake goes.
     refused: Option<(u64, u64)>,
@@ -914,16 +905,9 @@ impl Retained {
     /// under way. Its VRAM and RAM come back only once it finishes, so a
     /// placement decided before then sees a part of what it frees.
     pub fn settling(&self, exclude: u64) -> bool {
-        neighbour_settling(
-            self.slots.iter().map(|owner| {
-                (
-                    owner.instance,
-                    owner.pressure || owner.draining,
-                    owner.evicting_ram,
-                )
-            }),
-            exclude,
-        )
+        self.slots.iter().any(|owner| {
+            owner.instance != exclude && (owner.pressure || owner.draining || owner.evicting_ram)
+        })
     }
     /// Source tokens follow catalogue slots, never the registry list head.
     pub unsafe fn fork_source(
@@ -961,7 +945,14 @@ impl Retained {
                         owner.draining = true;
                     }
                 }
-                (owner.park_needs_ram(), owner.growth_waits())
+                // A Ready Instance's growth that found no backing waits for RAM.
+                let growth_wait = owner.growth_wait.is_some()
+                    && !owner.growing
+                    && owner.operation.is_none()
+                    && !owner.pressure
+                    && !owner.evicting_ram
+                    && !owner.retiring;
+                (owner.park_needs_ram(), growth_wait)
             };
             crate::platform::objects::act_for(previous);
             // Saving retained state has the same real RAM admission as a
@@ -1581,11 +1572,6 @@ impl Retained {
                     .filter_map(|wake| wake.image.instance()),
             )
     }
-    pub(crate) fn suspend(&mut self, wake: Wake) {
-        let instance = wake.image.instance();
-        self.waking.retain(|(id, _)| Some(*id) != instance);
-        self.suspended.push(wake);
-    }
     /// A yielded pipeline still requests the original reclaim paths. A
     /// neighbour that becomes idle can park even while no activation fits.
     pub(crate) unsafe fn reclaim_suspended(&mut self) -> bool {
@@ -1899,11 +1885,4 @@ fn at_step_boundary(step_in_flight: bool, state: crate::InstanceState) -> bool {
             state,
             crate::InstanceState::Ready | crate::InstanceState::Retained
         )
-}
-
-/// `Retained::settling` over (instance, pressure, RAM eviction) rows.
-fn neighbour_settling(owners: impl Iterator<Item = (u64, bool, bool)>, exclude: u64) -> bool {
-    owners
-        .into_iter()
-        .any(|(instance, pressure, evicting)| instance != exclude && (pressure || evicting))
 }
