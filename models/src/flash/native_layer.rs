@@ -24,7 +24,6 @@ pub fn decode_layer(
     model: &Model<'_>,
     layer: u32,
     self_commit: bool,
-    hits: bool,
     out: &mut [u8],
 ) -> Result<(usize, NativeLayerBuffers)> {
     let g = model.geometry();
@@ -53,7 +52,7 @@ pub fn decode_layer(
     } else {
         decode_gdn_buffer::OUTPUT
     } as usize];
-    let n = decode_ffn(model, layer, hits, &mut bytes)?;
+    let n = decode_ffn(model, layer, &mut bytes)?;
     let mut ffn = [Operand::default(); 16];
     writer.append(
         &Graph::parse(&bytes[..n])?,

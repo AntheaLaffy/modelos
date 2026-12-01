@@ -1,29 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! Original hit accumulation and routed/shared sum, after the owner's rendezvous.
+//! Original routed/shared sum, after the owner's rendezvous.
 use super::*;
-pub const ADD_KEY: &str = "15add_hits_kernelEPfPKfPKiS6_i";
 pub const COMBINE_KEY: &str = "16combine_k10_vec4EPK6float4PKfS4_PS2_l";
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct AddHits {
-    pub parts: u64,
-    pub hits: u64,
-    pub destinations: u64,
-    pub count: u64,
-    pub width: u32,
-}
-impl AddHits {
-    pub fn parameters(&self) -> Parameters {
-        let mut bytes = Arguments::new();
-        bytes.wide(self.parts);
-        bytes.wide(self.hits);
-        bytes.wide(self.destinations);
-        bytes.wide(self.count);
-        bytes.word(self.width);
-        Parameters(bytes)
-    }
-}
-
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Combine {
@@ -45,12 +23,6 @@ impl Combine {
     }
 }
 
-pub(in crate::flash) struct Hits<'a> {
-    pub output: MappedRange<'a>,
-    /// Existing device table: count <= rows*10; distinct destinations < rows*10.
-    pub destinations: MappedRange<'a>,
-    pub count: MappedRange<'a>,
-}
 pub(in crate::flash) struct CombineInput<'a> {
     pub rows: u32,
     pub parts: MappedRange<'a>,
@@ -58,7 +30,6 @@ pub(in crate::flash) struct CombineInput<'a> {
     /// Original shared Expert output, already sigmoid scaled.
     pub shared: MappedRange<'a>,
     pub output: MappedRange<'a>,
-    pub hits: Option<Hits<'a>>,
 }
 impl super::super::Model<'_> {
     pub(in crate::flash) fn native_combine_calls(
@@ -89,36 +60,6 @@ impl super::super::Model<'_> {
                 .ok_or(Error::Missing)
         };
         let combine_role = role(COMBINE_KEY)?;
-        let add = if let Some(h) = &p.hits {
-            let hits = h.output.head(parts.bytes())?;
-            let destinations = h.destinations.head(u64::from(p.rows) * 10 * 4)?;
-            let count = h.count.head(4)?;
-            if (hits.address() | destinations.address() | count.address()) & 3 != 0 {
-                return Err(Error::Invalid);
-            }
-
-            Some((
-                role(ADD_KEY)?,
-                AddHits {
-                    parts: parts.address(),
-                    hits: hits.address(),
-                    destinations: destinations.address(),
-                    count: count.address(),
-                    width: g.n,
-                }
-                .parameters(),
-            ))
-        } else {
-            None
-        };
-        if let Some((role, args)) = add {
-            sink(args.0.call_with(
-                role,
-                [g.n.div_ceil(256).min(8), p.rows * 10, 1],
-                [256, 1, 1],
-                0,
-            ))?;
-        }
         let args = Combine {
             parts: parts.address(),
             weights: weights.address(),

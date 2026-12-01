@@ -190,7 +190,7 @@ impl<'a> FlashSlot<'a> {
         }
         self.conversation_writing(request, bank, work.position)?;
         let frame = self.native_execution.ok_or(Error::State)?;
-        let window = frame.window(self.model(), tokens, work.position, tokens.len() == 1, false)?;
+        let window = frame.window(self.model(), tokens, work.position, tokens.len() == 1)?;
         // Catch up accepted rows even when this plan asks for no new drafts.
         let mtp = frame.mtp(self.model(), Work { count: 1, ..work })?;
         self.prepare_native_window_inner(window, mtp, drafts, batch, serial, nodes, true)

@@ -533,7 +533,6 @@ impl<'a> NativeExecutionFrame<'a> {
         tokens: &[u32],
         position: u32,
         self_commit: bool,
-        hits: bool,
     ) -> Result<NativeWindowFrame<'a>> {
         NativeWindowFrame::initialize(
             self.layout.window,
@@ -541,7 +540,6 @@ impl<'a> NativeExecutionFrame<'a> {
             tokens,
             position,
             self_commit,
-            hits,
             self.cpu(self.layout.window_host),
             range(self.host, self.layout.window_host)?,
             range(self.workspace, self.layout.window_device)?,
@@ -557,7 +555,6 @@ impl<'a> NativeExecutionFrame<'a> {
         tokens: &[u32],
         positions: &[u32],
         self_commit: bool,
-        hits: bool,
     ) -> Result<NativeWindowFrame<'a>> {
         NativeWindowFrame::initialize_rows(
             self.layout.window,
@@ -565,7 +562,6 @@ impl<'a> NativeExecutionFrame<'a> {
             tokens,
             positions.iter().copied(),
             self_commit,
-            hits,
             self.cpu(self.layout.window_host),
             range(self.host, self.layout.window_host)?,
             range(self.workspace, self.layout.window_device)?,

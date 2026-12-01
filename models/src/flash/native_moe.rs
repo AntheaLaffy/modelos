@@ -294,7 +294,7 @@ mod grouped_tests;
 
 #[path = "native_combine.rs"]
 mod combine;
-pub(in crate::flash) use combine::{CombineInput, Hits};
+pub(in crate::flash) use combine::CombineInput;
 
 pub(crate) const EXPERT_QUANTIZE_KEY: &str = "20quantize_q8_1_kernelEPKfP10block_q8_1x";
 #[repr(C)]

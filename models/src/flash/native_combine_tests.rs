@@ -21,11 +21,10 @@ a=OriginalPrograms(c['prefill_executable'],r/'capture-linked',r/'family/programs
 out=[]
 for rows in (1,2,4,5,6):
  p=next(p for p in a.programs['programs'] if p['name'].startswith(f'window-{rows}-'))
- for ident in ('add_hits_kernel','combine_k10_vec4'):
-  call=next(v for v in a.invocations(p['name'],tolerate_missing=True,ordinals=set(range(256))) if ident in v['name'])
-  pub=next(v for v in p['publications'] if v['seq']==call['publication'])
-  size=max(off+n for _,off,n in call['layout']);raw=a.parameter_bytes(pub,call['constant0']+0x380,size)
-  out.append(dict(rows=rows,name=call['name'],parameters=list(raw),layout=call['layout'],grid=call['grid'],block=call['block'],hit=ident=='add_hits_kernel'))
+ call=next(v for v in a.invocations(p['name'],tolerate_missing=True,ordinals=set(range(256))) if 'combine_k10_vec4' in v['name'])
+ pub=next(v for v in p['publications'] if v['seq']==call['publication'])
+ size=max(off+n for _,off,n in call['layout']);raw=a.parameter_bytes(pub,call['constant0']+0x380,size)
+ out.append(dict(rows=rows,name=call['name'],parameters=list(raw),layout=call['layout'],grid=call['grid'],block=call['block']))
 print(json.dumps(out))
 "#).output().unwrap();
         assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
@@ -33,11 +32,10 @@ print(json.dumps(out))
     })
 }
 #[test]
-fn native_combine_argument_data_keeps_original_hit_add_and_vector_sum() {
-    assert_eq!(core::mem::size_of::<AddHits>(), 40);
+fn native_combine_argument_data_keeps_the_original_vector_sum() {
     assert_eq!(core::mem::size_of::<Combine>(), 40);
     let calls = source().as_array().unwrap();
-    assert_eq!(calls.len(), 10);
+    assert_eq!(calls.len(), 5);
     for call in calls {
         let mut raw: Vec<u8> = call["parameters"]
             .as_array()
@@ -47,29 +45,17 @@ fn native_combine_argument_data_keeps_original_hit_add_and_vector_sum() {
             .collect();
         let original = raw.len();
         raw.resize(40, 0);
-        if call["hit"] == true {
-            let args = crate::flash::record::<AddHits>(&raw, 0).unwrap();
-            assert_eq!(args.parameters().bytes(), &raw[..original]);
-            assert_eq!(args.width, 2560);
-            assert!(call["name"].as_str().unwrap().ends_with(ADD_KEY));
-            assert_eq!(
-                call["grid"],
-                serde_json::json!([8, call["rows"].as_u64().unwrap() * 10, 1])
-            );
-            assert_eq!(call["block"], serde_json::json!([256, 1, 1]));
-        } else {
-            let args = crate::flash::record::<Combine>(&raw, 0).unwrap();
-            assert_eq!(args.parameters().bytes(), &raw[..original]);
-            assert_eq!(args.vectors, 640);
-            assert!(call["name"].as_str().unwrap().ends_with(COMBINE_KEY));
-            assert_eq!(call["grid"], serde_json::json!([5, call["rows"], 1]));
-            assert_eq!(call["block"], serde_json::json!([128, 1, 1]));
-        }
+        let args = crate::flash::record::<Combine>(&raw, 0).unwrap();
+        assert_eq!(args.parameters().bytes(), &raw[..original]);
+        assert_eq!(args.vectors, 640);
+        assert!(call["name"].as_str().unwrap().ends_with(COMBINE_KEY));
+        assert_eq!(call["grid"], serde_json::json!([5, call["rows"], 1]));
+        assert_eq!(call["block"], serde_json::json!([128, 1, 1]));
         for (i, field) in call["layout"].as_array().unwrap().iter().enumerate() {
             assert_eq!(field[1], serde_json::json!(i * 8));
             assert_eq!(
                 field[2],
-                serde_json::json!(if call["hit"] == true && i == 4 { 4 } else { 8 })
+                serde_json::json!(8)
             );
         }
     }

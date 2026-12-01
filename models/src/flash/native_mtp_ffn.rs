@@ -158,7 +158,7 @@ pub fn draft_ffn(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         (
             "native_combine",
             segment::EXPERTS,
-            &[b(PARTS), b(WEIGHTS), b(SHARED), b(OUTPUT), c(0)],
+            &[b(PARTS), b(WEIGHTS), b(SHARED), b(OUTPUT)],
         ),
     ] {
         w.once(op, 0, segment, operands)?;

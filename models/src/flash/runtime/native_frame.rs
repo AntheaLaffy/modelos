@@ -20,8 +20,6 @@ pub(crate) enum NativeHost {
     RouteIds,
     Input,
     Routed,
-    HitDestinations,
-    HitCount,
     Keep,
 }
 #[derive(Clone, Copy)]
@@ -33,9 +31,8 @@ pub(crate) struct NativeLayerLayout {
     pub ports: NativeLayerBuffers,
     arena: Span,
     hidden: Span,
-    hits: Span,
     graph: Span,
-    fields: [Span; 6],
+    fields: [Span; 4],
 }
 pub(super) fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
     let part = part.align_to(256).map_err(|_| Error::Capacity)?;
@@ -65,7 +62,7 @@ impl NativeLayerLayout {
             .geometry()
             .map_err(|_| Error::Invalid)?;
         let mut raw = [0; arch::GRAPH_BYTES];
-        let (n, ports) = arch::decode_layer(model, layer, false, false, &mut raw)?;
+        let (n, ports) = arch::decode_layer(model, layer, false, &mut raw)?;
         let graph = Graph::parse(&raw[..n])?;
         let mut offsets = [0; MAX_BUFFERS];
         let arena_bytes = graph.layout(capacity, &mut offsets)?;
@@ -81,18 +78,15 @@ impl NativeLayerLayout {
         )?;
         let entries = u64::from(capacity) * u64::from(g.top_k);
         let rows = u64::from(capacity) * u64::from(g.n);
-        let hits = append(&mut device, array::<f32>(entries * u64::from(g.n))?)?;
         let mut host = empty;
         // Only GDN has a self-commit branch; QSA shares it across both modes.
-        let variants = if ports.gdn_commit.is_some() { 4 } else { 2 };
+        let variants = if ports.gdn_commit.is_some() { 2 } else { 1 };
         let graph = append(&mut host, array::<u8>(variants * arch::GRAPH_BYTES as u64)?)?;
-        let mut fields = [Span::default(); 6];
+        let mut fields = [Span::default(); 4];
         for (slot, part) in fields.iter_mut().zip([
             array::<i32>(entries)?,
             array::<f32>(rows)?,
             array::<f32>(entries * u64::from(g.n))?,
-            array::<i32>(entries)?,
-            array::<i32>(1)?,
             array::<i32>(1)?,
         ]) {
             *slot = append(&mut host, part)?;
@@ -105,7 +99,6 @@ impl NativeLayerLayout {
             ports,
             arena,
             hidden,
-            hits,
             graph,
             fields,
         })
@@ -115,7 +108,7 @@ impl NativeLayerLayout {
         let graphs = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
         graphs.fill(0);
         for (variant, bytes) in graphs.chunks_exact_mut(arch::GRAPH_BYTES).enumerate() {
-            arch::decode_layer(model, self.layer, variant & 2 != 0, variant & 1 != 0, bytes)?;
+            arch::decode_layer(model, self.layer, variant != 0, bytes)?;
         }
         Ok(())
     }
@@ -129,7 +122,6 @@ impl NativeLayerLayout {
 pub(crate) struct NativeLayerFrame<'a> {
     pub(super) layout: NativeLayerLayout,
     rows: u32,
-    hits: bool,
     graph: Graph<'a>,
     host: MappedRange<'a>,
     device: MappedRange<'a>,
@@ -146,7 +138,6 @@ impl<'a> NativeLayerFrame<'a> {
         layout: NativeLayerLayout,
         rows: u32,
         self_commit: bool,
-        hits: bool,
         cpu: &'a mut [u8],
         host: MappedRange<'a>,
         device: MappedRange<'a>,
@@ -178,7 +169,7 @@ impl<'a> NativeLayerFrame<'a> {
             .add(layout.host(NativeHost::Keep).offset as usize)
             .cast::<u32>()
             .write(1);
-        let variant = usize::from(self_commit && layout.ports.gdn_commit.is_some()) * 2 + usize::from(hits);
+        let variant = usize::from(self_commit && layout.ports.gdn_commit.is_some());
         let start = layout.graph.offset as usize + variant * arch::GRAPH_BYTES;
         let graph = Graph::parse(&cpu[start..][..arch::GRAPH_BYTES])?;
         let mut offsets = [0; MAX_BUFFERS];
@@ -188,7 +179,6 @@ impl<'a> NativeLayerFrame<'a> {
         Ok(Self {
             layout,
             rows,
-            hits,
             graph,
             host,
             device,
@@ -223,11 +213,7 @@ impl<'a> NativeLayerFrame<'a> {
         Ok(GroupWork {
             mixed: self.buffer(self.layout.ports.expert_q81)?,
             hidden: range(self.device, self.layout.hidden)?,
-            output: if self.hits {
-                range(self.device, self.layout.hits)?
-            } else {
-                self.host(NativeHost::Routed)?
-            },
+            output: self.host(NativeHost::Routed)?,
             staged,
             sub16,
         })
@@ -272,9 +258,6 @@ impl Places for NativeLayerPlaces<'_, '_> {
             V::ROUTE_READBACK => self.frame.host(NativeHost::RouteIds)?,
             V::EXPERT_INPUT => self.frame.host(NativeHost::Input)?,
             V::ROUTED_OUTPUT => self.frame.host(NativeHost::Routed)?,
-            V::NATIVE_HITS => range(self.frame.device, self.frame.layout.hits)?,
-            V::NATIVE_HIT_DESTINATIONS => self.frame.host(NativeHost::HitDestinations)?,
-            V::NATIVE_HIT_COUNT => self.frame.host(NativeHost::HitCount)?,
             _ => return self.base.live(layer, role),
         };
         Ok((r.address(), r.bytes()))

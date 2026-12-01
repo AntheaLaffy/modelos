@@ -136,7 +136,6 @@ impl<'a> FlashSlot<'a> {
                 &r.prompt[work.position as usize..work.position as usize + work.count as usize],
                 work.position,
                 work.count == 1,
-                false,
             )?)
         } else {
             None

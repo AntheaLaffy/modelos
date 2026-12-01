@@ -222,7 +222,6 @@ impl<'a> FlashSlot<'a> {
                 &plan.tokens[..plan.rows as usize],
                 &plan.positions[..plan.rows as usize],
                 false,
-                false,
             )
         }?;
         let count = unsafe {

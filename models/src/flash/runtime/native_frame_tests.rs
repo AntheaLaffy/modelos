@@ -27,9 +27,7 @@ fn native_layout_charges_graph_commit_inputs_and_typed_host_buffers() {
                     let l = NativeLayerLayout::new(&model, layer, capacity).unwrap();
                     assert_eq!(l.arena.offset, 0);
                     assert!(l.hidden.offset >= l.arena.bytes);
-                    assert!(l.hits.offset >= l.hidden.offset + l.hidden.bytes);
                     assert_eq!(l.hidden.bytes, u64::from(capacity) * 10 * 20 * 36);
-                    assert_eq!(l.hits.bytes, u64::from(capacity) * 10 * 2560 * 4);
                     assert_eq!(
                         l.host(NativeHost::RouteIds).bytes,
                         u64::from(capacity) * 10 * 4
@@ -38,7 +36,10 @@ fn native_layout_charges_graph_commit_inputs_and_typed_host_buffers() {
                         l.host(NativeHost::Input).bytes,
                         u64::from(capacity) * 2560 * 4
                     );
-                    assert_eq!(l.host(NativeHost::Routed).bytes, l.hits.bytes);
+                    assert_eq!(
+                        l.host(NativeHost::Routed).bytes,
+                        u64::from(capacity) * 10 * 2560 * 4
+                    );
                     let mut end = l.graph.offset + l.graph.bytes;
                     for span in l.fields {
                         assert_eq!(span.offset % 256, 0);

@@ -107,7 +107,7 @@ pub(in crate::flash::runtime) fn exercise(
     slot.conversation_inputs(1, 1, 0).unwrap();
     let frame = slot.native_execution.unwrap();
     let window =
-        unsafe { frame.window_rows(model, &plan.tokens[..3], &plan.positions[..3], false, false) }
+        unsafe { frame.window_rows(model, &plan.tokens[..3], &plan.positions[..3], false) }
             .unwrap();
     for bank in 0..2 {
         let record = unsafe { frame.version_record(bank) }.unwrap();
@@ -248,7 +248,7 @@ pub(in crate::flash::runtime) fn exercise(
     let frame = slot.native_execution.unwrap();
     let unchanged = frame.version(0).unwrap();
     let window =
-        unsafe { frame.window_rows(model, &plan.tokens[..1], &plan.positions[..1], false, false) }
+        unsafe { frame.window_rows(model, &plan.tokens[..1], &plan.positions[..1], false) }
             .unwrap();
     assert!(!window.self_commits());
     sample(&window, cpu, host_va, &[777]);

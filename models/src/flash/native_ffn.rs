@@ -20,8 +20,7 @@ pub mod decode_ffn_buffer {
     pub const COMBINED: u32 = 15;
 }
 /// The owner's GroupPlan supplies published groups and their actual sources.
-/// `hits` describes its original separate GPU-hit output, not a placement choice.
-pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> Result<usize> {
+pub fn decode_ffn(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
     use super::super::vocabulary as V;
     use decode_ffn_buffer::*;
     let g = model.geometry();
@@ -191,17 +190,8 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> 
         b(WEIGHTS),
         b(SHARED),
         b(COMBINED),
-        c(u32::from(hits)),
-        Operand::live(V::NATIVE_HITS),
-        Operand::live(V::NATIVE_HIT_DESTINATIONS),
-        Operand::live(V::NATIVE_HIT_COUNT),
     ];
-    w.once(
-        "native_combine",
-        layer,
-        segment::EXPERTS,
-        &args[..if hits { 8 } else { 5 }],
-    )?;
+    w.once("native_combine", layer, segment::EXPERTS, &args)?;
     if layer == 0 || layer + 1 == g.layers {
         w.once(
             "native_hc_write",

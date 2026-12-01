@@ -216,7 +216,6 @@ impl Trace<'_, '_, '_> {
                     weights: r(1),
                     shared: r(2),
                     output: r(3),
-                    hits: None,
                 },
                 &mut sink,
             ),

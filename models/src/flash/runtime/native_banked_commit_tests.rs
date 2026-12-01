@@ -58,7 +58,6 @@ pub(super) fn exercise(
             &[17, 19, 23],
             [30, 31, 7].into_iter(),
             false,
-            true,
             native.cpu(layout.window_host),
             range(native.host, layout.window_host).unwrap(),
             range(native.workspace, layout.window_device).unwrap(),

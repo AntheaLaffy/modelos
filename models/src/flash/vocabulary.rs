@@ -158,12 +158,9 @@ pub const QSA_KEY_POSITIONS: u32 = 40;
 pub const QSA_QUERY_POSITIONS: u32 = 41;
 pub const QSA_QUERY: u32 = 42;
 pub const QSA_IDS: u32 = 43;
-/// Native FFN products and original hit tables, retained by the round owner.
+/// Native FFN products, retained by the round owner.
 pub const NATIVE_ROUTE_WEIGHTS: u32 = 44;
 pub const NATIVE_SHARED: u32 = 45;
-pub const NATIVE_HITS: u32 = 46;
-pub const NATIVE_HIT_DESTINATIONS: u32 = 47;
-pub const NATIVE_HIT_COUNT: u32 = 48;
 /// Native residual boundary ports, independently of captured input templates.
 pub const NATIVE_RESIDUAL: u32 = 49;
 pub const NATIVE_BLOCK_OUTPUT: u32 = 50;
@@ -687,15 +684,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     weights: range(1)?,
                     shared: range(2)?,
                     output: range(3)?,
-                    hits: if scalar(4)? != 0 {
-                        Some(super::native_moe::Hits {
-                            output: range(5)?,
-                            destinations: range(6)?,
-                            count: range(7)?,
-                        })
-                    } else {
-                        None
-                    },
                 };
                 if let Some(cpu) = &exchange {
                     sequence.wait_external(cpu.x)?;
