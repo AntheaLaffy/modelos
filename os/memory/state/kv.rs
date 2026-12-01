@@ -420,41 +420,6 @@ impl KvBacking {
     }
 }
 
-/// The original logical broker's reason for declining a span. These are
-/// observations, not another admission policy or physical-memory counters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WaitCause {
-    Tokens = 1,
-    Fragmented = 2,
-    Broker = 3,
-}
-fn wait_cause(stats: crate::memory::Stats, wanted: u64) -> WaitCause {
-    if stats.free_bytes < wanted {
-        WaitCause::Tokens
-    } else if stats.largest_free < wanted {
-        WaitCause::Fragmented
-    } else {
-        WaitCause::Broker
-    }
-}
-#[derive(Default)]
-struct ReservationWait {
-    refused: u64,
-    by_cause: [u64; 3],
-    waiting: bool,
-}
-impl ReservationWait {
-    fn refused(&mut self, cause: WaitCause) -> bool {
-        self.refused = self.refused.saturating_add(1);
-        let count = &mut self.by_cause[cause as usize - 1];
-        *count = count.saturating_add(1);
-        self.waiting = true;
-        count.is_power_of_two()
-    }
-    fn resumed(&mut self) -> bool {
-        core::mem::take(&mut self.waiting)
-    }
-}
 /// Owns the real KV extents and the existing logical range/ticket broker.
 /// R is caller-charged deployment metadata capacity, not a model/Request limit.
 /// The caller keeps this non-Copy owner through retirement, including recovery.
@@ -463,7 +428,6 @@ pub struct KvPool<const R: usize> {
     extents: Extents,
     granule: u32,
     ranges: AddressReservations<R>,
-    wait: ReservationWait,
 }
 impl<const R: usize> KvPool<R> {
     /// Consume a pre-reserved backing without allocating or claiming Ready.
@@ -483,7 +447,6 @@ impl<const R: usize> KvPool<R> {
             extents: backing.extents,
             granule: backing.granule,
             ranges,
-            wait: ReservationWait::default(),
         })
     }
     /// The first extent's Object generation, which names this pool: its
@@ -538,30 +501,6 @@ impl<const R: usize> KvPool<R> {
         let span = match self.ranges.reserve(rounded, u64::from(self.granule)) {
             Ok(span) => span,
             Err(error) => {
-                let stats = self.token_stats();
-                let cause = wait_cause(stats, rounded);
-                if self.wait.refused(cause) {
-                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                    crate::log::note(
-                        b"ROLE_KV_RESERVATION_WAIT instance=",
-                        &[
-                            (b"", memory.owner(self.object()).unwrap_or(0)),
-                            (b" now_ns=", unsafe {
-                                crate::platform::envelope::role_now_ns()
-                            }),
-                            (b" object=", u64::from(self.object().slot)),
-                            (b" handle=", u64::from(handle.slot)),
-                            (b" generation=", u64::from(handle.generation)),
-                            (b" request=", u64::from(request)),
-                            (b" need=", rounded),
-                            (b" free_tokens=", stats.free_bytes),
-                            (b" largest_tokens=", stats.largest_free),
-                            (b" refusals=", self.wait.refused),
-                            (b" error=", error as u64),
-                            (b" cause=", cause as u64),
-                        ],
-                    );
-                }
                 return Err(error);
             }
         };
@@ -575,24 +514,6 @@ impl<const R: usize> KvPool<R> {
                 return Err(error);
             }
         };
-        if self.wait.resumed() {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            crate::log::note(
-                b"ROLE_KV_RESERVATION resumed instance=",
-                &[
-                    (b"", memory.owner(self.object()).unwrap_or(0)),
-                    (b" now_ns=", unsafe {
-                        crate::platform::envelope::role_now_ns()
-                    }),
-                    (b" object=", u64::from(self.object().slot)),
-                    (b" handle=", u64::from(handle.slot)),
-                    (b" generation=", u64::from(handle.generation)),
-                    (b" request=", u64::from(request)),
-                    (b" need=", rounded),
-                    (b" refusals=", self.wait.refused),
-                ],
-            );
-        }
         Ok(KvReservation {
             span,
             pins,
@@ -1115,8 +1036,6 @@ mod reservation_wait_tests {
             pool.reserve(&mut m, handle(4), KvDemand::new(5, 4, 4).unwrap()).err(),
             Some(Error::NoSpace)
         );
-        assert!(pool.wait.waiting);
-        assert_eq!(pool.wait.by_cause, [1, 0, 0]);
         for slot in [0, 2] {
             pool.release(&mut m, leases[slot].take().unwrap())
                 .ok()
@@ -1133,14 +1052,11 @@ mod reservation_wait_tests {
             assert_eq!(pool.token_stats(), logical);
             assert_eq!((m.stats(Tier::Ram), m.occupancy()), physical);
         }
-        assert_eq!(pool.wait.refused, 8);
-        assert_eq!(pool.wait.by_cause, [1, 7, 0]);
         assert_eq!(leases[1].as_ref().unwrap().version(), version);
         pool.release(&mut m, leases[1].take().unwrap())
             .ok()
             .unwrap();
         let admitted = pool.reserve(&mut m, handle(4), KvDemand::new(5, 6, 6).unwrap()).unwrap();
-        assert!(!pool.wait.waiting);
         assert_eq!(admitted.capacity(), 12);
         pool.release(&mut m, admitted).ok().unwrap();
         pool.release(&mut m, leases[3].take().unwrap())

@@ -41,7 +41,6 @@ use crate::{
 
 #[cfg(any(feature = "kernel", test))]
 use crate::memory::state::prefix::snapshot::RetiredTransfer;
-use crate::platform::envelope::now_ns as clock;
 struct Frame {
     scope: usize,
     key: Vec<u32>,
@@ -260,10 +259,6 @@ struct Pending {
     restore_error: Option<Error>,
     published: bool,
     source: Tier,
-    started: u64,
-    mapped: u64,
-    copied: u64,
-    device_ns: u64,
     lease: Option<index::PrefixLease>,
     transfer: Option<Transfer>,
     step: Option<Step<'static, 1>>,
@@ -281,10 +276,6 @@ impl Pending {
             restore_error: None,
             published: false,
             source: Tier::Ram,
-            started: clock(),
-            mapped: 0,
-            copied: 0,
-            device_ns: 0,
             lease: None,
             transfer: None,
             step: None,
@@ -314,7 +305,7 @@ impl Pending {
         match transfer.cancel(memory) {
             Ok(Some(snapshot)) => {
                 frame.snapshot = Some(snapshot);
-                self.finish_restore(frame, Ok(()), 0)?;
+                self.finish_restore(frame, Ok(()))?;
             }
             Ok(None) => {
                 index::finish_save(frame.entry(), false).map_err(|_| Error::Engine)?;
@@ -336,7 +327,6 @@ impl Pending {
         &mut self,
         frame: &mut Frame,
         adoption: Result<()>,
-        busy_ns: u64,
     ) -> Result<bool> {
         // A cancelled or fenced copy no longer borrows the snapshot.
         // Report any adoption failure after retiring the mapping.
@@ -345,8 +335,6 @@ impl Pending {
             index::remove(frame.entry()).map_err(|_| Error::State)?;
         }
         self.restore_error = adoption.err();
-        self.copied = clock();
-        self.device_ns = busy_ns;
         self.done = true;
         Ok(true)
     }
@@ -576,11 +564,9 @@ impl Store {
         ticket: u64,
     ) -> Result<PrefixPublish> {
         if !self.enabled() || scope == 0 || self.pending.is_some() || self.disk_busy() {
-            self.decision(b"busy_or_disabled", work, 0, 0);
             return Ok(PrefixPublish::Skipped);
         }
         let Some(full) = native.checkpoint_layout(work, StateCopy::Save)? else {
-            self.decision(b"no_layout", work, 0, 0);
             return Ok(PrefixPublish::Skipped);
         };
         let prompt = native.prompt(work)?;
@@ -599,12 +585,6 @@ impl Store {
                     native.checkpoint_layout(work, StateCopy::SavePrefix(n))
                 })?
             else {
-                self.decision(
-                    b"no_prefix_layout",
-                    work,
-                    full.version.position,
-                    u64::from(n),
-                );
                 return Ok(PrefixPublish::Skipped);
             };
             n = at;
@@ -667,7 +647,6 @@ impl Store {
                 self.pending = Some(Pending::new(Kind::Save, slot, work, ticket));
                 return Ok(PrefixPublish::Pending(ticket));
             }
-            self.decision(b"host_budget", work, full.version.position, estimate);
             n /= 2; // Capacity selection, independent of model outputs or timing.
         }
         Ok(PrefixPublish::Skipped)
@@ -735,7 +714,6 @@ impl Store {
             return Ok(PrefixPublish::Pending(ticket));
         }
         let result = if op.published {
-            Self::record_timing(op);
             PrefixPublish::Published
         } else {
             PrefixPublish::Skipped
@@ -758,7 +736,6 @@ impl Store {
         } else if op.cancelled {
             Ok(PrefixRestore::Miss)
         } else {
-            Self::record_timing(op);
             Ok(PrefixRestore::Restored(PrefixReceipt {
                 consumed: self.frames[op.slot]
                     .snapshot
@@ -817,7 +794,7 @@ impl Store {
         }
         let disk = self
             .service_cache(space, serial, retired)
-            .map_err(|error| self.service_error(b"cache", error))?;
+            ?;
         if disk.blocked || self.disk_busy() {
             return Ok(disk.progress);
         }
@@ -842,7 +819,7 @@ impl Store {
             self.pending = Some(op);
             return result
                 .map(|progress| progress || disk.progress)
-                .map_err(|error| self.service_error(b"pending", error));
+                ;
         }
         for f in &mut self.frames {
             if f.valid || !f.entry.cache.is_null() {
@@ -876,7 +853,7 @@ impl Store {
                 f.planned = false;
                 if op.kind == Kind::Restore {
                     op.cancelled = true;
-                    unsafe { op.finish_restore(f, Ok(()), 0) }?;
+                    unsafe { op.finish_restore(f, Ok(())) }?;
                 } else {
                     op.done = true;
                 }
@@ -902,7 +879,7 @@ impl Store {
             if op.cancelled {
                 f.planned = false;
                 if op.kind == Kind::Restore {
-                    return op.finish_restore(f, Ok(()), 0);
+                    return op.finish_restore(f, Ok(()));
                 }
                 op.done = true;
                 return Ok(true);
@@ -915,7 +892,7 @@ impl Store {
             if !can_reserve || f.refs.try_reserve_exact(needed).is_err() {
                 if op.kind == Kind::Restore {
                     op.cancelled = true;
-                    return op.finish_restore(f, Ok(()), 0);
+                    return op.finish_restore(f, Ok(()));
                 }
                 f.planned = false;
                 op.done = true;
@@ -927,7 +904,6 @@ impl Store {
             }
             let mut installed = false;
             let prepared = (|| {
-                op.mapped = clock();
                 let copy = match op.kind {
                     Kind::Save => StateCopy::SavePrefix(f.layout.version.position as u32),
                     Kind::Restore => {
@@ -1106,7 +1082,7 @@ impl Store {
                 }
                 _ => Err(Error::State),
             };
-            return op.finish_restore(f, adoption, completion.busy_ns);
+            return op.finish_restore(f, adoption);
         }
         Ok(true)
     }
@@ -1125,8 +1101,6 @@ impl Store {
         if !copied {
             return Err(Error::Engine);
         }
-        op.copied = clock();
-        op.device_ns = completion.busy_ns;
         Ok(())
     }
 
@@ -1142,86 +1116,6 @@ impl Store {
             f.frame.space.payload_bytes,
         );
         Ok(())
-    }
-    fn service_error(&self, phase: &[u8], error: Error) -> Error {
-        #[cfg(all(target_os = "none", not(test)))]
-        {
-            use crate::log::{put, put_hex};
-            let mut line = [0u8; 512];
-            let mut at = put(&mut line, 0, b"ROLE_PREFIX_SERVICE_ERROR phase=");
-            at = put(&mut line, at, phase);
-            at = put(&mut line, at, b" code=");
-            at = put_hex(&mut line, at, error as u64);
-            for (name, op) in [
-                (b" pending" as &[u8], self.pending.as_ref()),
-            ] {
-                let Some(op) = op else { continue };
-                for (suffix, value) in [
-                    (b"_ticket=" as &[u8], op.ticket),
-                    (b"_kind=", u64::from(op.kind == Kind::Restore)),
-                    (b"_slot=", op.slot as u64),
-                    (b"_done=", u64::from(op.done)),
-                    (b"_refs=", self.frames[op.slot].refs.len() as u64),
-                ] {
-                    at = put(&mut line, at, name);
-                    at = put(&mut line, at, suffix);
-                    at = put_hex(&mut line, at, value);
-                }
-            }
-            at = put(&mut line, at, b"; original_owners_retained\n");
-            unsafe { crate::log::write_bytes(&line[..at]) };
-        }
-        #[cfg(not(all(target_os = "none", not(test))))]
-        let _ = phase;
-        error
-    }
-    fn record_timing(op: &Pending) {
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        {
-            use crate::log::{put, put_hex, ring};
-            let mut line = [0u8; 320];
-            let mut at = put(&mut line, 0, b"ROLE_PREFIX_TRANSFER");
-            for (label, value) in [
-                (b" request=" as &[u8], u64::from(op.work.request)),
-                (b" ticket=", op.ticket),
-                (b" map_ns=", op.mapped.saturating_sub(op.started)),
-                (b" copy_ns=", op.copied.saturating_sub(op.mapped)),
-                (b" unmap_ns=", clock().saturating_sub(op.copied)),
-                (b" device_ns=", op.device_ns),
-            ] {
-                at = put(&mut line, at, label);
-                at = put_hex(&mut line, at, value);
-            }
-            at = put(&mut line, at, b"; owner_wall_phases_device_overlaps_copy\n");
-            ring::record(&line[..at]);
-        }
-        #[cfg(not(all(feature = "kernel", target_os = "none")))]
-        let _ = op;
-    }
-    // This describes an existing skipped decision, never a completed transfer.
-    fn decision(&self, reason: &[u8], work: Work, position: u64, needed: u64) {
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        unsafe {
-            use crate::log::{put, put_hex};
-            let mut line = [0u8; 256];
-            let mut at = put(&mut line, 0, b"ROLE_PREFIX_PLAN skipped reason=");
-            at = put(&mut line, at, reason);
-            for (label, value) in [
-                (b" request=" as &[u8], u64::from(work.request)),
-                (b" position=", position),
-                (b" needed=", needed),
-                (b" limit=", self.ram_capacity()),
-                (b" charged=", self.bytes()),
-            ] {
-                at = put(&mut line, at, label);
-                at = put_hex(&mut line, at, value);
-            }
-            at = put(&mut line, at, b"; decision_only\n");
-            line[at.min(line.len() - 1)] = 0;
-            crate::platform::envelope::write_str(line.as_ptr());
-        }
-        #[cfg(not(all(feature = "kernel", target_os = "none")))]
-        let _ = (reason, work, position, needed);
     }
     fn record(what: &[u8], work: Work, tokens: u64, bytes: u64) {
         #[cfg(all(feature = "kernel", target_os = "none"))]
@@ -1746,10 +1640,6 @@ mod mapping_lifetime_tests {
                         restore_error: None,
                         published: true,
                         source: Tier::Ram,
-                        started: clock(),
-                        mapped: 0,
-                        copied: 0,
-                        device_ns: 0,
                         lease: None,
                         transfer: None,
                         step: None,
