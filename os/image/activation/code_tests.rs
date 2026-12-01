@@ -316,3 +316,38 @@ fn registry_finds_one_entry_and_refuses_missing_or_differently_bound_aliases() {
         assert_eq!(Registry { entries: &[], functions: &[] }.largest_constant_bank(), None);
     });
 }
+
+#[test]
+fn graph_program_layout_places_programs_then_requests_after_the_bindings() {
+    let layout = GraphProgramLayout::new(3).unwrap();
+    let bindings = core::mem::size_of::<crate::image::KernelBinding<'_>>() * 3;
+    assert!(layout.programs >= bindings);
+    assert_eq!(layout.programs % core::mem::align_of::<crate::image::Program<'_>>(), 0);
+    assert!(
+        layout.requests
+            >= layout.programs + core::mem::size_of::<crate::image::Program<'_>>() * 3
+    );
+    assert_eq!(layout.requests % core::mem::align_of::<memory::Ask>(), 0);
+    // One code allocation per Program plus state, local and Acceptance's two.
+    assert_eq!(layout.request_count, 8);
+    assert!(
+        layout.layout.size()
+            >= layout.requests + core::mem::size_of::<memory::Ask>() * layout.request_count
+    );
+    assert_eq!(layout.layout.size() % layout.layout.align(), 0);
+}
+
+#[test]
+fn graph_program_layout_refuses_a_count_that_overflows() {
+    assert!(matches!(
+        GraphProgramLayout::new(usize::MAX),
+        Err(Error::Capacity)
+    ));
+}
+
+#[test]
+fn only_missing_room_is_capacity_and_other_memory_refusals_are_engine() {
+    assert!(matches!(room(memory::Error::NoSpace), Error::Capacity));
+    assert!(matches!(room(memory::Error::Capacity), Error::Capacity));
+    assert!(matches!(room(memory::Error::Invalid), Error::Engine));
+}
