@@ -21,46 +21,45 @@
 
 use core::ffi::{c_char, c_int, c_long, c_ulong, c_void};
 use core::ptr;
-
-
+type V = *mut c_void;
+type S = *const c_char;
+type M = *mut c_char;
 // The role has no file descriptors, filesystem, or separate mappings.
-#[no_mangle] pub unsafe extern "C" fn read(_: c_int, _: *mut c_void, _: c_ulong) -> c_long { 0 }
-#[no_mangle] pub unsafe extern "C" fn open(_: *const c_char, _: c_int) -> c_int { -1 }
-#[no_mangle] pub unsafe extern "C" fn close(_: c_int) -> c_int { -1 }
-#[no_mangle] pub unsafe extern "C" fn poll(_: *mut c_void, _: c_ulong, _: c_int) -> c_int { 0 }
-#[no_mangle] pub unsafe extern "C" fn munmap(_: *mut c_void, _: usize) -> c_int { -1 }
-#[no_mangle] pub unsafe extern "C" fn open64(_: *const c_char, _: c_int) -> c_int { -1 }
-#[no_mangle] pub unsafe extern "C" fn lseek64(_: c_int, _: i64, _: c_int) -> i64 { -1 }
-#[no_mangle] pub unsafe extern "C" fn fstat64(_: c_int, _: *mut c_void) -> c_int { -1 }
-#[no_mangle] pub unsafe extern "C" fn stat64(_: *const c_char, _: *mut c_void) -> c_int { -1 }
-#[no_mangle] pub unsafe extern "C" fn readlink(_: *const c_char, _: *mut c_char, _: usize) -> isize { -1 }
-
+#[no_mangle] pub extern "C" fn read(_: c_int, _: V, _: c_ulong) -> c_long { 0 }
+#[no_mangle] pub extern "C" fn open(_: S, _: c_int) -> c_int { -1 }
+#[no_mangle] pub extern "C" fn close(_: c_int) -> c_int { -1 }
+#[no_mangle] pub extern "C" fn poll(_: V, _: c_ulong, _: c_int) -> c_int { 0 }
+#[no_mangle] pub extern "C" fn munmap(_: V, _: usize) -> c_int { -1 }
+#[no_mangle] pub extern "C" fn open64(_: S, _: c_int) -> c_int { -1 }
+#[no_mangle] pub extern "C" fn lseek64(_: c_int, _: i64, _: c_int) -> i64 { -1 }
+#[no_mangle] pub extern "C" fn fstat64(_: c_int, _: V) -> c_int { -1 }
+#[no_mangle] pub extern "C" fn stat64(_: S, _: V) -> c_int { -1 }
+#[no_mangle] pub extern "C" fn readlink(_: S, _: M, _: usize) -> isize { -1 }
 // The owner runs one thread; these operations have no work to perform.
-#[no_mangle] pub unsafe extern "C" fn sched_yield() -> c_int { 0 }
-#[no_mangle] pub unsafe extern "C" fn pthread_attr_init(_: *mut c_void) -> c_int { 0 }
-#[no_mangle] pub unsafe extern "C" fn pthread_attr_destroy(_: *mut c_void) -> c_int { 0 }
-#[no_mangle] pub unsafe extern "C" fn pthread_attr_setstacksize(_: *mut c_void, _: usize) -> c_int { 0 }
-#[no_mangle] pub unsafe extern "C" fn pthread_detach(_: c_ulong) -> c_int { 0 }
-#[no_mangle] pub unsafe extern "C" fn pthread_key_delete(_: u32) -> c_int { 0 }
-#[no_mangle] pub unsafe extern "C" fn pthread_setname_np(_: c_ulong, _: *const c_char) -> c_int { 0 }
-#[no_mangle] pub unsafe extern "C" fn __cxa_thread_atexit_impl(_: *mut c_void, _: *mut c_void, _: *mut c_void) -> c_int { 0 }
-
+#[no_mangle] pub extern "C" fn sched_yield() -> c_int { 0 }
+#[no_mangle] pub extern "C" fn pthread_attr_init(_: V) -> c_int { 0 }
+#[no_mangle] pub extern "C" fn pthread_attr_destroy(_: V) -> c_int { 0 }
+#[no_mangle] pub extern "C" fn pthread_attr_setstacksize(_: V, _: usize) -> c_int { 0 }
+#[no_mangle] pub extern "C" fn pthread_detach(_: c_ulong) -> c_int { 0 }
+#[no_mangle] pub extern "C" fn pthread_key_delete(_: u32) -> c_int { 0 }
+#[no_mangle] pub extern "C" fn pthread_setname_np(_: c_ulong, _: S) -> c_int { 0 }
+#[no_mangle] pub extern "C" fn __cxa_thread_atexit_impl(_: V, _: V, _: V) -> c_int { 0 }
 // The statically linked role has no loader or unwinder.
-#[no_mangle] pub unsafe extern "C" fn dlsym(_: *mut c_void, _: *const c_char) -> *mut c_void { ptr::null_mut() }
-#[no_mangle] pub unsafe extern "C" fn dl_iterate_phdr(_: *mut c_void, _: *mut c_void) -> c_int { 0 }
-#[no_mangle] pub unsafe extern "C" fn _Unwind_Backtrace(_: *mut c_void, _: *mut c_void) -> c_int { 5 }
-#[no_mangle] pub unsafe extern "C" fn _Unwind_GetIP(_: *mut c_void) -> usize { 0 }
-#[no_mangle] pub unsafe extern "C" fn _Unwind_GetLanguageSpecificData(_: *mut c_void) -> *mut c_void { ptr::null_mut() }
-#[no_mangle] pub unsafe extern "C" fn _Unwind_SetIP(_: *mut c_void, _: usize) {}
-#[no_mangle] pub unsafe extern "C" fn _Unwind_SetGR(_: *mut c_void, _: c_int, _: usize) {}
-#[no_mangle] pub unsafe extern "C" fn _Unwind_GetGR(_: *mut c_void, _: c_int) -> usize { 0 }
-#[no_mangle] pub unsafe extern "C" fn _Unwind_RaiseException(_: *mut c_void) -> c_int { 5 }
-#[no_mangle] pub unsafe extern "C" fn rust_eh_personality() {}
-#[no_mangle] pub unsafe extern "C" fn _Unwind_GetRegionStart(_: *mut c_void) -> usize { 0 }
-#[no_mangle] pub unsafe extern "C" fn _Unwind_FindEnclosingFunction(_: *mut c_void) -> *mut c_void { ptr::null_mut() }
-#[no_mangle] pub unsafe extern "C" fn _Unwind_GetDataRelBase(_: *mut c_void) -> usize { 0 }
-#[no_mangle] pub unsafe extern "C" fn _Unwind_GetTextRelBase(_: *mut c_void) -> usize { 0 }
-#[no_mangle] pub unsafe extern "C" fn getenv(_: *const c_char) -> *mut c_char { ptr::null_mut() }
+#[no_mangle] pub extern "C" fn dlsym(_: V, _: S) -> V { ptr::null_mut() }
+#[no_mangle] pub extern "C" fn dl_iterate_phdr(_: V, _: V) -> c_int { 0 }
+#[no_mangle] pub extern "C" fn _Unwind_Backtrace(_: V, _: V) -> c_int { 5 }
+#[no_mangle] pub extern "C" fn _Unwind_GetIP(_: V) -> usize { 0 }
+#[no_mangle] pub extern "C" fn _Unwind_GetLanguageSpecificData(_: V) -> V { ptr::null_mut() }
+#[no_mangle] pub extern "C" fn _Unwind_SetIP(_: V, _: usize) {}
+#[no_mangle] pub extern "C" fn _Unwind_SetGR(_: V, _: c_int, _: usize) {}
+#[no_mangle] pub extern "C" fn _Unwind_GetGR(_: V, _: c_int) -> usize { 0 }
+#[no_mangle] pub extern "C" fn _Unwind_RaiseException(_: V) -> c_int { 5 }
+#[no_mangle] pub extern "C" fn rust_eh_personality() {}
+#[no_mangle] pub extern "C" fn _Unwind_GetRegionStart(_: V) -> usize { 0 }
+#[no_mangle] pub extern "C" fn _Unwind_FindEnclosingFunction(_: V) -> V { ptr::null_mut() }
+#[no_mangle] pub extern "C" fn _Unwind_GetDataRelBase(_: V) -> usize { 0 }
+#[no_mangle] pub extern "C" fn _Unwind_GetTextRelBase(_: V) -> usize { 0 }
+#[no_mangle] pub extern "C" fn getenv(_: S) -> M { ptr::null_mut() }
 
 /// `errno`: one word, because one core runs one call at a time.
 static mut ERRNO: c_int = 0;
@@ -94,7 +93,7 @@ pub unsafe extern "C" fn write(fd: c_int, buffer: *const c_void, bytes: c_ulong)
 /// # Safety
 /// `buffer` is writable for `bytes` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn getcwd(buffer: *mut c_char, bytes: usize) -> *mut c_char {
+pub unsafe extern "C" fn getcwd(buffer: M, bytes: usize) -> M {
     if buffer.is_null() || bytes < 2 {
         return ptr::null_mut();
     }
@@ -150,8 +149,8 @@ pub unsafe extern "C" fn syscall(_number: c_long) -> c_long {
 pub unsafe extern "C" fn pthread_create(
     _thread: *mut c_ulong,
     _attr: *const c_void,
-    start: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    argument: *mut c_void,
+    start: unsafe extern "C" fn(V) -> V,
+    argument: V,
 ) -> c_int {
     start(argument);
     0
@@ -212,15 +211,15 @@ pub unsafe extern "C" fn pause() -> c_int {
 /// No obligation: the call reads only its arguments.
 #[no_mangle]
 pub unsafe extern "C" fn mmap64(
-    _address: *mut c_void,
+    _address: V,
     _bytes: usize,
     _protection: c_int,
     _flags: c_int,
     _fd: c_int,
     _offset: i64,
-) -> *mut c_void {
+) -> V {
     // -1 as a pointer: the failure `mmap` reports.
-    usize::MAX as *mut c_void
+    usize::MAX as V
 }
 
 /// `realpath`: the path as given is already the one real path.
@@ -228,7 +227,7 @@ pub unsafe extern "C" fn mmap64(
 /// # Safety
 /// `resolved` is writable for at least `bytes` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn realpath(_path: *const c_char, resolved: *mut c_char) -> *mut c_char {
+pub unsafe extern "C" fn realpath(_path: S, resolved: M) -> M {
     resolved
 }
 
@@ -239,7 +238,7 @@ pub unsafe extern "C" fn realpath(_path: *const c_char, resolved: *mut c_char) -
 #[no_mangle]
 pub unsafe extern "C" fn __xpg_strerror_r(
     _code: c_int,
-    buffer: *mut c_char,
+    buffer: M,
     bytes: usize,
 ) -> c_int {
     if buffer.is_null() || bytes == 0 {
@@ -255,7 +254,7 @@ pub unsafe extern "C" fn __xpg_strerror_r(
 /// # Safety
 /// `key` is writable.
 #[no_mangle]
-pub unsafe extern "C" fn pthread_key_create(key: *mut u32, _destructor: *mut c_void) -> c_int {
+pub unsafe extern "C" fn pthread_key_create(key: *mut u32, _destructor: V) -> c_int {
     if !key.is_null() {
         // Safety: checked above.
         unsafe { key.write(1) };
@@ -294,9 +293,9 @@ static mut SPECIFIC: usize = 0;
 /// # Safety
 /// No obligation: the call reads the role's own word.
 #[no_mangle]
-pub unsafe extern "C" fn pthread_getspecific(key: u32) -> *mut c_void {
+pub unsafe extern "C" fn pthread_getspecific(key: u32) -> V {
     if key == 1 {
-        SPECIFIC as *mut c_void
+        SPECIFIC as V
     } else {
         ptr::null_mut()
     }
@@ -307,7 +306,7 @@ pub unsafe extern "C" fn pthread_getspecific(key: u32) -> *mut c_void {
 /// # Safety
 /// `mask` is writable for `bytes` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn sched_getaffinity(_pid: c_int, bytes: usize, mask: *mut c_void) -> c_int {
+pub unsafe extern "C" fn sched_getaffinity(_pid: c_int, bytes: usize, mask: V) -> c_int {
     if mask.is_null() || bytes == 0 {
         return -1;
     }
@@ -321,7 +320,7 @@ pub unsafe extern "C" fn sched_getaffinity(_pid: c_int, bytes: usize, mask: *mut
 /// # Safety
 /// `context` and `before` are unread.
 #[no_mangle]
-pub unsafe extern "C" fn _Unwind_GetIPInfo(_context: *mut c_void, before: *mut c_int) -> usize {
+pub unsafe extern "C" fn _Unwind_GetIPInfo(_context: V, before: *mut c_int) -> usize {
     if !before.is_null() {
         // Safety: checked above.
         unsafe { before.write(0) };
@@ -332,7 +331,7 @@ pub unsafe extern "C" fn _Unwind_GetIPInfo(_context: *mut c_void, before: *mut c
 /// # Safety
 /// `context` is unread.
 #[no_mangle]
-pub unsafe extern "C" fn _Unwind_Resume(_exception: *mut c_void) -> ! {
+pub unsafe extern "C" fn _Unwind_Resume(_exception: V) -> ! {
     abort()
 }
 
@@ -376,10 +375,10 @@ pub extern "C" fn gettid() -> c_int {
 #[no_mangle]
 pub unsafe extern "C" fn statx(
     _fd: c_int,
-    _path: *const c_char,
+    _path: S,
     _flags: c_int,
     _mask: u32,
-    _buffer: *mut c_void,
+    _buffer: V,
 ) -> c_int {
     const ENOENT: c_int = 2;
     *__errno_location() = ENOENT;
