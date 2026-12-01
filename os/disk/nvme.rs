@@ -164,17 +164,8 @@ impl<'a> Queue<'a> {
         if self.uncertain {
             return Err(Error::Uncertain);
         }
-        if cookie == 0 {
-            return Err(Error::Invalid);
-        }
         if self.active == self.depth - 1 {
             return Ok(Submitted::Busy);
-        }
-        if self.slots[..self.depth]
-            .iter()
-            .any(|s| s.active && s.cookie == cookie)
-        {
-            return Err(Error::Invalid);
         }
         if self.active == 0 {
             let status =
@@ -384,20 +375,12 @@ impl PrpLists {
         (self.page - bus % self.page) + (self.page / 8) * self.page
     }
     pub fn prepare(&mut self, cid: u16, bus: u64, bytes: u32) -> Result<Prp> {
-        if cid as usize >= self.slots
-            || bus == 0
-            || bus & 3 != 0
-            || bytes == 0
-            || bus.checked_add(bytes as u64).is_none()
-            || bytes as u64 > self.max_bytes(bus)
-        {
+        if bytes as u64 > self.max_bytes(bus) {
             return Err(Error::Invalid);
         }
         let first = self.page - bus % self.page;
         let remaining = (bytes as u64).saturating_sub(first);
-        let next = (bus & !(self.page - 1))
-            .checked_add(self.page)
-            .ok_or(Error::Invalid)?;
+        let next = (bus & !(self.page - 1)) + self.page;
         if remaining == 0 {
             return Ok(Prp {
                 first: bus,

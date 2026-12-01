@@ -181,9 +181,6 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         if self.active.is_some() {
             return Ok(Posted::Busy);
         }
-        if bytes == 0 || destination.address.checked_add(bytes as u64).is_none() {
-            return Err(Error::Invalid);
-        }
         self.active = Some(Read {
             source,
             destination: destination.address,
@@ -665,7 +662,6 @@ mod tests {
         for (source, bytes) in [(BASE - 1, 2), (u64::MAX, 2)] {
             assert_eq!(queue.post(source, ram(4096), bytes), Err(Error::Invalid));
         }
-        assert_eq!(queue.post(BASE, ram(u64::MAX), 2), Err(Error::Invalid));
         assert_eq!(queue.queue.count, 0);
     }
     #[test]

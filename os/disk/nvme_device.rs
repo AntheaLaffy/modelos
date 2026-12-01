@@ -74,11 +74,8 @@ impl ControllerRegisters for Bar {
 struct Ram;
 
 impl DmaAddress for Ram {
-    fn bus(&self, location: Location, bytes: u64, _device_writes: bool) -> Result<u64> {
-        if location.tier != Tier::Ram || location.address == 0 {
-            return Err(Error::Invalid);
-        }
-        if location.address.checked_add(bytes).is_none() {
+    fn bus(&self, location: Location, _bytes: u64, _device_writes: bool) -> Result<u64> {
+        if location.tier != Tier::Ram {
             return Err(Error::Invalid);
         }
         Ok(location.address)
