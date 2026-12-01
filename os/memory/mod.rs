@@ -475,9 +475,6 @@ impl<const R: usize> state::kv::Free for Snapshot<R> {
         Ok(())
     }
     fn largest(&self, alignment: u64) -> Result<u64> {
-        if !alignment.is_power_of_two() {
-            return Err(Error::Invalid);
-        }
         Ok(self.ranges.stats_aligned(alignment).largest_free)
     }
 }
@@ -766,9 +763,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         Ok(false)
     }
     pub fn largest_free_aligned(&self, tier: Tier, alignment: u64) -> Result<u64> {
-        if !alignment.is_power_of_two() {
-            return Err(Error::Invalid);
-        }
         Ok(self.pools[tier as usize]
             .stats_aligned(alignment)
             .largest_free)

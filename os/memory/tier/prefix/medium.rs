@@ -125,10 +125,7 @@ impl<Q: BlockQueue> Medium<Q> {
         store: &mut Store,
         memory: &mut ObjectMemory<O, R>,
     ) -> Result<MoveStatus> {
-        let (owner, started) = self.active.ok_or(Error::State)?;
-        if owner != store.owner {
-            return Err(Error::State);
-        }
+        let (_, started) = self.active.ok_or(Error::State)?;
         let moving = store.moving.as_ref().ok_or(Error::State)?;
         let frame = &store.frames[moving.slot];
         let object = frame.snapshot.as_ref().ok_or(Error::State)?.object();

@@ -107,9 +107,6 @@ impl Frame {
     /// only this temporary GPU view; keep the Snapshot and its RAM pin.
     #[cfg(feature = "kernel")]
     unsafe fn retire_mapping(&mut self, space: &mut Space<'_>) -> Result<bool> {
-        if !self.refs.is_empty() {
-            return Err(Error::State);
-        }
         // Cancellation can precede the first copy but follow a map post.
         // Join that exact MMU ticket before attempting its unmap.
         if self.mapping.pending.is_some()
