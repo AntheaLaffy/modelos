@@ -57,6 +57,28 @@ pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
     })
 }
 
+/// The actual registered request of a parked Instance, or the one its
+/// suspended pipeline kept.
+unsafe fn request(images: &owner::Owner, id: u64) -> Option<crate::step::PlacementRequest> {
+    super::owner::registry::get(id)
+        .ok()?
+        .placement_request()
+        .or_else(|| images.suspended_request(id))
+}
+/// A parked Instance with a resident request, as the wake order sees it.
+unsafe fn waiting(images: &owner::Owner, id: u64) -> Option<crate::engine::policy::budget::Waiting> {
+    let instance = super::owner::registry::get(id).ok()?;
+    request(images, id)?.resident.then_some(crate::engine::policy::budget::Waiting {
+        instance: id,
+        posted: instance.placement_order(),
+        deadline: instance.waiting_deadline(),
+    })
+}
+unsafe fn fail_placement(instance: u64, error: Error) {
+    if let Ok(owner) = super::owner::registry::get(instance) {
+        owner.fail_model_placement(error);
+    }
+}
 /// Engine alone selects/starts queued creation. Image only accepts that one
 /// source/operation input; a failed owner continues holding accepted device work.
 pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
@@ -85,57 +107,32 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     // waiting, the VRAM budget wakes the one whose waiting request is due
     // first, then the oldest request across models
     // (`policy::budget::wake_next`), not the first retained slot.
-    let next =
-        crate::engine::policy::budget::wake_next(images.parked_instances().filter_map(|id| {
-            let instance = super::owner::registry::get(id).ok()?;
-            let request = instance
-                .placement_request()
-                .or_else(|| images.suspended_request(id))?;
-            request
-                .resident
-                .then_some(crate::engine::policy::budget::Waiting {
-                    instance: id,
-                    posted: instance.placement_order(),
-                    deadline: instance.waiting_deadline(),
-                })
-        }));
+    let mut next = crate::engine::policy::budget::wake_next(
+        images.parked_instances().filter_map(|id| waiting(images, id)),
+    );
     // A pre-Body RAM wait must not monopolize the vacant pipeline either.
     // Keep reclaiming for the deadline head, then let a wake whose retained
     // Body needs no additional RAM (notably a growth park) use this turn.
-    let mut next = next;
     if let Some(head) = next {
         let need = images.wake_need(head.instance);
         let free = crate::platform::objects::free_bytes();
         if need > free {
             use crate::engine::policy::budget::{admit_ram, RamAdmission};
             let admission = admit_ram(need, free, || images.request_room_ram(head.instance));
-            if admission == RamAdmission::Refuse {
-                if super::owner::registry::get(head.instance)
+            if admission == RamAdmission::Refuse
+                && super::owner::registry::get(head.instance)
                     .is_ok_and(|i| i.placement_request().is_some())
-                {
-                    if let Err(error) = images.refuse_wake(head.instance, need, free) {
-                        if let Ok(owner) = super::owner::registry::get(head.instance) {
-                            owner.fail_model_placement(error);
-                        }
-                    }
+            {
+                if let Err(error) = images.refuse_wake(head.instance, need, free) {
+                    fail_placement(head.instance, error);
                 }
             }
             let free = crate::platform::objects::free_bytes();
             next = crate::engine::policy::budget::wake_next(images.parked_instances().filter_map(
                 |id| {
-                    if id == head.instance || images.wake_need(id) > free {
-                        return None;
-                    }
-                    let i = super::owner::registry::get(id).ok()?;
-                    let r = i
-                        .placement_request()
-                        .or_else(|| images.suspended_request(id))?;
-                    r.resident
-                        .then_some(crate::engine::policy::budget::Waiting {
-                            instance: id,
-                            posted: i.placement_order(),
-                            deadline: i.waiting_deadline(),
-                        })
+                    (id != head.instance && images.wake_need(id) <= free)
+                        .then(|| waiting(images, id))
+                        .flatten()
                 },
             ));
             if next.is_none() {
@@ -143,14 +140,7 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
             }
         }
     }
-    let cold = next.and_then(|w| {
-        let request = super::owner::registry::get(w.instance)
-            .ok()?
-            .placement_request()
-            .or_else(|| images.suspended_request(w.instance))?;
-        Some((w.instance, request))
-    });
-    if let Some((instance, request)) = cold {
+    if let Some((instance, request)) = next.and_then(|w| Some((w.instance, request(images, w.instance)?))) {
         // The RAM its wake needs back (its hold) is admitted first: past the
         // free RAM, lower-value RAM is reclaimed for it while it waits, and
         // only when nothing is reclaimable is it refused, the Instance
@@ -158,22 +148,13 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
         use crate::engine::policy::budget::{admit_ram, RamAdmission};
         let need = images.wake_need(instance);
         let free = crate::platform::objects::free_bytes();
-        match admit_ram(need, free, || images.request_room_ram(instance)) {
-            RamAdmission::Start => {
-                if let Err(error) = images.wake(instance, request) {
-                    if let Ok(owner) = super::owner::registry::get(instance) {
-                        owner.fail_model_placement(error);
-                    }
-                }
-            }
-            RamAdmission::Wait => {}
-            RamAdmission::Refuse => {
-                if let Err(error) = images.refuse_wake(instance, need, free) {
-                    if let Ok(owner) = super::owner::registry::get(instance) {
-                        owner.fail_model_placement(error);
-                    }
-                }
-            }
+        let result = match admit_ram(need, free, || images.request_room_ram(instance)) {
+            RamAdmission::Start => images.wake(instance, request),
+            RamAdmission::Wait => Ok(()),
+            RamAdmission::Refuse => images.refuse_wake(instance, need, free),
+        };
+        if let Err(error) = result {
+            fail_placement(instance, error);
         }
         return true;
     }
@@ -204,9 +185,7 @@ pub(crate) unsafe fn consume(images: &mut owner::Owner) -> bool {
     if let Some((instance, prepared)) = images.prepared_binding() {
         let result = prepared.and_then(|prepared| bind(prepared));
         if let Err(error) = images.binding_completed(instance, result) {
-            if let Ok(owner) = super::owner::registry::get(instance) {
-                owner.fail_model_placement(error);
-            }
+            fail_placement(instance, error);
         }
         changed = true;
     }
