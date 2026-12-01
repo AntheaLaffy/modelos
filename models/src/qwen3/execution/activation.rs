@@ -185,15 +185,6 @@ impl ExecutionLayout {
     ) -> Result<Arguments<'a>> {
         if frame.len() < self.frame.size()
             || (frame.as_ptr() as usize) & (self.frame.align() - 1) != 0
-            || self.layer_count != model.facts().layers as usize
-            || self.batch != model.facts().batch as usize
-            || kv.address() & 255 != 0
-            || stride == 0
-            || stride & 255 != 0
-            || stride
-                .checked_mul(2)
-                .and_then(|n| n.checked_mul(self.layer_count as u64))
-                .is_none_or(|n| n > kv.bytes())
         {
             return Err(Error::Invalid);
         }

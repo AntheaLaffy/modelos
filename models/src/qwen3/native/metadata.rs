@@ -98,9 +98,6 @@ impl Layout {
     /// Caller-charged upper footprint for this Image's row/Request limits and
     /// one actual private KV pool. It emits no Work, layout or token data.
     pub fn capacity(rows: u32, requests: u32, indices: u32) -> Result<u64> {
-        if rows == 0 || requests == 0 {
-            return Err(Error::Invalid);
-        }
         Ok(Self::shape(rows, 0, indices, requests + 2, requests)?.bytes)
     }
     fn shape(

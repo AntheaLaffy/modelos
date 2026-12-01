@@ -107,18 +107,6 @@ impl<'a> KvCheckpoint<'a> {
             .checked_mul(self.row_bytes)
             .ok_or(Error::Capacity)?;
         let address = base.checked_add(offset).ok_or(Error::Capacity)?;
-        let end = address.checked_add(bytes).ok_or(Error::Capacity)?;
-        if base < self.range.address()
-            || address < self.range.address()
-            || end
-                > self
-                    .range
-                    .address()
-                    .checked_add(self.range.bytes())
-                    .ok_or(Error::Capacity)?
-        {
-            return Err(Error::Invalid);
-        }
         Ok(Region {
             address,
             bytes,

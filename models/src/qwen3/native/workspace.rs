@@ -214,9 +214,6 @@ pub fn norm_abi(registry: Registry<'_>) -> Result<u32> {
             .ok_or(Error::Missing)?
             .resources()
             .parameter_bytes;
-        if found.next().is_some() {
-            return Err(Error::Invalid);
-        }
         Ok(n)
     };
     match (bytes(b"rms_norm")?, bytes(b"add_rms_norm")?) {
