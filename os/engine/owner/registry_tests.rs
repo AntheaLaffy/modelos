@@ -734,3 +734,59 @@ fn published_sources_are_kept_in_order_and_the_table_stops_at_its_capacity() {
         }
     }
 }
+
+#[test]
+fn create_from_image_refuses_a_bad_declaration_or_name_and_registers_nothing() {
+    let header = crate::image::Envelope {
+        key: 21,
+        bytes: 1 << 20,
+        layers: 8,
+        hidden: 512,
+        kv_heads: 2,
+        vocab: 1000,
+        family: 1,
+        programs: 12,
+        sequence: 32,
+        output: 16,
+        batch: 2,
+        rows: 4,
+    };
+    let create = |header: &crate::image::Envelope, name: &[u8]| unsafe {
+        crate::engine::owner::create_from_image(header, false, name, 1 << 18, Policy::Deadline, false)
+    };
+    unsafe {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        let keyless = crate::image::Envelope { key: 0, ..header };
+        assert_eq!(create(&keyless, b"keyless").err(), Some(Error::Invalid));
+        let empty = crate::image::Envelope { bytes: 0, ..header };
+        assert_eq!(create(&empty, b"empty").err(), Some(Error::Invalid));
+        assert_eq!(create(&header, b"").err(), Some(Error::Invalid));
+        assert_eq!(create(&header, &[b'n'; 256]).err(), Some(Error::Invalid));
+        assert!(next(0).unwrap().is_none(), "a refused creation registers nothing");
+    }
+}
+
+#[test]
+fn flushing_every_prefix_skips_instances_that_are_not_ready() {
+    use crate::engine::flush_all_prefixes;
+    unsafe {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        // An empty registry has nothing to flush and nothing to refuse.
+        assert_eq!(flush_all_prefixes(), Ok(()));
+        let img = image();
+        let id = prepare(1, Policy::Deadline, false, move |engine| {
+            engine.load(&img)?;
+            Ok((1, img))
+        })
+        .unwrap();
+        // Activating is skipped, not an error; Ready is flushed.
+        assert_eq!(flush_all_prefixes(), Ok(()));
+        get(id).unwrap().complete_activation();
+        assert_eq!(flush_all_prefixes(), Ok(()));
+        assert_eq!(get(id).unwrap().state(), InstanceState::Ready);
+        crate::engine::stop_for(id).unwrap();
+        destroy(id).unwrap();
+    }
+}
