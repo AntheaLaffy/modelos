@@ -501,7 +501,7 @@ impl Owner {
                 Err(code) => {
                     self.graph_residency_done = true;
                     self.boot.fail();
-                    crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR code=", &[(b"", code as u64), (b" mmu=", residency.mmu_error().map_or(0, |e| e as u64 + 1) as u64)]);
+                    crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR code=", &[(b"", code as u64)]);
                 }
             },
             Some(Err(_)) => {}

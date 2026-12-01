@@ -562,7 +562,7 @@ impl Completed {
                 .memory
                 .pool
                 .as_ref()
-                .is_some_and(|pool| pool.mmu_error().is_some())
+                .is_some_and(|pool| pool.mappings().is_err())
         {
             return false;
         }

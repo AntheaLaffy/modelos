@@ -46,7 +46,6 @@ pub struct Residency {
     refs: *mut &'static Mapping,
     count: usize,
     mapped: usize,
-    mmu_error: Option<memory::Error>,
     failed: Option<Error>,
 }
 fn place(at: usize, count: usize, size: usize, align: usize) -> Result<(usize, usize)> {
@@ -98,7 +97,6 @@ impl Residency {
             _frame: Some(frame),
             count,
             mapped: 0,
-            mmu_error: None,
             failed: None,
         };
         for i in 0..count {
@@ -143,9 +141,9 @@ impl Residency {
                         slot.pending = Some(p);
                         return Ok(false);
                     }
-                    Err((e, p)) => {
+                    Err((_, p)) => {
                         slot.pending = Some(p);
-                        return Err(self.fail(e));
+                        return Err(self.fail());
                     }
                 }
             }
@@ -165,21 +163,20 @@ impl Residency {
             };
             let reservation = match reserved {
                 Ok(r) => r,
-                Err(e) => return Err(self.fail(e)),
+                Err(_) => return Err(self.fail()),
             };
             match unsafe { space.map_part(part.object, part.offset, reservation) } {
                 Ok(p) => slot.pending = Some(p),
-                Err((e, r)) => {
+                Err((_, r)) => {
                     slot.reservation = Some(r);
-                    return Err(self.fail(e));
+                    return Err(self.fail());
                 }
             }
             return Ok(false);
         }
         Ok(true)
     }
-    fn fail(&mut self, e: memory::Error) -> Error {
-        self.mmu_error = Some(e);
+    fn fail(&mut self) -> Error {
         self.failed = Some(Error::Engine);
         Error::Engine
     }
@@ -288,8 +285,5 @@ impl Residency {
     /// How many parts are mapped: on a failure, the index of the one refused.
     pub fn progress(&self) -> usize {
         self.mapped
-    }
-    pub fn mmu_error(&self) -> Option<memory::Error> {
-        self.mmu_error
     }
 }
