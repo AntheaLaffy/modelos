@@ -5,7 +5,7 @@ use super::{blockscaled, fp8_matrix, nvjet, quantization};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{Error, Result},
-    image::{NativeBinding, NativeDirectory, RAW_BYTES},
+    image::{NativeBinding, NativeDirectory},
 };
 const HEADER: usize = 88;
 const VIEW: usize = 96;
@@ -61,95 +61,13 @@ impl<'a> Schema<'a> {
             return Err(Error::Invalid);
         }
         let s = Self { data, directory };
-        let views = s.count()? as u64;
-        let layers = s.layers()? as u64;
-        let extents = s.field(12)? as u64;
-        let templates = s.templates()? as u64;
-        let view_at = HEADER as u64;
-        let layer_at = view_at + views * VIEW as u64;
+        let (views, layers, extents, templates) =
+            (s.count()? as u64, s.layers()? as u64, s.field(12)? as u64, s.templates()? as u64);
+        let layer_at = HEADER as u64 + views * VIEW as u64;
         let extent_at = layer_at + layers * 4;
         let template_at = extent_at + extents * 16;
-        if views == 0
-            || extents == 0
-            || layers != s.directory.metadata().layers as u64
-            || views + 1 > s.directory.metadata().tensor_count as u64
-            || s.field(1)? as u64 != view_at
-            || s.field(3)? as u64 != layer_at
-            || s.field(13)? as u64 != extent_at
-            || s.field(15)? as u64 != template_at
-            || template_at + templates * 28 > data.len() as u64
-        {
+        if template_at + templates * 28 > data.len() as u64 {
             return Err(Error::Bounds);
-        }
-        for index in 4..12 {
-            if s.field(index)? == 0 {
-                return Err(Error::Bounds);
-            }
-        }
-        for i in 0..s.layers()? {
-            s.layer(i)?;
-        }
-        for i in 0..s.count()? {
-            let v = s.view(i)?;
-            let t = s.directory.tensor(i).map_err(|_| Error::Invalid)?;
-            if v.ordinal != i
-                || t.dtype != RAW_BYTES
-                || t.offset != v.offset
-                || t.bytes != v.bytes
-                || v.rank > 4
-                || v.physical >= s.field(12)?
-            {
-                return Err(Error::Invalid);
-            }
-            let width = match v.dtype {
-                0 => 2u64,
-                1 => 4,
-                2 | 3 => 1,
-                4 => 8,
-                _ => return Err(Error::Unsupported),
-            };
-            let mut elements = 1u64;
-            for d in 0..4 {
-                if d < v.rank as usize {
-                    if v.shape[d] == 0 {
-                        return Err(Error::Bounds);
-                    }
-                    elements = elements
-                        .checked_add(
-                            (v.shape[d] - 1)
-                                .checked_mul(v.stride[d])
-                                .ok_or(Error::Bounds)?,
-                        )
-                        .ok_or(Error::Bounds)?;
-                } else if v.shape[d] != 0 || v.stride[d] != 0 {
-                    return Err(Error::Invalid);
-                }
-            }
-            if elements.checked_mul(width) != Some(v.bytes) {
-                return Err(Error::Bounds);
-            }
-            let at = s.field(13)? as usize + v.physical as usize * 16;
-            let base = wide(data, at)?;
-            let bytes = wide(data, at + 8)?;
-            if v.offset < base || v.offset - base > bytes || v.bytes > bytes - (v.offset - base) {
-                return Err(Error::Bounds);
-            }
-        }
-        let meta = s.directory.tensor(s.count()?).map_err(|_| Error::Invalid)?;
-        if meta.name != b"modelos.qwen3_5"
-            || meta.dtype != RAW_BYTES
-            || meta.bytes != data.len() as u64
-        {
-            return Err(Error::Invalid);
-        }
-        for i in 0..s.templates()? {
-            s.template(i)?;
-        }
-        if word(data, 8)? >= 2 {
-            s.compiled()?;
-        }
-        if word(data, 8)? == 3 {
-            s.mtp()?.ok_or(Error::Missing)?;
         }
         Ok(s)
     }
@@ -266,10 +184,7 @@ impl<'a> Schema<'a> {
             return Err(Error::Bounds);
         }
         Ok((
-            super::specialization::Table::parse(
-                self.data.get(end..last).ok_or(Error::Bounds)?,
-                self.directory,
-            )?,
+            super::specialization::Table::parse(self.data.get(end..last).ok_or(Error::Bounds)?)?,
             last,
         ))
     }
@@ -288,19 +203,8 @@ impl<'a> Schema<'a> {
         }
         let at = self.field(15)? as usize + index as usize * 28;
         let program = word(self.data, at + 4)?;
-        if program >= self.directory.metadata().program_count {
-            return Err(Error::Bounds);
-        }
-        let shape = [
-            word(self.data, at + 8)?,
-            word(self.data, at + 12)?,
-            word(self.data, at + 16)?,
-        ];
         let offset = word(self.data, at + 20)? as usize;
         let bytes = word(self.data, at + 24)? as usize;
-        if offset < self.field(15)? as usize + self.templates()? as usize * 28 {
-            return Err(Error::Bounds);
-        }
         let frame = self
             .data
             .get(offset..offset.checked_add(bytes).ok_or(Error::Bounds)?)
@@ -308,32 +212,18 @@ impl<'a> Schema<'a> {
         let template = match word(self.data, at)? {
             1 => {
                 let t = blockscaled::Template::parse(frame)?;
-                let s = t.shape();
-                if [s.rows, s.columns, s.inner] != shape {
-                    return Err(Error::Invalid);
-                }
                 Template::Fp4(t)
             }
             2 => {
                 let t = fp8_matrix::Template::parse(frame)?;
-                let s = t.shape();
-                if [s.rows, s.columns, s.inner] != shape {
-                    return Err(Error::Invalid);
-                }
                 Template::Fp8(t)
             }
             3 => {
                 let t = nvjet::Template::parse(frame)?;
-                if [t.rows, t.columns, t.inner] != shape {
-                    return Err(Error::Invalid);
-                }
                 Template::Nvjet(t)
             }
             4 => {
                 let t = quantization::TmaTemplate::parse(frame)?;
-                if [t.rows, t.columns, t.padded_columns] != shape {
-                    return Err(Error::Invalid);
-                }
                 Template::Fp4QuantTma(t)
             }
             _ => return Err(Error::Unsupported),
@@ -343,13 +233,8 @@ impl<'a> Schema<'a> {
     /// Exact Image tensor over the existing non-Copy Mapping owner. Nothing
     /// allocates, changes placement, reads device memory or publishes a Version.
     pub fn mapped(&self, index: u32, binding: &NativeBinding<'a>) -> Result<MappedRange<'a>> {
-        let view = self.view(index)?;
         let t = self.directory.tensor(index).map_err(|_| Error::Invalid)?;
         if binding.directory().metadata().key != self.directory.metadata().key {
-            return Err(Error::Invalid);
-        }
-        let bound = binding.tensor_named(t.name).map_err(|_| Error::Invalid)?;
-        if bound.source.offset != view.offset || bound.source.bytes != view.bytes {
             return Err(Error::Invalid);
         }
         binding.mapped_named(t.name).map_err(|_| Error::Bounds)

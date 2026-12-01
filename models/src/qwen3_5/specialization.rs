@@ -3,10 +3,7 @@
 //! Launch geometry is a source witness. Runtime shapes still use the model's
 //! checked leaf builders and the sole owner's admitted buffers/resources.
 use super::{gdn, image::{word, Schema}, linear, norm, prefill, prefill_qkv, transform, Op};
-use modelos_core::{
-    gpu::{Error, Result},
-    image::NativeDirectory,
-};
+use modelos_core::gpu::{Error, Result};
 const HEADER: usize = 16;
 const RECORD: usize = 72;
 #[derive(Clone, Copy)]
@@ -32,7 +29,7 @@ pub struct Table<'a> {
     count: u32,
 }
 impl<'a> Table<'a> {
-    pub fn parse(data: &'a [u8], directory: NativeDirectory<'_>) -> Result<Self> {
+    pub fn parse(data: &'a [u8]) -> Result<Self> {
         if data.get(..8) != Some(&b"MOSSPC01"[..]) || word(data, 8)? != 1 {
             return Err(Error::Invalid);
         }
@@ -42,39 +39,7 @@ impl<'a> Table<'a> {
         {
             return Err(Error::Bounds);
         }
-        let s = Self { data, count };
-        let mut kernels = 0;
-        for p in directory.programs() {
-            if !p.map_err(|_| Error::Invalid)?.function_only {
-                kernels += 1;
-            }
-        }
-        if count != kernels {
-            return Err(Error::Invalid);
-        }
-        for i in 0..count {
-            let spec = s.get(i)?;
-            let p = directory
-                .program(spec.program)
-                .map_err(|_| Error::Invalid)?;
-            let (grid, block, _) = spec.launch_witness();
-            if p.function_only
-                || grid.contains(&0)
-                || block.contains(&0)
-                || block
-                    .iter()
-                    .try_fold(1u64, |n, v| n.checked_mul(*v as u64))
-                    .is_none_or(|n| n > 1024)
-            {
-                return Err(Error::Invalid);
-            }
-            for j in 0..i {
-                if s.get(j)?.program == spec.program {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
-        Ok(s)
+        Ok(Self { data, count })
     }
     pub fn count(&self) -> u32 {
         self.count

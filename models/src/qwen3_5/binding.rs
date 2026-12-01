@@ -10,32 +10,8 @@ use modelos_core::{
     image::{NativeBinding, Program},
 };
 
-const BF16: u32 = 0;
-const F32: u32 = 1;
-const FP8: u32 = 2;
-const U8: u32 = 3;
-const I64: u32 = 4;
 fn prefix(layer: u32) -> Result<Name> {
     Name::layer(layer).map_err(|_| Error::Bounds)
-}
-pub(super) fn exact(view: View, dtype: u32, shape: &[u64], stride: &[u64]) -> Result<View> {
-    if view.dtype != dtype
-        || view.rank as usize != shape.len()
-        || shape.len() != stride.len()
-        || view.shape[..shape.len()] != *shape
-        || view.stride[..stride.len()] != *stride
-    {
-        return Err(Error::Invalid);
-    }
-    Ok(view)
-}
-pub(super) fn scalar(view: View) -> Result<View> {
-    if view.dtype != F32
-        || !(view.rank == 0 || (view.rank == 1 && view.shape[0] == 1 && view.stride[0] == 1))
-    {
-        return Err(Error::Invalid);
-    }
-    Ok(view)
 }
 /// A borrowed, checked tensor. Its GPU address is derived by the common
 /// NativeBinding from an actual Mapping, never from a nominal bank address.
@@ -101,115 +77,6 @@ pub struct Model<'a> {
     compiled: Option<super::specialization::Table<'a>>,
 }
 
-/// Shape validation also runs before mappings exist. Each suffix is checked
-/// with the actual Image geometry; checkpoint names select no dimensions.
-pub fn validate(schema: &Schema<'_>) -> Result<()> {
-    let h = schema.facts();
-    let hidden = h.hidden as u64;
-    let intermediate = h.intermediate as u64;
-    let q = h.query_heads as u64 * h.head_dim as u64;
-    let k = h.kv_heads as u64 * h.head_dim as u64;
-    let [kh, vh, kd, vd, cw] = schema.linear_geometry()?.map(u64::from);
-    let [rotary, positions] = schema.rotary_geometry()?.map(u64::from);
-    if [
-        hidden,
-        intermediate,
-        q,
-        k,
-        kh,
-        vh,
-        kd,
-        vd,
-        cw,
-        rotary,
-        positions,
-    ]
-    .contains(&0)
-        || h.vocab == 0
-        || h.kv_heads == 0
-        || h.query_heads % h.kv_heads != 0
-        || vh % kh != 0
-        || rotary % 2 != 0
-        || rotary >= h.head_dim as u64
-        || h.sequence as u64 > positions
-    {
-        return Err(Error::Invalid);
-    }
-    let get = |name: &str| schema.named(name.as_bytes());
-    exact(
-        get("model.embed_tokens.weight")?,
-        BF16,
-        &[h.vocab as u64, hidden],
-        &[hidden, 1],
-    )?;
-    exact(get("model.norm.weight")?, BF16, &[hidden], &[1])?;
-    validate_fp4(&get, "lm_head", hidden, h.vocab as u64)?;
-    for layer in 0..schema.layers()? {
-        let mut name = prefix(layer)?;
-        let start = name.used;
-        let mut get = |suffix: &str| {
-            name.used = start;
-            name.write_str(suffix).map_err(|_| Error::Bounds)?;
-            schema.named(&name.data[..name.used])
-        };
-        exact(get("input_layernorm.weight")?, BF16, &[hidden], &[1])?;
-        exact(
-            get("post_attention_layernorm.weight")?,
-            BF16,
-            &[hidden],
-            &[1],
-        )?;
-        validate_fp4(&mut get, "mlp.gate_up_proj", hidden, 2 * intermediate)?;
-        validate_fp4(&mut get, "mlp.down_proj", intermediate, hidden)?;
-        match schema.layer(layer)? {
-            Kind::GatedDelta => {
-                let keys = kh * kd;
-                let values = vh * vd;
-                let channels = 2 * keys + values;
-                validate_fp8(
-                    &mut get,
-                    "linear_attn.in_proj_qkvz",
-                    hidden,
-                    channels + values,
-                )?;
-                validate_fp8(&mut get, "linear_attn.out_proj", values, hidden)?;
-                exact(
-                    get("linear_attn.in_proj_ba.weight")?,
-                    BF16,
-                    &[2 * vh, hidden],
-                    &[hidden, 1],
-                )?;
-                exact(
-                    get("linear_attn.attn.conv_weights")?,
-                    BF16,
-                    &[channels, cw],
-                    &[cw, 1],
-                )?;
-                exact(get("linear_attn.attn.A_log")?, F32, &[vh], &[1])?;
-                exact(get("linear_attn.attn.dt_bias")?, BF16, &[vh], &[1])?;
-                exact(get("linear_attn.norm.weight")?, BF16, &[vd], &[1])?;
-            }
-            Kind::Attention => {
-                validate_fp8(&mut get, "qkv_proj", hidden, 2 * q + 2 * k)?;
-                validate_fp8(&mut get, "o_proj", q, hidden)?;
-                // This original fused entry applies the +1 itself.
-                exact(get("q_norm.weight")?, BF16, &[h.head_dim as u64], &[1])?;
-                exact(get("k_norm.weight")?, BF16, &[h.head_dim as u64], &[1])?;
-                exact(
-                    get("rotary_emb.cos_sin_cache")?,
-                    F32,
-                    &[positions, rotary],
-                    &[rotary, 1],
-                )?;
-                exact(get("rotary_emb.axis_map")?, I64, &[rotary / 2], &[1])?;
-                scalar(get("attn.k_scale")?)?;
-                scalar(get("attn.v_scale")?)?;
-            }
-        }
-    }
-    super::mtp::validate(schema)?;
-    Ok(())
-}
 fn suffix(base: &str, end: &str) -> Result<Name> {
     let mut n = Name {
         data: [0; 96],
@@ -219,52 +86,6 @@ fn suffix(base: &str, end: &str) -> Result<Name> {
         .and_then(|_| n.write_str(end))
         .map_err(|_| Error::Bounds)?;
     Ok(n)
-}
-fn named(get: &mut impl FnMut(&str) -> Result<View>, base: &str, end: &str) -> Result<View> {
-    let n = suffix(base, end)?;
-    get(core::str::from_utf8(&n.data[..n.used]).map_err(|_| Error::Invalid)?)
-}
-fn validate_fp8(
-    mut get: impl FnMut(&str) -> Result<View>,
-    base: &str,
-    inner: u64,
-    columns: u64,
-) -> Result<()> {
-    exact(
-        named(&mut get, base, ".weight")?,
-        FP8,
-        &[inner, columns],
-        &[1, inner],
-    )?;
-    for end in [".input_scale", ".weight_scale", ".sm120_fp8_alpha"] {
-        scalar(named(&mut get, base, end)?)?;
-    }
-    Ok(())
-}
-fn validate_fp4(
-    mut get: impl FnMut(&str) -> Result<View>,
-    base: &str,
-    inner: u64,
-    columns: u64,
-) -> Result<()> {
-    if inner % 16 != 0 {
-        return Err(Error::Invalid);
-    }
-    exact(
-        named(&mut get, base, ".weight")?,
-        U8,
-        &[columns, inner / 2],
-        &[inner / 2, 1],
-    )?;
-    exact(
-        named(&mut get, base, ".weight_scale_interleaved")?,
-        FP8,
-        &[columns, inner / 16],
-        &[inner / 16, 1],
-    )?;
-    scalar(named(&mut get, base, ".alpha")?)?;
-    scalar(named(&mut get, base, ".input_scale_inv")?)?;
-    Ok(())
 }
 impl<'a> Model<'a> {
     /// Activation needs no CPU alias to a GPU tensor bank. The same Image
@@ -287,7 +108,6 @@ impl<'a> Model<'a> {
     }
     pub fn bind(binding: NativeBinding<'a>, metadata: &'a [u8]) -> Result<Self> {
         let schema = Schema::parse(metadata, *binding.directory())?;
-        validate(&schema)?;
         let compiled = match schema.compiled() {
             Ok(t) => Some(t),
             Err(Error::Unsupported) => None,

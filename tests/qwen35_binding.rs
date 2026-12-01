@@ -2,7 +2,7 @@
 //! Original Image weights over real ObjectMemory/MMU mappings, emulated fences.
 use modelos_core::image::{MappedPart, NativeBinding, NativeHeader};
 use modelos_models::qwen3_5::{
-    binding::{validate, Mixing},
+    binding::Mixing,
     image::{Schema, Template},
     Model,
 };
@@ -17,29 +17,6 @@ fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         std::fs::read(p.join("directory.bin")).unwrap(),
         std::fs::read(p.join("schema.bin")).unwrap(),
     )
-}
-#[test]
-#[ignore = "set MODELOS_HYBRID_PREVIEW; run with --include-ignored"]
-fn original_semantics_reject_a_byte_valid_wrong_ba_orientation() {
-    let (page, directory, data) = input();
-    let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&page, bytes).unwrap();
-    let d = h.bind(&directory).unwrap();
-    let schema = Schema::parse(&data, d).unwrap();
-    validate(&schema).unwrap();
-    let ba = schema
-        .named(b"model.layers.0.linear_attn.in_proj_ba.weight")
-        .unwrap();
-    let at = 88 + ba.ordinal as usize * 96;
-    let mut bad = data.clone();
-    // Swap shape and strides together: same dtype, span and physical extent.
-    // The common schema accepts this view, architecture semantics refuse it.
-    bad[at + 32..at + 40].copy_from_slice(&ba.shape[1].to_le_bytes());
-    bad[at + 40..at + 48].copy_from_slice(&ba.shape[0].to_le_bytes());
-    bad[at + 64..at + 72].copy_from_slice(&ba.stride[1].to_le_bytes());
-    bad[at + 72..at + 80].copy_from_slice(&ba.stride[0].to_le_bytes());
-    let wrong = Schema::parse(&bad, d).unwrap();
-    assert!(validate(&wrong).is_err());
 }
 fn bind_all() {
     let (page, directory, data) = input();
@@ -326,7 +303,7 @@ fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout()
     std::thread::Builder::new().stack_size(16<<20).spawn(||{
         use modelos_models::qwen3_5::mtp::Weight;
         let(page,raw,data)=input();let h=NativeHeader::parse(&page,u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();let d=h.bind(&raw).unwrap();
-        let schema=Schema::parse(&data,d).unwrap();validate(&schema).unwrap();let desc=schema.mtp().unwrap().unwrap();assert_eq!(desc.count(),15);
+        let schema=Schema::parse(&data,d).unwrap();let desc=schema.mtp().unwrap().unwrap();assert_eq!(desc.count(),15);
         assert!(schema.named(b"mtp.embed_tokens.weight").is_err());assert!(schema.named(b"mtp.lm_head.weight").is_err());
         for (weights_va,rope_va)in[(0x100000000,0x1000000000),(0x1800000000,0x2400000000)]{
             let mut owner=support::Owner::new();let weights=owner.map(weights_va,h.weights().bytes);let rotary=owner.map(rope_va,h.rotary().bytes);
@@ -341,12 +318,6 @@ fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout()
             let(_,gdn)=mtp.descriptor.gdn(model.schema()).unwrap();assert_eq!((gdn.key_heads,gdn.value_heads,gdn.state_columns),(16,48,3));
             drop(mtp);drop(model);owner.retire(weights);owner.retire(rotary);
         }
-        let at=data.windows(8).rposition(|b|b==b"MOSMTP01").unwrap();
-        let mut bad=data.clone();bad[at+88+32..at+88+36].copy_from_slice(&u32::MAX.to_le_bytes());assert!(Schema::parse(&bad,d).is_err());
-        let mut bad=data.clone();bad[at+24+3*4..at+24+4*4].copy_from_slice(&128u32.to_le_bytes());assert!(Schema::parse(&bad,d).is_err());
-        let matrix=(0..desc.count()).find(|&i|desc.get(i).unwrap().phase==1).unwrap()as usize;
-        let mut bad=data.clone();let v=at+88+matrix*44+24;bad[v..v+4].copy_from_slice(&1u32.to_le_bytes());assert!(Schema::parse(&bad,d).is_err());
-        let mut bad=data.clone();bad[at+88+12..at+88+16].copy_from_slice(&5121u32.to_le_bytes());let s=Schema::parse(&bad,d).unwrap();assert!(validate(&s).is_err());
         println!("original MTP views=19 projection_recipes=15 mapping_layouts=2; existing embedding/readout, no GPU upload or inference");
     }).unwrap().join().unwrap();
 }

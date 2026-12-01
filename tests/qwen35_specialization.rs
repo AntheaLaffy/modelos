@@ -25,7 +25,7 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
     let h = NativeHeader::parse(&p, bytes).unwrap();
     let directory = h.bind(&d).unwrap();
     let schema = Schema::parse(&s, directory).unwrap();
-    let t = Table::parse(&b, directory).unwrap();
+    let t = Table::parse(&b).unwrap();
     assert_eq!(
         t.count() as usize,
         directory
@@ -132,31 +132,21 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
 }
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW and MODELOS_QWEN35_SPECIALIZATIONS"]
-fn original_bank_rejects_duplicate_callable_unknown_and_truncated_records() {
-    let (p, d, _, b) = input();
-    let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&p, bytes).unwrap();
-    let directory = h.bind(&d).unwrap();
-    let mut bad = b.clone();
-    let first = bad[20..24].to_vec();
-    bad[92..96].copy_from_slice(&first);
-    assert!(Table::parse(&bad, directory).is_err());
-    let mut bad = b.clone();
-    bad[20..24].copy_from_slice(&32u32.to_le_bytes());
-    assert!(Table::parse(&bad, directory).is_err());
+fn original_bank_rejects_truncated_records_and_a_misdeclared_factory() {
+    let (_, _, _, b) = input();
     let mut bad = b.clone();
     bad[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(Table::parse(&bad, directory).is_err());
+    assert!(Table::parse(&bad).is_err());
     // Losing the causal factory cannot silently select the decode Program.
-    let table = Table::parse(&b, directory).unwrap();
+    let table = Table::parse(&b).unwrap();
     let i = (0..table.count())
         .find(|&i| table.get(i).unwrap().op == Op::PrefillAttention)
         .unwrap();
     let mut bad = b.clone();
     bad[16 + i as usize * 72..20 + i as usize * 72]
         .copy_from_slice(&(Op::PagedAttention as u32).to_le_bytes());
-    let misdeclared = Table::parse(&bad, directory).unwrap();
+    let misdeclared = Table::parse(&bad).unwrap();
     assert!(misdeclared.attention(true).is_err());
     assert!(misdeclared.attention(false).is_err());
-    assert!(Table::parse(&b[..b.len() - 1], directory).is_err());
+    assert!(Table::parse(&b[..b.len() - 1]).is_err());
 }

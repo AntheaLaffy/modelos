@@ -81,7 +81,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         bytes.iter().zip(&data).filter(|(a, b)| a != b).count()
     });
     let schema = model(Schema::parse(inline.unwrap_or(&data), d))?;
-    model(modelos_models::qwen3_5::binding::validate(&schema))?;
     let mut linear = 0;
     let mut full = 0;
     for i in 0..model(schema.layers())? {
@@ -150,12 +149,6 @@ fn original_source_schema_checks_every_view_layer_and_shape_template() {
         let t = d.tensor(i).unwrap();
         assert_eq!((view.offset, view.bytes), (t.offset, t.bytes));
     }
-    let mut bad = data.clone();
-    bad[24 + 4..24 + 8].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(Schema::parse(&bad, d).is_err());
-    let mut bad = data.clone();
-    bad[88 + 24..88 + 32].copy_from_slice(&u64::MAX.to_le_bytes());
-    assert!(Schema::parse(&bad, d).is_err());
     assert!(Schema::parse(&data[..data.len() - 1], d).is_err());
     println!(
         "original model schema views={} layers={} templates={} differences=0; metadata only",

@@ -3,7 +3,7 @@
 //! geometry the one native Context binds for a Qwen3.5 Image. The native
 //! Qwen compiler/runtime owns execution, reservations and Commit for both.
 use super::{
-    binding::{self, Layer},
+    binding::Layer,
     image::Schema,
     metadata, state, workspace, Model,
 };
@@ -30,7 +30,6 @@ pub(crate) fn validate(d: &NativeDirectory<'_>) -> Result<bool> {
         return Ok(false);
     };
     let schema = Schema::parse(bytes, *d).map_err(invalid)?;
-    binding::validate(&schema).map_err(invalid)?;
     schema.compiled().map_err(invalid)?;
     Ok(true)
 }

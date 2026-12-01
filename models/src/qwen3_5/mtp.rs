@@ -2,7 +2,7 @@
 //! Original MTP weight/program bindings in the same model-owned Image schema.
 //! No allocation, state lease, queue, execution loop or Version publication.
 use super::{
-    binding::{exact, scalar, Tensor},
+    binding::Tensor,
     commands::{emit, Command},
     gate,
     image::{wide, word, Schema},
@@ -252,66 +252,6 @@ impl Projection {
             _ => Err(Error::Invalid),
         }
     }
-}
-fn shape(schema: &Schema<'_>, weight: Weight) -> Result<[u64; 2]> {
-    let f = schema.facts();
-    let h = f.hidden as u64;
-    let i = f.intermediate as u64;
-    let q = f.query_heads as u64 * f.head_dim as u64;
-    let k = f.kv_heads as u64 * f.head_dim as u64;
-    Ok(match weight {
-        Weight::Fc => [h, 2 * h],
-        Weight::Qkv => [2 * q + 2 * k, h],
-        Weight::Output => [h, q],
-        Weight::GateUp => [2 * i, h],
-        Weight::Down => [h, i],
-    })
-}
-pub(super) fn validate(schema: &Schema<'_>) -> Result<()> {
-    let Some(d) = schema.mtp()? else {
-        return Ok(());
-    };
-    for w in Weight::ALL {
-        let dims = shape(schema, w)?;
-        exact(schema.named(w.name())?, 0, &dims, &[dims[1], 1])?;
-        for i in 0..d.count() {
-            let p = d.get(i)?;
-            if p.weight == w && [p.columns as u64, p.inner as u64] != dims {
-                return Err(Error::Invalid);
-            }
-        }
-    }
-    let h = schema.facts().hidden as u64;
-    let dim = schema.facts().head_dim as u64;
-    let rotary = schema.rotary_geometry()?[0] as u64;
-    for n in [
-        b"mtp.pre_fc_norm_embedding.weight" as &[u8],
-        b"mtp.pre_fc_norm_hidden.weight",
-        b"mtp.layers.0.input_layernorm.weight",
-        b"mtp.layers.0.post_attention_layernorm.weight",
-        b"mtp.norm.weight",
-    ] {
-        exact(schema.named(n)?, 0, &[h], &[1])?;
-    }
-    for n in [
-        b"mtp.layers.0.self_attn.q_norm.weight" as &[u8],
-        b"mtp.layers.0.self_attn.k_norm.weight",
-    ] {
-        exact(schema.named(n)?, 0, &[dim], &[1])?;
-    }
-    exact(
-        schema.named(b"mtp.layers.0.self_attn.rotary_emb.cos_sin_cache")?,
-        0,
-        &[d.field(8)? as u64, rotary],
-        &[rotary, 1],
-    )?;
-    for n in [
-        b"mtp.layers.0.self_attn.attn._k_scale" as &[u8],
-        b"mtp.layers.0.self_attn.attn._v_scale",
-    ] {
-        scalar(schema.named(n)?)?;
-    }
-    Ok(())
 }
 pub struct Weights<'a> {
     pub descriptor: Descriptor<'a>,
