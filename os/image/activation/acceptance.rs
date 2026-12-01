@@ -135,8 +135,12 @@ impl Acceptance {
             .model()
             .execution_layout(resources.registry()?, resources.compute_units()?)
     }
-    pub(crate) fn room_requests(resources: &Resources<'static>) -> Result<[(u64, u64); 2]> {
-        Self::device_bytes(Self::execution(resources)?)
+    pub(crate) fn room_requests(
+        resources: &Resources<'static>,
+    ) -> Result<impl Iterator<Item = (Tier, crate::memory::Ask)> + Clone> {
+        Ok(Self::device_bytes(Self::execution(resources)?)?
+            .into_iter()
+            .map(|a| (Tier::Vram, crate::memory::Ask::from(a))))
     }
     /// # Safety
     /// Called by the serialized original entry after Resources' complete Step.

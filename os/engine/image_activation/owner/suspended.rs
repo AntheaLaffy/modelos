@@ -29,13 +29,6 @@ pub(crate) fn fits(
 /// Acceptance's prepare also takes metadata, descriptor source and
 /// push/signal RAM records before its two VRAM arenas.
 pub(crate) const ACCEPTANCE_RECORDS: usize = 3;
-pub(crate) fn acceptance_asks(
-    resources: &Resources<'static>,
-) -> Result<impl Iterator<Item = (Tier, Ask)> + Clone> {
-    Ok(Acceptance::room_requests(resources)?
-        .into_iter()
-        .map(|a| (Tier::Vram, Ask::from(a))))
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Site {
     Upload,
@@ -192,7 +185,7 @@ impl Owner {
             Site::Resources => Room::Resources,
             Site::Restore => Room::allocations(0, self.resources_ref()?.restore_room_requests()?)?,
             Site::Acceptance => {
-                Room::allocations(ACCEPTANCE_RECORDS, acceptance_asks(self.resources_ref()?)?)?
+                Room::allocations(ACCEPTANCE_RECORDS, Acceptance::room_requests(self.resources_ref()?)?)?
             }
             Site::Map => Room::Changed {
                 tier,

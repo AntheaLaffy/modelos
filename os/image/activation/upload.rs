@@ -297,11 +297,8 @@ impl<'c> Upload<'c> {
     }
     pub(crate) fn room_asks(body: &Placed) -> Result<[(Tier, memory::Ask); 2]> {
         let bytes = Self::device_bytes(body)?;
-        Ok(Self::target_asks(bytes, Self::share(body)))
-    }
-    pub(crate) fn target_asks(bytes: [u64; 2], share: u64) -> [(Tier, memory::Ask); 2] {
-        let tiers = Self::part_tiers(bytes, share);
-        core::array::from_fn(|n| (tiers[n], memory::Ask::kv(bytes[n], LARGE)))
+        let tiers = Self::part_tiers(bytes, Self::share(body));
+        Ok(core::array::from_fn(|n| (tiers[n], memory::Ask::kv(bytes[n], LARGE))))
     }
     /// Only an unposted map refusal with a quiet original Body may pause.
     pub(crate) fn resume_admission(&mut self, now: u64) {

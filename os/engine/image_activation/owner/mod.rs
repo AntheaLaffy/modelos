@@ -1962,7 +1962,7 @@ impl Owner {
                 (self.native_resources.as_ref(), self.gpu_space.as_mut())
             {
                 if resources.completed_step().is_ok() {
-                    if !suspended::acceptance_asks(resources)
+                    if !image::activation::acceptance::Acceptance::room_requests(resources)
                         .and_then(|asks| suspended::fits(suspended::ACCEPTANCE_RECORDS, asks))
                         .unwrap_or(true)
                     {
