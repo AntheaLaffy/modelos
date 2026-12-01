@@ -420,11 +420,6 @@ impl Layout {
         result.bytes = (result.bytes + 255) & !255;
         Ok(result)
     }
-    pub(super) fn graph_order(&self) -> [Buffer; COUNT] {
-        let mut order = Buffer::ALL;
-        order.sort_unstable_by_key(|b| self.spans[*b as usize].offset);
-        order
-    }
     pub fn buffer_bytes(&self, buffer: Buffer) -> u64 {
         self.spans[buffer as usize].bytes
     }

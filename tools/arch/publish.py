@@ -10,6 +10,8 @@ start of the weights bank. The source Image stays as it is.
 """
 import copy
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -56,6 +58,21 @@ def publish(source, output, records):
     partial.replace(output / "image.bin")
     (output / "image.json").write_text(json.dumps(new, indent=2) + "\n")
     return new
+
+
+def with_graph(source, output):
+    """Publish `source` as `output`, adding the dense graph record the host tool
+    derives from the Image's geometry, then drop the intermediate `source`."""
+    root = Path(__file__).resolve().parents[2]
+    graph = Path(str(output) + ".arch")
+    subprocess.run(
+        ["cargo", "run", "--release", "-q", "--manifest-path", str(root / "tools/arch/Cargo.toml"),
+         "--", "dense-graph", str(Path(source) / "image.bin"), str(graph)],
+        check=True)
+    manifest = publish(source, output, {"modelos.arch": graph.read_bytes()})
+    graph.unlink()
+    shutil.rmtree(source)
+    return manifest
 
 
 if __name__ == "__main__":

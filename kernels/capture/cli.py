@@ -177,12 +177,18 @@ def main(argv=None):
                 result = prepare(arguments.checkpoint, arguments.configuration, arguments.output)
             elif arguments.command == 'image':
                 from kernels.capture.image.native_image import prepare
-                result = prepare(arguments.weights, arguments.programs, arguments.output,
+                from tools.arch.publish import with_graph
+                base = Path(str(arguments.output) + '.base')
+                result = prepare(arguments.weights, arguments.programs, base,
                     rotary=arguments.rotary, numerical=arguments.numerical,
                     runtime_metadata=True, catalog=arguments.catalog)
+                with_graph(base, arguments.output)
             elif arguments.command == 'finetune':
                 from kernels.capture.image.native_finetune import prepare
-                result = prepare(arguments.base, arguments.weights, arguments.catalog, arguments.output)
+                from tools.arch.publish import with_graph
+                base = Path(str(arguments.output) + '.base')
+                result = prepare(arguments.base, arguments.weights, arguments.catalog, base)
+                with_graph(base, arguments.output)
                 result = dict(output=str(arguments.output), catalog=result['catalog'],
                               payload=result['payload'], base_image=result['base_image'])
             elif arguments.command == 'rebind':

@@ -12,56 +12,44 @@ use modelos_models::qwen3_5::{
     Model,
 };
 
-const fn live(index: u32) -> Operand {
-    Operand {
-        kind: Operand::LIVE,
-        index,
-    }
-}
-const fn weight(index: u32) -> Operand {
-    Operand {
-        kind: Operand::WEIGHT,
-        index,
-    }
-}
 /// Dense stages in order. The live ports are IDS 0 through VALUE 25 and the
 /// weights EMBEDDING 0 through DOWN 10, as the dense runtime numbers them.
 const DENSE: [(&str, &[Operand]); 15] = [
-    ("embedding", &[live(0), live(8), weight(0)]),
-    ("metadata", &[live(3), live(6), live(7)]),
-    ("input_norm", &[live(8), live(9), weight(3)]),
-    ("qkv", &[live(9), weight(4), live(10), live(16)]),
+    ("embedding", &[Operand::live(0), Operand::live(8), Operand::weight(0)]),
+    ("metadata", &[Operand::live(3), Operand::live(6), Operand::live(7)]),
+    ("input_norm", &[Operand::live(8), Operand::live(9), Operand::weight(3)]),
+    ("qkv", &[Operand::live(9), Operand::weight(4), Operand::live(10), Operand::live(16)]),
     (
         "attention",
         &[
-            live(10),
-            weight(5),
-            weight(6),
-            live(20),
-            live(1),
-            live(24),
-            live(25),
-            live(2),
-            live(4),
-            live(5),
-            live(6),
-            live(7),
-            live(14),
-            live(15),
-            live(11),
-            live(23),
+            Operand::live(10),
+            Operand::weight(5),
+            Operand::weight(6),
+            Operand::live(20),
+            Operand::live(1),
+            Operand::live(24),
+            Operand::live(25),
+            Operand::live(2),
+            Operand::live(4),
+            Operand::live(5),
+            Operand::live(6),
+            Operand::live(7),
+            Operand::live(14),
+            Operand::live(15),
+            Operand::live(11),
+            Operand::live(23),
         ],
     ),
-    ("output", &[live(11), weight(7), live(9), live(16)]),
-    ("post_norm", &[live(9), live(8), weight(8)]),
-    ("gate_up", &[live(9), weight(9), live(12), live(16)]),
-    ("activation", &[live(12), live(13)]),
-    ("down", &[live(13), weight(10), live(9), live(16)]),
+    ("output", &[Operand::live(11), Operand::weight(7), Operand::live(9), Operand::live(16)]),
+    ("post_norm", &[Operand::live(9), Operand::live(8), Operand::weight(8)]),
+    ("gate_up", &[Operand::live(9), Operand::weight(9), Operand::live(12), Operand::live(16)]),
+    ("activation", &[Operand::live(12), Operand::live(13)]),
+    ("down", &[Operand::live(13), Operand::weight(10), Operand::live(9), Operand::live(16)]),
     ("residual", &[]), // residual addition is fused into the next norm
-    ("final_norm", &[live(9), live(8), weight(1)]),
-    ("select", &[live(9), live(17)]),
-    ("head", &[live(17), weight(2), live(18), live(16)]),
-    ("sample", &[live(18), live(21), live(22), live(19)]),
+    ("final_norm", &[Operand::live(9), Operand::live(8), Operand::weight(1)]),
+    ("select", &[Operand::live(9), Operand::live(17)]),
+    ("head", &[Operand::live(17), Operand::weight(2), Operand::live(18), Operand::live(16)]),
+    ("sample", &[Operand::live(18), Operand::live(21), Operand::live(22), Operand::live(19)]),
 ];
 
 pub fn dense(
@@ -207,7 +195,7 @@ pub fn hybrid(model: &Model<'_>, layout: &Layout) -> Vec<u8> {
                     kind: Operand::STATE,
                     index: 0,
                 },
-                L(index) => live(*index),
+                L(index) => Operand::live(*index),
                 V(b) => Operand {
                     kind: Operand::BUFFER,
                     index: order.iter().position(|p| p == b).unwrap() as u32,
