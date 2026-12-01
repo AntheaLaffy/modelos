@@ -384,6 +384,58 @@ mod tier {
         }
 
         #[test]
+        fn the_layout_holds_the_pushed_chunks_in_order_and_no_slots_until_placed() {
+            let mut tier = Resident::new();
+            assert_eq!((tier.wanted_chunks(), tier.target(0), tier.slots()), (0, None, 0));
+            assert!(tier.is_empty());
+            tier.push(CacheChunk { first: 0, slots: 2, offset: 0, bytes: 100 });
+            tier.push(CacheChunk { first: 2, slots: 3, offset: 4 << 20, bytes: 200 });
+            assert_eq!(tier.wanted_chunks(), 2);
+            assert_eq!(tier.target(0), Some((100, 0)));
+            assert_eq!(tier.target(1), Some((200, 4 << 20)));
+            assert_eq!(tier.target(2), None);
+            assert!(tier.layout().is_empty());
+            assert_eq!((tier.active(), tier.vram(), tier.slots()), (0, 0, 0));
+        }
+
+        #[test]
+        fn place_rounds_each_chunk_up_to_2_mib_and_stops_at_the_first_refusal() {
+            let _pool = objects::HostPool::new(20 << 20);
+            unsafe {
+                objects::with_memory(|m| m.add_range(Tier::Vram,
+                    Range { address: LARGE, bytes: 16 << 20 })).unwrap();
+                let mut tier = Resident::new();
+                for (first, offset, bytes) in [(0, 0, 100), (1, 2 << 20, LARGE + 1), (2, 6 << 20, 5)] {
+                    tier.push(CacheChunk { first, slots: 1, offset, bytes });
+                }
+                let mut asked = std::vec::Vec::new();
+                let mut placed = [None; MAX_CACHE_CHUNKS];
+                let (count, bytes) = tier.place(&mut placed, |bytes| {
+                    asked.push(bytes);
+                    (asked.len() < 3).then(|| objects::with_memory(|m| m.allocate(
+                        Kind::Expert, Tier::Vram, bytes, LARGE)).unwrap())
+                }).unwrap();
+                assert_eq!((count, bytes), (2, 3 * LARGE));
+                assert_eq!(asked, [LARGE, 2 * LARGE, LARGE]);
+                assert!(placed[0].is_some() && placed[1].is_some() && placed[2].is_none());
+                for object in placed.into_iter().flatten() {
+                    objects::with_memory(|m| m.free(object)).unwrap();
+                }
+            }
+        }
+
+        #[test]
+        fn place_reports_capacity_when_a_chunk_size_overflows_when_rounded() {
+            let mut tier = Resident::new();
+            tier.push(CacheChunk { first: 0, slots: 1, offset: 0, bytes: u64::MAX });
+            let mut placed = [None; MAX_CACHE_CHUNKS];
+            assert!(matches!(tier.place(&mut placed, |_| None), Err(Error::Capacity)));
+            let mut tier = Resident::new();
+            tier.push(CacheChunk { first: 0, slots: 1, offset: 0, bytes: 100 });
+            assert_eq!(tier.place(&mut placed, |_| None).unwrap(), (0, 0));
+        }
+
+        #[test]
         fn resident_payload_and_moves_use_the_original_backings_and_actual_maps() {
             for vram in [1usize, 2] {
                 let _pool = objects::HostPool::new(20 << 20);
