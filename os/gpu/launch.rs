@@ -217,11 +217,7 @@ pub(super) fn chain(qmd: &mut [[u8; 4]], consumer: u64) {
 /// Reuse immutable Program/CB uploads after their first root refresh. Data
 /// invalidation and final SYS releases remain intact; RAM producers keep
 /// system-scope CWD ordering.
-pub fn immutable_inputs(qmd: &mut [u32; 96], system_dependency: bool) {
-    chain_inputs(qmd, system_dependency);
-}
-
-pub(super) fn chain_inputs(qmd: &mut [u32; 96], system_dependency: bool) {
+pub fn chain_inputs(qmd: &mut [u32; 96], system_dependency: bool) {
     qmd[14] &= !((1 << 28) | (1 << 29));
     if !system_dependency {
         qmd[19] |= 2 << 16;
@@ -284,7 +280,7 @@ pub fn pushbuffer_with_windows(qmd_address: u64, local: u64, shared: u64) -> Res
 /// It orders GPU Ops without a CPU round trip. The final real release
 /// remains the Channel ticket's completion; an acquire is not a completion.
 pub fn acquire_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
-    acquire(address, value, false)
+    validate_acquire(address, value, false).map(|()| acquire_words(address, value, false))
 }
 
 /// External CPU/CE flag wait with a TSG scheduling-switch request.
@@ -296,11 +292,7 @@ pub fn acquire_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
 /// Retain the flag's mapping and producer borrow until the real final fence.
 /// This packet does not supply a consumer QMD's SYS memory/cache barrier.
 pub fn acquire_external_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
-    acquire(address, value, true)
-}
-
-fn acquire(address: u64, value: u32, external: bool) -> Result<[u32; 6]> {
-    validate_acquire(address, value, external).map(|()| acquire_words(address, value, external))
+    validate_acquire(address, value, true).map(|()| acquire_words(address, value, true))
 }
 
 pub(super) fn validate_acquire(address: u64, value: u32, external: bool) -> Result<()> {
@@ -329,7 +321,12 @@ pub(super) fn acquire_words(address: u64, value: u32, external: bool) -> [u32; 6
 /// CUDA-13 builtins load blockDim at 0x360 and gridDim at 0x370, independently
 /// of QMD geometry. Keep both descriptions consistent for native .cu kernels.
 pub fn constant_geometry(bank: &mut [u8], config: &Launch) {
-    write_geometry(bank, config.block, config.grid);
+    for (base, dims) in [(0x360, config.block), (0x370, config.grid)] {
+        for (i, value) in dims.into_iter().enumerate() {
+            bank[base + i * 4..base + i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        }
+    }
+    bank[0x36c..0x370].fill(0);
 }
 /// CUDA's per-invocation cluster builtins. Its original primary slot carries
 /// the requested dimensions, and its fallback carries unit dimensions.
@@ -340,7 +337,7 @@ pub fn constant_geometry_cluster(
     cluster: Cluster,
     dynamic_shared: u32,
 ) {
-    write_geometry(bank, config.block, config.grid);
+    constant_geometry(bank, config);
     for (at, dimensions) in [(0x200, [1, 1, 1]), (0x2a0, cluster.dimensions)] {
         for (axis, n) in dimensions.into_iter().enumerate() {
             bank[at + axis * 4..at + axis * 4 + 4].copy_from_slice(&n.to_le_bytes());
@@ -352,14 +349,6 @@ pub fn constant_geometry_cluster(
     }
     // Original CUDA cluster CB0s carry one beside blockDim/gridDim.
     bank[0x36c..0x370].copy_from_slice(&1u32.to_le_bytes());
-}
-fn write_geometry(bank: &mut [u8], block: [u32; 3], grid: [u32; 3]) {
-    for (base, dims) in [(0x360, block), (0x370, grid)] {
-        for (i, value) in dims.into_iter().enumerate() {
-            bank[base + i * 4..base + i * 4 + 4].copy_from_slice(&value.to_le_bytes());
-        }
-    }
-    bank[0x36c..0x370].fill(0);
 }
 
 /// Explicitly owned shader-local storage. Each TPC slot is budgeted for two
