@@ -196,8 +196,6 @@ struct Fills {
     /// maps the pool for the GPU yet, so the `probe` share reads none
     /// (docs/design-status.md part 11).
     gpu_chunks: [AtomicU64; POOL_CHUNKS],
-    /// The misses this round ran on the GPU over PCIe.
-    gpu_shared: AtomicU32,
     /// The placement table's share over PCIe as Strata's `pcie_num` (x 256),
     /// or `PCIE_IMAGE` for the Image's own captured value.
     pcie_num: AtomicU32,
@@ -213,7 +211,7 @@ struct Fills {
     /// The adaptive tier (Strata's, `engine::policy::adapt`): whether this round is
     /// a decode round (its routings count), the walk's residency table and
     /// cache geometry, the pending swaps and the round each was chosen in,
-    /// the decode windows so far, and the swaps that landed.
+    /// and the decode windows so far.
     round_decode: AtomicU32,
     residency_at: AtomicU64,
     geometry: AtomicU64,
@@ -221,13 +219,10 @@ struct Fills {
     pending: [AtomicU64; modelos_core::engine::policy::adapt::SWAPS],
     pending_round: [AtomicU32; modelos_core::engine::policy::adapt::SWAPS],
     windows: AtomicU32,
-    swapped: AtomicU64,
-    /// The placement table's route tail skip rank (0: off), this round's
-    /// rank (the table's in a decode window of one Request, else 0), and
-    /// how many missed Experts it skipped since the Instance started.
+    /// The placement table's route tail skip rank (0: off) and this round's
+    /// rank (the table's in a decode window of one Request, else 0).
     tail_skip: AtomicU32,
     round_tail: AtomicU32,
-    tail_skipped: AtomicU64,
     /// The request number once every requested blob is in the pool.
     filled: AtomicU32,
     /// The reader has no remaining writer for this request fence.
@@ -515,7 +510,6 @@ impl Filler {
                 spent_gpu: AtomicU64::new(0),
                 spent_first: AtomicU64::new(0),
                 gpu_chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
-                gpu_shared: AtomicU32::new(0),
                 pcie_num: AtomicU32::new(PCIE_IMAGE),
                 pcie_image: AtomicU32::new(0),
                 pcie_auto: AtomicU32::new(PCIE_IMAGE),
@@ -530,10 +524,8 @@ impl Filler {
                 pending_round: [const { AtomicU32::new(0) };
                     modelos_core::engine::policy::adapt::SWAPS],
                 windows: AtomicU32::new(0),
-                swapped: AtomicU64::new(0),
                 tail_skip: AtomicU32::new(0),
                 round_tail: AtomicU32::new(0),
-                tail_skipped: AtomicU64::new(0),
                 filled: AtomicU32::new(0),
                 quiet: AtomicU32::new(0),
                 source: source::Task::new(),
@@ -1236,15 +1228,6 @@ impl Filler {
             Ordering::Relaxed,
         );
     }
-    /// Missed Experts the route tail skip left unread and uncomputed.
-    pub(crate) fn tail_skipped(&self) -> u64 {
-        self.fills.tail_skipped.load(Ordering::Relaxed)
-    }
-    /// Whether the cache's RAM copies are the tier's already.
-    /// The misses the last round ran on the GPU over PCIe.
-    pub(crate) fn gpu_shared(&self) -> u64 {
-        u64::from(self.fills.gpu_shared.load(Ordering::Relaxed))
-    }
     /// Read the Instance's placement table: the RAM tier's eviction order
     /// and the `probe` Join's share over PCIe (the table's fixed one, and
     /// the placement policy's for one-Request windows). The GPU reads a blob in
@@ -1399,7 +1382,6 @@ impl Filler {
                 landed += 1;
             }
         }
-        f.swapped.fetch_add(u64::from(landed), Ordering::Relaxed);
         if decode {
             f.windows.fetch_add(1, Ordering::Relaxed);
         }
@@ -1414,10 +1396,6 @@ impl Filler {
             return None;
         }
         u32::try_from(unsafe { *table.add((layer * experts + expert) as usize) }).ok()
-    }
-    /// Swaps the adaptive tier landed since the Instance started.
-    pub(crate) fn swapped(&self) -> u64 {
-        self.fills.swapped.load(Ordering::Relaxed)
     }
     /// The CPU pool's wall time and missed Experts since the Instance started.
     pub(crate) fn pool_counters(&self) -> (u64, u64) {
@@ -2655,16 +2633,12 @@ impl Walk<'_> {
                             core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width)
                         };
                     }
-                    fills.tail_skipped.fetch_add(1, Ordering::Relaxed);
                 } else {
                     misses[kept] = misses[k];
                     kept += 1;
                 }
             }
             missed = kept;
-        }
-        if step == 0 {
-            fills.gpu_shared.store(0, Ordering::Relaxed);
         }
         // The share over PCIe (Strata's `expert_pool_dispatch_multi`): of the
         // layer's `missed` Experts, the last `(missed x pcie_num) >> 8` in
@@ -2706,11 +2680,6 @@ impl Walk<'_> {
                 },
             )
         }?;
-        if fetches != 0 {
-            fills
-                .gpu_shared
-                .fetch_add(fetches as u32, Ordering::Relaxed);
-        }
         unsafe {
             self.start2.add(fetches).write_volatile(entries as i32);
             self.counts.write_volatile(groups as i32);

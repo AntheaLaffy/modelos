@@ -428,14 +428,6 @@ impl<'a> FlashSlot<'a> {
             after_save: None,
         });
         self.serial = serial;
-        note(
-            b"ROLE_GRAPH_COMPOSED prepared serial=",
-            &[
-                (b"", serial),
-                (b" position=", u64::from(work.position)),
-                (b" rows=", u64::from(work.count)),
-            ],
-        );
         node(nodes, 1, source)?;
         Ok(1)
     }
@@ -1591,19 +1583,6 @@ impl<'a> FlashSlot<'a> {
             }
             other => other,
         };
-        if self.serial == 1 && phase != r.phase {
-            note(
-                b"ROLE_GRAPH_COMPOSED phase serial=",
-                &[
-                    (b"", self.serial),
-                    (b" from=", phase as u64),
-                    (b" to=", r.phase as u64),
-                    (b" layer=", u64::from(r.layer)),
-                    (b" group=", r.group as u64),
-                    (b" cpu=", r.cpu as u64),
-                ],
-            );
-        }
         if let Err(error) = result {
             note(
                 b"ROLE_GRAPH_COMPOSED continue_error serial=",
@@ -1701,31 +1680,8 @@ impl<'a> FlashSlot<'a> {
             || r.native_tail.as_ref().is_some_and(|t| !t.known),
             |p| p.groups[..p.count].iter().flatten().any(|g| !g.known),
         );
-        // Every `prompt_program` call is one fenced Step; `sequence` counts
-        // them, so the round's stage count is the number to drive down.
-        let stages = u64::from(r.sequence);
         self.retire_conversation_save(&proof)?;
         self.native = None;
-        // The round's walk time beside its retirement, as the graph path's
-        // `ROLE_GRAPH_ROUND checks` line gave it: where a composed round's
-        // time goes (planning, waiting for fills, the CPU share, the GPU).
-        let f = self.filler.map(|filler| filler.state()).unwrap_or_default();
-        note(
-            b"ROLE_GRAPH_COMPOSED retired serial=",
-            &[
-                (b"", self.serial),
-                (b" published=", u64::from(publish)),
-                (b" decode=", u64::from(decode)),
-                (b" now_us=", now_ns() / 1000),
-                (b" plan_us=", f.spent_plan / 1000),
-                (b" fill_us=", f.spent_fill / 1000),
-                (b" compute_us=", f.spent_compute / 1000),
-                (b" gpu_us=", f.spent_gpu / 1000),
-                (b" first_us=", f.spent_first / 1000),
-                (b" reads=", f.reads),
-                (b" stages=", stages),
-            ],
-        );
         if let Some(filler) = self.filler {
             unsafe { filler.grow() };
             filler.land_swaps(decode);

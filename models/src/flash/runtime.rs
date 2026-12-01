@@ -2971,26 +2971,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         (b" moved=", moved),
                     ],
                 );
-                if let Some(filler) = self.filler {
-                    let f = filler.state();
-                    note(
-                        b"ROLE_GRAPH_ROUND checks bad_x=",
-                        &[
-                            (b"", u64::from(f.bad_x)),
-                            (b" bad_y=", u64::from(f.bad_y)),
-                            (b" reads=", f.reads),
-                            (b" refused=", u64::from(f.refused)),
-                            (b" plan_us=", f.spent_plan / 1000),
-                            (b" fill_us=", f.spent_fill / 1000),
-                            (b" compute_us=", f.spent_compute / 1000),
-                            (b" gpu_us=", f.spent_gpu / 1000),
-                            (b" first_us=", f.spent_first / 1000),
-                            (b" gpu_share=", filler.gpu_shared()),
-                            (b" tail_skipped=", filler.tail_skipped()),
-                            (b" swapped=", filler.swapped()),
-                        ],
-                    );
-                }
                 // The drafts the head wrote for the window after this one.
                 let mut drafts = [0u32; MAX_WINDOW];
                 let mut draft_count = 0usize;

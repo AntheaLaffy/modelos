@@ -385,9 +385,8 @@ pub fn put_hex(line: &mut [u8], at: usize, value: u64) -> usize {
     }
 }
 
-/// Room for the widest `note` line and its newline: `ROLE_GRAPH_ROUND
-/// checks` needs 328 bytes, 8 more than the 320 this buffer held before
-/// `swapped=` was its twelfth field.
+/// Room for the widest `note` line and its newline: twelve values of sixteen
+/// hex digits and their names.
 pub const NOTE_LINE: usize = 352;
 
 /// One `label name=value ...` line into `line`, each value as sixteen hex
@@ -452,13 +451,8 @@ pub(crate) fn print_fields(label: &[u8], values: &[(&[u8], u64)]) {
 pub fn note(label: &[u8], values: &[(&[u8], u64)]) {
     #[cfg(all(feature = "kernel", target_os = "none"))]
     {
-        // The widest call is `ROLE_GRAPH_ROUND checks`, whose label and names
-        // take 96 bytes and whose twelve values take 192: 327 before the
-        // newline. At the 320 this buffer used to be, `swapped=` kept nine
-        // of its sixteen digits *and* lost the newline, so the next line's
-        // text was glued onto this one and no line-wise reader could split
-        // them. `note_lines_fit_the_buffer_they_are_written_into` (models)
-        // holds every call to this size.
+        // A line wider than the buffer would lose its newline, and the next
+        // line's text would be glued onto it.
         let mut line = [0u8; NOTE_LINE];
         let at = fields(&mut line, label, values);
         // A rare event must not be dropped because earlier deferred round
