@@ -71,7 +71,9 @@ impl<'a> Model<'a> {
     }
     pub(crate) fn execution_layout(&self, r: Registry<'_>) -> Result<port::ExecutionLayout> {
         Ok(port::ExecutionLayout {
-            staging: self.staging_layout(r).map_err(invalid)?,
+            staging: self
+                .staging_layout_for_bank(r.largest_constant_bank().ok_or(modelos_core::gpu::Error::Missing)?)
+                .map_err(invalid)?,
             frame: frame_layout(self)?.0,
             workspace_bytes: workspace::Layout::maximum(self.schema())
                 .map_err(invalid)?

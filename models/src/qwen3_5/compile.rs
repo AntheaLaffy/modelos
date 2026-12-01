@@ -39,11 +39,6 @@ fn clear_copies(n: u64) -> Result<usize> {
 impl Model<'_> {
     /// Cover decode and full prompt recipes, including bounded matrix/head
     /// padding and conservative cold-state clears for every retained row.
-    pub fn staging_layout(&self, registry: Registry<'_>) -> Result<StagingLayout> {
-        let bank = registry.largest_constant_bank().ok_or(Error::Missing)?;
-        self.staging_layout_for_bank(bank)
-    }
-
     pub(crate) fn staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
         let f = self.facts();
         let state = super::state::Layout::for_tokens(self.schema(), 1)?;
@@ -75,15 +70,6 @@ impl Model<'_> {
 
     /// One target and each Request's original prime/second calls share one
     /// retained Program. Charge their actual source-derived launch bounds.
-    pub(crate) fn mtp_program_staging_layout(
-        &self,
-        registry: Registry<'_>,
-    ) -> Result<StagingLayout> {
-        self.mtp_program_staging_layout_for_bank(
-            registry.largest_constant_bank().ok_or(Error::Missing)?,
-        )
-    }
-
     pub(crate) fn mtp_program_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
         let target = self.staging_layout_for_bank(bank)?;
         let descriptor = self.schema().mtp()?.ok_or(Error::Missing)?;

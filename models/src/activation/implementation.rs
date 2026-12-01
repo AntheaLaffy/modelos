@@ -1127,10 +1127,11 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
         match self.live()? {
             Live::Hybrid(m) => m.preparation_layout(shape, state, |m, mtp| {
+                let bank = registry.largest_constant_bank().ok_or(modelos_core::gpu::Error::Missing)?;
                 if mtp {
-                    m.mtp_program_staging_layout(registry)
+                    m.mtp_program_staging_layout_for_bank(bank)
                 } else {
-                    m.staging_layout(registry)
+                    m.staging_layout_for_bank(bank)
                 }
             }),
             Live::Dense(_) if shape != qwen3::arch::DENSE_SAMPLE_CLASS => Ok(None),
