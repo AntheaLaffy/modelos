@@ -13,7 +13,6 @@
 /// a missing Expert is a candidate from 2 routings, and a swap needs a gain
 /// above 1.5 (`--adapt-min-gain`).
 pub const EVERY: u32 = 4;
-pub const SWAPS: usize = 96;
 pub const DECAY: f32 = 0.7;
 pub const CANDIDATE: f32 = 2.0;
 pub const MIN_GAIN: f32 = 1.5;
@@ -21,13 +20,7 @@ pub const MIN_GAIN: f32 = 1.5;
 pub const MAX_EXPERTS: usize = 512;
 
 /// One swap: `incoming` takes `outgoing`'s VRAM slot in `layer`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Swap {
-    pub gain: f32,
-    pub layer: u32,
-    pub incoming: u32,
-    pub outgoing: u32,
-}
+pub use modelos_policy_abi::Swap;
 
 /// Choose a round's swaps into `out` (at most `out.len()`, best gain
 /// first) from `usage`, the decayed counts in (layer, Expert) order;

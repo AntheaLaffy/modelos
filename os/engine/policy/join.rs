@@ -39,9 +39,9 @@ pub fn join_split(
 ) -> crate::Result<crate::model::join::Strategy> {
     // First occurrence orders the misses; duplicates keep the first one's
     // place and never count twice.
-    let mut misses = [0u32; super::adapt::MAX_EXPERTS];
+    let mut misses = [0u32; super::abi::JOIN_ENTRIES];
     let mut count = 0usize;
-    let mut seen = [false; super::adapt::MAX_EXPERTS];
+    let mut seen = [false; super::abi::JOIN_ENTRIES];
     for (expert, target) in out.iter_mut().enumerate() {
         *target = if resident[expert] { crate::model::join::Target::Resident }
             else { crate::model::join::Target::Cpu } as u32;

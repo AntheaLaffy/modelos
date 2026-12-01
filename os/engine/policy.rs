@@ -12,24 +12,31 @@
 //! That is why they are here rather than in the C policy object, and why the
 //! C that held them was deleted (quote 268: the runtime core in Rust).
 //!
-//! The placement policy (`PlacementState`) is the `observe` hook's other
-//! half: after every Step it reads what the model's mechanism counted and
-//! writes the placement table and the adaptive tier's swap table. Strata's
-//! two run-time placement rules run there: `PcieAuto` (`pcie`) and the
-//! adaptive tier's choice (`adapt`). The draft policy (`draft`,
-//! `draft_round`) is a third: after a Step it learns from the window that
-//! ran and writes the next window's drafts into the model's draft table.
+//! The rules that learn between Steps (Strata's `PcieAuto`, the adaptive
+//! tier's swaps, the draft choice, the route) are a policy object, loaded
+//! like any other (`loaded`, `os/policy-default`): after every Step it reads
+//! what the model's mechanism counted and writes the placement, swap and
+//! draft tables.
 
-pub mod adapt;
 pub mod admission;
 pub mod batch;
 pub mod budget;
-pub mod draft;
 pub mod join;
 pub mod kv;
 pub mod loaded;
-pub mod pcie;
 pub mod schedule;
+
+// The default policy object's own modules (`os/policy-default`), so their
+// Strata cases run with this crate's tests.
+#[cfg(test)]
+#[path = "../policy-default/src/adapt.rs"]
+mod adapt;
+#[cfg(test)]
+#[path = "../policy-default/src/draft.rs"]
+mod draft;
+#[cfg(test)]
+#[path = "../policy-default/src/pcie.rs"]
+mod pcie;
 
 pub use join::join_split;
 
@@ -65,22 +72,6 @@ pub const SELECT_GPU: usize = 1;
 pub const SELECT_CPU: usize = 3;
 /// Returned when the caller's capacity is too small.
 pub const CAPACITY: i32 = -28;
-
-/// Choose the cheapest tier whose cost is MEASURED.
-///
-/// A zero latency is unknown, not free -- `placement.h` says the same of the
-/// tier struct -- so an unmeasured tier is never chosen over a measured one.
-/// A tie keeps the GPU, because the member is already there and a move costs
-/// a copy. Returns 1 with the variant written, or 0 when nothing is measured,
-/// in which case the mechanism keeps its own choice.
-pub fn route_cheapest(costs: Option<&Costs>) -> Option<usize> {
-    costs?.latency_ns[SELECT_GPU..=SELECT_CPU]
-        .iter()
-        .enumerate()
-        .filter(|(_, ns)| **ns != 0)
-        .min_by_key(|(_, ns)| **ns)
-        .map(|(i, _)| i + SELECT_GPU)
-}
 
 /// The largest row count that fits BOTH the budget and the chunk capacity,
 /// and never fewer than one row.
@@ -217,6 +208,12 @@ mod tests {
         }
     }
 
+    /// The route the default policy object picks.
+    pub(super) fn route_cheapest(costs: Option<&Costs>) -> Option<usize> {
+        let policy = loaded::Policy::new(loaded::DEFAULT).unwrap();
+        costs.and_then(|costs| policy.route(costs))
+    }
+
     #[test]
     fn route_picks_the_cheapest_measured_tier() {
         // index: 0 WAIT, 1 GPU, 2 PCIE, 3 CPU
@@ -282,6 +279,7 @@ mod tests {
 #[cfg(test)]
 mod hook_tests {
     use super::*;
+    use super::tests::route_cheapest;
 
     fn queue(waiting: u32, rows: u64, capacity: u64) -> Queue {
         Queue {
@@ -467,7 +465,7 @@ mod hook_tests {
 /// decode window of one Request, a missed Expert that every row routes at
 /// that rank or lower is neither read nor computed (0 turns it off);
 /// `pcie_auto` is the share the placement policy refined for one-Request
-/// windows from the CPU pool's rate (Strata's `PcieAuto`, `PlacementState`),
+/// windows from the CPU pool's rate (Strata's `PcieAuto`, `os/policy-default`),
 /// `None` until it reads one; a fixed `pcie_num` holds over it.
 /// `ram_keep` is how much of the RAM tier's pool the profile's ranked seed
 /// may keep (`docs/algorithms.md` F3), in 256ths of the pool's usable slots
@@ -595,153 +593,12 @@ pub trait SwapTable {
     /// Whether a missing Expert can come in now: the GPU maps its blob.
     fn at_hand(&self, layer: u32, expert: u32) -> bool;
     /// Entry `i`'s swap and the policy round that wrote it; `None` if free.
-    fn entry(&self, i: usize) -> Option<(adapt::Swap, u32)>;
+    fn entry(&self, i: usize) -> Option<(abi::Swap, u32)>;
     /// Free entry `i`.
     fn clear(&self, i: usize);
     /// Write `swap` into free entry `i` for round `round`; false when its
     /// outgoing Expert holds no slot.
-    fn write(&self, i: usize, swap: adapt::Swap, round: u32) -> bool;
-}
-
-/// The placement policy between Steps: the table it wrote and what it keeps
-/// to write the next (design.md: hooks "run between Steps and write tables
-/// the mechanisms read; they run on no token path"). Strata's `PcieAuto`
-/// refines the one-Request PCIe share from the CPU pool's rate
-/// (`docs/algorithms.md` F4), and every `adapt::EVERY` decode windows the
-/// adaptive tier writes its swaps (F2).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PlacementState {
-    table: Placement,
-    pcie: pcie::PcieAuto,
-    pcie_started: bool,
-    alone: u64,
-    decode: u64,
-}
-
-impl PlacementState {
-    /// Start from the Instance's policy's table, with nothing counted.
-    pub fn new(table: Placement) -> Self {
-        Self {
-            table,
-            ..Self::default()
-        }
-    }
-    /// The table the mechanism reads now.
-    pub fn table(&self) -> Placement {
-        self.table
-    }
-    /// Take a table a run-time policy wrote (`loaded::Policy::place`): the
-    /// mechanism reads it from the next Step on. The counters this state
-    /// keeps stay as they were, so `PcieAuto`'s own rounds continue from
-    /// where they were rather than restarting.
-    pub fn set_table(&mut self, table: Placement) {
-        self.table = table;
-    }
-    /// After a Step fenced: what the mechanism counted, the link's measured
-    /// rate (bytes a second, 0 while unmeasured) and its swap table. Returns
-    /// the table when it changed, for the Instance to give the mechanism.
-    pub fn observe(
-        &mut self,
-        seen: Counters,
-        link: u64,
-        swaps: Option<&dyn SwapTable>,
-    ) -> Option<Placement> {
-        let before = self.table;
-        // Strata's `PcieAuto`, unless the table fixes the share: it starts
-        // at a one-Request window once the link is measured and reads every
-        // window after.
-        if self.table.pcie_num.is_none() {
-            for _ in self.alone..seen.alone_windows {
-                if !self.pcie_started {
-                    if link == 0 || seen.blob_bytes == 0 {
-                        break;
-                    }
-                    self.pcie.start(
-                        link as f64 / 1e9,
-                        seen.blob_bytes as f64,
-                        seen.pool_ns,
-                        seen.pool_jobs,
-                    );
-                    self.pcie_started = true;
-                } else {
-                    let current = self.table.pcie_auto.map_or(seen.pcie_image, u32::from);
-                    if let Some(share) =
-                        self.pcie
-                            .window(seen.pool_ns, seen.pool_jobs, pcie::twentieths(current))
-                    {
-                        self.table.pcie_auto = Some(pcie::pcie_num(share) as u16);
-                    }
-                }
-            }
-        }
-        self.alone = seen.alone_windows;
-        if let Some(swaps) = swaps {
-            let every = u64::from(adapt::EVERY);
-            for window in self.decode..seen.decode_windows {
-                if (window + 1) % every == 0 {
-                    adapt_round(swaps, ((window + 1) / every) as u32);
-                }
-            }
-        }
-        self.decode = seen.decode_windows;
-        (self.table != before).then_some(self.table)
-    }
-}
-
-/// One round of the adaptive tier: an entry waiting eight rounds is
-/// dropped, a pending swap's Experts are left alone, the best swaps fill
-/// the free entries (`adapt::choose`), then every count decays.
-fn adapt_round(t: &dyn SwapTable, round: u32) {
-    let (layers, experts) = t.geometry();
-    if experts == 0 || experts as usize > adapt::MAX_EXPERTS {
-        return;
-    }
-    let Some(usage) = t.usage() else {
-        return;
-    };
-    // Keys a pending swap holds: its incoming and outgoing Experts.
-    let key =
-        |layer: u32, expert: u32| (layer as usize % 64) * adapt::MAX_EXPERTS + expert as usize;
-    let mut busy = [0u64; 64 * adapt::MAX_EXPERTS / 64];
-    let mut free = 0usize;
-    for i in 0..adapt::SWAPS {
-        match t.entry(i) {
-            Some((_, chosen)) if round.saturating_sub(chosen) >= 8 => {
-                t.clear(i);
-                free += 1;
-            }
-            Some((swap, _)) => {
-                for e in [swap.incoming, swap.outgoing] {
-                    let k = key(swap.layer, e);
-                    busy[k / 64] |= 1 << (k % 64);
-                }
-            }
-            None => free += 1,
-        }
-    }
-    let held = |layer: u32, expert: u32| {
-        let k = key(layer, expert);
-        busy[k / 64] & (1 << (k % 64)) != 0
-    };
-    let mut out = [adapt::Swap::default(); adapt::SWAPS];
-    let chosen = adapt::choose(
-        usage,
-        layers,
-        experts,
-        |l, e| !held(l, e) && t.resident(l, e),
-        |l, e| !held(l, e) && t.at_hand(l, e),
-        &mut out[..free.min(adapt::SWAPS)],
-    );
-    let mut next = 0usize;
-    for swap in &out[..chosen] {
-        while next < adapt::SWAPS && t.entry(next).is_some() {
-            next += 1;
-        }
-        if next == adapt::SWAPS || !t.write(next, *swap, round) {
-            break;
-        }
-    }
-    adapt::decay(usage);
+    fn write(&self, i: usize, swap: abi::Swap, round: u32) -> bool;
 }
 
 /// What one decode window of a lone Request did, for the draft policy: its
@@ -768,36 +625,6 @@ pub trait DraftTable {
     fn next_window(&self) -> Option<(&[u32], &[u32], usize)>;
     /// The next window carries these lookup drafts, of this match length.
     fn set_lookup(&mut self, tokens: &[u32], matched: usize);
-}
-
-/// The draft policy between Steps (Strata's `DraftPolicy` and
-/// `SuffixDrafter`, `docs/algorithms.md` F6): it learns from the last
-/// window, then proposes the next window's lookup from the Request's
-/// history; where the MTP's own first guess agrees (or the window has no
-/// MTP drafts) and the lookup is expected to give more tokens a millisecond,
-/// it writes the lookup's drafts.
-pub fn draft_round(policy: &mut draft::DraftPolicy, table: &mut dyn DraftTable) {
-    if let Some(o) = table.take_outcome() {
-        policy.observe(o.lookup, o.rows, o.accepted, o.matched, o.ms);
-    }
-    let mut proposal = [0u32; draft::MAX_T];
-    let Some((history, mtp, widest)) = table.next_window() else {
-        return;
-    };
-    let (k, matched) = draft::propose_with(
-        history,
-        widest.min(draft::MAX_T - 1),
-        draft::MIN_MATCH,
-        draft::MAX_MATCH,
-        &mut proposal,
-    );
-    if k == 0 || mtp.first().is_some_and(|&first| first != proposal[0]) {
-        return;
-    }
-    let pick = policy.choose(1 + mtp.len(), k, matched);
-    if pick.lookup {
-        table.set_lookup(&proposal[..pick.t - 1], matched);
-    }
 }
 
 #[cfg(test)]
@@ -872,166 +699,4 @@ mod join_tests {
         assert_eq!(out, std::vec![2, 1, 2], "excluded nonresident keys stay Cpu");
     }
 
-}
-
-#[cfg(test)]
-mod placement_tests {
-    use super::*;
-    use core::cell::{RefCell, UnsafeCell};
-
-    /// One layer of four Experts, 0 and 1 resident, every blob at hand.
-    struct Table {
-        usage: UnsafeCell<[f32; 4]>,
-        entries: RefCell<[Option<(adapt::Swap, u32)>; adapt::SWAPS]>,
-    }
-    impl SwapTable for Table {
-        fn geometry(&self) -> (u32, u32) {
-            (1, 4)
-        }
-        #[allow(clippy::mut_from_ref)]
-        fn usage(&self) -> Option<&mut [f32]> {
-            Some(unsafe { &mut *self.usage.get() })
-        }
-        fn resident(&self, _layer: u32, expert: u32) -> bool {
-            expert < 2
-        }
-        fn at_hand(&self, _layer: u32, _expert: u32) -> bool {
-            true
-        }
-        fn entry(&self, i: usize) -> Option<(adapt::Swap, u32)> {
-            self.entries.borrow()[i]
-        }
-        fn clear(&self, i: usize) {
-            self.entries.borrow_mut()[i] = None;
-        }
-        fn write(&self, i: usize, swap: adapt::Swap, round: u32) -> bool {
-            self.entries.borrow_mut()[i] = Some((swap, round));
-            true
-        }
-    }
-
-    /// A lone Request whose text repeats, with or without MTP drafts.
-    struct Drafts {
-        history: [u32; 15],
-        mtp: [u32; 1],
-        with_mtp: bool,
-        outcome: Option<DraftOutcome>,
-        written: Option<(u32, usize, usize)>,
-    }
-    impl DraftTable for Drafts {
-        fn take_outcome(&mut self) -> Option<DraftOutcome> {
-            self.outcome.take()
-        }
-        fn next_window(&self) -> Option<(&[u32], &[u32], usize)> {
-            let mtp: &[u32] = if self.with_mtp { &self.mtp } else { &[] };
-            Some((&self.history[..], mtp, 7))
-        }
-        fn set_lookup(&mut self, tokens: &[u32], matched: usize) {
-            self.written = Some((tokens[0], tokens.len(), matched));
-        }
-    }
-
-    #[test]
-    fn the_draft_policy_learns_and_writes_the_next_windows_lookup() {
-        let mut t = Drafts {
-            history: [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3],
-            mtp: [4],
-            with_mtp: true,
-            outcome: Some(DraftOutcome {
-                lookup: true,
-                rows: 3,
-                accepted: 2,
-                matched: 8,
-                ms: 0.0,
-            }),
-            written: None,
-        };
-        let mut policy = draft::DraftPolicy::new(draft::MAX_T);
-        let before = policy.lookup_rate(8);
-        draft_round(&mut policy, &mut t);
-        assert!(
-            policy.lookup_rate(8) > before,
-            "an accepted lookup raises its bucket's rate"
-        );
-        let (first, _, matched) = t.written.expect("the repeat's continuation is drafted");
-        assert_eq!(first, 4, "what followed the earlier 1, 2, 3");
-        assert!(matched >= 3);
-        // The MTP's first guess disagrees: no lookup is written.
-        t.mtp = [9];
-        t.written = None;
-        draft_round(&mut policy, &mut t);
-        assert_eq!(t.written, None);
-        // A window with no MTP drafts needs no agreement.
-        t.with_mtp = false;
-        draft_round(&mut policy, &mut t);
-        assert!(t.written.is_some());
-    }
-
-    #[test]
-    fn pcie_auto_refines_the_one_request_share_and_a_fixed_share_holds() {
-        // Strata's measured case (`pcie.rs`): a 13 GB/s link, 1.5 MB blobs,
-        // 35 us a missed Expert, 0.55 refined to 0.15 after 48 windows.
-        let run = |table: Placement| {
-            let mut state = PlacementState::new(table);
-            let mut seen = Counters {
-                alone_windows: 1,
-                blob_bytes: 1_500_000,
-                pcie_image: pcie::pcie_num(11),
-                ..Counters::default()
-            };
-            assert_eq!(
-                state.observe(seen, 13_000_000_000, None),
-                None,
-                "the first window starts it"
-            );
-            let mut changed = None;
-            for _ in 0..48 {
-                seen.alone_windows += 1;
-                seen.pool_ns += 35_000 * 10;
-                seen.pool_jobs += 10;
-                changed = state.observe(seen, 13_000_000_000, None).or(changed);
-            }
-            changed
-        };
-        assert_eq!(
-            run(Placement::default()).and_then(|t| t.pcie_auto),
-            Some(pcie::pcie_num(3) as u16)
-        );
-        let fixed = Placement {
-            pcie_num: Some(0),
-            ..Placement::default()
-        };
-        assert_eq!(run(fixed), None, "a share the table fixes is never refined");
-    }
-
-    #[test]
-    fn the_adaptive_tier_writes_its_swaps_every_four_decode_windows() {
-        let t = Table {
-            usage: UnsafeCell::new([3.0, 0.5, 5.0, 1.0]),
-            entries: RefCell::new([None; adapt::SWAPS]),
-        };
-        let mut state = PlacementState::new(Placement::default());
-        let mut seen = Counters::default();
-        for _ in 0..3 {
-            seen.decode_windows += 1;
-            state.observe(seen, 0, Some(&t));
-        }
-        assert_eq!(t.entry(0), None, "no round before the fourth window");
-        seen.decode_windows += 1;
-        state.observe(seen, 0, Some(&t));
-        let (swap, round) = t.entry(0).expect("Expert 2 takes Expert 1's slot");
-        assert_eq!(
-            (swap.layer, swap.incoming, swap.outgoing, round),
-            (0, 2, 1, 1)
-        );
-        assert!(
-            (unsafe { (*t.usage.get())[2] } - 3.5).abs() < 1e-6,
-            "the counts decay"
-        );
-        // Never landed: eight rounds later the entry is dropped, and the
-        // decayed counts choose nothing new.
-        seen.decode_windows += 32;
-        state.observe(seen, 0, Some(&t));
-        assert_eq!(t.entry(0), None);
-    }
 }

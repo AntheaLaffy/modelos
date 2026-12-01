@@ -11,7 +11,9 @@
 
 #![no_std]
 
-use modelos_policy_abi::{Context, Join, HOOK_JOIN, HOOK_PLAN, HOOK_ROUTE, OK};
+use modelos_policy_abi::{
+    Context, Join, HOOK_DRAFT, HOOK_JOIN, HOOK_PLACEMENT, HOOK_PLAN, HOOK_ROUTE, HOOK_TIER, OK,
+};
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -21,6 +23,10 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 /// The ABI this object was built against.
 #[no_mangle]
 pub static mos_policy_version: u32 = modelos_policy_abi::VERSION;
+
+/// The hooks this object serves: every one.
+#[no_mangle]
+pub static mos_policy_hooks: u32 = HOOK_PLACEMENT | HOOK_TIER | HOOK_DRAFT | HOOK_JOIN | HOOK_ROUTE | HOOK_PLAN;
 
 #[no_mangle]
 pub extern "C" fn mos_policy(context: *mut Context) -> i32 {

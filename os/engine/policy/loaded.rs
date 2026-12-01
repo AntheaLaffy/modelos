@@ -152,6 +152,8 @@ struct Loaded {
     _object: RelocatedDylib<'static>,
     entry: abi::Entry,
     version: u32,
+    /// The `HOOK_*` bits the object serves.
+    hooks: u32,
     bytes: usize,
 }
 
@@ -159,7 +161,8 @@ impl Loaded {
     /// Map, relocate and look up one policy object.
     ///
     /// The object must be `ET_DYN`, export `mos_policy_version` as its ABI
-    /// version and `mos_policy` as its one entry. Anything else is `Invalid`;
+    /// version, `mos_policy_hooks` as the hooks it serves and `mos_policy` as
+    /// its one entry. Anything else is `Invalid`;
     /// nothing is retained on a refusal.
     fn new(bytes: &[u8]) -> crate::Result<Self> {
         if bytes.len() < 4 || bytes[..4] != [0x7f, b'E', b'L', b'F'] {
@@ -184,6 +187,9 @@ impl Loaded {
         if version != abi::VERSION {
             return Err(crate::Error::Invalid);
         }
+        let hooks = unsafe { object.get::<u32>(abi::HOOKS_SYMBOL) }
+            .map(|symbol| unsafe { *(symbol.into_raw() as *const u32) })
+            .ok_or(crate::Error::Invalid)?;
         let entry = unsafe { object.get::<abi::Entry>(abi::ENTRY) }
             .map(|symbol| *symbol)
             .ok_or(crate::Error::Invalid)?;
@@ -192,25 +198,30 @@ impl Loaded {
             _object: object,
             entry,
             version,
+            hooks,
             bytes,
         })
-    }
-    /// The ABI version the object was built against.
-    fn version(&self) -> u32 {
-        self.version
-    }
-    /// Bytes the object's segments occupy.
-    fn bytes(&self) -> usize {
-        self.bytes
     }
     /// Run the policy for one round. The caller owns every table the context
     /// names and keeps them alive across the call.
     fn run(&self, context: &mut abi::Context) -> i32 {
         (self.entry)(context as *mut abi::Context)
     }
+    /// Whether the object serves `hook`.
+    fn serves(&self, hook: u32) -> bool {
+        self.hooks & hook != 0
+    }
 }
 
-/// One Instance's attached object and the adaptive tier's scratch table.
+/// The policy every Instance loads at registration (`os/policy-default`,
+/// built by `os/build.rs`): Strata's run-time rules. A control-port attach
+/// replaces it.
+pub const DEFAULT: &[u8] = include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/policy-default/x86_64-unknown-linux-gnu/release/libmodelos_policy_default.so"
+));
+
+/// One Instance's policy object and the adaptive tier's scratch table.
 ///
 /// The scratch is the ABI's own `Swaps`, allocated once per attachment and
 /// zeroed: a policy reads the mechanism's state from it and writes its next
@@ -219,6 +230,8 @@ impl Loaded {
 /// array.
 pub struct Policy {
     object: Loaded,
+    /// The object's bytes, to map it again when a new model binds.
+    image: Box<[u8]>,
     swaps: Box<abi::Swaps>,
     /// The Join table a round hands the object: the mechanism's facts in,
     /// the policy's destinations out. Boxed because it is the largest table
@@ -230,22 +243,30 @@ impl Policy {
     /// Load an object for an Instance.
     pub fn new(bytes: &[u8]) -> crate::Result<Self> {
         let object = Loaded::new(bytes)?;
+        let image = bytes.into();
         let swaps = Box::<abi::Swaps>::new_zeroed();
         let join = Box::<abi::Join>::new_zeroed();
         // Both are plain data, so all-zero is the empty table.
         Ok(Self {
             object,
+            image,
             swaps: unsafe { swaps.assume_init() },
             join: unsafe { join.assume_init() },
         })
     }
     /// The ABI version the object was built for.
     pub fn version(&self) -> u32 {
-        self.object.version()
+        self.object.version
     }
     /// Bytes the object's segments occupy.
     pub fn bytes(&self) -> usize {
-        self.object.bytes()
+        self.object.bytes
+    }
+    /// A newly bound model counts from zero, so the object starts over: a
+    /// fresh mapping of the same bytes, with nothing it learned.
+    pub(crate) fn restart(&mut self) -> crate::Result<()> {
+        self.object = Loaded::new(&self.image)?;
+        Ok(())
     }
     /// The placement and tier hooks, in one round between Steps.
     ///
@@ -278,6 +299,10 @@ impl Policy {
             kv_present: u32::from(inputs.kv.is_some()),
             ..abi::Context::default()
         };
+        if !self.object.serves(abi::HOOK_PLACEMENT) {
+            return None;
+        }
+        let table = table.filter(|_| self.object.serves(abi::HOOK_TIER));
         if let Some(table) = table {
             fill(&mut self.swaps, table);
             context.hooks |= abi::HOOK_TIER;
@@ -286,7 +311,7 @@ impl Policy {
         // A model whose Join geometry is wider than the ABI's runs without
         // the hook rather than with a table a policy would read as whole.
         let join = match join {
-            Some(join) if self.fill_join(join) => Some(join),
+            Some(join) if self.object.serves(abi::HOOK_JOIN) && self.fill_join(join) => Some(join),
             _ => None,
         };
         context = context.with_inputs(&inputs.states, join.map(|_| &mut *self.join));
@@ -355,15 +380,20 @@ impl Policy {
     /// The `plan` hook: how much of the queue one Step takes, and how far a
     /// newly admitted Request may run.
     ///
-    /// `None` leaves the mechanism's compiled-in sizing, which is what an
-    /// object that answers `Plan::default()` gets too: a plan of zero rows
-    /// is "no plan", never a Step that takes nothing.
+    /// The mechanism's own plan is handed in, so an object that changes
+    /// nothing leaves it; it also stands for an object that does not serve
+    /// the hook, refuses, or answers a plan of zero rows, which is "no plan",
+    /// never a Step that takes nothing.
     pub(crate) fn plan(
         &self,
         queue: &crate::engine::policy::Queue,
         request: &crate::engine::policy::Request,
         budget: u64,
-    ) -> Option<crate::engine::policy::Plan> {
+    ) -> crate::engine::policy::Plan {
+        let own = crate::engine::policy::plan(queue, request, budget, budget);
+        if !self.object.serves(abi::HOOK_PLAN) {
+            return own;
+        }
         let mut context = abi::Context {
             hooks: abi::HOOK_PLAN,
             queue: abi::Queue {
@@ -377,34 +407,32 @@ impl Policy {
                 deadline: request.deadline,
                 work: request.work,
             },
+            plan: abi::Plan {
+                rows: own.rows,
+                chunk: own.chunk,
+                tokens: own.tokens,
+            },
             ..abi::Context::default()
         };
-        // The plan the mechanism would write is what the object refines: it
-        // is handed in as the queue's own answer, so a policy that changes
-        // nothing leaves it.
-        let fallback = crate::engine::policy::plan(queue, request, budget, budget);
-        context.plan = abi::Plan {
-            rows: fallback.rows,
-            chunk: fallback.chunk,
-            tokens: fallback.tokens,
-        };
-        if self.object.run(&mut context) != abi::OK {
-            return None;
+        if self.object.run(&mut context) != abi::OK || context.plan.rows == 0 {
+            return own;
         }
-        let plan = crate::engine::policy::Plan {
+        crate::engine::policy::Plan {
             rows: context.plan.rows,
             chunk: context.plan.chunk,
             tokens: context.plan.tokens,
-        };
-        (plan.rows != 0).then_some(plan)
+        }
     }
     /// The route hook: the tier costs the mechanism measured, and the
     /// variant this object picks for them.
     ///
-    /// `None` (what the compiled-in rule answers when nothing is measured)
-    /// leaves the mechanism's own choice. The record is small, so it is
-    /// built on this call's stack: a route runs on activation, not per token.
+    /// `None` (nothing measured, or an object without the hook) leaves the
+    /// mechanism's own choice. The record is small, so it is built on this
+    /// call's stack: a route runs on activation, not per token.
     pub(crate) fn route(&self, costs: &crate::engine::policy::Costs) -> Option<usize> {
+        if !self.object.serves(abi::HOOK_ROUTE) {
+            return None;
+        }
         let mut tier = abi::Tier {
             bytes: costs.bytes,
             latency_ns: costs.latency_ns,
@@ -413,7 +441,6 @@ impl Policy {
             choice: -1,
         };
         let mut context = abi::Context {
-            link: 0,
             hooks: abi::HOOK_ROUTE,
             tier: &mut tier as *mut abi::Tier,
             ..abi::Context::default()
@@ -424,54 +451,43 @@ impl Policy {
         let choice = usize::try_from(tier.choice).ok()?;
         (choice < tier.latency_ns.len()).then_some(choice)
     }
-    /// The draft hook, after the placement one: the window the model will run
-    /// next, and the lookup drafts this object picks for it.
+    /// The draft hook, after the placement one: what the last window did,
+    /// the window the model will run next, and the lookup drafts this object
+    /// picks for it. A model with no next window still hands the outcome, so
+    /// the object learns from it.
     pub(crate) fn draft(
         &mut self,
         table: &mut dyn crate::engine::policy::DraftTable,
         inputs: &Inputs,
     ) {
-        let outcome = table.take_outcome();
-        let Some((history, mtp, widest)) = table.next_window() else {
-            // A model with no next window still learns from this one; a
-            // policy that only writes windows does nothing here.
-            let mut drafts = abi::Drafts::EMPTY;
-            drafts.outcome = outcome_of(outcome);
-            let mut context = abi::Context {
-                hooks: abi::HOOK_DRAFT,
-                drafts: &mut drafts as *mut abi::Drafts,
-                kv: inputs.kv.unwrap_or_default(),
-                kv_present: u32::from(inputs.kv.is_some()),
-                states: inputs.states.as_ptr(),
-                state_len: inputs.states.len() as u32,
-                ..abi::Context::default()
-            };
-            self.object.run(&mut context);
+        if !self.object.serves(abi::HOOK_DRAFT) {
             return;
-        };
+        }
         let mut drafts = abi::Drafts::EMPTY;
-        drafts.outcome = outcome_of(outcome);
-        let n = history.len().min(abi::HISTORY);
-        drafts.history[..n].copy_from_slice(&history[..n]);
-        drafts.history_len = n as u32;
-        let m = mtp.len().min(abi::DRAFTS);
-        drafts.mtp[..m].copy_from_slice(&mtp[..m]);
-        drafts.mtp_len = m as u32;
-        drafts.widest = widest as u32;
+        drafts.outcome = outcome_of(table.take_outcome());
+        let window = table.next_window();
+        if let Some((history, mtp, widest)) = window {
+            drafts.history = history.as_ptr();
+            drafts.history_len = history.len() as u32;
+            let m = mtp.len().min(abi::DRAFTS);
+            drafts.mtp[..m].copy_from_slice(&mtp[..m]);
+            drafts.mtp_len = m as u32;
+            drafts.widest = widest as u32;
+        }
         let mut context = abi::Context {
             hooks: abi::HOOK_DRAFT,
             drafts: &mut drafts as *mut abi::Drafts,
-            kv: inputs.kv.unwrap_or_default(),
-            kv_present: u32::from(inputs.kv.is_some()),
-            states: inputs.states.as_ptr(),
-            state_len: inputs.states.len() as u32,
             ..abi::Context::default()
-        };
-        if self.object.run(&mut context) != abi::OK {
+        }
+        .with_inputs(&inputs.states, None);
+        context.kv = inputs.kv.unwrap_or_default();
+        context.kv_present = u32::from(inputs.kv.is_some());
+        let history_len = drafts.history_len as usize;
+        if self.object.run(&mut context) != abi::OK || window.is_none() {
             return;
         }
         let len = (drafts.lookup_len as usize).min(abi::DRAFTS);
-        if len == 0 || drafts.matched as usize > n {
+        if len == 0 || drafts.matched as usize > history_len {
             return;
         }
         table.set_lookup(&drafts.lookup[..len], drafts.matched as usize);
@@ -618,12 +634,7 @@ fn fill(scratch: &mut abi::Swaps, table: &dyn crate::engine::policy::SwapTable) 
     for i in 0..abi::SWAPS {
         match table.entry(i) {
             Some((swap, round)) => {
-                scratch.entries[i] = abi::Swap {
-                    gain: swap.gain,
-                    layer: swap.layer,
-                    incoming: swap.incoming,
-                    outgoing: swap.outgoing,
-                };
+                scratch.entries[i] = swap;
                 scratch.rounds[i] = round;
             }
             None => {
@@ -649,13 +660,7 @@ fn apply(scratch: &abi::Swaps, table: &dyn crate::engine::policy::SwapTable) {
             }
             continue;
         }
-        let swap = &scratch.entries[i];
-        let next = crate::engine::policy::adapt::Swap {
-            gain: swap.gain,
-            layer: swap.layer,
-            incoming: swap.incoming,
-            outgoing: swap.outgoing,
-        };
+        let next = scratch.entries[i];
         if held.is_some_and(|(have, _)| have == next) {
             continue;
         }
@@ -777,7 +782,7 @@ mod tests {
         assert_eq!(next, sample_table());
         assert_eq!(
             table.entries.borrow().len(),
-            crate::engine::policy::adapt::SWAPS
+            abi::SWAPS
         );
         assert_eq!(table.usage[1], 0.25, "the mechanism's counts come back");
         let mut drafts = Drafts::new();
@@ -858,11 +863,18 @@ mod tests {
         };
         let compiled = crate::engine::policy::plan(&queue, &request, 16, 16);
         assert!(compiled.rows > 1, "the mechanism would take several");
-        let plan = policy.plan(&queue, &request, 16).expect("the object plans");
+        let plan = policy.plan(&queue, &request, 16);
         assert_eq!(plan.rows, 1, "the object narrowed it");
         assert_eq!(plan.chunk, compiled.chunk, "the rest is left as handed");
         let empty = crate::engine::policy::Queue::default();
-        assert_eq!(policy.plan(&empty, &request, 16), None, "no plan");
+        assert_eq!(
+            policy.plan(&empty, &request, 16),
+            crate::engine::policy::Plan::default(),
+            "no plan"
+        );
+        // The default object leaves the plan to the mechanism.
+        let default = Policy::new(DEFAULT).expect("the default object loads");
+        assert_eq!(default.plan(&queue, &request, 16), compiled);
     }
 
     #[test]
@@ -877,8 +889,8 @@ mod tests {
         costs.latency_ns[crate::engine::policy::SELECT_CPU] = 1200;
         assert_eq!(
             policy.route(&costs),
-            crate::engine::policy::route_cheapest(Some(&costs)),
-            "the object's choice is the compiled-in rule's"
+            Policy::new(DEFAULT).unwrap().route(&costs),
+            "the object's choice is the default object's"
         );
         assert_eq!(
             policy.route(&costs),
@@ -907,19 +919,108 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_default_object_learns_drafts_and_writes_the_next_windows_lookup() {
+        let mut policy = Policy::new(DEFAULT).expect("the default object loads");
+        let mut t = Drafts::new();
+        policy.draft(&mut t, &Inputs::none());
+        let (first, _, matched) = t.written.expect("the repeat's continuation is drafted");
+        assert_eq!(first, 4, "what followed the earlier 1, 2, 3");
+        assert!(matched >= 3);
+        // The MTP's first guess disagrees: no lookup is written.
+        t.mtp = [9];
+        t.written = None;
+        policy.draft(&mut t, &Inputs::none());
+        assert_eq!(t.written, None);
+        // A window with no MTP drafts needs no agreement.
+        t.with_mtp = false;
+        policy.draft(&mut t, &Inputs::none());
+        assert!(t.written.is_some());
+    }
+
+    #[test]
+    fn the_default_object_refines_the_one_request_share_and_a_fixed_share_holds() {
+        // Strata's measured case (`pcie.rs`): a 13 GB/s link, 1.5 MB blobs,
+        // 35 us a missed Expert, 0.55 refined to 0.15 after 48 windows.
+        let run = |table: crate::engine::policy::Placement| {
+            let mut policy = Policy::new(DEFAULT).expect("the default object loads");
+            let mut seen = crate::engine::policy::Counters {
+                alone_windows: 1,
+                blob_bytes: 1_500_000,
+                pcie_image: 141,
+                ..Default::default()
+            };
+            let link = 13_000_000_000;
+            assert_eq!(
+                policy.place(table, seen, link, None, &Inputs::none(), None),
+                None,
+                "the first window starts it"
+            );
+            let mut changed = None;
+            for _ in 0..48 {
+                seen.alone_windows += 1;
+                seen.pool_ns += 35_000 * 10;
+                seen.pool_jobs += 10;
+                let next = policy.place(table, seen, link, None, &Inputs::none(), None);
+                changed = next.or(changed);
+            }
+            changed
+        };
+        let open = crate::engine::policy::Placement::default();
+        assert_eq!(run(open).and_then(|t| t.pcie_auto), Some(38), "3/20 of 256");
+        let fixed = crate::engine::policy::Placement {
+            pcie_num: Some(0),
+            ..open
+        };
+        assert_eq!(run(fixed), None, "a share the table fixes is never refined");
+    }
+
+    #[test]
+    fn the_default_object_writes_its_swaps_every_four_decode_windows() {
+        let mut policy = Policy::new(DEFAULT).expect("the default object loads");
+        let mut table = Table::new();
+        table.usage = [3.0, 0.5, 5.0, 1.0];
+        let open = crate::engine::policy::Placement::default();
+        let mut seen = crate::engine::policy::Counters::default();
+        for _ in 0..3 {
+            seen.decode_windows += 1;
+            policy.place(open, seen, 0, Some(&table), &Inputs::none(), None);
+        }
+        use crate::engine::policy::SwapTable;
+        assert_eq!(table.entry(0), None, "no round before the fourth window");
+        seen.decode_windows += 1;
+        policy.place(open, seen, 0, Some(&table), &Inputs::none(), None);
+        let (swap, round) = table.entry(0).expect("Expert 2 takes Expert 1's slot");
+        assert_eq!(
+            (swap.layer, swap.incoming, swap.outgoing, round),
+            (0, 2, 1, 1)
+        );
+        assert!((table.usage[2] - 3.5).abs() < 1e-6, "the counts decay");
+        // Never landed: eight rounds later the entry is dropped.
+        seen.decode_windows += 32;
+        policy.place(open, seen, 0, Some(&table), &Inputs::none(), None);
+        assert_eq!(table.entry(0), None);
+        // A restart forgets the counted windows: four more start a round.
+        policy.restart().unwrap();
+        seen.decode_windows = 4;
+        table.usage = [3.0, 0.5, 5.0, 1.0];
+        policy.place(open, seen, 0, Some(&table), &Inputs::none(), None);
+        assert_eq!(table.entry(0).map(|(_, round)| round), Some(1));
+    }
+
     /// One layer of four Experts with a usage count on each.
     struct Table {
         usage: [f32; 4],
         entries: core::cell::RefCell<
-            [Option<(crate::engine::policy::adapt::Swap, u32)>;
-                crate::engine::policy::adapt::SWAPS],
+            [Option<(abi::Swap, u32)>;
+                abi::SWAPS],
         >,
     }
     impl Table {
         fn new() -> Self {
             Self {
                 usage: [0.0, 0.25, 0.5, 0.75],
-                entries: core::cell::RefCell::new([None; crate::engine::policy::adapt::SWAPS]),
+                entries: core::cell::RefCell::new([None; abi::SWAPS]),
             }
         }
     }
@@ -937,13 +1038,13 @@ mod tests {
         fn at_hand(&self, _layer: u32, _expert: u32) -> bool {
             true
         }
-        fn entry(&self, i: usize) -> Option<(crate::engine::policy::adapt::Swap, u32)> {
+        fn entry(&self, i: usize) -> Option<(abi::Swap, u32)> {
             self.entries.borrow()[i]
         }
         fn clear(&self, i: usize) {
             self.entries.borrow_mut()[i] = None;
         }
-        fn write(&self, i: usize, swap: crate::engine::policy::adapt::Swap, round: u32) -> bool {
+        fn write(&self, i: usize, swap: abi::Swap, round: u32) -> bool {
             self.entries.borrow_mut()[i] = Some((swap, round));
             true
         }
@@ -953,14 +1054,18 @@ mod tests {
     struct Drafts {
         history: [u32; 15],
         mtp: [u32; 1],
+        with_mtp: bool,
         taken: bool,
+        written: Option<(u32, usize, usize)>,
     }
     impl Drafts {
         fn new() -> Self {
             Self {
                 history: [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3],
                 mtp: [4],
+                with_mtp: true,
                 taken: false,
+                written: None,
             }
         }
     }
@@ -976,8 +1081,11 @@ mod tests {
             })
         }
         fn next_window(&self) -> Option<(&[u32], &[u32], usize)> {
-            Some((&self.history[..], &self.mtp[..], 7))
+            let mtp: &[u32] = if self.with_mtp { &self.mtp } else { &[] };
+            Some((&self.history[..], mtp, 7))
         }
-        fn set_lookup(&mut self, _tokens: &[u32], _matched: usize) {}
+        fn set_lookup(&mut self, tokens: &[u32], matched: usize) {
+            self.written = Some((tokens[0], tokens.len(), matched));
+        }
     }
 }

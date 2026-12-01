@@ -619,16 +619,14 @@ pub struct Instance<'a> {
     /// What the owner has measured of this Instance's Steps. Empty means
     /// nothing is measured yet, so no route is chosen.
     pub(crate) costs: crate::engine::policy::Costs,
-    /// The placement policy's state between Steps and the table it last
-    /// wrote (`policy::PlacementState`).
-    placement: crate::engine::policy::PlacementState,
-    /// Strata's draft policy for this Instance's decode windows
-    /// (`policy::draft_round`).
-    draft: crate::engine::policy::draft::DraftPolicy,
-    /// The policy object the control port attached at run time
-    /// (`policy::loaded`), if any. It replaces the compiled-in placement and
-    /// draft rounds between Steps; nothing of it runs on a token path.
-    attached: Option<alloc::boxed::Box<crate::engine::policy::loaded::Policy>>,
+    /// The placement table its policy object last wrote.
+    placement: crate::engine::policy::Placement,
+    /// Its policy object (`policy::loaded`): the default one from
+    /// registration (`os/policy-default`) until the control port attaches
+    /// another. It writes the placement, adaptive-tier and draft tables
+    /// between Steps and answers the route and plan hooks; nothing of it
+    /// runs on a token path.
+    loaded: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
     requests: Table<Option<Request>>,
     generations: Table<u32>,
     cursor: usize,
@@ -746,7 +744,10 @@ impl<'a> Instance<'a> {
             return Err(Error::Invalid);
         }
         engine.load(&image)?;
-        Self::loaded_into(storage, 1, image, engine, policy, workspace);
+        let loaded = alloc::boxed::Box::new(crate::engine::policy::loaded::Policy::new(
+            crate::engine::policy::loaded::DEFAULT,
+        )?);
+        Self::loaded_into(storage, 1, image, engine, policy, loaded, workspace);
         Ok(())
     }
     /// Initialize after the owner has loaded the engine and retained any
@@ -757,6 +758,7 @@ impl<'a> Instance<'a> {
         image: Image,
         mut engine: crate::engine::Gpu<'a>,
         policy: Policy,
+        loaded: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
         mut workspace: InstanceWorkspace,
     ) {
         debug_assert!(instance != 0);
@@ -778,13 +780,8 @@ impl<'a> Instance<'a> {
         core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Activating);
         core::ptr::addr_of_mut!((*storage).policy).write(policy);
         core::ptr::addr_of_mut!((*storage).costs).write(crate::engine::policy::Costs::default());
-        core::ptr::addr_of_mut!((*storage).placement).write(
-            crate::engine::policy::PlacementState::new(policy.placement()),
-        );
-        core::ptr::addr_of_mut!((*storage).draft).write(
-            crate::engine::policy::draft::DraftPolicy::new(crate::engine::policy::draft::MAX_T),
-        );
-        core::ptr::addr_of_mut!((*storage).attached).write(None);
+        core::ptr::addr_of_mut!((*storage).placement).write(policy.placement());
+        core::ptr::addr_of_mut!((*storage).loaded).write(loaded);
         core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
         core::ptr::addr_of_mut!((*storage).generations).write(workspace.generations);
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
@@ -1089,14 +1086,15 @@ impl<'a> Instance<'a> {
             return Err(Error::State);
         }
         self.policy = policy;
-        self.placement = crate::engine::policy::PlacementState::new(policy.placement());
-        self.engine.set_placement(self.placement.table());
+        self.placement = policy.placement();
+        self.engine.set_placement(self.placement);
         Ok(())
     }
     /// Attach a policy object the control port loaded
-    /// (`policy::loaded::Policy`), between Steps. From the next Step on it
-    /// writes this Instance's placement, adaptive-tier and draft tables; the
-    /// table the Instance runs now stays until the object writes its first.
+    /// (`policy::loaded::Policy`) in place of the one the Instance runs,
+    /// between Steps. From the next Step on it writes this Instance's
+    /// placement, adaptive-tier and draft tables; the table the Instance
+    /// runs now stays until the object writes its first.
     ///
     /// A Flight holds the model's own tables across its Steps, so an
     /// attachment is refused while one is in flight and nothing changes.
@@ -1107,7 +1105,7 @@ impl<'a> Instance<'a> {
         if self.flight.is_some() {
             return Err(Error::State);
         }
-        self.attached = Some(object);
+        self.loaded = object;
         // The first round runs now, on the numbers the mechanism measured so
         // far, so the table this Instance runs changes at the attachment and
         // not at some later Step.
@@ -1116,9 +1114,9 @@ impl<'a> Instance<'a> {
     }
     /// The placement table this Instance's mechanism reads now.
     pub fn policy_table(&self) -> crate::engine::policy::Placement {
-        self.placement.table()
+        self.placement
     }
-    /// One round of the attached object: the placement and adaptive-tier
+    /// One round of the policy object: the placement and adaptive-tier
     /// tables it writes, then the draft table. Nothing of it runs on a token
     /// path, and a refusal leaves every table as it was.
     fn policy_round(&mut self, counters: crate::engine::policy::Counters) {
@@ -1136,23 +1134,26 @@ impl<'a> Instance<'a> {
         let join = self.engine.join_policy().map(|bank| (
             &source as &dyn Fn(u32, u32) -> Result<crate::model::join::Eligibility>, bank,
         ));
-        let Some(object) = self.attached.as_mut() else {
-            return;
-        };
-        let table = self.placement.table();
-        if let Some(next) = object.place(
-            table,
+        if let Some(next) = self.loaded.place(
+            self.placement,
             counters,
             link,
             self.engine.swap_table(),
             &inputs,
             join,
         ) {
-            self.placement.set_table(next);
+            self.placement = next;
             self.engine.set_placement(next);
+            crate::log::note(
+                b"ROLE_POLICY_PLACEMENT",
+                &[
+                    (b" pcie_auto=", next.pcie_auto.map_or(u64::MAX, u64::from)),
+                    (b" jobs=", counters.pool_jobs),
+                ],
+            );
         }
         if let Some(drafts) = self.engine.draft_table() {
-            object.draft(drafts, &inputs);
+            self.loaded.draft(drafts, &inputs);
         }
     }
     /// Park a drained Instance while retaining its existing memory/channels.
@@ -1271,58 +1272,21 @@ impl<'a> Instance<'a> {
         }
         self.step_ns = step_baseline(self.step_ns, seen.elapsed_ns);
         self.costs.observe(seen, crate::engine::policy::SELECT_GPU);
-        let counters = self.engine.placement_counters().unwrap_or_default();
-        // An attached object runs the whole between-Steps round for this
-        // Instance: placement, the adaptive tier and the draft table. The
-        // compiled-in rounds below are the fallback for an Instance no
-        // object was attached to, so exactly one of the two writes a table.
-        if self.attached.is_some() {
-            self.policy_round(counters);
-            return;
-        }
-        // The draft policy, between Steps: it learns from the window that
-        // ran and writes the next window's drafts.
-        if let Some(table) = self.engine.draft_table() {
-            crate::engine::policy::draft_round(&mut self.draft, table);
-        }
-        // The placement policy, between Steps: it reads what the model's
-        // mechanism counted and writes the tables the mechanism reads. A
-        // model that measures nothing has no round to run.
-        if self.engine.placement_counters().is_none() {
-            return;
-        }
-        let link = crate::gpu::link_rate();
-        let changed = self
-            .placement
-            .observe(counters, link, self.engine.swap_table());
-        if let Some(table) = changed {
-            self.engine.set_placement(table);
-            crate::log::note(
-                b"ROLE_POLICY_PLACEMENT",
-                &[
-                    (b" pcie_auto=", table.pcie_auto.map_or(u64::MAX, u64::from)),
-                    (b" jobs=", counters.pool_jobs),
-                ],
-            );
-        }
+        self.policy_round(self.engine.placement_counters().unwrap_or_default());
     }
-    /// A newly bound model counts from zero, so the placement and draft
-    /// policies start over, placement from the Instance's policy's table.
+    /// A newly bound model counts from zero, so its policy object starts
+    /// over, from the Instance's policy's table. A refused mapping keeps the
+    /// one that runs, with what it learned.
     pub(crate) fn restart_placement(&mut self) -> crate::engine::policy::Placement {
-        self.placement = crate::engine::policy::PlacementState::new(self.policy.placement());
-        self.draft =
-            crate::engine::policy::draft::DraftPolicy::new(crate::engine::policy::draft::MAX_T);
-        self.placement.table()
+        let _ = self.loaded.restart();
+        self.placement = self.policy.placement();
+        self.placement
     }
     /// The tier this Instance routes to, or `None` while nothing is measured.
     pub fn route(&self) -> Option<usize> {
-        // An attached object routes too, so every policy goes through a
-        // table: the measured costs in, the variant out. A model with no
-        // object routes by the compiled-in rule.
-        if let Some(object) = self.attached.as_deref() {
-            return object.route(&self.costs);
-        }
-        crate::engine::policy::route_cheapest(Some(&self.costs))
+        // Every policy goes through a table: the measured costs in, the
+        // variant out.
+        self.loaded.route(&self.costs)
     }
     /// Post the engine's empty-batch placement Step that brings a `Retained` or
     /// `Activating` Instance back into service, invalidating prefix lookups first.
@@ -1452,21 +1416,15 @@ impl<'a> Instance<'a> {
             }
         }
     }
-    /// The `plan` hook's answer for one admission, or the compiled-in plan
-    /// when no object is attached: the queue and the request in, the Step's
-    /// sizing out.
+    /// The `plan` hook's answer for one admission: the queue and the
+    /// request in, the Step's sizing out.
     pub fn plan(
         &self,
         queue: &crate::engine::policy::Queue,
         request: &crate::engine::policy::Request,
         budget: u64,
     ) -> crate::engine::policy::Plan {
-        if let Some(object) = self.attached.as_deref() {
-            if let Some(plan) = object.plan(queue, request, budget) {
-                return plan;
-            }
-        }
-        crate::engine::policy::plan(queue, request, budget, budget)
+        self.loaded.plan(queue, request, budget)
     }
     /// The queue as `policy::fill` reads it: what is waiting, the rows it
     /// would take, and this Image's own row capacity. A request's rows are

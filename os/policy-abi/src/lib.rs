@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -31,8 +31,6 @@ pub const SWAPS: usize = 96;
 pub const USAGE: usize = 64 * 512;
 /// The widest draft table a policy reads and writes.
 pub const DRAFTS: usize = 8;
-/// The history a draft window carries.
-pub const HISTORY: usize = 16;
 
 /// Bits of `Context::hooks`: which of the Instance's tables this round asks
 /// the policy to write.
@@ -85,6 +83,9 @@ pub struct StateRow {
 pub const ENTRY: &str = "mos_policy";
 /// The symbol a policy exports the ABI version it was built against under.
 pub const VERSION_SYMBOL: &str = "mos_policy_version";
+/// The symbol a policy exports the `HOOK_*` bits it serves under: a round
+/// asks only for those, and fills no table for a hook the policy does not read.
+pub const HOOKS_SYMBOL: &str = "mos_policy_hooks";
 
 /// What a model's placement mechanism counted since its Instance started.
 #[repr(C)]
@@ -203,7 +204,7 @@ impl Placement {
     }
 }
 
-/// One adaptive-tier swap, as `policy::adapt::Swap`.
+/// One adaptive-tier swap: `incoming` takes `outgoing`'s VRAM slot in `layer`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Swap {
@@ -292,8 +293,9 @@ impl Swaps {
 pub struct Drafts {
     /// What the last window did; the loader fills it once.
     pub outcome: DraftOutcome,
-    /// The Request's history through the token the window feeds.
-    pub history: [u32; HISTORY],
+    /// The Request's history through the token the window feeds, read-only
+    /// for the call; null when there is no next window.
+    pub history: *const u32,
     pub history_len: u32,
     /// The MTP's own drafts for it, empty when it has none.
     pub mtp: [u32; DRAFTS],
@@ -314,7 +316,7 @@ impl Drafts {
             matched: 0,
             ms: 0.0,
         },
-        history: [0; HISTORY],
+        history: core::ptr::null(),
         history_len: 0,
         mtp: [0; DRAFTS],
         mtp_len: 0,
@@ -477,15 +479,3 @@ impl Context {
 /// It reads `context` and returns `OK`, `INVALID` or `UNSUPPORTED`. A policy
 /// that cannot serve a hook leaves that hook's table as it found it.
 pub type Entry = extern "C" fn(context: *mut Context) -> i32;
-
-/// A policy that keeps the tables it is handed: what the mechanism falls
-/// back to when no policy is loaded.
-pub extern "C" fn keep(context: *mut Context) -> i32 {
-    if context.is_null() {
-        return INVALID;
-    }
-    // Safety: the caller hands a live `Context` for the call's duration.
-    let context = unsafe { &mut *context };
-    context.placement_out = context.placement;
-    OK
-}

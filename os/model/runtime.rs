@@ -205,7 +205,7 @@ pub trait Runtime<'a> {
         None
     }
     /// What the model's placement mechanism counted, read by the placement
-    /// policy between Steps (`policy::PlacementState::observe`).
+    /// policy between Steps (`os/policy-default`).
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         None
     }

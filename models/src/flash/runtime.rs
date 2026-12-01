@@ -168,7 +168,7 @@ struct Round<'a> {
     final_run: bool,
     /// A decode window whose drafts are the prompt lookup's, its match
     /// length, and when the round was built: the draft policy learns from
-    /// each window's accepted drafts and its time (`policy::draft`).
+    /// each window's accepted drafts and its time (`os/policy-default`).
     lookup: bool,
     lookup_match: usize,
     started: u64,
@@ -1569,7 +1569,7 @@ impl<'a> FlashSlot<'a> {
             // Prompt lookup (Strata's serve default, `--suffix-draft 3`):
             // the draft policy, between Steps, wrote this window's drafts
             // where the text repeats an earlier stretch and the lookup pays
-            // (`policy::draft_round`); the window carries them instead of
+            // (the policy object's draft hook); the window carries them instead of
             // the MTP's.
             if let Some(l) = self
                 .lookup
@@ -2205,7 +2205,7 @@ impl<'a> FlashSlot<'a> {
 }
 
 /// The draft table the draft policy reads and writes between Steps
-/// (`policy::draft_round`): the next window is a lone Request's decode window
+/// (the policy object's draft hook): the next window is a lone Request's decode window
 /// with room for a full window before the context's end.
 impl modelos_core::engine::policy::DraftTable for FlashSlot<'_> {
     fn take_outcome(&mut self) -> Option<modelos_core::engine::policy::DraftOutcome> {

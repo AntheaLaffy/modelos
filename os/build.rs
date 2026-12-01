@@ -36,4 +36,37 @@ fn main() {
             .success(),
         "production CPU ABI extraction failed"
     );
+    default_policy(&root.join("os"));
+}
+
+/// Build the policy object every Instance loads (`os/policy-default`) the way
+/// any policy is built, into `OUT_DIR`, for `policy::loaded` to include. Its
+/// own `core` and `compiler_builtins` (with the `mem` routines) are built in,
+/// so the object imports no symbol and the loader has nothing to resolve.
+fn default_policy(os: &std::path::Path) {
+    for path in ["policy-default/src", "policy-default/Cargo.toml", "policy-abi/src"] {
+        println!("cargo:rerun-if-changed={}", os.join(path).display());
+    }
+    let target = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("policy-default");
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = Command::new(cargo)
+        .args(["build", "--offline", "--release", "--target", "x86_64-unknown-linux-gnu"])
+        .args(["-Zbuild-std=core,compiler_builtins", "-Zbuild-std-features=compiler-builtins-mem"])
+        .arg("--manifest-path")
+        .arg(os.join("policy-default/Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        // A kernel build's flags (a different code model, no redzone) would
+        // make this object a different one, so the policy's own are set here.
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env_remove("CARGO_TARGET_DIR")
+        .env("RUSTC_BOOTSTRAP", "1")
+        .env("RUSTFLAGS", "-C link-arg=-nostartfiles")
+        .output()
+        .expect("cargo builds the default policy");
+    assert!(
+        output.status.success(),
+        "the default policy builds: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

@@ -240,9 +240,13 @@ unsafe fn prepare_flagged(
         // Without a device there is no joint Step to carry them.
         engine.mixed = engine.native.as_ref().is_some_and(|native| native.mixed());
         let storage = workspace(p, &image)?;
-        Ok((key, image, name, publishes_prefix, storage))
+        // The policy every Instance starts with (`os/policy-default`).
+        let loaded = alloc::boxed::Box::new(crate::engine::policy::loaded::Policy::new(
+            crate::engine::policy::loaded::DEFAULT,
+        )?);
+        Ok((key, image, name, publishes_prefix, storage, loaded))
     });
-    let (image_key, image, name, publishes_prefix, storage) = match prepared {
+    let (image_key, image, name, publishes_prefix, storage, loaded) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             if free_workspace(p).is_ok() && free_object(owner).is_ok() {
@@ -264,6 +268,7 @@ unsafe fn prepare_flagged(
         image,
         engine,
         policy,
+        loaded,
         storage,
     );
     addr_of_mut!((*p).ready).write(true);

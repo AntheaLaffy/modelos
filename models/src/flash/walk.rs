@@ -174,7 +174,7 @@ struct Fills {
     /// the Instance started (Strata's `ms_run` and `multi_misses`).
     pool_ns: AtomicU64,
     pool_jobs: AtomicU64,
-    /// The adaptive tier (Strata's, `engine::policy::adapt`): whether this round is
+    /// The adaptive tier (Strata's, `os/policy-default`): whether this round is
     /// a decode round (its routings count), the walk's residency table and
     /// cache geometry, the pending swaps and the round each was chosen in,
     /// and the decode windows so far.
@@ -182,8 +182,8 @@ struct Fills {
     residency_at: AtomicU64,
     geometry: AtomicU64,
     cache_filled: AtomicU32,
-    pending: [AtomicU64; modelos_core::engine::policy::adapt::SWAPS],
-    pending_round: [AtomicU32; modelos_core::engine::policy::adapt::SWAPS],
+    pending: [AtomicU64; modelos_core::engine::policy::abi::SWAPS],
+    pending_round: [AtomicU32; modelos_core::engine::policy::abi::SWAPS],
     windows: AtomicU32,
     /// The placement table's route tail skip rank (0: off) and this round's
     /// rank (the table's in a decode window of one Request, else 0).
@@ -434,9 +434,9 @@ impl Filler {
                 residency_at: AtomicU64::new(0),
                 geometry: AtomicU64::new(0),
                 cache_filled: AtomicU32::new(0),
-                pending: [const { AtomicU64::new(0) }; modelos_core::engine::policy::adapt::SWAPS],
+                pending: [const { AtomicU64::new(0) }; modelos_core::engine::policy::abi::SWAPS],
                 pending_round: [const { AtomicU32::new(0) };
-                    modelos_core::engine::policy::adapt::SWAPS],
+                    modelos_core::engine::policy::abi::SWAPS],
                 windows: AtomicU32::new(0),
                 tail_skip: AtomicU32::new(0),
                 round_tail: AtomicU32::new(0),
@@ -1224,7 +1224,7 @@ impl Filler {
     /// later round must not read an outgoing Expert from a slot its fetch
     /// overwrote, and a decode round counts toward the adaptive tier's next
     /// choice, which the placement policy makes between Steps
-    /// (`policy::PlacementState::observe`). The outgoing Expert stays
+    /// (`os/policy-default`). The outgoing Expert stays
     /// resident until its slot is overwritten. Returns the swaps landed.
     pub(crate) fn land_swaps(&self, decode: bool) -> u32 {
         let f = &self.fills;
@@ -2605,9 +2605,9 @@ impl modelos_core::engine::policy::SwapTable for Filler {
                     .is_some_and(|c| c.load(Ordering::Acquire) != 0)
         })
     }
-    fn entry(&self, i: usize) -> Option<(modelos_core::engine::policy::adapt::Swap, u32)> {
+    fn entry(&self, i: usize) -> Option<(modelos_core::engine::policy::abi::Swap, u32)> {
         let p = Pending::unpack(self.fills.pending.get(i)?.load(Ordering::Acquire))?;
-        let swap = modelos_core::engine::policy::adapt::Swap {
+        let swap = modelos_core::engine::policy::abi::Swap {
             gain: 0.0,
             layer: p.layer,
             incoming: p.incoming,
@@ -2620,7 +2620,7 @@ impl modelos_core::engine::policy::SwapTable for Filler {
             entry.store(0, Ordering::Release);
         }
     }
-    fn write(&self, i: usize, swap: modelos_core::engine::policy::adapt::Swap, round: u32) -> bool {
+    fn write(&self, i: usize, swap: modelos_core::engine::policy::abi::Swap, round: u32) -> bool {
         let (Some(entry), Some(slot)) = (
             self.fills.pending.get(i),
             self.residency(swap.layer, swap.outgoing),
