@@ -179,5 +179,5 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
     let request = slot.requests[0].as_mut().unwrap();
     request.frontier = 4;
     request.prompt[3..5].copy_from_slice(&[17, 18]);
-    assert_eq!(slot.committed_output(cached), Ok(Some(18)));
+    assert_eq!(slot.answer(cached), Ok(Some(18)));
 }

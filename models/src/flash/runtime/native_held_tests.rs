@@ -105,37 +105,11 @@ with patch.object(flash_image,'directory',configured):
         assert!(pointers.windows(2).all(|p|unsafe {p[0].add(8192)}==p[1]));
         let mut nodes=[Node {device:0,op:Op::Gpu {program:0,segment:0,bindings:0},after:&[]};1];
         let frontiers:Vec<_>=slot.requests.iter().flatten().map(|r|r.frontier).collect();
-        for (i,&work) in batch.iter().enumerate().skip(4) {
-            assert_eq!(slot.committed_output(work),Ok(Some(27+i as u32)));
-            assert_eq!(slot.committed_output(Work {token:999,..work}),Ok(None));
-            assert_eq!(slot.committed_output(Work {count:2,..work}),Ok(None));
-            assert_eq!(slot.committed_output(Work {request:99,..work}),Err(Error::Invalid));
-        }
-        let frame=slot.native_execution.unwrap();
-        frame.resetting(4);
-        assert_eq!(slot.committed_output(batch[4]),Ok(None));
-        frame.published(4);
-        frame.remember(4,frame.version(4).unwrap()).unwrap();
-        assert_eq!(slot.committed_output(batch[4]),Ok(None));
-        frame.release_saved(4);
-        assert_eq!(slot.committed_output(batch[4]),Ok(Some(31)));
-        slot.requests[4].as_mut().unwrap().frontier+=1;
-        assert_eq!(slot.committed_output(batch[4]),Err(Error::Invalid));
-        slot.requests[4].as_mut().unwrap().frontier-=1;
-        let frame=slot.native_execution.take();
-        assert_eq!(slot.committed_output(batch[4]),Ok(None));
-        slot.native_execution=frame;
         let serial=slot.serial;
         assert_eq!(slot.prepare(Phase::Decode,&batch[4..],71,&mut nodes),Err(Error::State));
         assert!(slot.round.is_none() && slot.native.is_none() && slot.program.is_none());
         assert_eq!(slot.serial,serial);
         assert_eq!(slot.prepare(Phase::Prefill,&batch[..4],72,&mut nodes),Err(Error::State));
-        for &work in &batch[..4] {
-            assert_eq!(slot.committed_output(Work {count:1,token:0,..work}),Ok(Some(6)));
-            assert_eq!(slot.committed_output(work),Ok(Some(7)));
-            assert_eq!(slot.committed_output(Work {count:3,..work}),Ok(None));
-            assert_eq!(slot.committed_output(Work {count:0,..work}),Ok(None));
-        }
         assert!(slot.cpu.is_none() && slot.device.is_none());
         assert_eq!(slot.requests.iter().flatten().map(|r|r.frontier).collect::<Vec<_>>(),frontiers);
         assert!(slot.round.is_none() && slot.native.is_none() && slot.program.is_none());

@@ -2023,36 +2023,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
         Ok(&request.prompt[..request.count])
     }
-    fn committed_output(&self, work: Work) -> Result<Option<u32>> {
-        let request = self.request(work)?;
-        let prompt = (work.position as usize) < request.count;
-        if work.count == 0
-            || if prompt {
-                work.position.checked_add(work.count)
-                    .is_none_or(|end| end as usize > request.count)
-            } else {
-                work.count != 1
-            }
-            || !self.is_idle()
-            || self.round.is_some()
-            || request.packet_cursor != 0
-            || (!prompt && request.prompt.get(work.position as usize).copied() != Some(work.token))
-        {
-            return Ok(None);
-        }
-        let version = self.native_execution.and_then(|frame| {
-            request.bank.and_then(|bank| frame.version(bank as u32))
-        });
-        if self.native_execution.is_some_and(|frame| {
-            request.bank.is_some_and(|bank| frame.saved_for(bank as u32).is_some())
-        }) {
-            return Ok(None);
-        }
-        match version {
-            None if self.model().image().graphs.count() == 0 => Ok(None),
-            _ => self.answer(work),
-        }
-    }
     fn release(&mut self, work: Work) -> Result<()> {
         let index = self.slot(work)?;
         self.requests[index] = None;
