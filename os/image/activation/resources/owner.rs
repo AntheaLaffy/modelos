@@ -628,7 +628,6 @@ pub(crate) struct Resources<'c> {
     state_phase: StatePhase,
     state_cursor: usize,
     state_restored: bool,
-    state_copy_started: u64,
     /// The Version of the state of record in VRAM, and of its RAM backup:
     /// a park's or restore's Moves are shadow state until their fence,
     /// then a Commit (`memory::state::copy_version`) publishes them.
@@ -1110,7 +1109,6 @@ impl<'c> Resources<'c> {
             state_phase: StatePhase::Active,
             state_cursor: 0,
             state_restored: false,
-            state_copy_started: 0,
             state_version: Default::default(),
             parked_version: Default::default(),
             depth,
@@ -2969,7 +2967,6 @@ impl Resources<'static> {
             state_phase: StatePhase::Active,
             state_cursor: 0,
             state_restored: false,
-            state_copy_started: 0,
             state_version: Default::default(),
             parked_version: Default::default(),
             depth: device.depth(),

@@ -451,7 +451,6 @@ impl<'c> Resources<'c> {
         let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
         self.device = Some(device);
         self.activation = Some(Fenced(step.id()));
-        self.record_state_copy();
         self.attach_model_views()?;
         // The restore's Moves fenced: Commit the backup's Version as the
         // state of record again.
@@ -532,7 +531,6 @@ impl<'c> Resources<'c> {
             gated: false,
         });
         self.step = Some(Step::new(self.id, &nodes[..plan.count], &[])?);
-        self.state_copy_started = 0;
         Ok(())
     }
     unsafe fn poll_state_copy(&mut self) -> Result<bool> {
@@ -542,9 +540,6 @@ impl<'c> Resources<'c> {
             step.complete(0, completion)?;
         }
         if step.status() != Status::Complete {
-            if self.state_copy_started == 0 {
-                self.state_copy_started = crate::platform::envelope::role_now_ns();
-            }
             step.post_ready(&mut [mover])?;
             return Ok(false);
         }
@@ -557,7 +552,6 @@ impl<'c> Resources<'c> {
                 return Err(Error::State);
             }
         }
-        self.record_state_copy();
         Ok(true)
     }
     /// The restore's Moves as nodes of the body's activation Step, after
@@ -579,40 +573,8 @@ impl<'c> Resources<'c> {
             body.append_gpu(plan)?;
         }
         body.seal_gpu()?;
-        self.state_copy_started = crate::platform::envelope::role_now_ns();
         self.appended = true;
         Ok(())
-    }
-    fn record_state_copy(&self) {
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        unsafe {
-            use crate::log::{role_hex, write_str};
-            write_str(c"ROLE_IMAGE state_copy completed instance=".as_ptr().cast());
-            role_hex(self.instance);
-            write_str(c" direction=".as_ptr().cast());
-            write_str(
-                if self.state_phase == Phase::SaveCopy {
-                    c"save"
-                } else {
-                    c"restore"
-                }
-                .as_ptr()
-                .cast(),
-            );
-            write_str(c" step=".as_ptr().cast());
-            role_hex(self.id);
-            write_str(c" bytes=".as_ptr().cast());
-            role_hex(self.state_layout().map_or(0, |p| p.bytes));
-            write_str(c" elapsed_ns=".as_ptr().cast());
-            role_hex(
-                crate::platform::envelope::role_now_ns().saturating_sub(self.state_copy_started),
-            );
-            write_str(
-                c"; actual_copy_step_complete_includes_owner_poll_gaps\n"
-                    .as_ptr()
-                    .cast(),
-            );
-        }
     }
 }
 
