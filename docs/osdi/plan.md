@@ -195,7 +195,7 @@ Final runs take two passes of about a day each before the abstract. OSDI '27 dea
 
 | Problem in version 1 | Change |
 |---|---|
-| 4 vCPUs could starve SGLang and hand ModelOS an unfair lead | 8 pinned P-core vCPUs; cost measured separately |
+| 4 vCPUs could limit SGLang's CPU share and give ModelOS a lead | 8 pinned P-core vCPUs; cost measured separately |
 | Unpinned vCPUs on a hybrid CPU made runs depend on P or E placement | Pinned 1:1 |
 | 24 vCPUs on a 24-CPU host left nothing for QEMU and the client | 20 vCPUs, 4 CPUs kept for the host side |
 | The Python open-loop client had a dispatch P99.9 near 150 ms, so it measured itself | Compiled generator with a reported dispatch error |

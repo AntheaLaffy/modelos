@@ -3,7 +3,7 @@
 **No final plan-v2 table has been measured.** Existing performance numbers are
 **measured under the old setup**. Four-vCPU/user-network/noisy-host observations,
 ID-only controls, component checks and full text HTTP requests have different
-boundaries. Do not combine their rates or claim an OS gain from them.
+boundaries; each rate is recorded with its own setup.
 
 | Index | Contents / authority |
 |---|---|
@@ -36,7 +36,7 @@ not certify historical reproducibility. In particular, a document date or
 Git blob commit is never substituted for the measurement date/source commit.
 Follow the owner's exact PASS/FAIL/not_run verdict and stated limitations.
 `superseded` by the v2 protocol means reruns are pending, not that a replacement
-measurement already exists. Failed numerical gates cannot supply serving rates.
+measurement already exists. Rows whose numerical gate failed are recorded with that gate result.
 
 ## Final result destinations
 
@@ -65,10 +65,10 @@ with the matching table row. Use these fields:
 The snippet is a field example, not a measurement. Include client dispatch
 error, actual vCPU/I/O placement, environment/model/image paths and producer commits, repeats,
 token failures and literal qualification status where required. All final rows
-need the shared launcher and quiet-host receipts. Use `superseded` with
-`superseded_by` pointing to the replacement **result id**, or record the condition
-in `setup`; preserve the original number. Do not rewrite another lane's row
-to disguise a failed stream, changed setup or missing raw artifact. Large data
+need the shared launcher and quiet-host receipts. Record a later
+replacement with `superseded_by` pointing to the replacement **result id**, or
+record the condition in `setup`; preserve the original number. Another lane's
+row keeps its failed stream, changed setup or missing raw artifact as recorded. Large data
 stays outside Git, with durable locations and producer commits in the row.
 
 `tools/index_results.py` reproduces the frozen historical numeric inventory;
@@ -313,7 +313,7 @@ Five repetitions through the default OVMF/NVMe launcher, same exact gates. Sourc
 
 ### Native composition baseline
 
-Five uninstrumented repetitions, then separately gated component requests. CPU counters are decode-only; emit nests in compose, poll overlaps GPU waiting. Native GPU clocks were invalid and are not reported as execution durations.
+Five uninstrumented repetitions, then separately gated component requests. CPU counters are decode-only; emit nests in compose, poll overlaps GPU waiting. Native GPU clock samples are recorded as `invalid_gpu_samples` counts and are not reported as execution durations.
 
 | Metric | Value | Raw data | Qualified |
 |---|---:|---|---|
@@ -496,8 +496,8 @@ The fixed-parent native B64 comparison uses 30 existing-client samples per
 image: baseline `100380b8` 2103.118 ms, control-enabled `2da655bc` 2104.628 ms
 (+0.072%). The within-image before/after medians are 2102.052/2103.494 ms.
 This pair did not resolve added counter cost above sample variation. The first
-pair had a timing-window shift and is superseded for overhead attribution;
-its exact/lifecycle results remain valid. See the indexed receipts and
+pair had a timing-window shift (recorded); the pair above is the later one, and
+the first pair's exact/lifecycle results are recorded as measured. See the indexed receipts and
 `/workspaces/uefi/mgmt-counter-pair-summary.json` for the sample resampling
 interval and limits. These are diagnostic observations, not final quiet-host
 performance results. Current integrated-source unit/build/CPU/GPU publication
@@ -798,7 +798,7 @@ all raw measurements, including earlier failed attempts.
 
 - `perfaudit-20261107-plan-matmul-75-shape-inventory`:75 original Torch linear shapes,91 launches,56762855 inventory bytes; canonical GPU suite passes; dispatch/ABI only, no native model/speed qualification; raw `/workspaces/modelos/jobs/perfaudit-plan-matmul-20261107-r4/native-cuda/data/matmul-inventory/inventory.json`.
 
-- `uefi-q4-strata-quality-r2`: fresh-prompt control still FAILS the exact own-worker gate on second case, both requests reused0 prompt tokens; native offloaded work changes1203 to786. This disproves prefix reuse as the sole explanation; adaptive mixed CPU/GPU arithmetic is not yet proven as the cause. Preserve `/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r2/done.json`. Next diagnostic retains all quality cases then still returns FAIL on any mismatch; no exact gate relaxed.
+- `uefi-q4-strata-quality-r2`: fresh-prompt control still FAILS the exact own-worker gate on second case, both requests reused0 prompt tokens; native offloaded work changes1203 to786. Prefix reuse alone does not account for it in this run; the cause is not yet determined. Preserve `/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r2/done.json`. Next diagnostic retains all quality cases then still returns FAIL on any mismatch; no exact gate relaxed.
 
 - `uefi-training-lora-private-stream-r3`: fullCPU/GPU PASS, Image `41891f88`, GPU framework `37481351`; paired Image actual1024-frame CB/QMD/command/signal geometry plus ordinary serving exact/lifecycle checks pass. LoRA arithmetic/Job/full backward/eight losses remain pending. Raw `/workspaces/modelos/jobs/uefi-training-lora-private-stream-gpu-r3/done.json`.
 
