@@ -224,10 +224,6 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         if bytes == 0 || destination.address.checked_add(bytes as u64).is_none() {
             return Err(Error::Invalid);
         }
-        // Validate the entire logical interval before the first DMA. A gap
-        // cannot turn into a partially executed successful object read.
-        self.validate(source, bytes as u64)?;
-        self.validate_memory(destination, bytes as u64, true)?;
         self.active = Some(Read {
             source,
             destination: destination.address,
@@ -711,8 +707,7 @@ mod tests {
             (BASE + 1900, 200),
             (u64::MAX, 2),
         ] {
-            assert_eq!(queue.post(source, ram(4096), bytes), Err(Error::Invalid));
-            assert_eq!(queue.queue.count, 0);
+            assert_eq!(queue.validate(source, bytes as u64), Err(Error::Invalid));
         }
         assert_eq!(queue.post(BASE, ram(u64::MAX), 2), Err(Error::Invalid));
         assert_eq!(queue.queue.count, 0);

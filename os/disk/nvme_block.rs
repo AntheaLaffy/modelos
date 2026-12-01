@@ -154,7 +154,6 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         self.limit(source, destination, bytes)
     }
     fn post(&mut self, disk: u64, memory: Location, bytes: u32) -> Result<Posted> {
-        self.namespace.validate(disk, bytes as u64)?;
         if self.limit(disk, memory, bytes) != bytes {
             return Err(Error::Invalid);
         }

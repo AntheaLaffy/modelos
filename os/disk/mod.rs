@@ -97,29 +97,19 @@ pub trait BlockQueue {
     fn read_lanes(&self) -> usize {
         1
     }
-    fn read_lane_capacity(&self, lane: usize) -> usize {
-        if lane == 0 {
-            self.max_in_flight()
-        } else {
-            0
-        }
+    fn read_lane_capacity(&self, _lane: usize) -> usize {
+        self.max_in_flight()
     }
     fn post_read_lane(
         &mut self,
-        lane: usize,
+        _lane: usize,
         source: u64,
         destination: Location,
         bytes: u32,
     ) -> Result<Posted> {
-        if lane != 0 {
-            return Err(Error::Invalid);
-        }
         self.post(source, destination, bytes)
     }
-    fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
-        if lane != 0 {
-            return Err(Error::Invalid);
-        }
+    fn poll_read_lane(&mut self, _lane: usize) -> Result<Option<Result<()>>> {
         self.poll()
     }
 
