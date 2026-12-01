@@ -34,10 +34,10 @@ pub struct WorkspaceLayout {
     logits_f32: u64,
     counters: u64,
 }
-fn take(at: &mut u64, count: u64, width: u64) -> Result<u64> {
+fn take(at: &mut u64, count: u64, width: u64) -> u64 {
     let start = (*at + 255) & !255;
-    *at = (start + (count * width));
-    Ok(start)
+    *at = start + count * width;
+    start
 }
 impl WorkspaceLayout {
     /// Size the admitted Image envelope, without reserving any Request or KV.
@@ -56,31 +56,31 @@ impl WorkspaceLayout {
         let down_partials = ((r * h) * u64::from(DOWN_SPLITS));
         let partial_outputs = (b * vocab);
         let mut at = 0;
-        let splits = take(&mut at, b, 4)?;
-        let uneven = take(&mut at, b, 4)?;
-        let residual = take(&mut at, r, h * 2)?;
-        let hidden = take(&mut at, r, h * 2)?;
-        let qkv = take(&mut at, r, (packed * 2))?;
-        let attention = take(&mut at, r, (query * 2))?;
-        let gate_up = take(&mut at, r, intermediate * 4)?;
-        let activation = take(&mut at, r, intermediate * 2)?;
+        let splits = take(&mut at, b, 4);
+        let uneven = take(&mut at, b, 4);
+        let residual = take(&mut at, r, h * 2);
+        let hidden = take(&mut at, r, h * 2);
+        let qkv = take(&mut at, r, (packed * 2));
+        let attention = take(&mut at, r, (query * 2));
+        let gate_up = take(&mut at, r, intermediate * 4);
+        let activation = take(&mut at, r, intermediate * 2);
         // Only decode rows consume partial attention, one per Request. Keep
         // the original kernel's full compiled eight-partition row stride.
-        let mid = take(&mut at, b, query * u64::from(MAX_KV_SPLITS) * 4)?;
+        let mid = take(&mut at, b, query * u64::from(MAX_KV_SPLITS) * 4);
         let lse = take(
             &mut at,
             b,
             u64::from(f.query_heads) * u64::from(MAX_KV_SPLITS) * 4,
-        )?;
+        );
         let partial = take(
             &mut at,
             partial_rows.max(down_partials).max(partial_outputs),
             4,
-        )?;
-        let selected = take(&mut at, b, h * 2)?;
-        let logits = take(&mut at, b, vocab * 2)?;
-        let logits_f32 = take(&mut at, b, vocab * 4)?;
-        let counters = take(&mut at, b, 8)?;
+        );
+        let selected = take(&mut at, b, h * 2);
+        let logits = take(&mut at, b, vocab * 2);
+        let logits_f32 = take(&mut at, b, vocab * 4);
+        let counters = take(&mut at, b, 8);
         let bytes = (at + 255) & !255;
         Ok(Self {
             bytes,

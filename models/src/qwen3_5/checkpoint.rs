@@ -52,7 +52,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         current.checkpoint().map_err(|_| Error::Invalid)?;
         let version = match copy {
             StateCopy::Save | StateCopy::SavePrefix(_) => current,
-            StateCopy::Restore(saved) => restored(current, saved)?,
+            StateCopy::Restore(saved) => restored(saved)?,
         };
         let tokens = saved_tokens(
             &version,

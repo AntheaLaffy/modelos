@@ -56,7 +56,7 @@ impl<'a> KvCheckpoint<'a> {
                     ..current
                 }
             }
-            StateCopy::Restore(saved) => restored(current, saved)?,
+            StateCopy::Restore(saved) => restored(saved)?,
         };
         let tokens = saved_tokens(&version, reservation.capacity(), prompt)?;
         let row_bytes = u64::from(kv_heads)
@@ -139,10 +139,7 @@ impl<'a> KvCheckpoint<'a> {
     }
 }
 /// Restore targets a fresh reservation and rebinds a saved, checkpointable Version.
-pub(crate) fn restored(current: Version, saved: Version) -> Result<Version> {
-    if current.position != 0 {
-        return Err(Error::State);
-    }
+pub(crate) fn restored(saved: Version) -> Result<Version> {
     saved.checkpoint().map_err(|_| Error::Invalid)?;
     Ok(saved)
 }

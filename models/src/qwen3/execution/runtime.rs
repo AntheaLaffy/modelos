@@ -115,15 +115,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         self.native().compiler.inputs.cached(w)
     }
     fn release(&mut self, w: Work) -> Result<()> {
-        let this = self.native_mut();
-        if this
-            .retained
-            .as_ref()
-            .is_some_and(|p| p.batch.iter().any(|old| old.handle == w.handle))
-        {
-            return Err(Error::State);
-        }
-        this.compiler.inputs.release(w)
+        self.native_mut().compiler.inputs.release(w)
     }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
         let this = self.native();
@@ -355,11 +347,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         version: &Version,
         done: &os_model::program::CompletedStep<'_>,
     ) -> Result<()> {
-        let this = self.native();
-        if !this.is_idle() {
-            return Err(Error::State);
-        }
-        this.compiler.inputs.restore(work, version, done)
+        self.native().compiler.inputs.restore(work, version, done)
     }
     fn version(&self, work: Work) -> Result<Version> {
         let this = self.native();
