@@ -220,22 +220,13 @@ impl Body {
     /// One staging piece's sector-aligned read and its RAM backing: the
     /// bytes before its first byte in its first sector, the transfer, the
     /// backing it is read into and that backing's alignment.
-    fn staging(source: FileRange) -> Result<(usize, u64, u64, u64)> {
+    fn staging(source: FileRange) -> (usize, u64, u64, u64) {
         let first = source.offset & !511;
         let leading = (source.offset - first) as usize;
-        let transfer = source
-            .bytes
-            .checked_add(leading as u64)
-            .and_then(|n| n.checked_add(511))
-            .map(|n| n & !511)
-            .filter(|n| *n <= isize::MAX as u64)
-            .ok_or(Error::Capacity)?;
+        let transfer = (source.bytes + leading as u64 + 511) & !511;
         let alignment = crate::gpu::page_tables::backing_geometry().granule;
-        let backing = transfer
-            .checked_add(alignment - 1)
-            .map(|n| n & !(alignment - 1))
-            .ok_or(Error::Capacity)?;
-        Ok((leading, transfer, backing, alignment))
+        let backing = (transfer + alignment - 1) & !(alignment - 1);
+        (leading, transfer, backing, alignment)
     }
     /// The RAM a native body reads its Image into: every staging piece's
     /// backing (`staging`), as its reads allocate them. `None` for a graph
@@ -290,7 +281,8 @@ impl Body {
                 .unwrap_or(1);
             (0..count).map(move |index| {
                 let range = ranges.as_ref().map_err(|e| *e)?.get(index)?;
-                Self::staging(range).map(|(_, _, bytes, alignment)| (bytes, alignment))
+                let (_, _, bytes, alignment) = Self::staging(range);
+                Ok((bytes, alignment))
             })
         })
     }
@@ -402,7 +394,7 @@ impl Body {
         }
         let (kind, source) = selected.ok_or(Error::State)?;
         let logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
-        let (leading, transfer, backing, alignment) = Self::staging(source)?;
+        let (leading, transfer, backing, alignment) = Self::staging(source);
         let demand = core::alloc::Layout::from_size_align(backing as usize, alignment as usize)
             .map_err(|_| Error::Capacity)?;
         let reserved = self.reserved_ram.get_mut(index).and_then(Option::take);
@@ -570,9 +562,7 @@ impl Body {
             if k == kind {
                 break;
             }
-            at = at
-                .checked_add(self.piece_count(k)?)
-                .ok_or(Error::Capacity)?;
+            at += self.piece_count(k)?;
         }
         if at >= self.current {
             return Ok(None);
@@ -626,9 +616,7 @@ impl Body {
         if let Some(e) = self.failed {
             return Err(e);
         }
-        self.next
-            .checked_add((self.count - self.prepared) as u64)
-            .ok_or(Error::Capacity)
+        Ok(self.next + (self.count - self.prepared) as u64)
     }
     /// Retire opaque payload staging only after every GPU source reader retired.
     /// # Safety
@@ -940,7 +928,7 @@ fn graph_ram_requests(arenas: [u64; 3], reads: usize) -> Result<[(u64, u64); 4]>
     const LARGE: u64 = 2 << 20;
     let mut requests = [(0, LARGE); 4];
     for (request, bytes) in requests.iter_mut().zip(arenas) {
-        request.0 = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
+        request.0 = (bytes + LARGE - 1) & !(LARGE - 1);
     }
     requests[3] = (
         reads
@@ -1304,16 +1292,8 @@ impl Body {
                 }
                 LoadSource::Zero => 0,
             };
-            let transfer = load
-                .bytes
-                .checked_add(leading)
-                .and_then(|n| n.checked_add(511))
-                .map(|n| n & !511)
-                .ok_or(Error::Capacity)?;
-            let end = load
-                .destination_offset
-                .checked_add(transfer)
-                .ok_or(Error::Capacity)?;
+            let transfer = (load.bytes + leading + 511) & !511;
+            let end = load.destination_offset + transfer;
             self.arenas[class].bytes = self.arenas[class].bytes.max(end);
             self.arenas[class].loads += 1;
         }
@@ -1359,10 +1339,7 @@ impl Body {
         })
         .map_err(|_| Error::Capacity)?;
         if room {
-            let bytes = requests
-                .iter()
-                .try_fold(0u64, |sum, (bytes, _)| sum.checked_add(*bytes))
-                .ok_or(Error::Capacity)?;
+            let bytes: u64 = requests.iter().map(|(bytes, _)| *bytes).sum();
             self.waiting_ram = Some(
                 core::alloc::Layout::from_size_align(
                     usize::try_from(bytes).map_err(|_| Error::Capacity)?,
