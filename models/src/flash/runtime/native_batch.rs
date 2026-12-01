@@ -71,9 +71,6 @@ impl<'a> FlashSlot<'a> {
     // native_batch_plan before the ordinary controller enters this path.
     fn native_row_plan(&self, batch: &[Work]) -> Result<Option<NativeBatch>> {
         let frame = self.native_execution.ok_or(Error::State)?;
-        if batch.is_empty() || batch.len() > MAX_REQUESTS {
-            return Err(Error::Invalid);
-        }
         let mut plan = NativeBatch {
             groups: [None; MAX_REQUESTS],
             count: 0,
@@ -99,23 +96,12 @@ impl<'a> FlashSlot<'a> {
                 .position
                 .checked_add(if known { work.count } else { 1 })
                 .ok_or(Error::Capacity)?;
-            if work.count == 0 || r.packet_cursor != 0 {
-                return Err(Error::Invalid);
-            }
             if r.frontier >= needed {
                 plan.answers[index] = *r.prompt.get(needed as usize).ok_or(Error::State)?;
                 continue;
             }
-            if work.position != r.frontier || !known && work.count != 1 {
-                return Err(Error::State);
-            }
             let rows = if known { work.count } else { 1 };
             let end = work.position.checked_add(rows).ok_or(Error::Capacity)?;
-            if known && end as usize > r.count
-                || end as u64 > self.model().image().description().context
-            {
-                return Err(Error::Invalid);
-            }
             let bank = if let Some(bank) = r.bank {
                 bank
             } else {

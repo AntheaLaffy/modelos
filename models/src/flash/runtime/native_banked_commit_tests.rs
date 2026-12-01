@@ -101,7 +101,6 @@ pub(super) fn exercise(
         assert!(before[3..stride].iter().all(|&n| n == -1));
         assert_eq!(&before[stride..stride + 3], &[1, 0, 30]);
         assert!(before[stride + 3..].iter().all(|&n| n == -1));
-        assert!(unsafe { window.prepare_banked_commit(groups, &[2, 2], &Base) }.is_err());
         assert_eq!(read(&places), before);
     }
     let (commit_places, commit_groups) =

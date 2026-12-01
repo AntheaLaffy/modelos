@@ -51,26 +51,12 @@ impl<'a> FlashSlot<'a> {
         } else {
             work.token
         };
-        if (!owned && frame.inputs().rows() != work.count)
-            || frame.inputs().position() != work.position
-            || frame.inputs().tokens().first().copied() != Some(token)
-        {
-            return Err(Error::Invalid);
-        }
-        if work.position != r.frontier || r.packet_cursor != 0 {
-            return Err(Error::State);
-        }
         let reset = banked
             .as_ref()
             .map_or(r.bank.is_none(), |p| p.first().reset);
         let bank = banked
             .as_ref()
             .map_or(r.bank.unwrap_or(0), |p| p.first().bank);
-        if reset && r.frontier != 0 {
-            return Err(Error::State);
-        }
-        self.state_bank(bank).ok_or(Error::State)?;
-        self.resident.as_ref().ok_or(Error::State)?;
         let c = self.composition.ok_or(Error::State)?;
         let operands = c.retain_mappings(
             self.mappings,
@@ -159,15 +145,6 @@ impl<'a> FlashSlot<'a> {
             .as_ref()
             .ok_or(Error::State)?;
         let known = (work.position as usize) < r.count;
-        if drafts > MAX_WINDOW as u32
-            || mtp.as_ref().is_none_or(|f| drafts > f.layout().outputs) && drafts != 0
-            || known
-                && (work.position as usize)
-                    .checked_add(work.count as usize)
-                    .is_none_or(|end| end > r.count)
-        {
-            return Err(Error::Invalid);
-        }
         let n = self.prepare_native_body_grouped(window, batch, serial, nodes, owned, None)?;
         self.native.as_mut().ok_or(Error::State)?.native_tail = Some(NativeTail {
             frame: mtp,

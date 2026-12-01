@@ -343,9 +343,6 @@ impl<'a> NativeWindowFrame<'a> {
     ) -> Result<NativeWindowPlaces<'p, 'a>> {
         let rows = self.inputs.rows();
         let position = self.inputs.position();
-        if self.self_commit || keep == 0 || keep > rows {
-            return Err(Error::Invalid);
-        }
         self.commit_cpu[0].get().write(keep as i32);
         self.commit_cpu[1].get().write(keep as i32 - 1);
         for i in 0..rows {
@@ -372,20 +369,9 @@ impl<'a> NativeWindowFrame<'a> {
         NativeWindowPlaces<'p, 'a>,
         crate::flash::vocabulary::BankGroups<'plan, 'a>,
     )> {
-        if self.self_commit
-            || groups.rows() != self.inputs.rows()
-            || keeps.len() != groups.groups().len()
-        {
-            return Err(Error::Invalid);
-        }
         let groups = groups
             .for_commit(self.layout.capacity)
             .map_err(|_| Error::Invalid)?;
-        for (group, &keep) in groups.groups().iter().zip(keeps) {
-            if keep == 0 || keep > group.rows {
-                return Err(Error::Invalid);
-            }
-        }
         let positions = self.inputs.positions()?;
         let stride = self.layout.capacity as usize + 2;
         for (group, &keep) in groups.groups().iter().zip(keeps) {
