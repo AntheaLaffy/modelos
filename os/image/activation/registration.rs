@@ -2,28 +2,16 @@
 //! Parsed Image facts returned to the Engine before it registers an Instance.
 //! All byte views borrow the original pinned metadata. This is an outcome,
 //! not an Instance registry, text service or an activation completion proof.
-use crate::image::{Envelope, Header};
+use crate::image::Envelope;
 
-pub(crate) enum Description {
-    Native(Envelope),
-    Graph(Header),
-}
-impl Description {
-    pub fn key(&self) -> u64 {
-        match self {
-            Self::Native(h) => h.key,
-            Self::Graph(h) => h.key,
-        }
-    }
-    pub fn native(&self) -> bool {
-        matches!(self, Self::Native(_))
-    }
-}
 pub(crate) struct Registration {
     pub source: u64,
     pub operation: Option<u64>,
     pub instance: Option<u64>,
-    pub description: Description,
+    /// The Image's declared envelope, the same description for either
+    /// format; `native` says whether it publishes a KV prefix.
+    pub description: Envelope,
+    pub native: bool,
     pub name: &'static [u8],
     pub weights: u64,
     pub tokenizer: &'static [u8],

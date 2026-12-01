@@ -225,7 +225,7 @@ mod image_stage {
         let header =
             crate::image::NativeHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
         let bound = header.bind(directory).map_err(crate::Error::from)?;
-        let envelope = bound.envelope().map_err(crate::Error::from)?;
+        let envelope = bound.envelope();
         let name = bound.name().map_err(crate::Error::from)?;
         // The server's text binding is initialized in one place, by the
         // server root port the startup owner calls, which
@@ -233,7 +233,8 @@ mod image_stage {
         // rebind the same component over the first, and only for the Images this
         // function happens to parse.
         let id = crate::engine::owner::create_from_image(
-            crate::engine::owner::Header::Native(&envelope),
+            &envelope,
+            true,
             name,
             disk_bytes,
             policy,

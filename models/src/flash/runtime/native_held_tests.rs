@@ -72,9 +72,9 @@ with patch.object(flash_image,'directory',configured):
             assert!(!window.self_commits());
         }
         let mut slot=FlashSlot::device_less(Some(&model));
-        assert_eq!(slot.load(&Image::graph(&model.facts(),0).unwrap()),Err(Error::Capacity));
+        assert_eq!(slot.load(&Image::declared(&model.facts().envelope(), 0, false).unwrap()),Err(Error::Capacity));
         slot.bind_native_execution(&frame);
-        slot.load(&Image::graph(&model.facts(),0).unwrap()).unwrap();
+        slot.load(&Image::declared(&model.facts().envelope(), 0, false).unwrap()).unwrap();
         assert_eq!(slot.request_capacity,8);
         slot.registry=Some(Registry {entries:&[],functions:&[]});
         let batch:[Work;MAX_REQUESTS]=core::array::from_fn(|i| Work {

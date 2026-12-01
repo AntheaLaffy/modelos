@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Runtime activation requests. This is control data for the original owner
 //! stages, not a device loop or a second Instance/resource registry.
-use super::{registry, Header};
+use super::registry;
 use crate::{Error, InstanceState, Policy, Result};
 use alloc::vec::Vec;
 
@@ -166,7 +166,8 @@ impl Queue {
     pub unsafe fn register(
         &mut self,
         id: u64,
-        header: Header<'_>,
+        envelope: &crate::image::Envelope,
+        publishes_prefix: bool,
         name: &[u8],
         weights: u64,
         policy: Policy,
@@ -176,7 +177,7 @@ impl Queue {
         if op.state != State::Loading || op.instance != 0 {
             return Err(Error::State);
         }
-        let instance = super::create_from_image_kind(header, name, weights, policy, op.copy)?;
+        let instance = super::create_from_image_kind(envelope, publishes_prefix, name, weights, policy, op.copy)?;
         registry::set_workload_class(instance, op.class)?;
         if let Some(bytes) = op.vram_share {
             registry::set_vram_share(instance, bytes)?;
@@ -234,12 +235,13 @@ pub(crate) unsafe fn begin(id: u64) -> Result<()> {
 }
 pub(crate) unsafe fn register(
     id: u64,
-    header: Header<'_>,
+    envelope: &crate::image::Envelope,
+    publishes_prefix: bool,
     name: &[u8],
     weights: u64,
     policy: Policy,
 ) -> Result<u64> {
-    (&mut *core::ptr::addr_of_mut!(QUEUE)).register(id, header, name, weights, policy)
+    (&mut *core::ptr::addr_of_mut!(QUEUE)).register(id, envelope, publishes_prefix, name, weights, policy)
 }
 pub(crate) unsafe fn complete(id: u64) -> Result<()> {
     (&mut *core::ptr::addr_of_mut!(QUEUE)).complete(id)

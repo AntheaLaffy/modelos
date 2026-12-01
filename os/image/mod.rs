@@ -119,6 +119,26 @@ pub struct Header {
     pub programs: u32,
     pub strings: u32,
 }
+impl Header {
+    /// The capacity envelope this header declares. Native and graph Images
+    /// are registered through this one description.
+    pub fn envelope(&self) -> Envelope {
+        Envelope {
+            key: self.key,
+            bytes: self.bytes,
+            layers: self.layers,
+            hidden: self.hidden,
+            kv_heads: self.kv_heads,
+            vocab: self.vocab,
+            family: self.family,
+            programs: self.program_count,
+            sequence: self.sequence,
+            output: self.output,
+            batch: self.batch,
+            rows: self.rows,
+        }
+    }
+}
 #[repr(C, packed)]
 #[derive(Clone, Copy)]
 struct TensorRecord {
@@ -570,12 +590,6 @@ impl NativeHeader {
             bytes: self.raw.programs_bytes,
         }
     }
-    /// The declared capacity envelope, read from the Image's own header.
-    /// These are the words the C engine took from the loaded source, and they
-    /// come from the Image, so no context has to be asked.
-    pub fn envelope(&self, directory: &[u8]) -> Result<Envelope> {
-        self.bind(directory)?.envelope()
-    }
     pub fn bind<'a>(&self, directory: &'a [u8]) -> Result<NativeDirectory<'a>> {
         if directory.len() as u64 != self.directory.bytes {
             return Err(INVALID);
@@ -584,27 +598,13 @@ impl NativeHeader {
     }
 }
 impl<'a> NativeDirectory<'a> {
-    /// The declared envelope, straight from the checked header. Nothing here
-    /// is measured: it is what the Image says it holds.
-    pub fn envelope(&self) -> Result<Envelope> {
-        let h = self.header;
-        if h.sequence == 0 || h.batch == 0 || h.rows == 0 || h.vocab == 0 {
-            return Err(INVALID);
-        }
-        Ok(Envelope {
-            key: h.key,
+    /// The declared envelope, straight from the header; its bytes are the
+    /// whole disk's.
+    pub fn envelope(&self) -> Envelope {
+        Envelope {
             bytes: self.disk_bytes,
-            layers: h.layers,
-            hidden: h.hidden,
-            kv_heads: h.kv_heads,
-            vocab: h.vocab,
-            family: h.family,
-            programs: h.program_count,
-            sequence: h.sequence,
-            output: h.output,
-            batch: h.batch,
-            rows: h.rows,
-        })
+            ..self.header.envelope()
+        }
     }
     pub fn name(&self) -> Result<&'a [u8]> {
         self.string(self.header.name)

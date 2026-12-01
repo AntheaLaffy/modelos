@@ -267,9 +267,9 @@ impl<'a> Model<'a> {
             attention_maximum: g.idx_top_k,
             name: 0,
             tensor_count: 0,
-            program_count: 0,
+            program_count: self.image.program_banks(),
             tensors: 0,
-            programs: self.image.program_banks(),
+            programs: 0,
             strings: 0,
         }
     }

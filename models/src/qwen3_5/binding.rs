@@ -128,7 +128,7 @@ impl<'a> Model<'a> {
     pub fn facts(&self) -> modelos_core::image::Header {
         self.schema.facts()
     }
-    pub fn envelope(&self) -> modelos_core::image::Result<modelos_core::image::Envelope> {
+    pub fn envelope(&self) -> modelos_core::image::Envelope {
         self.binding.directory().envelope()
     }
     pub fn name(&self) -> modelos_core::image::Result<&'a [u8]> {

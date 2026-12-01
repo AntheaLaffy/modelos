@@ -1089,8 +1089,8 @@ impl Owner {
         }
         let image = self.native_image.as_mut()?.as_mut().ok()?;
         Some((|| {
-            use crate::image::activation::registration::{Description, Registration};
-            let (description, name, weights, tokenizer) = if let Some(directory) = image.graph() {
+            use crate::image::activation::registration::Registration;
+            let (description, native, name, weights, tokenizer) = if let Some(directory) = image.graph() {
                 let facts = directory.description();
                 let tokenizer = directory
                     .part(crate::image::Part::Tokenizer)
@@ -1098,7 +1098,8 @@ impl Owner {
                     .or(self.native_tokenizer)
                     .ok_or(crate::Error::State)?;
                 (
-                    Description::Graph(image.graph_model()?.facts()),
+                    image.graph_model()?.facts().envelope(),
+                    false,
                     facts.name,
                     image.graph_bytes()?,
                     tokenizer,
@@ -1106,13 +1107,14 @@ impl Owner {
             } else {
                 let directory = image.directory()?;
                 (
-                    Description::Native(directory.envelope().map_err(|_| crate::Error::Invalid)?),
+                    directory.envelope(),
+                    true,
                     directory.name().map_err(|_| crate::Error::Invalid)?,
                     image.header()?.weights().bytes,
                     self.native_tokenizer.ok_or(crate::Error::State)?,
                 )
             };
-            let label: &[u8] = if description.native() {
+            let label: &[u8] = if native {
                 b"ROLE_NATIVE_IMAGE admitted key="
             } else {
                 b"ROLE_NATIVE_IMAGE graph_admitted key="
@@ -1121,20 +1123,21 @@ impl Owner {
                 crate::log::note(
                     label,
                     &[
-                        (b"", description.key()),
+                        (b"", description.key),
                         (b" directory_bytes=", directory.initializer_bytes()),
                         (b" context=", directory.description().context),
                         (b" vocab=", u64::from(directory.description().vocab)),
                     ],
                 );
             } else {
-                crate::log::note(label, &[(b"", description.key()), (b" directory_bytes=", image.header()?.directory().bytes)]);
+                crate::log::note(label, &[(b"", description.key), (b" directory_bytes=", image.header()?.directory().bytes)]);
             }
             Ok(Registration {
                 source: self.current_source.ok_or(crate::Error::State)?,
                 operation: self.runtime_operation,
                 instance: image.instance(),
                 description,
+                native,
                 name,
                 weights,
                 tokenizer,
@@ -2294,7 +2297,7 @@ mod cold_tests {
         use super::suspended::{Room, Site};
         use crate::engine::owner::{
             loading::{Queue, State},
-            registry, Header,
+            registry,
         };
         use crate::memory::{Ask, Tier};
         unsafe {
@@ -2334,7 +2337,8 @@ mod cold_tests {
                 let id = queue
                     .register(
                         op.operation,
-                        Header::Native(&header),
+                        &header,
+                        true,
                         b"runtime-image",
                         1 << 18,
                         crate::Policy::Deadline,

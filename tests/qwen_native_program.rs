@@ -868,7 +868,7 @@ fn actual_image_projection(
         .unwrap();
     }
 
-    let image = modelos_core::Image::native(&model.envelope().unwrap(), h.weights().bytes)
+    let image = modelos_core::Image::declared(&model.envelope(), h.weights().bytes, true)
         .unwrap()
         .named(model.name().unwrap())
         .unwrap();

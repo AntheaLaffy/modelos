@@ -237,44 +237,9 @@ impl Image {
     }
     /// An Image whose envelope and identity come from its own header, never
     /// from a live context. `weights` is what the model's weights occupy in
-    /// each tier; the caller knows it from the parsed model.
-    ///
-    /// A native and a graph Image name themselves the same way - catalogue
-    /// key, Image bytes, depth, vocabulary in the weights word; family,
-    /// program banks, sequence and rows in the code word - so they differ
-    /// only in `publishes_prefix`, and a native and a graph Image can never
-    /// satisfy each other's expected identity.
-    pub fn from_header(
-        header: &crate::image::Header,
-        weights: u64,
-        publishes_prefix: bool,
-    ) -> Result<Self> {
-        let envelope = crate::image::Envelope {
-            key: header.key,
-            bytes: header.bytes,
-            layers: header.layers,
-            hidden: header.hidden,
-            kv_heads: header.kv_heads,
-            vocab: header.vocab,
-            family: header.family,
-            programs: header.programs,
-            sequence: header.sequence,
-            output: header.output,
-            batch: header.batch,
-            rows: header.rows,
-        };
-        Self::declared(&envelope, weights, publishes_prefix)
-    }
-    /// A native Image from the header its own envelope decodes to.
-    pub fn native(header: &crate::image::Envelope, weights: u64) -> Result<Self> {
-        Self::declared(header, weights, true)
-    }
-    /// A graph Image, whose rows are the capture's, from its header.
-    pub fn graph(header: &crate::image::Header, weights: u64) -> Result<Self> {
-        Self::from_header(header, weights, false)
-    }
-    /// The same Image from an envelope already held: a native Image's
-    /// decoded header, before its directory is parsed.
+    /// each tier. Native and graph Images name themselves the same way, so
+    /// they differ only in `publishes_prefix` and never satisfy each other's
+    /// expected identity.
     pub fn declared(
         envelope: &crate::image::Envelope,
         weights: u64,

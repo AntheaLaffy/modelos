@@ -136,14 +136,13 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
         let (header, data) = current(name);
         let directory = header.bind(&data).unwrap();
         let mut owner = Owner::new();
-        let envelope = directory.envelope().unwrap();
+        let envelope = directory.envelope();
         let disk = std::fs::metadata(paths::present(paths::native_image(name)))
             .unwrap()
             .len();
         assert_eq!(envelope.bytes, disk);
         assert_ne!(envelope.bytes, data.len() as u64);
         assert_eq!(envelope.key, directory.metadata().key);
-        assert_eq!(header.envelope(&data).unwrap(), envelope);
         let weights = owner.map(0x100000000, header.weights().bytes);
         let rotary = owner.map(0x1000000000, header.rotary().bytes);
         let id = weights.object();

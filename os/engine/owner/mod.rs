@@ -279,13 +279,6 @@ pub unsafe fn first_instance() -> Option<u64> {
     registry::next(0).ok().flatten().map(|info| info.id)
 }
 
-/// The header an Image is named from: a native Image's decoded envelope, or
-/// a graph Image's own header. They differ in `publishes_prefix` alone, so
-/// a native and a graph Image never satisfy each other's identity.
-pub enum Header<'a> {
-    Native(&'a crate::image::Envelope),
-    Graph(&'a crate::image::Header),
-}
 /// Create an Instance from the Image alone: no C context, no source copy.
 ///
 /// The boot knows three things about the Image - its header, its directory
@@ -297,25 +290,23 @@ pub enum Header<'a> {
 /// Serialized owner; a fresh registry entry is Activating until its own
 /// activation completes. Runtime creation uses this same registration path.
 pub unsafe fn create_from_image(
-    header: Header<'_>,
+    envelope: &crate::image::Envelope,
+    publishes_prefix: bool,
     name: &[u8],
     weights: u64,
     policy: Policy,
 ) -> Result<u64> {
-    create_from_image_kind(header, name, weights, policy, false)
+    create_from_image_kind(envelope, publishes_prefix, name, weights, policy, false)
 }
 unsafe fn create_from_image_kind(
-    header: Header<'_>,
+    envelope: &crate::image::Envelope,
+    publishes_prefix: bool,
     name: &[u8],
     weights: u64,
     policy: Policy,
     copy: bool,
 ) -> Result<u64> {
-    let image = match header {
-        Header::Native(envelope) => Image::declared(envelope, weights, true)?,
-        Header::Graph(header) => Image::from_header(header, weights, false)?,
-    }
-    .named(name)?;
+    let image = Image::declared(envelope, weights, publishes_prefix)?.named(name)?;
     let identity = image.identity();
     let prepare = move |engine: &mut Gpu<'static>| {
         // The typed engine holds the Image it was loaded from, and no context.

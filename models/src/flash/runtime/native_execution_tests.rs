@@ -78,7 +78,7 @@ with patch.object(flash_image,'directory',configured):
         let (_,frame)=arguments.finish(graph,full(&device)).unwrap();
         let mut slot=super::super::FlashSlot::device_less(Some(&model));
         slot.bind_native_execution(&frame);
-        slot.load(&modelos_core::Image::graph(&model.facts(),0).unwrap()).unwrap();
+        slot.load(&modelos_core::Image::declared(&model.facts().envelope(), 0, false).unwrap()).unwrap();
         let work=|id| Work { handle:modelos_core::resources::Handle {slot:id },request:id,position:0,token:17,count:1 };
         let mut first:Vec<_>=(0..32767).map(|i|17+i%97).collect();
         slot.reserve(work(1),&first,1).unwrap();

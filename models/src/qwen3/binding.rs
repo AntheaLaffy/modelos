@@ -67,7 +67,7 @@ impl<'a> Model<'a> {
             .ok_or(INVALID)?;
         modelos_core::gpu::program::Recipe::parse(bytes).map_err(|_| INVALID)
     }
-    pub fn envelope(&self) -> Result<modelos_core::image::Envelope> {
+    pub fn envelope(&self) -> modelos_core::image::Envelope {
         self.binding.directory().envelope()
     }
     pub fn name(&self) -> Result<&'a [u8]> {

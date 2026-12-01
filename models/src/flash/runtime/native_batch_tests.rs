@@ -73,7 +73,7 @@ pub(in crate::flash::runtime) fn exercise(
     bindings[0] = Some(&banks[0]);
     bindings[1] = Some(&banks[1]);
     slot.bind_state_banks(bindings);
-    slot.load(&modelos_core::Image::graph(&model.facts(), 0).unwrap())
+    slot.load(&modelos_core::Image::declared(&model.facts().envelope(), 0, false).unwrap())
         .unwrap();
     slot.reserve(works[0], &[11, 12, 13, 14], 3).unwrap();
     slot.reserve(works[1], &[21, 22], 3).unwrap();

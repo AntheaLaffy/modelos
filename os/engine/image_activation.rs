@@ -10,7 +10,7 @@ mod lifecycle;
 /// registry.
 pub(crate) mod owner;
 /// Two Instances over one ObjectMemory, the shared scene without a GPU.
-use crate::image::activation::registration::{Description, Registration};
+use crate::image::activation::registration::Registration;
 pub(crate) use lifecycle::GraphMemory;
 pub use lifecycle::{Completed, Retained};
 pub(super) use owner::PrefixCache;
@@ -19,31 +19,29 @@ pub(super) use owner::PrefixCache;
 /// The one engine pass; all views borrow Image's retained pinned metadata.
 /// The returned identity is still Activating until its real binding fences.
 pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
-    let key = registration.description.key();
+    let key = registration.description.key;
     super::owner::loading::publish(registration.source, key, registration.name)?;
     if let Some(instance) = registration.instance {
         return Ok(instance);
     }
     if registration.operation.is_none() {
         crate::server::register_text(registration.tokenizer, key)?;
-        if registration.description.native() {
+        if registration.native {
             crate::log::note(b"ROLE_NATIVE_TEXT ready", &[(b" binding=", key)]);
         }
     }
-    let header = match &registration.description {
-        Description::Native(header) => super::owner::Header::Native(header),
-        Description::Graph(header) => super::owner::Header::Graph(header),
-    };
     match registration.operation {
         Some(operation) => super::owner::loading::register(
             operation,
-            header,
+            &registration.description,
+            registration.native,
             registration.name,
             registration.weights,
             Policy::RoundRobin,
         ),
         None => super::owner::create_from_image(
-            header,
+            &registration.description,
+            registration.native,
             registration.name,
             registration.weights,
             Policy::RoundRobin,

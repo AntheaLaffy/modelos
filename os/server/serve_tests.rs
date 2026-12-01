@@ -581,7 +581,8 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     };
     let id = unsafe {
         crate::engine::owner::create_from_image(
-            crate::engine::owner::Header::Native(&header),
+            &header,
+            true,
             b"posted-policy",
             1 << 18,
             crate::Policy::Deadline,

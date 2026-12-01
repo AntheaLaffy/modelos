@@ -244,7 +244,8 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
             let id = queue
                 .register(
                     op.operation,
-                    super::super::Header::Native(&header),
+                    &header,
+                    true,
                     b"runtime-image",
                     1 << 18,
                     Policy::Deadline,
@@ -271,7 +272,8 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
             assert_eq!(
                 queue.register(
                     op.operation,
-                    super::super::Header::Native(&header),
+                    &header,
+                    true,
                     b"runtime-image",
                     1 << 18,
                     Policy::Deadline
@@ -401,7 +403,8 @@ fn an_instance_created_from_an_image_alone_awaits_its_activation() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let id = crate::engine::owner::create_from_image(
-            crate::engine::owner::Header::Native(&header),
+            &header,
+            true,
             b"typed-from-image",
             1 << 18,
             Policy::Deadline,
@@ -445,7 +448,8 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let id = crate::engine::owner::create_from_image(
-            crate::engine::owner::Header::Native(&header),
+            &header,
+            true,
             b"typed-with-policy",
             1 << 18,
             Policy::Lru,
