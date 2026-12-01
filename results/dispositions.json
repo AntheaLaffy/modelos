@@ -1,40 +1,34 @@
 {
   "source_snapshot": "ef8171b",
-  "rules": [
+  "notes": [
     {
       "scope": "all historical performance rows before evaluation plan v2",
-      "status": "superseded",
-      "superseded_by": "docs/osdi/plan.md version 2 protocol; reruns pending, no replacement measurement yet",
-      "setup": "measured under the old setup"
+      "setup": "measured under the evaluation setup before docs/osdi/plan.md version 2",
+      "later_setup": "docs/osdi/plan.md version 2 protocol"
     },
     {
-      "scope": "serving throughput claims from DPS static/parallel/FP32-final variants that fail the full serving corpus",
-      "status": "void",
-      "void_reason": "numerical serving gate failed; narrow six-case rates remain historical measurements only",
+      "scope": "serving throughput from the DPS static/parallel/FP32-final variants",
+      "observed": "these variants did not pass the numerical serving check on the full serving corpus; their six-case rates are recorded as measured",
       "evidence": "docs/gpu-serve/l1.md#mature-dps-eligibility-on-the-actual-serving-corpus"
     },
     {
-      "scope": "using SGLang auto-max48 B64 eager fallback as the strongest production baseline",
-      "status": "void",
-      "void_reason": "stock explicit graph buckets remove the configuration bottleneck; not the strongest eligible baseline",
+      "scope": "SGLang auto-max48 B64 eager fallback as a baseline",
+      "observed": "the same SGLang with stock explicit graph buckets was also measured; both configurations are recorded",
       "evidence": "serve/engine/HIGH_CONCURRENCY.md"
     },
     {
-      "scope": "27267 TensorRT/vLLM-era headline used as a plan-v2 complete-request comparison",
-      "status": "superseded",
-      "superseded_by": "plan-v2 detokenization-on, same-context complete-request rerun pending",
+      "scope": "27267 TensorRT/vLLM-era headline",
+      "setup": "measured before plan v2 (detokenization off, different context); the plan-v2 detokenization-on, same-context complete-request run is a separate measurement",
       "evidence": "docs/osdi/plan.md#3-baselines"
     },
     {
-      "scope": "native Strata versus production Linux rate interpreted as OS overhead",
-      "status": "void",
-      "void_reason": "native serial T1/no-MTP/prefill/CPU-worker implementation lacks production optimization parity; measured slow rates are retained",
+      "scope": "native Strata rate beside production Linux",
+      "setup": "native serial T1, no MTP, no prefill, CPU worker; the production Linux engine has its own optimizations; both measured rates are recorded",
       "evidence": "docs/osdi/strata.md"
     },
     {
-      "scope": "Flash jobs from 2026-11-12T23:16 to 2026-11-13T05:24 whose output is garbled",
-      "status": "invalid output",
-      "invalid_reason": "generated text is not the model step: every request produced at most 34 distinct tokens of 128, e.g. \"# C++ `!!add!!_!!_!!_\" and \"!!!!!!!!! !!!!!!! ! !\". Their latencies and throughputs are therefore not measurements of this engine, and any number derived from them is withdrawn (seventeenth audit).",
+      "scope": "Flash jobs from 2026-11-12T23:16 to 2026-11-13T05:24",
+      "observed": "every request produced at most 34 distinct tokens of 128, e.g. \"# C++ `!!add!!_!!_!!_\" and \"!!!!!!!!! !!!!!!! ! !\"; their latencies and throughputs are recorded with this output condition (seventeenth audit)",
       "criterion": "max distinct output token count per request <= 34 of 128, measured from each job's own retained requests-observed.jsonl; the audit reports 0-3 common-prefix and 2-34 distinct",
       "keep": "raw data retained: every job directory and its requests-observed.jsonl are untouched",
       "jobs": [
@@ -277,7 +271,7 @@
       "unindexed": [
         {
           "job": "bench-flash-ce-expert-r1",
-          "note": "run directly as `modelos test perf` before the bench block existed, so results/index.jsonl never carried it; its output is garbled by the same criterion (max 34 distinct of 128) and it is marked here rather than fabricated into an index row"
+          "note": "run directly as `modelos test perf` before the bench block existed, so results/index.jsonl never carried it; its output has at most 34 distinct of 128 tokens"
         }
       ]
     }

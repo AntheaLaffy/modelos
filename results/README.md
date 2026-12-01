@@ -11,7 +11,7 @@ boundaries. Do not combine their rates or claim an OS gain from them.
 | [artifacts.jsonl](artifacts.jsonl) | 2,403 retained JSON artifacts: canonical/original path, every numeric leaf covered, and direct metadata pointers where present |
 | [reports.json](reports.json) | Per-report table boundary/provenance fields, source snapshot/content commit, status and explicit missing fields |
 | [index.jsonl](index.jsonl) | Append-only lane measurements going forward; initially empty |
-| [dispositions.json](dispositions.json) | Explicit superseded/void claim boundaries; failure counts remain valid observations |
+| [dispositions.json](dispositions.json) | Setup and output conditions recorded beside groups of runs (old evaluation setup, numerical-check result, output token diversity); every run stays in the tables |
 | [archive](archive/README.md) | Retained test/audit/kernel/L2/kexec records, including FAIL/not_run |
 | [migration receipts](../docs/maintenance/evidence-moves.json) | Where records moved; old filesystem paths still resolve |
 

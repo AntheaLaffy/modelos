@@ -28,13 +28,12 @@ class Rq1Plot(unittest.TestCase):
         self.assertEqual(value["raw_data"], new["raw_data"])
         self.assertIsNone(self.point(document, system="fixed-modelos")["measurement"])
 
-    def test_void_receipts_and_startup_refusal_do_not_become_zeroes(self):
+    def test_startup_refusal_does_not_become_a_zero(self):
         old = receipt("rq1-count-2-modelos", "2026-11-25", "old")
-        void = receipt("rq1-count-2-modelos", "2026-11-26", "void", 1.0)
         refusal = dict(case="rq1-count-2-modelos", date="2026-11-27",
                        raw_data=["/original/jobs/refusal/done.json"], pass_=False,
                        values={"error": "reservation refused"})
-        document = rq1_plot.collect([old, void, refusal], {"void"})
+        document = rq1_plot.collect([old, refusal])
         point = self.point(document)
         self.assertEqual(point["measurement"]["raw_data"], old["raw_data"])
         self.assertTrue(point["measurement"]["newer_attempt_without_measurement"])

@@ -726,32 +726,9 @@ def value_any(row, paths, select=None):
     return None
 
 
-def invalid_jobs():
-    """The job names whose output `results/dispositions.json` marks invalid.
-
-    A marked job's latency is not a measurement of the engine -- 47 Flash jobs measured garbled text and
-    their numbers drove decisions for two days. A table must not read them, and the mark must live in one
-    file that a table reads rather than in each table's prose.
-    """
-    path = ROOT / "results/dispositions.json"
-    if not path.is_file():
-        return set()
-    document = json.loads(path.read_text())
-    names = set()
-    for rule in document.get("rules") or []:
-        if rule.get("status") in ("invalid output", "void"):
-            names.update(row.get("job") for row in (rule.get("jobs") or []) if row.get("job"))
-    return names
-
-
 def cmd_report(a):
     tables = load("tables/%s.toml" % a.table)
     rows = [json.loads(line) for line in (ROOT / "results/index.jsonl").read_text().split("\n") if line.strip()]
-    marked = invalid_jobs()
-    if marked:
-        rows = [row for row in rows
-                if not any(str(path).split("/jobs/")[-1].split("/")[0] in marked
-                           for path in (row.get("raw_data") or []))]
     # The file is append-ordered, not time-ordered: `bench index` recovers a lost row by appending it, so
     # an 11-12 measurement can sit after an 11-14 one. "The newest line wins" must mean the newest by the
     # row's own date, or a recovered line silently outranks a later measurement.

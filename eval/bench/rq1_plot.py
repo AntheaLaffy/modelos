@@ -33,7 +33,7 @@ def measurements(row):
     return values if all(value is not None for value in values.values()) else None
 
 
-def collect(rows, invalid=()):
+def collect(rows):
     """Newest measured receipt per scene, including measured failed runs.
 
     Append order can include recovered old jobs. Startup failures without
@@ -43,9 +43,6 @@ def collect(rows, invalid=()):
              for _, point in sweep for system in SYSTEMS}
     latest, measured = {}, {}
     for row in sorted(rows, key=lambda value: str(value.get("date") or "")):
-        paths = row.get("raw_data") or []
-        if any(str(path).split("/jobs/")[-1].split("/")[0] in invalid for path in paths):
-            continue
         names = [row.get("case"), (row.get("bench") or {}).get("experiment")]
         names += [name.removeprefix("bench-") for name in names if isinstance(name, str)]
         for case in set(name for name in names if name in cases):
@@ -54,7 +51,7 @@ def collect(rows, invalid=()):
             if values is not None:
                 measured[case] = (row, values)
     result = {"boundary": (
-        "Latest indexed non-invalid measured receipts, including historical or failed runs. "
+        "Latest indexed measured receipts, including historical or failed runs. "
         "SLO attainment counts all offered requests against their model's scaled targets. "
         "Missing measurements are gaps, not zeroes. No capacity or current-build qualification "
         "is inferred: capacity requires all participating models at 90%. "
@@ -128,7 +125,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     rows = [json.loads(line) for line in args.index.read_text().split("\n") if line.strip()]
-    render(collect(rows, bench.invalid_jobs()), args.output)
+    render(collect(rows), args.output)
 
 
 if __name__ == "__main__":

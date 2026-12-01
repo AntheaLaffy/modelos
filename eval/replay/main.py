@@ -152,9 +152,9 @@ def main(argv=None):
         if len(fenced) < len(rounds):
             print(f"{len(rounds) - len(fenced)} round(s) prepared with no fence; "
                   "reported as gaps and left out of the median", flush=True)
-        # The first Round carries the slot's Program compile and its copies, so
-        # it is not comparable to the steady ones and is named rather than
-        # averaged in.
+        # The first Round carries the slot's Program compile and its copies;
+        # the median above includes it, and the line below also gives the
+        # median of the rounds after it.
         if len(fenced) > 1:
             steady, _, _ = span([row["elapsed_ns"] for row in fenced[1:]])
             print(f"steady state (after the first round): {ms(steady)}")
