@@ -5,7 +5,6 @@
 use crate::{
     disk::{BlockQueue, MoveStatus, ObjectMove},
     memory::{
-        self,
         state::prefix::{snapshot::Snapshot, Backing, Entry, MoveOp, PrefixLease},
         Lease, ObjectMemory, Range, Tier,
     },
@@ -22,10 +21,11 @@ pub struct Migration<Q> {
     reader: Option<PrefixLease>,
 }
 impl<Q: BlockQueue> Migration<Q> {
-    /// The queue is the existing exclusive CacheQueue, not an Image reader.
-    pub fn new(queue: Q, max_bytes: u32) -> Self {
+    /// The queue is the exclusive cache disk, not an Image reader; `base` is
+    /// the Disk-tier address of its byte zero.
+    pub fn new(queue: Q, max_bytes: u32, base: u64) -> Self {
         Self {
-            io: ObjectMove::new(queue, max_bytes),
+            io: ObjectMove::new(queue, max_bytes, base),
             metadata: None,
             reader: None,
         }

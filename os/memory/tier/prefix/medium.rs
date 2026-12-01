@@ -3,8 +3,8 @@
 //! Its queue and Migration remain stationary across owner/Store handoffs.
 use super::Store;
 use crate::{
-    disk::{BlockQueue, CacheQueue, MoveStatus},
-    memory::{tier::Migration, Lease, ObjectId, ObjectMemory, Range, Tier},
+    disk::{BlockQueue, MoveStatus},
+    memory::{self, tier::Migration, Lease, ObjectId, ObjectMemory, Range, Tier},
     Error, Result,
 };
 use alloc::boxed::Box;
@@ -15,7 +15,7 @@ use core::pin::Pin;
 #[must_use = "Retain the queue, pinned Migration and original Store through data/flush drainage or reset"]
 pub(crate) struct Medium<Q> {
     namespace: Range,
-    io: Pin<Box<Migration<CacheQueue<Q>>>>,
+    io: Pin<Box<Migration<Q>>>,
     active: Option<(ObjectId, u64)>,
     instance: u64,
     #[cfg(feature = "kernel")]
@@ -33,8 +33,11 @@ impl<Q: BlockQueue> Medium<Q> {
         if max_bytes == 0 || queue.max_in_flight() == 0 {
             return Err(Error::Invalid);
         }
-        let queue = CacheQueue::admit(queue, namespace, memory).map_err(|(error, _)| error)?;
-        let io = Box::pin(Migration::new(queue, max_bytes));
+        memory.add_range(Tier::Disk, namespace).map_err(|error| match error {
+            memory::Error::Capacity | memory::Error::NoSpace => Error::Capacity,
+            _ => Error::Invalid,
+        })?;
+        let io = Box::pin(Migration::new(queue, max_bytes, namespace.address));
         Ok(Self {
             namespace,
             io,

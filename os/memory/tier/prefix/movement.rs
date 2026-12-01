@@ -162,7 +162,7 @@ impl Store {
 mod tests {
     extern crate std;
     use super::*;
-    use crate::{disk::CacheQueue, memory::Kind as MemoryKind, step::Posted};
+    use crate::{memory::Kind as MemoryKind, step::Posted};
     use alloc::collections::VecDeque;
     use std::{cell::Cell, rc::Rc};
     const BASE: u64 = 2 << 48;
@@ -210,17 +210,12 @@ mod tests {
             };
             store.set_capacity(Tier::Disk, namespace.bytes);
             let flush = Rc::new(Cell::new(false));
-            let queue = CacheQueue::admit(
-                Queue {
+            memory.add_range(Tier::Disk, namespace).unwrap();
+            let queue = Queue {
                     pending: VecDeque::new(),
                     flush: flush.clone(),
-                },
-                namespace,
-                &mut memory,
-            )
-            .ok()
-            .unwrap();
-            let mut io = Box::pin(Migration::new(queue, 4 << 20));
+                };
+            let mut io = Box::pin(Migration::new(queue, 4 << 20, BASE));
             let object = store.frames[slot].snapshot.as_ref().unwrap().object();
             let original = memory.get(object).unwrap();
             let version = store.frames[slot].snapshot.as_ref().unwrap().version();
@@ -338,17 +333,12 @@ mod tests {
                 bytes: 1 << 17,
             };
             store.set_capacity(Tier::Disk, namespace.bytes);
-            let queue = CacheQueue::admit(
-                Queue {
+            memory.add_range(Tier::Disk, namespace).unwrap();
+            let queue = Queue {
                     pending: VecDeque::new(),
                     flush: Rc::new(Cell::new(true)),
-                },
-                namespace,
-                &mut memory,
-            )
-            .ok()
-            .unwrap();
-            let mut io = Box::pin(Migration::new(queue, 4 << 20));
+                };
+            let mut io = Box::pin(Migration::new(queue, 4 << 20, BASE));
             let object = store.frames[slot].snapshot.as_ref().unwrap().object();
             let mut pin = Some(memory.pin(object).unwrap());
             store

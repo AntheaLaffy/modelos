@@ -9,8 +9,6 @@ use crate::{
 use crate::{Error, Result, Work};
 mod extents;
 pub use extents::{ExtentQueue, SourceExtent};
-mod namespace;
-pub use namespace::CacheQueue;
 mod reader;
 pub use reader::Reader;
 mod movement;
@@ -152,6 +150,8 @@ pub struct DiskDevice<Q> {
     flushing: bool,
     error: Option<Error>,
     max_bytes: u32,
+    /// Disk-tier address of the queue's byte zero.
+    base: u64,
 }
 impl<Q: BlockQueue> DiskDevice<Q> {
     pub fn new(queue: Q, max_bytes: u32) -> Self {
@@ -162,6 +162,7 @@ impl<Q: BlockQueue> DiskDevice<Q> {
             flushing: false,
             error: None,
             max_bytes,
+            base: 0,
         }
     }
     /// A transport accepted at least one command that has not completed.
@@ -283,16 +284,16 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
                     },
                 )
             };
-            let limit = self.queue.max_bytes(disk, memory, requested);
+            let limit = self.queue.max_bytes(disk - self.base, memory, requested);
             let bytes = requested.min(limit);
             if bytes == 0 {
                 return Err(Error::Engine);
             }
             let result = if r.write {
-                self.queue.post_write(r.source, r.destination, bytes)
+                self.queue.post_write(r.source, r.destination - self.base, bytes)
             } else {
                 self.queue.post(
-                    r.source,
+                    r.source - self.base,
                     Location {
                         tier: r.memory_tier,
                         address: r.destination,

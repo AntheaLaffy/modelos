@@ -27,9 +27,12 @@ pub struct ObjectMove<Q> {
     _pin: PhantomPinned,
 }
 impl<Q: BlockQueue> ObjectMove<Q> {
-    pub fn new(queue: Q, max_bytes: u32) -> Self {
+    /// `base` is the Disk-tier address of the queue's byte zero.
+    pub fn new(queue: Q, max_bytes: u32, base: u64) -> Self {
+        let mut device = DiskDevice::new(queue, max_bytes);
+        device.base = base;
         Self {
-            device: DiskDevice::new(queue, max_bytes),
+            device,
             step: None,
             plan: None,
             status: MoveStatus::Pending,

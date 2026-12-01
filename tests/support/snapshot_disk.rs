@@ -3,7 +3,7 @@
 //! RAM, disk, DMA payload visibility and flush completions are CPU emulation.
 use super::support::Owner;
 use modelos_core::{
-    disk::{BlockQueue, CacheQueue, MoveStatus},
+    disk::{BlockQueue, MoveStatus},
     memory::{
         self,
         state::prefix::{self as radix, snapshot::Snapshot},
@@ -155,17 +155,17 @@ pub fn roundtrip(
         )
         .unwrap();
         radix::finish_save(&mut *entry, true).unwrap();
-        let queue = CacheQueue::admit(
-            q.clone(),
-            Range {
-                address: BASE,
-                bytes: original.bytes,
-            },
-            &mut owner.memory,
-        )
-        .ok()
-        .unwrap();
-        let mut movement = Box::pin(Migration::new(queue, CHUNK));
+        owner
+            .memory
+            .add_range(
+                Tier::Disk,
+                Range {
+                    address: BASE,
+                    bytes: original.bytes,
+                },
+            )
+            .unwrap();
+        let mut movement = Box::pin(Migration::new(q.clone(), CHUNK, BASE));
         let mut pin = Some(owner.memory.pin(id).unwrap());
         movement
             .as_mut()
@@ -279,7 +279,7 @@ pub fn roundtrip(
         let new_mapping = owner.map_object(id, old_va + (1 << 32));
         assert_ne!(new_mapping.virtual_address(), old_va);
         let io = q.0.borrow();
-        println!("hybrid_frame_Move bytes={} writes={} reads={} flushes={} peak_in_flight={} write_byte_differences={write_mismatches} read_byte_differences={read_mismatches}; SAME Snapshot/Migration/CacheQueue/ObjectMemory, changed RAM/GPU placement; payload/DMA/flush EMULATED, no physical disk/GPU/cache-hit claim",original.bytes,io.writes,io.reads,io.flushes,io.peak);
+        println!("hybrid_frame_Move bytes={} writes={} reads={} flushes={} peak_in_flight={} write_byte_differences={write_mismatches} read_byte_differences={read_mismatches}; SAME Snapshot/Migration/ObjectMemory, changed RAM/GPU placement; payload/DMA/flush EMULATED, no physical disk/GPU/cache-hit claim",original.bytes,io.writes,io.reads,io.flushes,io.peak);
         (snapshot, new_mapping, observed)
     }
 }

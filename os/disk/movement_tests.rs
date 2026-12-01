@@ -1,6 +1,5 @@
 use super::*;
 use crate::{
-    disk::CacheQueue,
     memory::{Kind, Range},
     step::Posted,
 };
@@ -113,17 +112,8 @@ fn memory() -> ObjectMemory<16, 16> {
     .unwrap();
     m
 }
-fn cache(q: Queue, bytes: u64) -> CacheQueue<Queue> {
-    let range = Range {
-        address: BASE,
-        bytes,
-    };
-    CacheQueue::admit(q, range, &mut ObjectMemory::<16, 16>::new(33))
-        .ok()
-        .unwrap()
-}
-fn job(q: Queue) -> Pin<Box<ObjectMove<CacheQueue<Queue>>>> {
-    Box::pin(ObjectMove::new(cache(q, 4096), 1024))
+fn job(q: Queue) -> Pin<Box<ObjectMove<Queue>>> {
+    Box::pin(ObjectMove::new(q, 1024, BASE))
 }
 
 #[test]
@@ -143,16 +133,14 @@ fn writable_cache_admission_uses_the_original_object_namespace_and_queue() {
             address: BASE,
             bytes: 4096,
         };
-        let queue = CacheQueue::admit(q.clone(), range, &mut m).ok().unwrap();
+        m.add_range(Tier::Disk, range).unwrap();
         assert_eq!(m.stats(Tier::Disk).total_bytes, 4096);
-        let (error, returned) = CacheQueue::admit(q.clone(), range, &mut m).err().unwrap();
-        assert_eq!(error, Error::Invalid);
-        assert!(Rc::ptr_eq(&returned.0, &q.0));
+        assert!(m.add_range(Tier::Disk, range).is_err());
         assert_eq!(m.stats(Tier::Disk).total_bytes, 4096);
         assert_eq!(q.0.borrow().writes, 0);
         assert!(!q.0.borrow().pending);
         let id = m.allocate(Kind::Tensor, Tier::Ram, 4096, 4096).unwrap();
-        let mut op = Box::pin(ObjectMove::new(queue, 1024));
+        let mut op = Box::pin(ObjectMove::new(q.clone(), 1024, BASE));
         op.as_mut()
             .begin(&mut m, id, &mut None, Tier::Disk, 4096, Some(range), 73)
             .unwrap();
@@ -169,7 +157,7 @@ fn writable_cache_admission_uses_the_original_object_namespace_and_queue() {
     }
 }
 fn drain(
-    j: &mut Pin<Box<ObjectMove<CacheQueue<Queue>>>>,
+    j: &mut Pin<Box<ObjectMove<Queue>>>,
     m: &mut ObjectMemory<16, 16>,
     q: &Queue,
 ) -> MoveStatus {
@@ -440,19 +428,16 @@ impl Cached {
             _key: key,
         }
     }
-    fn operation(&self) -> Pin<Box<Migration<CacheQueue<Queue>>>> {
+    fn operation(&self) -> Pin<Box<Migration<Queue>>> {
         Box::pin(
-            Migration::new(
-                cache(self.queue.clone(), 32768),
-                4 << 20,
-            ),
+            Migration::new(self.queue.clone(), 4 << 20, BASE),
         )
     }
     unsafe fn acquire(&mut self) -> Option<radix::PrefixLease> {
         let prompt = [7, 8, 9, 10];
         radix::acquire_prefix(&mut *self.cache, &prompt).unwrap()
     }
-    unsafe fn drain(&mut self, op: &mut Pin<Box<Migration<CacheQueue<Queue>>>>) -> MoveStatus {
+    unsafe fn drain(&mut self, op: &mut Pin<Box<Migration<Queue>>>) -> MoveStatus {
         for _ in 0..128 {
             self.queue.0.borrow_mut().ready = true;
             let status = op.as_mut().poll(&mut self.memory).unwrap();
@@ -527,7 +512,8 @@ fn a_transfer_reports_the_time_the_device_held_it() {
         let object = m.get(id).unwrap();
         let q = Queue::new();
         let mut device =
-            DiskDevice::new(cache(q.clone(), 4096), 512);
+            DiskDevice::new(q.clone(), 512);
+        device.base = BASE;
         let plan = crate::memory::Move::reserved(
             object,
             crate::memory::Location {
