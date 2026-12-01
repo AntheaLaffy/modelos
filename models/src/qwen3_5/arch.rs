@@ -99,14 +99,13 @@ pub fn draft_mask(sample: bool) -> u32 {
     (1 << DRAFT) | (u32::from(sample) << DECODE_SAMPLE)
 }
 /// The graph's facts for one round: its workspace's buffer extents, then rows.
-pub fn facts(layout: &Layout) -> Result<[[u8; 4]; COUNT + 1]> {
+pub fn facts(layout: &Layout) -> [[u8; 4]; COUNT + 1] {
     let mut facts = [[0; 4]; COUNT + 1];
     for b in B::ALL {
-        let bytes = u32::try_from(layout.buffer_bytes(b)).map_err(|_| Error::Capacity)?;
-        facts[b as usize] = bytes.to_le_bytes();
+        facts[b as usize] = (layout.buffer_bytes(b) as u32).to_le_bytes();
     }
     facts[COUNT] = layout.rows().to_le_bytes();
-    Ok(facts)
+    facts
 }
 
 #[cfg(test)]

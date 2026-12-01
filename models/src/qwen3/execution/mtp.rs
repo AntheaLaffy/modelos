@@ -867,7 +867,7 @@ impl<'a> Native<'a> {
                     qwen3_5::rounds::Recipe::Prompt(p) => &p.wave,
                 };
                 let layout = wave.scratch.layout();
-                let facts = qwen3_5::arch::facts(&layout)?;
+                let facts = qwen3_5::arch::facts(&layout);
                 let graph = rounds
                     .model
                     .architecture()

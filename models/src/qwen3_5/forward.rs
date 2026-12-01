@@ -603,7 +603,7 @@ impl Wave<'_, '_> {
         record: &mut impl FnMut(&mut Sequence<'s>, Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let layout = self.scratch.layout();
-        let facts = arch::facts(&layout).map_err(|_| Error::Bounds)?;
+        let facts = arch::facts(&layout);
         let graph = self
             .model
             .architecture()
