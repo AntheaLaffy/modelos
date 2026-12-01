@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Charged command capacity for the original native inference composer.
 //! This bounds unpublished storage; it creates no Work, Program or fence.
-use super::{Model, Registry, Result};
+use super::{Model, Result};
 use modelos_core::gpu::Error;
 
 use modelos_core::gpu::program::StagingLayout;
@@ -11,14 +11,8 @@ impl Model<'_> {
     /// linears with at most two calls each, plus its input norm: seventeen.
     /// Embedding, decode metadata, final norm, head/reduction, cast and argmax
     /// add seven. Gather runs are at most the Image batch, plus counter zero.
-    /// Actual emitters still validate and report used extents before posting.
-    pub fn native_staging_layout(&self, registry: Registry<'_>) -> Result<StagingLayout> {
-        let bank = registry.largest_constant_bank().ok_or(Error::Missing)?;
-        self.native_staging_layout_for_bank(bank)
-    }
-    /// The same native bound before Code publishes a Registry. `bank` is the
-    /// maximum constant-bank size derived from the admitted Code entries.
-    pub(crate) fn native_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
+    /// `bank` is the maximum constant-bank size over the admitted Code entries.
+    pub fn native_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
         let f = self.facts();
         let kernels = (f.layers as usize)
             .checked_mul(17)

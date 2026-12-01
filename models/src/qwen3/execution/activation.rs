@@ -117,7 +117,7 @@ impl ExecutionLayout {
     pub fn for_model(model: &Model<'_>, registry: Registry<'_>) -> Result<Self> {
         let f = model.facts();
         let staging = model
-            .native_staging_layout(registry)
+            .native_staging_layout_for_bank(registry.largest_constant_bank().ok_or(Error::Invalid)?)
             .map_err(|_| Error::Invalid)?;
         let workspace_bytes = WorkspaceLayout::for_model(model)
             .map_err(|_| Error::Invalid)?

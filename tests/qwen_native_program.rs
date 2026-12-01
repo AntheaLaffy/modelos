@@ -881,7 +881,7 @@ fn actual_image_projection(
     );
     assert_eq!(
         recipe.staging.descriptors,
-        model.native_staging_layout(registry).unwrap().descriptors
+        model.native_staging_layout_for_bank(registry.largest_constant_bank().unwrap()).unwrap().descriptors
     );
     assert!(recipe.frame.align() <= core::mem::align_of::<u64>());
     let mut argument_words = vec![0xa5a5_a5a5_a5a5_a5a5u64; recipe.frame.size().div_ceil(8)];
