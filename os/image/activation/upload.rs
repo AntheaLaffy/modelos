@@ -1463,7 +1463,7 @@ mod pressure_tests {
             tier: Tier::Ram,
             address: 0x1000,
         };
-        let mut tables = PageTables::<128>::new_in(root, managed, Tier::Ram).unwrap();
+        let mut tables = PageTables::<128>::new_in(root, managed, Tier::Ram);
         let mut addresses = AddressReservations::<128>::new(managed).unwrap();
         let mut hw = Mmu::default();
         let objects = ids.map(|id| memory.get(id).unwrap());

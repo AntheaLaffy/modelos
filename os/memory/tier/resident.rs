@@ -420,7 +420,7 @@ mod tier {
                     let mut tables = PageTables::<64>::new(
                         Location { tier: Tier::Vram, address: 0x80000 },
                         Range { address: 0x4000000, bytes: 32 << 20 },
-                    ).unwrap();
+                    );
                     let mut mmu = Mmu::default();
                     let quiet = Quiescent::after_work_fence();
                     let mut mappings = std::vec::Vec::new();

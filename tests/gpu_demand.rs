@@ -111,7 +111,6 @@ fn tables() -> PageTables<16> {
         },
         Tier::Ram,
     )
-    .unwrap()
 }
 #[test]
 fn two_faults_map_without_fake_work_fence_and_share_one_actual_replay() {

@@ -44,8 +44,7 @@ impl World {
                     bytes: 16 << 30,
                 },
                 Tier::Ram,
-            )
-            .unwrap(),
+            ),
             hw: Mmu::default(),
         }
     }

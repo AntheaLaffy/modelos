@@ -84,17 +84,11 @@ impl Quiescent {
     }
 }
 
-fn end(r: Range) -> Result<u64, Error> {
-    if r.bytes == 0 {
-        return Err(Error::Invalid);
-    }
-    r.address.checked_add(r.bytes).ok_or(Error::Invalid)
-}
-fn aperture(tier: Tier) -> Result<u64, Error> {
-    match tier {
-        Tier::Vram => Ok(1),
-        Tier::Ram => Ok(2),
-        Tier::Disk => Err(Error::Invalid),
+fn aperture(tier: Tier) -> u64 {
+    if tier == Tier::Vram {
+        1
+    } else {
+        2
     }
 }
 // One walk covers the remainder of a hardware table page: 512 small leaves
@@ -159,30 +153,19 @@ pub struct PageTables<const TABLES: usize> {
     tables: [Option<Lease>; TABLES],
 }
 impl<const TABLES: usize> PageTables<TABLES> {
-    pub fn new(root: Location, managed: Range) -> Result<Self, Error> {
+    pub fn new(root: Location, managed: Range) -> Self {
         Self::new_in(root, managed, Tier::Vram)
     }
     /// Table storage is a device-owner decision, separate from model backing.
     /// Host tables remain pinned and GPU accessible through the same aperture
     /// encoding and invalidation protocol as device-local tables.
-    pub fn new_in(root: Location, managed: Range, table_tier: Tier) -> Result<Self, Error> {
-        aperture(root.tier)?;
-        aperture(table_tier)?;
-        let limit = end(managed)?;
-        if root.address & (PAGE - 1) != 0
-            || root.address & !ADDRESS != 0
-            || managed.address & (PAGE - 1) != 0
-            || managed.bytes & (PAGE - 1) != 0
-            || limit > 1 << 57
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
+    pub fn new_in(root: Location, managed: Range, table_tier: Tier) -> Self {
+        Self {
             root,
             managed,
             table_tier,
             tables: [const { None }; TABLES],
-        })
+        }
     }
     /// Visit directory intervals already owned by the inherited Image.
     /// Stop at PDE0: even an empty leaf table belongs to that Image and may
@@ -349,7 +332,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
                     .find(|link| link.is_none())
                     .ok_or(Error::Capacity)? = Some((
                     selected,
-                    table.address | (aperture(table.tier)? << 1) | 0x10,
+                    table.address | (aperture(table.tier) << 1) | 0x10,
                 ));
                 table
             } else {
@@ -754,8 +737,7 @@ mod tests {
                 address: 0x4000000,
                 bytes: 0x800000,
             },
-        )
-        .unwrap();
+        );
         (m, pt, Device::new(), unsafe {
             Quiescent::after_work_fence()
         })
@@ -813,8 +795,7 @@ mod tests {
                 address: va,
                 bytes: 64 << 20,
             },
-        )
-        .unwrap();
+        );
         let mut hw = Device::new();
         hw.ready = true;
         let q = unsafe { Quiescent::after_work_fence() };
@@ -1204,8 +1185,7 @@ mod tests {
                     bytes: 0x800000,
                 },
                 Tier::Ram,
-            )
-            .unwrap();
+            );
             let pool = pool(&mut m);
             let rest = m.stats(Tier::Vram).free_bytes - PAGE;
             m.allocate(Kind::Tensor, Tier::Vram, rest, PAGE).unwrap();

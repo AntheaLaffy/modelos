@@ -70,8 +70,7 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
                 bytes: 0x400000,
             },
             Tier::Ram,
-        )
-        .unwrap();
+        );
         let mut mmu = Mmu::default();
         let quiet = Quiescent::after_work_fence();
         let first_map = match tables

@@ -223,8 +223,7 @@ mod tests {
             },
             managed,
             Tier::Ram,
-        )
-        .unwrap();
+        );
         let mut hw = Mmu::default();
         let quiet = unsafe { Quiescent::after_work_fence() };
         let neighbor = memory
@@ -341,8 +340,7 @@ mod tests {
             },
             managed,
             Tier::Ram,
-        )
-        .unwrap();
+        );
         let mut hw = Mmu::default();
         let quiet = unsafe { Quiescent::after_work_fence() };
         let mut leases = [None; 16];
@@ -432,8 +430,7 @@ mod tests {
             },
             managed,
             Tier::Ram,
-        )
-        .unwrap();
+        );
         let mut hw = Mmu::default();
         let quiet = unsafe { Quiescent::after_work_fence() };
         let object = memory.get(id).unwrap();
@@ -509,8 +506,7 @@ mod tests {
             },
             managed,
             Tier::Ram,
-        )
-        .unwrap();
+        );
         let mut hw = Mmu::default();
         let quiet = unsafe { Quiescent::after_work_fence() };
         // A neighboring Ready Instance is still mapped. Pressure may reclaim
@@ -655,8 +651,7 @@ mod tests {
             },
             managed,
             Tier::Ram,
-        )
-        .unwrap();
+        );
         let mut hw = Mmu {
             refuse_read: true,
             ..Mmu::default()
@@ -743,7 +738,7 @@ impl<'a> Space<'a> {
                     .flatten()
             });
         }
-        s.tables = Some(PageTables::new(root, s.domain.extent())?);
+        s.tables = Some(PageTables::new(root, s.domain.extent()));
         let mut addresses = AddressReservations::new(s.domain.extent())?;
         addresses.exclude(s.domain.protected())?;
         // The actual root is walked through the SAME MMU/PRAMIN port. A

@@ -100,8 +100,7 @@ impl Owner {
                     bytes: (1 << 47) - 4096,
                 },
                 Tier::Ram,
-            )
-            .unwrap(),
+            ),
             hw: Mmu::default(),
             q: unsafe { Quiescent::after_work_fence() },
         }

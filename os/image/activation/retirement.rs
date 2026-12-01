@@ -348,8 +348,7 @@ mod backing_tests {
                 bytes: pool.bytes(),
             },
             Tier::Vram,
-        )
-        .unwrap();
+        );
         let quiet = unsafe { Quiescent::after_work_fence() };
         let mut hw = Delayed {
             mmu: Mmu::default(),

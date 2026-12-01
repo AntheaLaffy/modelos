@@ -56,8 +56,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
                 bytes: 0x100000,
             },
             Tier::Ram,
-        )
-        .unwrap();
+        );
         let mut mmu = Mmu::default();
         let quiet = Quiescent::after_work_fence();
         let maps = [&source, &target, &command]

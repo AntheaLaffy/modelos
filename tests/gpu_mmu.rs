@@ -78,8 +78,7 @@ fn actual_mmu_publication_requires_map_and_unmap_fences() {
             bytes: 0x2000000,
         },
         Tier::Ram,
-    )
-    .unwrap();
+    );
     let q = unsafe { Quiescent::after_work_fence() };
     let id = m
         .allocate(Kind::Tensor, Tier::Vram, 2 << 20, 2 << 20)

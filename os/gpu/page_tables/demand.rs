@@ -983,8 +983,7 @@ mod tests {
                 address: VA,
                 bytes: 0x800000,
             },
-        )
-        .unwrap();
+        );
         // The pool's backed part: the two heads.
         let pool_backing =
             crate::memory::KvBacking::reserve(&mut memory, Tier::Vram, 0x6000, PAGE, 64, 1)

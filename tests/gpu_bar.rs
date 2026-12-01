@@ -96,8 +96,7 @@ fn full_vram_over_four_gib_uses_one_mmu_and_nonidentity_bar_offsets() {
                 bytes: 0x200000000,
             },
             Tier::Ram,
-        )
-        .unwrap();
+        );
         let mut hw = Mmu::default();
         let bytes = 0x120001000;
         let pending = match tables.map_bar(
@@ -139,8 +138,7 @@ fn changed_pte_never_yields_a_peer_dma_window() {
                 bytes: 0x200000000,
             },
             Tier::Ram,
-        )
-        .unwrap();
+        );
         let mut hw = Mmu::default();
         let pending = match tables.map_bar(
             &mut memory,
@@ -202,8 +200,7 @@ fn peer_mapper_keeps_ram_bus_domain_and_requires_both_gpu_visibility_actions() {
                 bytes: 0x200000000,
             },
             Tier::Ram,
-        )
-        .unwrap();
+        );
         let mut hw = Mmu {
             ready: true,
             ..Mmu::default()

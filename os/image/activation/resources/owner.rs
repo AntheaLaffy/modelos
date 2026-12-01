@@ -273,8 +273,7 @@ mod kv_layout_tests {
                 address: VA,
                 bytes: 64 * MIB,
             },
-        )
-        .unwrap();
+        );
         let mut mmu = Mmu::default();
         let kv = KvLayout::within(planes(63), planes(4095)).unwrap();
         let declare = |extents: usize| {
@@ -2872,7 +2871,7 @@ mod mapping_pressure_tests {
             tier: Tier::Ram,
             address: 0x1000,
         };
-        let mut tables = PageTables::<16>::new_in(root, managed, Tier::Ram).unwrap();
+        let mut tables = PageTables::<16>::new_in(root, managed, Tier::Ram);
         let mut mmu = Mmu::default();
         let quiet = unsafe { Quiescent::after_work_fence() };
         let before = memory.occupancy();
