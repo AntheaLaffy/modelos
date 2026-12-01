@@ -327,6 +327,21 @@ impl<'a> Queues<'a> {
             poll: 0,
         })
     }
+    /// Offer one command to each ring in turn, starting after the last one
+    /// used, until a ring accepts it or every ring is Busy.
+    fn rotate(
+        &mut self,
+        mut post: impl FnMut(&mut VirtioBlockQueue) -> Result<Posted>,
+    ) -> Result<Posted> {
+        for _ in 0..self.queues.len() {
+            let index = self.post;
+            self.post = (index + 1) % self.queues.len();
+            if post(&mut self.queues[index])? == Posted::Accepted {
+                return Ok(Posted::Accepted);
+            }
+        }
+        Ok(Posted::Busy)
+    }
 }
 impl BlockQueue for Queues<'_> {
     fn max_in_flight(&self) -> usize {
@@ -361,26 +376,10 @@ impl BlockQueue for Queues<'_> {
             .unwrap_or(0)
     }
     fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        for _ in 0..self.queues.len() {
-            let index = self.post;
-            self.post = (index + 1) % self.queues.len();
-            match self.queues[index].post(source, destination, bytes)? {
-                Posted::Accepted => return Ok(Posted::Accepted),
-                Posted::Busy => {}
-            }
-        }
-        Ok(Posted::Busy)
+        self.rotate(|q| q.post(source, destination, bytes))
     }
     fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        for _ in 0..self.queues.len() {
-            let index = self.post;
-            self.post = (index + 1) % self.queues.len();
-            match self.queues[index].post_write(source, destination, bytes)? {
-                Posted::Accepted => return Ok(Posted::Accepted),
-                Posted::Busy => {}
-            }
-        }
-        Ok(Posted::Busy)
+        self.rotate(|q| q.post_write(source, destination, bytes))
     }
     fn post_flush(&mut self) -> Result<Posted> {
         // DiskDevice normally calls this only after every data completion.
