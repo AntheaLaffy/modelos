@@ -94,6 +94,54 @@ fn encode_captured(
     Ok(qmd)
 }
 
+/// A Program's descriptor region its CPU worker records into (`worker_run`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkerRun {
+    at: usize,
+    bytes: usize,
+    base: u64,
+    signal: u64,
+    value: u32,
+}
+impl WorkerRun {
+    /// The fixed QMD the pushbuffer roots; the chain follows it.
+    const HEAD: usize = 512;
+    /// The region's offset and length in the Program's descriptor staging.
+    pub fn region(&self) -> (usize, usize) {
+        (self.at, self.bytes)
+    }
+    /// Record the run's launches into `region`, the CPU alias of exactly
+    /// this run's descriptors, with the Program's windows and local storage.
+    /// The first QMD is copied to the head the pushbuffer roots, and only
+    /// the chain's tail releases the value the pushbuffer waits for. Write
+    /// it all before raising the flag the run waits on.
+    pub fn record(
+        &self,
+        region: &mut [u8],
+        windows: &DriverWindows,
+        local: &LocalStorage,
+        record: impl FnOnce(&mut Sequence<'_>) -> Result<()>,
+    ) -> Result<Recording> {
+        if region.len() != self.bytes {
+            return Err(Error::Invalid);
+        }
+        let (head, body) = region.split_at_mut(Self::HEAD);
+        let body_base = self.base + Self::HEAD as u64;
+        // The tail's own root lands here and is never posted.
+        let mut push = [0; launch::ROOT_WORDS];
+        let mut sequence =
+            Sequence::new(body, body_base, &mut push, windows, local, self.signal, self.value, false)?;
+        record(&mut sequence)?;
+        let recording = sequence.finish()?;
+        if recording.roots != 1 || recording.copies != 0 || recording.packets != 0 {
+            return Err(Error::Unsupported);
+        }
+        let first = (recording.first_root - body_base) as usize;
+        head[..384].copy_from_slice(&body[first..first + 384]);
+        Ok(recording)
+    }
+}
+
 /// Counters and extents of a completely recorded unpublished Program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Recording {
@@ -722,6 +770,43 @@ impl<'a> Sequence<'a> {
                 sequence.note_relocation(RelocationSite::WorkerAcquire { words, port });
             }
             Ok(())
+        })
+    }
+    /// Reserve `bytes` of descriptors for a run the CPU worker records after
+    /// this point, when routing has chosen its launches (docs/design.md §5 B:
+    /// the worker prepares a layer's sources and groups). The pushbuffer
+    /// waits for `flag`, roots the region's head and waits for the chain's
+    /// tail; the worker fills the region with `WorkerRun::record` first.
+    pub fn worker_run(&mut self, flag: &CoherentFlag<'_>, bytes: usize) -> Result<WorkerRun> {
+        self.append(|sequence| {
+            sequence.wait_external(flag)?;
+            // A worker run is recorded after the Program: no relocation
+            // can name its descriptors.
+            sequence.fixed_only();
+            let at = (sequence.list.used + 255) & !255;
+            let end = at
+                .checked_add(bytes)
+                .filter(|&end| bytes > WorkerRun::HEAD && end <= sequence.stage.len())
+                .ok_or(Error::Bounds)?;
+            sequence.list.used = end;
+            let value = sequence.value();
+            let root = sequence.base + at as u64;
+            let initialize = sequence.roots == 0 && sequence.initialize;
+            let context = initialize.then_some((sequence.windows, sequence.local));
+            emit_root(root, context, |words| sequence.words(words))?;
+            let wait = launch::acquire_pushbuffer(sequence.signal, value)?;
+            sequence.words(&wait)?;
+            if sequence.roots == 0 {
+                sequence.first_root = root;
+            }
+            sequence.roots += 1;
+            Ok(WorkerRun {
+                at,
+                bytes: end - at,
+                base: root,
+                signal: sequence.signal,
+                value,
+            })
         })
     }
     /// A nonempty source plan ends in compute or an acquired copy. On any prior failure, no Recording
@@ -1614,5 +1699,68 @@ struct Invocation {
             &launch::acquire_pushbuffer(op.release_address, 2).unwrap()
         );
 
+    }
+    #[test]
+    fn worker_run_roots_the_head_of_the_chain_the_worker_records_after_its_flag() {
+        use crate::memory::{state::transfer::MappedRange, Tier};
+        let mut owner = test_support::Owner::new();
+        let commands = owner.map_in(Tier::Ram, 0x600000000, 4096);
+        let flag_cpu = core::sync::atomic::AtomicU32::new(0);
+        let flag = unsafe {
+            CoherentFlag::after_prepare(MappedRange::new(&commands, 1536, 4).unwrap(), &flag_cpu, 13)
+        }
+        .unwrap();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0u32; 128];
+        let p = prototype();
+        let op = op();
+        let template = [0; 0x380 + 1144];
+        let parameters = [7; 1144];
+        let base = 0x500000000;
+        let mut sequence = Sequence::new(
+            &mut stage.0, base, &mut push, &op.windows, &op.local, op.release_address, 91, false,
+        )
+        .unwrap();
+        sequence
+            .kernel(&p, &template, &parameters, op.grid, op.block, 0, None)
+            .unwrap();
+        let run = sequence.worker_run(&flag, 5632).unwrap();
+        assert_eq!(run.region(), (2560, 5632));
+        // A region past the staging is refused.
+        assert_eq!(sequence.worker_run(&flag, 4096), Err(Error::Bounds));
+        let mut sequence = Sequence::new(
+            &mut stage.0, base, &mut push, &op.windows, &op.local, op.release_address, 91, false,
+        )
+        .unwrap();
+        sequence
+            .kernel(&p, &template, &parameters, op.grid, op.block, 0, None)
+            .unwrap();
+        let run = sequence.worker_run(&flag, 5632).unwrap();
+        sequence.finish().unwrap();
+        assert_eq!(&push[16..22], &launch::acquire_external_pushbuffer(flag.range().address(), 13).unwrap());
+        assert_eq!(&push[22..32], &launch::pushbuffer(base + 2560));
+        assert_eq!(&push[32..38], &launch::acquire_pushbuffer(op.release_address, 2).unwrap());
+        // The worker records two launches; the head is the first one, and
+        // only the tail releases the value the pushbuffer waits for.
+        let done = run
+            .record(&mut stage.0[2560..], &op.windows, &op.local, |s| {
+                for _ in 0..2 {
+                    s.kernel(&p, &template, &parameters, op.grid, op.block, 0, None)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!((done.kernels, done.roots), (2, 1));
+        let body = 2560 + 512;
+        assert_eq!(done.first_root, base + body as u64 + 2048);
+        assert_eq!(stage.0[2560..2560 + 384], stage.0[body + 2048..body + 2048 + 384]);
+        let tail = read_qmd(&stage.0[body + 4608..body + 4992]);
+        assert_eq!(tail[17], 2);
+        assert_eq!(read_qmd(&stage.0[2560..2944])[12], ((base + body as u64 + 4608) >> 8) as u32);
+        // A region of the wrong length is refused.
+        assert_eq!(
+            run.record(&mut stage.0[2560..8000], &op.windows, &op.local, |_| Ok(())),
+            Err(Error::Invalid)
+        );
     }
 }

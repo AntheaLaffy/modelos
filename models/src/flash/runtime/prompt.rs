@@ -1,21 +1,18 @@
 // SPDX-License-Identifier: MIT
-//! Routing-dependent prompt continuation on the owner's existing open Step.
-//! Only recording plans live here: every GPU Program uses the OS composer,
-//! and sources/CPU Experts use the existing accepted walk Ops.
+//! Prompt and window rounds on the owner's open Step. Only recording plans
+//! live here: every GPU Program uses the OS composer, and a prompt chunk's
+//! routing-dependent work is its worker's (`prompt_body`).
 use super::*;
 use crate::flash::{
     arch::segment as S,
-    expert::{ExpertBlob, Gather, Group},
-    mmq,
-    vocabulary::{ExpertOp, GroupPlan, JoinPolicy, MtpRows, Part},
-    walk::{
-        prompt::{GroupRows, Summary, GROUP},
-        PromptFill, PromptRows,
-    },
+    vocabulary::{ExpertOp, GroupPlan, MtpRows, Part},
+    walk::prompt::GROUP,
 };
 use core::mem::MaybeUninit;
-use modelos_core::{memory::state::transfer::MappedRange, model::RoundStage};
-const EXPERTS: usize = super::super::walk::MAX_MISSES;
+use modelos_core::{
+    gpu::program::CoherentFlag, memory::state::transfer::MappedRange, model::RoundStage,
+};
+pub(crate) use prompt_body::PromptBody;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Inputs,
@@ -29,29 +26,13 @@ enum Phase {
     NativeComplete,
     NativeRestore,
     NativeSave,
-    Route,
-    RoutePlan,
-    GroupSource,
-    GroupStage,
-    GroupGpu,
-    CpuSource,
-    CpuCompute,
-    Tail,
+    /// A prompt chunk's every layer in one Program, beside its worker.
+    Prompt,
     Mtp,
     Done,
     NativeReset,
 }
-/// Resume after exactly the Experts held by a prefetched CPU source.
-/// Route tables stay immutable until the same Step's canonical Commit.
-fn cpu_source_end(start: usize, experts: &[u32], claimed: usize) -> usize {
-    let first = experts.partition_point(|&e| (e as usize) < start);
-    experts[first + claimed - 1] as usize + 1
-}
 
-#[derive(Clone, Copy)]
-struct Transfer {
-    ring: usize,
-}
 pub(super) struct PromptRound<'a> {
     batch: &'a [Work],
     banked: Option<native_batch::NativeBatch>,
@@ -71,17 +52,12 @@ pub(super) struct PromptRound<'a> {
     reset_at: usize,
     phase: Phase,
     layer: u32,
-    group: usize,
-    cpu: usize,
-    group_rows: Option<GroupRows>,
+    /// The prompt body's worker and the owner's COPY of its PCIe share.
+    body: Option<&'a PromptBody<'a>>,
+    copying: Option<prompt_body::Copying>,
+    /// The PLE rows' source Op until its completion is collected.
     source: Option<Op<'static>>,
-    fill: Option<PromptFill>,
-    ring: usize,
-    transfer: Option<Transfer>,
-    staged: bool,
-    compute: Option<Op<'static>>,
     sequence: u32,
-    quantized: bool,
     /// The next chunk row the MTP phase drafts, the end of the current MTP
     /// Program, and Strata's `first_needed` for this prompt.
     mtp: u32,
@@ -104,95 +80,6 @@ fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<R
 fn view<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
     range.sub(offset, bytes).map_err(|_| Error::Invalid)
 }
-/// The route worker reuses the existing charged E-9 metadata scratch.
-/// Main-layer routes finish before E-9 constructs its graph there. No worker
-/// borrows the movable PromptRound or the Runtime's device owner.
-struct RoutePlan<'a> {
-    composition: &'a Composition<'a>,
-    resident: [bool; EXPERTS],
-    probe: [bool; EXPERTS],
-    pcie: u32,
-    room: usize,
-    layer: u32,
-    rows: u32,
-    policy: Option<JoinPolicy<'a>>,
-    summary: Summary,
-    on_cpu: [bool; EXPERTS],
-    // Probe groups and the CPU tail partition this one actual source list.
-    source_ids: [u32; EXPERTS],
-    group_ends: [usize; 1 + EXPERTS.div_ceil(GROUP)],
-    gpu_sources: usize,
-    source_count: usize,
-    // The routed groups, in the host grouping's order.
-    groups: [Option<GroupRows>; EXPERTS.div_ceil(GROUP)],
-}
-impl RoutePlan<'_> {
-    fn op(&self) -> Op<'static> {
-        Op::Cpu {
-            kernel: super::super::walk::PROMPT_ROUTE,
-            args: self as *const Self as u64,
-            rows: modelos_core::resources::Rows { first: 0, count: self.rows },
-            producer: modelos_core::step::Producer::NONE,
-            release: modelos_core::step::Release::NONE,
-        }
-    }
-}
-impl Composition<'_> {
-    /// Execute the route kernel on the original accepted CPU queue.
-    /// # Safety
-    /// `args` names an initialized RoutePlan in this Step's charged scratch.
-    /// Its route producer fenced, all previous table readers drained, and
-    /// scratch/model aliases remain exclusive and pinned until CPU completion.
-    pub(crate) unsafe fn run_prompt_route(
-        args: u64,
-        _rows: modelos_core::resources::Rows,
-    ) -> Result<()> {
-        use modelos_core::model::join::Target;
-        let task = &mut *(args as *mut RoutePlan<'_>);
-        let c = task.composition;
-        let g = c.layout();
-        let experts = g.experts as usize;
-        let policy = c.publish_join(
-            task.layer,
-            task.rows,
-            &task.resident[..experts],
-            &task.probe[..experts],
-            task.pcie,
-            task.room,
-            &[],
-        )?;
-        task.policy = Some(policy);
-        let (ids, mut tables) = unsafe { c.routing(task.rows, g.top_k, g.experts) }?;
-        policy.table.cpu_mask(ids, &mut task.on_cpu[..experts])?;
-        task.summary = tables.build(ids, g.top_k, &task.on_cpu[..experts])?;
-        let mut used = 0;
-        for group in 0..task.summary.groups() {
-            let rows = task.summary.group(&tables, group)?;
-            task.groups[group] = Some(rows);
-            for &expert in &tables.order[rows.first..rows.first + rows.experts] {
-                match policy.table.target(expert)? {
-                    Target::Probe => {
-                        task.source_ids[used] = expert;
-                        used += 1;
-                    }
-                    Target::Resident => {}
-                    _ => return Err(Error::State),
-                }
-            }
-            task.group_ends[group + 1] = used;
-        }
-        task.gpu_sources = used;
-        for expert in 0..experts {
-            if task.on_cpu[expert] && tables.counts[expert] != 0 {
-                task.source_ids[used] = expert as u32;
-                used += 1;
-            }
-        }
-        task.source_count = used;
-        Ok(())
-    }
-}
-
 impl<'a> FlashSlot<'a> {
     /// Capability only; the owner's policy still chooses this Step's round.
     pub(super) fn composed_rows(&self) -> u32 {
@@ -358,17 +245,10 @@ impl<'a> FlashSlot<'a> {
             reset_at: 0,
             phase: Phase::Inputs,
             layer: 0,
-            group: 0,
-            cpu: 0,
-            group_rows: None,
             source: Some(source),
-            fill: None,
-            ring: 0,
-            transfer: None,
-            staged: false,
-            compute: None,
+            body: None,
+            copying: None,
             sequence: 0,
-            quantized: false,
             mtp: 0,
             mtp_end: 0,
             first_needed: 0,
@@ -758,14 +638,32 @@ impl<'a> FlashSlot<'a> {
                         .inputs
                         .as_ref()
                         .ok_or(modelos_core::gpu::Error::Invalid)?;
-                    self.model().compile_graph(
-                        &[Part {
+                    // A prompt body is every layer, each its own part; the
+                    // prelude rides in layer 0's.
+                    let layers = if round.phase == Phase::Prompt {
+                        0..self.model().experts().layers()
+                    } else {
+                        round.layer..round.layer + 1
+                    };
+                    let mut parts: [Option<Part<'_>>; crate::flash::walk::MAX_LAYERS] =
+                        [const { None }; crate::flash::walk::MAX_LAYERS];
+                    for layer in layers {
+                        *parts
+                            .get_mut(layer as usize)
+                            .ok_or(modelos_core::gpu::Error::Bounds)? = Some(Part {
                             graph: &c.graph,
-                            layers: round.layer..round.layer + 1,
-                            segments: segments,
+                            layers: layer..layer + 1,
+                            segments: if round.phase == Phase::Prompt && layer != 0 {
+                                segments & !(1 << S::PRELUDE)
+                            } else {
+                                segments
+                            },
                             arena: c.arena.address(),
                             places: c,
-                        }],
+                        });
+                    }
+                    self.model().compile_graph(
+                        parts.iter().flatten(),
                         round.rows,
                         plans,
                         inputs.tokens,
@@ -863,313 +761,16 @@ impl<'a> FlashSlot<'a> {
         }
         node(nodes, 0, op)
     }
-    /// Borrow the actual worker publication after its CPU Step completed.
-    /// The Step retains this route context until all layer readers drain;
-    /// Tail may then reuse the scratch for E-9 or the next layer.
-    fn layer_policy(&self) -> Result<JoinPolicy<'a>> {
-        self.route_sources()?.policy.ok_or(Error::State)
-    }
-    fn prompt_plan(
-        &mut self,
-        round: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let model = self.model();
-        let c = self.composition.ok_or(Error::State)?;
-        let g = c.layout();
-        if g.experts as usize > EXPERTS || round.draft.is_some() {
-            return Err(Error::Capacity);
-        }
-        let cache = self.resident.as_ref().ok_or(Error::State)?;
-        let filler = self.filler.ok_or(Error::State)?;
-        let mut resident = [false; EXPERTS];
-        let mut probe = [false; EXPERTS];
-        for e in 0..g.experts as usize {
-            resident[e] = cache.slot(round.layer, e as u32)?.is_some();
-            probe[e] = filler.prompt_gpu_source(round.layer, e as u32, round.operands);
-        }
-        let scratch = c.host(HostBuffer::MtpBatch)?;
-        let pointer = unsafe { c.host_pointer(HostBuffer::MtpBatch).cast::<RoutePlan<'a>>() };
-        if scratch.bytes() < core::mem::size_of::<RoutePlan<'a>>() as u64
-            || pointer.align_offset(core::mem::align_of::<RoutePlan<'a>>()) != 0
-        {
-            return Err(Error::Capacity);
-        }
-        // The previous GPU Op fenced. This CPU Op is the sole writer until
-        // collected; E-9 does not initialize this same scratch until Tail.
-        unsafe {
-            pointer.write(RoutePlan {
-                composition: c,
-                resident,
-                probe,
-                pcie: filler.prompt_pcie(),
-                room: (model.live().plan.staging_cap as usize).min(64),
-                layer: round.layer,
-                rows: round.rows,
-                policy: None,
-                summary: Summary { experts: 0, gpu_rows: 0, cpu_rows: 0 },
-                on_cpu: [false; EXPERTS],
-                source_ids: [0; EXPERTS],
-                group_ends: [0; 1 + EXPERTS.div_ceil(GROUP)],
-                gpu_sources: 0,
-                source_count: 0,
-                groups: [None; EXPERTS.div_ceil(GROUP)],
-            });
-        }
-        round.phase = Phase::RoutePlan;
-        node(nodes, 1, unsafe { &*pointer }.op())
-    }
-    fn prompt_next(
-        &mut self,
-        round: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let model = self.model();
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
-        let filler = self.filler.ok_or(Error::State)?;
-        if round.group < self.group_count()? {
-            if round.staged {
-                return self.group_after_stage(round, nodes);
-            }
-            let plan = self.route_sources()?;
-            if round.group == 0
-                && plan.summary.experts != 0
-                && plan.summary.cpu_rows == 0
-                && plan.gpu_sources == 0
-            {
-                return self.prompt_gpu_layer(round, nodes);
-            }
-            let sources = self.group_sources(round.group)?;
-            if sources.is_empty() {
-                return self.group_after_stage(round, nodes);
-            }
-            if round.source.is_some() {
-                return self.prompt_group_stage(round, nodes);
-            }
-            let source = unsafe {
-                filler.prepare_prompt_source(model, round.layer, sources, round.rows)
-            }?;
-            round.source = Some(source);
-            round.phase = Phase::GroupSource;
-            return node(nodes, 1, source);
-        }
-        // The layer's whole CPU share is one request, as the walk's step
-        // makes one: its blobs go out together on every lane of the weight
-        // reader, and one CPU Op computes them all. A share the last GPU
-        // group already prefetched (`next_group_source`) is that request.
-        if round.cpu < g.experts as usize {
-            if round.source.is_some() {
-                let fill = unsafe { filler.claim_prompt_source() }?;
-                round.cpu = cpu_source_end(round.cpu, self.cpu_sources()?, fill.count());
-                round.fill = Some(fill);
-                round.source = None;
-                return self.prompt_cpu_compute(round, nodes);
-            }
-            let share = self.cpu_share(round)?;
-            round.cpu = share.last().map_or(g.experts as usize, |&e| e as usize + 1);
-            if !share.is_empty() {
-                let source = unsafe {
-                    filler.prepare_prompt_source(model, round.layer, share, round.rows)
-                }?;
-                round.source = Some(source);
-                round.phase = Phase::CpuSource;
-                return node(nodes, 1, source);
-            }
-        }
-        self.prompt_tail(round, nodes)
-    }
-    /// The accepted route writer owns these immutable source lists until Tail
-    /// constructs E-9 in the same scratch. No per-group owner regrouping.
-    fn route_sources(&self) -> Result<&'a RoutePlan<'a>> {
-        let c = self.composition.ok_or(Error::State)?;
-        Ok(unsafe { &*c.host_pointer(HostBuffer::MtpBatch).cast::<RoutePlan<'a>>() })
-    }
-    fn group_count(&self) -> Result<usize> {
-        let plan = self.route_sources()?;
-        Ok(plan.summary.groups())
-    }
-    fn group_sources(&self, group: usize) -> Result<&'a [u32]> {
-        let plan = self.route_sources()?;
-        let ends = plan.group_ends.get(group..group + 2).ok_or(Error::Invalid)?;
-        Ok(&plan.source_ids[ends[0]..ends[1]])
-    }
-    fn cpu_sources(&self) -> Result<&'a [u32]> {
-        let plan = self.route_sources()?;
-        Ok(&plan.source_ids[plan.gpu_sources..plan.source_count])
-    }
-    /// Apply C6's actual pool prefix to the worker's ordered CPU tail. The
-    /// admitted prefix can be one Expert; unrouted IDs never enter this list.
-    pub(super) fn cpu_share(&self, round: &PromptRound<'a>) -> Result<&'a [u32]> {
-        let sources = self.cpu_sources()?;
-        let first = sources.partition_point(|&e| (e as usize) < round.cpu);
-        let sources = &sources[first..];
-        if sources.is_empty() {
-            return Ok(sources);
-        }
-        let limit = self.filler.ok_or(Error::State)?
-            .prompt_source_prefix(round.layer, sources)?;
-        if limit == 0 {
-            return Err(Error::Capacity);
-        }
-        Ok(&sources[..limit])
-    }
-    fn prompt_cpu_compute(
-        &mut self,
-        round: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let c = self.composition.ok_or(Error::State)?;
-        let task = unsafe {
-            self.filler.ok_or(Error::State)?.prepare_prompt_compute(
-                self.model(),
-                round.fill.ok_or(Error::State)?,
-                {
-                    PromptRows {
-                        ids: c.host_pointer(HostBuffer::RouteIds).cast(),
-                        slots: c.host_pointer(HostBuffer::Slots).cast(),
-                        input: c.host_pointer(HostBuffer::Input).cast(),
-                        output: c.host_pointer(HostBuffer::Routed).cast(),
-                        rows: round.rows,
-                    }
-                },
-            )
-        }?;
-        round.compute = Some(task);
-        round.phase = Phase::CpuCompute;
-        node(nodes, 1, task)
-    }
-    fn prompt_route(
-        &mut self,
-        round: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        round.phase = Phase::Route;
-        let segments = (1 << S::ATTENTION) | (1 << S::ROUTE) | (1 << S::INPUT) | (1 << S::SHARED);
-        self.prompt_program(round, segments, &[], nodes)
-    }
-    fn prompt_tail(
-        &mut self,
-        round: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        // Empty physical intervals can keep the preceding native group
-        // across their source/COPY tickets. Its final reader has now drained.
-        self.reclaim_prompt_program()?;
-        let policy = self.layer_policy()?;
-        let c = self.composition.ok_or(Error::State)?;
-        round.phase = Phase::Tail;
-        let plan = GroupPlan {
-            layer: round.layer,
-            table: c.host(HostBuffer::Bounds)?,
-            routed: c.host(HostBuffer::Routed)?,
-            slots: c.host(HostBuffer::Slots)?,
-            ops: &[],
-            exchange: None,
-            join: Some(policy),
-        };
-        self.prompt_program(round, 1 << S::EXPERTS, &[plan], nodes)
-    }
-    /// A layer whose every group is resident needs no RAM fill and no ring:
-    /// its groups differ only in their own weight interval and row range, so
-    /// they lower into one Program (`docs/design.md` §5 R3, resident first).
-    fn prompt_gpu_layer(
-        &mut self,
-        round: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        const GROUPS_MAX: usize = EXPERTS / GROUP;
-        let model = self.model();
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
-        let groups = self.route_sources()?.summary.groups();
-        if groups == 0 || groups > GROUPS_MAX {
-            return Err(Error::Invalid);
-        }
-        let policy = self.layer_policy()?;
-        let c = self.composition.ok_or(Error::State)?;
-        let gate_up = c.device(DeviceBuffer::GateUpWeights)?;
-        let down = c.device(DeviceBuffer::DownWeights)?;
-        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; 1 + 3 * GROUPS_MAX] =
-            [const { MaybeUninit::uninit() }; 1 + 3 * GROUPS_MAX];
-        let mut blobs: [[MaybeUninit<ExpertBlob<'a, 'a>>; GROUP]; GROUPS_MAX] =
-            unsafe { MaybeUninit::uninit().assume_init() };
-        ops[0].write(ExpertOp::Quantize(c.expert_input(round.layer, round.rows)?));
-        let mut used = 1;
-        for group in 0..groups {
-            let rows;
-            {
-                let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-                rows = self.route_sources()?.groups[group].ok_or(Error::State)?;
-                for (i, &expert) in tables.order[rows.first..rows.first + rows.experts]
-                    .iter().enumerate()
-                {
-                    let blob = unsafe {
-                        self.resident.as_ref().ok_or(Error::State)?.blob(round.layer, expert)
-                    }?.ok_or(Error::State)?;
-                    blobs[group][i].write(blob);
-                }
-            }
-            let b = c.expert_group(model, round.layer, round.rows, rows)?;
-            let group_blobs = unsafe {
-                core::slice::from_raw_parts(
-                    blobs[group].as_ptr().cast::<ExpertBlob<'a, 'a>>(), rows.experts,
-                )
-            };
-            for (phase, product) in [(mmq::Phase::GateUp, b.gate_up), (mmq::Phase::Down, b.down)] {
-                ops[used].write(ExpertOp::Group(Group {
-                    gather: Gather { layer: round.layer, phase, blobs: group_blobs, gate_up, down },
-                    product,
-                }));
-                used += 1;
-                if phase == mmq::Phase::GateUp {
-                    ops[used].write(ExpertOp::Hidden(b.hidden));
-                    used += 1;
-                }
-            }
-        }
-        // The plan records own no resources; every element of its prefix is
-        // initialized and only retained Mappings escape the recording.
-        let ops = unsafe {
-            core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), used)
-        };
-        let plan = GroupPlan {
-            layer: round.layer,
-            table: c.host(HostBuffer::Bounds)?,
-            routed: c.host(HostBuffer::Routed)?,
-            slots: c.host(HostBuffer::Slots)?,
-            ops,
-            exchange: None,
-            join: Some(policy),
-        };
-        round.group = groups - 1;
-        round.phase = Phase::GroupGpu;
-        self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
-    }
     pub(super) fn service_prompt(
         &mut self,
         step: &modelos_core::step::Step<'_>,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        if nodes.is_empty()
-            || !matches!(
-                step.status(),
-                modelos_core::resources::Status::Ready | modelos_core::resources::Status::Running
-            )
-            || self.native.is_none()
-        {
+        // A Step that stops posting still answers its worker.
+        let Some(mut round) = self.native.take() else {
             return Ok(0);
-        }
-        let mut round = self.native.take().ok_or(Error::State)?;
-        let result = self.service_transfer(&mut round, step, nodes);
-        // A refused copy still owns its claimed source until the same Step
-        // drains. Retain it until the same Step's accepted users drain.
+        };
+        let result = self.service_copy(&mut round, step, nodes);
         self.native = Some(round);
         result
     }
@@ -1200,7 +801,6 @@ impl<'a> FlashSlot<'a> {
         let mut r = self.native.take().ok_or(Error::State)?;
         let phase = r.phase;
         let result = (|| {
-            self.finish_transfer(&mut r)?;
             let filler = self.filler.ok_or(Error::State)?;
             match r.phase {
                 Phase::Inputs => {
@@ -1213,17 +813,10 @@ impl<'a> FlashSlot<'a> {
                         r.phase = Phase::Prelude;
                         return self.prompt_program(&mut r, 1 << S::PRELUDE, &[], nodes);
                     }
-                    r.phase = Phase::Route;
-                    self.prompt_program(
-                        &mut r,
-                        (1 << S::PRELUDE)
-                            | (1 << S::ATTENTION)
-                            | (1 << S::ROUTE)
-                            | (1 << S::INPUT)
-                            | (1 << S::SHARED),
-                        &[],
-                        nodes,
-                    )
+                    if r.reset {
+                        self.uploaded.set(true);
+                    }
+                    self.prompt_body(&mut r, nodes)
                 }
                 Phase::NativeRestore => self.native_restored(&mut r, nodes),
                 Phase::NativeReset => self.native_reset(&mut r, nodes),
@@ -1264,53 +857,11 @@ impl<'a> FlashSlot<'a> {
                     self.native_next_mtp(&mut r, nodes)
                 }
                 Phase::BodyComplete | Phase::NativeComplete => Ok(RoundStage::COMPLETE),
-                Phase::Route => {
-                    if r.reset {
-                        self.uploaded.set(true);
-                    }
-                    self.prompt_plan(&mut r, nodes)
-                }
-                Phase::RoutePlan => {
-                    // continue_round runs only after this exact CPU Op was
-                    // collected; its policy is the worker's publication.
-                    self.layer_policy()?;
-                    r.group = 0;
-                    r.cpu = 0;
-                    r.quantized = false;
-                    r.group_rows = None;
-                    self.prompt_next(&mut r, nodes)
-                }
-                Phase::GroupSource => self.prompt_group_stage(&mut r, nodes),
-                Phase::GroupStage => self.group_after_stage(&mut r, nodes),
-                Phase::GroupGpu => {
-                    r.group += 1;
-                    self.prompt_next(&mut r, nodes)
-                }
-                Phase::CpuSource => {
-                    r.fill =
-                        Some(unsafe { filler.claim_prompt_source() }?);
-                    r.source = None;
-                    self.prompt_cpu_compute(&mut r, nodes)
-                }
-                Phase::CpuCompute => {
-                    unsafe { filler.retire_prompt_compute() }?;
-                    r.compute = None;
-                    unsafe { filler.end_prompt(r.fill.ok_or(Error::State)?) }?;
-                    r.fill = None;
-                    self.prompt_next(&mut r, nodes)
-                }
-                Phase::Tail => {
-                    let layers = self
-                        .model()
-                        .prompt()
-                        .weights()
-                        .geometry()
-                        .map_err(|_| Error::Invalid)?
-                        .layers;
-                    if r.layer + 1 < layers {
-                        r.layer += 1;
-                        self.prompt_route(&mut r, nodes)
-                    } else {
+                Phase::Prompt => {
+                    r.body = None;
+                    // The draft's prompt rows read the last layer's output.
+                    r.layer = self.model().experts().layers() - 1;
+                    {
                         if self.model().image().graphs.count() == 0
                             && !self.model().composed_draft_declared()?
                         {
@@ -1377,8 +928,6 @@ impl<'a> FlashSlot<'a> {
                     (b"", self.serial),
                     (b" phase=", phase as u64),
                     (b" layer=", u64::from(r.layer)),
-                    (b" group=", r.group as u64),
-                    (b" cpu=", r.cpu as u64),
                     (b" code=", error as u64),
                 ],
             );
@@ -1391,23 +940,15 @@ impl<'a> FlashSlot<'a> {
         self.reclaim_prompt_program()?;
         let r = self.native.as_mut().ok_or(Error::State)?;
         // Abort uses the same Step drain as success. Only now may the copy
-        // bank or its RAM source be returned, even when compute failed first.
-        if r.transfer.is_some() {
+        // bank be returned, even when compute failed first.
+        if r.copying.take().is_some() {
             self.device.as_mut().ok_or(Error::State)?.clear_copy()?;
-            r.transfer = None;
         }
+        r.body = None;
         let filler = self.filler.ok_or(Error::State)?;
-        if r.compute.is_some() {
-            unsafe { filler.retire_prompt_compute() }?;
-            r.compute = None;
-        }
         if r.source.is_some() {
             unsafe { filler.abandon_prompt_source() }?;
             r.source = None;
-        }
-        if let Some(fill) = r.fill {
-            unsafe { filler.end_prompt(fill) }?;
-            r.fill = None;
         }
         if publish && r.owned && r.banked.is_some() {
             self.publish_native_batch(out)?;
@@ -1463,8 +1004,8 @@ impl<'a> FlashSlot<'a> {
 
 
 
-#[path = "group_stream.rs"]
-mod group_stream;
+#[path = "prompt_body.rs"]
+mod prompt_body;
 
 #[path = "window.rs"]
 mod window;

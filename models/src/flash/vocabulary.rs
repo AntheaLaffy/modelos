@@ -8,11 +8,11 @@
 //! order of operations, the buffers between them and the layers they run on
 //! are the graph's; nothing here walks layers (`docs/todo.md` item 4).
 use super::{
-    expert::{Combine, CpuExchange, Group, Hidden, Shared},
+    expert::{Combine, CpuExchange, Shared},
     gdn::{Buffers as GdnBuffers, Gdn},
     hc::{Buffers as HcBuffers, Half, Next, Output, Read, Write},
     linear::{Input, Projection, WeightId},
-    mmq::{Dense, ProductBuffers, Quantize},
+    mmq::{Dense, ProductBuffers},
     mtp,
     prelude::{self, Broadcast, Embedding, NativeEmbedding, Ple, PleBuffers},
     program::{self, copy_range, ranked_launches, Arguments as Args, Call, Program, Registry},
@@ -27,7 +27,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{compose_program, CopySlot, Sequence, Storage},
+        program::{compose_program, CopySlot, Sequence, Storage, WorkerRun},
     },
     Work,
 };
@@ -199,15 +199,18 @@ pub fn write_mtp_records(
 /// routing or placement: membership, tables, buffers and transfers are the
 /// owner's, retained until the Program drains.
 pub enum ExpertOp<'plan, 'a, 'image> {
-    Quantize(Quantize<'a>),
-    /// Original gather/MMQ over actual fenced source views.
-    Group(Group<'plan, 'a, 'image>),
     /// Original fused GU/Q81 + down over the owner's already-published tables.
     Native {
         groups: &'plan super::native_moe::DeclaredGroups<'plan, 'a, 'image>,
         work: super::native_moe::GroupWork<'a>,
     },
-    Hidden(Hidden<'a>),
+    /// A prompt layer's original gather/MMQ groups, which the CPU worker
+    /// records into `bytes` of reserved descriptors once routing chose them
+    /// (`Sequence::worker_run`); the run is handed back through `run`.
+    Worker {
+        run: &'plan core::cell::Cell<Option<WorkerRun>>,
+        bytes: usize,
+    },
 }
 
 /// One graph's share of a recorded Program: its `layers`, the stages of
@@ -1407,35 +1410,20 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         }
                     }
                 }
-                if let Some(cpu) = &p.exchange {
-                    sequence.wait_external(cpu.tables)?;
-                }
-                for op in p.ops {
-                    match op {
-                        ExpertOp::Native { groups, work, .. }
-                            if groups.layer() == layer && groups.rows() == rows =>
-                        {
-                            self.model.native_grouped_calls(groups, work, &mut |call| {
-                                self.model.record_call(self.registry, &mut *sequence, call)
-                            })?
-                        }
-                        ExpertOp::Quantize(p) if p.layer == layer => {
-                            self.model.quantize_calls(p, self.batch, &mut |call| {
-                                self.model.record_call(self.registry, &mut *sequence, call)
-                            })?
-                        }
-                        ExpertOp::Group(p) if p.gather.layer == layer => {
-                            self.model.group_calls(p, self.batch, &mut |call| {
-                                self.model.record_call(self.registry, &mut *sequence, call)
-                            })?
-                        }
-                        ExpertOp::Hidden(p) if p.layer == layer => {
-                            self.model.hidden_calls(p, self.batch, &mut |call| {
-                                self.model.record_call(self.registry, &mut *sequence, call)
-                            })?
-                        }
-                        _ => return Err(gpu::Error::Invalid),
+                let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
+                match p.ops {
+                    [ExpertOp::Worker { run, bytes }] => {
+                        run.set(Some(sequence.worker_run(cpu.tables, *bytes)?));
                     }
+                    [ExpertOp::Native { groups, work }]
+                        if groups.layer() == layer && groups.rows() == rows =>
+                    {
+                        sequence.wait_external(cpu.tables)?;
+                        self.model.native_grouped_calls(groups, work, &mut |call| {
+                            self.model.record_call(self.registry, &mut *sequence, call)
+                        })?
+                    }
+                    _ => return Err(gpu::Error::Invalid),
                 }
                 Ok(())
             }

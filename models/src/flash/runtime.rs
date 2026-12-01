@@ -26,6 +26,7 @@ mod native_inputs;
 mod native_mtp;
 mod native_window;
 mod prompt;
+pub(crate) use prompt::PromptBody;
 mod resident;
 mod verdict;
 pub use composition::{

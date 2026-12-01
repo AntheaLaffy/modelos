@@ -33,12 +33,10 @@
 //! rewrites IDs past the actual filled prefix as misses before the activation
 //! copies the table up; GPU group pointers use the
 //! immutable offset table, not the largest blob's stride.
-mod compute;
 mod join;
 use modelos_core::model::join::Bank;
 pub mod prompt;
 mod source;
-pub(crate) use compute::PromptRows;
 
 use core::{
     cell::{Cell, UnsafeCell},
@@ -58,12 +56,13 @@ use modelos_core::{
     Error, Result,
 };
 
-/// Route policy and row grouping on the existing walk's CPU ring.
-pub(crate) const PROMPT_ROUTE: u64 = 0x464c_5052;
+/// A prompt chunk's whole worker as one Op on the walk's AP, beside the
+/// chunk's one Program (`runtime::prompt_body`): for each layer it waits for
+/// the layer's doorbell, plans its groups and CPU share, and raises the
+/// layer's `flag_a` and `flag` itself. `args` is the body's address.
+pub(crate) const PROMPT: u64 = 0x464c_5052;
 /// Accepted source preparation on the existing walk's CPU ring.
 pub(crate) const PROMPT_SOURCE: u64 = 0x464c_5053;
-/// One composed CPU Expert, scattered through the frozen inverse slots.
-pub(crate) const PROMPT_COMPUTE: u64 = 0x464c_5043;
 /// A helper's Op for one round: it computes the missed Experts the walk puts
 /// on the board until the walk has run the round's last step. `args` is the
 /// helper's index (bits 48 up), the round (bits 16 to 47) and the round's
@@ -194,7 +193,6 @@ struct Fills {
     /// The reader has no remaining writer for this request fence.
     quiet: AtomicU32,
     source: source::Task,
-    compute: compute::Task,
     /// Nonzero once the owner failed a read; `filled` is raised with it.
     failed: AtomicU32,
     /// Where the walk is (`step << 8 | phase`) and its last refusal
@@ -344,9 +342,6 @@ struct Seeding {
 
 pub struct Filler {
     fills: Fills,
-    /// A composed prompt keeps this source request until its CPU/GPU readers
-    /// drain. The captured walk uses the same channel between those rounds.
-    prompt: Cell<Option<PromptFill>>,
     #[cfg(feature = "kernel")]
     reader: UnsafeCell<Option<WeightReader>>,
     /// The reused reader's immutable activation preload is outside service.
@@ -443,7 +438,6 @@ impl Filler {
                 filled: AtomicU32::new(0),
                 quiet: AtomicU32::new(0),
                 source: source::Task::new(),
-                compute: compute::Task::new(),
                 failed: AtomicU32::new(0),
                 progress: AtomicU32::new(0),
                 refused: AtomicU32::new(0),
@@ -452,7 +446,6 @@ impl Filler {
                 ple_quiet: AtomicU32::new(0),
                 probe: AtomicU32::new(0),
             },
-            prompt: Cell::new(None),
             #[cfg(feature = "kernel")]
             reader: UnsafeCell::new(None),
             #[cfg(feature = "kernel")]
@@ -535,9 +528,7 @@ impl Filler {
     #[cfg(feature = "kernel")]
     pub(crate) unsafe fn release_reader(&self) -> modelos_core::Result<Option<WeightReader>> {
         if (*self.seed.get()).is_some()
-            || self.prompt.get().is_some()
             || !self.fills.source.idle()
-            || !self.fills.compute.idle()
         {
             return Err(Error::State);
         }
@@ -717,28 +708,9 @@ impl Filler {
     pub(crate) fn ready(&self) -> bool {
         self.tier.ready()
     }
-    unsafe fn check_prompt_sources(
-        &self,
-        model: &super::Model<'_>,
-        layer: u32,
-        experts: &[u32],
-    ) -> Result<()> {
-        if self.prompt.get().is_some() || !self.fills.source.idle() || !self.fills.compute.idle() {
+    unsafe fn check_prompt_sources(&self) -> Result<()> {
+        if !self.fills.source.idle() {
             return Err(Error::State);
-        }
-        if layer >= model.experts().layers()
-            || experts.iter().any(|&e| e >= model.experts().experts())
-        {
-            return Err(Error::Invalid);
-        }
-        if !experts.is_empty() && !self.ready() {
-            return Err(Error::State);
-        }
-        // Assignment pins the whole requested set. Count only actual
-        // claimable slots, allowing kept hits and duplicate entries without
-        // charging them again. The table's rounded span includes unheld tails.
-        if !experts.is_empty() && self.tier.claimable_prefix(layer, experts)? != experts.len() {
-            return Err(Error::Capacity);
         }
         if self.fills.failed.load(Ordering::Acquire) != 0 {
             // A failure may publish before the other disk lanes drain.
@@ -771,7 +743,7 @@ impl Filler {
         rows: &[u32],
         out: *mut f32,
     ) -> Result<modelos_core::step::Op<'static>> {
-        self.check_prompt_sources(model, 0, &[])?;
+        self.check_prompt_sources()?;
         if rows.is_empty()
             || rows.len() % super::ple::HEADS != 0
             || rows.len() / super::ple::HEADS > model.execution_rows() as usize
@@ -812,37 +784,6 @@ impl Filler {
         self.ple_selected.set(core::ptr::null());
         self.fills.source.clear()
     }
-    /// Stage the descriptor only; its accepted CPU Op starts the fill.
-    /// # Safety
-    /// Owner, after prior readers drain. Keep this Filler and the descriptor
-    /// until the Step drains, including a cancelled or failed accepted Op.
-    pub unsafe fn prepare_prompt_source(
-        &self,
-        model: &super::Model<'_>,
-        layer: u32,
-        experts: &[u32],
-        rows: u32,
-    ) -> Result<modelos_core::step::Op<'static>> {
-        self.check_prompt_sources(model, layer, experts)?;
-        self.fills.source.stage(&self.fills, layer, experts, rows)
-    }
-    /// # Safety
-    /// The source CPU Op has completed successfully in this same Step.
-    /// A task state word alone never replaces its device completion.
-    pub(crate) unsafe fn claim_prompt_source(&self) -> Result<PromptFill> {
-        if self.prompt.get().is_some() || self.fills.source.ple()?.is_some() {
-            return Err(Error::State);
-        }
-        let request = self.fills.source.request(&self.fills)?;
-        if !self.fills.complete(request)?
-            || self.fills.quiet.load(Ordering::Acquire) != request.fence
-        {
-            return Err(Error::State);
-        }
-        self.prompt.set(Some(request));
-        self.fills.source.clear()?;
-        Ok(request)
-    }
     /// # Safety
     /// The Step drained. A staged descriptor that never posted starts no I/O;
     /// an accepted descriptor must have completed before it is abandoned.
@@ -865,169 +806,6 @@ impl Filler {
             self.ple_selected.set(core::ptr::null());
         }
         self.fills.source.clear()
-    }
-    pub(crate) fn prompt_ready(&self, request: PromptFill) -> Result<bool> {
-        if self.prompt.get() != Some(request) {
-            return Err(Error::State);
-        }
-        self.fills.complete(request)
-    }
-    /// Freeze one completed source through the Program's mapping lifetime.
-    /// The pool's GPU alias was published by activation's real MMU fence.
-    ///
-    /// # Safety
-    /// No pool writer or assignment until every accepted reader of this
-    /// blob has drained. `end_prompt` follows those fences, including failure.
-    ///
-    /// The claimed blob at `index` of the request's own entry order.
-    pub(crate) unsafe fn prompt_blob<'a, 'image>(
-        &'a self,
-        model: &'a super::Model<'image>,
-        request: PromptFill,
-        index: usize,
-        mappings: &[&'a Mapping],
-    ) -> Result<PromptBlob<'a, 'image>> {
-        if !self.prompt_ready(request)? || index >= request.count as usize {
-            return Err(Error::State);
-        }
-        let entry = self.fills.entries[index].load(Ordering::Relaxed);
-        self.prompt_blob_of(model, request, entry, mappings)
-    }
-    /// The claimed blob of `expert` in the request, wherever its entry sits.
-    /// One layer-wide claim lands every group's misses; a group then names
-    /// its own Experts rather than assuming they start at entry 0.
-    pub(crate) unsafe fn prompt_blob_of<'a, 'image>(
-        &'a self,
-        model: &'a super::Model<'image>,
-        request: PromptFill,
-        expert: u32,
-        mappings: &[&'a Mapping],
-    ) -> Result<PromptBlob<'a, 'image>> {
-        if !self.prompt_ready(request)? {
-            return Err(Error::State);
-        }
-        let index = (0..request.count as usize)
-            .find(|&i| self.fills.entries[i].load(Ordering::Relaxed) == expert)
-            .ok_or(Error::State)?;
-        let slot = self.fills.slots[index].load(Ordering::Relaxed);
-        if self.tier.slot_of(request.layer, expert) != Some(slot) {
-            return Err(Error::State);
-        }
-        let bytes = model
-            .experts()
-            .format(request.layer)
-            .map_err(|_| Error::Invalid)?
-            .bytes;
-        if bytes > self.tier.stride() {
-            return Err(Error::Invalid);
-        }
-        let base = self.fills.gpu_chunks[slot as usize / POOL_CHUNK].load(Ordering::Acquire);
-        if base == 0 {
-            return Err(Error::State);
-        }
-        let address = base + (slot as u64 % POOL_CHUNK as u64) * self.tier.stride();
-        let range = super::program::locate(mappings, address, bytes).map_err(|_| Error::Invalid)?;
-        self.slot_address(slot).ok_or(Error::State)?;
-        Ok(PromptBlob {
-            weights: super::expert::ExpertBlob::after_transfer(model, request.layer, expert, range)
-                .map_err(|_| Error::Invalid)?,
-        })
-    }
-    /// Stage the claimed request's whole CPU share on the walk ring: one Op
-    /// computes every Expert of it in the request's order, as the walk's
-    /// step computes its share after its one fill. Each Expert's source is
-    /// the frozen RAM-tier blob the request claimed (the same the group's
-    /// GPU misses read), with no new read or upload.
-    ///
-    /// # Safety
-    /// Owner after route/input download fences. The tables and input/output
-    /// backing in `rows` remain pinned and unchanged until the same Step's
-    /// actual CPU completion; supplied inverse slots (or original token/rank
-    /// destinations when absent) are distinct, and no other writer
-    /// touches these Experts' output rows. Retain the claimed Fill throughout.
-    pub(crate) unsafe fn prepare_prompt_compute(
-        &self,
-        model: &super::Model<'_>,
-        request: PromptFill,
-        rows: PromptRows,
-    ) -> Result<modelos_core::step::Op<'static>> {
-        if !self.prompt_ready(request)?
-            || request.count == 0
-            || rows.rows == 0
-            || rows.rows > model.execution_rows()
-        {
-            return Err(Error::State);
-        }
-        // Every entry still holds the slot its claim named.
-        for k in 0..request.count as usize {
-            self.claimed_blob(request, k)?;
-        }
-        #[cfg(not(all(feature = "kernel", target_os = "none")))]
-        return {
-            let _ = (model, rows);
-            Err(Error::Engine)
-        };
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        {
-            let format = model.cpu_format(request.layer)?;
-            let top_k = model.geometry().top_k;
-            self.fills.compute.stage(
-                compute::Descriptor {
-                    format,
-                    bytes: format.layout()?.blob_bytes,
-                    count: request.count,
-                    ids: rows.ids as usize,
-                    slots: rows.slots as usize,
-                    input: rows.input as usize,
-                    output: rows.output as usize,
-                    rows: rows.rows,
-                    top_k,
-                },
-                |k| self.claimed_blob(request, k),
-            )
-        }
-    }
-    /// Entry `k` of a claimed request: its Expert, and the CPU address of
-    /// the pool slot that holds its blob, which must still be the slot the
-    /// request was given.
-    fn claimed_blob(&self, request: PromptFill, k: usize) -> Result<(i32, usize)> {
-        if k >= request.count as usize {
-            return Err(Error::State);
-        }
-        let expert = self.fills.entries[k].load(Ordering::Relaxed);
-        let slot = self.fills.slots[k].load(Ordering::Relaxed);
-        if self.tier.slot_of(request.layer, expert) != Some(slot) {
-            return Err(Error::State);
-        }
-        let blob = self.slot_address(slot).ok_or(Error::State)?;
-        Ok((expert as i32, blob as usize))
-    }
-    /// # Safety
-    /// Same Step's accepted CPU Op has drained (including failure/cancel),
-    /// or this descriptor never posted. Only then can its source be released.
-    pub(crate) unsafe fn retire_prompt_compute(&self) -> Result<()> {
-        self.fills.compute.clear()
-    }
-    /// Release the source request after its readers and disk operations drain.
-    ///
-    /// # Safety
-    /// Every CPU/GPU reader has fenced, even for cancellation or failure.
-    pub(crate) unsafe fn end_prompt(&self, request: PromptFill) -> Result<()> {
-        if self.prompt.get() != Some(request)
-            || !self.fills.compute.idle()
-            || self.fills.filled.load(Ordering::Acquire) != request.fence
-        {
-            return Err(Error::State);
-        }
-        #[cfg(feature = "kernel")]
-        if (*self.reader.get())
-            .as_ref()
-            .is_some_and(|reader| reader.busy())
-        {
-            return Err(Error::State);
-        }
-        self.prompt.set(None);
-        Ok(())
     }
     /// Take more of the RAM that has become free since adoption: the pool
     /// was sized when the other Instances still held theirs, so a model
@@ -1177,11 +955,6 @@ impl Filler {
                 )
                 .is_ok()
         })
-    }
-    /// Bound a composed CPU source by the same pool metadata assign() uses.
-    /// Kept aliases remain retained and the query claims no source or fence.
-    pub(crate) fn prompt_source_prefix(&self, layer: u32, experts: &[u32]) -> Result<usize> {
-        self.tier.claimable_prefix(layer, experts)
     }
     /// Actual pool backing: chunk indices are the GPU-mappable prefix;
     /// POOL_CHUNKS names its CPU tables for C7's charged grant snapshot.
@@ -1896,6 +1669,19 @@ pub(crate) fn mark_misses(
     Ok(())
 }
 
+/// The rows one CPU Expert reads and writes: its routing `ids` for `pairs`
+/// pairs of `tokens` rows, the prompt's inverse `slots` (none: a window's
+/// own token/rank rows), the `x` input rows and the `ymiss` output rows.
+#[derive(Clone, Copy)]
+pub(crate) struct Share {
+    pub(crate) ids: *const i32,
+    pub(crate) slots: Option<*const i32>,
+    pub(crate) x: *const f32,
+    pub(crate) ymiss: *mut f32,
+    pub(crate) tokens: usize,
+    pub(crate) pairs: usize,
+}
+
 impl<'a> Walk<'a> {
     /// The walk over the Live ports of `model`, each a RAM bank the
     /// activation mapped in place (`mappings`).
@@ -2156,7 +1942,7 @@ impl<'a> Walk<'a> {
             let expert = fills.entries[entry as usize].load(Ordering::Relaxed) as i32;
             let slot = fills.slots[entry as usize].load(Ordering::Relaxed) as usize;
             self.mark(step, 4, entry as usize);
-            if self.compute(step, slot, expert, tokens, pairs).is_err() {
+            if self.compute(step, slot, expert, self.window(tokens, pairs)).is_err() {
                 fills.board_error.store(1, Ordering::Release);
             }
             fills.board_done.fetch_add(1, Ordering::AcqRel);
@@ -2175,14 +1961,7 @@ impl<'a> Walk<'a> {
     /// Expert `expert` (pool slot `slot`) for every pair that routes to it,
     /// through the layer's CPU half (`cpu_layer::gathered`).
     #[cfg(all(feature = "kernel", target_os = "none"))]
-    fn compute(
-        &self,
-        step: u32,
-        slot: usize,
-        expert: i32,
-        tokens: usize,
-        pairs: usize,
-    ) -> Result<()> {
+    fn compute(&self, step: u32, slot: usize, expert: i32, rows: Share) -> Result<()> {
         use modelos_core::engine::cpu::Format;
         let f = self.formats[step as usize];
         let format = Format {
@@ -2202,28 +1981,25 @@ impl<'a> Walk<'a> {
             core::slice::from_raw_parts(blob, layout.blob_bytes)
         };
         let window = super::cpu_layer::Window {
-            ids: self.ids,
+            ids: rows.ids,
             top_k: self.top_k as usize,
-            pairs,
-            tokens,
+            pairs: rows.pairs,
+            tokens: rows.tokens,
             width: self.width,
-            x: self.x,
-            ymiss: self.ymiss,
-            slots: None,
+            x: rows.x,
+            ymiss: rows.ymiss,
+            slots: rows.slots,
         };
         unsafe { super::cpu_layer::gathered(format, blob, expert, &window, &mut *self.scratch) }
     }
     /// The production CPU kernels link into the kernel image only.
     #[cfg(not(all(feature = "kernel", target_os = "none")))]
-    fn compute(
-        &self,
-        _step: u32,
-        _slot: usize,
-        _expert: i32,
-        _tokens: usize,
-        _pairs: usize,
-    ) -> Result<()> {
+    fn compute(&self, _step: u32, _slot: usize, _expert: i32, _rows: Share) -> Result<()> {
         Err(Error::Engine)
+    }
+    /// A window's rows: the Live `ids`, `x` and `ymiss` ports.
+    fn window(&self, tokens: usize, pairs: usize) -> Share {
+        Share { ids: self.ids, slots: None, x: self.x, ymiss: self.ymiss, tokens, pairs }
     }
 }
 
@@ -2242,18 +2018,17 @@ impl CpuKernels for Walk<'_> {
         }
         let result = if kernel == VERDICT {
             super::runtime::FlashSlot::run_verdict(args, rows)
-        } else if kernel == PROMPT_ROUTE {
-            unsafe { super::runtime::Composition::run_prompt_route(args, rows) }
         } else if kernel == PROMPT_SOURCE {
             let fills = unsafe { &*self.fills };
             let core::task::Poll::Ready(result) = fills.source.run(fills) else {
                 return core::task::Poll::Pending;
             };
             result
-        } else if kernel == PROMPT_COMPUTE {
-            let fills = unsafe { &*self.fills };
-            let scratch = self.scratch;
-            fills.compute.run_with(|d, expert, blob| compute::execute(d, expert, blob, scratch))
+        } else if kernel == PROMPT {
+            let core::task::Poll::Ready(result) = self.prompt_round(args) else {
+                return core::task::Poll::Pending;
+            };
+            result
         } else if kernel == ROUND {
             let core::task::Poll::Ready(result) = self.walk_round(args, rows) else {
                 return core::task::Poll::Pending;
@@ -2315,6 +2090,62 @@ impl Walk<'_> {
         } else {
             Poll::Pending
         }
+    }
+    /// A prompt chunk's worker (`PROMPT`): each layer once its doorbell
+    /// (`seq`) reached it, then its `flag`, as `walk_round` steps a window.
+    fn prompt_round(&mut self, args: u64) -> core::task::Poll<Result<()>> {
+        use core::task::Poll;
+        // Safety: the owner keeps the body in its charged scratch, unchanged
+        // but for the worker's own cells, until this Op's completion drains.
+        let body = unsafe { &*(args as *const super::runtime::PromptBody<'_>) };
+        let (k, layers) = body.progress();
+        if k >= layers {
+            return Poll::Ready(Ok(()));
+        }
+        if unsafe { &*self.seq }.load(Ordering::Acquire) < k + 1 {
+            return Poll::Pending;
+        }
+        self.mark(k, 1, 0);
+        if let Err(error) = unsafe { body.step(self, k) } {
+            return Poll::Ready(Err(error));
+        }
+        body.advance(k + 1);
+        fence(Ordering::SeqCst);
+        unsafe { &*self.flag }.store(k + 1, Ordering::Release);
+        if k + 1 == layers {
+            Poll::Ready(Ok(()))
+        } else {
+            Poll::Pending
+        }
+    }
+    /// Raise a prompt layer's `flag_a`: its groups' run is recorded.
+    pub(crate) fn prompt_groups_ready(&self, layer: u32) {
+        fence(Ordering::SeqCst);
+        unsafe { (*self.flag_a).store(layer + 1, Ordering::Release) };
+    }
+    /// How many of `experts`, in order, the pool can hold at once.
+    pub(crate) fn claimable(&self, layer: u32, experts: &[u32]) -> Result<usize> {
+        unsafe { (*self.tier).claimable_prefix(layer, experts) }
+    }
+    /// Ask for `experts`' blobs in one request and wait until they are in
+    /// the pool; entry k of the request is `experts[k]`.
+    pub(crate) fn prompt_fill(&mut self, layer: u32, experts: &[u32]) -> Result<()> {
+        self.fill(layer, experts)
+    }
+    /// The GPU address of the k-th blob of the last request.
+    pub(crate) fn filled_gpu(&self, layer: u32, k: usize) -> Result<u64> {
+        let fills = unsafe { &*self.fills };
+        let expert = fills.entries.get(k).ok_or(Error::Invalid)?.load(Ordering::Relaxed);
+        self.pool_gpu(layer, expert).ok_or(Error::State)
+    }
+    /// The k-th Expert of the last request for every prompt pair that
+    /// routes to it.
+    pub(crate) fn prompt_compute(&self, layer: u32, k: usize, rows: Share) -> Result<()> {
+        let fills = unsafe { &*self.fills };
+        let expert = fills.entries.get(k).ok_or(Error::Invalid)?.load(Ordering::Relaxed);
+        let slot = fills.slots[k].load(Ordering::Acquire) as usize;
+        self.mark(layer, 4, k);
+        self.compute(layer, slot, expert as i32, rows)
     }
     fn walk_step(&mut self, args: u64, rows: Rows) -> Result<()> {
         // `args` is `(round << 16) | step`.
@@ -2532,7 +2363,7 @@ impl Walk<'_> {
                 for (k, &expert) in misses[..cpu].iter().enumerate() {
                     self.mark(step, 4, k);
                     let slot = fills.slots[k].load(Ordering::Acquire) as usize;
-                    self.compute(step, slot, expert as i32, tokens, n)?;
+                    self.compute(step, slot, expert as i32, self.window(tokens, n))?;
                 }
             }
             let spent = super::runtime::now_ns().saturating_sub(filled);

@@ -234,6 +234,14 @@ impl CompositionLayout {
                     .ok_or(Error::Capacity)?,
             )
             .max(super::MAX_COPIES);
+        // A prompt body records every layer (`runtime::prompt_body`): a
+        // segment's launches and the worker's reserved groups run, whose
+        // 512-byte head and 256-byte alignment take two more descriptors.
+        let run = 1 + 8 * (g.experts as usize).div_ceil(super::super::walk::prompt::GROUP);
+        let kernels = kernels
+            .checked_add(run + 2)
+            .and_then(|n| n.checked_mul(g.layers as usize))
+            .ok_or(Error::Capacity)?;
         let staging = StagingLayout::for_launches(bank, kernels, kernels, copies)
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
