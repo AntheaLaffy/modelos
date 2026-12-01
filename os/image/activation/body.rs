@@ -165,14 +165,10 @@ impl Body {
     /// source/target is private and pinned through all accepted DMA and later
     /// GPU readers. Non-reused Step IDs continue from that metadata owner.
     unsafe fn from_extents(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
-        let _next = parts.next_step;
-        let (header, directory) = match parts.directory.header() {
-            Some(native) => native,
-            None => {
-                return Err((Error::Invalid, Self::without_handoff(parts, now)));
-            }
+        let Some((header, directory)) = parts.directory.header() else {
+            return Err((Error::Invalid, Self::without_handoff(parts, now)));
         };
-        let mut body = Self::with_native_plan(parts, now)?;
+        let mut body = Self::with_native_plan(parts, header, now);
         body.bag_header = Some(header);
         body.native_directory = Some(directory);
         match body.prepare_native_parts() {
@@ -1059,16 +1055,9 @@ impl Body {
     }
 
     /// The body a native Image starts from, before any read is planned.
-    unsafe fn with_native_plan(
-        parts: Parts,
-        now: u64,
-    ) -> core::result::Result<Self, (Error, Self)> {
+    unsafe fn with_native_plan(parts: Parts, header: NativeHeader, now: u64) -> Self {
         let next = parts.next_step;
-        let (header, _) = match parts.directory.header() {
-            Some(native) => native,
-            None => return Err((Error::State, Self::without_handoff(parts, now))),
-        };
-        let body = Self {
+        Self {
             disk: parts.disk,
             source: parts.source,
             segment: ModelSource::Native {
@@ -1143,8 +1132,7 @@ impl Body {
             read_bytes: 0,
             directory: None,
             instance: parts.instance,
-        };
-        Ok(body)
+        }
     }
 
     /// Plan a native Image's three extents into `Read` records.
@@ -2255,7 +2243,8 @@ mod tests {
                     Ok(None)
                 }
             }
-            let mut body = Self::with_native_plan(parts, 0).ok().unwrap();
+            let header = parts.directory.header().unwrap().0;
+            let mut body = Self::with_native_plan(parts, header, 0);
             assert!(body.is_native());
             body.attach_gpu(mover).ok().unwrap();
             body.prepare_gpu(submission).unwrap();
