@@ -86,13 +86,6 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             return Err(Error::State);
         }
         let mut step = Step::open(step_id, &[])?;
-        let object = memory.get(id)?;
-        if !matches!(
-            (object.location.tier, tier),
-            (Tier::Ram, Tier::Disk) | (Tier::Disk, Tier::Ram)
-        ) {
-            return Err(Error::Invalid);
-        }
         let plan = match (source.take(), within) {
             (Some(lease), _) => memory
                 .begin_move_from_lease(lease, tier, alignment, within)

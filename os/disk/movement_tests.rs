@@ -114,7 +114,7 @@ fn memory() -> ObjectMemory<16, 16> {
     m
 }
 fn job(q: Queue) -> Pin<Box<ObjectMove<CacheQueue<Queue>>>> {
-    Box::pin(ObjectMove::new(CacheQueue::new(q, BASE, 4096).unwrap(), 1024).unwrap())
+    Box::pin(ObjectMove::new(CacheQueue::new(q, BASE, 4096), 1024).unwrap())
 }
 
 #[test]
@@ -435,7 +435,7 @@ impl Cached {
     fn operation(&self) -> Pin<Box<Migration<CacheQueue<Queue>>>> {
         Box::pin(
             Migration::new(
-                CacheQueue::new(self.queue.clone(), BASE, 32768).unwrap(),
+                CacheQueue::new(self.queue.clone(), BASE, 32768),
                 4 << 20,
             )
             .unwrap(),
@@ -520,7 +520,7 @@ fn a_transfer_reports_the_time_the_device_held_it() {
         let object = m.get(id).unwrap();
         let q = Queue::new();
         let mut device =
-            DiskDevice::new(CacheQueue::new(q.clone(), BASE, 4096).unwrap(), 512).unwrap();
+            DiskDevice::new(CacheQueue::new(q.clone(), BASE, 4096), 512).unwrap();
         let plan = crate::memory::Move::reserved(
             object,
             crate::memory::Location {

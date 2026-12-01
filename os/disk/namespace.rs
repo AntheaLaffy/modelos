@@ -16,11 +16,8 @@ impl<Q: BlockQueue> CacheQueue<Q> {
     /// `base` is the ObjectMemory Disk namespace, not an on-device offset.
     /// Capacity and write authority come from the actual exclusive device.
     /// The caller keeps that device bound through all objects and queue users.
-    pub fn new(queue: Q, base: u64, bytes: u64) -> Result<Self> {
-        if bytes == 0 || base.checked_add(bytes).is_none() {
-            return Err(Error::Invalid);
-        }
-        Ok(Self { queue, base, bytes })
+    pub fn new(queue: Q, base: u64, bytes: u64) -> Self {
+        Self { queue, base, bytes }
     }
     /// Introduce an exclusively owned cache medium into the SAME physical
     /// object table. Validate write authority before reserving its namespace;
@@ -31,9 +28,6 @@ impl<Q: BlockQueue> CacheQueue<Q> {
         namespace: Range,
         memory: &mut ObjectMemory<O, R>,
     ) -> core::result::Result<Self, (Error, Q)> {
-        if namespace.bytes == 0 || namespace.address.checked_add(namespace.bytes).is_none() {
-            return Err((Error::Invalid, queue));
-        }
         if let Err(error) = memory.add_range(Tier::Disk, namespace) {
             let error = match error {
                 memory::Error::Capacity | memory::Error::NoSpace => Error::Capacity,
