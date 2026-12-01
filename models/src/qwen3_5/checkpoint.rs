@@ -167,7 +167,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 0 | 1 => {
                     let (k, v) = self
                         .geometry
-                        .mtp_kv(self.schema, self.range)
+                        .mtp_kv(self.range)
                         .map_err(invalid)?;
                     if head == 1 {
                         offset = offset.checked_add(bytes).ok_or(Error::Capacity)?;

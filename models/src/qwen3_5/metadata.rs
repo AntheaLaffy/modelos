@@ -92,9 +92,6 @@ impl Layout {
             - 1;
         let blocks = decode_blocks.max(prompt_blocks);
         let chunks = rows.div_ceil(prefill.chunk) + f.batch - 1;
-        if ![128, 2048].contains(&rows) || tokens >= i32::MAX as u32 || blocks > i32::MAX as u64 {
-            return Err(Error::Bounds);
-        }
         let mut result = Self {
             bytes: 0,
             base: 0,
@@ -235,7 +232,7 @@ impl Round<'_> {
         let mut requests = [prompt_tables::Request::default(); 16];
         for (i, (w, a)) in b.work.iter().zip(b.assignments).enumerate() {
             let end = w.position + w.count;
-            let pages = a.slots().get(..end as usize).ok_or(Error::Bounds)?;
+            let pages = &a.slots()[..end as usize];
             seqs[i].write(plan::Sequence {
                 queries: w.count,
                 pages,

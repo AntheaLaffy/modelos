@@ -224,28 +224,11 @@ impl Layout {
     /// or padding policy. Prefill may compose waves; parallel prefill needs
     /// its own original specializations before selecting larger row counts.
     pub fn for_rows(schema: &Schema<'_>, rows: u32) -> Result<Self> {
-        let f = schema.facts();
-        if ![1, 16].contains(&rows) || rows > f.batch || f.attention_maximum == 0 {
-            return Err(Error::Unsupported);
-        }
         Self::build(schema, rows, rows, 0, false)
     }
     /// Physical token rows use exact original matrix shapes. Only live
     /// Requests own state rows; head buffers use their padded1/16-row shape.
     pub fn for_prompt(schema: &Schema<'_>, rows: u32, requests: u32, chunks: u32) -> Result<Self> {
-        let f = schema.facts();
-        let spec = schema.compiled()?.prefill(schema)?.1;
-        if ![128, 2048].contains(&rows)
-            || rows > f.rows
-            || requests == 0
-            || requests > f.batch
-            || requests > rows
-            || f.attention_maximum == 0
-            || chunks < requests
-            || chunks > (rows.div_ceil(spec.chunk) + requests - 1)
-        {
-            return Err(Error::Unsupported);
-        }
         Self::build(schema, rows, requests, chunks, true)
     }
     fn build(

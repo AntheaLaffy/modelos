@@ -11,7 +11,7 @@ use super::{
     workspace::Buffer as B,
     Model, Op,
 };
-use modelos_core::gpu::{Error, Result};
+use modelos_core::gpu::Result;
 use modelos_core::memory::state::transfer::MappedRange;
 #[derive(Clone, Copy)]
 pub struct Tables<'a> {
@@ -36,9 +36,6 @@ fn strided<'a>(
     stride: u32,
     width: u32,
 ) -> Result<MappedRange<'a>> {
-    if rows == 0 || width > stride {
-        return Err(Error::Bounds);
-    }
     let bytes = ((((rows - 1) as u64) * stride as u64) + width as u64) * 2;
     v.sub(offset, bytes)
 }
@@ -50,9 +47,6 @@ pub(super) fn clear(
 ) -> Result<()> {
     if bytes == 0 {
         return Ok(());
-    }
-    if zeros.bytes() == 0 {
-        return Err(Error::Bounds);
     }
     let mut cleared = bytes.min(zeros.bytes()).min(u32::MAX as u64);
     sink(Command::Copy {

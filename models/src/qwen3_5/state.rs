@@ -108,9 +108,6 @@ impl Layout {
         let f = schema.facts();
         let [heads, values, key_dim, value_dim, conv_width] = schema.linear_geometry()?;
         let slots = schema.state_slots()?;
-        if tokens == 0 || tokens >= f.kv_slots || slots < f.batch || conv_width < 2 {
-            return Err(Error::Bounds);
-        }
         let mut gdn = 0;
         let mut attention = 0;
         for i in 0..schema.layers()? {
@@ -123,9 +120,6 @@ impl Layout {
         let conv_cell = (channels * (conv_width as u64 - 1)) * 2;
         let recurrent_cell = ((values as u64 * key_dim as u64) * value_dim as u64) * 4;
         let columns = schema.mtp()?.map(|d| d.columns()).transpose()?.unwrap_or(0);
-        if columns != 0 && slots <= f.batch {
-            return Err(Error::Bounds);
-        }
         let recurrent_slots = if columns == 0 {
             slots
         } else {
@@ -323,9 +317,6 @@ impl Layout {
         layer: u32,
         state: MappedRange<'a>,
     ) -> Result<MappedRange<'a>> {
-        if !self.has_mtp() {
-            return Err(Error::Unsupported);
-        }
         let rank = self.rank(schema, layer, Layer::GatedDelta)? as u64;
         state.sub(
             self.history_offset + (rank * self.history_layer),
@@ -334,12 +325,8 @@ impl Layout {
     }
     pub fn mtp_kv<'a>(
         &self,
-        schema: &Schema<'_>,
         state: MappedRange<'a>,
     ) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
-        if !self.has_mtp() {
-            return Err(Error::Unsupported);
-        }
         Ok((
             state.sub(self.mtp_kv_offset, self.kv_plane)?,
             state.sub(self.mtp_kv_offset + self.kv_plane, self.kv_plane)?,

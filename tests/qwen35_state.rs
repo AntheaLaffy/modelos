@@ -255,7 +255,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
             }
         }
     }
-    let (k, v) = small.mtp_kv(&schema, range).unwrap();
+    let (k, v) = small.mtp_kv(range).unwrap();
     for r in [k, v] {
         spans.push((r.address(), r.address() + r.bytes()));
     }

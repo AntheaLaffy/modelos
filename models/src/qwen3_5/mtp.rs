@@ -417,7 +417,7 @@ impl Draft<'_, '_> {
         )?;
         call.op = Op::MtpRope;
         emit(program, &call, sink)?;
-        let (key_cache, value_cache) = wave.state_layout.mtp_kv(m.schema(), wave.state)?;
+        let (key_cache, value_cache) = wave.state_layout.mtp_kv(wave.state)?;
         wave.attend(
             if wave.inputs.requests.is_empty() {
                 rows

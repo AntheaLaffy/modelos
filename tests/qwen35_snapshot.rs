@@ -555,7 +555,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         assert_eq!(offset, l.space.payload_bytes);
         let kv_roles = usize::from(tokens > 1);
         assert_eq!(roles, [48, 48, 16, 16, kv_roles, kv_roles, 1]);
-        let (k, v) = geometry.mtp_kv(&schema, range).unwrap();
+        let (k, v) = geometry.mtp_kv(range).unwrap();
         for role in [4, 5] {
             if tokens > 1 {
                 let part = regions.iter().find(|r| r.role == role).unwrap();
