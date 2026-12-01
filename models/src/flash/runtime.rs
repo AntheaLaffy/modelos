@@ -579,59 +579,23 @@ impl<'a> FlashSlot<'a> {
     /// The available native window or captured window/prefill capacity.
     /// Composed prompt chunks are offered separately by composed_rows.
     /// A slot with no model keeps the storage's bound.
-    fn largest_window(&self) -> Result<u32> {
+    fn window_rows(&self, prefill: bool) -> Result<u32> {
         let Some(model) = self.model else {
             return Ok(MAX_REQUESTS as u32);
         };
         let graphs = &model.image().graphs;
-        // A window's rows are staged into the Live port's own token array,
-        // so a window wider than that array cannot run: `stage_inputs` and
-        // `stage_slots` refuse a span past it. A prefill template does not
-        // read that array at all — the original fills its own `tok_host`
-        // from the tokens it is handed (`src/prefill/prefill.cpp`), and its
-        // grouping buffers are separate named roles (`prefill:group_ids`,
-        // `prefill:group_inputs`, 512 rows' worth on the prefill capture) —
-        // so this bound is the *window* port's alone.
-        //
-        // A prefill template's rows are its own height, not a round's: this
-        // is the widest round the Image can run, and `widest_window` is the
-        // widest ordinary one.
+        // A window's rows are staged into the Live port's own token array, so
+        // a window wider than that array cannot run. A prefill template fills
+        // its own token buffer and is not bound by it.
         let port = u32::try_from(model.live().roles.tok.bytes / 4).unwrap_or(0);
-        let native = self
-            .native_execution
-            .map_or(0, |f| f.layout().window.capacity);
-        let mut rows = native;
-        for index in 0..graphs.count() {
-            let template = graphs.get(index).map_err(|_| Error::Invalid)?;
-            let fits = template.rows() <= port;
-            if template.kind() == modelos_core::image::TEMPLATE_WINDOW {
-                if fits {
-                    rows = rows.max(template.rows());
-                }
-            } else if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
-                rows = rows.max(template.rows());
-            }
-        }
-        if rows == 0 {
-            return Err(Error::Capacity);
-        }
-        Ok(rows)
-    }
-    /// Ordinary window capacity from the activation's mapped native frame,
-    /// or captured templates fitting the original ports. Prompt chunk policy
-    /// remains separate from this window width.
-    fn widest_window(&self) -> Result<u32> {
-        let Some(model) = self.model else {
-            return Ok(MAX_REQUESTS as u32);
-        };
-        let port = u32::try_from(model.live().roles.tok.bytes / 4).unwrap_or(0);
-        let graphs = &model.image().graphs;
         let mut rows = self
             .native_execution
             .map_or(0, |f| f.layout().window.capacity);
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
-            if template.kind() == modelos_core::image::TEMPLATE_WINDOW && template.rows() <= port {
+            let window = template.kind() == modelos_core::image::TEMPLATE_WINDOW;
+            let wide = prefill && template.kind() == modelos_core::image::TEMPLATE_PREFILL;
+            if (window && template.rows() <= port) || wide {
                 rows = rows.max(template.rows());
             }
         }
@@ -2127,12 +2091,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// of `MAX_SLOTS` Requests in its own state slot, as at `4ca8f338`. The
     /// the ready-batch policy picks among them for each Step.
     fn shape(&self) -> modelos_core::engine::policy::Shape {
-        let window = self.widest_window().unwrap_or(1);
+        let window = self.window_rows(false).unwrap_or(1);
         modelos_core::engine::policy::Shape {
             window,
             each: window,
             prefill: if modelos_core::engine::Policy::any_prefill() {
-                self.largest_window().unwrap_or(0).max(self.composed_rows())
+                self.window_rows(true).unwrap_or(0).max(self.composed_rows())
             } else {
                 0
             },
@@ -2275,10 +2239,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 if graph != 0 {
                     row_capacity = graph;
                 }
-                self.largest_window()?.max(graph)
+                self.window_rows(true)?.max(graph)
             }
             modelos_core::engine::policy::StepRound::Window
-            | modelos_core::engine::policy::StepRound::Slots => self.widest_window()?,
+            | modelos_core::engine::policy::StepRound::Slots => self.window_rows(false)?,
         };
         let rows = |work: &Work| -> Result<u32> {
             let request = self.request(*work)?;

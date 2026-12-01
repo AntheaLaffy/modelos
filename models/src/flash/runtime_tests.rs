@@ -168,7 +168,7 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
         0,
         "missing source/bank/CPU bindings offer no graph capacity"
     );
-    assert_eq!(slot.shape().prefill, slot.largest_window().unwrap());
+    assert_eq!(slot.shape().prefill, slot.window_rows(true).unwrap());
     let index = slot.template_for(1).unwrap();
     let template = model.image().graphs.get(index).unwrap();
     assert_eq!(template.rows(), 1);
