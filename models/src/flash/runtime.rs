@@ -601,23 +601,16 @@ impl<'a> FlashSlot<'a> {
             .native_execution
             .map_or(0, |f| f.layout().window.capacity);
         let mut rows = native;
-        let mut window = native;
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
             let fits = template.rows() <= port;
             if template.kind() == modelos_core::image::TEMPLATE_WINDOW {
-                window = window.max(template.rows());
                 if fits {
                     rows = rows.max(template.rows());
                 }
             } else if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
                 rows = rows.max(template.rows());
             }
-        }
-        // Either producer needs a real window capability: mapped native
-        // storage, or the captured windows inside the original ports.
-        if window == 0 {
-            return Err(Error::Invalid);
         }
         if rows == 0 {
             return Err(Error::Capacity);

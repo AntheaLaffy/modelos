@@ -219,10 +219,6 @@ impl Fills {
         if self.failed.load(Ordering::Acquire) != 0 {
             return Err(Error::Engine);
         }
-        let previous = self.requested.load(Ordering::Acquire);
-        if self.filled.load(Ordering::Acquire) != previous {
-            return Err(Error::State);
-        }
         for (cell, &expert) in self.entries.iter().zip(experts) {
             cell.store(expert, Ordering::Relaxed);
         }
@@ -440,7 +436,7 @@ impl Filler {
     /// owner to read and decode into `out`, the `ple` port.
     pub(crate) fn begin_ple(&self, rows: &[u32], out: *mut f32) -> Result<()> {
         let staged = unsafe { &mut *self.ple_rows.get() };
-        if rows.len() > staged.len() || self.inflight.get() == 1 {
+        if rows.len() > staged.len() {
             return Err(Error::Capacity);
         }
         staged[..rows.len()].copy_from_slice(rows);
@@ -1643,9 +1639,6 @@ impl<'a> Walk<'a> {
         fills.board_pairs.store(pairs as u32, Ordering::Relaxed);
         fills.board_done.store(0, Ordering::Relaxed);
         fills.board_error.store(0, Ordering::Relaxed);
-        if count > MAX_MISSES || count >= 1 << 16 {
-            return Err(Error::Capacity);
-        }
         // The count is in the board word with the fence, so an entry is
         // taken only while its own fence is open. With the count in a
         // field of its own, a helper that found the last fence fully
@@ -1909,9 +1902,6 @@ impl Walk<'_> {
     fn walk_step(&mut self, args: u64, rows: Rows) -> Result<()> {
         // `args` is `(round << 16) | step`.
         let step = (args & 0xffff) as u32;
-        if step >= self.layers {
-            return Err(Error::Invalid);
-        }
         self.mark(step, 1, 0);
         let tokens = rows.count as usize;
         let n = rows.count.checked_mul(self.top_k).ok_or(Error::Capacity)?;
