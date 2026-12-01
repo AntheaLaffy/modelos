@@ -253,7 +253,7 @@ impl<'c> Resources<'c> {
             }
             // The backup's Moves fenced: Commit them as the state's Version.
             crate::memory::state::copy_version(&mut self.parked_version, &self.state_version);
-            *channel = Some(self.detach_completed_channel()?);
+            *channel = Some(self.take_channel()?);
             // No Request survives park. End the old broker/pool and every
             // current Program reference BEFORE retiring their physical VRAM.
             self.source.write(None);

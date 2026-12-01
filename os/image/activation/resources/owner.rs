@@ -2593,9 +2593,6 @@ impl<'c> Resources<'c> {
     }
     /// Only actual complete work permits handing the same channel forward.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {
-        self.detach_completed_channel()
-    }
-    fn detach_completed_channel(&mut self) -> Result<Taken<'c>> {
         let device = self.device.take().ok_or(Error::State)?;
         match device.into_channel() {
             Ok(channel) => Ok(self.original_channel(channel)),
