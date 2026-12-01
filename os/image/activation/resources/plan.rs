@@ -21,7 +21,7 @@ use crate::{
 const RAM_ROLES: usize = 6;
 const DEVICE_ROLES: usize = 3;
 const PREPARE_SLOTS: usize = 2;
-pub(super) const PREPARE_BACKINGS: usize = 16;
+pub(super) const PREPARE_BACKINGS: usize = 2;
 
 /// One physical backing charged once even when several disjoint logical
 /// regions share it.  C8 supplies this from its actual shape layout.
@@ -162,56 +162,33 @@ impl PrepareRequirements {
         const VRAM: u8 = 1;
         let (mut ram_bytes, mut ram_alignment) = (0, 0);
         let (mut vram_bytes, mut vram_alignment) = (0, 0);
-        let template_descriptors = pack_region(
-            layout.template_descriptors,
-            RAM,
-            &mut ram_bytes,
-            &mut ram_alignment,
-        )?;
-        let template_push = pack_region(
-            layout.template_push,
-            RAM,
-            &mut ram_bytes,
-            &mut ram_alignment,
-        )?;
-        let template_relocations = pack_region(
-            layout.template_relocations,
-            RAM,
-            &mut ram_bytes,
-            &mut ram_alignment,
-        )?;
+        let mut ram = |region| pack_region(region, RAM, &mut ram_bytes, &mut ram_alignment);
+        let template_descriptors = ram(layout.template_descriptors)?;
+        let template_push = ram(layout.template_push)?;
+        let template_relocations = ram(layout.template_relocations)?;
         let mut slots = [None; PREPARE_SLOTS];
         for (output, declared) in slots.iter_mut().zip(layout.slots) {
             let Some(declared) = declared else { continue };
             *output = Some(SlotRequirements {
-                rows: pack_region(declared.rows, RAM, &mut ram_bytes, &mut ram_alignment)?,
-                descriptor_source: pack_region(
-                    declared.descriptor_source,
-                    RAM,
-                    &mut ram_bytes,
-                    &mut ram_alignment,
-                )?,
+                rows: ram(declared.rows)?,
+                descriptor_source: ram(declared.descriptor_source)?,
                 descriptors: pack_region(
                     declared.descriptors,
                     VRAM,
                     &mut vram_bytes,
                     &mut vram_alignment,
                 )?,
-                push: pack_region(declared.push, RAM, &mut ram_bytes, &mut ram_alignment)?,
-                readback: pack_region(declared.readback, RAM, &mut ram_bytes, &mut ram_alignment)?,
-                signal: pack_region(declared.signal, RAM, &mut ram_bytes, &mut ram_alignment)?,
-                relocations: pack_region(
-                    declared.relocations,
-                    RAM,
-                    &mut ram_bytes,
-                    &mut ram_alignment,
-                )?,
-                extra: pack_region(declared.extra, RAM, &mut ram_bytes, &mut ram_alignment)?,
+                push: ram(declared.push)?,
+                readback: ram(declared.readback)?,
+                signal: ram(declared.signal)?,
+                relocations: ram(declared.relocations)?,
+                extra: ram(declared.extra)?,
             });
         }
-        let mut backings = [None; PREPARE_BACKINGS];
-        backings[RAM as usize] = packed_backing(Tier::Ram, ram_bytes, ram_alignment)?;
-        backings[VRAM as usize] = packed_backing(Tier::Vram, vram_bytes, vram_alignment)?;
+        let backings = [
+            packed_backing(Tier::Ram, ram_bytes, ram_alignment)?,
+            packed_backing(Tier::Vram, vram_bytes, vram_alignment)?,
+        ];
         Ok(Self {
             template_descriptors,
             template_push,
@@ -368,47 +345,33 @@ impl Requirements {
             .ok_or(Error::Capacity)
     }
 
-    fn ram_room_asks(&self) -> impl Iterator<Item = memory::Result<(Tier, Ask)>> + Clone + '_ {
-        self.ram
+    fn room_asks(
+        &self,
+        tier: Tier,
+    ) -> impl Iterator<Item = memory::Result<(Tier, Ask)>> + Clone + '_ {
+        let fixed = match tier {
+            Tier::Ram => self.ram.as_slice(),
+            Tier::Vram => self.device.as_slice(),
+            Tier::Disk => &[],
+        };
+        fixed
             .iter()
             .copied()
-            .map(|ask| Ok((Tier::Ram, ask)))
+            .map(move |ask| Ok((tier, ask)))
             .chain(
                 self.prepare
                     .iter()
                     .flat_map(|prepare| prepare.backings.iter().flatten())
                     .filter_map(|backing| backing.room_ask())
-                    .filter(|(tier, _)| *tier == Tier::Ram)
+                    .filter(move |(backing_tier, _)| *backing_tier == tier)
                     .map(Ok),
             )
             .chain(
                 self.expert
                     .iter()
                     .flat_map(|expert| expert.requirements.backings.iter())
-                    .filter(|backing| backing.tier == Tier::Ram && backing.object.is_none())
-                    .map(|backing| Ok((Tier::Ram, Ask::from((backing.bytes, backing.alignment))))),
-            )
-    }
-
-    fn device_room_asks(&self) -> impl Iterator<Item = memory::Result<(Tier, Ask)>> + Clone + '_ {
-        self.device
-            .iter()
-            .copied()
-            .map(|ask| Ok((Tier::Vram, ask)))
-            .chain(
-                self.prepare
-                    .iter()
-                    .flat_map(|prepare| prepare.backings.iter().flatten())
-                    .filter_map(|backing| backing.room_ask())
-                    .filter(|(tier, _)| *tier == Tier::Vram)
-                    .map(Ok),
-            )
-            .chain(
-                self.expert
-                    .iter()
-                    .flat_map(|expert| expert.requirements.backings.iter())
-                    .filter(|backing| backing.tier == Tier::Vram && backing.object.is_none())
-                    .map(|backing| Ok((Tier::Vram, Ask::from((backing.bytes, backing.alignment))))),
+                    .filter(move |backing| backing.tier == tier && backing.object.is_none())
+                    .map(move |backing| Ok((tier, Ask::from((backing.bytes, backing.alignment))))),
             )
     }
 }
@@ -474,12 +437,12 @@ pub fn resource_plan<const O: usize, const R: usize>(
     let state = if !table.allows(asks)? {
         PlanState::DeferredByBudget
     } else if memory
-        .needs_room_for_tiered_asks(0, asks.ram_room_asks())
+        .needs_room_for_tiered_asks(0, asks.room_asks(Tier::Ram))
         .map_err(|_| Error::Capacity)?
     {
         PlanState::NeedsRoom(Tier::Ram)
     } else if memory
-        .needs_room_for_tiered_asks(0, asks.ram_room_asks().chain(asks.device_room_asks()))
+        .needs_room_for_tiered_asks(0, asks.room_asks(Tier::Ram).chain(asks.room_asks(Tier::Vram)))
         .map_err(|_| Error::Capacity)?
     {
         PlanState::NeedsRoom(Tier::Vram)

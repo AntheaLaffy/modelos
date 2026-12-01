@@ -23,16 +23,6 @@ pub(super) struct PrepareBackings {
 }
 
 impl PrepareBackings {
-    fn empty(requirements: PrepareRequirements) -> Self {
-        Self {
-            requirements,
-            ram: [const { None }; PREPARE_BACKINGS],
-            allocations: core::array::from_fn(|_| Allocation::new()),
-            mapped: 0,
-            relocations_initialized: false,
-        }
-    }
-
     /// Allocate every requested cold-start backing in the canonical object
     /// table and reserve its VA before returning a realized exact grant.
     /// A refusal returns this same partial owner for fenced retirement.
@@ -43,70 +33,54 @@ impl PrepareBackings {
         requirements: PrepareRequirements,
         space: &mut Space<'_>,
     ) -> core::result::Result<(Self, [Option<Object>; PREPARE_BACKINGS]), (Error, Self)> {
-        let mut this = Self::empty(requirements);
-        let mut objects = [None::<Object>; PREPARE_BACKINGS];
-        for index in 0..PREPARE_BACKINGS {
-            let Some(backing) = requirements.backings[index] else {
-                continue;
-            };
-            if backing.held.is_some() || backing.tier == Tier::Disk {
-                return Err((Error::State, this));
-            }
-            let alignment = backing.ask.alignment.max(4096);
-            let id = match backing.tier {
-                Tier::Ram => {
-                    let bytes = match usize::try_from(backing.ask.bytes) {
-                        Ok(bytes) => bytes,
-                        Err(_) => return Err((Error::Capacity, this)),
-                    };
-                    let buffer = match RamBuffer::allocate(
-                        Kind::Program as u32,
-                        backing.ask.bytes,
-                        alignment,
-                    ) {
-                        Ok(buffer) => buffer,
-                        Err(_) => return Err((Error::Capacity, this)),
-                    };
-                    // This newly allocated backing has no prior reader. Give
-                    // every later typed alias initialized storage exactly
-                    // once, before any MMU mapping can expose it to a device.
-                    ptr::write_bytes(buffer.pointer(), 0, bytes);
-                    let id = buffer.object();
-                    this.ram[index] = Some(MemoryRegion::from_ram(buffer));
-                    this.allocations[index].id = Some(id);
-                    id
-                }
-                Tier::Vram => {
-                    let id = match space.allocate(
-                        Kind::Program,
-                        Tier::Vram,
-                        backing.ask.bytes,
-                        alignment,
-                    ) {
-                        Ok(id) => id,
-                        Err(_) => return Err((Error::Capacity, this)),
-                    };
-                    if this.allocations[index].adopt(id).is_err() {
-                        return Err((Error::State, this));
-                    }
-                    id
-                }
-                Tier::Disk => unreachable!(),
-            };
-            objects[index] = match objects::with_memory(|memory| memory.get(id)) {
-                Ok(object) => Some(object),
-                Err(_) => return Err((Error::State, this)),
-            };
-            this.allocations[index].reservation = match space.reserve_object(id, alignment) {
-                Ok(reservation) => Some(reservation),
-                Err(_) => return Err((Error::Capacity, this)),
-            };
-        }
-        let realized = match requirements.realize(objects) {
-            Ok(realized) => realized,
-            Err(error) => return Err((error, this)),
+        let mut this = Self {
+            requirements,
+            ram: [const { None }; PREPARE_BACKINGS],
+            allocations: core::array::from_fn(|_| Allocation::new()),
+            mapped: 0,
+            relocations_initialized: false,
         };
-        this.requirements = realized;
+        let mut objects = [None::<Object>; PREPARE_BACKINGS];
+        let mut allocate = || -> Result<()> {
+            for (index, backing) in requirements.backings.into_iter().enumerate() {
+                let Some(backing) = backing else { continue };
+                let alignment = backing.ask.alignment;
+                let id = match backing.tier {
+                    Tier::Ram => {
+                        let bytes = usize::try_from(backing.ask.bytes).map_err(|_| Error::Capacity)?;
+                        let buffer = RamBuffer::allocate(
+                            Kind::Program as u32,
+                            backing.ask.bytes,
+                            alignment,
+                        )
+                        .map_err(|_| Error::Capacity)?;
+                        ptr::write_bytes(buffer.pointer(), 0, bytes);
+                        let id = buffer.object();
+                        this.ram[index] = Some(MemoryRegion::from_ram(buffer));
+                        this.allocations[index].id = Some(id);
+                        id
+                    }
+                    Tier::Vram => {
+                        let id = space
+                            .allocate(Kind::Program, Tier::Vram, backing.ask.bytes, alignment)
+                            .map_err(|_| Error::Capacity)?;
+                        this.allocations[index].adopt(id)?;
+                        id
+                    }
+                    Tier::Disk => return Err(Error::State),
+                };
+                objects[index] = Some(
+                    objects::with_memory(|memory| memory.get(id)).map_err(|_| Error::State)?,
+                );
+                this.allocations[index].reservation = Some(
+                    space.reserve_object(id, alignment).map_err(|_| Error::Capacity)?,
+                );
+            }
+            Ok(())
+        };
+        if let Err(error) = allocate() {
+            return Err((error, this));
+        }
         Ok((this, objects))
     }
 
