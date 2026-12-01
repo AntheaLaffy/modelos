@@ -39,13 +39,7 @@ impl<'a> KvCheckpoint<'a> {
         copy: StateCopy,
         prompt: &[u32],
     ) -> Result<Self> {
-        if layers.is_empty()
-            || layers.len() > u32::MAX as usize
-            || kv_heads == 0
-            || head_dim == 0
-            || range.mapping().object() != reservation.object()
-            || reservation.writer().is_some()
-        {
+        if range.mapping().object() != reservation.object() || reservation.writer().is_some() {
             return Err(Error::State);
         }
         let current = reservation.version();
@@ -68,22 +62,14 @@ impl<'a> KvCheckpoint<'a> {
             }
             StateCopy::Restore(saved) => restored(current, saved)?,
         };
-        let n = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
-        if n == 0 || !history_matches(&version, prompt) {
-            return Err(Error::Invalid);
-        }
         let tokens = u32::try_from(version.position).map_err(|_| Error::Capacity)?;
-        if tokens == 0 || tokens > reservation.capacity() {
+        if tokens == 0 || tokens > reservation.capacity() || !history_matches(&version, prompt) {
             return Err(Error::Invalid);
         }
         let row_bytes = u64::from(kv_heads)
             .checked_mul(u64::from(head_dim))
             .and_then(|n| n.checked_mul(2))
             .ok_or(Error::Capacity)?;
-        // BF16 pairs are the selected original kernels' storage contract.
-        if row_bytes & 3 != 0 {
-            return Err(Error::Invalid);
-        }
         let regions = u32::try_from(layers.len())
             .ok()
             .and_then(|n| n.checked_mul(2))
@@ -93,7 +79,7 @@ impl<'a> KvCheckpoint<'a> {
             .and_then(|n| n.checked_mul(u64::from(regions)))
             .ok_or(Error::Capacity)?;
         let space = workspace(SCHEMA_BYTES, regions, payload)?;
-        let view = Self {
+        Ok(Self {
             range,
             layers,
             reservation,
@@ -104,20 +90,7 @@ impl<'a> KvCheckpoint<'a> {
                 schema_bytes: SCHEMA_BYTES,
                 space,
             },
-        };
-        // Validate every address and every pair before writing caller storage.
-        for i in 0..regions as usize {
-            let region = view.region(i)?;
-            for old in 0..i {
-                let old = view.region(old)?;
-                if region.address < old.address + old.bytes
-                    && old.address < region.address + region.bytes
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
-        Ok(view)
+        })
     }
     /// Exact model metadata; nothing is allocated, mapped or published here.
     pub fn layout(&self) -> CheckpointLayout {

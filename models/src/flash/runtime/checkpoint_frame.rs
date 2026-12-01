@@ -190,33 +190,14 @@ impl<'a> ConversationFrame<'a> {
         inputs: &[u32],
     ) -> Result<()> {
         let slot = self.slot(slot)?;
-        let count = prefix
-            .len()
-            .checked_add(inputs.len())
-            .ok_or(Error::Capacity)?;
-        if count as u64 > self.layout.capacity {
-            return Err(Error::Invalid);
-        }
-        let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
-        let destination = base.add(slot.tokens.offset as usize).cast::<u32>();
-        core::ptr::copy_nonoverlapping(prefix.as_ptr(), destination, prefix.len());
-        core::ptr::copy_nonoverlapping(
-            inputs.as_ptr(),
-            destination.add(prefix.len()),
-            inputs.len(),
-        );
-        base.add(slot.count.offset as usize)
-            .cast::<u64>()
-            .write(count as u64);
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok(())
+        self.stage_tokens(slot.count, slot.tokens, prefix, inputs)
     }
     /// # Safety
     /// The bank's earlier live-key readers drained. The source sequence does
     /// not overlap this independent token record; retain the charged frame.
     pub(super) unsafe fn stage_live(&self, bank: u32, tokens: &[u32]) -> Result<()> {
         let key = self.live_slot(bank)?;
-        self.stage_tokens(key.count, key.tokens, tokens)
+        self.stage_tokens(key.count, key.tokens, tokens, &[])
     }
     /// # Safety
     /// The bank's frozen prefix has no outstanding readers/writers. Inputs
@@ -252,19 +233,29 @@ impl<'a> ConversationFrame<'a> {
         }
         Ok(self.layout.live[bank as usize])
     }
-    unsafe fn stage_tokens(&self, count: Span, cells: Span, tokens: &[u32]) -> Result<()> {
-        if tokens.len() as u64 > self.layout.capacity {
+    unsafe fn stage_tokens(
+        &self,
+        count: Span,
+        cells: Span,
+        prefix: &[u32],
+        inputs: &[u32],
+    ) -> Result<()> {
+        let total = prefix
+            .len()
+            .checked_add(inputs.len())
+            .ok_or(Error::Capacity)?;
+        if total as u64 > self.layout.capacity {
             return Err(Error::Invalid);
         }
         let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
+        let destination = base.add(cells.offset as usize).cast::<u32>();
+        core::ptr::copy_nonoverlapping(prefix.as_ptr(), destination, prefix.len());
         core::ptr::copy_nonoverlapping(
-            tokens.as_ptr(),
-            base.add(cells.offset as usize).cast(),
-            tokens.len(),
+            inputs.as_ptr(),
+            destination.add(prefix.len()),
+            inputs.len(),
         );
-        base.add(count.offset as usize)
-            .cast::<u64>()
-            .write(tokens.len() as u64);
+        base.add(count.offset as usize).cast::<u64>().write(total as u64);
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok(())
     }

@@ -45,13 +45,8 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         copy: StateCopy,
         sequence: &[u32],
     ) -> Result<Self> {
-        if geometry != state::Layout::for_tokens(schema, geometry.kv_tokens()).map_err(invalid)? {
-            return Err(Error::Invalid);
-        }
         if range.mapping().object() != reservation.object()
             || range.mapping().object_offset() != 0
-            || range.address() != range.mapping().virtual_address()
-            || range.bytes() < geometry.bytes()
             || reservation.handle().slot >= geometry.state_slots()
             || reservation.writer().is_some()
         {
@@ -81,13 +76,6 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             return Err(Error::Invalid);
         }
         let first = reservation.slot(0).map_err(|_| Error::Invalid)?;
-        if first == 0
-            || first
-                .checked_add(tokens - 1)
-                .is_none_or(|n| n > geometry.kv_tokens())
-        {
-            return Err(Error::Invalid);
-        }
         let layers = schema.layers().map_err(invalid)?;
         let head_regions = if geometry.has_mtp() {
             if tokens > 1 {
@@ -102,9 +90,6 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             .checked_mul(2)
             .and_then(|n| n.checked_add(head_regions))
             .ok_or(Error::Capacity)?;
-        if regions == 0 {
-            return Err(Error::Invalid);
-        }
         let header_bytes = if geometry.has_mtp() {
             MTP_HEADER
         } else {
@@ -142,7 +127,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             payload
         };
         let space = workspace(schema_bytes, regions, payload)?;
-        let view = Self {
+        Ok(Self {
             schema,
             geometry,
             range,
@@ -155,14 +140,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 schema_bytes,
                 space,
             },
-        };
-        // Deterministic model planes/cells are disjoint. Validate the complete
-        // projected selection before writing any caller-supplied byte/Region.
-        schema.linear_geometry().map_err(invalid)?;
-        for i in 0..regions as usize {
-            view.region(i)?;
-        }
-        Ok(view)
+        })
     }
     pub fn layout(&self) -> CheckpointLayout {
         self.layout
@@ -180,6 +158,17 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 Ok([bytes; 2])
             }
         }
+    }
+    fn offset_before(&self, layer: u32) -> Result<u64> {
+        let mut offset = 0u64;
+        for i in 0..layer {
+            let pair = self.pair_bytes(self.schema.layer(i).map_err(invalid)?)?;
+            offset = offset
+                .checked_add(pair[0])
+                .and_then(|n| n.checked_add(pair[1]))
+                .ok_or(Error::Capacity)?;
+        }
+        Ok(offset)
     }
     fn region(&self, index: usize) -> Result<Region> {
         if index >= self.layout.space.region_capacity as usize {
@@ -199,14 +188,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             let bytes = (self.layout.version.position - 1)
                 .checked_mul(self.geometry.kv_row_bytes())
                 .ok_or(Error::Capacity)?;
-            let mut offset = 0u64;
-            for i in 0..layers {
-                let pair = self.pair_bytes(self.schema.layer(i).map_err(invalid)?)?;
-                offset = offset
-                    .checked_add(pair[0])
-                    .and_then(|n| n.checked_add(pair[1]))
-                    .ok_or(Error::Capacity)?;
-            }
+            let mut offset = self.offset_before(layers)?;
             let (range, size, skip, role) = match head {
                 0 | 1 => {
                     let (k, v) = self
@@ -259,14 +241,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         let layer = (index / 2) as u32;
         let part = index % 2;
         let kind = self.schema.layer(layer).map_err(invalid)?;
-        let mut offset = 0u64;
-        for i in 0..layer {
-            let pair = self.pair_bytes(self.schema.layer(i).map_err(invalid)?)?;
-            offset = offset
-                .checked_add(pair[0])
-                .and_then(|n| n.checked_add(pair[1]))
-                .ok_or(Error::Capacity)?;
-        }
+        let mut offset = self.offset_before(layer)?;
         let pair = self.pair_bytes(kind)?;
         if part == 1 {
             offset = offset.checked_add(pair[0]).ok_or(Error::Capacity)?;
