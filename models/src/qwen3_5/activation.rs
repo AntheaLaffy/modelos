@@ -8,7 +8,8 @@ use super::{
     rounds::Rounds,
     sampling, state, workspace, Model,
 };
-use crate::qwen3::execution::preparation::ProgramPreparation;
+use crate::activation::preparation::Preparation;
+use crate::qwen3::execution::preparation::Geometry;
 use crate::qwen3::execution::{Binding, Inputs, InputsLayout, RuntimeSlot};
 use core::{
     alloc::Layout,
@@ -42,7 +43,7 @@ struct Context<'a> {
     metadata: UnsafeCell<Option<Metadata<'a>>>,
     port: UnsafeCell<Option<metadata::Port<'a>>>,
     arguments: UnsafeCell<Option<Arguments<'a>>>,
-    preparation: UnsafeCell<Option<ProgramPreparation<'a>>>,
+    preparation: UnsafeCell<Option<Preparation<'a, Geometry>>>,
     mtp_worker: crate::qwen3::execution::mtp::MtpWorker<'a>,
 }
 
@@ -197,7 +198,7 @@ impl<'a> Context<'a> {
         } else {
             0
         };
-        let extra = crate::qwen3::execution::preparation::StepStorage::new(
+        let extra = crate::activation::preparation::StepStorage::new(
             if mtp {
                 1 + 2 * self.facts.batch as usize
             } else {
@@ -393,7 +394,7 @@ impl<'a> port::Model<'a> for Context<'a> {
         if retained.is_some() {
             return Err(Error::State);
         }
-        *retained = Some(ProgramPreparation::new(image, preparation)?);
+        *retained = Some(Preparation::new(image, preparation)?);
         Ok(())
     }
     unsafe fn bind_execution(

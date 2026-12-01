@@ -30,7 +30,7 @@ struct Context<'a> {
     inputs: UnsafeCell<Option<qwen::Inputs<'a>>>,
     metadata: UnsafeCell<Option<qwen::NativeInputs<'a>>>,
     arguments: UnsafeCell<Option<qwen::activation::Arguments<'a>>>,
-    preparation: UnsafeCell<Option<qwen::preparation::ProgramPreparation<'a>>>,
+    preparation: UnsafeCell<Option<crate::activation::preparation::Preparation<'a, qwen::preparation::Geometry>>>,
 }
 
 const fn dense_state_contract() -> modelos_core::model::StateContract {
@@ -1340,7 +1340,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if retained.is_some() {
             return Err(Error::State);
         }
-        *retained = Some(qwen::preparation::ProgramPreparation::new(image, preparation)?);
+        *retained = Some(crate::activation::preparation::Preparation::new(image, preparation)?);
         Ok(())
     }
     unsafe fn bind_execution(

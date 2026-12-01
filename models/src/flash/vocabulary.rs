@@ -15,7 +15,7 @@ use super::{
     mmq::{Dense, ProductBuffers, Quantize},
     mtp,
     prelude::{self, Broadcast, Embedding, NativeEmbedding, Ple, PleBuffers},
-    program::{self, copy_range, ranked_launches, Arguments as Args, Call, Invocations, Program, Registry},
+    program::{self, copy_range, ranked_launches, Arguments as Args, Call, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
 };
@@ -27,7 +27,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{CopySlot, Storage},
+        program::{CopySlot, Sequence, Storage},
     },
     Work,
 };
@@ -522,7 +522,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         segments: u32,
         rows: u32,
         arena: u64,
-        invocations: &mut dyn Invocations,
+        invocations: &mut Sequence<'_>,
     ) -> gpu::Result<usize> {
         modelos_core::model::graph::compose(
             graph,
@@ -546,7 +546,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
     }
     fn emit(
         &self,
-        sequence: &mut dyn Invocations,
+        sequence: &mut Sequence<'_>,
         op: &str,
         layer: u32,
         rows: u32,
@@ -1809,7 +1809,7 @@ impl<'image> Model<'image> {
         &self,
         p: &MtpPrompt<'_>,
         batch: &[Work],
-        sequence: &mut dyn Invocations,
+        sequence: &mut Sequence<'_>,
     ) -> gpu::Result<()> {
         let d = self.live().draft;
         let g = self.geometry();

@@ -391,54 +391,6 @@ impl<'a, 'image> Program<'a, 'image> {
         )
     }
 }
-/// Original invocation data shared by cold recording and declared stage peers.
-/// Implementations retain their actual command/data owners through the Step.
-pub(super) trait Invocations {
-    fn kernel(
-        &mut self,
-        entry: &gpu::entry::Prepared,
-        template: &[u8],
-        parameters: &[u8],
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-        cluster: Option<gpu::launch::Cluster>,
-    ) -> Result<()>;
-    fn copy(
-        &mut self, source: u64, destination: u64, bytes: u32,
-        ready: Option<&CoherentFlag<'_>>,
-    ) -> Result<CopySlot>;
-    fn wait_external(&mut self, flag: &CoherentFlag<'_>) -> Result<()>;
-    fn captured(
-        &mut self, words: &[u32; 96], progress: Option<(u64, u32)>,
-        constant0: Option<(&[u8], &mut dyn FnMut(&mut [u8]) -> Result<()>)>,
-    ) -> Result<()>;
-}
-impl Invocations for Sequence<'_> {
-    fn kernel(
-        &mut self, entry: &gpu::entry::Prepared, template: &[u8], parameters: &[u8],
-        grid: [u32; 3], block: [u32; 3], shared: u32,
-        cluster: Option<gpu::launch::Cluster>,
-    ) -> Result<()> {
-        Sequence::kernel(self, entry, template, parameters, grid, block, shared, cluster).map(drop)
-    }
-    fn copy(
-        &mut self, source: u64, destination: u64, bytes: u32,
-        ready: Option<&CoherentFlag<'_>>,
-    ) -> Result<CopySlot> {
-        Sequence::copy(self, source, destination, bytes, ready)
-    }
-    fn wait_external(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
-        Sequence::wait_external(self, flag)
-    }
-    fn captured(
-        &mut self, words: &[u32; 96], progress: Option<(u64, u32)>,
-        constant0: Option<(&[u8], &mut dyn FnMut(&mut [u8]) -> Result<()>)>,
-    ) -> Result<()> {
-        Sequence::captured(self, words, progress, constant0)
-    }
-}
-
 /// One already-qualified original invocation, consumed immediately by the
 /// sole device recorder. Architecture modules construct it; it is not an
 /// alternate generic request graph or a device implementation.
@@ -563,7 +515,7 @@ pub(super) fn locate<'a>(
 pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,
     destination: MappedRange<'a>,
-    sequence: &mut dyn Invocations,
+    sequence: &mut Sequence<'_>,
 ) -> gpu::Result<CopySlot> {
     let destination = destination.head(source.bytes())?;
 
@@ -681,7 +633,7 @@ impl<'image> Model<'image> {
     pub(super) fn record_call(
         &self,
         registry: Registry<'_>,
-        sequence: &mut dyn Invocations,
+        sequence: &mut Sequence<'_>,
         call: Call<'_>,
     ) -> Result<()> {
         let source = self
@@ -708,7 +660,7 @@ impl<'image> Model<'image> {
             call.block,
             call.shared,
             call.cluster,
-        )
+        ).map(drop)
     }
     /// Template `index` of the Image's graph part as one Program: its captured
     /// QMDs in rank order (ties by index) through the one recorder

@@ -59,7 +59,7 @@ struct Compiler<'a> {
     mappings: &'a [&'a Mapping],
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
-    stable_preparation: &'a preparation::ProgramPreparation<'a>,
+    stable_preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
     mtp_worker: Option<&'a mtp::MtpWorker<'a>>,
     inputs: Inputs<'a>,
 }
@@ -95,7 +95,7 @@ impl<'a> Binding<'a> {
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
         inputs: Inputs<'a>,
-        preparation: &'a preparation::ProgramPreparation<'a>,
+        preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let mut binding = Self::after_model_activation(
             activation,
@@ -143,7 +143,7 @@ impl<'a> Binding<'a> {
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
         inputs: Inputs<'a>,
-        preparation: &'a preparation::ProgramPreparation<'a>,
+        preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
         rounds: NativeRounds<'a>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let mut binding = Self::after_model_activation(
@@ -172,7 +172,7 @@ impl<'a> Binding<'a> {
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
         inputs: Inputs<'a>,
-        preparation: &'a preparation::ProgramPreparation<'a>,
+        preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         if activation.activation_state() != ActivationState::Complete {
             return Err((Error::State, channel));
@@ -420,7 +420,7 @@ impl<'a> Native<'a> {
             destination: upload.destination.address(),
             bytes: upload.bytes,
         };
-        let step_layout = preparation::StepStorage::new(1, 0, 0)?;
+        let step_layout = crate::activation::preparation::StepStorage::new(1, 0, 0)?;
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot, &step_layout) }?;
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         let diagnostic_slot = (slot.index(), slot.storage());

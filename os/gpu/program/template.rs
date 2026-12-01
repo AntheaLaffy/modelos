@@ -13,6 +13,7 @@ use crate::{
 
 /// One predeclared native compute run with a fixed pushbuffer extent.
 /// The route can omit cold candidates without submitting a different stream.
+#[derive(Clone, Copy)]
 pub struct KernelRun<'a> {
     original: &'a RecordedProgram<'a>,
     root_word: usize,
@@ -55,7 +56,7 @@ impl RecordedProgram<'_> {
     }
 }
 
-impl KernelRun<'_> {
+impl<'r> KernelRun<'r> {
     /// Install the original command image into its charged candidate slot.
     /// The owner's candidate Submission uses the returned fixed word count.
     pub fn bind(&self, storage: &mut Storage<'_>) -> Result<Recording> {
@@ -71,14 +72,14 @@ impl KernelRun<'_> {
     /// belongs to this recording and occurs only once per chain. The caller
     /// excludes device readers until the CPU job succeeds and owns storage
     /// and operands until the selected Op drains.
-    pub unsafe fn select<'s, 'd>(&self, storage: &'s mut Storage<'d>) -> KernelSelection<'_, 's, 'd> {
-        KernelSelection { run: self, storage, chain: None }
+    pub unsafe fn select<'s, 'd>(&self, storage: &'s mut Storage<'d>) -> KernelSelection<'r, 's, 'd> {
+        KernelSelection { run: *self, storage, chain: None }
     }
 }
 
 /// The route's in-place argument sink. Input bytes need only live for a call.
 pub struct KernelSelection<'r, 's, 'd> {
-    run: &'r KernelRun<'r>,
+    run: KernelRun<'r>,
     storage: &'s mut Storage<'d>,
     chain: Option<(usize, usize)>,
 }
@@ -171,6 +172,10 @@ impl<'a> ProgramTemplate<'a> {
             original,
             patch_end,
         })
+    }
+
+    pub fn selectable_run(&self) -> Result<KernelRun<'_>> {
+        self.original.selectable_run()
     }
 
     pub fn key(&self) -> TemplateKey {

@@ -2,13 +2,14 @@
 //! Retained hybrid passes and data-only peers in the engine's original Step.
 use super::{
     kv_error,
-    preparation::{Geometry, StepStorage},
+    preparation::Geometry,
     read_cells, validate_cells, Native, RetainedRound,
 };
 use crate::{
     qwen3::{native::metadata::KvAssignment, program::InputUpload},
     qwen3_5::{self, compile::Recipe, rounds::Rounds, speculation::Speculation, workspace::Buffer},
 };
+use crate::activation::preparation::StepStorage;
 use core::{
     cell::{Cell, UnsafeCell},
     mem::MaybeUninit,
