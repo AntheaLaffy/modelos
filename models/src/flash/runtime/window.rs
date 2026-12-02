@@ -168,13 +168,13 @@ impl<'a> FlashSlot<'a> {
         }
         stage.nodes = 2 + helpers;
         if r.banked.is_none() && !window.self_commits() {
-            let [head, done] = unsafe { window.verdict_flags() }.map_err(|_| Error::Invalid)?;
+            let [head, _] = unsafe { window.verdict_flags() }.map_err(|_| Error::Invalid)?;
             nodes[stage.nodes] = Node {
                 device: 1,
                 op: Op::Cpu {
                     kernel: crate::flash::walk::VERDICT, args: window.verdict_args(), rows,
                     producer: unsafe { head.cpu_producer() }?,
-                    release: unsafe { done.cpu_release() }?,
+                    release: Release::NONE,
                 },
                 after: 0,
             };

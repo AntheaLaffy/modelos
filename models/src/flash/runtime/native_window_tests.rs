@@ -301,6 +301,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 verdict.head.store(1, core::sync::atomic::Ordering::Release);
                                 unsafe { verdict.run() }.unwrap();
                                 assert_eq!(window.verdict_keep(), matched + 1);
+                                assert_eq!(verdict.done.load(core::sync::atomic::Ordering::Acquire), 1);
                                 let records: Vec<_> = window.commit_cpu[..rows as usize + 2].iter().map(|word| unsafe { word.get().read() }).collect();
                                 assert_eq!(&records[..2], &[matched as i32 + 1, matched as i32]);
                                 for (i, &position) in records[2..].iter().enumerate() {
@@ -313,6 +314,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             // Releasing a failed worker leaves safe full-row records;
                             // the failed Step retains the pre-body recovery state.
                             assert_eq!(window.verdict_keep(), rows);
+                            assert_eq!(unsafe { &*window.verdict }.done.load(core::sync::atomic::Ordering::Acquire), 1);
                             unsafe { window.prepare_verdict(true, model.image().description().vocab) };
                             unsafe { (&*window.verdict).run() }.unwrap();
                             assert_eq!(window.verdict_keep(), rows);

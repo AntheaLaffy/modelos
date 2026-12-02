@@ -198,13 +198,19 @@ pub(crate) struct NativeVerdict<'a> {
 }
 impl NativeVerdict<'_> {
     pub(crate) unsafe fn run(&self) -> Result<()> {
-        let keep = if self.known { self.window.inputs.rows() } else {
-            modelos_core::memory::state::Commit::accepted_prefix(
-                &self.window.inputs.tokens()[1..], self.window.target_tokens(self.vocab)?,
-            )
-        };
-        self.window.write_commit(keep);
-        Ok(())
+        let result = (|| {
+            let keep = if self.known { self.window.inputs.rows() } else {
+                modelos_core::memory::state::Commit::accepted_prefix(
+                    &self.window.inputs.tokens()[1..], self.window.target_tokens(self.vocab)?,
+                )
+            };
+            self.window.write_commit(keep);
+            Ok(())
+        })();
+        // A failed Cpu Op has no Step release. The initialized full-row
+        // fallback is safe for drainage while its error prevents publication.
+        self.done.store(1, core::sync::atomic::Ordering::Release);
+        result
     }
 }
 impl<'a> NativeWindowFrame<'a> {
