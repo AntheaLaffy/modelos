@@ -6,7 +6,7 @@ use super::{
     native_frame::{append, array, range},
     NativeInputFrame, NativeInputLayout, NativeLayerFrame, NativeLayerLayout,
 };
-use crate::flash::{arch, Model};
+use crate::flash::{arch, native_commit, native_ple, Model};
 use core::alloc::Layout;
 use modelos_core::{
     memory::state::transfer::MappedRange,
@@ -51,7 +51,7 @@ impl NativeWindowLayout {
         }
         let ple_graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
         let mut raw = [0; arch::GRAPH_BYTES];
-        let n = arch::decode_ple(model, &mut raw)?;
+        let n = native_ple::decode_ple(model, &mut raw)?;
         let graph = Graph::parse(&raw[..n])?;
         let mut offsets = [0; MAX_BUFFERS];
         let ple_device = append(
@@ -113,7 +113,7 @@ impl NativeWindowLayout {
             layers = tail;
             unsafe { core::ptr::addr_of_mut!((*bytes.as_mut_ptr().cast::<NativeLayerFrame<'_>>()).layout).write_unaligned(part) };
         }
-        arch::decode_ple(
+        native_ple::decode_ple(
             model,
             &mut cpu[self.ple_graph.offset as usize..][..self.ple_graph.bytes as usize],
         )?;
@@ -121,7 +121,7 @@ impl NativeWindowLayout {
             model,
             &mut cpu[self.head_graph.offset as usize..][..self.head_graph.bytes as usize],
         )?;
-        arch::decode_commit(
+        native_commit::decode_commit(
             model,
             &mut cpu[self.commit_graph.offset as usize..][..self.commit_graph.bytes as usize],
         )?;
@@ -416,7 +416,7 @@ impl<'a> NativeWindowFrame<'a> {
     /// Per-row post-advance PLE histories. The owner keeps these frozen until
     /// its accepted-prefix Commit drains; this view publishes no Commit.
     pub fn ple_snapshots(&self) -> Result<MappedRange<'a>> {
-        self.ple_buffer(arch::decode_ple_buffer::SNAPSHOTS)
+        self.ple_buffer(native_ple::decode_ple_buffer::SNAPSHOTS)
     }
     pub fn head(&self) -> &Graph<'a> {
         &self.head

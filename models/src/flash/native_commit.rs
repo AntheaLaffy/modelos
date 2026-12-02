@@ -3,9 +3,12 @@
 //! native window and selected-bank views. The Step owner supplies the layer
 //! views and its verdict; these types publish no state version.
 use super::{
+    arch::segment,
     native_qsa::{RopeTable, Scaling},
     program::ArgumentBytes,
+    vocabulary as V,
 };
+use modelos_core::model::graph::{Operand, Writer};
 
 pub const CONV_KEY: &str = "29gdn_conv_commit_layers_kernelEPfxPKfxiPKi";
 pub const STEP_KEY: &str = "29gdn_step_commit_layers_kernelEPfxPKfxiS4_S4_xiiPKi";
@@ -445,3 +448,56 @@ impl Model<'_> {
 #[cfg(test)]
 #[path = "native_commit_tests.rs"]
 mod tests;
+
+/// The accepted-prefix graph: the owner fences every body/MTP producer before
+/// recording this suffix and publishes Versions only after it drains.
+pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> modelos_core::Result<usize> {
+    let g = model.geometry();
+    let mut w = Writer::<0, 0, 50, 2048>::new([]);
+    w.once(
+        "mapped_i32",
+        0,
+        segment::COMMIT,
+        &[
+            Operand::live(V::NATIVE_COMMIT_HOST),
+            Operand::live(V::NATIVE_COMMIT_RECORDS),
+        ],
+    )?;
+    for layer in 0..g.layers {
+        if g.is_qsa(layer) {
+            w.once(
+                "native_qsa_commit",
+                layer,
+                segment::COMMIT,
+                &[
+                    Operand::live(V::NATIVE_COMMIT_RECORDS),
+                    Operand::live(V::NATIVE_COMMIT_INDEX),
+                    Operand::live(V::NATIVE_COMMIT_SNAPSHOT),
+                ],
+            )?;
+        } else {
+            w.once(
+                "native_gdn_commit",
+                layer,
+                segment::COMMIT,
+                &[
+                    Operand::live(V::NATIVE_COMMIT_RECORDS),
+                    Operand::live(V::NATIVE_COMMIT_QKV),
+                    Operand::live(V::NATIVE_COMMIT_CONVOLVED),
+                    Operand::live(V::NATIVE_COMMIT_GATE),
+                    Operand::live(V::NATIVE_COMMIT_BETA),
+                ],
+            )?;
+        }
+    }
+    w.once(
+        "native_ple_commit",
+        g.layers - 1,
+        segment::COMMIT,
+        &[
+            Operand::live(V::NATIVE_COMMIT_RECORDS),
+            Operand::live(V::NATIVE_COMMIT_PLE),
+        ],
+    )?;
+    w.finish(out)
+}

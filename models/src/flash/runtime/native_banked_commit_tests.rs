@@ -202,7 +202,7 @@ pub(super) fn exercise(
             calls.push(call.parameters.to_vec());
             Ok(())
         };
-        use arch::decode_ple_buffer as p;
+        use ple::decode_ple_buffer as p;
         model
             .native_ple_banked_calls(&ple::Buffers {
                     rows: 3,

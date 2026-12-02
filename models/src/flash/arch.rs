@@ -42,14 +42,6 @@ pub use native_mtp_front::{draft_forward, draft_front, DraftForwardBuffers, Draf
 mod native_layer;
 pub use native_layer::{decode_layer, NativeLayerBuffers};
 
-#[path = "native_ple_graph.rs"]
-mod native_ple;
-pub use native_ple::{decode_ple, decode_ple_buffer};
-
-#[path = "native_commit_graph.rs"]
-mod native_commit;
-pub use native_commit::decode_commit;
-
 /// The graph's facts, in order.
 pub mod fact {
     pub const LAYERS: u32 = 0;
@@ -141,7 +133,7 @@ type Writer = Builder<{ fact::COUNT }, 48, 22, 2048>;
 /// The routed Expert group, with its layer supplied by the stage instance.
 pub const EXPERT_GROUP: u32 = 0;
 
-const fn b(index: u32) -> Operand {
+pub(super) const fn b(index: u32) -> Operand {
     Operand {
         kind: Operand::BUFFER,
         index,
