@@ -46,8 +46,44 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
         unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) };
         {
             let composition = frame.finish(graph, MappedRange::new(&workspace, 0, layout.arena_bytes)).unwrap();
+            // One physical COPY context can serve successive Instances; its
+            // accepted Move must be collected before either can return it.
+            use modelos_core::gpu::{channel::{Aliases, Channel, Engine, Pending}, copy::{Pool, Taken}};
+            let mut fifo = [0; 4];
+            let mut userd = [0; 36];
+            let mut doorbell = [0; 37];
+            let mut pending = [Pending::FREE; 3];
+            let channel = unsafe { Channel::inherit_engine(Aliases {
+                fifo: fifo.as_mut_ptr(), entries: 4,
+                userd: userd.as_mut_ptr(), userd_bytes: 144,
+                doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 148, token: 1,
+            }, modelos_core::resources::table::Table::from_raw_parts(pending.as_mut_ptr(), 3), Engine::Copy) }.unwrap();
+            let pool = Pool::new();
+            unsafe { pool.install(Taken { id: 7, rm_handle: 71, compute: None, channel }) };
             let mut slot = FlashSlot::device_less(Some(&model));
             slot.composition = Some(&composition);
+            slot.borrow_copy(&mut || unsafe { pool.take(false) }).unwrap();
+            assert!(unsafe { pool.take(false) }.is_none());
+            let (_, plan) = slot.prelude_copies(&[]).unwrap();
+            let nodes = [Node { device: 0, op: Op::Move { plan: unsafe { &*plan } }, after: 0 }];
+            let mut step = Step::new(92, &nodes, &[]).unwrap();
+            assert_eq!(step.post_ready(&mut [slot.copy.as_mut().unwrap()]), Ok(1));
+            assert_eq!(slot.release_copy(), Err(Error::State));
+            assert!(unsafe { pool.take(false) }.is_none());
+            step.complete(0, slot.copy.as_mut().unwrap().poll().unwrap().unwrap()).unwrap();
+            let proof = unsafe { step.retirement() }.unwrap();
+            // Even failed publication (no native round here) returns the
+            // drained Step's checkout through the actual Runtime hook.
+            assert_eq!(slot.retire(proof, &mut []), Err(Error::State));
+            assert!(slot.copy.is_none());
+            assert!(slot.copy_lease.is_none());
+            let mut next = FlashSlot::device_less(Some(&model));
+            next.composition = Some(&composition);
+            next.borrow_copy(&mut || unsafe { pool.take(false) }).unwrap();
+            next.release_copy().unwrap();
+            let lease = unsafe { pool.take(false) }.unwrap();
+            assert_eq!(lease.id(), 7);
+            unsafe { lease.release() }.ok().unwrap();
             let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
             let copies: [_; MAX_COPIES] = core::array::from_fn(|i| CopyOperands {
                 source: 0x100000 + i as u64 * 4096,

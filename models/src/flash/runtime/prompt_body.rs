@@ -198,19 +198,15 @@ impl<'a> PromptBody<'a> {
 }
 
 impl<'a> FlashSlot<'a> {
-    /// The Instance's COPY channel: taken from the pool at its first round and
-    /// kept until detach, so a Move declared in any Step finds its device.
-    pub(in crate::flash::runtime) fn hold_copy(
+    /// Borrow the Step's COPY channel until its accepted work drains.
+    pub(in crate::flash::runtime) fn borrow_copy(
         &mut self,
         checkout: &mut dyn FnMut() -> Option<Lease<'a>>,
     ) -> Result<()> {
         if self.copy.is_some() {
             return Ok(());
         }
-        // A slot with no composition frame runs no Moves.
-        let Some(c) = self.composition else {
-            return Ok(());
-        };
+        let c = self.composition.unwrap();
         let mut lease = match self.copy_lease.take() {
             Some(lease) => lease,
             None => checkout().ok_or(Error::State)?,
@@ -218,6 +214,27 @@ impl<'a> FlashSlot<'a> {
         let taken = lease.take().ok_or(Error::State)?;
         self.copy = Some(unsafe { c.worker_copy(taken) }?);
         self.copy_lease = Some(lease);
+        Ok(())
+    }
+    /// Return the original channel only after every accepted COPY completed.
+    pub(in crate::flash::runtime) fn release_copy(&mut self) -> Result<()> {
+        if let Some(copy) = self.copy.take() {
+            match copy.into_parts() {
+                Ok((taken, _)) => unsafe {
+                    self.copy_lease.as_mut().ok_or(Error::State)?.restore(taken)
+                },
+                Err(copy) => {
+                    self.copy = Some(copy);
+                    return Err(Error::State);
+                }
+            }
+        }
+        if let Some(lease) = self.copy_lease.take() {
+            if let Err(lease) = unsafe { lease.release() } {
+                self.copy_lease = Some(lease);
+                return Err(Error::State);
+            }
+        }
         Ok(())
     }
     /// The chunk's layers as one Program, the worker as the one CPU Op

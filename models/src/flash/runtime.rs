@@ -119,9 +119,8 @@ pub(crate) struct FlashSlot<'a> {
     /// (`flash::walk`), and the helpers', which compute the CPU share with
     /// it (`walk::ASSIST`).
     cpu: Option<CpuRings<'a>>,
-    /// The COPY channel this Instance takes at its first round and holds
-    /// until detach: the pool's lease and the Step device that runs the
-    /// declared Moves over its channel (device 2).
+    /// The current Step's COPY checkout, retained through its final fence.
+    /// Device 2 executes the declared Moves on that original channel.
     copy: Option<modelos_core::gpu::program::WorkerCopy<'a, 'a>>,
     copy_lease: Option<modelos_core::gpu::copy::Lease<'a>>,
     workers: Option<&'a crate::activation::FlashContext<'a>>,
@@ -932,7 +931,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 error
             }
         };
-        self.hold_copy(checkout).map_err(site(0))?;
         if self.native.is_some()
             || self.composition.is_none()
             || self.resident.is_none()
@@ -943,7 +941,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             return Err(Error::State);
         }
         let single = self.single_request(batch);
-        self.prepare_round(batch, serial, nodes, single).map_err(site(1))
+        self.borrow_copy(checkout).map_err(site(0))?;
+        self.prepare_round(batch, serial, nodes, single).inspect_err(|_| {
+            // No node has been posted by prepare; return the idle checkout.
+            let _ = self.release_copy();
+        }).map_err(site(1))
     }
     fn round_open(&self) -> bool {
         self.native.is_some()
@@ -966,6 +968,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     ///
     /// State and emitted tokens publish only after the matching successful drain.
     fn retire(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
+        self.release_copy()?;
         self.retire_prompt(proof, out)
     }
 
@@ -1032,23 +1035,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// Park: the drained slot hands its channel back to the Image's owner.
     fn detach(&mut self) -> Result<Channel<'a>> {
-        if let Some(copy) = self.copy.take() {
-            match copy.into_parts() {
-                Ok((taken, _)) => unsafe {
-                    self.copy_lease.as_mut().ok_or(Error::State)?.restore(taken)
-                },
-                Err(copy) => {
-                    self.copy = Some(copy);
-                    return Err(Error::State);
-                }
-            }
-        }
-        if let Some(lease) = self.copy_lease.take() {
-            if let Err(lease) = unsafe { lease.release() } {
-                self.copy_lease = Some(lease);
-                return Err(Error::State);
-            }
-        }
+        self.release_copy()?;
         if let Some(workers) = self.workers {
             unsafe { workers.stop_walks() }?;
         }
