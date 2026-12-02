@@ -542,7 +542,7 @@ pub fn admit(
         deadline: now,
         work: budget as u64,
     };
-    let plan = instance.plan(queue, &shaped, u64::from(budget));
+    let plan = instance.loaded.plan(queue, &shaped, u64::from(budget));
     let output = admitted_output(&plan, budget);
     instance.admit(
         Admission {

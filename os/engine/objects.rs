@@ -578,7 +578,7 @@ pub struct Instance<'a> {
     /// another. It writes the placement, adaptive-tier and draft tables
     /// between Steps and answers the route and plan hooks; nothing of it
     /// runs on a token path.
-    loaded: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
+    pub(crate) loaded: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
     requests: Table<Option<Request>>,
     cursor: usize,
     last_phase: Option<Phase>,
@@ -1279,16 +1279,6 @@ impl<'a> Instance<'a> {
                 Err(Error::Engine)
             }
         }
-    }
-    /// The `plan` hook's answer for one admission: the queue and the
-    /// request in, the Step's sizing out.
-    pub fn plan(
-        &self,
-        queue: &crate::engine::policy::Queue,
-        request: &crate::engine::policy::Request,
-        budget: u64,
-    ) -> crate::engine::policy::Plan {
-        self.loaded.plan(queue, request, budget)
     }
     /// The queue as `policy::fill` reads it: what is waiting, the rows it
     /// would take, and this Image's own row capacity. A request's rows are
