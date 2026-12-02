@@ -83,7 +83,7 @@ impl Gpu<'_> {
             .map(|b| b.prefill_quantum)
             .unwrap_or(0)
             .min(rows);
-        let available = rows.checked_sub(decodes).ok_or(Error::Invalid)?;
+        let available = rows.saturating_sub(decodes);
         let quantum = if prompts == 0 {
             available
         } else {
