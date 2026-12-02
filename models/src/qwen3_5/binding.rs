@@ -91,12 +91,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
     }
     pub fn bind_hybrid(binding: NativeBinding<'a>, metadata: &'a [u8]) -> Result<Self> {
         let schema = Schema::parse(metadata, *binding.directory())?;
-        let compiled = match schema.compiled() {
-            Ok(t) => Some(t),
-            Err(Error::Unsupported) => None,
-            Err(e) => return Err(e),
-        };
-        Self::new(binding, Hybrid { schema, compiled }).map_err(|e| match e {
+        Self::new(binding, Hybrid { schema }).map_err(|e| match e {
             modelos_core::image::Error::Missing => Error::Missing,
             _ => Error::Invalid,
         })
@@ -105,7 +100,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
         &self.family.schema
     }
     pub fn compiled(&self) -> Result<&super::specialization::Table<'a>> {
-        self.family.compiled.as_ref().ok_or(Error::Unsupported)
+        self.family.schema.compiled()
     }
     pub fn tensor(&self, name: &[u8]) -> Result<Tensor<'a>> {
         let view = self.family.schema.named(name)?;

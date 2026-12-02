@@ -39,6 +39,9 @@ pub struct View {
 pub struct Schema<'a> {
     data: &'a [u8],
     directory: NativeDirectory<'a>,
+    compiled: super::specialization::Table<'a>,
+    mtp: super::mtp::Descriptor<'a>,
+    pub(super) workspace: u64,
 }
 impl<'a> Schema<'a> {
     pub fn parse(data: &'a [u8], directory: NativeDirectory<'a>) -> Result<Self> {
@@ -49,16 +52,32 @@ impl<'a> Schema<'a> {
         {
             return Err(Error::Invalid);
         }
-        let s = Self { data, directory };
         let (views, layers, extents, templates) =
-            (s.count()? as u64, s.layers()? as u64, s.field(12)? as u64, s.templates()? as u64);
+            (word(data, 24)? as u64, word(data, 32)? as u64,
+             word(data, 72)? as u64, word(data, 80)? as u64);
         let layer_at = HEADER as u64 + views * VIEW as u64;
         let extent_at = layer_at + layers * 4;
         let template_at = extent_at + extents * 16;
         if template_at + templates * 28 > data.len() as u64 {
             return Err(Error::Bounds);
         }
-        Ok(s)
+        let at = word(data, 84)? as usize;
+        let mut end = at + templates as usize * 28;
+        let mut workspace = 0;
+        for i in 0..templates as usize {
+            let at = at + i * 28;
+            let first = word(data, at + 20)? as usize;
+            let last = first.checked_add(word(data, at + 24)? as usize).ok_or(Error::Bounds)?;
+            let frame = data.get(first..last).ok_or(Error::Bounds)?;
+            if word(data, at)? == 2 { workspace = workspace.max(wide(frame, 76)?); }
+            end = end.max(last);
+        }
+        let count = word(data, end.checked_add(12).ok_or(Error::Bounds)?)? as usize;
+        let bytes = count.checked_mul(72).and_then(|n| n.checked_add(16)).ok_or(Error::Bounds)?;
+        let last = end.checked_add(bytes).ok_or(Error::Bounds)?;
+        let compiled = super::specialization::Table::parse(data.get(end..last).ok_or(Error::Bounds)?)?;
+        let mtp = super::mtp::Descriptor::parse(data.get(last..).ok_or(Error::Bounds)?)?;
+        Ok(Self { data, directory, compiled, mtp, workspace })
     }
     fn field(&self, index: usize) -> Result<u32> {
         word(self.data, 24 + index * 4)
@@ -139,35 +158,13 @@ impl<'a> Schema<'a> {
         self.field(14)
     }
     /// Address-free compiled facts follow the original shape frames.
-    pub fn compiled(&self) -> Result<super::specialization::Table<'a>> {
-        Ok(self.compiled_parts()?.0)
-    }
-    fn compiled_parts(&self) -> Result<(super::specialization::Table<'a>, usize)> {
-        let mut end = self.field(15)? as usize + self.templates()? as usize * 28;
-        for i in 0..self.templates()? {
-            let at = self.field(15)? as usize + i as usize * 28;
-            end = end.max(
-                (word(self.data, at + 20)? as usize)
-                    .checked_add(word(self.data, at + 24)? as usize)
-                    .ok_or(Error::Bounds)?,
-            );
-        }
-        let count = word(self.data, end.checked_add(12).ok_or(Error::Bounds)?)? as usize;
-        let bytes = count
-            .checked_mul(72)
-            .and_then(|n| n.checked_add(16))
-            .ok_or(Error::Bounds)?;
-        let last = end.checked_add(bytes).ok_or(Error::Bounds)?;
-        Ok((
-            super::specialization::Table::parse(self.data.get(end..last).ok_or(Error::Bounds)?)?,
-            last,
-        ))
+    pub fn compiled(&self) -> Result<&super::specialization::Table<'a>> {
+        Ok(&self.compiled)
     }
     /// Version three appends the original MTP's address-free Program recipes.
     /// The same checked directory retains every head tensor and container.
     pub fn mtp(&self) -> Result<Option<super::mtp::Descriptor<'a>>> {
-        let end = self.compiled_parts()?.1;
-        super::mtp::Descriptor::parse(self.data.get(end..).ok_or(Error::Bounds)?).map(Some)
+        Ok(Some(self.mtp))
     }
     /// Original address-free template record, also consumed by the Image publisher.
     pub fn template_record(&self, index: u32) -> Result<(u32, u32, &'a [u8])> {

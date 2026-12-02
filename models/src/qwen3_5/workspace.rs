@@ -250,11 +250,6 @@ impl Layout {
         let channels = 2 * (kh * kd) + v;
         let packed = (channels + v).max(2 * q + 2 * k);
         let max_inner = h.max(q).max(v);
-        let mut workspace = 0;
-        for n in 0..schema.templates()? {
-            let (_, kind, raw) = schema.template_record(n)?;
-            if kind == 2 { workspace = workspace.max(super::image::wide(raw, 76)?); }
-        }
         // Original PyTorch setReduceConfig's maximum vector4 CTA split count.
         // Actual SM/thread geometry still selects the live call's split count.
         let max_sample_splits = (f.vocab as u64).div_ceil(512).div_ceil(16);
@@ -319,7 +314,7 @@ impl Layout {
             4,
         )?;
         take(Buffer::ScaleFp4, sf_rows * sf_columns, 1)?;
-        take(Buffer::Fp8Workspace, workspace, 1)?;
+        take(Buffer::Fp8Workspace, schema.workspace, 1)?;
         take(Buffer::GateWorkspace, (r * 2 * vh) * 16, 2)?;
         // Prompt planning currently uses the original direct attention path.
         // Do not reserve every decode split's large prompt intermediates.

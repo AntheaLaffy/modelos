@@ -27,8 +27,7 @@ pub(crate) fn validate(d: &NativeDirectory<'_>) -> Result<bool> {
     let Ok(Some(bytes)) = d.tensor_inline_named(b"modelos.qwen3_5") else {
         return Ok(false);
     };
-    let schema = Schema::parse(bytes, *d).map_err(invalid)?;
-    schema.compiled().map_err(invalid)?;
+    Schema::parse(bytes, *d).map_err(invalid)?;
     Ok(true)
 }
 
