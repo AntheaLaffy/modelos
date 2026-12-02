@@ -74,6 +74,9 @@ The actual-Image B128 CPU port remains distinct from a physical B128 run.
 
 Policy counter snapshots reuse the Instance's retained input buffer. Each
 round refreshes the values and clears rows absent from the bound model.
+Batch planning consumes model demands grouped in ready-Request order and
+deducts each accepted action from reusable pass budgets. Selection preserves
+that order without rescanning all demands or previously selected allocations.
 
 `update_state_demand` is the root data port for the serving pass's current
 unadmitted token demand. It grants no Request or allocation. The existing Image
