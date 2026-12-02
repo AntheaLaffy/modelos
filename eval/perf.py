@@ -470,15 +470,20 @@ def _batch_client(job, cfg, log_name, client=None):
         yield child
 
 
-def _client_result(job, vm, base, model, child, log_name, process_start=None, init_timeout=120):
-    """Wait for both owners before releasing any measured traffic."""
-    deadline = time.monotonic() + init_timeout
+def _client_ready(job, child, log_name, timeout, vm=None):
+    """Wait for the owned upstream client without releasing its traffic."""
+    deadline = time.monotonic() + timeout
     while not (job / 'client-ready.json').exists():
         if child.poll() is not None or time.monotonic() > deadline:
             raise RuntimeError('Benchmark client failed initialization; see ' + log_name)
-        if vm.poll() is not None:
+        if vm is not None and vm.poll() is not None:
             raise RuntimeError('Guest exited during perf client initialization')
         time.sleep(.1)
+
+
+def _client_result(job, vm, base, model, child, log_name, process_start=None, init_timeout=120):
+    """Wait for both owners before releasing any measured traffic."""
+    _client_ready(job, child, log_name, init_timeout, vm)
     save(job / 'client-start.json', dict(
         base=base, served_model=model,
         qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
@@ -940,9 +945,10 @@ def guest(job):
         if cfg["engine"] == "modelos" and not cfg.get("payload"):
             config.setdefault("gpu_paths", inputs["build"].get("gpu_paths", []))
         config.setdefault("open_shapes", ["128/128", "mixed"])
-        # Initialize alongside boot, then reap the client before releasing the guest.
+        # Ordinary jobs initialize before boot, including cold-start measurements.
         with ExitStack() as clients:
             child = clients.enter_context(_batch_client(job, config, 'client.log'))
+            _client_ready(job, child, 'client.log', 120)
             modelos = cfg["engine"] == "modelos"
             payload = ["qemu-system-x86_64"] if modelos else cfg["payload"]
             disk_path = inputs["build"]["disk"] if modelos else cfg.get("disk")

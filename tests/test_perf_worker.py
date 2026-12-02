@@ -28,8 +28,6 @@ class PerfWorker(unittest.TestCase):
                     "descendant=subprocess.Popen([sys.executable,'-c','import time;time.sleep(600)'])\n"
                     "(job/'pids.json').write_text(json.dumps([os.getpid(),descendant.pid]))\n"
                     + ("raise SystemExit(2)\n" if scenario == 'init-error' else '')
-                    + "while not (job/'guest-launched').exists(): time.sleep(.01)\n"
-                    + "assert not (job/'client-start.json').exists()\n"
                     + "(job/'client-ready.json').write_text('{}')\n"
                     "while not (job/'client-start.json').exists(): time.sleep(.01)\n"
                     + ("time.sleep(600)\n" if scenario in ('guest-error', 'signal') else '')
@@ -42,7 +40,7 @@ class PerfWorker(unittest.TestCase):
                 test = self
 
                 def assert_reaped():
-                    for pid in json.loads((job / 'pids.json').read_text()) if (job / 'pids.json').exists() else []:
+                    for pid in json.loads((job / 'pids.json').read_text()):
                         with test.assertRaises(ProcessLookupError):
                             os.kill(pid, 0)
 
@@ -53,7 +51,7 @@ class PerfWorker(unittest.TestCase):
                     run_dir = job / 'guest'
 
                     def __enter__(self):
-                        (job / 'guest-launched').touch()
+                        test.assertTrue((job / 'client-ready.json').exists())
                         events.append('launch')
                         if scenario == 'launch-error':
                             raise RuntimeError('named launch failure')
@@ -104,7 +102,8 @@ class PerfWorker(unittest.TestCase):
                 if scenario not in ('launch-error', 'init-error'):
                     self.assertEqual(events[-1], 'guest-released')
                 if scenario == 'init-error':
-                    self.assertEqual(events, ['launch', 'verify', 'guest-released'])
+                    self.assertEqual(events, [])
+
 
     def test_production_client_reads_the_final_route_after_initialization(self):
         import time

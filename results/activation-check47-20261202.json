@@ -175,7 +175,7 @@
       "5a36416a8": "In check47. Documentation only.",
       "other_changes": "59fe453be changes no-demand growth stats; 10a8431c0 changes allocator stats; 348cd2455 changes single-view producer cursor; 17f00c860 changes empty notification reads. No measured per-change causal attribution."
     },
-    "fix": "Start the same owned upstream client alongside guest boot. Read final job config and Instance URL only after client-start; release no traffic before both client and guest are ready. Close client subtree before guest resources. Existing receipts and logs are retained in client-before-* directories rather than reused or deleted.",
+    "fix": "Start the same owned upstream client alongside guest boot. Read final job config and Instance URL only after client-start; release no traffic before both client and guest are ready. Close client subtree before guest resources. Existing receipts and logs are retained in client-before-* directories rather than reused or deleted. Ordinary jobs retain preboot initialization, including cold-start timing boundaries.",
     "limits": "Longer initialization/guest startup/child-exit causes remain 未核实. Teardown was interrupted; no teardown duration for check47 is claimed. No device was started; no benchmark settings changed; no device improvement claimed."
   },
   "verification": {
@@ -183,7 +183,7 @@
     "after": "41 focused Python tests passed, including the original 21 tests, a production-client final-config test, ordinary/scene startup, boot failure, SIGTERM and process reaping. Prior receipts retained byte for byte in the test.",
     "production_delta": {
       "rust": 0,
-      "python": -9,
+      "python": -3,
       "tests_excluded": true
     },
     "compilation_logs": "/workspaces/.agent-state/coordinator/pod-agents/fix-activation/verification/"
