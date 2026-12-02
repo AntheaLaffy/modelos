@@ -4,7 +4,7 @@
 //! blocks or changes FPU ownership. Kernels resolve Image IDs to production code.
 use crate::step::{Completion, Device, Op, Posted, Rows, Ticket};
 use crate::{
-    memory::{Location, Object, Tier},
+    memory::{Location, Object},
     Error, Result, Work,
 };
 use core::cell::UnsafeCell;
@@ -140,9 +140,6 @@ impl<const N: usize> Device for CpuDevice<'_, N> {
             Op::Move { plan } => {
                 let object = plan.object();
                 let destination = plan.destination();
-                if object.location.tier != Tier::Ram || destination.tier != Tier::Ram {
-                    return Err(Error::Invalid);
-                }
                 CpuWork::Move {
                     object,
                     destination,
