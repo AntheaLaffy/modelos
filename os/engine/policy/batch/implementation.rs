@@ -194,59 +194,56 @@ impl Planner {
             StepRound::Window | StepRound::Prefill => 1,
         }
         .min(self.entry_limit);
-        let mut useful_left = budget.useful_tokens;
+        let (mut useful_left, mut pass_count) = (budget.useful_tokens, 0);
         // Admit mandatory progress before spending spare capacity on proposals.
-        // Both turns use the same exact pass costs and charged storage.
+        // Write final actions once in Request order, after mandatory capacity is charged.
         for proposals in [false, true] {
             let mut pending = ready.pass_demands;
-            let (mut selected, mut at) = (0, 0);
+            let mut selected = 0;
             for request in ready.ready_requests {
                 let count = pending.iter().take_while(|d| d.request == request.key).count();
                 let (demands, rest) = pending.split_at(count);
                 pending = rest;
                 let useful = u64::from(request.ready_tokens);
+                let mut actions = demands.chunk_by(|_, next| next.pass != demands[0].pass);
+                let base = actions.next().unwrap_or(&[]);
                 let old = if proposals {
                     if self.entries.get(selected).is_none_or(|e| e.request != request.key) { continue; }
-                    self.passes[at..].iter().take_while(|d| d.request == request.key).count()
+                    base
                 } else {
                     if self.entries.len() == entry_cap { break; }
                     if useful == 0 || useful > useful_left { continue; }
-                    0
+                    &[][..]
                 };
                 let fits = |action: &&[PassDemand]| !action.is_empty() && action.iter().all(|demand| {
                     self.remaining.iter().find(|limit| limit.pass == demand.pass).is_some_and(|limit| {
-                        let prior = self.passes[at..at + old].iter().find(|d| d.pass == demand.pass)
+                        let prior = old.iter().find(|d| d.pass == demand.pass)
                             .copied().unwrap_or_default();
                         demand.target_rows != 0 && demand.target_rows <= limit.per_request_rows
                             && demand.target_rows <= limit.physical_rows + prior.target_rows
                             && demand.target_query_work <= limit.query_work + prior.target_query_work
                     })
                 });
-                let mut actions = demands.chunk_by(|_, next| next.pass != demands[0].pass);
-                let base = actions.next().unwrap_or(&[]);
                 let chosen = if proposals {
-                    let Some(chosen) = actions.filter(|action| action[0].target_rows.saturating_sub(base[0].target_rows)
-                        <= request.proposals).find(fits) else { at += old; selected += 1; continue; };
-                    chosen
+                    actions.filter(|action| action[0].target_rows.saturating_sub(base[0].target_rows)
+                        <= request.proposals).find(fits).unwrap_or(base)
                 } else if fits(&base) { base } else { continue };
-                for demand in &self.passes[at..at + old] {
-                    let limit = self.remaining.iter_mut().find(|l| l.pass == demand.pass).unwrap();
-                    limit.physical_rows += demand.target_rows;
-                    limit.query_work += demand.target_query_work;
-                }
                 if !proposals {
                     self.entries.push(PlanEntry { request: request.key, useful_tokens: request.ready_tokens });
                     useful_left -= useful;
                 }
-                if self.passes.len() - old + chosen.len() > self.pass_limit { return Err(Error::Capacity); }
-                self.passes.splice(at..at + old, chosen.iter().copied());
-                for demand in chosen {
-                    let limit = self.remaining.iter_mut().find(|l| l.pass == demand.pass).unwrap();
-                    limit.physical_rows -= demand.target_rows;
-                    limit.query_work -= demand.target_query_work;
-                }
-                at += chosen.len();
+                pass_count = pass_count - old.len() + chosen.len();
+                if pass_count > self.pass_limit { return Err(Error::Capacity); }
+                if proposals { self.passes.extend_from_slice(chosen); }
                 selected += 1;
+                if core::ptr::eq(old, chosen) { continue; }
+                for limit in &mut self.remaining {
+                    let cost = |action: &[PassDemand]| action.iter().find(|d| d.pass == limit.pass)
+                        .copied().unwrap_or_default();
+                    let (prior, next) = (cost(old), cost(chosen));
+                    limit.physical_rows = limit.physical_rows + prior.target_rows - next.target_rows;
+                    limit.query_work = limit.query_work + prior.target_query_work - next.target_query_work;
+                }
             }
         }
         Ok(self.intent())
@@ -329,7 +326,7 @@ mod tests {
             Some(Error::Capacity)
         );
         assert_eq!(narrow.passes.as_ptr(), narrow_storage);
-        assert_eq!(narrow.passes.len(), 1);
+        assert!(narrow.passes.is_empty(), "failed mandatory admission publishes no partial passes");
         let empty = narrow.plan_next(&ready, TokenBudget { useful_tokens: 0, ..budget }).unwrap();
         assert!(empty.entries.is_empty());
         assert!(empty.passes.is_empty());
@@ -536,6 +533,45 @@ mod tests {
         assert_eq!(narrow.passes.as_ptr(), storage);
         assert!(narrow.plan_next(&snapshot, TokenBudget { useful_tokens: 0, ..budget }).unwrap()
             .passes.is_empty());
+    }
+
+    #[test]
+    fn proposal_replacements_preserve_later_targets_and_return_removed_pass_budgets() {
+        let mut requests = [next_request(0), next_request(1), next_request(2), next_request(3)];
+        requests[0].ready_tokens = 0;
+        let demands: Vec<_> = [(0, 1, 1), (1, 2, 1), (1, 3, 2), (2, 3, 1),
+            (2, 1, 2), (3, 2, 1), (3, 3, 2)].into_iter().flat_map(|(request, count, rows)| {
+            let key = requests[request].key;
+            (0..count).map(move |pass| PassDemand {
+                request: key, pass, target_rows: rows, target_query_work: u64::from(rows * 10),
+            })
+        }).collect();
+        let limits = [6, 5, 4].map(|rows| PassLimit {
+            physical_rows: rows, query_work: u64::from(rows * 10), per_request_rows: 2,
+            ..PassLimit::default()
+        });
+        let limits = core::array::from_fn::<_, 3, _>(|pass| PassLimit { pass: pass as u16, ..limits[pass] });
+        let budget = TokenBudget { round: StepRound::Slots, useful_tokens: 3, passes: &limits, batch_slots: 4 };
+        let mut planner = Planner::new(4, 8).unwrap();
+        let storage = (planner.entries.as_ptr(), planner.passes.as_ptr(), planner.remaining.as_ptr());
+        for cap in [2, 0, 2] {
+            requests[1].proposals = cap;
+            let snapshot = ReadySnapshot { ready_requests: &requests, pass_demands: &demands };
+            let intent = planner.plan_next(&snapshot, budget).unwrap();
+            assert_eq!(intent.entries.iter().map(|e| e.request).collect::<Vec<_>>(),
+                requests[1..].iter().map(|r| r.key).collect::<Vec<_>>());
+            let first = if cap == 0 { (2, 1) } else { (3, 2) };
+            let expected: Vec<_> = [first, (1, 2), (3, 2)].into_iter().enumerate()
+                .flat_map(|(request, (count, rows))| (0..count).map(move |pass| (request + 1, pass, rows))).collect();
+            assert_eq!(intent.passes.iter().map(|d| (d.request.handle.slot as usize, d.pass, d.target_rows))
+                .collect::<Vec<_>>(), expected);
+            let left = if cap == 0 { [1, 2, 2] } else { [0, 1, 0] };
+            assert_eq!(planner.remaining.iter().map(|l| (l.physical_rows, l.query_work)).collect::<Vec<_>>(),
+                left.map(|rows| (rows, u64::from(rows * 10))));
+            assert_eq!(storage, (planner.entries.as_ptr(), planner.passes.as_ptr(), planner.remaining.as_ptr()));
+        }
+        let snapshot = ReadySnapshot { ready_requests: &requests, pass_demands: &demands };
+        assert_eq!(Planner::new(4, 7).unwrap().plan_next(&snapshot, budget).err(), Some(Error::Capacity));
     }
 
     #[test]
