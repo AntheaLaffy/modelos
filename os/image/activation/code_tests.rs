@@ -94,7 +94,6 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
                 &[0],
             )
             .unwrap(),
-            parts: None,
             operands: &[],
             layout: core::mem::zeroed(),
             mapped: 1,

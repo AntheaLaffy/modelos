@@ -56,8 +56,6 @@ pub struct Code<'c> {
     prepared: *mut Option<Prepared<'static, 'static, 'static>>,
     uploaded: *mut Option<Uploaded<'static, 'static>>,
     payload: ProgramPayload<'static>,
-    /// A native Image's two uploaded parts, which its model binds.
-    parts: Option<[MappedPart<'static>; 2]>,
     /// The model's tensor mappings: a native Image's two parts, or a graph
     /// Image's banks at their alias VAs.
     operands: &'static [&'static gpu::page_tables::Mapping],
@@ -231,16 +229,8 @@ impl<'c> Code<'c> {
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
         let payload = body.program_payload().map_err(|e| (e, None))?;
         let programs = body.programs().map_err(|e| (e, None))?;
-        let (model, native, parts, operands) = if body.is_native() {
-            (
-                None,
-                Some(body.native_directory().map_err(|e| (e, None))?),
-                Some(tensors.tensor_parts().map_err(|e| (e, None))?),
-                &[][..],
-            )
-        } else {
-            (Some(body.model()), None, None, tensors.cache_mappings().map_err(|e| (e, None))?)
-        };
+        let native = body.is_native().then(|| body.native_directory())
+            .transpose().map_err(|e| (e, None))?;
         let layout = Layout::for_image(&programs, payload).map_err(|_| (Error::Invalid, None))?;
         let native = native.map(|directory| {
             factory.native_layout(&directory).map(|layout| (directory, layout))
@@ -257,7 +247,6 @@ impl<'c> Code<'c> {
             return Ok(None);
         }
         let id = body.step.as_ref().map(|step| step.id()).ok_or((Error::State, None))?;
-        let tensors_step = tensors.completed_step().map_err(|e| (e, None))?;
         let channel = tensors.channel_facts();
         let instance = body.instance();
         let (queue, rm_handle, compute, depth) = channel;
@@ -265,7 +254,7 @@ impl<'c> Code<'c> {
             metadata: None,
             source: None,
             command: None,
-            model,
+            model: None,
             factory,
             programs,
             native,
@@ -274,8 +263,7 @@ impl<'c> Code<'c> {
             prepared: ptr::null_mut(),
             uploaded: ptr::null_mut(),
             payload,
-            parts,
-            operands,
+            operands: &[],
             layout,
             mapped: 0,
             map: SlotStep::default(),
@@ -289,12 +277,12 @@ impl<'c> Code<'c> {
             storage: None,
             failed: None,
             done: false,
-            tensors_step,
+            tensors_step: 0,
             node: 0,
             appended: false,
             fence: None,
         };
-        match code.prepare(space, ram, &asks[3..]) {
+        match code.prepare(body, tensors, space, ram, &asks[3..]) {
             Ok(()) => Ok(Some(code)),
             Err(e) => {
                 code.failed = Some(e);
@@ -304,6 +292,8 @@ impl<'c> Code<'c> {
     }
     unsafe fn prepare(
         &mut self,
+        body: &Body,
+        tensors: &mut Upload<'c>,
         space: &mut Space<'_>,
         ram: RamLayout,
         modules: &[(Tier, memory::Ask)],
@@ -341,11 +331,8 @@ impl<'c> Code<'c> {
         for i in 0..count {
             self.slots.add(i).write(Allocation::new());
         }
-        // Binding the model is separate from uploading immutable modules.
-        // A native wake reuses this frame with its NEW fenced tensor mappings.
-        if let Some(parts) = self.parts.take() {
-            self.bind_native_parts(parts)?;
-        }
+        // First activation and wake bind the same fenced tensor views.
+        self.bind_model(body, tensors)?;
         let programs = self.programs;
         let mut modules = modules.iter();
         for i in 0..count {
@@ -382,45 +369,6 @@ impl<'c> Code<'c> {
         }
         Ok(())
     }
-    /// Reconstruct only the private model view. Uploaded holds module mappings,
-    /// never these tensor references; its original upload proof stays untouched.
-    unsafe fn bind_native_parts(&mut self, parts: [MappedPart<'static>; 2]) -> Result<()> {
-        let (directory, layout) = self.native.ok_or(Error::State)?;
-        let (model, end) = region(0, 1, layout.size(), layout.align())?;
-        let (bound, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
-        let (refs, _) = region(
-            end,
-            super::upload::MAX_TARGETS,
-            size_of::<&gpu::page_tables::Mapping>(),
-            align_of::<&gpu::page_tables::Mapping>(),
-        )?;
-        let base = self.metadata.as_ref().ok_or(Error::State)?.pointer();
-        let bound = base.add(bound).cast::<MappedPart>();
-        let refs = base.add(refs).cast::<&'static gpu::page_tables::Mapping>();
-        let mut count = 0;
-        for (i, p) in parts.iter().enumerate() {
-            bound.add(i).write(MappedPart {
-                source: p.source,
-                mapping: p.mapping,
-                more: p.more,
-            });
-            for mapping in core::iter::once(p.mapping).chain(p.more.iter().copied()) {
-                if count == super::upload::MAX_TARGETS {
-                    return Err(Error::Capacity);
-                }
-                refs.add(count).write(mapping);
-                count += 1;
-            }
-        }
-        let binding = NativeBinding::new(directory, core::slice::from_raw_parts(bound, 2));
-        self.model = Some(self.factory.bind_native(
-            binding,
-            core::slice::from_raw_parts_mut(base.add(model), layout.size()),
-        )?);
-        self.operands = core::slice::from_raw_parts(refs, count);
-        self.parts = Some(parts);
-        Ok(())
-    }
     /// Keep immutable uploaded modules at their original VA while parking an
     /// Instance of either Image kind. Caller has drained/retired Acceptance
     /// and Resources, and called Model::retire before releasing any tensor
@@ -436,7 +384,6 @@ impl<'c> Code<'c> {
         }
         self.model = None;
         self.operands = &[];
-        self.parts = None;
         Ok(())
     }
     /// Parked: done, with the model views ended (`park`); a live Code
@@ -610,22 +557,53 @@ impl<'c> Code<'c> {
     }
 }
 
-impl Code<'static> {
-    /// Rebind retained modules to this wake's fenced tensor inputs and Step.
+impl<'c> Code<'c> {
+    /// Bind the same fenced tensor views on first activation and every wake.
+    /// Uploaded modules retain their original proof; Resources follows this
+    /// tensor upload before initializing or restoring state.
     /// # Safety
     /// Original Code backing stays pinned; old model and resource views ended.
-    pub(crate) unsafe fn resume(
-        &mut self,
-        body: &Body,
-        tensors: &mut Upload<'static>,
-    ) -> Result<()> {
-        if body.is_native() {
-            self.bind_native_parts(tensors.tensor_parts()?)?;
-        } else {
+    pub(crate) unsafe fn bind_model(&mut self, body: &Body, tensors: &Upload<'c>) -> Result<()> {
+        self.tensors_step = tensors.completed_step()?;
+        if !body.is_native() {
             self.model = Some(body.model());
             self.operands = tensors.cache_mappings()?;
+            return Ok(());
         }
-        self.tensors_step = tensors.completed_step()?;
+        let parts = tensors.tensor_parts()?;
+        let (directory, layout) = self.native.ok_or(Error::State)?;
+        let (model, end) = region(0, 1, layout.size(), layout.align())?;
+        let (bound, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
+        let (refs, _) = region(
+            end,
+            super::upload::MAX_TARGETS,
+            size_of::<&gpu::page_tables::Mapping>(),
+            align_of::<&gpu::page_tables::Mapping>(),
+        )?;
+        let base = self.metadata.as_ref().ok_or(Error::State)?.pointer();
+        let bound = base.add(bound).cast::<MappedPart>();
+        let refs = base.add(refs).cast::<&'static gpu::page_tables::Mapping>();
+        let mut count = 0;
+        for (i, p) in parts.iter().enumerate() {
+            bound.add(i).write(MappedPart {
+                source: p.source,
+                mapping: p.mapping,
+                more: p.more,
+            });
+            for mapping in core::iter::once(p.mapping).chain(p.more.iter().copied()) {
+                if count == super::upload::MAX_TARGETS {
+                    return Err(Error::Capacity);
+                }
+                refs.add(count).write(mapping);
+                count += 1;
+            }
+        }
+        let binding = NativeBinding::new(directory, core::slice::from_raw_parts(bound, 2));
+        self.model = Some(self.factory.bind_native(
+            binding,
+            core::slice::from_raw_parts_mut(base.add(model), layout.size()),
+        )?);
+        self.operands = core::slice::from_raw_parts(refs, count);
         Ok(())
     }
     /// One original map/fence or GPU Step action on the existing owner pass.

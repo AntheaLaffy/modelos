@@ -26,6 +26,8 @@ of reconstructing it from the stage name. First admission and suspended retry
 use the owner's same shortage query, including Upload's peer-reclaim decision.
 All stages borrow Body directly. It supplies one program payload view for
 both Image formats, and cache placement and upload use its retained cache state.
+Code binds the current tensor views through one entry on first activation and
+wake; the charged frame retains those views without a second parts handoff.
 Read records, Program entries and cached device demand share Body's one charged
 metadata frame for both formats. Code and placement borrow that same Program
 list; graph lifecycle state owns only mappings and their backing. RAM admission

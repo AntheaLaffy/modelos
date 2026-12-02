@@ -1460,7 +1460,7 @@ impl Owner {
             let Some(Ok(mut code)) = self.native_code.take() else {
                 unreachable!()
             };
-            match code.resume(body, tensors) {
+            match code.bind_model(body, tensors) {
                 Ok(()) => Ok(Some(code)),
                 Err(error) => Err((error, Some(code))),
             }
