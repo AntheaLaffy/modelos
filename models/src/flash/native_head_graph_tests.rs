@@ -62,8 +62,11 @@ impl Places for Ports<'_> {
         unreachable!()
     }
     fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
-        assert_eq!(role, flash::vocabulary::MTP_RESIDUAL);
-        Ok((self.0.virtual_address(), self.0.bytes()))
+        match role {
+            flash::vocabulary::MTP_RESIDUAL => Ok((self.0.virtual_address(), self.0.bytes())),
+            flash::vocabulary::NATIVE_TARGET_IDS => Ok((0xc000000000, 8 * 4)),
+            _ => unreachable!(),
+        }
     }
 }
 struct Observed {
@@ -199,9 +202,7 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
             let mut owner = Owner::new();
             let weights = weights(&model, &mut owner);
             let residual = owner.map(0xb800000000, 8 * 10240 * 4);
-            let mut bytes = std::vec![0;arch::GRAPH_BYTES];
-            let n = arch::decode_head(&model, &mut bytes).unwrap();
-            let graph = Graph::parse(&bytes[..n]).unwrap();
+            let graph = Graph::parse(model.architecture(6).unwrap()).unwrap();
             for rows in 1..=8 {
                 let mut offsets = [0; MAX_BUFFERS];
                 let n = graph.layout(rows, &mut offsets).unwrap();
@@ -222,10 +223,17 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
                         rows,
                         arena.virtual_address(),
                         core::convert::identity,
-                        |op, layer, rows, operands| slice.emit(op, layer, rows, operands),
+                        |op, layer, rows, operands| {
+                            if op == "mapped_i32" {
+                                assert_eq!(operands[0].value, arena.virtual_address() + offsets[B::IDS as usize]);
+                                assert_eq!(operands[1].value, 0xc000000000);
+                                assert_eq!(operands[0].bytes, u64::from(rows) * 4);
+                                Ok(())
+                            } else { slice.emit(op, layer, rows, operands) }
+                        },
                     )
                     .unwrap(),
-                    5
+                    6
                 );
                 let calls = slice.calls.borrow();
                 assert_eq!(calls.len(), if rows == 1 { 5 } else { 6 });

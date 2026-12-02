@@ -10,7 +10,7 @@ use crate::flash::{arch, native_commit, native_ple, Model};
 use core::alloc::Layout;
 use modelos_core::{
     memory::state::transfer::MappedRange,
-    model::graph::{Graph, Operand, Places, Writer, MAX_BUFFERS},
+    model::graph::{Graph, Places, MAX_BUFFERS},
     Error, Result,
 };
 #[derive(Clone, Copy)]
@@ -25,11 +25,8 @@ pub struct NativeWindowLayout {
     parsed: Span,
     input_host: Span,
     input_device: Span,
-    head_graph: Span,
     head_device: Span,
-    ple_graph: Span,
     ple_device: Span,
-    commit_graph: Span,
     commit_host: Span,
     commit_device: Span,
     target_host: Span,
@@ -52,23 +49,17 @@ impl NativeWindowLayout {
             append(&mut host, layout.host)?;
             append(&mut device, layout.device)?;
         }
-        let ple_graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
-        let mut raw = [0; arch::GRAPH_BYTES];
-        let n = native_ple::decode_ple(model, &mut raw)?;
-        let graph = Graph::parse(&raw[..n])?;
+        let graph = Graph::parse(model.architecture(7 + layers * 2)?)?;
         let mut offsets = [0; MAX_BUFFERS];
         let ple_device = append(
             &mut device,
             array::<u8>(graph.layout(capacity, &mut offsets)?)?,
         )?;
-        let head_graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
-        let n = Self::record_head(model, &mut raw)?;
-        let graph = Graph::parse(&raw[..n])?;
+        let graph = Graph::parse(model.architecture(6)?)?;
         let head_device = append(
             &mut device,
             array::<u8>(graph.layout(capacity, &mut offsets)?)?,
         )?;
-        let commit_graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
         let banks = model.live().slots.count;
         let records = u64::from(banks) * (u64::from(capacity) + 2);
         let commit_host = append(&mut host, array::<i32>(records)?)?;
@@ -90,19 +81,16 @@ impl NativeWindowLayout {
             parsed,
             input_host,
             input_device,
-            head_graph,
             head_device,
-            ple_graph,
             ple_device,
-            commit_graph,
             commit_host,
             commit_device,
             target_host,
             acceptance,
         })
     }
-    /// Write fixed PLE/head/Commit graphs once in charged activation storage.
-    /// Windows borrow these bytes while staging inputs and binding layer variants.
+    /// Retain Image graph views once in charged activation storage.
+    /// Windows borrow these declarations while staging inputs and binding layer variants.
     /// # Safety
     /// Exclusive charged storage, retained through all parsed graph/frame readers.
     pub(crate) unsafe fn initialize_graphs(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
@@ -132,33 +120,10 @@ impl NativeWindowLayout {
         }
         let base = cpu.as_mut_ptr();
         let parsed = base.add(self.parsed.offset as usize).cast::<([Graph<'_>; 3], [[u64; MAX_BUFFERS]; 2])>();
-        for (index, span) in [self.ple_graph, self.head_graph, self.commit_graph].into_iter().enumerate() {
-            let bytes = core::slice::from_raw_parts_mut(base.add(span.offset as usize), span.bytes as usize);
-            let used = match index {
-                0 => native_ple::decode_ple(model, bytes)?,
-                1 => Self::record_head(model, bytes)?,
-                _ => arch::graph_bytes(model, 8 + model.geometry().layers * 5, bytes)?,
-            };
-            core::ptr::addr_of_mut!((*parsed).0[index]).write(Graph::parse(&bytes[..used])?);
+        for (index, record) in [7 + self.layers * 2, 6, 8 + self.layers * 2].into_iter().enumerate() {
+            core::ptr::addr_of_mut!((*parsed).0[index]).write(Graph::parse(model.architecture(record)?)?);
         }
         Ok(())
-    }
-    fn record_head(model: &Model<'_>, bytes: &mut [u8]) -> Result<usize> {
-        let n = arch::decode_head(model, bytes)?;
-        let mut writer = Writer::<0, 8, 64, 1024>::new([]);
-        let mut buffers = [Operand::default(); 8];
-        writer.append(&Graph::parse(&bytes[..n])?, &[], &mut buffers)?;
-        writer.stage(
-            "mapped_i32", 0, 0, 0, 0, arch::segment::HEAD,
-            &[
-                buffers[arch::decode_head_buffer::IDS as usize],
-                Operand {
-                    kind: Operand::LIVE,
-                    index: crate::flash::vocabulary::NATIVE_TARGET_IDS,
-                },
-            ],
-        )?;
-        writer.finish(bytes)
     }
 }
 

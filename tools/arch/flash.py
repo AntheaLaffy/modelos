@@ -189,7 +189,10 @@ def draft(g, per_stream, cache):
 
 
 def native(g, layer, kind, pooled, block=4, head=None):
-    b, c, l = buffer, scalar, live
+    is_layer = kind in ('gdn', 'gdn-keep', 'qsa')
+    b = (lambda index: buffer(index + 5)) if is_layer else buffer
+    c = scalar
+    l = lambda index: buffer(3) if is_layer and index == 29 else live(index)
     n, hc, lr = (g[k] for k in ('n', 'hc', 'lr'))
     q, kv = g['heads'] * g['head_dim'], g['kv_heads'] * g['head_dim']
     row = lambda label, width: (label, 4, [ROWS, fact(width), ONE])
@@ -257,55 +260,61 @@ def native(g, layer, kind, pooled, block=4, head=None):
                    row('head_logits', 4), ('head_ids', 4, [ROWS, ONE, ONE])]
         operations = [('native_head_mix', [l(26), b(0), b(1), b(2), b(3)]),
                       *quantize(b(2), 4, n), mmvq(4, 6, role, 1),
-                      ('native_greedy', [b(6), b(7), c(vocab)])]
+                      ('native_greedy', [b(6), b(7), c(vocab)]),
+                      ('mapped_i32', [b(7), l(71)])]
         segment = 5
     names = ([('buffer', i) for i in range(3)] + [('stage', i) for i in range(3)]
              + [('buffer', i) for i in range(3, 5)] + [('stage', i) for i in range(3, 5)]
              if kind == 'prelude' else None)
-    return encode(facts, buffers, [(op, layer, layer, 0, 0, segment, ports)
-                                  for op, ports in operations], names)
-
-
-def native_ffn(g, layer):
-    b, c, l = buffer, scalar, live
-    n, hc, lr, ff = (g[k] for k in ('n', 'hc', 'lr', 'ff'))
-    rows = [('ffn_low', lr, 4), ('ffn_scales', hc, 4), ('ffn_injection', hc, 4),
-            ('ffn_mixed', n, 4), ('ffn_partials', hc * (2 * (lr + hc) + 1), 4),
-            ('router_logits', g['experts'], 4), ('route_ids', g['top_k'], 4),
-            ('route_weights', g['top_k'], 4), ('shared_q81', n // 32, 36),
-            ('shared_gate', ff, 4), ('shared_up', ff, 4), ('shared_hidden_q81', ff // 32, 36),
-            ('shared', n, 4), ('shared_scalar', 1, 4), ('expert_q81', n // 32, 36),
-            ('combined', n, 4)]
-    operations = [
-        ('native_hc', 1, [c(1), c(1), l(49), *map(b, range(5)), l(50), l(51)]),
-        ('native_mmvf', 1, [b(3), b(5), c(27), c(0)]),
-        ('native_router', 1, [b(5), b(6), b(7)]),
-        ('resident_plan', 1, [b(6)]), ('route_readback', 1, [b(6), l(6)]),
-        ('join', 9, [c(0), l(6), l(8), l(9), c(g['top_k']), c(g['experts'])]),
-        ('native_expert_input', 2, [b(3)]), ('native_quantize', 2, [b(3), b(8), c(n)]),
-        ('native_mmvq', 2, [b(8), c(0), b(9), c(29), c(0)]),
-        ('native_mmvq', 2, [b(8), c(0), b(10), c(30), c(0)]),
-        ('native_shared_swiglu', 2, [b(9), b(10), b(11)]),
-        ('native_mmvq', 2, [b(11), c(0), b(12), c(31), c(0)]),
-        ('native_mmvf', 2, [b(3), b(13), c(28), c(0)]),
-        ('native_shared_scale', 2, [b(13), b(12)]),
-        ('native_expert_quantize', 2, [b(3), b(14), c(n)]),
-        ('expert_groups', 7, [l(0), l(8), l(9)]),
-        ('native_combine', 3, [l(4), b(7), b(12), b(15)])]
-    if layer == 0 or layer + 1 == g['layers']:
-        operations += [('native_hc_write', 3, [l(49), b(15), b(2)])]
-    return encode([], [(name, size, [ROWS, constant(width), ONE]) for name, width, size in rows],
-                  [(op, layer, layer, 0, 0, segment, ports) for op, segment, ports in operations])
-
-
-def attention_read(g, layer):
-    rows = [('attn_low', g['lr']), ('attn_scales', g['hc']), ('attn_injection', g['hc']),
-            ('attn_mixed', g['n']), ('attn_partials', g['hc'] * (2 * (g['lr'] + g['hc']) + 1))]
-    ports = [scalar(0), scalar(int(layer > 1)), live(49), *map(buffer, range(5))]
-    if layer > 1:
-        ports += [live(50), live(51)]
-    return encode([], [(name, 4, [ROWS, constant(width), ONE]) for name, width in rows],
-                  [('native_hc', layer, layer, 0, 0, 0, ports)])
+    stages = [(op, layer, layer, 0, 0, segment, ports) for op, ports in operations]
+    if is_layer:
+        # Resolve immutable dimensions and ports while declaring the Image,
+        # not when the runtime binds a window to the OS composer.
+        buffers = [(label, size, [constant(facts[t[1]]) if t[0] == 2 else t for t in dims])
+                   for label, size, dims in buffers]
+        ffn = 5 + len(buffers)
+        owner_ports = [ffn + i for i in (15, 2, 14, 6, 7)]
+        owner_ports += [5 + i for i in ((2, 8) if kind == 'qsa' else (2, 4, 5, 6, 3, 7))]
+        rows = [('attn_low', g['lr']), ('attn_scales', g['hc']), ('attn_injection', g['hc']),
+                ('attn_mixed', g['n']), ('attn_partials', g['hc'] * (2 * (g['lr'] + g['hc']) + 1))]
+        ports = [scalar(0), scalar(int(layer > 1)), live(49), *map(buffer, range(5))]
+        if layer > 1:
+            ports += [live(50), live(51)]
+        hc_buffers = [(name, 4, [ROWS, constant(width), ONE]) for name, width in rows]
+        hc_stages = [('native_hc', layer, layer, 0, 0, 0, ports)]
+        b = lambda index: buffer(ffn + index)
+        c = scalar
+        l = lambda index: buffer(ffn - 1) if index == 50 else buffer(2) if index == 51 else live(index)
+        ff = g['ff']
+        rows = [('ffn_low', lr, 4), ('ffn_scales', hc, 4), ('ffn_injection', hc, 4),
+                ('ffn_mixed', n, 4), ('ffn_partials', hc * (2 * (lr + hc) + 1), 4),
+                ('router_logits', g['experts'], 4), ('route_ids', g['top_k'], 4),
+                ('route_weights', g['top_k'], 4), ('shared_q81', n // 32, 36),
+                ('shared_gate', ff, 4), ('shared_up', ff, 4), ('shared_hidden_q81', ff // 32, 36),
+                ('shared', n, 4), ('shared_scalar', 1, 4), ('expert_q81', n // 32, 36),
+                ('combined', n, 4)]
+        operations = [
+            ('native_hc', 1, [c(1), c(1), l(49), *map(b, range(5)), l(50), l(51)]),
+            ('native_mmvf', 1, [b(3), b(5), c(27), c(0)]),
+            ('native_router', 1, [b(5), b(6), b(7)]),
+            ('resident_plan', 1, [b(6)]), ('route_readback', 1, [b(6), l(6)]),
+            ('join', 9, [c(0), l(6), l(8), l(9), c(g['top_k']), c(g['experts'])]),
+            ('native_expert_input', 2, [b(3)]), ('native_quantize', 2, [b(3), b(8), c(n)]),
+            ('native_mmvq', 2, [b(8), c(0), b(9), c(29), c(0)]),
+            ('native_mmvq', 2, [b(8), c(0), b(10), c(30), c(0)]),
+            ('native_shared_swiglu', 2, [b(9), b(10), b(11)]),
+            ('native_mmvq', 2, [b(11), c(0), b(12), c(31), c(0)]),
+            ('native_mmvf', 2, [b(3), b(13), c(28), c(0)]),
+            ('native_shared_scale', 2, [b(13), b(12)]),
+            ('native_expert_quantize', 2, [b(3), b(14), c(n)]),
+            ('expert_groups', 7, [l(0), l(8), l(9)]),
+            ('native_combine', 3, [l(4), b(7), b(12), b(15)])]
+        if layer == 0 or layer + 1 == g['layers']:
+            operations += [('native_hc_write', 3, [l(49), b(15), b(2)])]
+        ffn_buffers = [(name, size, [ROWS, constant(width), ONE]) for name, width, size in rows]
+        ffn_stages = [(op, layer, layer, 0, 0, segment, ports) for op, segment, ports in operations]
+        return encode(owner_ports, hc_buffers + buffers + ffn_buffers, hc_stages + stages + ffn_stages)
+    return encode(facts, buffers, stages, names)
 
 
 def ple(g):
@@ -337,11 +346,8 @@ def records(geometry, pooled, *, block=4, head=None):
               native(geometry, 0, 'head', pooled, head=head)]
     for layer in range(geometry['layers']):
         qsa = layer % geometry['attention_interval'] == geometry['attention_interval'] - 1
-        graphs += [b'' if qsa else native(geometry, layer, kind, pooled)
-                   for kind in ('gdn', 'gdn-keep')]
-        graphs += [native(geometry, layer, 'qsa', pooled, block) if qsa else b'']
-    graphs += [native_ffn(geometry, layer) for layer in range(geometry['layers'])]
-    graphs += [attention_read(geometry, layer) for layer in range(geometry['layers'])]
+        graphs += [native(geometry, layer, 'qsa' if qsa else 'gdn', pooled, block),
+                   b'' if qsa else native(geometry, layer, 'gdn-keep', pooled)]
     return graphs + [ple(geometry), commit(geometry)]
 
 

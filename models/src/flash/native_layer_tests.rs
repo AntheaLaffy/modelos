@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use crate::flash::{Model, arch::segment, vocabulary as V};
 use core::cell::RefCell;
 use modelos_core::model::graph::{self, Places, Resolved, MAX_BUFFERS};
 use std::vec::Vec;
@@ -39,11 +40,11 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
                         if commit && rows != 1 {
                             continue;
                         }
-                        let mut bytes = std::vec![0;GRAPH_BYTES];
-                        let (n, ports) =
-                            decode_layer(&model, layer, commit, &mut bytes).unwrap();
-                        let graph = Graph::parse(&bytes[..n]).unwrap();
-                        assert_eq!(graph.facts(), 0);
+                        let qsa = g.is_qsa(layer);
+                        let graph = Graph::parse(model.architecture(
+                            7 + layer * 2 + u32::from(commit && !qsa)
+                        ).unwrap()).unwrap();
+                        let ports = NativeLayerBuffers::parse(&graph).unwrap();
                         let mut offsets = [0; MAX_BUFFERS];
                         let arena = 0xd000000000;
                         graph.layout(rows, &mut offsets).unwrap();
@@ -179,4 +180,14 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[test]
+fn image_layer_ports_reject_buffer_indices_outside_the_record() {
+    let data = crate::flash::runtime::tests::physical_parts().unwrap();
+    let model = Model::parse(&data).unwrap();
+    let mut bytes = model.architecture(7).unwrap().to_vec();
+    bytes[32..36].copy_from_slice(&u32::MAX.to_le_bytes());
+    let graph = Graph::parse(&bytes).unwrap();
+    assert!(NativeLayerBuffers::parse(&graph).is_err());
 }

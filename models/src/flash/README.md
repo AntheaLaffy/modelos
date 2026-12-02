@@ -10,9 +10,11 @@ directory records produced by `tools/arch/flash.py`. Activation borrows the
 prompt graph; E-9 binds capacity and unit-count facts to its recorded template.
 Model initialization parses the four immutable E-9 declarations once; prompt
 chunks and recordings attach their changing facts to those retained views.
-Native fragments retain their declared layer and ports when the common Writer
-assembles a layer/front. These declarations are read from the Image at runtime. Native layer and Commit
-assembly select their Image graph indices directly. Matrix parameter encoding
+Each native layer record already connects HC, GDN/QSA and FFN, with its
+owner buffer ports in the graph facts. GDN declares both Commit variants;
+QSA shares one graph. The head includes its output copy. Activation retains
+borrowed Image graph views and the existing OS composer lowers them directly.
+Matrix parameter encoding
 uses the supplied bound geometry and operand addresses in the original ABI.
 Expert catalogue parsing bounds each Image record array. Source slicing uses
 the retained Format and source records directly.

@@ -119,7 +119,8 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             let keep = window
                                 .places(&Base, Stage::Body { ids: (0, 0) })
                                 .live(layer, V::GDN_KEEP).unwrap().0;
-                            assert!(keep > prior_host_end);
+                            assert!(keep >= prior_host_end);
+                            assert!(keep + 4 <= frame.host.address() + frame.layout.host.size() as u64);
                             prior_host_end =
                                 frame.host.address() + frame.layout.host.size() as u64;
                             let places = window.places(&Base, Stage::Body { ids: (0, 0) });

@@ -5,13 +5,13 @@
 //!
 //! The directory holds the complete prompt, E-9 and native attention/head
 //! declarations. Only row capacity and unit-count facts vary at recording;
-//! native fragments are copied into the common Writer's charged assembly
-//! storage. Kernel ABI lowering remains in `flash::vocabulary`.
+//! connected native graphs and owner ports are borrowed from the Image.
+//! Kernel ABI lowering remains in `flash::vocabulary`.
 use super::Model;
 use modelos_core::model::graph::{Operand, ShapeClassId};
 use modelos_core::{Error, Result};
 
-/// Charged assembly scratch for one declared Flash graph fragment.
+/// Charged scratch for the prelude's capacity-bound declaration.
 pub const GRAPH_BYTES: usize = 16 << 10;
 /// The Image's complete Flash execution graph at its declared row capacity.
 pub const EXECUTION_CLASS: ShapeClassId = ShapeClassId(1);
@@ -129,9 +129,11 @@ pub mod window_input {
 /// Decode's input copies, native embedding and stream broadcast. The two
 /// compute stages name original kernels in the registered Image vocabulary.
 pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Result<usize> {
-    let bytes = graph_bytes(model, 5, out)?;
-    out[32..36].copy_from_slice(&max_rows.to_le_bytes());
-    Ok(bytes)
+    let graph = model.architecture(5)?;
+    let destination = out.get_mut(..graph.len()).ok_or(Error::Capacity)?;
+    destination.copy_from_slice(graph);
+    destination[32..36].copy_from_slice(&max_rows.to_le_bytes());
+    Ok(graph.len())
 }
 
 /// A native GDN layer's frame. QKV and convolved rows remain owned until
@@ -226,19 +228,4 @@ pub mod decode_head_buffer {
     pub const INTERLEAVED: u32 = 5;
     pub const LOGITS: u32 = 6;
     pub const IDS: u32 = 7;
-}
-
-/// Original final mixer, native head projection and greedy pick. Row
-/// selection comes from the Image's original-library MMVQ binding.
-pub fn decode_head(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
-    graph_bytes(model, 6, out)
-}
-
-/// Copy a declared fragment into the caller's charged assembly storage.
-/// Native layer/front assembly uses the common graph Writer's port binding.
-pub(super) fn graph_bytes(model: &Model<'_>, index: u32, out: &mut [u8]) -> Result<usize> {
-    let graph = model.architecture(index)?;
-    let destination = out.get_mut(..graph.len()).ok_or(Error::Capacity)?;
-    destination.copy_from_slice(graph);
-    Ok(graph.len())
 }

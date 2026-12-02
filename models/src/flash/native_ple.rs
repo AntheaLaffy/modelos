@@ -334,6 +334,3 @@ pub mod decode_ple_buffer {
     pub const CONV: u32 = 7;
     pub const SNAPSHOTS: u32 = 8;
 }
-pub fn decode_ple(model: &Model<'_>, out: &mut [u8]) -> modelos_core::Result<usize> {
-    super::arch::graph_bytes(model, 7 + model.geometry().layers * 5, out)
-}

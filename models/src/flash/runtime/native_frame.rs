@@ -3,8 +3,7 @@
 //! remain with the activation, Walk and common Step.
 use super::composition::Span;
 use crate::flash::{
-    arch,
-    native_layer::{self, NativeLayerBuffers},
+    native_layer::NativeLayerBuffers,
     native_moe::GroupWork,
     Model,
 };
@@ -24,7 +23,6 @@ pub(crate) struct NativeLayerLayout {
     pub ports: NativeLayerBuffers,
     arena: Span,
     hidden: Span,
-    graph: Span,
     /// The GDN self-commit keep word; the routing, the expert input and the
     /// routed rows live in the walk's ports.
     keep: Span,
@@ -50,9 +48,8 @@ impl NativeLayerLayout {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let mut raw = [0; arch::GRAPH_BYTES];
-        let (n, ports) = native_layer::decode_layer(model, layer, false, &mut raw)?;
-        let graph = Graph::parse(&raw[..n])?;
+        let graph = Graph::parse(model.architecture(7 + layer * 2)?)?;
+        let ports = NativeLayerBuffers::parse(&graph)?;
         let mut offsets = [0; MAX_BUFFERS];
         let arena_bytes = graph.layout(capacity, &mut offsets)?;
         let empty = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
@@ -66,9 +63,6 @@ impl NativeLayerLayout {
             )?,
         )?;
         let mut host = empty;
-        // Only GDN has a self-commit branch; QSA shares it across both modes.
-        let variants = if ports.gdn_commit.is_some() { 2 } else { 1 };
-        let graph = append(&mut host, array::<u8>(variants * arch::GRAPH_BYTES as u64)?)?;
         let keep = append(&mut host, array::<i32>(1)?)?;
         Ok(Self {
             layer,
@@ -78,21 +72,14 @@ impl NativeLayerLayout {
             ports,
             arena,
             hidden,
-            graph,
             keep,
         })
     }
-    pub(super) fn initialize_graphs<'a>(&self, model: &Model<'_>, cpu: &'a mut [u8]) -> Result<[Graph<'a>; 2]> {
-        if cpu.len() != self.host.size() { return Err(Error::Invalid); }
+    pub(super) fn initialize_graphs<'a>(&self, model: &Model<'a>, cpu: &mut [u8]) -> Result<[Graph<'a>; 2]> {
         cpu[self.keep.offset as usize..][..4].copy_from_slice(&1u32.to_ne_bytes());
-        let graphs = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
-        graphs.fill(0);
-        for (variant, bytes) in graphs.chunks_exact_mut(arch::GRAPH_BYTES).enumerate() {
-            native_layer::decode_layer(model, self.layer, variant != 0, bytes)?;
-        }
-        let first = Graph::parse(&graphs[..arch::GRAPH_BYTES])?;
-        let second = if graphs.len() > arch::GRAPH_BYTES {
-            Graph::parse(&graphs[arch::GRAPH_BYTES..])?
+        let first = Graph::parse(model.architecture(7 + self.layer * 2)?)?;
+        let second = if self.ports.gdn_commit.is_some() {
+            Graph::parse(model.architecture(8 + self.layer * 2)?)?
         } else { first };
         Ok([first, second])
     }

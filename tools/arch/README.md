@@ -26,12 +26,14 @@ its rows, requests and outputs through `Graph::with_facts`.
 `flash.py` declares Flash's buffers, ports and stage selectors as data in the
 same MOSARC01 format. The Image builder writes the records into its directory:
 prompt at index 0, the two hidden-normalization E-9 forms (prefix/full) at 1–4,
-native prelude at 5, head at 6, then three records per layer (GDN without/with
-solo Commit, QSA). After the attention records come one FFN record per layer,
-one attention-HC record per layer, then PLE and accepted-prefix Commit. Thus
-FFN starts at `7 + 3 * layers`, HC at `7 + 4 * layers`, PLE at
-`7 + 5 * layers`, and Commit follows PLE. An inapplicable attention form has
-no record bytes. Native
+native prelude at 5, head including its output copy at 6, then two connected
+HC/attention/FFN graphs per layer (without/with solo GDN Commit). A QSA layer
+uses its first record for both modes; its second record is empty. Layer graph
+facts declare combined, injection, Expert input, route IDs, route weights,
+then GDN QKV/convolved/gate/beta/Z/value or QSA index-key/snapshot ports.
+PLE starts at `7 + 2 * layers`, followed by accepted-prefix Commit. Runtime
+borrows these final graphs without appending stages or rebinding graph ports.
+Native
 prelude replaces its row-capacity fact; E-9 replaces its capacity, quantized
 extent, stream count and unit-count facts. Its topology remains in the Image.
 
