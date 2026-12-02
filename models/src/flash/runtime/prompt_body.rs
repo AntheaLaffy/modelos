@@ -206,7 +206,7 @@ impl<'a> FlashSlot<'a> {
         if self.copy.is_some() {
             return Ok(());
         }
-        let c = self.composition.unwrap();
+        let c = self.composition;
         let mut lease = match self.copy_lease.take() {
             Some(lease) => lease,
             None => checkout().ok_or(Error::State)?,
@@ -244,12 +244,12 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let model = self.model();
+        let model = self.model;
         let layers = model.experts().layers() as usize;
         if layers == 0 || layers > MAX_LAYERS || nodes.len() < 2 {
             return Err(Error::Capacity);
         }
-        let c = self.composition.ok_or(Error::State)?;
+        let c = self.composition;
         let roles = model.live().roles;
         let mappings = self.mappings;
         let word = |va| -> Result<&'a AtomicU32> {
@@ -274,7 +274,7 @@ impl<'a> FlashSlot<'a> {
             pointer.write(PromptBody {
                 composition: c,
                 model,
-                resident: self.resident.as_ref().ok_or(Error::State)?,
+                resident: &self.resident,
                 filler,
                 operands: r.operands,
                 rows: r.rows,

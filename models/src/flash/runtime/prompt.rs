@@ -90,7 +90,7 @@ impl<'a> FlashSlot<'a> {
         &self,
         copies: &[CopyOperands],
     ) -> Result<(CoherentFlag<'a>, *const Move)> {
-        let c = self.composition.ok_or(Error::State)?;
+        let c = self.composition;
         let span = c.host(HostBuffer::Prelude)?;
         let at = unsafe { c.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         let flag = unsafe {
@@ -120,7 +120,7 @@ impl<'a> FlashSlot<'a> {
         batch: &[Work],
         round: modelos_core::engine::policy::StepRound,
     ) -> Result<Option<usize>> {
-        if round != modelos_core::engine::policy::StepRound::Prefill || self.composition.is_none() {
+        if round != modelos_core::engine::policy::StepRound::Prefill {
             return Ok(None);
         }
         let work = batch[0];
@@ -138,9 +138,9 @@ impl<'a> FlashSlot<'a> {
         let Some(binding) = self.state_bank(bank) else {
             return Ok(None);
         };
-        Ok((self.model().prompt_bank_supported(binding)?
+        Ok((self.model.prompt_bank_supported(binding)?
             && work.count != 0
-            && work.count <= self.composition.unwrap().layout().rows
+            && work.count <= self.composition.layout().rows
             && work.position as usize + (work.count as usize) < r.count).then_some(bank))
     }
     /// Prepare row data for the Instance's retained Programs. Prompt, window
@@ -168,13 +168,13 @@ impl<'a> FlashSlot<'a> {
         let bank = plan
             .as_ref()
             .map_or_else(|| prompt_bank.unwrap(), |p| p.groups[0].unwrap().bank);
-        let frame = self.native_execution.ok_or(Error::State)?;
-        let c = self.composition.ok_or(Error::State)?;
+        let frame = self.native_execution;
+        let c = self.composition;
         let operands = c.operand_mappings();
         let inputs = if prompt {
             Some(unsafe {
                 c.prompt_inputs(
-                    self.model(),
+                    self.model,
                     &retained.prompt[..retained.count],
                     work.position,
                     work.count,
@@ -187,7 +187,7 @@ impl<'a> FlashSlot<'a> {
             .as_ref()
             .map(|plan| unsafe {
                 frame.window_rows(
-                    self.model(),
+                    self.model,
                     &plan.tokens[..plan.rows as usize],
                     &plan.positions[..plan.rows as usize],
                     solo && plan.rows == 1,
@@ -236,10 +236,10 @@ impl<'a> FlashSlot<'a> {
             .as_ref()
             .is_some_and(|p| p.groups[..p.count].iter().flatten().any(|g| !g.known));
         self.serial = serial;
-        let draft = if prompt && self.model().composed_draft_declared()? {
-            let window = self.model().live().window_cells(self.model().slot_data)?;
+        let draft = if prompt && self.model.composed_draft_declared()? {
+            let window = self.model.live().window_cells(self.model.slot_data)?;
             let first_needed = if window > 0 { (retained.count as u64).saturating_sub(window.saturating_add(64)) } else { 0 };
-            unsafe { c.draft_round(self.model(), work, first_needed, self.model().prompt().weights().draft_options().unwrap(), None) }?
+            unsafe { c.draft_round(self.model, work, first_needed, self.model.prompt().weights().draft_options().unwrap(), None) }?
         } else { None };
         let mut fronts = [const { None }; MAX_WINDOW];
         if let (Some(plan), Some(window)) = (plan.as_ref(), window) {
@@ -270,8 +270,8 @@ impl<'a> FlashSlot<'a> {
                 tail.generated += 1;
             }
         }
-        let graphs = &self.model().image().graphs;
-        let captured = if solo && bank == 0 && graphs.captured() && self.model().live().max_tokens <= MAX_WINDOW as u32 {
+        let graphs = &self.model.image().graphs;
+        let captured = if solo && bank == 0 && graphs.captured() && self.model.live().max_tokens <= MAX_WINDOW as u32 {
             (0..graphs.count()).find(|&index| graphs.get(index).is_ok_and(|t|
                 t.kind() == modelos_core::image::TEMPLATE_WINDOW && t.rows() == rows))
         } else { None };
@@ -280,8 +280,8 @@ impl<'a> FlashSlot<'a> {
             captured,
             banked: plan.filter(|_| !solo),
             device_plan: captured.is_none() && !prompt && self.filler.is_some_and(|filler|
-                filler.resident.get() == self.model().experts().layers() * self.model().experts().experts())
-                && (0..self.model().experts().layers()).all(|layer| unsafe {
+                filler.resident.get() == self.model.experts().layers() * self.model.experts().experts())
+                && (0..self.model.experts().layers()).all(|layer| unsafe {
                     c.join_bank().layer(layer).strategy == modelos_core::model::join::Strategy::Resident
                 }),
             operands,
@@ -304,8 +304,8 @@ impl<'a> FlashSlot<'a> {
         filler.open_round(solo && !prompt, decode, prompt);
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
         let ple_output = if captured.is_some() {
-            let role = self.model().live().roles.ple;
-            host_view(self.model(), operands, role.va, role.bytes)?.cast()
+            let role = self.model.live().roles.ple;
+            host_view(self.model, operands, role.va, role.bytes)?.cast()
         } else { ple.1 };
         unsafe { filler.start_prompt_inputs(ple.0, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
@@ -345,7 +345,7 @@ impl<'a> FlashSlot<'a> {
         let (copied, _) = self.prelude_copies(counter.as_ref().map_or(&[], |copy| &copy[..]))?;
         let copied = Some(&copied);
         let pass = if round.phase == Phase::Prompt { 2 } else { usize::from(round.device_plan) };
-        let context = self.storage.as_ref().ok_or(Error::State)?;
+        let context = &self.storage;
         let shape = ProgramShape {
             bank: round.bank,
             captured: round.captured,
@@ -380,9 +380,9 @@ impl<'a> FlashSlot<'a> {
         // same Program's Commit suffix.
         if let (Some(window), Some(plan)) = (round.window, round.banked.as_ref().filter(|_| round.phase == Phase::Body)) {
             let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| plan.groups[i].map_or(0, |g| g.rows));
-            unsafe { window.prepare_banked_commit(banks, &keeps[..plan.count], self.composition.unwrap()) }?;
+            unsafe { window.prepare_banked_commit(banks, &keeps[..plan.count], self.composition) }?;
         }
-        let frame = self.native_execution.ok_or(Error::State)?;
+        let frame = self.native_execution;
         let preparation = frame.preparation();
         let slot = preparation.slots().reserve().ok_or(Error::State)?;
         let (mut commands, _) = unsafe { preparation.slot_recording_storage(&slot, context.windows, context.local) }?;
@@ -393,7 +393,7 @@ impl<'a> FlashSlot<'a> {
         let mut batches = Vec::new();
         if let Some(draft) = &round.draft {
             for batch in draft.clone() {
-                let prepared = unsafe { draft.prepare(batch, self.model(), round.operands, self.composition.unwrap().layout().units) }?;
+                let prepared = unsafe { draft.prepare(batch, self.model, round.operands, self.composition.layout().units) }?;
                 if cached.is_none() { batches.push(prepared); }
             }
         }
@@ -401,10 +401,10 @@ impl<'a> FlashSlot<'a> {
             installed
         } else {
             slot.begin_recording();
-            let c = self.composition.ok_or(Error::State)?;
+            let c = self.composition;
             let registry = self.registry;
             // Group operands are recording metadata; replay only supplies table data.
-            let model = self.model();
+            let model = self.model;
             let layers = if matches!(round.phase, Phase::Body | Phase::Prompt) {
                 model.experts().layers() as usize
             } else { 0 };
@@ -497,7 +497,7 @@ impl<'a> FlashSlot<'a> {
             };
             let compiled = if let Some(window) = round.window {
                 (|| {
-                    let roles = self.model().live().roles;
+                    let roles = self.model.live().roles;
                     let body = window.places(
                         c,
                         Stage::Body {
@@ -512,7 +512,7 @@ impl<'a> FlashSlot<'a> {
                         .chain(round.native_tail.iter().flat_map(|tail| tail.parts.iter().flatten())
                             .map(|frame| (frame, frame.chain_input(), banks, u32::MAX)));
                     let mtp_places = mtp.clone().map(|(frame, input, _, _)| {
-                        frame.places(self.model(), round.operands, input?)
+                        frame.places(self.model, round.operands, input?)
                     }).collect::<Result<Vec<_>>>().map_err(|_| modelos_core::gpu::Error::Invalid)?;
                     let mut parts: [Option<Part<'_, 'a>>; 4 + crate::flash::walk::MAX_LAYERS + 2 * MAX_WINDOW] =
                         [const { None }; 4 + crate::flash::walk::MAX_LAYERS + 2 * MAX_WINDOW];
@@ -526,7 +526,7 @@ impl<'a> FlashSlot<'a> {
                         places: prelude,
                     });
                     let segments = segments & !(1 << S::PRELUDE);
-                    let count = self.model().experts().layers() as usize;
+                    let count = self.model.experts().layers() as usize;
                     if count > crate::flash::walk::MAX_LAYERS {
                         return Err(modelos_core::gpu::Error::Bounds);
                     }
@@ -584,7 +584,7 @@ impl<'a> FlashSlot<'a> {
                             places: crate::flash::vocabulary::PlanPlaces::new(places),
                         });
                     }
-                    self.model().compile_graph(
+                    self.model.compile_graph(
                         parts.iter().flatten(), plans, None, registry, &mut storage,
                         round.operands, copied, round.captured.map(|index| (index, &window)),
                     )
@@ -596,7 +596,7 @@ impl<'a> FlashSlot<'a> {
                         .as_ref()
                         .ok_or(modelos_core::gpu::Error::Invalid)?;
                     let mut parts = Vec::new();
-                    for layer in 0..self.model().experts().layers() {
+                    for layer in 0..self.model.experts().layers() {
                         parts.push(Part {
                             banks,
                             rows: round.rows,
@@ -617,7 +617,7 @@ impl<'a> FlashSlot<'a> {
                             places: crate::flash::vocabulary::PlanPlaces::new(batch),
                         });
                     }
-                    self.model().compile_graph(
+                    self.model.compile_graph(
                         &parts,
                         plans,
                         Some(inputs.positions),
@@ -761,7 +761,7 @@ impl<'a> FlashSlot<'a> {
         }
         unsafe { self.filler.ok_or(Error::State)?.finish_prompt_inputs() }?;
         if r.device_plan {
-            let model = self.model.ok_or(Error::State)?;
+            let model = self.model;
             let error = ram_view(self.mappings, model.live().roles.plan_err.va, 4)?;
             if unsafe { &*error.cast::<AtomicU32>() }.swap(0, core::sync::atomic::Ordering::AcqRel) != 0 {
                 return Err(Error::Engine);

@@ -27,7 +27,7 @@ impl<'a> FlashSlot<'a> {
         use modelos_core::{
             resources::{Producer, Release, Rows},
         };
-        let model = self.model();
+        let model = self.model;
         let layers = model.experts().layers() as usize;
         let helpers = if r.device_plan { 0 } else { self.cpu.as_ref().map_or(0, CpuRings::helpers) };
         if layers == 0 || layers > MAX_LAYERS {

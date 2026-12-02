@@ -61,8 +61,9 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
         unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
         {
             let (composition, native) = frame.finish(graph, MappedRange::new(&workspace, 0, layout.workspace.size() as u64)).unwrap();
-            let mut slot = FlashSlot::device_less(Some(&model));
-            slot.composition = Some(&composition);
+            let native_owner = std::boxed::Box::into_raw(std::boxed::Box::new(native));
+            let native = unsafe { &*native_owner };
+            let mut slot = FlashSlot::device_less(&model, &composition, native);
             slot.borrow_copy(&mut || unsafe { pool.take(false) }).unwrap();
             assert!(unsafe { pool.take(false) }.is_none());
             let (_, plan) = slot.prelude_copies(&[]).unwrap();
@@ -78,13 +79,6 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert_eq!(slot.retire(proof, &mut []), Err(Error::State));
             assert!(slot.copy.is_none());
             assert!(slot.copy_lease.is_none());
-            let mut next = FlashSlot::device_less(Some(&model));
-            next.composition = Some(&composition);
-            next.borrow_copy(&mut || unsafe { pool.take(false) }).unwrap();
-            next.release_copy().unwrap();
-            let lease = unsafe { pool.take(false) }.unwrap();
-            assert_eq!(lease.id(), 7);
-            unsafe { lease.release() }.ok().unwrap();
             let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
             let copies: [_; MAX_COPIES] = core::array::from_fn(|i| CopyOperands {
                 source: 0x100000 + i as u64 * 4096,
@@ -170,6 +164,15 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
                 }
             }
+            drop(slot);
+            let mut next = FlashSlot::device_less(&model, &composition, native);
+            next.borrow_copy(&mut || unsafe { pool.take(false) }).unwrap();
+            next.release_copy().unwrap();
+            let lease = unsafe { pool.take(false) }.unwrap();
+            assert_eq!(lease.id(), 7);
+            unsafe { lease.release() }.ok().unwrap();
+            drop(next);
+            unsafe { drop(std::boxed::Box::from_raw(native_owner)) };
         }
         owner.retire(workspace);
         owner.retire(host);

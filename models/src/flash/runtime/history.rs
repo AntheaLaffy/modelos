@@ -108,7 +108,7 @@ impl super::FlashSlot<'_> {
         use modelos_core::model::StateCopy;
         let index = self.slot(work)?;
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
-        let frame = self.native_execution.ok_or(Error::State)?;
+        let frame = self.native_execution;
         if let StateCopy::Restore(version) = copy {
             let key = request
                 .prompt

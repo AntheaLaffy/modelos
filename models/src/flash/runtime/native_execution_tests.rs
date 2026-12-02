@@ -79,14 +79,11 @@ with patch.object(flash_image,'directory',configured):
         let device=owner.map(0xb400000000,layout.workspace.size() as u64);
         let mut arguments=unsafe { NativeExecutionArguments::initialize(layout,&model,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
-        let (_,frame)=arguments.finish(graph,full(&device)).unwrap();
+        let (composition,frame)=arguments.finish(graph,full(&device)).unwrap();
+        let frame_owner = std::boxed::Box::into_raw(std::boxed::Box::new(frame));
+        let frame = unsafe { &*frame_owner };
         assert!(frame.version(0).is_none() && frame.version(1).is_none());
-        let mut slot=super::super::FlashSlot::device_less(Some(&model));
-        slot.native_execution = Some(&frame);
-    slot.sequences = core::array::from_fn(|index| {
-        (index < frame.layout().banks as usize)
-            .then(|| unsafe { frame.request_sequence(index) })
-    });
+        let mut slot=super::super::FlashSlot::device_less(&model, &composition, frame);
         slot.load(&modelos_core::Image::declared(&model.facts().envelope(), 0, false).unwrap()).unwrap();
         let work=|id| Work { handle:modelos_core::resources::Handle {slot:id },request:id,position:0,token:17,count:1 };
         let mut first:Vec<_>=(0..32767).map(|i|17+i%97).collect();
@@ -122,7 +119,7 @@ with patch.object(flash_image,'directory',configured):
         }
         // A committed consumed prefix and its retained key extend beyond the
         // old inline limit. No state tensor or GPU completion is emulated.
-        let record=unsafe { slot.native_execution.unwrap().version_record(0) };
+        let record=unsafe { slot.native_execution.version_record(0) };
         assert_eq!(unsafe { modelos_core::memory::state::initialize(record) },0);
         let inputs:Vec<_>=slot.prompt(work(1)).unwrap()[..16384].iter().map(|&t|t as i32).collect();
         let commit=modelos_core::memory::state::Commit {version:record,tokens:inputs.as_ptr(),keep:16384,position:0};
@@ -204,7 +201,7 @@ with patch.object(flash_image,'directory',configured):
         assert!(native.saved().is_none());
         banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);
         crate::flash::runtime::prompt::native_batch::tests::exercise(&model,&native,&banks,&maps,cpu,full(&host),full(&device));
-        drop(native);
+        unsafe { drop(std::boxed::Box::from_raw(frame_owner)) };
         drop(banks);unsafe { model.release_native_state(); }
         owner.retire(state_kv);owner.retire(state_device);owner.retire(state_host);
         unsafe { dealloc(state_cpu,state_layout.metadata); }

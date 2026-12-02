@@ -81,13 +81,7 @@ pub(in crate::flash::runtime) fn exercise(
     let publication_batches: [[Work; 1]; 3] = core::array::from_fn(|mode| [Work {
         request: 10 + mode as u32, position: u32::from(mode == 2), count: 2, ..works[0]
     }]);
-    let mut slot = FlashSlot::device_less(Some(model));
-    slot.native_execution = Some(native);
-    slot.composition = Some(&composition);
-    slot.sequences = core::array::from_fn(|index| {
-        (index < native.layout().banks as usize)
-            .then(|| unsafe { native.request_sequence(index) })
-    });
+    let mut slot = FlashSlot::device_less(model, &composition, native);
     let mut bindings = [None; MAX_REQUESTS];
     bindings[0] = Some(&banks[0]);
     bindings[1] = Some(&banks[1]);
@@ -114,7 +108,7 @@ pub(in crate::flash::runtime) fn exercise(
         .iter()
         .flatten()
         .all(|r| r.bank.is_none() && slot.request_version(r).position == 0));
-    let frame = slot.native_execution.unwrap();
+    let frame = slot.native_execution;
     frame.history().truncate(0, 0);
     frame.history().truncate(1, 0);
     let window =
@@ -163,7 +157,7 @@ pub(in crate::flash::runtime) fn exercise(
     let mut output = [0xdeadbeef; 2];
     assert_eq!(slot.publish_native_batch(&mut output), Err(Error::Invalid));
     assert_eq!(output, [0xdeadbeef; 2]);
-    let frame = slot.native_execution.unwrap();
+    let frame = slot.native_execution;
     assert_eq!(unsafe { frame.version_record(0).read() }, first);
     assert!(frame.saved_for(0).is_some() && frame.saved_for(1).is_some());
     let window = slot.native.as_ref().unwrap().window.as_ref().unwrap();
@@ -172,7 +166,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(output, [13, 22]);
     assert_eq!(slot.version(works[0]).unwrap().position, 2);
     assert_eq!(slot.version(works[1]).unwrap().position, 1);
-    let frame = slot.native_execution.unwrap();
+    let frame = slot.native_execution;
     assert_eq!(frame.version(0).unwrap().history, [11, 12]);
     assert_eq!(frame.version(1).unwrap().history, [-1, 21]);
     assert!(frame.saved().is_none());
@@ -289,7 +283,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!((plan.count, plan.rows), (1, 1));
     assert_eq!(plan.groups[0].unwrap().bank, 1);
     assert_eq!(plan.groups[0].unwrap().index, 1);
-    let frame = slot.native_execution.unwrap();
+    let frame = slot.native_execution;
     let unchanged = frame.version(0).unwrap();
     let window =
         unsafe { frame.window_rows(model, &plan.tokens[..1], &plan.positions[..1], false) }
@@ -311,7 +305,7 @@ pub(in crate::flash::runtime) fn exercise(
     slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
     slot.publish_native_batch(&mut output).unwrap();
     assert_eq!(output, [13, 777]);
-    let frame = slot.native_execution.unwrap();
+    let frame = slot.native_execution;
     assert_eq!(frame.version(0), Some(unchanged));
     assert_eq!(frame.version(1).unwrap().position, 2);
     assert_eq!(frame.version(1).unwrap().history, [21, 22]);
@@ -377,9 +371,8 @@ pub(in crate::flash::runtime) fn exercise(
         after: 0,
     };
     let mut nodes = [node; 2];
-    // Exclude the composition to stop at the body without a device.
-    slot.composition = None;
-    assert_eq!(slot.native_saved(&mut chunk, &mut nodes), Err(Error::State));
+    // The body reaches the hardware boundary without live bank mappings.
+    assert_eq!(slot.native_saved(&mut chunk, &mut nodes), Err(Error::Invalid));
     assert_eq!(chunk.copied, 0);
     assert_eq!(frame.saved_for(1).unwrap().version, saved);
 
@@ -444,8 +437,9 @@ pub(in crate::flash::runtime) fn exercise(
         reset.reset = true;
         let sibling = frame.version(1);
         // Reset invalidates the old Version before its first physical COPY.
-        // No composition/device is installed in this owner-only fixture.
-        assert_eq!(slot.native_bank_state(&mut reset, &mut nodes), Err(Error::State));
+        // The actual declared reset Move is prepared without posting hardware.
+        assert_eq!(slot.native_bank_state(&mut reset, &mut nodes).unwrap().nodes, 1);
+        assert!(matches!(nodes[0].op, Op::Move { .. }));
         assert!(frame.version(0).is_none());
         assert!(frame.history().tokens(0).is_empty());
         assert_eq!(frame.version(1), sibling);

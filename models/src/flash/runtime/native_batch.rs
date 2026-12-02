@@ -47,11 +47,11 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<Option<NativeBatch>> {
         if batch.is_empty()
             || batch.len() > MAX_REQUESTS
-            || !solo && self.model().native_state().is_none()
+            || !solo && self.model.native_state().is_none()
         {
             return Ok(None);
         }
-        let frame = self.native_execution.ok_or(Error::State)?;
+        let frame = self.native_execution;
         let mut plan = NativeBatch {
             groups: [None; MAX_REQUESTS],
             count: 0,
@@ -94,9 +94,9 @@ impl<'a> FlashSlot<'a> {
             let lookup = if solo
                 && !known
                 && u64::from(work.position) + 2 * MAX_WINDOW as u64
-                    <= self.model().image().description().context
+                    <= self.model.image().description().context
             {
-                plan.drafts = self.model().live().draft.max_drafts;
+                plan.drafts = self.model.live().draft.max_drafts;
                 self.lookup.filter(|l| l.request == request && l.at == work.position && rows > 1)
             } else {
                 None
@@ -150,7 +150,7 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let frame = self.native_execution.ok_or(Error::State)?;
+        let frame = self.native_execution;
         let mut plan = r.banked.ok_or(Error::State)?;
         let group = plan.groups[plan.cursor].unwrap();
         let version = unsafe { frame.version_record(group.bank as u32).read() };

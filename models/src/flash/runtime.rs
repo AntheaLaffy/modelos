@@ -85,16 +85,14 @@ struct Lookup {
 
 /// Flash's model-owned runtime, retained in the charged argument frame.
 pub(crate) struct FlashSlot<'a> {
-    composition: Option<&'a Composition<'a>>,
-    native_execution: Option<&'a NativeExecutionFrame<'a>>,
+    composition: &'a Composition<'a>,
+    native_execution: &'a NativeExecutionFrame<'a>,
     state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
-    resident: Option<ResidentSources<'a, 'a>>,
+    resident: ResidentSources<'a, 'a>,
     /// The context's own parsed model, borrowed: one parse of the Image
     /// serves both the activation port and this runtime.
-    model: Option<&'a Model<'a>>,
-    /// The device this round submits to. A graph Image carries its own
-    /// program banks but no channel; the owner binds one at activation, so
-    /// this is `None` until then and `device_mut` says so.
+    model: &'a Model<'a>,
+    /// The bound device moves out when a drained Instance detaches.
     device: Option<GpuDevice<'a, 'a>>,
     queue_id: u32,
     requests: [Option<Request<'a>>; MAX_REQUESTS],
@@ -108,7 +106,7 @@ pub(crate) struct FlashSlot<'a> {
     /// retains, the banks at their alias VAs among them. A bound slot's round
     /// is the captured template for its rows, compiled from these.
     registry: Registry<'a>,
-    storage: Option<Storage<'a>>,
+    storage: Storage<'a>,
     pub(crate) mappings: &'a [&'a Mapping],
     /// The round's compiled Program, held until its Step drains.
     program: Option<os_model::program::BoundProgram<'a, 'a, 'a>>,
@@ -121,7 +119,7 @@ pub(crate) struct FlashSlot<'a> {
     /// Device 2 executes the declared Moves on that original channel.
     copy: Option<modelos_core::gpu::program::WorkerCopy<'a, 'a>>,
     copy_lease: Option<modelos_core::gpu::copy::Lease<'a>>,
-    workers: Option<&'a crate::activation::FlashContext<'a>>,
+    workers: &'a crate::activation::FlashContext<'a>,
     /// Rounds with walks this slot has prepared: each round's walk and
     /// helper Ops name it.
     walk_round: u32,
@@ -272,8 +270,7 @@ use modelos_core::log::{fields as note_line, NOTE_LINE};
 pub(crate) const MAX_REQUESTS: usize = 8;
 
 impl<'a> FlashSlot<'a> {
-    /// A slot for the model an admitted context parsed. No device is bound
-    /// and nothing is published; `load` is the first thing that can refuse.
+    /// Activation supplies the model and its retained execution resources.
     pub(crate) fn new(
         model: &'a Model<'a>,
         device: GpuDevice<'a, 'a>,
@@ -284,17 +281,17 @@ impl<'a> FlashSlot<'a> {
         cpu: Option<CpuRings<'a>>,
         workers: &'a crate::activation::FlashContext<'a>,
         filler: Option<&'a super::walk::Filler>,
-            composition: &'a Composition<'a>,
+        composition: &'a Composition<'a>,
         native_execution: &'a NativeExecutionFrame<'a>,
         resident: ResidentSources<'a, 'a>,
         state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     ) -> Self {
         Self {
-            composition: Some(composition),
-            native_execution: Some(native_execution),
+            composition,
+            native_execution,
             state_banks,
-            resident: Some(resident),
-            model: Some(model),
+            resident,
+            model,
             device: Some(device),
             queue_id,
             requests: [const { None }; MAX_REQUESTS],
@@ -305,7 +302,7 @@ impl<'a> FlashSlot<'a> {
             request_capacity: MAX_REQUESTS,
             serial: 0,
             registry,
-            storage: Some(storage),
+            storage,
             mappings,
             program: None,
             native: None,
@@ -318,7 +315,7 @@ impl<'a> FlashSlot<'a> {
             cpu,
             copy: None,
             copy_lease: None,
-            workers: Some(workers),
+            workers,
             // Rounds go on from the walk's last one: its helpers stop at a
             // round's last step by that count, which a park does not reset.
             walk_round: filler.map_or(0, |f| f.last_round()),
@@ -331,18 +328,8 @@ impl<'a> FlashSlot<'a> {
     fn single_request(&self, batch: &[Work]) -> bool {
         batch.len() == 1 && self.requests.iter().flatten().count() == 1
     }
-    /// Native window capacity; prompt chunks have their separate row budget.
-    fn window_rows(&self) -> u32 {
-        self.native_execution.map_or_else(
-            || self.model.map_or(MAX_REQUESTS as u32, |model| model.live().max_tokens.min(MAX_WINDOW as u32)),
-            |frame| frame.layout().window.capacity,
-        )
-    }
     pub(crate) fn binding(&'a mut self) -> os_model::Binding<'a> {
         os_model::Binding::after_retention(self)
-    }
-    fn model(&self) -> &'a Model<'a> {
-        *self.model.as_ref().expect("a loaded Flash slot")
     }
     /// A token published into this Request by a successfully drained window.
     fn answer(&self, work: Work) -> Result<Option<u32>> {
@@ -360,7 +347,7 @@ impl<'a> FlashSlot<'a> {
     }
     fn request_version(&self, request: &Request<'_>) -> Version {
         request.bank
-            .and_then(|bank| self.native_execution?.version(bank as u32))
+            .and_then(|bank| self.native_execution.version(bank as u32))
             .unwrap_or(Version {
                 position: u64::from(request.work.position),
                 ..Version::default()
@@ -389,13 +376,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let start = self.request_version(request).position as usize;
         if self.requests.iter().flatten().count() != 1 || start < request.count
             || start >= request.prompt.len()
-            || start as u64 + 2 * MAX_WINDOW as u64 > self.model().image().description().context {
+            || start as u64 + 2 * MAX_WINDOW as u64 > self.model.image().description().context {
             return drafts;
         }
         drafts.history = request.prompt.as_ptr();
         drafts.history_len = (start + 1) as u32;
         drafts.widest = (MAX_WINDOW - 1) as u32;
-        let max = self.model().live().draft.max_drafts as usize;
+        let max = self.model.live().draft.max_drafts as usize;
         if request.draft_count == max && request.drafts_at as usize == start && max < MAX_WINDOW {
             drafts.mtp[..max].copy_from_slice(&request.drafts[..max]);
             drafts.mtp_len = max as u32;
@@ -423,17 +410,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // The admission limits are the Image's: the positions it declares,
         // less the one the next token needs, and the rows its Plan holds.
         // Request admission applies these bounds before calling `reserve`.
-        let live = self.model().live();
-        let context = usize::try_from(self.model().image().description().context)
+        let live = self.model.live();
+        let context = usize::try_from(self.model.image().description().context)
             .map_err(|_| Error::Invalid)?;
         let longest = context.saturating_sub(1);
         // Captured slot windows retain stage_slots' original bank array.
         // Native Requests use the activation's actually charged bank table.
         let slots = usize::try_from(live.slots.count).map_or(usize::MAX, |n| n);
         let capacity = self.sequences[0].as_ref().map_or(0, |tokens| tokens.len());
-        let banks = self
-            .native_execution
-            .map_or(MAX_REQUESTS, |frame| frame.layout().banks as usize);
+        let banks = self.native_execution.layout().banks as usize;
         if longest > capacity || slots > MAX_REQUESTS || slots > banks {
             return Err(Error::Capacity);
         }
@@ -502,8 +487,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn consumed(&self, work: Work) -> Result<&[u32]> {
         let request = self.request(work)?;
-        if let (Some(frame), Some(bank)) = (self.native_execution, request.bank) {
-            if let Some(version) = frame.version(bank as u32) {
+        if let Some(bank) = request.bank {
+            if let Some(version) = self.native_execution.version(bank as u32) {
                 return Ok(&request.prompt[..version.position as usize]);
             }
         }
@@ -526,22 +511,18 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             filler.set_placement(table);
             // The Instance writes a table between Steps on the owner core,
             // where a smaller keep share gives its surplus back.
-            if let Some(model) = self.model {
-                unsafe { filler.hold_keep_share(model) };
-            }
+            unsafe { filler.hold_keep_share(self.model) };
         }
     }
     fn join_policy(&self) -> Option<modelos_core::model::join::Bank<'_>> {
-        self.composition.map(|c| c.join_bank())
+        Some(self.composition.join_bank())
     }
     fn access_view(
         &self,
         address: u64,
         bytes: u64,
     ) -> Result<Option<modelos_core::memory::access::StateView<'_>>> {
-        let Some(model) = self.model else {
-            return Ok(None);
-        };
+        let model = self.model;
         let Some(raw) = model.state_opt()? else {
             return Ok(None);
         };
@@ -576,31 +557,27 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 bank: slot as u32,
                 role: region.role,
                 layer: region.layer,
-                counter: self.composition.and_then(|composition| {
-                    let count = super::state::access_region_count(raw).ok()?;
-                    composition
-                        .state_counts()
-                        .row(slot * count + index)
-                }),
+                counter: super::state::access_region_count(raw).ok().and_then(|count|
+                    self.composition.state_counts().row(slot * count + index)),
             }));
         }
         Ok(None)
     }
     fn state_counts(&self) -> Option<modelos_core::memory::access::StateCounters<'_>> {
-        self.composition.map(Composition::state_counts)
+        Some(self.composition.state_counts())
     }
     fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work]) -> Result<()> {
         let filler = self.filler.ok_or(Error::State)?;
-        let c = self.composition.unwrap();
+        let c = self.composition;
         let single = self.single_request(batch);
         let prompt = self.composed_for(batch, self.planned)?.is_some();
         let alone = single && self.planned != modelos_core::engine::policy::StepRound::Slots && !prompt;
         join.pcie = filler.pcie_share(alone, prompt);
-        join.room = self.model().live().plan.staging_cap.min(if prompt { 2 * super::walk::prompt::GROUP as u32 } else { 64 });
+        join.room = self.model.live().plan.staging_cap.min(if prompt { 2 * super::walk::prompt::GROUP as u32 } else { 64 });
         if !prompt { join.priority_len = filler.join_priority(&mut join.priority) as u32; }
         for layer in 0..join.layers {
             for key in 0..join.entries {
-                let resident = match self.resident.as_ref() { Some(cache) => cache.slot(layer, key)?.is_some(), None => false };
+                let resident = self.resident.slot(layer, key)?.is_some();
                 let probe = filler.prompt_gpu_source(layer, key, c.operand_mappings());
                 modelos_core::engine::policy::abi::Join::set_fact(&mut join.resident, layer, key, resident);
                 modelos_core::engine::policy::abi::Join::set_fact(&mut join.probe, layer, key, probe);
@@ -638,7 +615,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     ) -> Result<(usize, modelos_core::engine::policy::batch::TokenBudget<'p>)> {
         use modelos_core::engine::policy::{batch::*, StepRound};
         let single = self.single_request(work);
-        let window = self.window_rows().min(if single { self.model().live().max_tokens } else { MAX_WINDOW as u32 });
+        let window = self.native_execution.layout().window.capacity.min(if single { self.model.live().max_tokens } else { MAX_WINDOW as u32 });
         let mut round = if single { StepRound::Window } else { StepRound::Slots };
         let mut capacity = window;
         if work.len() == 1 && self.prefill {
@@ -648,17 +625,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 && self.composed_for(&[candidate], StepRound::Prefill)?.is_some()
             {
                 round = StepRound::Prefill;
-                capacity = self.composition.unwrap().layout().rows;
+                capacity = self.composition.layout().rows;
             }
         }
-        let each = if round == StepRound::Slots && self.model().native_state().is_some() {
+        let each = if round == StepRound::Slots && self.model.native_state().is_some() {
             1
         } else if round == StepRound::Slots {
             (capacity / work.len() as u32).max(1)
         } else { capacity };
-        let mtp = self.native_execution.is_some_and(|frame| frame.layout().mtp.is_some());
+        let mtp = self.native_execution.layout().mtp.is_some();
         let passes = 1 + usize::from(mtp);
-        let context = self.model().image().description().context;
+        let context = self.model.image().description().context;
         let mut used = 0;
         for (item, ready) in work.iter().zip(ready.iter_mut()) {
             let request = self.request(*item)?;
@@ -674,7 +651,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let (drafts, proposals) = if single && left == 0
                 && u64::from(item.position) + 2 * MAX_WINDOW as u64 <= context
             {
-                let drafts = self.model().live().draft.max_drafts;
+                let drafts = self.model.live().draft.max_drafts;
                 let proposals = self.lookup.filter(|l| l.request == self.slot(*item).unwrap()
                     && l.at == item.position).map_or_else(|| {
                         if request.draft_count == drafts as usize && request.drafts_at == item.position {
@@ -728,11 +705,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
         };
         if self.native.is_some()
-            || self.composition.is_none()
-            || self.resident.is_none()
             || self.cpu.is_none()
             || self.filler.is_none()
-            || self.native_execution.is_none()
         {
             return Err(Error::State);
         }
@@ -778,7 +752,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         _done: &os_model::program::CompletedStep<'_>,
     ) -> Result<()> {
         let bank = self.snapshot_bank(work, StateCopy::Restore(*version))?;
-        let native = self.native_execution.ok_or(Error::State)?;
+        let native = self.native_execution;
         modelos_core::memory::state::copy_version(native.version_record(bank), version);
         native.history().truncate(bank, version.position as u32);
         native.release_saved(bank);
@@ -792,12 +766,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let Ok(bank) = self.snapshot_bank(work, copy) else {
             return Ok(None);
         };
-        let native = self.native_execution.ok_or(Error::State)?;
+        let native = self.native_execution;
         let version = match copy {
             StateCopy::Restore(version) => version,
             _ => native.version(bank).ok_or(Error::State)?,
         };
-        let (count, payload_bytes) = self.model().running_space()?;
+        let (count, payload_bytes) = self.model.running_space()?;
         Ok(Some(CheckpointLayout {
             version,
             frozen: version,
@@ -820,7 +794,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let layout = self.checkpoint_layout(work, copy)?.ok_or(Error::Capacity)?;
         let bank = self.snapshot_bank(work, copy)?;
         let bank = self.state_bank(bank as usize).ok_or(Error::State)?;
-        self.model()
+        self.model
             .bank_regions(layout.version.position, bank, regions)
             .map_err(|_| Error::Invalid)?;
         Ok(layout)
@@ -831,9 +805,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// Park: the drained slot hands its channel back to the Image's owner.
     fn detach(&mut self) -> Result<Channel<'a>> {
         self.release_copy()?;
-        if let Some(workers) = self.workers {
-            unsafe { workers.stop_walks() }?;
-        }
+        unsafe { self.workers.stop_walks() }?;
         let device = self.device.take().ok_or(Error::State)?;
         match device.into_channel() {
             Ok(channel) => Ok(channel),

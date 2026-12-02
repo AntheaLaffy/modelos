@@ -10,11 +10,11 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let frame = self.native_execution.ok_or(Error::State)?;
+        let frame = self.native_execution;
         if let Some(saved) = frame.saved() {
             r.copied = unsafe {
                 frame.recovery_copies(
-                    self.model(),
+                    self.model,
                     self.state_bank(saved.bank as usize).ok_or(Error::State)?,
                     saved.version.position,
                     Direction::Restore,
@@ -37,7 +37,7 @@ impl<'a> FlashSlot<'a> {
             return self.native_save(r, nodes);
         }
         // CPU in-place reset is deferred until the old recovery completed too.
-        let frame = self.native_execution.ok_or(Error::State)?;
+        let frame = self.native_execution;
         frame.history().truncate(r.bank as u32, 0);
         unsafe { frame.version_record(r.bank as u32).write(Version::default()) };
         r.reset_at = 0;
@@ -49,8 +49,8 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        r.copied = self.native_execution.ok_or(Error::State)?
-            .reset_copies(self.model(), r.bank as u32, r.reset_at, &mut r.copies)?;
+        r.copied = self.native_execution
+            .reset_copies(self.model, r.bank as u32, r.reset_at, &mut r.copies)?;
         if r.copied == 0 {
             return self.native_save(r, nodes);
         }
@@ -63,7 +63,7 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let frame = self.native_execution.ok_or(Error::State)?;
+        let frame = self.native_execution;
         let saved = frame.saved().ok_or(Error::State)?;
         // Exact restore Program reclaimed at entry; metadata follows its fence.
         unsafe { frame.restore_version_after_fence(saved.bank) }?;
@@ -74,7 +74,7 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let frame = self.native_execution.ok_or(Error::State)?;
+        let frame = self.native_execution;
         let record = unsafe { frame.version_record(r.bank as u32) };
         if r.reset && unsafe { state::initialize(record) } != 0 {
             return Err(Error::Invalid);
@@ -84,7 +84,7 @@ impl<'a> FlashSlot<'a> {
             .map_err(|_| Error::State)?;
         r.copied = unsafe {
             frame.recovery_copies(
-                self.model(),
+                self.model,
                 self.state_bank(r.bank).ok_or(Error::State)?,
                 version.position,
                 Direction::Save,
@@ -102,7 +102,7 @@ impl<'a> FlashSlot<'a> {
         if r.banked.is_some() {
             return self.native_batch_saved(r, nodes);
         }
-        let frame = self.native_execution.ok_or(Error::State)?;
+        let frame = self.native_execution;
         let version = unsafe { frame.version_record(r.bank as u32).read() };
         version.checkpoint().map_err(|_| Error::State)?;
         // Keep the real saved payload until publication OR a later restore.
@@ -121,10 +121,10 @@ impl FlashSlot<'_> {
     pub(super) fn publish_native_batch(&mut self, out: &mut [u32]) -> Result<()> {
         use super::native_batch::Group;
         let r = self.native.as_ref().ok_or(Error::State)?;
-        let frame = self.native_execution.ok_or(Error::State)?;
+        let frame = self.native_execution;
         let targets = r
             .window
-            .map(|window| unsafe { window.target_tokens(self.model().image().description().vocab) })
+            .map(|window| unsafe { window.target_tokens(self.model.image().description().vocab) })
             .transpose()?
             .unwrap_or(&[]);
         let tokens = if let Some(window) = r.window {
@@ -162,7 +162,7 @@ impl FlashSlot<'_> {
                     .then(|| request.prompt[end]),
             });
             if let Some(tail) = r.native_tail.as_ref() {
-                let vocab = self.model().image().description().vocab;
+                let vocab = self.model.image().description().vocab;
                 for (i, draft) in drafts.iter_mut().take(tail.generated as usize).enumerate() {
                     *draft =
                         unsafe { tail.parts[0].as_ref().ok_or(Error::State)?.output(i as u32) }?.0;
