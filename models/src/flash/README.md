@@ -41,3 +41,11 @@ retain their wire representation.
 A prompt chunk's routing tables are built on the host from the route
 readback (`walk/prompt.rs`, Strata's prefill grouping); Flash has no
 device-side row composer of its own.
+
+Prompt bodies and all E-9 batches share one retained compute Program. Slots
+and known-input windows append their MTP fronts to the body recording, with
+separate Work, bounds, position and bank bindings for each row. The head
+worker validates sampled IDs before publishing the next-input token cells;
+a failed worker leaves valid owner inputs for drainage. Solo speculative
+windows still continue front/draft Programs after determining their accepted
+prefix, so not every Flash Step is one compute submission yet.

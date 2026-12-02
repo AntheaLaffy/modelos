@@ -30,6 +30,7 @@ fn round<'a>(
         phase: Phase::NativeComplete,
         sequence: 0,
         draft: None,
+        fronts: [const { None }; MAX_WINDOW],
     }
 }
 

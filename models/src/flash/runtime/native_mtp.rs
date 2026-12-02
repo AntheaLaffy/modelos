@@ -65,9 +65,12 @@ impl NativeMtpLayout {
         let mut host = empty;
         let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
         let parsed = append(&mut host, Layout::new::<Graph<'_>>())?;
-        let work = append(&mut host, Layout::new::<Work>())?;
-        let records = append(&mut host, array::<i32>(u64::from(g.heads) + 5)?)?;
-        let bounds = append(&mut host, Layout::new::<[i32; 4]>())?;
+        let mut work = append(&mut host, array::<Work>(super::MAX_WINDOW as u64)?)?;
+        work.bytes /= super::MAX_WINDOW as u64;
+        let mut records = append(&mut host, array::<i32>((u64::from(g.heads) + 5) * super::MAX_WINDOW as u64)?)?;
+        records.bytes /= super::MAX_WINDOW as u64;
+        let mut bounds = append(&mut host, array::<[i32; 4]>(super::MAX_WINDOW as u64)?)?;
+        bounds.bytes /= super::MAX_WINDOW as u64;
         let row = append(&mut host, Layout::new::<i32>())?;
         let zero = append(&mut host, Layout::new::<u32>())?;
         let proposals = append(&mut host, array::<i32>(u64::from(outputs))?)?;
@@ -191,18 +194,23 @@ impl<'a> NativeMtpFrame<'a> {
     /// # Safety
     /// CPU and host are the exact exclusive charged coherent RAM; device is
     /// its charged MMU-fenced workspace, for this immutable Model/layout.
+    /// row is below MAX_WINDOW and selects disjoint Work/record/bounds storage.
     /// This layout's immutable graphs were initialized at activation. Previous
     /// data readers/writers/Commit have drained; retained graph views may remain.
     /// Keep all storage through accepted uses, including cancellation and
     /// error. This prepares CPU records only: the recorded iota/counter
     /// copy must execute before their device readers. State version staging/rollback stays with Memory.
     pub unsafe fn bind(
-        layout: NativeMtpLayout,
+        mut layout: NativeMtpLayout,
         work: Work,
+        row: u32,
         cpu: &'a [UnsafeCell<u8>],
         host: MappedRange<'a>,
         device: MappedRange<'a>,
     ) -> Result<Self> {
+        for span in [&mut layout.work, &mut layout.records, &mut layout.bounds] {
+            span.offset += u64::from(row) * span.bytes;
+        }
         let graph = cpu.as_ptr().cast::<u8>().add(layout.parsed.offset as usize).cast::<Graph<'a>>().read();
         Self { layout, graph, cpu, host, device }.advance(work)
     }
@@ -265,7 +273,6 @@ impl<'a> NativeMtpFrame<'a> {
     pub fn layout(&self) -> NativeMtpLayout {
         self.layout
     }
-    #[cfg(test)]
     pub fn graph(&self) -> &Graph<'a> {
         &self.graph
     }
@@ -354,6 +361,7 @@ impl<'a> NativeMtpFrame<'a> {
             .map_err(|_| gpu::Error::Invalid)?;
         model.compile_graph(
             &[V::Part {
+                banks: V::StateBanks::One(bank),
                 rows: 1, work: self.work(),
                 graph: &self.graph,
                 layers: 0..1,
@@ -366,7 +374,6 @@ impl<'a> NativeMtpFrame<'a> {
                 places: V::PlanPlaces::new(&places),
             }],
             &[],
-            crate::flash::vocabulary::StateBanks::One(bank),
             None,
             registry,
             storage,

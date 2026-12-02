@@ -9,6 +9,7 @@ use modelos_core::{
 use std::{
     alloc::{alloc, dealloc},
     cell::RefCell,
+    vec,
     vec::Vec,
 };
 #[path = "../../../../tests/support/flash_catalogue.rs"]
@@ -290,7 +291,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         );
                         if !self_commit {
                             for matched in 0..rows {
-                                unsafe { window.prepare_verdict(false, model.image().description().vocab) };
+                                unsafe { window.prepare_verdict(Some(false), model.image().description().vocab, [None; crate::flash::runtime::MAX_WINDOW]) };
                                 let verdict = unsafe { &*window.verdict };
                                 assert_eq!(verdict.head.load(core::sync::atomic::Ordering::Acquire), 0);
                                 assert_eq!(verdict.done.load(core::sync::atomic::Ordering::Acquire), 0);
@@ -308,16 +309,50 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                     assert_eq!(position, if i <= matched as usize { 4096 + i as i32 } else { -1 });
                                 }
                             }
-                            unsafe { window.prepare_verdict(false, model.image().description().vocab) };
+                            unsafe { window.prepare_verdict(Some(false), model.image().description().vocab, [None; crate::flash::runtime::MAX_WINDOW]) };
                             unsafe { window.targets[0].get().write(model.image().description().vocab as i32) };
                             assert!(matches!(unsafe { (&*window.verdict).run() }, Err(Error::Invalid)));
                             // Releasing a failed worker leaves safe full-row records;
                             // the failed Step retains the pre-body recovery state.
                             assert_eq!(window.verdict_keep(), rows);
                             assert_eq!(unsafe { &*window.verdict }.done.load(core::sync::atomic::Ordering::Acquire), 1);
-                            unsafe { window.prepare_verdict(true, model.image().description().vocab) };
+                            unsafe { window.prepare_verdict(Some(true), model.image().description().vocab, [None; crate::flash::runtime::MAX_WINDOW]) };
                             unsafe { (&*window.verdict).run() }.unwrap();
                             assert_eq!(window.verdict_keep(), rows);
+                            let records: Vec<_> = window.commit_cpu.iter().map(|word| unsafe { word.get().read() }).collect();
+                            let mut seeds = vec![17u32; rows as usize];
+                            let destinations = core::array::from_fn(|row| {
+                                (row < rows as usize).then(|| unsafe { seeds.as_mut_ptr().add(row) })
+                            });
+                            for (row, target) in window.targets[..rows as usize].iter().enumerate() {
+                                unsafe { target.get().write(7 + row as i32) };
+                            }
+                            unsafe { window.prepare_verdict(None, model.image().description().vocab, destinations) };
+                            unsafe { (&*window.verdict).run() }.unwrap();
+                            assert_eq!(seeds, (7..7 + rows).collect::<Vec<_>>());
+                            assert_eq!(records, window.commit_cpu.iter().map(|word| unsafe { word.get().read() }).collect::<Vec<_>>());
+                            seeds.fill(17);
+                            unsafe { window.targets[rows as usize - 1].get().write(model.image().description().vocab as i32) };
+                            unsafe { window.prepare_verdict(None, model.image().description().vocab, destinations) };
+                            assert!(matches!(unsafe { (&*window.verdict).run() }, Err(Error::Invalid)));
+                            assert!(seeds.iter().all(|&token| token == 17));
+                            assert_eq!(unsafe { &*window.verdict }.done.load(core::sync::atomic::Ordering::Acquire), 1);
+                            assert_eq!(records, window.commit_cpu.iter().map(|word| unsafe { word.get().read() }).collect::<Vec<_>>());
+                        }
+                        if self_commit {
+                            let mut seed = 17u32;
+                            let mut destinations = [None; crate::flash::runtime::MAX_WINDOW];
+                            destinations[0] = Some(&mut seed as *mut u32);
+                            unsafe { window.targets[0].get().write(7) };
+                            unsafe { window.prepare_verdict(Some(true), model.image().description().vocab, destinations) };
+                            unsafe { (&*window.verdict).run() }.unwrap();
+                            assert_eq!(seed, 7);
+                            seed = 17;
+                            unsafe { window.targets[0].get().write(model.image().description().vocab as i32) };
+                            unsafe { window.prepare_verdict(Some(true), model.image().description().vocab, destinations) };
+                            assert!(matches!(unsafe { (&*window.verdict).run() }, Err(Error::Invalid)));
+                            assert_eq!(seed, 17);
+                            assert_eq!(unsafe { &*window.verdict }.done.load(core::sync::atomic::Ordering::Acquire), 1);
                         }
                         assert!(matches!(window.layer(layout.layers), Err(Error::Invalid)));
                         assert!(matches!(

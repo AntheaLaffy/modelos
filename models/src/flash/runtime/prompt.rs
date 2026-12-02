@@ -37,6 +37,7 @@ pub(super) struct ProgramShape {
     rows: u32,
     self_commit: bool,
     capacity: u32,
+    fronts: bool,
     draft_first: u32,
     groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
 }
@@ -85,6 +86,7 @@ pub(super) struct PromptRound<'a> {
     sequence: u32,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
+    fronts: [Option<(NativeMtpFrame<'a>, NativeMtpInput<'a>, &'a modelos_core::image::BankBinding<'a>, Option<*mut u32>)>; MAX_WINDOW],
 }
 /// A stage's prelude COPY, in the host frame: the operands the owner writes
 /// (a zero-byte entry ends them), the flag the declared Move raises when they
@@ -286,11 +288,11 @@ impl<'a> FlashSlot<'a> {
         };
         let native_tail = if solo && !prompt {
             Some(window::NativeTail {
-                frame: unsafe { frame.mtp(Work { count: 1, ..work }) }?,
+                frame: unsafe { frame.mtp(Work { count: 1, ..work }, 0) }?,
                 input: None,
                 drafts: plan.as_ref().unwrap().drafts,
                 keep: 0,
-                caught: 0,
+                caught: if (work.position as usize) < retained.count { rows } else { 0 },
                 generated: 0,
                 known: (work.position as usize) < retained.count,
                 lookup: plan.as_ref().unwrap().lookup,
@@ -334,6 +336,28 @@ impl<'a> FlashSlot<'a> {
                 unsafe { draft.prepare(batch, self.model(), operands) }?;
             }
         }
+        let mut fronts = [const { None }; MAX_WINDOW];
+        if let (Some(plan), Some(window)) = (plan.as_ref().filter(|plan| !solo || plan.first().known), window) {
+            for group in plan.groups[..plan.count].iter().flatten() {
+                for j in 0..group.rows {
+                    let row = group.first + j;
+                    let (position, input) = NativeMtpInput::from_target(&window, row)?;
+                    let known = if group.known && j + 1 < group.rows {
+                        Some(plan.tokens[(row + 1) as usize])
+                    } else { group.answer };
+                    let Some(frame) = (unsafe { frame.mtp(Work {
+                        position, token: known.unwrap_or(group.work.token), count: 1, ..group.work
+                    }, row) })? else { break };
+                    // Unknown next tokens stay at the valid owner input until
+                    // the head-gated worker validates and publishes their IDs.
+                    let input = frame.seed_input(input.residual)?;
+                    let seed = if known.is_none() {
+                        Some(ram_view(operands, input.token.address(), 4)?.cast::<u32>())
+                    } else { None };
+                    fronts[row as usize] = Some((frame, input, self.state_bank(group.bank).unwrap(), seed));
+                }
+            }
+        }
         let mut r = PromptRound {
             batch,
             banked: plan.filter(|_| !solo),
@@ -354,6 +378,7 @@ impl<'a> FlashSlot<'a> {
             phase: Phase::Body,
             sequence: 0,
             draft,
+            fronts,
         };
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
         unsafe { filler.start_prompt_inputs(ple.0, ple.1) }?;
@@ -429,6 +454,7 @@ impl<'a> FlashSlot<'a> {
         let shape = ProgramShape {
             rows: if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) { 1 } else { round.rows },
             capacity: round.draft.as_ref().map_or(0, |draft| draft.capacity()),
+            fronts: round.fronts.iter().any(Option::is_some),
             draft_first: round.draft.as_ref().map_or(0, |draft| draft.first),
             self_commit: (pass >= 2)
                 && round.window.is_some_and(|window| window.self_commits()),
@@ -617,23 +643,9 @@ impl<'a> FlashSlot<'a> {
                     )
                 })()
             } else if let Some(window) = round.window {
-                let mut compile = |parts: &[Option<Part<'_>>]| {
-                    let banks = match groups {
-                        Some(groups) => crate::flash::vocabulary::StateBanks::Groups(groups),
-                        None => crate::flash::vocabulary::StateBanks::One(bank),
-                    };
-                    self.model().compile_graph(
-                        parts.iter().flatten(),
-                        plans,
-                        banks,
-                        None,
-                        registry,
-                        &mut storage,
-                        key,
-                        round.batch,
-                        round.operands,
-                        copied,
-                    )
+                let banks = match groups {
+                    Some(groups) => crate::flash::vocabulary::StateBanks::Groups(groups),
+                    None => crate::flash::vocabulary::StateBanks::One(bank),
                 };
                 (|| {
                     let roles = self.model().live().roles;
@@ -645,9 +657,13 @@ impl<'a> FlashSlot<'a> {
                     );
                     let head = window.places(c, Stage::Head { verdict: false });
                     let prelude = window.places(c, Stage::Inputs);
-                    let mut parts: [Option<Part<'_>>; 4 + crate::flash::walk::MAX_LAYERS] =
-                        [const { None }; 4 + crate::flash::walk::MAX_LAYERS];
+                    let front_places = round.fronts.iter().flatten().map(|(frame, input, _, _)| {
+                        frame.places(self.model(), round.operands, *input)
+                    }).collect::<Result<Vec<_>>>().map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                    let mut parts: [Option<Part<'_, 'a>>; 4 + crate::flash::walk::MAX_LAYERS + MAX_WINDOW] =
+                        [const { None }; 4 + crate::flash::walk::MAX_LAYERS + MAX_WINDOW];
                     parts[0] = Some(Part {
+                        banks,
                         rows: round.rows, work: round.batch,
                         graph: window.inputs().graph(),
                         layers: 0..1,
@@ -666,6 +682,7 @@ impl<'a> FlashSlot<'a> {
                             .map_err(|_| modelos_core::gpu::Error::Invalid)?;
                         let at = 1 + layer as usize + usize::from(layer > 0);
                         parts[at] = Some(Part {
+                            banks,
                             rows: round.rows, work: round.batch,
                             graph: frame.graph(),
                             layers: layer..layer + 1,
@@ -678,6 +695,7 @@ impl<'a> FlashSlot<'a> {
                         });
                     }
                     parts[2] = Some(Part {
+                        banks,
                         rows: round.rows, work: round.batch,
                         graph: window.ple(),
                         layers: 1..2,
@@ -686,15 +704,17 @@ impl<'a> FlashSlot<'a> {
                         places: head,
                     });
                     parts[count + 2] = Some(Part {
+                        banks,
                         rows: round.rows, work: round.batch,
                         graph: window.head(),
                         layers: 0..1,
                         segments: 1 << S::HEAD,
                         arena: window.head_arena().address(),
-                        places: window.places(c, Stage::Head { verdict: groups.is_none() && !window.self_commits() }),
+                        places: window.places(c, Stage::Head { verdict: !window.self_commits() || round.fronts.iter().any(Option::is_some) }),
                     });
                     if !window.self_commits() {
                         parts[count + 3] = Some(Part {
+                            banks,
                             rows: round.rows, work: round.batch,
                             graph: window.commit(),
                             layers: 0..count as u32,
@@ -703,7 +723,19 @@ impl<'a> FlashSlot<'a> {
                             places: window.places(c, Stage::Commit { banked: groups.is_some() }),
                         });
                     }
-                    compile(&parts)
+                    for (j, ((frame, _, bank, _), places)) in round.fronts.iter().flatten().zip(&front_places).enumerate() {
+                        parts[count + 4 + j] = Some(Part {
+                            banks: crate::flash::vocabulary::StateBanks::One(bank),
+                            rows: 1, work: frame.work(), graph: frame.graph(), layers: 0..1,
+                            segments: (1 << S::MTP_SETUP) | (1 << S::MTP),
+                            arena: frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
+                            places: crate::flash::vocabulary::PlanPlaces::new(places),
+                        });
+                    }
+                    self.model().compile_graph(
+                        parts.iter().flatten(), plans, None, registry, &mut storage,
+                        key, round.batch, round.operands, copied,
+                    )
                 })()
             } else {
                 (|| {
@@ -714,6 +746,7 @@ impl<'a> FlashSlot<'a> {
                     let mut parts = Vec::new();
                     for layer in 0..self.model().experts().layers() {
                         parts.push(Part {
+                            banks: crate::flash::vocabulary::StateBanks::One(bank),
                             rows: round.rows, work: round.batch,
                             graph: &c.graph, layers: layer..layer + 1,
                             segments: if layer == 0 { segments } else { segments & !(1 << S::PRELUDE) },
@@ -736,6 +769,7 @@ impl<'a> FlashSlot<'a> {
                     }).transpose().map_err(|_| modelos_core::gpu::Error::Invalid)?;
                     for batch in &batches {
                         parts.push(Part {
+                            banks: crate::flash::vocabulary::StateBanks::One(bank),
                             rows: batch.work[0].count, work: batch.work,
                             graph: graph.as_ref().unwrap(), layers: 0..1, segments: batch.segments,
                             arena: batch.arena.address(),
@@ -745,7 +779,6 @@ impl<'a> FlashSlot<'a> {
                     self.model().compile_graph(
                         &parts,
                         plans,
-                        crate::flash::vocabulary::StateBanks::One(bank),
                         Some(inputs.positions),
                         registry,
                         &mut storage,
@@ -858,17 +891,13 @@ impl<'a> FlashSlot<'a> {
                 Phase::NativeRestore => self.native_restored(&mut r, nodes),
                 Phase::NativeReset => self.native_reset(&mut r, nodes),
                 Phase::NativeSave => self.native_saved(&mut r, nodes),
-                Phase::Body if r.banked.is_some() => self.native_batch_front(&mut r, nodes),
+                Phase::Body if r.banked.is_some() => Ok(RoundStage::COMPLETE),
                 Phase::Body => {
                     let window = r.window.ok_or(Error::State)?;
                     if !window.self_commits() {
                         r.native_tail.as_mut().ok_or(Error::State)?.keep = window.verdict_keep();
                     }
                     self.native_next_mtp(&mut r, nodes)
-                }
-                Phase::NativeFront if r.banked.is_some() => {
-                    r.banked.as_mut().unwrap().front += 1;
-                    self.native_batch_front(&mut r, nodes)
                 }
                 Phase::NativeFront => {
                     r.native_tail.as_mut().ok_or(Error::State)?.caught += 1;

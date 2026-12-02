@@ -170,7 +170,8 @@ pub enum ExpertOp<'plan, 'a, 'image> {
 /// One graph's share of a recorded Program: its `layers`, the stages of
 /// its `segments` (a bit a segment), its buffers in the arena at `arena` and
 /// the places its operands resolve through.
-pub struct Part<'p> {
+pub struct Part<'p, 'a> {
+    pub banks: StateBanks<'p, 'a>,
     pub rows: u32,
     pub work: &'p [Work],
     pub graph: &'p Graph<'p>,
@@ -1497,9 +1498,8 @@ impl<'image> Model<'image> {
     #[allow(clippy::too_many_arguments)]
     pub fn compile_graph<'a, 'p>(
         &'a self,
-        parts: impl IntoIterator<Item = &'p Part<'p>>,
+        parts: impl IntoIterator<Item = &'p Part<'p, 'a>>,
         plans: &[GroupPlan<'_, 'a, 'image>],
-        banks: StateBanks<'_, 'a>,
         positions: Option<PositionRows<'a>>,
         registry: Registry<'a>,
         storage: &mut Option<Storage<'a>>,
@@ -1507,23 +1507,25 @@ impl<'image> Model<'image> {
         batch: &[Work],
         operands: &'a [&'a Mapping],
         copied: Option<&gpu::program::CoherentFlag<'_>>,
-    ) -> gpu::Result<Program<'a, 'image>> {
+    ) -> gpu::Result<Program<'a, 'image>>
+    where 'a: 'p, 'image: 'p,
+    {
         let mtp_inputs = core::cell::Cell::new([None; 2]);
         let mut program = self
             .record_sequence(registry, storage, key, batch, |sequence| {
                 if let Some(flag) = copied {
                     sequence.wait_external(flag)?;
                 }
-                let mut head = false;
+                let mut head: Option<&super::runtime::NativeWindowFrame<'_>> = None;
                 for part in parts {
-                    let mut banks = banks;
-                    if let Some((window, super::runtime::Stage::Commit { banked })) = part.places.window {
+                    if let Some(window) = head.take() {
+                        let [_, done] = unsafe { window.verdict_flags() }?;
+                        sequence.wait_external(&done)?;
+                    }
+                    let mut banks = part.banks;
+                    if let Some((window, super::runtime::Stage::Commit { .. })) = part.places.window {
                         if let StateBanks::Groups(groups) = banks {
                             banks = StateBanks::Groups(groups.for_commit(window.layout().capacity));
-                        }
-                        if head && !banked {
-                            let [_, done] = unsafe { window.verdict_flags() }?;
-                            sequence.wait_external(&done)?;
                         }
                     }
                     let vocabulary = Vocabulary {
@@ -1543,11 +1545,9 @@ impl<'image> Model<'image> {
                         )
                     })?;
                     if let Some((window, super::runtime::Stage::Head { verdict: true })) = part.places.window {
-                        if !window.self_commits() && matches!(banks, StateBanks::One(_)) {
-                            let [ready, _] = unsafe { window.verdict_flags() }?;
-                            sequence.publish(&ready)?;
-                            head = true;
-                        }
+                        let [ready, _] = unsafe { window.verdict_flags() }?;
+                        sequence.publish(&ready)?;
+                        head = Some(window);
                     }
                 }
                 Ok(())

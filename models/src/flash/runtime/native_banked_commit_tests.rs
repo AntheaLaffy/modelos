@@ -501,6 +501,7 @@ pub(super) fn exercise(
             let program = model
                 .compile_graph(
                     &[crate::flash::vocabulary::Part {
+                        banks: crate::flash::vocabulary::StateBanks::Groups(groups),
                         rows: 3, work: &works,
                         graph: graph,
                         layers: 0..g.layers,
@@ -509,7 +510,6 @@ pub(super) fn exercise(
                         places: crate::flash::vocabulary::PlanPlaces::new(places),
                     }],
                     &[],
-                    crate::flash::vocabulary::StateBanks::Groups(groups),
                     None,
                     crate::flash::program::Registry {
                         entries: &entries,
@@ -539,14 +539,16 @@ pub(super) fn exercise(
                 let head = modelos_core::model::graph::Graph::parse(&raw[..used]).unwrap();
                 for banked in [false, true] {
                     let next = unsafe { native.window_rows(model, &[17, 19, 23], &[30, 31, 32], false) }.unwrap();
-                    unsafe { next.prepare_verdict(false, model.image().description().vocab) };
+                    unsafe { next.prepare_verdict(if banked { None } else { Some(false) }, model.image().description().vocab, [None; crate::flash::runtime::MAX_WINDOW]) };
                     let parts = [
                         v::Part {
+                            banks: if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) },
                             rows: 3, work: &works,
                             graph: &head, layers: 0..1, segments: 1 << arch::segment::HEAD,
-                            arena: 0, places: next.places(&Base, crate::flash::runtime::Stage::Head { verdict: !banked }),
+                            arena: 0, places: next.places(&Base, crate::flash::runtime::Stage::Head { verdict: true }),
                         },
                         v::Part {
+                            banks: if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) },
                             rows: 3, work: &works,
                             graph: next.commit(), layers: 0..g.layers, segments: 1 << arch::segment::COMMIT,
                             arena: next.inputs().arena().address(),
@@ -555,7 +557,7 @@ pub(super) fn exercise(
                     ];
                     let mut storage = Some(unsafe { native.program_storage(4, &template) }.unwrap());
                     let compiled = model.compile_graph(
-                        &parts, &[], if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) }, None,
+                        &parts, &[], None,
                         crate::flash::program::Registry { entries: &entries, functions: &functions },
                         &mut storage, Key { program: 3, segment: 1, bindings: 1 }, &works, &maps, None,
                     ).unwrap();
@@ -566,8 +568,8 @@ pub(super) fn exercise(
                     let releases = compiled.descriptor_bytes().windows(16).filter(|bytes| {
                         *bytes == head_release.map(u32::to_le_bytes).concat()
                     }).count();
-                    assert_eq!(wait_at.is_some(), !banked);
-                    assert_eq!(releases, usize::from(!banked));
+                    assert!(wait_at.is_some());
+                    assert_eq!(releases, 1);
                     // Commit's root follows the worker acquire in the same pushbuffer.
                     if let Some(at) = wait_at { assert!(at > 0 && at + wait.len() < compiled.push_words().len()); }
                     assert_eq!(compiled.recording().kernels, if banked { 172 } else { 87 });
@@ -584,11 +586,12 @@ pub(super) fn exercise(
                 assert_eq!(&records[stride..stride + 3], &[1, 0, 50]);
                 let second = model.compile_graph(
                     &[crate::flash::vocabulary::Part {
+                        banks: crate::flash::vocabulary::StateBanks::Groups(groups),
                         rows: 3, work: &works,
                         graph, layers: 0..g.layers, segments, arena,
                         places,
                     }],
-                    &[], crate::flash::vocabulary::StateBanks::Groups(groups), None,
+                    &[], None,
                     crate::flash::program::Registry { entries: &entries, functions: &functions },
                     &mut spare, Key { program: 2, segment: 1, bindings: 1 },
                     &works, &maps, None,

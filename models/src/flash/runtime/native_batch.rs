@@ -25,7 +25,6 @@ pub(in crate::flash::runtime) struct NativeBatch {
     pub(super) previous: [[i32; 2]; MAX_WINDOW],
     pub(super) answers: [u32; MAX_REQUESTS],
     pub(super) cursor: usize,
-    pub(super) front: u32,
     pub(super) drafts: u32,
     pub(super) lookup: Option<usize>,
 }
@@ -64,7 +63,6 @@ impl<'a> FlashSlot<'a> {
             previous: [[-1; 2]; MAX_WINDOW],
             answers: [0; MAX_REQUESTS],
             cursor: 0,
-            front: 0,
             drafts: 0,
             lookup: None,
         };
@@ -213,83 +211,6 @@ impl<'a> FlashSlot<'a> {
         r.banked = Some(plan);
         r.copied = 0;
         self.native_body(r, nodes)
-    }
-    pub(super) fn native_batch_front(
-        &mut self,
-        r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let mut plan = r.banked.ok_or(Error::State)?;
-        loop {
-            if plan.cursor >= plan.count {
-                r.banked = Some(plan);
-                r.native_tail = None;
-                r.phase = Phase::NativeComplete;
-                return Ok(RoundStage::COMPLETE);
-            }
-            let group = plan.groups[plan.cursor].unwrap();
-            if plan.front >= group.rows {
-                plan.cursor += 1;
-                plan.front = 0;
-                continue;
-            }
-            let retained = r.native_tail.as_mut().and_then(|tail| tail.frame.take());
-            let Some(mut frame) = (match retained {
-                Some(frame) => Some(frame),
-                None => unsafe {
-                    self.native_execution
-                        .ok_or(Error::State)?
-                        .mtp(group.work)
-                }?,
-            }) else {
-                plan.cursor = plan.count;
-                continue;
-            };
-            plan.select(r, plan.cursor);
-            let window = r.window.ok_or(Error::State)?;
-            let row = group.first + plan.front;
-            let (position, input) = NativeMtpInput::from_target(&window, row)?;
-            // Known next inputs are frozen in the window when present. A
-            // final prompt row may also carry its prevalidated known answer.
-            let known = if group.known && plan.front + 1 < group.rows {
-                Some(plan.tokens[(row + 1) as usize])
-            } else {
-                group.answer
-            };
-            let token = known.unwrap_or(
-                unsafe { window.target_tokens(self.model().image().description().vocab) }?
-                    [row as usize],
-            );
-            frame = unsafe {
-                frame.advance(
-                    Work {
-                        position,
-                        token,
-                        count: 1,
-                        ..group.work
-                    },
-                )
-            }?;
-            let input = if known.is_some() {
-                frame.seed_input(input.residual)?
-            } else {
-                input
-            };
-            r.native_tail = Some(window::NativeTail {
-                frame: Some(frame),
-                input: Some(input),
-                drafts: 0,
-                keep: group.rows,
-                caught: 0,
-                generated: 0,
-                known: group.known,
-                lookup: None,
-                started: 0,
-            });
-            r.banked = Some(plan);
-            r.phase = Phase::NativeFront;
-            return self.prompt_program(r, u32::MAX, nodes);
-        }
     }
     pub(super) fn publish_native_batch(&mut self, out: &mut [u32]) -> Result<()> {
         let r = self.native.as_ref().ok_or(Error::State)?;

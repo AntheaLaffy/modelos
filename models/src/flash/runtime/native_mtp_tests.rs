@@ -87,6 +87,7 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     NativeMtpFrame::bind(
                         l,
                         work,
+                        0,
                         core::slice::from_raw_parts(cpu.cast(), l.host.size()),
                         full(&host),
                         full(&device),
@@ -95,6 +96,32 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                 .unwrap();
                 assert_eq!(frame.work(), &[work]);
                 assert_eq!((frame.graph().buffers(), frame.graph().stages()), (49, 37));
+                let mut fronts = Vec::new();
+                for row in 1..super::super::MAX_WINDOW as u32 {
+                    let selected = Work {
+                        position: position.saturating_sub(8) + row,
+                        token: 42 + row,
+                        ..work
+                    };
+                    let front = unsafe { NativeMtpFrame::bind(
+                        l, selected, row,
+                        core::slice::from_raw_parts(cpu.cast(), l.host.size()),
+                        full(&host), full(&device),
+                    ) }.unwrap();
+                    fronts.push((front, selected));
+                }
+                for (front, selected) in &fronts {
+                    assert_eq!(front.work(), &[*selected]);
+                    let seed = front.seed_input(full(&raw)).unwrap();
+                    let offset = (seed.token.address() - host.virtual_address()) as usize;
+                    assert_eq!(unsafe { cpu.add(offset).cast::<u32>().read() }, selected.token);
+                    let views = front.places(&model, &maps, seed).unwrap();
+                    let (steps, _) = views.live(0, V::NATIVE_WINDOW_STEPS).unwrap();
+                    assert_eq!(unsafe { cpu.add((steps - host.virtual_address()) as usize).cast::<u32>().read() }, selected.position);
+                    assert_ne!(front.work().as_ptr(), frame.work().as_ptr());
+                }
+                // Later fronts leave row zero's bound Work and records intact.
+                assert_eq!(frame.work(), &[work]);
                 let input = frame.seed_input(full(&raw)).unwrap();
                 let places = frame.places(&model, &maps, input).unwrap();
                 let read = |r: MappedRange<'_>, n: usize| unsafe {

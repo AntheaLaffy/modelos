@@ -195,7 +195,8 @@ pub(crate) struct NativeWindowFrame<'a> {
 /// The worker reads the fenced target IDs and releases only the recorded suffix.
 pub(crate) struct NativeVerdict<'a> {
     window: NativeWindowFrame<'a>,
-    known: bool,
+    known: Option<bool>,
+    seeds: [Option<*mut u32>; super::MAX_WINDOW],
     vocab: u32,
     head: core::sync::atomic::AtomicU32,
     done: core::sync::atomic::AtomicU32,
@@ -203,12 +204,20 @@ pub(crate) struct NativeVerdict<'a> {
 impl NativeVerdict<'_> {
     pub(crate) unsafe fn run(&self) -> Result<()> {
         let result = (|| {
-            let keep = if self.known { self.window.inputs.rows() } else {
-                modelos_core::memory::state::Commit::accepted_prefix(
-                    &self.window.inputs.tokens()[1..], self.window.target_tokens(self.vocab)?,
-                )
-            };
-            self.window.write_commit(keep);
+            let targets = if self.known == Some(true) && self.seeds.iter().all(Option::is_none) {
+                &[][..]
+            } else { self.window.target_tokens(self.vocab)? };
+            if let Some(known) = self.known {
+                let keep = if known { self.window.inputs.rows() } else {
+                    modelos_core::memory::state::Commit::accepted_prefix(
+                        &self.window.inputs.tokens()[1..], targets,
+                    )
+                };
+                self.window.write_commit(keep);
+            }
+            for (&token, destination) in targets.iter().zip(self.seeds) {
+                if let Some(destination) = destination { destination.write(token); }
+            }
             Ok(())
         })();
         // A failed Cpu Op has no Step release. The initialized full-row
@@ -342,10 +351,13 @@ impl<'a> NativeWindowFrame<'a> {
     /// Earlier window readers drained. Keep this frame through both the worker
     /// and the GPU suffix. On worker failure the valid full-row records remain
     /// safe to consume; the Step fails and retains the pre-body recovery state.
-    pub unsafe fn prepare_verdict(&self, known: bool, vocab: u32) {
-        self.write_commit(self.inputs.rows());
+    /// None keeps the slots' banked Commit table. Each seed is this Step's
+    /// distinct charged token cell, initialized to a valid owner input for
+    /// failure drainage. The worker publishes targets only after validation.
+    pub unsafe fn prepare_verdict(&self, known: Option<bool>, vocab: u32, seeds: [Option<*mut u32>; super::MAX_WINDOW]) {
+        if known.is_some() { self.write_commit(self.inputs.rows()); }
         self.verdict.cast_mut().write(NativeVerdict {
-            window: *self, known, vocab,
+            window: *self, known, vocab, seeds,
             head: core::sync::atomic::AtomicU32::new(0),
             done: core::sync::atomic::AtomicU32::new(0),
         });

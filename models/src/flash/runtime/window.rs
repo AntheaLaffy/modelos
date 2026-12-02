@@ -121,9 +121,12 @@ impl<'a> FlashSlot<'a> {
         if r.banked.is_none() {
             let tail = r.native_tail.as_mut().ok_or(Error::State)?;
             tail.keep = r.rows;
-            if !window.self_commits() {
-                unsafe { window.prepare_verdict(tail.known, model.image().description().vocab) };
-            }
+        }
+        let verdict = !window.self_commits() || r.fronts.iter().any(Option::is_some);
+        if verdict {
+            let known = r.native_tail.as_ref().map(|tail| tail.known);
+            let seeds = core::array::from_fn(|row| r.fronts[row].as_ref().and_then(|front| front.3));
+            unsafe { window.prepare_verdict(known, model.image().description().vocab, seeds) };
         }
         r.phase = Phase::Body;
         let mut stage = self.prompt_program(
@@ -166,7 +169,7 @@ impl<'a> FlashSlot<'a> {
             };
         }
         stage.nodes = 2 + helpers;
-        if r.banked.is_none() && !window.self_commits() {
+        if verdict {
             let [head, _] = unsafe { window.verdict_flags() }.map_err(|_| Error::Invalid)?;
             nodes[stage.nodes] = Node {
                 device: 1,

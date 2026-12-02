@@ -553,14 +553,16 @@ impl<'a> NativeExecutionFrame<'a> {
         )
     }
     /// # Safety
-    /// All prior MTP readers drained, including borrowed Work/graph views.
-    pub(crate) unsafe fn mtp(&self, work: Work) -> Result<Option<NativeMtpFrame<'a>>> {
+    /// Previous Step readers drained; row selects distinct metadata within
+    /// this Step. Keep the shared graph and all row views through drainage.
+    pub(crate) unsafe fn mtp(&self, work: Work, row: u32) -> Result<Option<NativeMtpFrame<'a>>> {
         self.layout
             .mtp
             .map(|layout| {
                 NativeMtpFrame::bind(
                     layout,
                     work,
+                    row,
                     core::slice::from_raw_parts(
                         self.cpu.as_ptr().add(
                             (self.layout.mtp_host.offset - self.layout.window_host.offset) as usize,
