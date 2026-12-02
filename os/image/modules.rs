@@ -145,16 +145,9 @@ pub struct Registry<'a> {
 }
 
 impl<'a> Registry<'a> {
-    /// The entry whose source satisfies `matches`. Roles may alias one original
-    /// kernel: such entries are interchangeable only with the same retained
-    /// code mapping and constant template; differing bindings are ambiguous.
+    /// The first entry whose source satisfies `matches`.
     pub fn find(self, matches: impl Fn(Program<'a>) -> bool) -> Result<&'a Entry<'a>> {
-        let mut found = self.entries.iter().filter(|e| matches(e.source()));
-        let first = found.next().ok_or(gpu::Error::Missing)?;
-        if found.any(|alias| !core::ptr::eq(alias.code(), first.code()) || alias.template() != first.template()) {
-            return Err(gpu::Error::Arguments);
-        }
-        Ok(first)
+        self.entries.iter().find(|e| matches(e.source())).ok_or(gpu::Error::Missing)
     }
 
     /// Largest constant bank among the dispatchable entries.

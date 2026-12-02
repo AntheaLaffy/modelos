@@ -10,7 +10,8 @@ modules, including `vprintf` in the NVIDIA module named by `__assertfail`.
 
 `Entry`, `Function` and `Registry` in the parent module borrow that same source
 identity, uploaded code and charged templates. Qwen consumes this shared
-registry; architecture-specific tensor/parameter checks stay in its model.
+registry; lookup returns the first matching source entry. Architecture-specific
+tensor/parameter checks stay in the model.
 No model name, shape table, allocator, polling or second loader lives here.
 A checked directory or nominal VA alone is no upload/Ready capability.
 
