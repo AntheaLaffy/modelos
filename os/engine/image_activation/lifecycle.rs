@@ -9,7 +9,7 @@ use crate::image::activation::{
     body::Body,
     code::Code,
     residency::Residency,
-    resources::{Growth, ReservedState, Resources},
+    resources::{Growth, ReservedState, Resources, ResourcePlan},
     upload::Upload,
     Activation,
 };
@@ -101,7 +101,7 @@ impl Resident {
     /// pipeline wakes it over whatever its park retained (`take_wake`).
     pub(crate) fn wakeable(&self) -> bool {
         if let Some(pause) = &self.suspended {
-            return pause.room.admission(None).map_or(true, |a| a == super::owner::suspended::Admission::Fits);
+            return pause.room.admission(None).map_or(true, |a| a == ResourcePlan::Ready);
         }
         self.down.is_none() && self.shrinking.is_none()
             && self.operation.is_none()
@@ -1417,7 +1417,7 @@ impl Retained {
             return false;
         };
         let peers = (pause.stage == super::owner::Stage::UploadStarted).then_some(head.instance);
-        let Ok(super::owner::suspended::Admission::Reclaim(tier)) = pause.room.admission(peers) else {
+        let Ok(ResourcePlan::NeedsRoom(tier)) = pause.room.admission(peers) else {
             return false;
         };
         self.request_room(tier, head.instance)

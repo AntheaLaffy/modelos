@@ -2,46 +2,12 @@
 //! Quiet activation owners awaiting physical room, within the one Retained owner.
 use super::{Owner, Stage};
 use crate::{
+    image::activation::resources::{resource_plan, ResourcePlan},
     memory::{Ask, Tier},
     Error, Result,
 };
 use alloc::vec::Vec;
 
-/// A shortage is reclaimable only if peer eviction can satisfy the same
-/// original target plan while its source Body and system owners stay held.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Admission {
-    Fits,
-    Reclaim(Tier),
-    Retain(Tier),
-}
-impl Admission {
-    pub(super) fn query(
-        records: usize,
-        instance: Option<u64>,
-        asks: impl Iterator<Item = (Tier, Ask)> + Clone,
-    ) -> Result<Admission> {
-        unsafe {
-            crate::platform::objects::with_memory(|memory| -> crate::memory::Result<_> {
-                let Some(tier) = memory.short_tier(records, asks.clone().map(Ok))? else {
-                    return Ok(Admission::Fits);
-                };
-                let retain = match instance {
-                    Some(instance) => memory.needs_room_after_peers(instance, records, asks.map(Ok))?,
-                    None => false,
-                };
-                Ok(if retain { Admission::Retain(tier) } else { Admission::Reclaim(tier) })
-            })
-        }.map_err(|_| Error::Capacity)
-    }
-
-    pub(crate) fn reclaim(self, run: impl FnOnce(Tier) -> bool) -> bool {
-        match self {
-            Self::Reclaim(tier) => run(tier),
-            _ => false,
-        }
-    }
-}
 /// Code cubins are inspected once to retain the exact allocation asks, never
 /// parsed again by the retained-owner poll while a neighbour parks.
 pub(crate) enum Room {
@@ -83,15 +49,16 @@ impl Room {
     /// Use the original ordered plan for both wake readiness and reclaim.
     /// Upload alone excludes its own accepted owners from peer reclamation.
     /// Errors return to the original stage and its failure receipt.
-    pub(crate) fn admission(&self, instance: Option<u64>) -> Result<Admission> {
+    pub(crate) fn admission(&self, instance: Option<u64>) -> Result<ResourcePlan> {
         match self {
             Self::Allocations { records, asks } => {
-                Admission::query(*records, instance, asks.iter().copied())
+                unsafe { crate::platform::objects::with_memory(|memory|
+                    resource_plan(memory, *records, instance, asks.iter().copied(), None)) }
             }
             Self::Changed { tier, stamp } => Ok(if Self::stamp(*tier) != *stamp {
-                Admission::Fits
+                ResourcePlan::Ready
             } else {
-                Admission::Reclaim(*tier)
+                ResourcePlan::NeedsRoom(*tier)
             }),
         }
     }
@@ -166,23 +133,57 @@ mod tests {
                 let mut retained = crate::engine::image_activation::Retained::evicted_fixture(Vec::new());
                 let mut pending = None;
                 assert!(super::super::wait_room(Some(&mut retained), &mut pending,
-                    stage, 3, Ok(asks.into_iter()), 1));
+                    stage, 3, Ok(asks.into_iter()), 1, None));
                 let (saved_stage, room) = pending.take().unwrap();
                 assert_eq!(saved_stage, stage);
-                assert_eq!(room.admission(None).unwrap(), Admission::Reclaim(Tier::Ram));
+                assert_eq!(room.admission(None).unwrap(), ResourcePlan::NeedsRoom(Tier::Ram));
                 let Room::Allocations { records, asks: saved } = &room else { panic!("saved asks") };
                 assert_eq!(*records, 3);
                 assert_eq!(saved, &asks);
                 if stage == Stage::UploadStarted {
                     assert_eq!(room.admission(Some(1)).unwrap(),
-                        Admission::query(3, Some(1), asks.into_iter()).unwrap());
+                        crate::platform::objects::with_memory(|memory|
+                            resource_plan(memory, 3, Some(1), asks.into_iter(), None)).unwrap());
                 }
                 filler.retire().ok().unwrap();
-                assert_eq!(room.admission(None).unwrap(), Admission::Fits);
+                assert_eq!(room.admission(None).unwrap(), ResourcePlan::Ready);
                 assert!(!super::super::wait_room(Some(&mut retained), &mut pending,
-                    stage, 3, Ok(asks.into_iter()), 1));
+                    stage, 3, Ok(asks.into_iter()), 1, None));
                 assert!(pending.is_none());
             }
+        }
+    }
+
+    #[test]
+    fn resources_consume_policy_and_physical_room_before_allocating() {
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(16 << 20);
+            let empty = Ask::from((0, 1));
+            let mut ram = [empty; 6];
+            ram[0] = Ask::from((12 << 20, 4096));
+            let requirements = super::super::Requirements::new(ram, [empty; 3]);
+            let mut budget = super::super::BudgetTable {
+                ram_bytes: 8 << 20, vram_bytes: u64::MAX,
+            };
+            let mut pending = None;
+            // Physical room alone cannot admit a demand over its policy limit.
+            assert!(super::super::wait_room(None, &mut pending,
+                Stage::ResourcesStarted, 0, Ok(requirements.room_asks()), 1,
+                Some((&requirements, &budget))));
+            assert!(pending.is_none());
+            budget.ram_bytes = u64::MAX;
+            assert!(!super::super::wait_room(None, &mut pending,
+                Stage::ResourcesStarted, 0, Ok(requirements.room_asks()), 1,
+                Some((&requirements, &budget))));
+            let filler = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
+            assert!(super::super::wait_room(None, &mut pending,
+                Stage::ResourcesStarted, 0, Ok(requirements.room_asks()), 1,
+                Some((&requirements, &budget))));
+            let (stage, room) = pending.take().unwrap();
+            assert_eq!(stage, Stage::ResourcesStarted);
+            assert_eq!(room.admission(None).unwrap(), ResourcePlan::NeedsRoom(Tier::Ram));
+            filler.retire().ok().unwrap();
+            assert_eq!(room.admission(None).unwrap(), ResourcePlan::Ready);
         }
     }
 
@@ -204,9 +205,9 @@ mod tests {
         unsafe {
             let _pool = crate::platform::objects::HostPool::new(16 << 20);
             let room = Room::changed(Tier::Ram);
-            assert_eq!(room.admission(None).unwrap(), Admission::Reclaim(Tier::Ram));
+            assert_eq!(room.admission(None).unwrap(), ResourcePlan::NeedsRoom(Tier::Ram));
             let filler = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
-            assert_eq!(room.admission(Some(1)).unwrap(), Admission::Fits);
+            assert_eq!(room.admission(Some(1)).unwrap(), ResourcePlan::Ready);
             filler.retire().ok().unwrap();
         }
     }
@@ -226,22 +227,23 @@ mod tests {
                 (Tier::Ram, Ask::from((12 << 20, 4096))),
                 (Tier::Vram, Ask::from((12 << 20, 4096))),
             ]).unwrap();
-            assert_eq!(room.admission(None).unwrap(), Admission::Reclaim(Tier::Ram));
+            assert_eq!(room.admission(None).unwrap(), ResourcePlan::NeedsRoom(Tier::Ram));
             ram.retire().ok().unwrap();
-            assert_eq!(room.admission(None).unwrap(), Admission::Reclaim(Tier::Vram));
+            assert_eq!(room.admission(None).unwrap(), ResourcePlan::NeedsRoom(Tier::Vram));
             // System-owned backing cannot be reclaimed from peers.
-            assert_eq!(room.admission(Some(1)).unwrap(), Admission::Retain(Tier::Vram));
+            assert_eq!(room.admission(Some(1)).unwrap(), ResourcePlan::Retain(Tier::Vram));
             crate::platform::objects::with_memory(|memory| memory.free(vram)).unwrap();
-            assert_eq!(room.admission(None).unwrap(), Admission::Fits);
+            assert_eq!(room.admission(None).unwrap(), ResourcePlan::Ready);
         }
     }
 
     #[test]
     fn only_a_reclaimable_shortage_runs_the_reclaim() {
-        assert!(Admission::Reclaim(Tier::Vram).reclaim(|tier| tier == Tier::Vram));
-        assert!(!Admission::Reclaim(Tier::Vram).reclaim(|_| false));
-        assert!(!Admission::Retain(Tier::Vram).reclaim(|_| panic!("a retained shortage is not reclaimed")));
-        assert!(!Admission::Fits.reclaim(|_| panic!("a fit needs no reclaim")));
+        assert!(ResourcePlan::NeedsRoom(Tier::Vram).reclaim(|tier| tier == Tier::Vram));
+        assert!(!ResourcePlan::NeedsRoom(Tier::Vram).reclaim(|_| false));
+        assert!(!ResourcePlan::Retain(Tier::Vram).reclaim(|_| panic!("a retained shortage is not reclaimed")));
+        assert!(!ResourcePlan::Ready.reclaim(|_| panic!("a fit needs no reclaim")));
+        assert!(!ResourcePlan::DeferredByBudget.reclaim(|_| panic!("a policy deferral needs no reclaim")));
     }
 
 }

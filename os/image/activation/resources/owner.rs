@@ -8,7 +8,7 @@ use super::{
     code::Code,
     experts::HeldExperts,
     plan::{
-        resource_plan, BudgetTable, PlanState, PrepareRequirements,
+        BudgetTable, PrepareRequirements,
         Requirements, PREPARE_BACKINGS,
     },
     prepare,
@@ -951,7 +951,7 @@ impl<'c> Resources<'c> {
         tokens: u32,
         pending: u64,
         reserved: &mut Option<ReservedState>,
-        admit: impl FnOnce(&Requirements) -> bool,
+        admit: impl FnOnce(&Requirements, &BudgetTable) -> bool,
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
         let id = code.next_step_id().map_err(|error| (error, None))?;
         let budget = BudgetTable {
@@ -1081,7 +1081,7 @@ impl<'c> Resources<'c> {
             }
             Ok((asks, metadata))
         })().map_err(|error| (error, None))?;
-        if !admit(&requirements) {
+        if !admit(&requirements, &budget) {
             return Ok(None);
         }
         // A joined native Code left the channel's copy engine in the body's
@@ -2491,6 +2491,7 @@ mod growth_target_tests {
 #[cfg(test)]
 mod mapping_pressure_tests {
     use super::*;
+    use super::super::plan::{resource_plan, ResourcePlan};
 
     impl Resources<'static> {
         pub(crate) unsafe fn joined_acceptance_fixture(
@@ -2512,7 +2513,10 @@ mod mapping_pressure_tests {
                 ram_bytes: u64::MAX,
                 vram_bytes: u64::MAX,
             };
-            assert_eq!(resource_plan(&asks, &memory, &budget).unwrap().state(), PlanState::Ready);
+            assert_eq!(resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &budget)),
+            ).unwrap(), ResourcePlan::Ready);
             let mut progress = asks;
             Self {
                 metadata: None,

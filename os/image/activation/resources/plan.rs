@@ -286,36 +286,30 @@ impl Requirements {
             .ok_or(Error::Capacity)
     }
 
-    pub(crate) fn room_asks(self, tier: Tier) -> impl Iterator<Item = (Tier, Ask)> + Clone {
+    pub(crate) fn room_asks(self) -> impl Iterator<Item = (Tier, Ask)> + Clone {
         self.ram
             .into_iter()
-            .filter(move |_| tier == Tier::Ram)
-            .map(move |ask| (tier, ask))
-            .chain(self.state.into_iter().filter_map(move |state| match state.backing {
-                StateBacking::Requested(preferred) if preferred == tier =>
+            .map(|ask| (Tier::Ram, ask))
+            .chain(self.state.into_iter().filter_map(|state| match state.backing {
+                StateBacking::Requested(tier) =>
                     Some((tier, Ask::kv(state.backing_bytes, state.alignment))),
                 _ => None,
             }))
-            .chain(self.device.into_iter().filter(move |_| tier == Tier::Vram)
-                .map(move |ask| (tier, ask)))
+            .chain(self.device.into_iter().map(|ask| (Tier::Vram, ask)))
             .chain(
                 self.prepare
                     .into_iter()
                     .flat_map(|prepare| prepare.backings.into_iter().flatten())
                     .filter_map(|backing| {
-                        backing
-                            .held
-                            .is_none()
-                            .then_some((backing.tier, backing.ask))
-                    })
-                    .filter(move |(backing_tier, _)| *backing_tier == tier),
+                        backing.held.is_none().then_some((backing.tier, backing.ask))
+                    }),
             )
             .chain(
                 self.expert
                     .into_iter()
                     .flat_map(|expert| expert.requirements.backings.iter())
-                    .filter(move |backing| backing.tier == tier && backing.object.is_none())
-                    .map(move |backing| (tier, Ask::from((backing.bytes, backing.alignment)))),
+                    .filter(|backing| backing.object.is_none())
+                    .map(|backing| (backing.tier, Ask::from((backing.bytes, backing.alignment)))),
             )
     }
 }
@@ -338,49 +332,53 @@ impl BudgetTable {
     }
 }
 
+/// One admission decision over ordered demand, physical fit and optional policy
+/// totals. Peer reclamation keeps the asker's accepted and system owners held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PlanState {
+pub enum ResourcePlan {
     Ready,
     NeedsRoom(Tier),
+    Retain(Tier),
     DeferredByBudget,
 }
 
-/// One decision over immutable demand, physical fit and a replaceable policy
-/// table. The serialized owner consumes it before allocating the actual backing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResourcePlan {
-    state: PlanState,
-}
-
 impl ResourcePlan {
-    pub(super) const fn state(&self) -> PlanState {
-        self.state
+    pub(crate) fn reclaim(self, run: impl FnOnce(Tier) -> bool) -> bool {
+        match self {
+            Self::NeedsRoom(tier) => run(tier),
+            _ => false,
+        }
     }
 }
 
-/// Inspect the actual ordered asks and current memory once at admission.
+/// Inspect the same ordered asks at first admission and suspended retry.
+/// Resources supplies its complete Requirements for policy accounting, including
+/// held backing that consumes budget but requires no new physical allocation.
 pub fn resource_plan<const O: usize, const R: usize>(
-    asks: &Requirements,
     memory: &memory::ObjectMemory<O, R>,
-    table: &BudgetTable,
+    records: usize,
+    instance: Option<u64>,
+    asks: impl Iterator<Item = (Tier, Ask)> + Clone,
+    policy: Option<(&Requirements, &BudgetTable)>,
 ) -> Result<ResourcePlan> {
-    let state = if !table.allows(asks)? {
-        PlanState::DeferredByBudget
-    } else {
-        match memory
-            .short_tier(
-                0,
-                asks.room_asks(Tier::Ram)
-                    .chain(asks.room_asks(Tier::Vram))
-                    .map(Ok),
-            )
-            .map_err(|_| Error::Capacity)?
-        {
-            Some(tier) => PlanState::NeedsRoom(tier),
-            None => PlanState::Ready,
+    if let Some((requirements, table)) = policy {
+        if !table.allows(requirements)? {
+            return Ok(ResourcePlan::DeferredByBudget);
         }
+    }
+    let Some(tier) = memory
+        .short_tier(records, asks.clone().map(Ok))
+        .map_err(|_| Error::Capacity)?
+    else {
+        return Ok(ResourcePlan::Ready);
     };
-    Ok(ResourcePlan { state })
+    let retain = match instance {
+        Some(instance) => memory
+            .needs_room_after_peers(instance, records, asks.map(Ok))
+            .map_err(|_| Error::Capacity)?,
+        None => false,
+    };
+    Ok(if retain { ResourcePlan::Retain(tier) } else { ResourcePlan::NeedsRoom(tier) })
 }
 
 impl Requirements {
@@ -459,19 +457,34 @@ mod tests {
                 backing: StateBacking::Requested(tier),
             });
             let budget = BudgetTable { ram_bytes: 20 * MIB, vram_bytes: 20 * MIB };
-            assert_eq!(resource_plan(&asks, &memory, &budget).unwrap().state(), PlanState::NeedsRoom(tier));
+            assert_eq!(resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &budget)),
+            ).unwrap(), ResourcePlan::NeedsRoom(tier));
             // The original request fits as two extents after RAM/VRAM is returned.
             memory.add_range(tier, Range { address: 32 * MIB, bytes: 12 * MIB }).unwrap();
-            assert_eq!(resource_plan(&asks, &memory, &budget).unwrap().state(), PlanState::Ready);
+            assert_eq!(resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &budget)),
+            ).unwrap(), ResourcePlan::Ready);
             let tight = BudgetTable { ram_bytes: 19 * MIB, vram_bytes: 19 * MIB };
-            assert_eq!(resource_plan(&asks, &memory, &tight).unwrap().state(), PlanState::DeferredByBudget);
+            assert_eq!(resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &tight)),
+            ).unwrap(), ResourcePlan::DeferredByBudget);
             let backing = KvBacking::reserve(&mut memory, tier, 20 * MIB, 2 * MIB, 10, 1).unwrap();
             let mut held = [None; crate::memory::state::kv::KV_EXTENTS];
             for (slot, extent) in held.iter_mut().zip(backing.extents()) { *slot = Some(*extent); }
             asks.state.as_mut().unwrap().backing = StateBacking::Held(held);
             // Held backing asks for no second allocation, but keeps its full budget charge.
-            assert_eq!(resource_plan(&asks, &memory, &budget).unwrap().state(), PlanState::Ready);
-            assert_eq!(resource_plan(&asks, &memory, &tight).unwrap().state(), PlanState::DeferredByBudget);
+            assert_eq!(resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &budget)),
+            ).unwrap(), ResourcePlan::Ready);
+            assert_eq!(resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &tight)),
+            ).unwrap(), ResourcePlan::DeferredByBudget);
             backing.retire(&mut memory).ok().unwrap();
         }
     }
@@ -527,20 +540,21 @@ mod tests {
             ram_bytes: 16 * MIB,
             vram_bytes: 8 * MIB,
         };
-        let plan = resource_plan(&asks, &memory, &budget).unwrap();
-        assert_eq!(plan.state(), PlanState::Ready);
+        let plan = resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &budget)),
+            ).unwrap();
+        assert_eq!(plan, ResourcePlan::Ready);
         assert_eq!(
-            resource_plan(
-                &asks,
-                &memory,
-                &BudgetTable {
+            resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &BudgetTable {
                     ram_bytes: 16 * MIB - 1,
                     ..budget
-                },
+                })),
             )
-            .unwrap()
-            .state(),
-            PlanState::DeferredByBudget
+            .unwrap(),
+            ResourcePlan::DeferredByBudget
         );
     }
 
@@ -576,33 +590,29 @@ mod tests {
         let asks = requirements(Ask::from((12 * MIB, 2 * MIB)));
 
         assert_eq!(
-            resource_plan(
-                &asks,
-                &memory,
-                &BudgetTable {
+            resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &BudgetTable {
                     ram_bytes: u64::MAX,
                     vram_bytes: u64::MAX,
-                },
+                })),
             )
-                .unwrap()
-                .state(),
-            PlanState::NeedsRoom(Tier::Ram)
+                .unwrap(),
+            ResourcePlan::NeedsRoom(Tier::Ram)
         );
 
         let smaller = requirements(Ask::from((8 * MIB, 2 * MIB)));
 
         assert_eq!(
-            resource_plan(
-                &smaller,
-                &memory,
-                &BudgetTable {
+            resource_plan(&memory, 0, None,
+                smaller.room_asks(),
+                Some((&smaller, &BudgetTable {
                     ram_bytes: u64::MAX,
                     vram_bytes: u64::MAX,
-                },
+                })),
             )
-                .unwrap()
-                .state(),
-            PlanState::Ready
+                .unwrap(),
+            ResourcePlan::Ready
         );
     }
 
@@ -624,33 +634,32 @@ mod tests {
             ram_bytes: 4 * MIB,
             vram_bytes: u64::MAX,
         };
-        let plan = resource_plan(&asks, &memory, &budget).unwrap();
-        assert_eq!(plan.state(), PlanState::DeferredByBudget);
+        let plan = resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &budget)),
+            ).unwrap();
+        assert_eq!(plan, ResourcePlan::DeferredByBudget);
         assert_eq!(
-            resource_plan(
-                &asks,
-                &memory,
-                &BudgetTable {
+            resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &BudgetTable {
                     ram_bytes: 0,
                     vram_bytes: u64::MAX,
-                },
+                })),
             )
-            .unwrap()
-            .state(),
-            PlanState::DeferredByBudget
+            .unwrap(),
+            ResourcePlan::DeferredByBudget
         );
         assert_eq!(
-            resource_plan(
-                &asks,
-                &memory,
-                &BudgetTable {
+            resource_plan(&memory, 0, None,
+                asks.room_asks(),
+                Some((&asks, &BudgetTable {
                     ram_bytes: u64::MAX,
                     vram_bytes: u64::MAX,
-                },
+                })),
             )
-            .unwrap()
-            .state(),
-            PlanState::Ready
+            .unwrap(),
+            ResourcePlan::Ready
         );
 
     }
@@ -691,13 +700,19 @@ mod tests {
             vram_bytes: u64::MAX,
         };
 
-        assert_eq!(resource_plan(&requested, &memory, &table).unwrap().state(), PlanState::Ready);
+        assert_eq!(resource_plan(&memory, 0, None,
+                requested.room_asks(),
+                Some((&requested, &table)),
+            ).unwrap(), ResourcePlan::Ready);
         let mut owner_progress = requested;
         let tight = BudgetTable {
             ram_bytes: 12 * 1024,
             vram_bytes: u64::MAX,
         };
-        assert_eq!(resource_plan(&requested, &memory, &tight).unwrap().state(), PlanState::Ready);
+        assert_eq!(resource_plan(&memory, 0, None,
+                requested.room_asks(),
+                Some((&requested, &tight)),
+            ).unwrap(), ResourcePlan::Ready);
         let mut tight_progress = requested;
         let object_id = memory
             .allocate(Kind::Program, Tier::Ram, 16 * 1024, 4096)
@@ -718,7 +733,8 @@ mod tests {
         );
         assert!(table.allows(&owner_progress).unwrap());
         assert!(owner_progress
-            .room_asks(Tier::Ram)
+            .room_asks()
+            .filter(|(tier, _)| *tier == Tier::Ram)
             .all(|ask| ask.1.bytes == 0));
 
         memory.free(object_id).unwrap();
