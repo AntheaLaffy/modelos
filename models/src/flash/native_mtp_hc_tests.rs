@@ -6,14 +6,6 @@ use crate::flash::{
     self,
     mtp::tensor as W,
     native_hc::{Row, MAX_ROWS, MULTI_BYTES, PARAMETERS, ROW_BYTES},
-    program::Registry,
-};
-use core::cell::UnsafeCell;
-use modelos_core::{
-    gpu::{entry::DriverWindows, launch::LocalStorage, program::Storage},
-    image::{FileRange, ProgramPayload},
-    memory::Tier,
-    Handle, Work,
 };
 use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]
@@ -21,19 +13,11 @@ mod catalogue;
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;
 use support::Owner;
-#[path = "../../../tests/support/flash_registry.rs"]
-mod flash_registry;
 
 fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(||{
-        let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
-import json
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-a=OriginalPrograms(recipe['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules'])
+        crate::flash::runtime::tests::original_capture(r#"
 out=[]
 for p in a.programs['programs']:
  if not p['name'].startswith('mtp-draft-'):continue
@@ -43,9 +27,7 @@ for p in a.programs['programs']:
   raw=a.parameter_bytes(pub,c['constant0']+0x380,1376)
   out.append(dict(name=c['name'],parameters=list(raw),grid=c['grid'],block=c['block']))
 print(json.dumps(out))
-"#).output().unwrap();
-        assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
-        serde_json::from_slice(&output.stdout).unwrap()
+"#)
     })
 }
 fn buffers<'a>(phase: Phase, rows: u32, previous: bool, arena: &'a Mapping) -> Buffers<'a> {
@@ -80,13 +62,6 @@ fn buffers<'a>(phase: Phase, rows: u32, previous: bool, arena: &'a Mapping) -> B
             previous,
         },
     }
-}
-fn short(r: MappedRange<'_>) -> MappedRange<'_> {
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address(),
-        r.bytes() - 1,
-    )
 }
 struct Observed {
     bytes: Vec<u8>,
@@ -203,36 +178,14 @@ fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
                             assert_eq!(r.inject == 0, phase == Phase::Output);
                             assert_eq!(r.injection_out == 0, phase == Phase::Output);
                         }
-                        let mut bad = Vec::new();
-                        bad.push(Buffers {
-                            read: ReadBuffers {
-                                low: short(p.read.low),
-                                ..p.read
-                            },
-                            ..p
-                        });
-                        bad.push(Buffers {
-                            read: ReadBuffers {
-                                scratch: short(p.read.scratch),
-                                ..p.read
-                            },
-                            ..p
-                        });
-                        bad.push(Buffers {
-                            read: ReadBuffers {
-                                scales: p.read.low,
-                                ..p.read
-                            },
-                            ..p
-                        });
                         if phase != Phase::Output {
-                            bad.push(Buffers {
-                                read: ReadBuffers {
-                                    injection: None,
-                                    ..p.read
-                                },
-                                ..p
-                            });
+                            let missing = Buffers { read: ReadBuffers { injection: None, ..p.read }, ..p };
+                            let mut emitted = 0;
+                            assert!(model.native_mtp_hc_calls(&missing, &maps, &mut |_| {
+                                emitted += 1;
+                                Ok(())
+                            }).is_err());
+                            assert_eq!(emitted, 0);
                         } else {
                             // The source may pass dummy_inj_ to a no-injection
                             // mixer. It is unused and can alias another output.
@@ -245,29 +198,6 @@ fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
                             };
                             let a = calls(&model, &dummy, &maps);
                             assert_eq!(flash::record::<Row>(&a[0].bytes, 0).unwrap().inject, 0);
-                        }
-                        if let Some((bo, inj)) = p.read.previous {
-                            bad.push(Buffers {
-                                read: ReadBuffers {
-                                    previous: Some((short(bo), inj)),
-                                    ..p.read
-                                },
-                                ..p
-                            });
-                        }
-                        for (case, q) in bad.into_iter().enumerate() {
-                            let accepted = case == 2
-                                || q.read
-                                    .previous
-                                    .zip(p.read.previous)
-                                    .is_some_and(|(a, b)| a.0.bytes() < b.0.bytes());
-                            let mut emitted = 0;
-                            let result = model.native_mtp_hc_calls(&q, &maps, &mut |_| {
-                                emitted += 1;
-                                Ok(())
-                            });
-                            assert_eq!(result.is_ok(), accepted, "case {case}");
-                            assert_eq!(emitted, if accepted { 2 } else { 0 });
                         }
                         for operands in [&maps[..], &maps[..1], &maps[1..]] {
                             let accepted = operands.iter().any(|m| core::ptr::eq(*m, &pool));

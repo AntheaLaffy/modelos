@@ -5,20 +5,14 @@ extern crate std;
 use super::*;
 use std::vec::Vec;
 
-#[path = "../../../tests/support/gpu_program.rs"]
-mod support;
 
 fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(|| {
-        let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
+        crate::flash::runtime::tests::original_capture(r#"
 import json,re,struct
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
 from models.flash.programs import NATIVE_MOE_KERNELS
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-c=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-a=OriginalPrograms(c['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=c['prefill_kernel_modules'])
+c=recipe
 names=sorted({v[0] for candidates in a.found.values() for v in candidates})
 registered=[]
 for role,space,ident,targs,origin in NATIVE_MOE_KERNELS:
@@ -43,9 +37,7 @@ for rows in (1,2,4,5,6):
   seen.add(key)
   out.append(dict(rows=rows,phase=phase,name=call['name'],parameters=list(raw),layout=call['layout'],grid=call['grid'],block=call['block']))
 print(json.dumps(dict(calls=out,registered=registered)))
-"#).output().unwrap();
-        assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
-        serde_json::from_slice(&output.stdout).unwrap()
+"#)
     })
 }
 #[test]

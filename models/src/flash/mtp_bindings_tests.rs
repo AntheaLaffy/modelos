@@ -137,16 +137,13 @@ fn optional_mtp_views_validate_on_selection() {
 
 #[test]
 fn production_mtp_views_match_original_dense_index_and_resident_pool() {
-    let output=std::process::Command::new("python3").current_dir("/workspaces/repository")
-        .arg("-c").arg(r#"
+    let value = crate::flash::runtime::tests::original_capture(r#"
 import json,shlex
-from pathlib import Path
 from kernels.capture.image.ext4 import Ext4
 from kernels.capture.image.metadata import source_arguments
-from kernels.capture.offload.prefill_state import OriginalPrograms
 from models.flash.state import prepare as state
 from models.flash.weights import prepare,Placement,DRAFT,DRAFT_REST
-r=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
+r=recipe
 m=json.loads(Path(r['manifest']).read_text());profile=json.loads(Path(r['prefill_state']).read_text())
 _,s=state(r['prefill_state'])
 w,report=prepare(m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),m,
@@ -160,8 +157,6 @@ for line in pack.lookup('mtp/rt/dense.txt').decode().splitlines():
  if row:
   name,kind,height,width,offset,size=row
   index[name]=[base+int(offset),int(width),int(height),{'f32':0,'bf16':30,'q8_0':8}[kind]]
-root=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-a=OriginalPrograms(r['prefill_executable'],root/'capture-linked',root/'family/programs',root/'family/controls',kernel_modules=r['prefill_kernel_modules'])
 p=next(p for p in a.programs['programs'] if p['name'].startswith('mtp-draft-1-'))
 calls=a.invocations(p['name'],tolerate_missing=True)
 resident=next(c for c in calls if 'group_resident_kernel' in c['name'])
@@ -169,13 +164,7 @@ pool=o['source/mtp/rt/experts.bin']
 print(json.dumps(dict(weights=list(w),dense=[index[name] for name in DRAFT+DRAFT_REST],
  pool=[place.logical(pool['logical'],pool['bytes']),pool['bytes']],
  resident=resident['values'],shapes=report['native_mmvq_shapes'])))
-"#).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        std::string::String::from_utf8_lossy(&output.stderr)
-    );
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+"#);
     let bytes: Vec<u8> = serde_json::from_value(value["weights"].clone()).unwrap();
     let w = crate::flash::weights::parse(&bytes).unwrap();
     for role in 0..COUNT {

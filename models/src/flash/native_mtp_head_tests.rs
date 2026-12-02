@@ -1,33 +1,15 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use crate::flash::{self, native_head::Tensor, program::Registry};
-use core::cell::UnsafeCell;
-use modelos_core::{
-    gpu::{entry::DriverWindows, launch::LocalStorage, program::Storage},
-    image::{FileRange, ProgramPayload},
-    memory::Tier,
-    Handle, Work,
-};
+use crate::flash;
 use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]
 mod catalogue;
-#[path = "../../../tests/support/gpu_program.rs"]
-mod support;
-use support::Owner;
-#[path = "../../../tests/support/flash_registry.rs"]
-mod flash_registry;
 
 fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(|| {
-        let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
-import json
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-a=OriginalPrograms(recipe['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules'])
+        crate::flash::runtime::tests::original_capture(r#"
 keys=('row_top_prob_split_kernel','map_ids_kernel','mtp_select_kernel')
 out=[]
 for p in a.programs['programs']:
@@ -40,9 +22,7 @@ for p in a.programs['programs']:
   calls.append(dict(name=c['name'],values=c['values'],parameters=list(raw),layout=c['layout'],grid=c['grid'],block=c['block']))
  out.extend(calls[i:i+3] for i in range(0,len(calls),3))
 print(json.dumps(out))
-"#).output().unwrap();
-        assert!(output.status.success(), "{}", std::string::String::from_utf8_lossy(&output.stderr));
-        serde_json::from_slice(&output.stdout).unwrap()
+"#)
     })
 }
 
@@ -154,13 +134,4 @@ fn original_mtp_head_tail_arguments_and_registered_layouts() {
     }
     assert!(counts.iter().all(|&n| n > 0));
     std::println!("Original MTP probability/map/select calls: {counts:?}");
-}
-
-fn vocabulary(model: &Model<'_>, owner: &mut Owner) -> Mapping {
-    let w = model
-        .prompt()
-        .weights()
-        .head_tensor(Tensor::Vocabulary)
-        .unwrap();
-    owner.map(w.data, u64::from(w.ne0) * 4)
 }

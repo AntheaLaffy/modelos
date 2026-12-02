@@ -12,14 +12,7 @@ fn verifier_gdn_arguments_retain_the_original_groups_tail_and_solo_keep() {
     assert_eq!(core::mem::size_of::<Groups>(), GROUP_BYTES);
     assert_eq!(core::mem::size_of::<Step>(), STEP_BYTES);
     assert_eq!(core::mem::offset_of!(Step, groups), 112);
-    let source = std::process::Command::new("python3")
-        .current_dir("/workspaces/repository").arg("-c").arg(r#"
-import json
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-a=OriginalPrograms(recipe['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules'])
+    let source = crate::flash::runtime::tests::original_capture(r#"
 out=[]
 for rows in [1,2,4,5,6]:
  p=next(p for p in a.programs['programs'] if p['name'].startswith(f'window-{rows}-'))
@@ -34,13 +27,7 @@ for rows in [1,2,4,5,6]:
   out.append(dict(rows=rows,kind=kind,name=c['name'],layout=c['layout'],parameters=list(raw),grid=c['grid'],block=c['block']))
 names=sorted({r[0] for rows in a.found.values() for r in rows if 'verify_kernels_cu' in r[0] and 'gdn_' in r[0]})
 print(json.dumps(dict(calls=out,names=names)))
-"#).output().unwrap();
-    assert!(
-        source.status.success(),
-        "{}",
-        std::string::String::from_utf8_lossy(&source.stderr)
-    );
-    let source: serde_json::Value = serde_json::from_slice(&source.stdout).unwrap();
+"#);
     let names: Vec<_> = source["names"]
         .as_array()
         .unwrap()
@@ -141,12 +128,3 @@ print(json.dumps(dict(calls=out,names=names)))
         }
     }
 }
-
-#[path = "../../../tests/support/gpu_program.rs"]
-mod support;
-use core::cell::RefCell;
-use modelos_core::{
-    gpu::page_tables::Mapping,
-    memory::state::transfer::MappedRange,
-    model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS},
-};

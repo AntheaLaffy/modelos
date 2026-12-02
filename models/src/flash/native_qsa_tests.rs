@@ -5,21 +5,13 @@ use super::*;
 use std::vec::Vec;
 
 
-#[path = "../../../tests/support/gpu_program.rs"]
-mod support;
 
 fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(|| {
-    let source=std::process::Command::new("python3").current_dir("/workspaces/repository")
-      .arg("-c").arg(r#"
+    crate::flash::runtime::tests::original_capture(r#"
 import json,re,struct
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
 from models.flash.programs import NATIVE_QSA_KERNELS,modules,functions
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-a=OriginalPrograms(recipe['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules'])
 names=sorted({row[0] for candidates in a.found.values() for row in candidates})
 registered=[]
 for role,space,ident,targs,*source in NATIVE_QSA_KERNELS:
@@ -103,13 +95,7 @@ raw=Path(recipe['prefill_executable']).read_bytes()
 offset=raw.index(m)
 print(json.dumps(dict(calls=out,registered=registered,clusters=clusters,index_calls=index_calls,prepare_calls=prepare_calls,attention_calls=attention_calls,projection_calls=projection_calls,
  module=dict(path=recipe['prefill_executable'],offset=offset,bytes=len(m),name=name))))
-"#).output().unwrap();
-    assert!(
-        source.status.success(),
-        "{}",
-        std::string::String::from_utf8_lossy(&source.stderr)
-    );
-    serde_json::from_slice(&source.stdout).unwrap()
+"#)
     })
 }
 

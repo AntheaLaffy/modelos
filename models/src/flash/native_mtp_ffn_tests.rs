@@ -5,18 +5,12 @@ use crate::flash::{
     self,
     linear::WeightId,
     native_mmvf, native_mmvq, native_moe, native_mtp_experts,
-    program::{self, Call, Registry},
+    program::Call,
 };
-use core::cell::{RefCell, UnsafeCell};
+use core::cell::RefCell;
 use modelos_core::{
-    gpu::{
-        entry::DriverWindows, launch::LocalStorage, page_tables::Mapping,
-        program::Storage,
-    },
-    image::{BankBinding, FileRange, ProgramPayload},
-    memory::{state::transfer::MappedRange, Tier},
+    gpu::page_tables::Mapping,
     model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS},
-    Handle, Work,
 };
 use std::vec::Vec;
 const COMBINE_KEY: &str = "16combine_k10_vec4EPK6float4PKfS4_PS2_l";
@@ -25,26 +19,18 @@ mod catalogue;
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;
 use support::Owner;
-#[path = "../../../tests/support/flash_registry.rs"]
-mod flash_registry;
 
 fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(||{
-        let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
-import json
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
+        crate::flash::runtime::tests::original_capture(r#"
 from kernels.capture.image.ext4 import Ext4
 from kernels.capture.image.metadata import source_arguments
 from models.flash.weights import draft_weights,Placement,DRAFT,DRAFT_REST
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
 m=json.loads(Path(recipe['manifest']).read_text());profile=json.loads(Path(recipe['prefill_state']).read_text())
 o=json.loads(Path(m['source_catalog']).with_name('catalog.json').read_text())['objects']
 w,_=draft_weights(Ext4(m['source_pack']),o,Placement(m),source_arguments(m['source_run']),profile['draft_qsa'],remaining=True)
 t=dict(zip(DRAFT+DRAFT_REST,w));ptr=lambda n:max(t[n][:2])
-a=OriginalPrograms(recipe['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules'])
 def kind(c):
  n,v=c['name'],c['values']
  if v is None:return None
@@ -77,9 +63,7 @@ for p in a.programs['programs']:
    if k=='combine':break
   if [c['kind'] for c in group]==expected:out.append(group)
 print(json.dumps(out))
-"#).output().unwrap();
-        assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
-        serde_json::from_slice(&output.stdout).unwrap()
+"#)
     })
 }
 struct Port<'a>(&'a Mapping);

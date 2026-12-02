@@ -32,14 +32,10 @@ fn indexed_copy_uses_the_original_stride_before_index_and_length_abi() {
 fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(|| {
-        let out = std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
+        crate::flash::runtime::tests::original_capture(r#"
 import json,re
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
 from models.flash.programs import NATIVE_COMMIT_KERNELS
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-c=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-a=OriginalPrograms(c['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=c['prefill_kernel_modules'])
+c=recipe
 names=sorted({v[0] for candidates in a.found.values() for v in candidates})
 registered=[]
 for role,space,ident,targs,origin in NATIVE_COMMIT_KERNELS:
@@ -60,9 +56,7 @@ for width in (1,2,4,5,6):
   calls.append(dict(name=call['name'],layout=call['layout'],parameters=list(raw),grid=call['grid'],block=call['block']))
  windows.append(dict(rows=width,calls=calls))
 print(json.dumps(dict(registered=registered,windows=windows)))
-"#).output().unwrap();
-        assert!(out.status.success(), "{}", std::string::String::from_utf8_lossy(&out.stderr));
-        serde_json::from_slice(&out.stdout).unwrap()
+"#)
     })
 }
 #[test]

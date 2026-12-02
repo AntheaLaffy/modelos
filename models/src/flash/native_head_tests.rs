@@ -4,18 +4,11 @@ use super::*;
 use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]
 mod catalogue;
-#[path = "../../../tests/support/gpu_program.rs"]
-mod support;
 
 #[test]
 fn greedy_parameters_match_original_full_and_draft_heads() {
-    let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
-import json
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-c=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-a=OriginalPrograms(c['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=c['prefill_kernel_modules'])
+    let calls = crate::flash::runtime::tests::original_capture(r#"
+c=recipe
 out=[]
 for p in a.programs['programs']:
  if p['name'].startswith('window-'):ordinals=set(range(p['qmds']-12,p['qmds']))
@@ -27,13 +20,7 @@ for p in a.programs['programs']:
   raw=a.parameter_bytes(pub,v['constant0']+0x380,24)
   out.append(dict(program=p['name'],name=v['name'],parameters=list(raw),layout=v['layout'],grid=v['grid'],block=v['block']))
 print(json.dumps(out))
-"#).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        std::string::String::from_utf8_lossy(&output.stderr)
-    );
-    let calls: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+"#);
     let calls = calls.as_array().unwrap();
     let mut full = 0;
     let mut draft = 0;

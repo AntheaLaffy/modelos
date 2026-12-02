@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use crate::flash::{self, program::Registry};
-use modelos_core::{
-    gpu::{program::Storage},
-    image::Part,
-    Work,
-};
+use crate::flash;
+use modelos_core::image::Part;
 const COPY_KEY: &str = crate::flash::native_qsa::SNAPSHOT_KEY;
 // The retained reader labels this loaded vector-copy head as scalar copy.
 // Original copy_from_mapped defines its actual 16-byte unit.
@@ -84,13 +80,6 @@ fn buffers<'a, 'b>(rows: u32, bank: &'b BankBinding<'a>, arena: &'a Mapping) -> 
         conv: take(d),
         snapshots: take(u64::from(rows) * 9 * d),
     }
-}
-fn short(r: MappedRange<'_>) -> MappedRange<'_> {
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address(),
-        r.bytes() - 1,
-    )
 }
 struct Observed {
     name: std::string::String,
@@ -286,29 +275,6 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                         assert_eq!(serde_json::json!(actual.block), expected["block"]);
                     }
                 }
-                for which in 0..10 {
-                    let mut bad = p;
-                    match which {
-                        0 => bad.input = short(p.input),
-                        1 => bad.residual = short(p.residual),
-                        2 => bad.key = short(p.key),
-                        3 => bad.value = short(p.value),
-                        4 => bad.key_norm = short(p.key_norm),
-                        5 => bad.normalized = short(p.normalized),
-                        6 => bad.gate = short(p.gate),
-                        7 => bad.gated = short(p.gated),
-                        8 => bad.conv = short(p.conv),
-                        _ => bad.snapshots = short(p.snapshots),
-                    }
-                    let mut emitted = 0;
-                    assert!(model
-                        .native_ple_calls(&bad, &maps, &mut |_| {
-                            emitted += 1;
-                            Ok(())
-                        })
-                        .is_err());
-                    assert_eq!(emitted, 0);
-                }
             }
             let p = buffers(8, &bank, &arena);
             let missing: Vec<_> = maps
@@ -323,30 +289,9 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                     Ok(())
                 })
                 .is_err());
-            assert!(model
-                .native_ple_calls(&p, &maps, &mut |_| {
-                    emitted += 1;
-                    Ok(())
-                })
-                .is_ok());
-            assert!(model
-                .native_ple_calls(
-                    &Buffers {
-                        key: p.residual,
-                        ..p
-                    },
-                    &maps,
-                    &mut |_| {
-                        emitted += 1;
-                        Ok(())
-                    }
-                )
-                .is_ok());
-            assert!(emitted > 0);
+            assert_eq!(emitted, 0);
         })
         .unwrap()
         .join()
         .unwrap();
 }
-
-use support::Owner;

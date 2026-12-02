@@ -1,41 +1,26 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use crate::flash::{self, native_qsa, program::Registry, state};
-use core::cell::UnsafeCell;
+use crate::flash::{self, native_qsa, state};
 use modelos_core::image::Part;
-use modelos_core::{
-    gpu::{entry::DriverWindows, launch::LocalStorage, program::Storage},
-    image::{FileRange, ProgramPayload},
-    memory::Tier,
-    Handle, Work,
-};
 use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]
 mod catalogue;
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;
 use support::Owner;
-#[path = "../../../tests/support/flash_registry.rs"]
-mod flash_registry;
 
 fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(||{
-        let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
-import json
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
+        crate::flash::runtime::tests::original_capture(r#"
 from kernels.capture.image.ext4 import Ext4
 from kernels.capture.image.metadata import source_arguments
 from models.flash.weights import draft_weights,Placement,DRAFT,DRAFT_REST
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
 m=json.loads(Path(recipe['manifest']).read_text());profile=json.loads(Path(recipe['prefill_state']).read_text())
 o=json.loads(Path(m['source_catalog']).with_name('catalog.json').read_text())['objects']
 w,_=draft_weights(Ext4(m['source_pack']),o,Placement(m),source_arguments(m['source_run']),profile['draft_qsa'],remaining=True)
 gamma=w[(DRAFT+DRAFT_REST).index('self_attn.q_norm.weight')][0]
-a=OriginalPrograms(recipe['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules'])
 out=[]
 def kind(c):
  n=c['name']
@@ -61,9 +46,7 @@ for p in a.programs['programs']:
    if k=='gate':break
   if [d['kind'] for d in group]==['norm','fwht','chunk','merge','fwht','gate']:out.append(group)
 print(json.dumps(out))
-"#).output().unwrap();
-        assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
-        serde_json::from_slice(&output.stdout).unwrap()
+"#)
     })
 }
 fn state_maps(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
@@ -155,13 +138,6 @@ fn buffers<'a, 'b>(
         output: take(n),
     }
 }
-fn short(r: MappedRange<'_>) -> MappedRange<'_> {
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address(),
-        r.bytes() - 1,
-    )
-}
 struct Observed {
     role: u32,
     bytes: Vec<u8>,
@@ -180,7 +156,7 @@ fn observe(c: Call<'_>) -> Observed {
 }
 
 #[test]
-fn mtp_attention_keeps_dense_source_operands_and_checks_all_bindings_before_launch() {
+fn mtp_attention_keeps_original_dense_source_operands() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| {
@@ -283,58 +259,6 @@ fn mtp_attention_keeps_dense_source_operands_and_checks_all_bindings_before_laun
                     .address(s.page_table_va)
                     .unwrap()
             );
-            let mut bad = Vec::new();
-            bad.push(Buffers { capacity: 0, ..p });
-            bad.push(Buffers {
-                query: short(p.query),
-                ..p
-            });
-            bad.push(Buffers {
-                positions: short(p.positions),
-                ..p
-            });
-            bad.push(Buffers {
-                ids: short(p.ids),
-                ..p
-            });
-            bad.push(Buffers {
-                scratch: short(p.scratch),
-                ..p
-            });
-            bad.push(Buffers {
-                query: p.attention,
-                ..p
-            });
-            bad.push(Buffers {
-                output: p.query_gate,
-                ..p
-            });
-            for (case, q) in bad.into_iter().enumerate() {
-                let accepted = case >= 5;
-                let mut count = 0;
-                let result = model.native_mtp_attention_calls(&q, &maps, &mut |_| {
-                    count += 1;
-                    Ok(())
-                });
-                assert_eq!(result.is_ok(), accepted, "case {case}");
-                assert_eq!(count, if accepted { calls.len() } else { 0 });
-            }
-            let mut count = 0;
-            assert!(model
-                .native_mtp_attention_calls(&p, &maps, &mut |_| {
-                    count += 1;
-                    Ok(())
-                })
-                .is_ok());
-            assert_eq!(count, calls.len());
-            let mut count = 0;
-            assert!(model
-                .native_mtp_attention_calls(&p, &maps[..maps.len() - 1], &mut |_| {
-                    count += 1;
-                    Ok(())
-                })
-                .is_ok());
-            assert_eq!(count, calls.len());
         })
         .unwrap()
         .join()

@@ -6,7 +6,7 @@ use crate::flash::{
     self, native_hc, native_mmvf, native_mmvq, native_moe, native_mtp_experts, program::Registry,
     state,
 };
-use core::cell::{RefCell, UnsafeCell};
+use core::cell::UnsafeCell;
 use modelos_core::image::Part;
 use modelos_core::{
     gpu::{
@@ -15,27 +15,16 @@ use modelos_core::{
     },
     image::BankBinding,
     memory::{state::transfer::MappedRange, Tier},
-    model::graph::{self, Places, Resolved, MAX_BUFFERS},
+    model::graph::{self, Places, MAX_BUFFERS},
     Handle, Work,
 };
 use std::vec::Vec;
-#[path = "../../../tests/support/flash_catalogue.rs"]
-mod catalogue;
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;
 use support::Owner;
 #[path = "../../../tests/support/flash_registry.rs"]
 mod flash_registry;
 
-#[derive(Default)]
-struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
-impl Trace {
-    fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> Result<()> {
-        assert_eq!(rows, 1);
-        self.0.borrow_mut().push((op.into(), o.to_vec()));
-        Ok(())
-    }
-}
 struct Addresses;
 impl Places for Addresses {
     fn weight(&self, _: u32, _: u32) -> Result<(u64, u64)> {
@@ -328,15 +317,12 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 let mut prefix_kernels = 0;
                 for mode in 0..4u32 {
                     let mut raw = std::vec![0;GRAPH_BYTES];
-                    let mut top = None;
                     let n = match mode {
                         0 => draft_rest(&model, capacity, 3, &mut raw).unwrap().0,
                         1 => 0,
                         2 => draft_front(&model, 80, &mut raw).unwrap().0,
                         _ => {
-                            let (n, p) = draft_forward(&model, 80, capacity, 3, &mut raw).unwrap();
-                            top = Some(p.top_scratch);
-                            n
+                            draft_forward(&model, 80, capacity, 3, &mut raw).unwrap().0
                         }
                     };
                     let facts = draft_facts(&model, 1, 80).unwrap();

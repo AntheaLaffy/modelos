@@ -7,6 +7,23 @@ extern crate std;
 #[path = "../../../tests/support/preparation.rs"]
 mod preparation_support;
 
+/// Read the retained original capture for ABI tests without writing an Image.
+pub(crate) fn original_capture(query: &str) -> serde_json::Value {
+    let setup = r#"
+import json
+from pathlib import Path
+from kernels.capture.offload.prefill_state import OriginalPrograms
+r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
+recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
+a=OriginalPrograms(recipe['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules'])
+"#;
+    let output = std::process::Command::new("python3")
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())
+        .arg("-c").arg(std::format!("{setup}\n{query}"))
+        .output().unwrap();
+    assert!(output.status.success(), "{}", std::string::String::from_utf8_lossy(&output.stderr));
+    serde_json::from_slice(&output.stdout).unwrap()
+}
 
 
 

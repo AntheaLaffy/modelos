@@ -5,33 +5,21 @@ use crate::flash::{
     self, arch,
     linear::WeightId,
     native_hc, native_mmvq,
-    program::{self, Registry},
 };
-use core::cell::{RefCell, UnsafeCell};
+use core::cell::RefCell;
 use modelos_core::model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS};
-use modelos_core::{
-    gpu::{entry::DriverWindows, launch::LocalStorage},
-    Work,
-};
 use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]
 mod catalogue;
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;
 use support::Owner;
-#[path = "../../../tests/support/flash_registry.rs"]
-mod flash_registry;
 
 fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(|| {
-        let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
-import json
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-c=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-a=OriginalPrograms(c['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=c['prefill_kernel_modules'])
+        crate::flash::runtime::tests::original_capture(r#"
+c=recipe
 out=[]
 for rows in [1,2,4,5,6]:
  p=next(p for p in a.programs['programs'] if p['name'].startswith(f'window-{rows}-'))
@@ -47,9 +35,7 @@ for rows in [1,2,4,5,6]:
   raw=a.parameter_bytes(pub,v['constant0']+0x380,size)
   out.append(dict(rows=rows,kind=kind,name=name,parameters=list(raw),layout=v['layout'],grid=v['grid'],block=v['block']))
 print(json.dumps(out))
-"#).output().unwrap();
-        assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
-        serde_json::from_slice(&output.stdout).unwrap()
+"#)
     })
 }
 

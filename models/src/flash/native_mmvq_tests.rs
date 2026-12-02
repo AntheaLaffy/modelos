@@ -6,15 +6,9 @@ use std::vec::Vec;
 
 #[test]
 fn native_projection_arguments_and_all_registered_variants_bind_original_entries() {
-    let output=std::process::Command::new("python3")
-        .current_dir("/workspaces/repository").arg("-c").arg(r#"
+    let source = crate::flash::runtime::tests::original_capture(r#"
 import json,re
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
 from models.flash.programs import NATIVE_MMVQ_KERNELS,functions
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-a=OriginalPrograms(recipe['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules'])
 names=sorted({n for module in recipe['prefill_kernel_modules'] for n in functions(Path(module).read_bytes()) if 'native_mmvq_cu' in n})
 for role,space,ident,targs,*source in NATIVE_MMVQ_KERNELS:
  pattern=re.compile('^_ZN'+re.escape(space)+'.*?'+re.escape(f'{len(ident)}{ident}{targs}')+'E')
@@ -35,13 +29,7 @@ for rows in [1,2,4,5,6]:
   kind=12 if 'q4_k_' in name or 'Q4K' in name else 13 if 'q5_k_' in name or 'Q5K' in name else 23 if 'iq4_xs_' in name or 'IQ4XS' in name else 14
   out.append(dict(rows=rows,kind=kind,warp_rows=int(warp[1]) if warp else 0,name=name,parameters=list(raw),grid=c['grid'],block=c['block']))
 print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
-"#).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        std::string::String::from_utf8_lossy(&output.stderr)
-    );
-    let source: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+"#);
     assert_eq!(source["entries"], 136);
     let names: Vec<_> = source["names"]
         .as_array()
@@ -177,6 +165,3 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
         assert_eq!(call["block"], serde_json::json!(block), "{name}");
     }
 }
-
-#[path = "../../../tests/support/gpu_program.rs"]
-mod support;

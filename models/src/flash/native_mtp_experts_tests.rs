@@ -71,14 +71,7 @@ fn encoded(key: &str, v: &[u64]) -> Vec<u8> {
 pub(super) fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(|| {
-    let output=std::process::Command::new("python3").current_dir("/workspaces/repository")
-        .arg("-c").arg(r#"
-import json
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-a=OriginalPrograms(recipe['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules'])
+    crate::flash::runtime::tests::original_capture(r#"
 keys=('group_resident_kernel','quantize_q8_0_scaled_kernel','gu_grouped_t_kernel',
       'swiglu_quantize_q8_0_scaled_kernel','down_grouped_t_kernel')
 out=[]
@@ -92,13 +85,7 @@ for p in a.programs['programs']:
   out.append(dict(program=p['name'],name=c['name'],values=c['values'],parameters=list(raw),
    layout=c['layout'],grid=c['grid'],block=c['block']))
 print(json.dumps(out))
-"#).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        std::string::String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
+"#)
     })
 }
 

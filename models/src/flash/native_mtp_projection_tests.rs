@@ -1,37 +1,12 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use crate::flash::{
-    self,
-    mtp::tensor as W,
-    program::Registry,
-    Model,
-};
-use core::cell::UnsafeCell;
-use modelos_core::{
-    gpu::{entry::DriverWindows, launch::LocalStorage, program::Storage},
-    image::{FileRange, ProgramPayload},
-    memory::Tier,
-    Handle, Work,
-};
-use std::{collections::BTreeSet, vec::Vec};
-
-#[path = "../../../tests/support/gpu_program.rs"]
-mod support;
-use support::Owner;
-#[path = "../../../tests/support/flash_registry.rs"]
-mod flash_registry;
+use std::collections::BTreeSet;
+use std::vec::Vec;
 
 #[test]
 fn solo_mtp_q8_projections_keep_original_plain_abi_and_geometry() {
-    let output=std::process::Command::new("python3").current_dir("/workspaces/repository")
-        .arg("-c").arg(r#"
-import json
-from pathlib import Path
-from kernels.capture.offload.prefill_state import OriginalPrograms
-r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-a=OriginalPrograms(recipe['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules'])
+    let calls = crate::flash::runtime::tests::original_capture(r#"
 out=[]
 for p in a.programs['programs']:
  if not p['name'].startswith('mtp-'):continue
@@ -41,13 +16,7 @@ for p in a.programs['programs']:
   raw=a.parameter_bytes(pub,c['constant0']+0x380,32)
   out.append(dict(name=c['name'],values=c['values'],parameters=list(raw),grid=c['grid'],block=c['block']))
 print(json.dumps(out))
-"#).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        std::string::String::from_utf8_lossy(&output.stderr)
-    );
-    let calls: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+"#);
     let mut shapes = BTreeSet::new();
     for c in calls.as_array().unwrap() {
         let v: Vec<u64> = serde_json::from_value(c["values"].clone()).unwrap();
