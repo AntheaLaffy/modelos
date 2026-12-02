@@ -72,7 +72,7 @@ impl Load<'_> {
         Node {
             device,
             op: Op::Move { plan: &self.plan },
-            gated: false,
+            after: 0,
         }
     }
     /// The caller has observed the Step's whole completion; this grants no

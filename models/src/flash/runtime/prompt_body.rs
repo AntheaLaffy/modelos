@@ -417,7 +417,7 @@ impl<'a> FlashSlot<'a> {
                 producer,
                 release,
             },
-            gated: false,
+            after: 0,
         };
         stage.nodes = 2;
         if pcie != 0 {

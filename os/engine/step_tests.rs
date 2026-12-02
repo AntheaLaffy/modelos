@@ -60,10 +60,10 @@ fn owner_polls_fanout_backpressure_and_join() {
     };
     let gpu_op = Op::Gpu { program: 9, segment: 0, bindings: 4096 };
     let nodes = [
-        Node { device: 0, op: Op::Move { plan: &plan }, gated: false },
-        Node { device: 1, op: cpu_op, gated: true },
-        Node { device: 2, op: Op::Network { frames: &frames }, gated: false },
-        Node { device: 3, op: gpu_op, gated: false },
+        Node { device: 3, op: gpu_op, after: 0 },
+        Node { device: 0, op: Op::Move { plan: &plan }, after: 0 },
+        Node { device: 2, op: Op::Network { frames: &frames }, after: 0 },
+        Node { device: 1, op: cpu_op, after: 1 },
     ];
     let mut step = Step::new(10, &nodes, &[]).unwrap();
     let mut disk = Queue::default();
@@ -105,7 +105,7 @@ fn cancellation_drains_the_accepted_ticket() {
             segment: 0,
             bindings: 0,
         },
-        gated: false,
+        after: 0,
     }];
     let mut q = Queue::default();
     let mut step = Step::new(7, &nodes, &[]).unwrap();
@@ -155,7 +155,7 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
                     value: 11,
                 },
             },
-            gated: false,
+            after: 0,
         }];
         let mut queue = CpuQueue::<1>::new();
         let (mut device, mut worker) = queue.split().unwrap();
@@ -193,7 +193,7 @@ fn a_node_posts_once_its_producer_reached_and_publishes_its_release_on_completio
     for advanced in [7, 9] {
         produced.store(0, Ordering::Release);
         released.store(0, Ordering::Release);
-        let nodes = [Node { device: 0, op, gated: false }];
+        let nodes = [Node { device: 0, op, after: 0 }];
         let mut step = Step::new(4, &nodes, &[]).unwrap();
         let mut cpu = Queue::default();
         assert_eq!(step.post_ready(&mut [&mut cpu]), Ok(0), "the producer has not published");
@@ -231,8 +231,8 @@ fn a_copy_posts_after_the_worker_publishes_and_its_consumer_waits_for_its_releas
         release: Release::NONE,
     };
     let nodes = [
-        Node { device: 0, op: Op::Move { plan: &plan }, gated: false },
-        Node { device: 1, op: consumer, gated: false },
+        Node { device: 0, op: Op::Move { plan: &plan }, after: 0 },
+        Node { device: 1, op: consumer, after: 0 },
     ];
     let mut step = Step::new(5, &nodes, &[]).unwrap();
     let (mut disk, mut cpu) = (Queue::default(), Queue::default());
@@ -257,7 +257,7 @@ fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
                 segment: 0,
                 bindings: 0,
             },
-            gated: false,
+            after: 0,
         },
         Node {
             device: 1,
@@ -266,7 +266,7 @@ fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
                 segment: 1,
                 bindings: 0,
             },
-            gated: false,
+            after: 0,
         },
         Node {
             device: 0,
@@ -277,7 +277,7 @@ fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
                 producer: Producer::NONE,
                 release: Release::NONE,
             },
-            gated: true,
+            after: 1,
         },
     ];
     let mut a = Queue::default();
@@ -312,7 +312,7 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
                 producer: Producer::NONE,
                 release: Release::NONE,
             },
-            gated: false,
+            after: 0,
         },
         Node {
             device: 1,
@@ -323,7 +323,7 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
                 producer: Producer::NONE,
                 release: Release::NONE,
             },
-            gated: false,
+            after: 0,
         },
     ];
     let work = [
@@ -532,9 +532,9 @@ fn a_step_sorts_the_busy_time_by_the_kind_of_op_that_fenced() {
     };
     let gpu = Op::Gpu { program: 9, segment: 0, bindings: 0 };
     let nodes = [
-        Node { device: 0, op: gpu, gated: false },
-        Node { device: 0, op: gpu, gated: false },
-        Node { device: 1, op: cpu, gated: false },
+        Node { device: 0, op: gpu, after: 0 },
+        Node { device: 0, op: gpu, after: 0 },
+        Node { device: 1, op: cpu, after: 0 },
     ];
     let mut step = Step::new(7, &nodes, &[]).unwrap();
     let (mut a, mut b) = (Queue::default(), Queue::default());
@@ -553,7 +553,7 @@ fn gpu_node() -> Node<'static> {
     Node {
         device: 0,
         op: Op::Gpu { program: 1, segment: 0, bindings: 0 },
-        gated: false,
+        after: 0,
     }
 }
 

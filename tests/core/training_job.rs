@@ -45,7 +45,7 @@ fn gpu() -> Node<'static> {
             segment: 0,
             bindings: 1,
         },
-        gated: false,
+        after: 0,
     }
 }
 

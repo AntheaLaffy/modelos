@@ -944,7 +944,7 @@ impl<'a> Native<'a> {
                 segment: key.segment,
                 bindings: key.bindings,
             },
-            gated: false,
+            after: 0,
         });
         for peer in 0..peers {
             let mut node = bound.cpu_peer(
@@ -958,7 +958,7 @@ impl<'a> Native<'a> {
                 (stage_count > 1).then_some(2 * peer + 1),
             )?;
             if stage_count == 1 {
-                node.gated = true;
+                node.after = 1;
             }
             destination.add(peer + 1).write(node);
         }

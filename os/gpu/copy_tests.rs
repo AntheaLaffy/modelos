@@ -71,7 +71,7 @@ fn node(key: Key) -> Node<'static> {
     Node {
         device: 0,
         op: op(key),
-        gated: false,
+        after: 0,
     }
 }
 

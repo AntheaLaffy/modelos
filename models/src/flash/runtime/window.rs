@@ -366,7 +366,7 @@ impl<'a> FlashSlot<'a> {
         nodes[1] = Node {
             device: 1,
             op: Op::Cpu { kernel: ROUND, args, rows, producer, release },
-            gated: false,
+            after: 0,
         };
         for (j, node) in nodes[2..2 + helpers].iter_mut().enumerate() {
             *node = Node {
@@ -378,7 +378,7 @@ impl<'a> FlashSlot<'a> {
                     producer: Producer::NONE,
                     release: Release::NONE,
                 },
-                gated: false,
+                after: 0,
             };
         }
         stage.nodes = 2 + helpers;

@@ -190,7 +190,7 @@ impl Clear {
                         segment: KEY.segment,
                         bindings: KEY.bindings,
                     },
-                    gated: false,
+                    after: 0,
                 })?;
                 step.seal();
                 self.clearing = true;
@@ -235,7 +235,7 @@ impl Clear {
             op: Op::Map {
                 batch: SlotBatch::new(&mut self.mapping, 0, 1),
             },
-            gated: false,
+            after: 0,
         })?;
         step.post_ready(&mut [&mut SlotDevice {
             inflight: &mut self.map,

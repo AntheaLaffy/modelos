@@ -241,7 +241,7 @@ fn step() -> Step<'static> {
         &[Node {
             device: 0,
             op: op(),
-            gated: false,
+            after: 0,
         }],
         &[],
     )

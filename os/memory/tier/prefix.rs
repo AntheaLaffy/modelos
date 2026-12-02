@@ -886,7 +886,7 @@ impl Store {
                             segment: key.segment,
                             bindings: key.bindings,
                         },
-                        gated: false,
+                        after: 0,
                     }],
                     &[],
                 )?;
@@ -1455,7 +1455,7 @@ mod tests {
                 &[Node {
                     device: 0,
                     op: Op::Gpu { program: 9, segment: 0, bindings: ticket.step },
-                    gated: false,
+                    after: 0,
                 }],
                 &[],
             ).unwrap();

@@ -295,7 +295,7 @@ mod tests {
             let mut step = Step::open(7, &[]).unwrap();
             step.append(Node {
                 device: 0,
-                gated: false,
+                after: 0,
                 op: Op::Cpu {
                     kernel: super::super::super::walk::VERDICT,
                     args: &task as *const Verdict as u64,

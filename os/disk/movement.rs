@@ -94,7 +94,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         let queued = step.append(Node {
             device: 0,
             op: Op::Move { plan },
-            gated: false,
+            after: 0,
         });
         step.seal();
         j.step = Some(step);

@@ -49,7 +49,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                 producer,
                 release,
             },
-            gated: false,
+            after: 0,
         })
     }
 

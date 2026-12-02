@@ -72,7 +72,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
                 segment: 0,
                 bindings: 7,
             },
-            gated: false,
+            after: 0,
         }];
         let mut code = Code {
             metadata: None,

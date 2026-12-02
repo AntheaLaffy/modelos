@@ -165,7 +165,7 @@ impl SlotStep {
         let (step, inflight) = match &mut self.0 {
             Some(open) => open,
             none => {
-                let node = Node { device: 0, op, gated: false };
+                let node = Node { device: 0, op, after: 0 };
                 none.insert((Step::new(1, &[node], &[])?, None))
             }
         };

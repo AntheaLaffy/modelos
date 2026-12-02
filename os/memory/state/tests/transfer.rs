@@ -272,7 +272,7 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
                     segment: 0,
                     bindings: id,
                 },
-                gated: false,
+                after: 0,
             }],
             &[],
         )

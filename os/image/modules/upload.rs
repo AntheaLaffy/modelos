@@ -277,7 +277,7 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
                 segment: self.key.segment,
                 bindings: self.key.bindings,
             },
-            gated: false,
+            after: 0,
         }
     }
     /// Original GpuDevice submission. Its borrow holds this owner while posted.

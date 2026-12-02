@@ -341,7 +341,7 @@ impl Activation {
             &[Node {
                 device: 0,
                 op: Op::Move { plan },
-                gated: false,
+                after: 0,
             }],
             &[],
         )?);

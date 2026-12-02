@@ -222,7 +222,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
         .map(|i| Node {
             device: 0,
             op: op(i),
-            gated: false,
+            after: 0,
         })
         .collect();
     let mut step = Step::new(81, &nodes, &[]).unwrap();
@@ -352,7 +352,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         &[Node {
             device: 0,
             op: op(0),
-            gated: false,
+            after: 0,
         }],
         &[],
     )

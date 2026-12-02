@@ -264,7 +264,7 @@ pub(in crate::flash::runtime) fn exercise(
     let node = Node {
         device: 0,
         op: Op::Gpu { program: 0, segment: 0, bindings: 0 },
-        gated: false,
+        after: 0,
     };
     let mut nodes = [node; 2];
     // The device-less slot has no composition; the body stops there.

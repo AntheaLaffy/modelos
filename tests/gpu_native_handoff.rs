@@ -222,7 +222,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
                 segment: 19,
                 bindings: 7,
             },
-            gated: false,
+            after: 0,
         }],
         &[],
     )
@@ -279,7 +279,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
                 segment: key.segment,
                 bindings: key.bindings,
             },
-            gated: false,
+            after: 0,
         }],
         &[],
     )
@@ -388,7 +388,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
                 segment: loan_key.segment,
                 bindings: loan_key.bindings,
             },
-            gated: false,
+            after: 0,
         }],
         &[],
     )

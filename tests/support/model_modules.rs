@@ -34,7 +34,7 @@ fn cpu_only(id: u64) -> Step<'static> {
                 producer: Producer::NONE,
                 release: Release::NONE,
             },
-            gated: false,
+            after: 0,
         }],
         &[],
     )

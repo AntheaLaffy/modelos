@@ -333,7 +333,7 @@ impl<'a> Native<'a> {
                 segment: key.segment,
                 bindings: key.bindings,
             },
-            gated: false,
+            after: 0,
         };
         for (work, assignment) in batch.iter().zip(assignments) {
             assignment

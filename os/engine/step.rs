@@ -28,16 +28,16 @@ pub const ROUND_NODES: usize = 514;
 const IDLE: Node<'static> = Node {
     device: 0,
     op: Op::Gpu { program: 0, segment: 0, bindings: 0 },
-    gated: false,
+    after: 0,
 };
 
-/// One node: the device that runs `op`. A `gated` non-GPU node is posted only
-/// after every GPU node of its Step has completed.
+/// One node: the device that runs `op`. It is posted only after the first
+/// `after` nodes of its Step have completed.
 #[derive(Clone, Copy, Debug)]
 pub struct Node<'a> {
     pub device: usize,
     pub op: Op<'a>,
-    pub gated: bool,
+    pub after: u16,
 }
 /// What the devices reported they were busy with in a Step, by the kind of
 /// Op that fenced: GPU Programs (kernels), Moves (copies) and CPU kernels.
@@ -263,10 +263,9 @@ impl<'a> Step<'a> {
             let node = &self.nodes[i];
             let states = &self.states;
             if states[i] != State::Pending
-                || node.gated
-                    && self.nodes.iter().zip(states).any(|(n, &state)| {
-                        matches!(n.op, Op::Gpu { .. }) && state != State::Complete
-                    })
+                || states[..usize::from(node.after)]
+                    .iter()
+                    .any(|&state| state != State::Complete)
             {
                 continue;
             }

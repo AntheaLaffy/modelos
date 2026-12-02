@@ -49,7 +49,7 @@ fn prepare<R>(id: StepId, resources: R) -> StepTicket<'static, R> {
             segment: 0,
             bindings: 0,
         },
-        gated: false,
+        after: 0,
     };
     unsafe {
         StepTicket::new(
@@ -266,7 +266,7 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
         let nodes = [Node {
             device: 0,
             op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings },
-            gated: false,
+            after: 0,
         }];
         let id = StepId::reserve_after(0).unwrap();
         let serial = id.get();

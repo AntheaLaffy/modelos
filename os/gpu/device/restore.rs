@@ -103,7 +103,7 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
                     segment: 0,
                     bindings: id,
                 },
-                gated: false,
+                after: 0,
             }],
             &[],
         )?);
