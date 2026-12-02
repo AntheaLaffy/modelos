@@ -2,6 +2,7 @@
 //! Charged views for composed rounds. The activation owns both Objects;
 //! this module only lays out and borrows their model buffers.
 use super::super::{arch, Model};
+use super::{NativeInputFrame, NativeInputLayout};
 use core::{
     alloc::Layout,
     cell::{Cell, UnsafeCell},
@@ -43,19 +44,15 @@ pub enum HostBuffer {
     GroupCounts,
     Input,
     Routed,
-    Positions,
     MtpRecords,
-    Ple,
     Source,
     Counts,
     Offsets,
     Order,
-    PleRows,
     OperandMappings,
     JoinStrategy,
     JoinTable,
     StateCounts,
-    Tokens,
     /// Recording scratch, the prompt worker and independent E-9 bounds.
     MtpBatch,
     /// Original transfer descriptors, commands and their own release word.
@@ -64,8 +61,6 @@ pub enum HostBuffer {
     Prelude,
     /// Reusable E-9 step and KV-position rows, independent of the prompt slice.
     MtpRows,
-    /// Query, KV and index position planes, each at the frame capacity.
-    QsaPositions,
     MtpCopies,
 }
 #[derive(Clone, Copy)]
@@ -82,7 +77,10 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 3],
-    host: [Span; 28],
+    host: [Span; 23],
+    inputs: NativeInputLayout,
+    input_host: Span,
+    input_device: Span,
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -108,7 +106,9 @@ impl CompositionLayout {
         let rows = model.execution_rows();
         let entries = rows * g.top_k;
         let mut offsets = [0; MAX_BUFFERS];
-        let graph_bytes = graph.layout(rows, &mut offsets)?;
+        let inputs = NativeInputLayout::new(model, rows)?;
+        // Prefill and window Steps reuse this transient prefix after drainage.
+        let graph_bytes = graph.layout(rows, &mut offsets)?.max(inputs.device.size() as u64);
         let mut device_layout = Layout::from_size_align(
             usize::try_from(graph_bytes).map_err(|_| Error::Capacity)?,
             256,
@@ -153,7 +153,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 28];
+        let mut host = [Span::default(); 23];
         // Every selected bank's reset and the draft counter share one COPY fence.
         let reset_copies = if model.image().graphs.count() == 0 {
             super::super::state::allocation::StateLayout::for_model(model)?.reset_count()
@@ -178,14 +178,11 @@ impl CompositionLayout {
             4,
             bytes(&[row, u64::from(g.n), 4]),
             bytes(&[pairs, u64::from(g.n), 4]),
-            row * 16,
             bytes(&[row, u64::from(model.live().draft.heads) + 5, 4]),
-            bytes(&[row, u64::from(g.n), 4]),
             pairs * 4,
             u64::from(g.experts) * 4,
             (u64::from(g.experts) + 1) * 4,
             (u64::from(g.experts) + 3) * 4,
-            row * super::super::ple::HEADS as u64 * 4,
             // Code retains one reference per entry, plus three imports,
             // even when entries share an ELF module. Pool aliases may first
             // appear after an earlier prompt chunk has already completed.
@@ -209,18 +206,17 @@ impl CompositionLayout {
                 u64::from(model.live().slots.count),
                 core::mem::size_of::<modelos_core::memory::access::StateCounter>() as u64,
             ]),
-            row * 4,
             core::mem::size_of::<super::PromptBody<'_>>() as u64
                 + u64::from(rows.div_ceil(64)) * 16,
             copy_bytes,
             (core::mem::size_of::<super::prompt::PreludeCopies>()
                 + (copies + 1) * core::mem::size_of::<CopyOperands>()) as u64,
             row * (5 + u64::from(g.kv_heads)) * 4,
-            row * u64::from(g.heads + g.kv_heads + g.idx_heads) * 4,
             u64::from(rows.div_ceil(64)) * 2 * core::mem::size_of::<modelos_core::gpu::program::CopyOperands>() as u64,
         ]) {
             *slot = append(&mut frame, size)?;
         }
+        let input_host = super::native_frame::append(&mut frame, inputs.host)?;
         let staging = Self::staging(model, bank)?;
         Ok(Self {
             rows: model.prompt().chunk(),
@@ -234,6 +230,8 @@ impl CompositionLayout {
             staging,
             device,
             host,
+            inputs, input_host,
+            input_device: Span { offset: 0, bytes: inputs.device.size() as u64 },
         })
     }
     pub(crate) fn staging(model: &Model<'_>, bank: usize) -> Result<StagingLayout> {
@@ -268,8 +266,9 @@ pub struct CompositionFrame<'a> {
 impl<'a> CompositionFrame<'a> {
     /// # Safety
     /// Exclusive charged frame, pinned through every returned view and Step.
-    pub unsafe fn initialize(layout: CompositionLayout, cpu: &'a mut [u8]) -> Result<Self> {
+    pub unsafe fn initialize(layout: CompositionLayout, model: &Model<'_>, cpu: &'a mut [u8]) -> Result<Self> {
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
+        layout.inputs.initialize_graph(model, &mut cpu[layout.input_host.offset as usize..][..layout.input_host.bytes as usize])?;
         let counts = layout.host(HostBuffer::StateCounts);
         let count = counts.bytes as usize
             / core::mem::size_of::<modelos_core::memory::access::StateCounter>();
@@ -313,26 +312,22 @@ impl<'a> CompositionFrame<'a> {
         Ok(Composition {
             graph,
             arena,
+            inputs: unsafe { NativeInputFrame::bind(
+                self.layout.inputs,
+                &self.cpu[self.layout.input_host.offset as usize..][..self.layout.input_host.bytes as usize],
+                self.mapped.ok_or(Error::State)?.sub(self.layout.input_host.offset, self.layout.input_host.bytes),
+                arena.sub(self.layout.input_device.offset, self.layout.input_device.bytes),
+            ) },
             frame: self,
             mapped: self.mapped.ok_or(Error::State)?,
             operands: Cell::new(&[]),
         })
     }
 }
-/// Initialized coherent metadata for prompt cells whose next tokens are
-/// known. The PLE table reader still has to fill `ple_output` from `ple_rows`
-/// before PRELUDE; preparing these records starts no I/O.
-#[derive(Clone, Copy)]
-pub struct PromptInputs<'a> {
-    pub tokens: &'a [u32],
-    pub positions: super::super::qsa::PositionRows<'a>,
-    pub ple_rows: &'a [u32],
-    pub ple_output: *mut f32,
-}
-
 /// Borrowed buffers for one model; runtime stages retain the activation's
 /// actual mappings, not nominal addresses or another allocation.
 pub struct Composition<'a> {
+    pub(super) inputs: NativeInputFrame<'a>,
     pub graph: Graph<'a>,
     pub arena: MappedRange<'a>,
     frame: CompositionFrame<'a>,
@@ -440,83 +435,31 @@ impl<'a> Composition<'a> {
     pub fn operand_mappings(&self) -> &'a [&'a Mapping] {
         self.operands.get()
     }
-    /// Stage QSA positions, MTP next-token records and original PLE row ids
-    /// in this activation's charged coherent frame. The sequence includes
-    /// history before `position` and one known token after the selected cells.
+    /// Stage the common input rows and prefill's MTP next-token records.
+    /// The sequence includes one known token after the selected cells.
     ///
     /// # Safety
     /// Exclusive owner after all prior readers drain. Keep this frame pinned
     /// and these metadata buffers unchanged through the next Step's drainage,
     /// including failure/cancel. The Instance admitted the sequence and the
     /// Planner selected these rows, including their known next token.
-    /// The returned PLE output is a destination,
-    /// not initialized embedding data or a disk-completion receipt.
-    pub unsafe fn prompt_inputs(
+    pub(super) unsafe fn prompt_inputs(
         &self,
         model: &Model<'_>,
         sequence: &[u32],
         position: u32,
         rows: u32,
-    ) -> Result<PromptInputs<'a>> {
-        use super::super::{ple, qsa::PositionRows, vocabulary::write_mtp_records};
-        let end = (u64::from(position) + u64::from(rows)) as usize;
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
-        let block = u32::try_from(model.live().shape[6]).map_err(|_| Error::Invalid)?;
+    ) -> Result<NativeInputFrame<'a>> {
+        let end = (position + rows) as usize;
         let heads = model.live().draft.heads;
-        let records = if model.composed_draft_declared()? {
-            rows as usize * (heads as usize + 5)
-        } else {
-            0
-        };
-        let hashes = rows as usize * ple::HEADS;
-        let tokens = core::slice::from_raw_parts_mut(
-            self.host_pointer(HostBuffer::Tokens).cast::<u32>(),
-            rows as usize,
-        );
-        tokens.copy_from_slice(&sequence[position as usize..end]);
-        let positions = core::slice::from_raw_parts_mut(
-            self.host_pointer(HostBuffer::Positions).cast::<i32>(),
-            rows as usize * 4,
-        );
-        PositionRows::write_iter(positions, position..position + rows, g.idx_top_k, block);
-        let mut plane = self.host_pointer(HostBuffer::QsaPositions).cast::<i32>();
-        for heads in [g.heads, g.kv_heads, g.idx_heads] {
-            for row in 0..rows {
-                core::slice::from_raw_parts_mut(plane.add((row * heads) as usize), heads as usize)
-                    .fill((position + row) as i32);
-            }
-            plane = plane.add(self.layout().capacity as usize * heads as usize);
-        }
-        if records != 0 {
+        if model.composed_draft_declared()? {
             let mtp = core::slice::from_raw_parts_mut(
                 self.host_pointer(HostBuffer::MtpRecords).cast::<i32>(),
-                records,
+                rows as usize * (heads as usize + 5),
             );
-            write_mtp_records(mtp, &sequence[position as usize + 1..=end], position, heads);
+            super::super::vocabulary::write_mtp_records(mtp, &sequence[position as usize + 1..=end], position, heads);
         }
-        let ple_rows = core::slice::from_raw_parts_mut(
-            self.host_pointer(HostBuffer::PleRows).cast::<u32>(),
-            hashes,
-        );
-        for (t, out) in ple_rows.chunks_exact_mut(ple::HEADS).enumerate() {
-            let at = position as usize + t;
-            let prev =
-                |distance: usize| at.checked_sub(distance).map_or(-1, |p| sequence[p] as i32);
-            let mut selected = [0; ple::HEADS];
-            ple::rows(sequence[at] as i32, [prev(2), prev(1)], &mut selected);
-            out.copy_from_slice(&selected);
-        }
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok(PromptInputs {
-            tokens,
-            positions: PositionRows::after_upload(positions, self.host(HostBuffer::Positions)?),
-            ple_rows,
-            ple_output: self.host_pointer(HostBuffer::Ple).cast::<f32>(),
-        })
+        self.inputs.stage(&sequence[position as usize..end], position..position + rows)
     }
     /// # Safety
     /// CPU accesses only this buffer's initialized bytes, with no GPU/worker
@@ -583,10 +526,10 @@ impl modelos_core::model::graph::Places for Composition<'_> {
             };
             return Ok((range.address(), range.bytes()));
         }
+        if let Some(range) = self.inputs.live(role)? {
+            return Ok((range.address(), range.bytes()));
+        }
         let id = match role {
-            vocabulary::PLE_INPUT => HostBuffer::Ple,
-            vocabulary::PROMPT_TOKENS => HostBuffer::Tokens,
-            vocabulary::PROMPT_POSITIONS => HostBuffer::QsaPositions,
             vocabulary::ROUTE_READBACK => HostBuffer::RouteIds,
             vocabulary::EXPERT_INPUT => HostBuffer::Input,
             _ => return Err(Error::Invalid),

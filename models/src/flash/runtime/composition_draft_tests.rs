@@ -67,6 +67,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 let mut frame = unsafe {
                     CompositionFrame::initialize(
                         layout,
+                        &model,
                         core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
                     )
                 }
@@ -98,7 +99,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 let mut offset = 0;
                 for heads in [g.heads, g.kv_heads, g.idx_heads] {
                     let positions = unsafe { core::slice::from_raw_parts(
-                        c.host_pointer(HostBuffer::QsaPositions).cast::<i32>().add(offset),
+                        cpu.add((c.inputs.live(crate::flash::vocabulary::PROMPT_POSITIONS).unwrap().unwrap().address() - host.virtual_address()) as usize).cast::<i32>().add(offset),
                         original.count as usize * heads as usize,
                     ) };
                     for (row, positions) in positions.chunks_exact(heads as usize).enumerate() {

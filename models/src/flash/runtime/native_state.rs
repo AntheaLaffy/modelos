@@ -35,11 +35,7 @@ impl FlashSlot<'_> {
             .map(|window| unsafe { window.target_tokens(self.model.image().description().vocab) })
             .transpose()?
             .unwrap_or(&[]);
-        let tokens = if let Some(window) = r.window {
-            window.inputs().tokens()
-        } else {
-            r.inputs.as_ref().ok_or(Error::State)?.tokens
-        };
+        let tokens = r.inputs.tokens();
         let mut groups = r.groups;
         let mut answers = r.answers;
         let mut drafts = [0; MAX_WINDOW];

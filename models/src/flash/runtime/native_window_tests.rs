@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use crate::flash::runtime::NativeInputLayout;
 use crate::flash::vocabulary as V;
 use modelos_core::{
     memory::{Kind, Range, Tier},
@@ -51,12 +52,18 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                     layout.frames.bytes as usize,
                     layout.layers as usize * core::mem::size_of::<NativeLayerFrame<'_>>()
                 );
+                let inputs = NativeInputLayout::new(&model, capacity).unwrap();
+                let mut host_layout = layout.host;
+                let input_host = append(&mut host_layout, inputs.host).unwrap();
+                let mut device_layout = layout.device;
+                let input_device = append(&mut device_layout, inputs.device).unwrap();
                 let allocation =
-                    Layout::from_size_align(layout.host.size().next_multiple_of(4096), 2 << 20)
+                    Layout::from_size_align(host_layout.size().next_multiple_of(4096), 2 << 20)
                         .unwrap();
                 let cpu = unsafe { alloc(allocation) };
                 assert!(!cpu.is_null());
                 unsafe { layout.initialize_graphs(&model, core::slice::from_raw_parts_mut(cpu, layout.host.size())) }.unwrap();
+                unsafe { inputs.initialize_graph(&model, core::slice::from_raw_parts_mut(cpu.add(input_host.offset as usize), input_host.bytes as usize)) }.unwrap();
                 let mut owner = support::Owner::new();
                 let physical = Range {
                     address: cpu as u64,
@@ -68,16 +75,18 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                     .import(Kind::Program, Tier::Ram, physical)
                     .unwrap();
                 let host = owner.map_object(object, 0xd500000000);
-                let device = owner.map(0xd600000000, layout.device.size() as u64);
+                let device = owner.map(0xd600000000, device_layout.size() as u64);
+                let input = unsafe { NativeInputFrame::bind(inputs,
+                    core::slice::from_raw_parts(cpu.add(input_host.offset as usize).cast(), input_host.bytes as usize),
+                    full(&host).sub(input_host.offset, input_host.bytes),
+                    full(&device).sub(input_device.offset, input_device.bytes)) };
                 for rows in [1, 1, 3, 3, 8, 8, 3, 1, 8].into_iter().filter(|&n| n <= capacity) {
                     for self_commit in [false, true].into_iter().filter(|&c| !c || rows == 1) {
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
                         let window = unsafe {
                             NativeWindowFrame::initialize_rows(
                                 layout,
-                                &model,
-                                &tokens,
-                                4096..4096 + rows,
+                                input.stage(&tokens, 4096..4096 + rows).unwrap(),
                                 self_commit,
                                 core::slice::from_raw_parts_mut(cpu, layout.host.size()),
                                 full(&host),
@@ -103,11 +112,9 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             assert!(matches!(missing, Err(Error::Invalid)));
                         }
                         let residual = window.inputs().residual().unwrap();
-                        let mut prior_end =
-                            window.inputs().arena().address() + window.inputs().arena().bytes();
+                        let mut prior_end = device.virtual_address();
                         let mut prior_host_end = host.virtual_address()
-                            + layout.input_host.offset
-                            + layout.input_host.bytes;
+                            + (layout.parsed.offset + layout.parsed.bytes).next_multiple_of(256);
                         let mut gdn = 0;
                         let mut qsa = 0;
                         for layer in 0..layout.layers {
@@ -268,7 +275,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                 // the actual Mapping still retains the whole device frame.
                 let backed = unsafe {
                     NativeWindowFrame::initialize_rows(
-                        layout, &model, &[17], 0..1, false,
+                        layout, input.stage(&[17], 0..1).unwrap(), false,
                         core::slice::from_raw_parts_mut(cpu, layout.host.size()),
                         full(&host), MappedRange::new(&device, 0, layout.device.size() as u64 - 1),
                     )

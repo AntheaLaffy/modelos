@@ -185,7 +185,11 @@ a GPU doorbell. A loaded policy continues to own its published destinations.
 Flash reports useful progress and physical body/MTP rows to the common C4
 planner, which chooses mandatory progress before proposal widths. Preparation
 consumes the frozen physical target rows and writes their token/position table
-once. Prompt and decode Requests share the native banked row table. A single
+once. Prefill, decode and slot rounds share one charged NativeInputFrame for
+tokens, PositionRows, QSA position planes and PLE row IDs/output. Prefill keeps
+its MTP next-token records and coherent position ABI; window Programs upload
+the same row metadata through their original prelude. Window inputs reuse
+the prefill arena prefix after the previous Step drains. A single
 ready long prompt can retain its wider prefill shape while other Requests own
 separate state banks; a new prompt selects an unoccupied bank.
 

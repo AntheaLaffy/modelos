@@ -33,8 +33,12 @@ fn disjoint_inside(spans: &[Span], limit: u64) {
 #[test]
 fn layout_spans_are_aligned_disjoint_and_inside_their_storage() {
     with_layout(|l| {
-        disjoint_inside(&l.device, l.arena_bytes);
-        disjoint_inside(&l.host, l.frame.size() as u64);
+        let mut device = l.device.to_vec();
+        device.push(l.input_device);
+        let mut host = l.host.to_vec();
+        host.push(l.input_host);
+        disjoint_inside(&device, l.arena_bytes);
+        disjoint_inside(&host, l.frame.size() as u64);
         assert_eq!(l.frame.size() % l.frame.align(), 0);
         assert!(l.capacity >= l.rows && l.layers > 0 && l.experts > 0 && l.top_k > 0);
         assert_eq!(l.device(DeviceBuffer::QuantizedHidden), l.device[0]);
@@ -45,8 +49,10 @@ fn layout_spans_are_aligned_disjoint_and_inside_their_storage() {
 #[test]
 fn frame_initialize_makes_every_state_counter_fresh() {
     with_layout(|l| {
+        let data = crate::flash::runtime::tests::physical_parts().unwrap();
+        let model = Model::parse(&data).unwrap();
         let mut cpu = vec![0xaau8; l.frame.size()];
-        let frame = unsafe { CompositionFrame::initialize(*l, &mut cpu) }.unwrap();
+        let frame = unsafe { CompositionFrame::initialize(*l, &model, &mut cpu) }.unwrap();
         let span = l.host(HostBuffer::StateCounts);
         assert_eq!(
             frame.state_counts().len(),
@@ -108,7 +114,7 @@ fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplic
         let host = owner.map_object(object, 0xd700000000);
         let arena = owner.map(0xd800000000, layout.arena_bytes);
         let pool = owner.map(0xd900000000, 4096);
-        let mut frame = unsafe { CompositionFrame::initialize(*layout,
+        let mut frame = unsafe { CompositionFrame::initialize(*layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) };
         let composition = frame.finish(graph, MappedRange::new(&arena, 0, layout.arena_bytes)).unwrap();

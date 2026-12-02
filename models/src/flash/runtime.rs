@@ -35,7 +35,7 @@ pub(crate) use prompt::PromptBody;
 mod resident;
 pub use composition::{
     Composition, CompositionFrame, CompositionLayout, DeviceBuffer, DraftBatch, DraftRound,
-    HostBuffer, PromptInputs,
+    HostBuffer,
 };
 pub use native_execution::{NativeExecutionArguments, NativeExecutionFrame, NativeExecutionLayout};
 pub(crate) use native_frame::{NativeLayerFrame, NativeLayerLayout};

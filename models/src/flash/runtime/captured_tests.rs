@@ -132,7 +132,7 @@ with tempfile.TemporaryDirectory() as d:
         for rows in [1usize, 2, 4, 6] {
             let tokens: Vec<_> = (0..rows).map(|i| 17+i as u32).collect();
             let positions: Vec<_> = (0..rows).map(|i| 30+i as u32).collect();
-            let window = unsafe { frame.window_rows(&model, &tokens, &positions, rows == 1) }.unwrap();
+            let window = unsafe { frame.window_rows(&tokens, &positions, rows == 1) }.unwrap();
             unsafe { window.prepare_acceptance((rows > 1).then_some(false), [None; MAX_WINDOW]) };
             let index = window_template(rows as u32);
             let mut key = modelos_core::model::graph::TemplateKey {
@@ -164,7 +164,26 @@ with tempfile.TemporaryDirectory() as d:
                     let compiled = sequence.finish_template().unwrap();
                     assert!(!compiled.relocations.is_empty());
                     assert!(compiled.recording.kernels > 1000);
-                    assert_eq!(compiled.recording.copies, if rows == 1 { 7 } else { 8 });
+                    assert_eq!(compiled.recording.copies, if rows == 1 { 9 } else { 10 });
+                    let roles = model.live().roles;
+                    let source = window.inputs();
+                    let copied = |from: u64, to: u64, bytes: u64| {
+                        assert!(compiled.push_words.windows(6).any(|w|
+                            w[..4] == [(from >> 32) as u32, from as u32,
+                                (to >> 32) as u32, to as u32] && u64::from(w[5]) == bytes));
+                    };
+                    copied(source.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), roles.tok.va, rows as u64 * 4);
+                    copied(source.live(crate::flash::vocabulary::NATIVE_WINDOW_STEPS).unwrap().unwrap().address(), roles.step.va, rows as u64 * 16);
+                    let positions = source.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap();
+                    assert!(positions.bytes() > roles.pos.bytes, "prefill storage exceeds the captured window ABI");
+                    let g = model.geometry();
+                    let stride = roles.pos.bytes / u64::from(g.heads + g.kv_heads + g.idx_heads) / 4;
+                    let mut before = 0;
+                    for heads in [g.heads, g.kv_heads, g.idx_heads].map(u64::from) {
+                        copied(positions.address() + u64::from(composition.layout().capacity) * before * 4,
+                            roles.pos.va + stride * before * 4, rows as u64 * heads * 4);
+                        before += heads;
+                    }
                     let installed = unsafe { preparation.retain_and_install(&compiled,
                         &[], key, Default::default()) }.unwrap();
                     (installed, storage)

@@ -296,6 +296,7 @@ mod capacity_tests {
                     let mut frame = unsafe {
                         CompositionFrame::initialize(
                             layout,
+                            &model,
                             core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
                         )
                     }

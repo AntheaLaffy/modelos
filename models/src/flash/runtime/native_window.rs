@@ -4,7 +4,7 @@
 use super::{
     composition::Span,
     native_frame::{append, array},
-    NativeInputFrame, NativeInputLayout, NativeLayerFrame, NativeLayerLayout,
+    NativeInputFrame, NativeLayerFrame, NativeLayerLayout,
 };
 use crate::flash::{arch, native_commit, native_ple, Model};
 use core::alloc::Layout;
@@ -20,11 +20,8 @@ pub struct NativeWindowLayout {
     pub layers: u32,
     pub host: Layout,
     pub device: Layout,
-    inputs: NativeInputLayout,
     frames: Span,
     parsed: Span,
-    input_host: Span,
-    input_device: Span,
     head_device: Span,
     ple_device: Span,
     commit_host: Span,
@@ -34,7 +31,6 @@ pub struct NativeWindowLayout {
 }
 impl NativeWindowLayout {
     pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
-        let inputs = NativeInputLayout::new(model, capacity)?;
         let layers = model.experts().layers();
         let mut host = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut device = host;
@@ -42,8 +38,6 @@ impl NativeWindowLayout {
         // RAM Object as their backing. No depth-sized array lives on the stack.
         let frames = append(&mut host, array::<NativeLayerFrame<'_>>(u64::from(layers))?)?;
         let parsed = append(&mut host, Layout::new::<([Graph<'_>; 3], [[u64; MAX_BUFFERS]; 2])>())?;
-        let input_host = append(&mut host, inputs.host)?;
-        let input_device = append(&mut device, inputs.device)?;
         for layer in 0..layers {
             let layout = NativeLayerLayout::new(model, layer, capacity)?;
             append(&mut host, layout.host)?;
@@ -76,11 +70,8 @@ impl NativeWindowLayout {
             layers,
             host: host.pad_to_align(),
             device: device.pad_to_align(),
-            inputs,
             frames,
             parsed,
-            input_host,
-            input_device,
             head_device,
             ple_device,
             commit_host,
@@ -98,13 +89,9 @@ impl NativeWindowLayout {
             return Err(Error::Invalid);
         }
         cpu.fill(0);
-        self.inputs.initialize_graph(
-            model,
-            &mut cpu[self.input_host.offset as usize..][..self.input_host.bytes as usize],
-        )?;
         // Layout, graphs and the zero-row cache key are initialized here;
         // the first shape supplies offsets and MMU-fenced mapped aliases.
-        let (prefix, mut layers) = cpu.split_at_mut((self.input_host.offset + self.input_host.bytes) as usize);
+        let (prefix, mut layers) = cpu.split_at_mut((self.parsed.offset + self.parsed.bytes).next_multiple_of(256) as usize);
         let frames = &mut prefix[self.frames.offset as usize..][..self.frames.bytes as usize];
         for (layer, bytes) in frames.chunks_exact_mut(core::mem::size_of::<NativeLayerFrame<'_>>()).enumerate() {
             let part = NativeLayerLayout::new(model, layer as u32, self.capacity)?;
@@ -173,7 +160,7 @@ impl<'a> NativeWindowFrame<'a> {
     /// # Safety
     /// CPU/host are exactly the same exclusive charged RAM and device is the
     /// charged workspace, all MMU-fenced. The layout belongs to this Model.
-    /// No prior reader, writer or state Commit is live. Retain both Objects,
+    /// No prior reader, writer or state Commit is live. Retain the input frame, both Objects,
     /// mappings and CPU storage through every accepted consumer, including
     /// cancellation and error. Only CPU records are initialized here;
     /// no upload, source publication, state Commit or execution is implied.
@@ -182,9 +169,7 @@ impl<'a> NativeWindowFrame<'a> {
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn initialize_rows(
         layout: NativeWindowLayout,
-        model: &Model<'_>,
-        tokens: &[u32],
-        positions: impl ExactSizeIterator<Item = u32> + Clone,
+        inputs: NativeInputFrame<'a>,
         self_commit: bool,
         cpu: &'a mut [u8],
         host: MappedRange<'a>,
@@ -192,11 +177,6 @@ impl<'a> NativeWindowFrame<'a> {
     ) -> Result<Self> {
         let base = cpu.as_mut_ptr();
         let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
-        let inputs = NativeInputFrame::initialize_positioned(
-            layout.inputs, tokens, positions,
-            core::slice::from_raw_parts_mut(base.add(layout.input_host.offset as usize), layout.input_host.bytes as usize),
-            host.sub(layout.input_host.offset, layout.input_host.bytes), device.sub(layout.input_device.offset, layout.input_device.bytes),
-        )?;
         let (graphs, offsets) = &mut *base.add(layout.parsed.offset as usize).cast::<([Graph<'a>; 3], [[u64; MAX_BUFFERS]; 2])>();
         // The retained Program uses these same frames and head/PLE offsets until its shape changes.
         let last = frames.add(layout.layers as usize - 1);
@@ -205,8 +185,8 @@ impl<'a> NativeWindowFrame<'a> {
             for (graph, offsets) in graphs.iter().zip(offsets.iter_mut()) {
                 graph.layout(inputs.rows(), offsets)?;
             }
-            let mut device_at = layout.input_device.offset + layout.input_device.bytes;
-            let mut consumed = layout.input_host.offset + layout.input_host.bytes;
+            let mut device_at = 0;
+            let mut consumed = (layout.parsed.offset + layout.parsed.bytes).next_multiple_of(256);
             for layer in 0..layout.layers {
                 let frame = frames.add(layer as usize);
                 let part = core::ptr::addr_of!((*frame).layout).read();

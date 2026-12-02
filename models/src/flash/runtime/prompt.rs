@@ -27,7 +27,7 @@ pub(super) struct PromptRound<'a> {
     operands: &'a [&'a Mapping],
     bank: usize,
     rows: u32,
-    inputs: Option<PromptInputs<'a>>,
+    inputs: NativeInputFrame<'a>,
     window: Option<NativeWindowFrame<'a>>,
     native_tail: Option<window::NativeTail<'a>>,
     sequence: u32,
@@ -126,7 +126,7 @@ impl<'a> FlashSlot<'a> {
             && work.position as usize + (work.count as usize) < r.count).then_some(bank))
     }
     /// Prepare row data for the Instance's retained Programs. Prompt, window
-    /// and slots differ in their input tables, not in round ownership.
+    /// and slots share one charged input table and round ownership.
     pub(super) fn prepare_round(
         &mut self,
         step: &mut Step<'a>,
@@ -155,41 +155,24 @@ impl<'a> FlashSlot<'a> {
         let frame = self.native_execution;
         let c = self.composition;
         let operands = c.operand_mappings();
-        let inputs = if prompt {
-            Some(unsafe {
-                c.prompt_inputs(
-                    self.model,
-                    &retained.prompt[..retained.count],
-                    work.position,
-                    work.count,
-                )
-            }?)
+        let (inputs, window) = if let Some(plan) = plan.as_ref() {
+            let window = unsafe {
+                frame.window_rows(&plan.tokens[..plan.rows as usize],
+                    &plan.positions[..plan.rows as usize], solo && plan.rows == 1)
+            }?;
+            (*window.inputs(), Some(window))
         } else {
-            None
+            (unsafe { c.prompt_inputs(self.model, &retained.prompt[..retained.count],
+                work.position, work.count) }?, None)
         };
-        let window = plan
-            .as_ref()
-            .map(|plan| unsafe {
-                frame.window_rows(
-                    self.model,
-                    &plan.tokens[..plan.rows as usize],
-                    &plan.positions[..plan.rows as usize],
-                    solo && plan.rows == 1,
-                )
-            })
-            .transpose()?;
-        let (rows, ple) = if let Some(window) = window.as_ref() {
-            let plan = plan.as_ref().unwrap();
-            let inputs = unsafe {
-                window.inputs().prepare_ple_with(
-                    plan.previous[..plan.rows as usize].iter().copied(),
-                )
-            };
-            (plan.rows, (inputs.ple_rows, inputs.ple_output))
-        } else {
-            let inputs = inputs.as_ref().unwrap();
-            (work.count, (inputs.ple_rows, inputs.ple_output))
-        };
+        let rows = inputs.rows();
+        let ple = unsafe { inputs.prepare_ple_with((0..rows).map(|row| {
+            plan.as_ref().map_or_else(|| {
+                let at = work.position + row;
+                core::array::from_fn(|i| at.checked_sub(2 - i as u32)
+                    .map_or(-1, |p| retained.prompt[p as usize] as i32))
+            }, |plan| plan.previous[row as usize])
+        })) };
         let mut native_tail = if solo && !prompt {
             Some(window::NativeTail {
                 parts: [const { None }; MAX_WINDOW],
@@ -286,8 +269,8 @@ impl<'a> FlashSlot<'a> {
         let ple_output = if captured.is_some() {
             let role = self.model.live().roles.ple;
             host_view(self.model, operands, role.va, role.bytes)?.cast()
-        } else { ple.1 };
-        unsafe { filler.start_prompt_inputs(ple.0, ple_output) }?;
+        } else { ple.ple_output };
+        unsafe { filler.start_prompt_inputs(ple.ple_rows, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
         let prepared = self.prepare_prompt_program(&mut r, slot)
             .and_then(|bound| {
@@ -568,10 +551,6 @@ impl<'a> FlashSlot<'a> {
                 })()
             } else {
                 (|| {
-                    let inputs = round
-                        .inputs
-                        .as_ref()
-                        .ok_or(modelos_core::gpu::Error::Invalid)?;
                     let mut parts = Vec::new();
                     for layer in 0..self.model.experts().layers() {
                         parts.push(Part {
@@ -597,7 +576,7 @@ impl<'a> FlashSlot<'a> {
                     self.model.compile_graph(
                         &parts,
                         plans,
-                        Some(inputs.positions),
+                        Some(unsafe { round.inputs.coherent_positions() }),
                         registry,
                         &mut sequence,
                         round.operands,

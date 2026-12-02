@@ -5,7 +5,7 @@ use super::{
     composition::Span,
     native_frame::{append, array},
     reset::{reset_spans, ZERO_BYTES},
-    Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
+    NativeInputFrame, Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
     NativeWindowFrame, NativeWindowLayout, MAX_REQUESTS, MAX_WINDOW,
 };
 use crate::{activation::preparation::{retention_error, Preparation}, flash::Model};
@@ -239,6 +239,7 @@ impl<'a> NativeExecutionArguments<'a> {
         let (prefix, native) = cpu.split_at_mut(layout.window_host.offset as usize);
         let composition = CompositionFrame::initialize(
             layout.composition,
+            model,
             &mut prefix[..layout.composition.frame.size()],
         )?;
         for bank in 0..layout.banks {
@@ -280,10 +281,12 @@ impl<'a> NativeExecutionArguments<'a> {
             graph,
             workspace.sub(0, self.layout.composition.arena_bytes),
         )?;
+        let inputs = composition.inputs;
         Ok((
             composition,
             NativeExecutionFrame {
                 layout: self.layout,
+                inputs,
                 cpu: self.cpu,
                 host,
                 workspace,
@@ -297,6 +300,7 @@ impl<'a> NativeExecutionArguments<'a> {
 
 /// Model rows and a borrow of C7's retained Program preparation.
 pub struct NativeExecutionFrame<'a> {
+    inputs: NativeInputFrame<'a>,
     layout: NativeExecutionLayout,
     cpu: &'a [UnsafeCell<u8>],
     pub(super) host: MappedRange<'a>,
@@ -479,16 +483,13 @@ impl<'a> NativeExecutionFrame<'a> {
     /// through body, Commit, MTP and cancellation. No state is initialized here.
     pub(crate) unsafe fn window_rows(
         &self,
-        model: &Model<'_>,
         tokens: &[u32],
         positions: &[u32],
         self_commit: bool,
     ) -> Result<NativeWindowFrame<'a>> {
         NativeWindowFrame::initialize_rows(
             self.layout.window,
-            model,
-            tokens,
-            positions.iter().copied(),
+            self.inputs.stage(tokens, positions.iter().copied())?,
             self_commit,
             self.cpu(self.layout.window_host),
             self.host.sub(self.layout.window_host.offset, self.layout.window_host.bytes),

@@ -658,20 +658,29 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             // the existing banked/window fixture covers the verifier), including
             // the one-row self-commit path. Head, catch-up and every draft remain
             // one submission; changing keep or position changes tables only.
-            use flash::runtime::{NativeWindowFrame, NativeWindowLayout, Stage};
+            use flash::runtime::{NativeInputFrame, NativeInputLayout, NativeWindowFrame, NativeWindowLayout, Stage};
             let window_layout = NativeWindowLayout::new(&model, 8).unwrap();
+            let input_layout = NativeInputLayout::new(&model, 8).unwrap();
+            let (host_layout, input_host_at) = window_layout.host.extend(input_layout.host).unwrap();
+            let (device_layout, input_device_at) = window_layout.device.extend(input_layout.device).unwrap();
             let window_allocation = core::alloc::Layout::from_size_align(
-                window_layout.host.size().next_multiple_of(4096), 2 << 20).unwrap();
+                host_layout.size().next_multiple_of(4096), 2 << 20).unwrap();
             let window_cpu = unsafe { alloc(window_allocation) };
             assert!(!window_cpu.is_null());
             unsafe { window_layout.initialize_graphs(&model,
                 core::slice::from_raw_parts_mut(window_cpu, window_layout.host.size())) }.unwrap();
+            unsafe { input_layout.initialize_graph(&model,
+                core::slice::from_raw_parts_mut(window_cpu.add(input_host_at), input_layout.host.size())) }.unwrap();
             let physical = modelos_core::memory::Range { address: window_cpu as u64,
                 bytes: window_allocation.size() as u64 };
             owner.memory.add_range(Tier::Ram, physical).unwrap();
             let object = owner.memory.import(modelos_core::memory::Kind::Program, Tier::Ram, physical).unwrap();
             let window_host = owner.map_object(object, 0xe300000000);
-            let window_device = owner.map(0xe400000000, window_layout.device.size() as u64);
+            let window_device = owner.map(0xe400000000, device_layout.size() as u64);
+            let inputs = unsafe { NativeInputFrame::bind(input_layout,
+                core::slice::from_raw_parts(window_cpu.add(input_host_at).cast(), input_layout.host.size()),
+                MappedRange::new(&window_host, input_host_at as u64, input_layout.host.size() as u64),
+                MappedRange::new(&window_device, input_device_at as u64, input_layout.device.size() as u64)) };
             {
             let mut tail_maps = maps.clone();
             tail_maps.extend([&window_host, &window_device]);
@@ -687,8 +696,8 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 let mut original = None;
                 for position in [7, 30] {
                     let tokens: Vec<u32> = (0..rows).map(|row| 17 + row).collect();
-                    let window = unsafe { NativeWindowFrame::initialize_rows(window_layout, &model,
-                        &tokens, position..position + rows, rows == 1,
+                    let window = unsafe { NativeWindowFrame::initialize_rows(window_layout,
+                        inputs.stage(&tokens, position..position + rows).unwrap(), rows == 1,
                         core::slice::from_raw_parts_mut(window_cpu, window_layout.host.size()),
                         MappedRange::new(&window_host, 0, window_host.bytes()),
                         MappedRange::new(&window_device, 0, window_device.bytes())) }.unwrap();

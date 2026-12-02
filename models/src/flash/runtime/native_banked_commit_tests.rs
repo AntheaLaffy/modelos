@@ -53,16 +53,7 @@ pub(super) fn exercise(
     assert_eq!((groups.groups().len(), groups.rows()), (2, 3));
     let layout = native.layout;
     let window = unsafe {
-        NativeWindowFrame::initialize_rows(
-            layout.window,
-            model,
-            &[17, 19, 23],
-            [30, 31, 7].into_iter(),
-            false,
-            native.cpu(layout.window_host),
-            native.host.sub(layout.window_host.offset, layout.window_host.bytes),
-            native.workspace.sub(layout.window_device.offset, layout.window_device.bytes),
-        )
+        native.window_rows(&[17, 19, 23], &[30, 31, 7], false)
     }
     .unwrap();
     let version0 = native.version(0);
@@ -536,7 +527,7 @@ pub(super) fn exercise(
                   let selected = if banked { groups } else { v::BankGroups::new(&single, 3) };
                   let mut original = None;
                   for known_seed in [None, Some(41)] {
-                    let next = unsafe { native.window_rows(model, &[17, 19, 23], &[30, 31, 32], false) }.unwrap();
+                    let next = unsafe { native.window_rows(&[17, 19, 23], &[30, 31, 32], false) }.unwrap();
                     let mut seeds = [None; crate::flash::runtime::MAX_WINDOW];
                     seeds[0] = Some((full(&seed).sub(0,4), known_seed));
                     unsafe { next.prepare_acceptance(if banked { None } else { Some(false) }, seeds) };
@@ -587,7 +578,7 @@ pub(super) fn exercise(
                 key.dimensions[0] = 3;
                 let installed = unsafe { preparation.retain_and_install(&program, &[], key, Default::default()) }.unwrap();
                 let mut spare = Some(commands);
-                let next = unsafe { native.window_rows(model, &[29, 31, 37], &[50, 51, 11], false) }.unwrap();
+                let next = unsafe { native.window_rows(&[29, 31, 37], &[50, 51, 11], false) }.unwrap();
                 let (places, _) = unsafe { next.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
                 let records = read(&places);
                 assert_eq!(&records[..3], &[1, 0, 50]);
@@ -660,7 +651,7 @@ pub(super) fn exercise(
                     v::BankGroup { bank: groups.groups()[1].bank, first: 1, rows: 1 },
                 ];
                 let short_groups = v::BankGroups::new(&short_groups, 2);
-                let next = unsafe { native.window_rows(model, &[29, 31], &[50, 11], false) }.unwrap();
+                let next = unsafe { native.window_rows(&[29, 31], &[50, 11], false) }.unwrap();
                 let (places, short_groups) = unsafe { next.prepare_banked_commit(short_groups, &[1, 1], &Base) }.unwrap();
                 let slot = preparation.slots().reserve().unwrap();
                 let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();

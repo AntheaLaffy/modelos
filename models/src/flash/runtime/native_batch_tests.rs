@@ -18,7 +18,7 @@ fn round<'a>(
         operands,
         bank: g.bank,
         rows: plan.rows,
-        inputs: None,
+        inputs: *window.inputs(),
         window: Some(window),
         native_tail: None,
         sequence: 0,
@@ -104,7 +104,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         .all(|r| r.bank.is_none() && slot.request_version(r).position == 0));
     let frame = slot.native_execution;
     let window =
-        unsafe { frame.window_rows(model, &plan.tokens[..3], &plan.positions[..3], false) }
+        unsafe { frame.window_rows(&plan.tokens[..3], &plan.positions[..3], false) }
             .unwrap();
     for bank in 0..2 {
         let record = unsafe { frame.version_record(bank) };
@@ -301,7 +301,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let frame = slot.native_execution;
     let unchanged = frame.version(0).unwrap();
     let window =
-        unsafe { frame.window_rows(model, &plan.tokens[..1], &plan.positions[..1], false) }
+        unsafe { frame.window_rows(&plan.tokens[..1], &plan.positions[..1], false) }
             .unwrap();
     assert!(!window.self_commits());
     sample(&window, cpu, host_va, &[777]);
@@ -396,13 +396,13 @@ pub(in crate::flash::runtime) fn exercise<'a>(
             request.drafts[0] = 201;
         }
         let tokens = if mode >= 2 { [17, 201] } else { [11, 12] };
-        let window = unsafe { frame.window_rows(model, &tokens, &[position, position + 1], false) }.unwrap();
+        let window = unsafe { frame.window_rows(&tokens, &[position, position + 1], false) }.unwrap();
         sample(&window, cpu, host_va, &[101, 102]);
         let planned = slot.native_row_plan(batch, true, 2).unwrap().unwrap();
         let mut r = round(maps, planned, window);
         if mode == 0 {
             r.window = None;
-            r.inputs = Some(unsafe { composition.prompt_inputs(model, &[11, 12, 13, 14], 0, 2) }.unwrap());
+            r.inputs = unsafe { composition.prompt_inputs(model, &[11, 12, 13, 14], 0, 2) }.unwrap();
         } else {
             r.native_tail = Some(super::window::NativeTail {
                 parts: [const { None }; MAX_WINDOW],
@@ -455,7 +455,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     // Request is released and its token storage reused before publication.
     slot.reserve(works[0], &[11, 12, 13], 1).unwrap();
     let plan = slot.native_row_plan(&works[..1], true, 2).unwrap().unwrap();
-    let window = unsafe { frame.window_rows(model, &plan.tokens[..2], &plan.positions[..2], false) }.unwrap();
+    let window = unsafe { frame.window_rows(&plan.tokens[..2], &plan.positions[..2], false) }.unwrap();
     sample(&window, cpu, host_va, &[101, 102]);
     let mut r = round(maps, plan, window);
     r.native_tail = Some(super::window::NativeTail {

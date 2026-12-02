@@ -137,7 +137,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut previous = None;
         for (position, rows, generated) in [(157, 1, 0), (158, 1, 4), (159, 5, 4), (170, 5, 4)] {
             let tokens: std::vec::Vec<_> = (0..rows).map(|row| 17 + row).collect();
-            let window = unsafe { native.window_rows(&model, &tokens,
+            let window = unsafe { native.window_rows(&tokens,
                 &(position..position + rows).collect::<std::vec::Vec<_>>(), rows == 1) }.unwrap();
             let mut fronts = [const { None }; MAX_WINDOW];
             for row in 0..rows - u32::from(generated != 0) {
@@ -160,7 +160,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     first: 0, rows, known: generated == 0, answer: None, reset: false,
                 })),
                 answers: [0; MAX_REQUESTS], device_plan: false,
-                operands: &maps, bank: 0, rows, inputs: None, window: Some(window),
+                operands: &maps, bank: 0, rows, inputs: *window.inputs(), window: Some(window),
                 native_tail: Some(window::NativeTail { parts, keep: rows, generated,
                     known: generated == 0, lookup: None, started: 0 }),
                 sequence: 0, draft: None, fronts,
@@ -202,7 +202,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     known: true, answer: None, reset: false,
                 })),
                 answers: [0; MAX_REQUESTS], device_plan: false,
-                operands: &maps, bank: 0, rows, inputs: Some(inputs), window: None,
+                operands: &maps, bank: 0, rows, inputs, window: None,
                 native_tail: None,
                 sequence: 0,
                 draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
@@ -256,6 +256,10 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut step = Step::open(99, &prefill);
         let bound = slot.prepare_round(&mut step, intent,
             native.preparation().slots().reserve().unwrap()).unwrap();
+        let prompt_inputs = slot.native.as_ref().unwrap().inputs;
+        assert_eq!(prompt_inputs.tokens(), &std::vec![17; 157]);
+        let shared_tokens = prompt_inputs.live(crate::flash::vocabulary::PROMPT_TOKENS).unwrap().unwrap();
+        let shared_positions = prompt_inputs.live(crate::flash::vocabulary::PROMPT_POSITIONS).unwrap().unwrap();
         let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         let layers = model.experts().layers() as usize;
         let body = unsafe { &*composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() };
@@ -314,6 +318,9 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 &mut || unsafe { pool.take(false) }).unwrap();
             let round = slot.native.as_ref().unwrap();
             assert!(round.window.is_some() && round.rows == rows && !round.groups[0].unwrap().reset);
+            assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), shared_tokens.address());
+            assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap().address(), shared_positions.address());
+            assert_eq!(round.inputs.tokens(), round.window.unwrap().inputs().tokens());
             assert!(round.sequence > 0);
             assert!(slot.device.as_ref().unwrap().prepared().is_some());
             assert!(unsafe { pool.take(false) }.is_none(), "COPY stays with this Step");
@@ -514,7 +521,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let mut round = PromptRound {
                 captured: None,
                 groups: [None; MAX_REQUESTS], answers: [0; MAX_REQUESTS], device_plan: false, operands: &[],
-                bank: 0, rows: 1, inputs: None, window: None,
+                bank: 0, rows: 1, inputs: composition.inputs, window: None,
                 native_tail: None,
                 sequence: 0, draft: None,
                 fronts: [const { None }; MAX_WINDOW],

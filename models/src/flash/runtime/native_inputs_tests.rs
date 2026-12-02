@@ -53,7 +53,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
         .spawn(|| {
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let model = Model::parse(&data).unwrap();
-            for capacity in [1, 3, 8] {
+            for capacity in [1, 3, 8, 260] {
                 let layout = NativeInputLayout::new(&model, capacity).unwrap();
                 assert_eq!(
                     layout.heads,
@@ -90,7 +90,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                 fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
                     MappedRange::new(m, 0, m.bytes())
                 }
-                for rows in [1, 3, 8, 3, 1, 8].into_iter().filter(|&n| n <= capacity) {
+                for rows in [1, 3, 8, 260, 3, 1, 8].into_iter().filter(|&n| n <= capacity) {
                     for position in [0, 3, 4096] {
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
                         // The PLE worker owns its output, which row preparation preserves.
@@ -279,6 +279,6 @@ impl<'a> NativeInputFrame<'a> {
     ) -> Result<Self> {
         let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
         let end = position.checked_add(rows).ok_or(Error::Invalid)?;
-        Self::initialize_positioned(layout, tokens, position..end, cpu, host, device)
+        Self::bind(layout, core::slice::from_raw_parts(cpu.as_mut_ptr().cast(), cpu.len()), host, device).stage(tokens, position..end)
     }
 }

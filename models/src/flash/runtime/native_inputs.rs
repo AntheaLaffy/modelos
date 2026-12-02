@@ -29,7 +29,6 @@ pub(crate) struct NativeInputLayout {
 }
 impl NativeInputLayout {
     pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
-        crate::flash::native_hc::down_key(capacity).map_err(|_| Error::Invalid)?;
         let g = model
             .prompt()
             .weights()
@@ -97,7 +96,7 @@ impl NativeInputLayout {
     }
     /// # Safety
     /// Exclusive, aligned charged storage, retained through every frame reader.
-    pub(super) unsafe fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
+    pub(crate) unsafe fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
         if cpu.len() != self.host.size() { return Err(Error::Invalid); }
         cpu.fill(0);
         let parsed = cpu.as_mut_ptr().add(self.parsed.offset as usize).cast::<Graph<'_>>();
@@ -118,36 +117,49 @@ pub(crate) struct NativeInputFrame<'a> {
     layout: NativeInputLayout,
     rows: u32,
     graph: Graph<'a>,
-    offsets: &'a [u64; MAX_BUFFERS],
     cpu: &'a [UnsafeCell<u8>],
     host: MappedRange<'a>,
     device: MappedRange<'a>,
 }
 impl<'a> NativeInputFrame<'a> {
-    /// Stage per-row records while borrowing the already initialized fixed graph.
     /// # Safety
-    /// CPU and host alias this exact charged layout, with no earlier readers.
-    /// The graph belongs to this Model; retain all mappings through the Step.
-    /// Tokens and row count are admitted by the Instance and Planner;
-    /// `positions` supplies exactly one position per token.
-    pub(super) unsafe fn initialize_positioned(
+    /// The fixed graph is initialized and all charged mappings and CPU aliases
+    /// belong to this layout. Retain them through every frame reader.
+    pub(crate) unsafe fn bind(
         layout: NativeInputLayout,
-        tokens: &[u32],
-        positions: impl ExactSizeIterator<Item = u32> + Clone,
-        cpu: &'a mut [u8],
+        cpu: &'a [UnsafeCell<u8>],
         host: MappedRange<'a>,
         device: MappedRange<'a>,
+    ) -> Self {
+        Self {
+            layout,
+            rows: 0,
+            graph: cpu.as_ptr().cast::<u8>().add(layout.parsed.offset as usize).cast::<Graph<'a>>().read(),
+            cpu,
+            host,
+            device,
+        }
+    }
+    /// # Safety
+    /// Exclusive owner after all previous input readers have drained. Each
+    /// admitted token has one position; retain the records through the Step.
+    pub(crate) unsafe fn stage(
+        &self,
+        tokens: &[u32],
+        positions: impl ExactSizeIterator<Item = u32>,
     ) -> Result<Self> {
+        let layout = self.layout;
+        let cpu = self.cpu.as_ptr().cast::<u8>().cast_mut();
         let rows = tokens.len() as u32;
         let words = core::slice::from_raw_parts_mut(
-            cpu.as_mut_ptr()
+            cpu
                 .add(layout.steps.offset as usize)
                 .cast::<i32>(),
             rows as usize * 4,
         );
         PositionRows::write_iter(words, positions, layout.top_k, layout.block);
         let ids = core::slice::from_raw_parts_mut(
-            cpu.as_mut_ptr()
+            cpu
                 .add(layout.tokens.offset as usize)
                 .cast::<i32>(),
             rows as usize,
@@ -160,7 +172,7 @@ impl<'a> NativeInputFrame<'a> {
                 continue;
             }
             let positions = core::slice::from_raw_parts_mut(
-                cpu.as_mut_ptr()
+                cpu
                     .add((layout.positions.offset + plane.offset) as usize)
                     .cast::<i32>(),
                 plane.bytes as usize / 4,
@@ -172,18 +184,8 @@ impl<'a> NativeInputFrame<'a> {
                 out.fill(step[0]);
             }
         }
-        let graph = cpu.as_ptr().add(layout.parsed.offset as usize).cast::<Graph<'a>>().read();
-        let offsets = &mut *cpu.as_mut_ptr().add(layout.offsets.offset as usize).cast::<[u64; MAX_BUFFERS]>();
-        graph.layout(rows, offsets)?;
-        Ok(Self {
-            layout,
-            rows,
-            graph,
-            offsets,
-            cpu: core::slice::from_raw_parts(cpu.as_ptr().cast(), cpu.len()),
-            host,
-            device,
-        })
+        self.graph.layout(rows, &mut *cpu.add(layout.offsets.offset as usize).cast::<[u64; MAX_BUFFERS]>())?;
+        Ok(Self { rows, ..*self })
     }
     /// Immutable admitted CPU records; no device publication is implied.
     pub fn tokens(&self) -> &'a [u32] {
@@ -235,7 +237,8 @@ impl<'a> NativeInputFrame<'a> {
     }
     pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
         let bytes = self.graph.buffer_bytes(index, self.rows)?;
-        Ok(self.device.sub(self.offsets[index as usize], bytes))
+        let offset = unsafe { self.cpu.as_ptr().cast::<u8>().add(self.layout.offsets.offset as usize).cast::<u64>().add(index as usize).read() };
+        Ok(self.device.sub(offset, bytes))
     }
     pub fn residual(&self) -> Result<MappedRange<'a>> {
         self.buffer(arch::window_input::RESIDUAL)
@@ -244,6 +247,14 @@ impl<'a> NativeInputFrame<'a> {
     /// The prelude's exact step upload/coherent publication has fenced and its
     /// records remain immutable through every returned PositionRows reader.
     pub unsafe fn positions(&self) -> Result<PositionRows<'a>> {
+        Ok(self.position_rows(self.buffer(arch::window_input::STEPS)?))
+    }
+    /// # Safety
+    /// These coherent records are immutable through the prompt Program.
+    pub unsafe fn coherent_positions(&self) -> PositionRows<'a> {
+        self.position_rows(self.host.sub(self.layout.steps.offset, self.layout.steps.bytes))
+    }
+    unsafe fn position_rows(&self, range: MappedRange<'a>) -> PositionRows<'a> {
         let words = core::slice::from_raw_parts(
             self.cpu
                 .as_ptr()
@@ -252,7 +263,7 @@ impl<'a> NativeInputFrame<'a> {
                 .cast::<i32>(),
             self.rows as usize * 4,
         );
-        Ok(PositionRows::after_upload(words, self.buffer(arch::window_input::STEPS)?))
+        PositionRows::after_upload(words, range)
     }
     /// Prepare Strata's per-slot predecessors, oldest first, for each active
     /// row. A Request boundary never inherits the preceding Request's tokens.
@@ -289,6 +300,7 @@ impl<'a> NativeInputFrame<'a> {
         {
             ple::rows(token as i32, previous, out);
         }
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         NativePleInputs {
             ple_rows: rows.as_flattened(),
             ple_output: pointer
@@ -302,9 +314,9 @@ impl<'a> NativeInputFrame<'a> {
         use crate::flash::vocabulary as V;
         let (f, l) = (self, &self.layout);
         let r = match role {
-            V::NATIVE_WINDOW_TOKENS => f.host.sub(l.tokens.offset, l.tokens.bytes),
+            V::NATIVE_WINDOW_TOKENS | V::PROMPT_TOKENS => f.host.sub(l.tokens.offset, l.tokens.bytes),
             V::NATIVE_WINDOW_STEPS => f.host.sub(l.steps.offset, l.steps.bytes),
-            V::NATIVE_WINDOW_POSITIONS => f.host.sub(l.positions.offset, l.positions.bytes),
+            V::NATIVE_WINDOW_POSITIONS | V::PROMPT_POSITIONS => f.host.sub(l.positions.offset, l.positions.bytes),
             V::PLE_INPUT => f.host.sub(l.ple.offset, l.ple.bytes),
             V::QSA_INDEX_STEPS => f.buffer(arch::window_input::STEPS)?,
             V::QSA_QUERY_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[0].offset, l.planes[0].bytes),
