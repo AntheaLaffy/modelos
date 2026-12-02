@@ -8,7 +8,7 @@ use core::{
 };
 use modelos_core::{
     gpu::{page_tables::Mapping, program::StagingLayout},
-    memory::state::transfer::{CommandLayout, MappedRange},
+    memory::state::transfer::MappedRange,
     model::graph::{Graph, MAX_BUFFERS},
     Error, Result,
 };
@@ -81,7 +81,6 @@ pub struct CompositionLayout {
     pub arena_bytes: u64,
     pub frame: Layout,
     pub staging: StagingLayout,
-    copy: CommandLayout,
     device: [Span; 3],
     host: [Span; 28],
 }
@@ -155,12 +154,10 @@ impl CompositionLayout {
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut host = [Span::default(); 28];
-        // The prompt worker's PCIe share: up to the ring's two intervals.
-        let copy = modelos_core::memory::state::transfer::CommandLayout::for_regions(
-            2 * super::super::walk::prompt::GROUP as u32,
-            bytes(&[blob, 2 * super::super::walk::prompt::GROUP as u64]),
-        )
-        .map_err(|_| Error::Capacity)?;
+        // The shared COPY device also runs the full state prelude.
+        let copy_bytes = modelos_core::model::activation::PreparationLayout::worker_copy_bytes(
+            super::MAX_COPIES,
+        )?;
         let state_rows = model.state_access_count()? as u64;
         let row = u64::from(rows);
         let pairs = u64::from(entries);
@@ -209,7 +206,7 @@ impl CompositionLayout {
             super::super::arch::GRAPH_BYTES as u64
                 + core::mem::size_of::<super::PromptBody<'_>>() as u64
                 + u64::from(rows.div_ceil(64)) * (core::mem::size_of::<modelos_core::Work>() as u64 + 16),
-            copy.bytes,
+            copy_bytes,
             core::mem::size_of::<super::prompt::PreludeCopies>() as u64,
             row * (5 + u64::from(g.kv_heads)) * 4,
             row * u64::from(g.heads + g.kv_heads + g.idx_heads) * 4,
@@ -237,7 +234,6 @@ impl CompositionLayout {
             staging,
             device,
             host,
-            copy,
         })
     }
     pub fn device(&self, id: DeviceBuffer) -> Span {
@@ -456,18 +452,16 @@ impl<'a> Composition<'a> {
         &self,
         taken: modelos_core::gpu::copy::Taken<'a>,
     ) -> Result<modelos_core::gpu::program::WorkerCopy<'a, 'a>> {
-        let layout = self.frame.layout.copy;
         let frame = self.host(HostBuffer::CopyCommands)?;
+        let command_bytes = frame.bytes() - 4;
         let pointer = self.host_pointer(HostBuffer::CopyCommands);
         let words = core::slice::from_raw_parts_mut(
-            pointer.add(layout.commands as usize).cast::<u32>(),
-            layout.command_capacity as usize,
+            pointer.cast::<u32>(),
+            command_bytes as usize / 4,
         );
-        let commands = frame
-            .sub(layout.commands, u64::from(layout.command_capacity) * 4)
-            .map_err(|_| Error::Invalid)?;
-        let release = frame.sub(layout.release, 4).map_err(|_| Error::Invalid)?;
-        let completion = &*pointer.add(layout.release as usize).cast::<UnsafeCell<u32>>();
+        let commands = frame.sub(0, command_bytes).map_err(|_| Error::Invalid)?;
+        let release = frame.sub(command_bytes, 4).map_err(|_| Error::Invalid)?;
+        let completion = &*pointer.add(command_bytes as usize).cast::<UnsafeCell<u32>>();
         Ok(modelos_core::gpu::program::WorkerCopy::bind(
             taken,
             (commands, words),
