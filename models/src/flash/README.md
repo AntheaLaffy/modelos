@@ -165,6 +165,9 @@ leaves that prefix untouched; bank reset and fenced restore set its recorded
 length, and successful publication appends the new inputs. Native PLE preparation
 consumes each predecessor pair once. Prompt E-9 metadata is prepared once before either
 replay or recording, and a cold recording reuses those prepared batch views.
+E-9 token and residual COPY operands bind through the common Program manifest
+in the same charged frame. Its shape records active widths and capacity;
+source offsets stay in binding data. Exact tails keep their original row count.
 
 The common binder keeps coherent command bytes at binding. Recording a new
 shape clears the slot record first, including when compilation stops early;

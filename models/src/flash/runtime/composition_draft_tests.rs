@@ -16,6 +16,10 @@ use std::{
 };
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
+use crate::flash;
+use support::Owner;
+#[path = "../../../../tests/support/flash_registry.rs"]
+mod registry;
 
 #[derive(Default)]
 struct Walk(RefCell<Vec<(u32, Vec<Resolved>)>>);
@@ -110,14 +114,14 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     unsafe { c.draft_round(&model, original, 18, options, Some((65, 4))) }
                         .unwrap()
                         .unwrap();
-                assert_eq!(draft.capacity(), 128);
+                assert_eq!(draft.capacity, 128);
                 let worker = unsafe { c.host_pointer(HostBuffer::MtpBatch) };
                 let worker_bytes = core::mem::size_of::<crate::flash::runtime::PromptBody<'_>>();
                 unsafe { core::ptr::write_bytes(worker, 0x73, worker_bytes) };
                 let mut retained = Vec::new();
                 let mut graph_size = None;
                 for (first, rows, setup) in [(1, 128, true), (129, 128, false), (257, 3, false)] {
-                    let batch = draft.next().unwrap();
+                    let batch = draft.batches.next().unwrap();
                     assert_eq!(
                         batch,
                         mtp::Batch {
@@ -129,11 +133,11 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     // The real Image tensor records resolve against retained
                     // mappings; the fixture executes no tensor arithmetic.
                     // Rebinding row data needs no tensor discovery on replay.
-                    assert!(unsafe { draft.prepare(batch, &model, &[], layout.units) }.is_ok());
-                    let prepared = unsafe { draft.prepare(batch, &model, &mappings, layout.units) }.unwrap();
+                    assert!(unsafe { draft.prepare(batch, &model, &[]) }.is_ok());
+                    let prepared = unsafe { draft.prepare(batch, &model, &mappings) }.unwrap();
                     assert_eq!(prepared.rows, rows);
                     let slot = layout.host(HostBuffer::MtpBatch);
-                    let binding = ((first - 1) / draft.capacity()) as usize;
+                    let binding = ((first - 1) / draft.capacity) as usize;
                     let bounds_at = slot.offset as usize + worker_bytes + binding * 16;
                     assert_eq!(prepared.live(0, vocabulary::MTP_BOUNDS).unwrap(),
                         (host.virtual_address() + bounds_at as u64, 16));
@@ -182,6 +186,14 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     let size = *graph_size.get_or_insert(prepared.arena.bytes());
                     assert_eq!(size, prepared.arena.bytes());
                     let graph = prepared.record_graph().unwrap();
+                    let mut offsets = [0; MAX_BUFFERS];
+                    graph.layout(draft.capacity, &mut offsets).unwrap();
+                    for (i, buffer) in [arch::draft_buffer::TOKENS, arch::draft_buffer::HIDDEN].into_iter().enumerate() {
+                        assert_eq!(prepared.copies[i].destination, prepared.arena.address() + offsets[buffer as usize]);
+                        assert_eq!((prepared.copies[i].source, u64::from(prepared.copies[i].bytes)),
+                            prepared.live(0, [vocabulary::MTP_NEXT_TOKENS, vocabulary::MTP_RESIDUAL][i]).unwrap());
+                    }
+                    assert_eq!(prepared.copies.map(|copy| copy.bytes), [rows * 4, rows * 40960]);
                     assert!(unsafe { core::slice::from_raw_parts(worker, worker_bytes) }.iter().all(|&byte| byte == 0x73));
                     let probe = Walk::default();
                     assert_eq!(
@@ -201,7 +213,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     assert_eq!(probe.0.borrow()[0].0, rows);
                     retained.push(prepared);
                 }
-                assert!(draft.next().is_none());
+                assert!(draft.batches.next().is_none());
                 for (batch, (first, rows)) in retained.iter().zip([(1, 128), (129, 128), (257, 3)]) {
                     assert_eq!(batch.rows, rows);
                     let (steps, _) = batch.live(0, vocabulary::NATIVE_WINDOW_STEPS).unwrap();
@@ -212,6 +224,26 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                         cpu.add((address - host.virtual_address()) as usize).cast::<i32>(), 4,
                     ) };
                     assert_eq!(bounds, [0, rows as i32, 0, rows as i32 * 4]);
+                }
+                // Shift both ends of the source interval without changing its
+                // exact E-9 shape. Only the two declared source operands move.
+                let shifted_work = Work { count: original.count + 1, ..original };
+                unsafe { c.prompt_inputs(&model, &sequence, shifted_work.position, shifted_work.count) }.unwrap();
+                let shifted = unsafe { c.draft_round(&model, shifted_work, 19, options, Some((65, 4))) }.unwrap().unwrap();
+                assert_eq!((shifted.capacity, shifted.rows), (draft.capacity, draft.rows));
+                for (before, batch) in retained.iter().zip(shifted.batches.clone()) {
+                    let after = unsafe { shifted.prepare(batch, &model, &mappings) }.unwrap();
+                    assert_eq!(before.rows, after.rows);
+                    assert_eq!(before.segments, after.segments);
+                    assert_eq!(before.facts, after.facts);
+                    if after.rows == 3 || batch.first == 2 {
+                        bound_e9_matches_fresh(&mut owner, &model, &mappings, before, &after);
+                    }
+                    for (i, stride) in [4, 40960].into_iter().enumerate() {
+                        assert_eq!(before.copies[i].source + stride, after.copies[i].source);
+                        assert_eq!((before.copies[i].destination, before.copies[i].bytes),
+                            (after.copies[i].destination, after.copies[i].bytes));
+                    }
                 }
                 drop(retained);
                 drop(draft);
@@ -231,10 +263,10 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     }
                     .unwrap()
                     .unwrap();
-                    assert_eq!(tail.capacity(), 64);
-                    let batch = tail.next().unwrap();
+                    assert_eq!(tail.capacity, 64);
+                    let batch = tail.batches.next().unwrap();
                     assert_eq!((batch.first, batch.rows, batch.position), (0, rows, 17));
-                    assert!(tail.next().is_none());
+                    assert!(tail.batches.next().is_none());
                 }
                 assert!(
                     unsafe { c.draft_round(&model, original, 277, options, None) }
@@ -254,4 +286,94 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+// Compare the production E-9 recorder and common binder over original ELF
+// entries. GPU execution alone is emulated; no replacement tensor arithmetic.
+fn bound_e9_matches_fresh(
+    owner: &mut support::Owner,
+    model: &Model<'_>,
+    mappings: &[&Mapping],
+    before: &DraftBatch<'_, '_>,
+    after: &DraftBatch<'_, '_>,
+) {
+    use modelos_core::{
+        gpu::{entry::DriverWindows, launch::LocalStorage, program::{Storage, RelocationSlot, TemplateStorage}},
+        model::{graph::{ShapeClassId, TemplateKey}, program::{bind, install, BindingSlots, SlotStorage}},
+    };
+    let registry::Modules { modules, code, indices, mut templates, max_local } = registry::modules(model, owner);
+    let frame = owner.map(0xc800000000, (4 << 20) + (1 << 20) + 4096);
+    let local = owner.map(0xca00000000, LocalStorage::requirements(max_local, 512).unwrap().1);
+    let weights = model.prompt().weights();
+    let weight = weights.global(0).unwrap();
+    let block = (0..weights.blocks()).map(|i| weights.block(i).unwrap()).find(|b| b.kind == weight.kind).unwrap();
+    let embedding = owner.map(weight.native, u64::from(weight.ne0 / block.elements) * u64::from(block.bytes) * u64::from(weight.ne1));
+    {
+        let mut operands = mappings.to_vec();
+        operands.push(&embedding);
+        let mappings = operands.as_slice();
+        let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
+        let (entries, functions) = registry::register(model, &indices, &modules, &code,
+            &mut templates, frame.virtual_address(), &windows);
+        let registry = flash::program::Registry { entries: &entries, functions: &functions };
+        let areas = SlotStorage {
+            rows: MappedRange::new(&frame, 5 << 20, 4),
+            descriptors: MappedRange::new(&frame, 0, 4 << 20), descriptor_source: None,
+            push: MappedRange::new(&frame, 4 << 20, 1 << 20),
+            readback: MappedRange::new(&frame, (5 << 20) + 256, 4),
+            signal: MappedRange::new(&frame, (5 << 20) + 512, 4), extra: None,
+        };
+        let slots = BindingSlots::new(areas, None);
+        let signal = core::cell::UnsafeCell::new(0);
+        let local = LocalStorage { address: local.virtual_address(), bytes: local.bytes(), bytes_per_thread: max_local, tpc_slots: 512 };
+        let mut descriptors = vec![0; 4 << 20];
+        let mut push = vec![0; (1 << 20) / 4];
+        let mut template_descriptors = vec![0; 4 << 20];
+        let mut template_push = vec![0; (1 << 20) / 4];
+        let mut template_sites = vec![core::mem::MaybeUninit::uninit(); 2];
+        fn storage<'a>(areas: SlotStorage<'a>, descriptors: &'a mut [u8], push: &'a mut [u32],
+            signal: &'a core::cell::UnsafeCell<u32>, windows: DriverWindows, local: LocalStorage) -> Storage<'a> {
+            Storage { descriptors: areas.descriptors, descriptor_source: None, descriptor_bytes: descriptors,
+                push: areas.push, push_words: push, signal: areas.signal, signal_cpu: signal,
+                value: 1, windows, local, timing: None, initialize_context: false }
+        }
+        // The unchanged E-9 front contains both mutable COPY inputs. Its
+        // cache suffix uses the same exact active width in production.
+        let graph = arch::draft_graph(model, before.options, false, &before.facts).unwrap();
+        let part = |batch| vocabulary::Part {
+            banks: vocabulary::BankGroups::new(&[], before.rows), rows: before.rows,
+            graph: &graph, layers: 0..1, segments: before.segments,
+            arena: before.arena.address(), places: vocabulary::PlanPlaces::new(batch),
+        };
+        let (recording, commands, ports) = model.compile_graph(&[part(before)], &[], None, registry,
+            &mut Some(storage(areas, &mut descriptors, &mut push, &signal, windows, local)), mappings, None, None).unwrap();
+        assert_eq!(ports.len(), 2);
+        let slot = slots.reserve().unwrap();
+        let installed = install(TemplateKey { image: frame.object(), shape: ShapeClassId(1), pass: None, mask: before.segments },
+            &commands.recorded(recording), &ports, TemplateStorage {
+                descriptors: &mut template_descriptors, push_words: &mut template_push,
+                relocations: RelocationSlot::initialize(&mut template_sites),
+            }, &slot).ok().unwrap();
+        let first = unsafe { bind(&installed, slot, commands, &before.copies, &[]) }.unwrap();
+        let id = first.key().program;
+        drop(first);
+        for batch in [after, before, after] {
+            let mut direct_descriptors = vec![0; 4 << 20];
+            let mut direct_push = vec![0; (1 << 20) / 4];
+            let direct = model.compile_graph(&[part(batch)], &[], None, registry,
+                &mut Some(storage(areas, &mut direct_descriptors, &mut direct_push, &signal, windows, local)), mappings, None, None).unwrap();
+            assert_eq!(direct.0, recording);
+            let bound = unsafe { bind(&installed, slots.reserve().unwrap(),
+                storage(areas, &mut descriptors, &mut push, &signal, windows, local), &batch.copies, &[]) }.unwrap();
+            assert_eq!(bound.key().program, id);
+            assert!(unsafe { bound.submission(mappings) }.is_ok());
+            drop(bound);
+            assert_eq!(&descriptors[..recording.bytes], &direct.1.descriptor_bytes[..recording.bytes]);
+            assert_eq!(&push[..recording.words], &direct.1.push_words[..recording.words]);
+        }
+    }
+    owner.retire(embedding);
+    owner.retire(local);
+    owner.retire(frame);
+    for mapping in code { owner.retire(mapping); }
 }

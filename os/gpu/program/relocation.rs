@@ -25,7 +25,6 @@ pub(super) enum RelocationSite {
     Root { words: usize, descriptor: usize, initialize: bool },
     Copy {
         slot: CopySlot,
-        operands: CopyOperands,
         worker: Option<usize>,
         patch: Option<usize>,
     },
@@ -95,6 +94,16 @@ pub(super) fn retain_sites(
     worker_sites: usize,
     patch_slots: &[CopySlot],
 ) -> usize {
+    // A fixed-address recording declares only its mutable COPY operands.
+    // Its kernels, signals and external dependencies keep their Instance addresses.
+    if original.is_empty() {
+        for (port, slot) in patch_slots.iter().copied().enumerate() {
+            retained[port] = RelocationSlot(Some(RelocationSite::Copy {
+                slot, worker: None, patch: Some(port),
+            }));
+        }
+        return patch_slots.len();
+    }
     retained.copy_from_slice(original);
     // The worker events stay in order even when a worker COPY is patchable.
     let mut patch_end = worker_sites;
@@ -288,9 +297,9 @@ pub(super) fn apply(
                 first = first.min(qmd + 96);
                 end = end.max(qmd + 112);
             }
-            RelocationSite::Copy { slot, operands, worker, patch } => {
+            RelocationSite::Copy { slot, worker, patch } => {
                 slot.bind(new.signal, worker.map(|port| workers[port]))
-                    .write(patch.map_or(operands, |port| copies[port]), target.push_words);
+                    .write(patch.map_or(slot.operands, |port| copies[port]), target.push_words);
             }
             RelocationSite::Readback { parameter, offset } => {
                 let address = readback.unwrap() + offset;

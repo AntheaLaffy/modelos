@@ -78,15 +78,13 @@ pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,
     destination: MappedRange<'a>,
     sequence: &mut Sequence<'_>,
-) -> gpu::Result<()> {
-    let destination = destination.head(source.bytes())?;
-
+) -> gpu::Result<gpu::program::CopySlot> {
     sequence.copy(
         source.address(),
         destination.address(),
         u32::try_from(source.bytes()).map_err(|_| gpu::Error::Bounds)?,
         None,
-    ).map(|_| ())
+    )
 }
 
 impl<'image> Model<'image> {

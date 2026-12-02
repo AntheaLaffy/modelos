@@ -47,7 +47,7 @@ pub struct NativeExecutionLayout {
     mtp_host: Span,
     mtp_device: Span,
     commands: [Span; 3],
-    templates: [Span; 2],
+    templates: [Span; 3],
     preparation: Span,
     recovery_host: Span,
     versions: Span,
@@ -123,6 +123,8 @@ impl NativeExecutionLayout {
                 + native_bytes * (2 + usize::from(mtp.is_some()))) as u64)?)?,
             append(&mut frame, array::<u32>((composition.staging.push_words
                 * (3 + usize::from(mtp.is_some()))) as u64)?)?,
+            append(&mut frame, array::<gpu::program::RelocationSlot>(
+                u64::from(composition.capacity.div_ceil(64)) * 8)?)?,
         ];
         let preparation = append(&mut frame,
             Layout::new::<Preparation<'_, (usize, super::prompt::ProgramShape)>>())?;
@@ -336,7 +338,10 @@ impl<'a> NativeExecutionArguments<'a> {
                 template: gpu::program::TemplateStorage {
                     descriptors: cpu(self.layout.templates[0]),
                     push_words: unsafe { core::slice::from_raw_parts_mut(template_push.as_mut_ptr().cast(), template_push.len()/4) },
-                    relocations: &mut [],
+                    relocations: gpu::program::RelocationSlot::initialize(unsafe {
+                        core::slice::from_raw_parts_mut(cpu(self.layout.templates[2]).as_mut_ptr().cast(),
+                            self.layout.templates[2].bytes as usize / size_of::<gpu::program::RelocationSlot>())
+                    }),
                 },
                 slots: [Some(modelos_core::model::PreparationSlot {
                     storage: modelos_core::model::program::SlotStorage {

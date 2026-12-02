@@ -115,6 +115,7 @@ pub struct CopySlot {
     release: u64,
     value: u32,
     external: bool,
+    pub(super) operands: CopyOperands,
 }
 impl CopySlot {
     pub(super) const WORDS: usize = 17 + 6;
@@ -605,18 +606,14 @@ impl<'a> Sequence<'a> {
                 release,
                 value,
                 external: flag.is_some(),
+                operands: CopyOperands { source, destination, bytes },
             };
-            let operands = CopyOperands {
-                source,
-                destination,
-                bytes,
-            };
-            slot.write(operands, sequence.push);
+            slot.write(slot.operands, sequence.push);
             // The slot write checked the full copy and acquire extent.
             sequence.words += CopySlot::WORDS;
             sequence.copies = count;
             sequence.note_relocation(RelocationSite::Copy {
-                slot, operands, worker: port, patch: None,
+                slot, worker: port, patch: None,
             });
             Ok(slot)
         })
@@ -713,8 +710,9 @@ impl<'a> Sequence<'a> {
                 release: self.signal,
                 value,
                 external: false,
+                operands: self.addresses().descriptor_upload(self.list.used),
             };
-            slot.write(self.addresses().descriptor_upload(self.list.used), self.push);
+            slot.write(slot.operands, self.push);
             self.note_relocation(RelocationSite::DescriptorUpload(slot));
         }
         if let Some(at) = self.list.last {
@@ -899,6 +897,14 @@ struct Invocation {
                 relocations: &mut relocations,
             },
         );
+        let mut fixed_stage = [0; 8192];
+        let mut fixed_push = [0; 128];
+        let mut fixed_sites = [RelocationSlot::EMPTY; 1];
+        let fixed = ProgramTemplate::retain(key, &RecordedProgram {
+            relocations: &[], worker_sites: 0, ..recorded
+        }, &[copy], TemplateStorage {
+            descriptors: &mut fixed_stage, push_words: &mut fixed_push, relocations: &mut fixed_sites,
+        });
         let before = stage.0;
         let original_push = push;
 
@@ -936,6 +942,16 @@ struct Invocation {
             &original_push[23 + 9..done.words]
         );
         assert_eq!(&storage.push_words[..23], &original_push[..23]);
+        // A fixed Instance binding uses the same common manifest for COPY
+        // ports, including consecutive replays without restoring the template.
+        let mut expected = original_push;
+        for (current, bytes, source) in [(false, 4096, 0x420003000), (true, 12, 0x420000004), (true, 4096, 0x420004000)] {
+            let operands = CopyOperands { source, bytes, destination: 0x710000000 };
+            let replayed = fixed.prepare(&mut storage, &[operands], current, &[], None).unwrap();
+            copy.write(operands, &mut expected);
+            assert_eq!(&storage.descriptor_bytes[..replayed.bytes], &before[..replayed.bytes]);
+            assert_eq!(&storage.push_words[..replayed.words], &expected[..replayed.words]);
+        }
     }
 
     #[test]

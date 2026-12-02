@@ -36,8 +36,7 @@ pub(super) struct ProgramShape {
     pub(super) captured: Option<u32>,
     pub(super) rows: u32,
     pub(super) self_commit: bool,
-    pub(super) capacity: u32,
-    pub(super) draft_first: u32,
+    pub(super) draft: (u32, u32),
     pub(super) groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
 }
 pub(super) struct PromptRound<'a> {
@@ -350,8 +349,7 @@ impl<'a> FlashSlot<'a> {
             bank: round.bank,
             captured: round.captured,
             rows: round.rows,
-            capacity: round.native_tail.as_ref().map_or_else(|| round.draft.as_ref().map_or(0, |draft| draft.capacity()), |tail| tail.generated),
-            draft_first: round.draft.as_ref().map_or(0, |draft| draft.first),
+            draft: round.native_tail.as_ref().map_or_else(|| round.draft.as_ref().map_or((0, 0), |draft| (draft.capacity, draft.rows)), |tail| (tail.generated, 0)),
             self_commit: round.window.is_some_and(|window| window.self_commits()),
             groups: core::array::from_fn(|i| round.banked.as_ref().and_then(|plan| {
                 plan.groups[i].map(|group| (group.bank, group.first, group.rows))
@@ -391,9 +389,11 @@ impl<'a> FlashSlot<'a> {
         let mut storage = Some(commands);
         let cached = unsafe { preparation.cached((pass, shape)) };
         let mut batches = Vec::new();
+        let mut copies = Vec::new();
         if let Some(draft) = &round.draft {
-            for batch in draft.clone() {
-                let prepared = unsafe { draft.prepare(batch, self.model, round.operands, self.composition.layout().units) }?;
+            for batch in draft.batches.clone() {
+                let prepared = unsafe { draft.prepare(batch, self.model, round.operands) }?;
+                copies.extend_from_slice(&prepared.copies);
                 if cached.is_none() { batches.push(prepared); }
             }
         }
@@ -649,12 +649,12 @@ impl<'a> FlashSlot<'a> {
             let graph = c.graph.with_shape_classes(&shapes);
             let installed = unsafe { preparation.retain_and_install(&graph,
                 crate::flash::arch::EXECUTION_CLASS, segments, &compiled.1.recorded(compiled.0),
-                &[], &slot, (pass, shape)) }?;
+                &compiled.2, &slot, (pass, shape)) }?;
             storage = Some(compiled.1);
             installed
         };
         let bound = unsafe {
-            modelos_core::model::program::bind(installed, slot, storage.take().unwrap(), &[], &[])
+            modelos_core::model::program::bind(installed, slot, storage.take().unwrap(), &copies, &[])
         }?;
         self.program = Some(bound);
         let prepared = (|| {

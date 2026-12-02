@@ -112,7 +112,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
             let index = window_template(rows as u32);
             let shape = super::super::prompt::ProgramShape {
                 captured: Some(index), bank: 0, rows: rows as u32,
-                self_commit: rows == 1, capacity: 0, draft_first: 0, groups: [None; MAX_REQUESTS],
+                self_commit: rows == 1, draft: (0, 0), groups: [None; MAX_REQUESTS],
             };
             let passes = [modelos_core::model::graph::PassShape { id: 0, rows: rows as u32, segments: 1 }];
             let shapes = [modelos_core::model::graph::ShapeClass { id: crate::flash::arch::EXECUTION_CLASS, passes: &passes }];

@@ -7,6 +7,8 @@
 //! builder emits its original launches into the round being recorded. The
 //! order of operations, the buffers between them and the layers they run on
 //! are the graph's; nothing here walks layers (`docs/todo.md` item 4).
+extern crate alloc;
+use alloc::vec::Vec;
 use super::{
     expert::{Combine, CpuExchange, Shared},
     gdn::{Buffers as GdnBuffers, Gdn},
@@ -26,7 +28,7 @@ use modelos_core::{
     gpu::{
         self,
         page_tables::Mapping,
-        program::{Sequence, Storage},
+        program::{CopySlot, Sequence, Storage},
     },
 };
 
@@ -373,6 +375,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         layer: u32,
         rows: u32,
         o: &[Resolved],
+        copies: &mut Vec<CopySlot>,
     ) -> gpu::Result<()> {
         let range = |i: usize| self.range(o, i);
         let value =
@@ -615,25 +618,16 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "mtp_inputs" => {
                 // Pinned bounds first, then next-token IDs, as E-9 uploads
                 // them. The hidden D2D copy follows the embedding branch.
-                let lengths = [16, u64::from(rows) * 4];
-                let sources = [range(1)?, range(0)?];
-                let destinations = [range(3)?, range(2)?];
-
-                for i in 0..2 {
-                    let destination = destinations[i].head(lengths[i])?;
-                    copy_range(sources[i].head(lengths[i])?, destination, &mut *sequence)?;
-                }
+                copy_range(range(1)?.head(16)?, range(3)?, sequence)?;
+                copies.push(copy_range(
+                    range(0)?.head(u64::from(rows) * 4)?, range(2)?, sequence,
+                )?);
                 Ok(())
             }
             "mtp_hidden" => {
                 let g = self.model.geometry();
-                let bytes = u64::from(rows)
-                    .checked_mul(u64::from(g.n))
-                    .and_then(|v| v.checked_mul(u64::from(g.hc)))
-                    .and_then(|v| v.checked_mul(4))
-                    .ok_or(gpu::Error::Bounds)?;
-                let destination = range(1)?.head(bytes)?;
-                copy_range(range(0)?.head(bytes)?, destination, &mut *sequence)?;
+                let bytes = u64::from(rows) * u64::from(g.n) * u64::from(g.hc) * 4;
+                copies.push(copy_range(range(0)?.head(bytes)?, range(1)?, sequence)?);
                 Ok(())
             }
             "mtp_rms" => {
@@ -1245,7 +1239,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "route_readback" if self.plans.iter().any(|p| p.layer == layer && p.device_plan) => Ok(()),
             "route_readback" | "expert_input_readback" => {
-                copy_range(range(0)?, range(1)?, &mut *sequence)
+                copy_range(range(0)?, range(1)?, sequence).map(|_| ())
             }
 
             "expert_groups" => {
@@ -1395,6 +1389,7 @@ impl<'image> Model<'image> {
     /// Each part supplies its row count; input values live in the retained row tables.
     /// `copied` is the flag the round's declared COPY Move raises when its copies
     /// are done; the Program waits for it before its first launch.
+    /// Returns the declared E-9 token/residual COPY ports beside the recording.
     /// Grouped banks must cover exactly the graph's row count.
     #[allow(clippy::too_many_arguments)]
     pub fn compile_graph<'a, 'p>(
@@ -1407,7 +1402,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
         copied: Option<&gpu::program::CoherentFlag<'_>>,
         captured: Option<(u32, &super::runtime::NativeWindowFrame<'a>)>,
-    ) -> gpu::Result<(gpu::program::Recording, Storage<'a>)>
+    ) -> gpu::Result<(gpu::program::Recording, Storage<'a>, Vec<CopySlot>)>
     where 'a: 'p, 'image: 'p,
     {
         let held = storage.as_mut().ok_or(gpu::Error::Invalid)?;
@@ -1420,6 +1415,7 @@ impl<'image> Model<'image> {
         if let Some((index, window)) = captured {
             self.record_captured(index, window, registry, operands, sequence)?;
         }
+        let mut copies = Vec::new();
         for part in parts {
             if captured.is_some() && part.places.window.is_some() { continue; }
             let mut banks = part.banks;
@@ -1439,7 +1435,7 @@ impl<'image> Model<'image> {
                     part.rows,
                     part.arena,
                     gpu::Error::from,
-                    |op, layer, rows, operands| vocabulary.emit(sequence, op, layer, rows, operands),
+                    |op, layer, rows, operands| vocabulary.emit(sequence, op, layer, rows, operands, &mut copies),
                 )
             })?;
             if let Some((window, super::runtime::Stage::Head { acceptance: true })) = part.places.window {
@@ -1447,7 +1443,7 @@ impl<'image> Model<'image> {
             }
         }
         let recording = recording.finish()?;
-        Ok((recording, storage.take().unwrap()))
+        Ok((recording, storage.take().unwrap(), copies))
     }
 }
 #[cfg(test)]

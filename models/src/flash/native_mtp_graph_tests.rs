@@ -199,7 +199,7 @@ fn record_mtp<'a, 'image>(
     storage: &mut Option<Storage<'a>>,
     maps: &'a [&'a Mapping], complete: bool,
     copied: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
-) -> modelos_core::gpu::Result<(modelos_core::gpu::program::Recording, Storage<'a>)> {
+) -> modelos_core::gpu::Result<(modelos_core::gpu::program::Recording, Storage<'a>, Vec<modelos_core::gpu::program::CopySlot>)> {
     let places = mtp.places(model, maps, input).map_err(|_| modelos_core::gpu::Error::Invalid)?;
     model.compile_graph(&[flash::vocabulary::Part {
         banks: flash::vocabulary::BankGroups::new(&[flash::vocabulary::BankGroup { bank, first: 0, rows: 1 }], 1), rows: 1,

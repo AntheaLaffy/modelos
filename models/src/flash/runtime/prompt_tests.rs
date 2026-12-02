@@ -94,17 +94,19 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
             let mut recording = storage.record(None, &[]).unwrap();
-            recording.copy(host.virtual_address(), workspace.virtual_address(), 4, None).unwrap();
+            let copy_port = recording.copy(host.virtual_address(), workspace.virtual_address(), 4, None).unwrap();
             let recorded = recording.finish().unwrap();
             drop(recording);
             let passes = [modelos_core::model::graph::PassShape { id: 0, rows: 1, segments: 1 }];
             let shapes = [modelos_core::model::graph::ShapeClass { id: crate::flash::arch::EXECUTION_CLASS, passes: &passes }];
             let graph = composition.graph.with_shape_classes(&shapes);
-            let shape = ProgramShape { captured: None, bank: 0, rows: 1, self_commit: true, capacity: 0,
-                draft_first: 0, groups: [None; MAX_REQUESTS] };
+            let shape = ProgramShape { captured: None, bank: 0, rows: 1, self_commit: true,
+                draft: (0, 0), groups: [None; MAX_REQUESTS] };
             let installed = unsafe { preparation.retain_and_install(&graph,
-                crate::flash::arch::EXECUTION_CLASS, 1, &storage.recorded(recorded), &[], &lease, (0, shape)) }.unwrap();
-            slot.program = Some(unsafe { modelos_core::model::program::bind(installed, lease, storage, &[], &[]) }.unwrap());
+                crate::flash::arch::EXECUTION_CLASS, 1, &storage.recorded(recorded), &[copy_port], &lease, (0, shape)) }.unwrap();
+            slot.program = Some(unsafe { modelos_core::model::program::bind(installed, lease, storage, &[CopyOperands {
+                source: host.virtual_address(), destination: workspace.virtual_address(), bytes: 4,
+            }], &[]) }.unwrap());
             let key = slot.program.as_ref().unwrap().key();
             let mut round = PromptRound {
                 captured: None,
