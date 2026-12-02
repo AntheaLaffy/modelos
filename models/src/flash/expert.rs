@@ -126,7 +126,7 @@ impl<'image> Model<'image> {
                 .weights()
                 .tensor(next.layer, 0)
                 .map_err(|_| gpu::Error::Invalid)?;
-            let norm = super::program::locate(operands, w.data, u64::from(d) * 4)?;
+            let norm = modelos_core::image::retained_range(operands, w.data, u64::from(d) * 4)?;
             let scales = next.scales.head(product(&[rows, u64::from(g.hc), 4])?)?;
             let normalized = next.normalized.head(product(&[rows, u64::from(d), 2])?)?;
 
@@ -224,7 +224,7 @@ impl<'image> Model<'image> {
         let w = weights
             .tensor(p.layer, 28)
             .map_err(|_| gpu::Error::Invalid)?;
-        let weight = super::program::locate(operands, w.data, u64::from(g.n) * 2)?;
+        let weight = modelos_core::image::retained_range(operands, w.data, u64::from(g.n) * 2)?;
 
         let proj = |role, k, n, input, output| Projection {
             weight: WeightId::Layer {

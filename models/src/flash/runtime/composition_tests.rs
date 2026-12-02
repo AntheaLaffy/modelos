@@ -161,7 +161,7 @@ fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplic
             for (&actual, &expected) in mappings.iter().zip(base.iter().chain(extra)) {
                 assert!(core::ptr::eq(actual, expected));
             }
-            assert_eq!(crate::flash::program::locate(mappings, pool.virtual_address(), 4).is_ok(), !extra.is_empty());
+            assert_eq!(modelos_core::image::retained_range(mappings, pool.virtual_address(), 4).is_ok(), !extra.is_empty());
         }
         drop(composition);
         owner.retire(pool); owner.retire(arena); owner.retire(host);

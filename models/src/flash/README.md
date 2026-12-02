@@ -13,7 +13,9 @@ assembles a layer/front. These declarations are read from the Image at runtime.
 
 The public interface is `Model::{parse, loads, bind_slot}`, the Program builders
 and CPU Expert gathering (`cpu_layer`). Bank binding requires retained Object leases and actual fenced
-Mappings; nominal addresses grant no copy or Commit proof. Full Flash GPU
+Mappings; nominal addresses grant no copy or Commit proof. Operand and Live
+flag addresses use the OS retained-range resolver, including contiguous Mapping
+extents. Full Flash GPU
 forward and activation/serving remain unfinished.
 
 Dependencies are OS Image views, Memory schema/Object/Mapping ports, GPU

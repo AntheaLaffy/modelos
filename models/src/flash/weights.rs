@@ -424,7 +424,7 @@ impl super::Model<'_> {
     pub(crate) fn draft_tensor<'a>(
         &self,
         role: u32,
-        operands: &[&'a modelos_core::gpu::page_tables::Mapping],
+        operands: &'a [&'a modelos_core::gpu::page_tables::Mapping],
     ) -> Result<modelos_core::memory::state::transfer::MappedRange<'a>> {
         let weights = self.prompt().weights();
         let w = weights.draft_tensor(role)?;
@@ -441,7 +441,7 @@ impl super::Model<'_> {
             }
             _ => return Err(Error::Invalid),
         };
-        super::program::locate(operands, address, bytes).map_err(|_| Error::Invalid)
+        modelos_core::image::retained_range(operands, address, bytes).map_err(|_| Error::Invalid)
     }
 }
 #[cfg(test)]

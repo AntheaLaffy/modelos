@@ -106,7 +106,7 @@ impl<'image> Model<'image> {
         .enumerate()
         {
             let w = tensor(role)?;
-            vector[i] = Some(program::locate(
+            vector[i] = Some(modelos_core::image::retained_range(
                 operands,
                 w.data,
                 product(&[u64::from(n), u64::from(k), 4])?,

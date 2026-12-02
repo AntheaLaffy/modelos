@@ -4,7 +4,7 @@
 //! entry bindings. No GPU arithmetic or variant selector lives here.
 use super::{
     hc::Half,
-    program::{self, ArgumentBytes, Call},
+    program::{ArgumentBytes, Call},
     weights::Weight,
     Model,
 };
@@ -213,7 +213,7 @@ impl Model<'_> {
         down_key(p.rows)?;
         let g = self.geometry();
         let tensor = |w: Weight, ne0: u32, ne1: u32, kind: u32| {
-            program::locate(
+            modelos_core::image::retained_range(
                 operands,
                 w.data,
                 u64::from(ne0) * u64::from(ne1) * if kind == 0 { 4 } else { 2 },

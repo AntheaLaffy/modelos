@@ -4,13 +4,7 @@
 //! submission and slot ownership belong to the OS Program binder.
 use super::Model;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::{
-    gpu::{
-        self,
-        page_tables::Mapping,
-        program::{CoherentFlag, Sequence},
-    },
-};
+use modelos_core::gpu::{self, program::Sequence};
 type Result<T> = gpu::Result<T>;
 
 /// The one registry the activation built: `image::modules`'s entries and
@@ -80,25 +74,6 @@ impl<const N: usize> ArgumentBytes<N> {
     }
 }
 
-pub(super) fn locate<'a>(
-    maps: &[&'a Mapping],
-    address: u64,
-    bytes: u64,
-) -> Result<MappedRange<'a>> {
-    let mut found = None;
-    for &m in maps {
-        if address >= m.virtual_address() {
-            let off = address - m.virtual_address();
-            if off < m.bytes() && bytes <= m.bytes() - off {
-                if found.is_some() {
-                    return Err(gpu::Error::Invalid);
-                }
-                found = Some(MappedRange::new(m, off, bytes));
-            }
-        }
-    }
-    found.ok_or(gpu::Error::Missing)
-}
 pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,
     destination: MappedRange<'a>,
@@ -143,19 +118,4 @@ impl<'image> Model<'image> {
             .launch(sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
     }
 
-}
-
-/// A device semaphore over a Live flag in this Program's operands: the GPU
-/// acquires `value` there, which the walk writes after its step's rows.
-pub(super) fn flag_of<'m>(operands: &[&'m Mapping], va: u64, value: u32) -> gpu::Result<CoherentFlag<'m>> {
-    let mapping = operands
-        .iter()
-        .copied()
-        .find(|m| va >= m.virtual_address() && va - m.virtual_address() + 4 <= m.bytes())
-        .ok_or(gpu::Error::Invalid)?;
-    let range = MappedRange::new(mapping, va - mapping.virtual_address(), 4);
-    // Safety: the Live flag is SYS-coherent RAM in this Program's operands,
-    // which the slot keeps mapped through every round; the walk is its one
-    // producer and writes it after its rows.
-    Ok(unsafe { CoherentFlag::after_prepare(range, value) })
 }

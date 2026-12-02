@@ -71,7 +71,7 @@ impl<'image> Model<'image> {
         let g = self.geometry();
         let tensor = |role, ne0, ne1, kind| {
             let w = weights.global(role).map_err(|_| Error::Invalid)?;
-            super::program::locate(
+            modelos_core::image::retained_range(
                 operands,
                 w.data,
                 u64::from(ne0) * u64::from(ne1) * if kind == 0 { 4 } else { 2 },

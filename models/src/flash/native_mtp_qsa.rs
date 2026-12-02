@@ -2,7 +2,7 @@
 //! The original one-row MTP query/dense-attention sequence over its own KV.
 use super::{
     native_qsa::{self, Chunks, Fwht, Gate, HostPools, Merge, NormRope, Pools, RopeTable, Scaling},
-    program::{self, Call},
+    program::Call,
     Model,
 };
 use super::program::ArgumentBytes;
@@ -45,7 +45,7 @@ impl<'image> Model<'image> {
         let g = self.geometry();
         let r = self.rotary().map_err(|_| Error::Invalid)?;
         let weight = self.prompt().weights().draft_tensor(tensor).map_err(|_| Error::Invalid)?;
-        let gamma = program::locate(operands, weight.data, u64::from(g.head_dim) * 4)?;
+        let gamma = modelos_core::image::retained_range(operands, weight.data, u64::from(g.head_dim) * 4)?;
         Ok(NormRope {
             input: input.address(), input_stride, gamma: gamma.address(), output: output.address(),
             columns: g.head_dim, rotated: g.rope_dims, epsilon: g.eps.to_bits(),

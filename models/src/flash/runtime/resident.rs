@@ -2,10 +2,11 @@
 //! Current cache assignments over the activation's filled packed prefix.
 //! Slot offsets are immutable; the owner changes the residency table only
 //! after the preceding readers and replacement transfers fence.
-use super::super::{program, Model};
+use super::super::Model;
 use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::page_tables::Mapping,
+    image::retained_range,
     memory::state::transfer::MappedRange,
     Error, Result,
 };
@@ -77,7 +78,7 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
             .format(layer)
             .map_err(|_| Error::Invalid)?
             .bytes;
-        program::locate(self.mappings, address, bytes)
+        retained_range(self.mappings, address, bytes)
             .map(Some)
             .map_err(|_| Error::Invalid)
     }

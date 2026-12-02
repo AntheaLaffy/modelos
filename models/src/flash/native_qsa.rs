@@ -514,7 +514,7 @@ impl super::Model<'_> {
         let snapshot = p.snapshot.head(tail_bytes)?;
         let gamma = |role| {
             let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;
-            super::program::locate(operands, w.data, width * 4)
+            modelos_core::image::retained_range(operands, w.data, width * 4)
         };
         let key_gamma = gamma(25)?;
         let query_gamma = gamma(26)?;
@@ -522,8 +522,8 @@ impl super::Model<'_> {
         // This slice is the text verifier. mRoPE's separate position table is
         // not interchangeable with the cos/sin lookup tables.
         let table_bytes = u64::from(rot.max_pos) * u64::from(g.rope_dims / 2) * 4;
-        let cos = super::program::locate(operands, rot.cos, table_bytes)?;
-        let sin = super::program::locate(operands, rot.sin, table_bytes)?;
+        let cos = modelos_core::image::retained_range(operands, rot.cos, table_bytes)?;
+        let sin = modelos_core::image::retained_range(operands, rot.sin, table_bytes)?;
         // In-place state and query are listed once as writes. Every operand
         // must still belong to a retained Mapping and exclude recorder storage.
 
@@ -689,7 +689,7 @@ impl super::Model<'_> {
         &self,
         layer: u32,
         role: u32,
-        operands: &[&'a modelos_core::gpu::page_tables::Mapping],
+        operands: &'a [&'a modelos_core::gpu::page_tables::Mapping],
     ) -> Result<(
         modelos_core::memory::state::transfer::MappedRange<'a>,
         Scaling,
@@ -698,7 +698,7 @@ impl super::Model<'_> {
         let w = self.prompt().weights();
         let g = self.geometry();
         let gamma = w.tensor(layer, role).map_err(|_| Error::Invalid)?;
-        let gamma = super::program::locate(operands, gamma.data, u64::from(g.head_dim) * 4)?;
+        let gamma = modelos_core::image::retained_range(operands, gamma.data, u64::from(g.head_dim) * 4)?;
         let r = self.rotary().map_err(|_| Error::Invalid)?;
 
         Ok((

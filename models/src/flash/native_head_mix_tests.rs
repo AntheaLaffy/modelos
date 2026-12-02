@@ -119,7 +119,7 @@ struct Slice<'m, 'a, 'image> {
 impl Slice<'_, '_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> modelos_core::Result<()> {
         assert_eq!(op, "native_head_mix");
-        let range = |i: usize| flash::program::locate(self.maps, o[i].value, o[i].bytes).unwrap();
+        let range = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
         self.model
             .native_head_mix_calls(
                 &Mix {

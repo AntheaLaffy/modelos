@@ -108,7 +108,7 @@ struct Trace<'m, 'a, 'image> {
 }
 impl Trace<'_, '_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> Result<()> {
-        let r = |i: usize| program::locate(self.maps, o[i].value, o[i].bytes).unwrap();
+        let r = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
         let role = |key| self.model.prompt().kernel_role(key).unwrap().unwrap();
         let mut sink = |c: Call<'_>| {
             assert_eq!(c.shared, 0);

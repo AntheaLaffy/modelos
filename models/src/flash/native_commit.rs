@@ -374,11 +374,11 @@ impl Model<'_> {
         let key = p.key.sub(0, u64::from(p.rows) * width * 4)?;
         let snapshot = p.snapshot.sub(0, tail_bytes)?;
         let t = w.tensor(p.layer, 25).map_err(|_| Error::Invalid)?;
-        let gamma = program::locate(operands, t.data, width * 4)?;
+        let gamma = modelos_core::image::retained_range(operands, t.data, width * 4)?;
         let rot = self.rotary().map_err(|_| Error::Invalid)?;
         let table_bytes = u64::from(rot.max_pos) * u64::from(g.rope_dims / 2) * 4;
-        let cos = program::locate(operands, rot.cos, table_bytes)?;
-        let sin = program::locate(operands, rot.sin, table_bytes)?;
+        let cos = modelos_core::image::retained_range(operands, rot.cos, table_bytes)?;
+        let sin = modelos_core::image::retained_range(operands, rot.sin, table_bytes)?;
 
         let mut layers = IndexLayers::default();
         layers.gamma[0] = gamma.address();

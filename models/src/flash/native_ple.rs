@@ -16,7 +16,7 @@ pub const ADVANCE_KEY: &str = "22history_advance_kernelEPfPKf";
 use crate::flash::{
     linear::WeightId,
     native_mmvf,
-    program::{self, ArgumentBytes, Call},
+    program::{ArgumentBytes, Call},
     Model,
 };
 use modelos_core::{
@@ -190,10 +190,10 @@ impl<'image> Model<'image> {
         let rows = u64::from(p.rows);
         let norm = |role| {
             let t = w.tensor(1, role).map_err(|_| Error::Invalid)?;
-            program::locate(operands, t.data, d * 4)
+            modelos_core::image::retained_range(operands, t.data, d * 4)
         };
         let norms = [norm(34)?, norm(35)?, norm(36)?];
-        let conv_weight = program::locate(
+        let conv_weight = modelos_core::image::retained_range(
             operands,
             w.state().map_err(|_| Error::Invalid)?.ple_conv,
             d * 4 * 2,

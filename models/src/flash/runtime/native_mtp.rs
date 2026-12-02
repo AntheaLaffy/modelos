@@ -297,7 +297,7 @@ impl<'a> NativeMtpFrame<'a> {
     pub fn places<'p, 'image>(
         &'p self,
         model: &Model<'image>,
-        operands: &[&'a Mapping],
+        operands: &'a [&'a Mapping],
         input: NativeMtpInput<'a>,
     ) -> Result<NativeMtpPlaces<'p, 'a>> {
         let input = NativeMtpInput {

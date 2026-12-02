@@ -79,7 +79,7 @@ impl super::Model<'_> {
         .map_err(|_| Error::Invalid)?;
         let outputs = w.ne1.max(1);
         let weight =
-            super::program::locate(operands, w.data, u64::from(w.ne0) * u64::from(outputs) * 2)?;
+            modelos_core::image::retained_range(operands, w.data, u64::from(w.ne0) * u64::from(outputs) * 2)?;
         let input = p.input.head(u64::from(p.rows) * u64::from(w.ne0) * 4)?;
         let output = p.output.head(u64::from(p.rows) * u64::from(outputs) * 4)?;
 

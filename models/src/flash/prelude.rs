@@ -4,7 +4,7 @@
 use super::{
     linear::{Input, Projection, WeightId},
     product,
-    program::{self, Arguments as Args, Call},
+    program::{Arguments as Args, Call},
     state, Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -79,7 +79,7 @@ impl<'image> Model<'image> {
             .ok_or(gpu::Error::Missing)?
             .map_err(|_| gpu::Error::Invalid)?;
         let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
-        let table = program::locate(
+        let table = modelos_core::image::retained_range(
             operands,
             w.native,
             product(&[row_bytes, u64::from(w.ne1), 1])?,
@@ -142,10 +142,10 @@ impl<'image> Model<'image> {
             let w = weights
                 .tensor(1, 34 + i as u32)
                 .map_err(|_| gpu::Error::Invalid)?;
-            *norm = program::locate(operands, w.data, d * 4)?;
+            *norm = modelos_core::image::retained_range(operands, w.data, d * 4)?;
         }
         let state = weights.state().map_err(|_| gpu::Error::Invalid)?;
-        let conv = program::locate(operands, state.ple_conv, d * 4 * 2)?;
+        let conv = modelos_core::image::retained_range(operands, state.ple_conv, d * 4 * 2)?;
         let schema = self.state().map_err(|_| gpu::Error::Invalid)?;
         let (canonical, bytes) = state::ple_history(schema).map_err(|_| gpu::Error::Invalid)?;
         let history = self.bank_operand(p.bank, canonical, bytes)?;

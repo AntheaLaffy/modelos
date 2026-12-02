@@ -293,7 +293,7 @@ pub(super) fn exercise(
                     ..
                 } => {
                     let records =
-                        crate::flash::program::locate(&maps, record_device, 2 * stride as u64 * 4)
+                        modelos_core::image::retained_range(&maps, record_device, 2 * stride as u64 * 4)
                             .unwrap();
                     assert!(model
                         .native_gdn_banked_commit_calls(&c::GdnInput {
@@ -354,7 +354,7 @@ pub(super) fn exercise(
                     snapshot,
                 } => {
                     let records =
-                        crate::flash::program::locate(&maps, record_device, 2 * stride as u64 * 4)
+                        modelos_core::image::retained_range(&maps, record_device, 2 * stride as u64 * 4)
                             .unwrap();
                     model
                         .native_qsa_banked_commit_calls(&c::IndexInput {
@@ -406,7 +406,7 @@ pub(super) fn exercise(
             .native_ple_banked_commit_calls(&c::PleInput {
                     rows: 3,
                     bank: &banks[0],
-                    records: crate::flash::program::locate(
+                    records: modelos_core::image::retained_range(
                         &maps,
                         record_device,
                         2 * stride as u64 * 4,

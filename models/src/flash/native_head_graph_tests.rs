@@ -80,7 +80,7 @@ struct Slice<'m, 'a, 'image> {
 }
 impl Slice<'_, '_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> modelos_core::Result<()> {
-        let range = |i: usize| program::locate(self.maps, o[i].value, o[i].bytes).unwrap();
+        let range = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
         let role = |key| self.model.prompt().kernel_role(key).unwrap().unwrap();
         let mut sink = |c: Call<'_>| {
             self.calls.borrow_mut().push(Observed {

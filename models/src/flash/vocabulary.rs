@@ -15,11 +15,11 @@ use super::{
     mmq::{Dense, ProductBuffers},
     mtp,
     prelude::{self, Broadcast, NativeEmbedding, Ple, PleBuffers},
-    program::{self, copy_range, Arguments as Args, Call, Registry},
+    program::{copy_range, Arguments as Args, Call, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
 };
-use modelos_core::image::BankBinding;
+use modelos_core::image::{retained_range, BankBinding};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::model::graph::{compose, Graph, Places, Resolved};
 use modelos_core::{
@@ -375,7 +375,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
     /// Operand `i` as the retained mapping range it names.
     fn range(&self, o: &[Resolved], i: usize) -> gpu::Result<MappedRange<'a>> {
         let r = o.get(i).ok_or(gpu::Error::Invalid)?;
-        program::locate(self.operands, r.value, r.bytes)
+        retained_range(self.operands, r.value, r.bytes)
     }
     fn emit(
         &self,

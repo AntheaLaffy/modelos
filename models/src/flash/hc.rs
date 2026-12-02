@@ -331,7 +331,7 @@ impl<'image> Model<'image> {
                 .weights()
                 .tensor(next.layer, role)
                 .map_err(|_| gpu::Error::Invalid)?;
-            let norm = program::locate(operands, norm.data, u64::from(d) * 4)?;
+            let norm = modelos_core::image::retained_range(operands, norm.data, u64::from(d) * 4)?;
             let scales = next.scales.head(extent(g.hc, 4)?)?;
             let normalized = next.normalized.head(extent(d, 2)?)?;
 

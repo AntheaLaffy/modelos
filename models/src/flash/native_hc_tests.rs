@@ -167,7 +167,7 @@ impl Slice<'_, '_> {
         if op != "native_hc" {
             return Ok(());
         }
-        let range = |i: usize| program::locate(self.maps, o[i].value, o[i].bytes).unwrap();
+        let range = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
         assert_eq!((o[0].value, o[1].value), (0, 0));
         self.model
             .native_hc_calls(

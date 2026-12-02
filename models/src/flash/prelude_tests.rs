@@ -20,7 +20,7 @@ struct Probe<'a, 'image> {
 impl Probe<'_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, operands: &[Resolved]) -> modelos_core::Result<()> {
         let range = |i: usize| {
-            program::locate(self.operands, operands[i].value, operands[i].bytes).unwrap()
+            modelos_core::image::retained_range(self.operands, operands[i].value, operands[i].bytes).unwrap()
         };
         let mut sink = |call: Call<'_>| {
             self.calls.borrow_mut().push((

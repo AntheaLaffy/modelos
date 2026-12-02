@@ -3,7 +3,7 @@
 //! the Image's original-library result, never an architecture tuning table.
 use super::{
     linear::WeightId,
-    program::{self, ArgumentBytes, Call},
+    program::{ArgumentBytes, Call},
     Model, PromptNativeMmvq,
 };
 use core::fmt::Write;
@@ -356,7 +356,7 @@ impl Model<'_> {
             .map(|i| weights.block(i))
             .find_map(|b| b.ok().filter(|b| b.kind == w.kind))
             .ok_or(Error::Missing)?;
-        let weight = program::locate(
+        let weight = modelos_core::image::retained_range(
             operands,
             w.native,
             u64::from(w.ne0 / block.elements) * u64::from(w.ne1) * u64::from(block.bytes),

@@ -124,7 +124,7 @@ impl<'image> Model<'image> {
         let vocab = weights
             .head_tensor(super::native_head::Tensor::Vocabulary)
             .map_err(|_| Error::Invalid)?;
-        let vocabulary = super::program::locate(operands, vocab.data, u64::from(vocab.ne0) * 4)?;
+        let vocabulary = modelos_core::image::retained_range(operands, vocab.data, u64::from(vocab.ne0) * 4)?;
         let rows = u64::from(p.rows);
         let stride = u64::from(g.n) * u64::from(g.hc);
         let logits = p.logits.head(rows * u64::from(vocab.ne0) * 4)?;

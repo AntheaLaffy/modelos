@@ -800,7 +800,7 @@ impl Filler {
     /// rule the worker's copy reads it by) whose GPU alias `mappings` hold.
     pub(crate) fn prompt_gpu_source(&self, layer: u32, expert: u32, mappings: &[&Mapping]) -> bool {
         self.fills.kept_gpu(&self.tier, layer, expert).is_some_and(|gpu| {
-            super::program::locate(mappings, gpu.0, gpu.1).is_ok()
+            modelos_core::image::retained_range(mappings, gpu.0, gpu.1).is_ok()
         })
     }
     /// After a round fenced: the swaps it fetched take their slots, since a

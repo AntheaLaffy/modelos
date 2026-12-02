@@ -3,7 +3,7 @@
 use super::*;
 use crate::flash::{
     native_moe::GroupTables,
-    program::{self, Call},
+    program::Call,
     Model,
 };
 use core::alloc::Layout;
@@ -83,7 +83,7 @@ impl<'image> Model<'image> {
         if u64::from(w.ne0) < BLOB_BYTES * u64::from(EXPERTS) {
             return Err(Error::Bounds);
         }
-        let pool = program::locate(operands, w.data, u64::from(w.ne0))?;
+        let pool = modelos_core::image::retained_range(operands, w.data, u64::from(w.ne0))?;
         let hits = u64::from(layout.hits);
         let blocks = u64::from(p.rows) * u64::from(EMBEDDING / 32);
         let mixed = p.mixed.head(u64::from(p.rows) * u64::from(EMBEDDING) * 4)?;

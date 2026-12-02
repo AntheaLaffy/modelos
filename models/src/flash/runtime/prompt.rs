@@ -7,12 +7,12 @@ use crate::flash::{
     arch::segment as S,
     expert::CpuExchange,
     native_moe::{DeclaredGroups, GroupTables, GroupWork},
-    program::{flag_of, locate},
     vocabulary::{GroupPlan, Part},
     walk::MAX_LAYERS,
 };
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
 use modelos_core::{
+    image::retained_range,
     gpu::program::{CoherentFlag, CopyOperands},
     memory::state::transfer::MappedRange,
     resources::{Move, Producer, Release}, model::RoundStage,
@@ -414,7 +414,7 @@ impl<'a> FlashSlot<'a> {
             } else { 0 };
             let (roles, plan) = (model.live().roles, model.live().plan);
             let operands = round.operands;
-            let port = |va, bytes| locate(operands, va, bytes).map_err(|_| Error::Invalid);
+            let port = |va, bytes| retained_range(operands, va, bytes).map_err(|_| Error::Invalid);
             let table = |i: usize| port(plan.arrays[i], plan.sizes[i]);
             let tables = if layers == 0 { None } else { Some(if round.window.is_some() {
                 GroupTables {
@@ -430,8 +430,10 @@ impl<'a> FlashSlot<'a> {
                     pointers: c.host(HostBuffer::GroupPointers)?,
                 }
             }) };
-            let flag = |va, layer: usize| {
-                flag_of(operands, va, layer as u32 + 1).map_err(|_| Error::Invalid)
+            let flag = |va, layer: usize| -> Result<CoherentFlag<'a>> {
+                // The owner retains this SYS-coherent Live flag through the Step;
+                // its sole CPU producer publishes it after preparing the rows.
+                Ok(unsafe { CoherentFlag::after_prepare(port(va, 4)?, layer as u32 + 1) })
             };
             let mut flags: [MaybeUninit<[CoherentFlag<'a>; 3]>; MAX_LAYERS] =
                 [const { MaybeUninit::uninit() }; MAX_LAYERS];
