@@ -1890,9 +1890,6 @@ impl<'a> Instance<'a> {
                 else {
                     continue;
                 };
-                if token >= self.image.bounds.vocab {
-                    return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_committed image_layout=", Error::Engine));
-                }
                 let r = self.requests[slot].as_mut().unwrap();
                 r.position += 1;
                 if r.position < r.prompt {
@@ -1927,12 +1924,6 @@ impl<'a> Instance<'a> {
             }
             flight.complete = true;
             self.flight = Some(flight);
-        }
-        if self.output[..n]
-            .iter()
-            .any(|t| *t >= self.image.bounds.vocab)
-        {
-            return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_output image_layout=", Error::Engine));
         }
         // The Step answers at its compute fence. The prompt checkpoints it
         // publishes (design.md: "prompt checkpoints ... use `Commit`") copy

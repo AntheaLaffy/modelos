@@ -135,6 +135,7 @@ pub trait Runtime<'a> {
         self.prompt(work)
     }
     /// Read the next token after this Work's already committed inputs.
+    /// Tokens come from admitted inputs or device readback validated at retirement.
     /// A returned token requires the current reservation and no live writer.
     /// This query posts no work. None means the scheduler must plan a Step.
     fn committed_output(&self, _work: Work) -> Result<Option<u32>> {
@@ -277,6 +278,7 @@ pub trait Runtime<'a> {
         Ok(RoundStage::COMPLETE)
     }
     /// Complete readback and Commit, or abort after real Step drainage.
+    /// Validate device-returned counts and tokens before Commit or exposing `out`.
     fn retire(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()>;
     /// # Safety
     /// The original known-input span and whole Step's data/MMU fences match
