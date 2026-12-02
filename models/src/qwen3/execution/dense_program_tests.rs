@@ -19,7 +19,7 @@ mod paths {
 fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(map,0,map.bytes()) }
 
 #[test]
-fn unequal_prefill_rows_rebind_one_recording_in_both_slots() {
+fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let path = paths::present(paths::native_image("0.6b"));
     let (header, directory, payload) = support::current(&path);
     let directory = header.bind(&directory).unwrap();
@@ -72,8 +72,17 @@ fn unequal_prefill_rows_rebind_one_recording_in_both_slots() {
     let base = (cpu.as_mut_ptr() as usize+alignment-1)&!(alignment-1);
     let (handoff,_,_,_) = unsafe { charged::handoff(layout,&map,&mut cpu) };
     let preparation = Preparation::<Geometry>::new(map.object(),handoff).unwrap();
-    let mut program_id = None;
-    for (counts,requested_slot) in [([2,4,2],0),([4,2,2],1),([4,3,1],0),([2,4,2],1)] {
+    let mut programs = Vec::new();
+    let mut original = None;
+    let mut last_program = 0;
+    let retained = [([2,4,2],0),([4,8,4],1),([4,3,1],0),([8,6,2],0),([2,4,2],1)]
+        .into_iter().map(|(rows,slot)| (rows,slot,true));
+    // Fill the original charged arena with distinct shapes, then return to an
+    // evicted shape and replay it in the other binding slot.
+    let pressure = (3..=18).map(|rows| ([1,1,rows-2],0,false));
+    for (counts,requested_slot,reuse) in retained.chain(pressure)
+        .chain([([2,4,2],0,false),([4,3,1],1,true)]) {
+        if !reuse { programs.clear(); }
         let held = (requested_slot==1).then(|| preparation.slots().reserve().unwrap());
         let slot=preparation.slots().reserve().unwrap();
         assert_eq!(slot.index(),requested_slot);
@@ -90,7 +99,14 @@ fn unequal_prefill_rows_rebind_one_recording_in_both_slots() {
         let width=u64::from(facts.hidden)*2;
         for i in 0..3 { copies[i+1]=CopyOperands { source:forward.hidden+u64::from(last[i])*width,destination:forward.selected+i as u64*width,bytes:width as u32 }; }
         let bound=unsafe { preparation.bind_program(program,slot,&copies,windows,local,&[]) }.unwrap();
-        assert_eq!(*program_id.get_or_insert(bound.key().program),bound.key().program);
+        original.get_or_insert(bound.key().program);
+        last_program = bound.key().program;
+        let shape = forward.config.rows;
+        if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == shape) {
+            assert_eq!(*program,bound.key().program,"shape {shape} was re-recorded");
+        } else {
+            programs.push((shape,bound.key().program));
+        }
         let words=unsafe { core::slice::from_raw_parts((base+(areas.push.address()-map.virtual_address()) as usize) as *const u32,areas.push.bytes() as usize/4) };
         for copy in copies {
             let expected=[(copy.source>>32) as u32,copy.source as u32,(copy.destination>>32) as u32,copy.destination as u32,copy.bytes];
@@ -99,4 +115,5 @@ fn unequal_prefill_rows_rebind_one_recording_in_both_slots() {
         drop(bound);
         drop(held);
     }
+    assert_ne!(original.unwrap(),last_program,"arena pressure must reclaim old shapes");
 }

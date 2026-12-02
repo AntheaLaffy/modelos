@@ -66,9 +66,6 @@ impl<'a> Preparation<'a, Geometry> {
             .architecture()
             .with_facts(&facts)?
             .with_shape_classes(&shapes);
-        // prepare_program_step retains the preceding cache until its actual
-        // ticket retires. Only this now-idle owner can reuse its CPU arenas.
-        self.recycle_template();
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local)?;
         let readback = slot.storage().readback;
         let mut sequence = storage.record(Some(relocations), &[]).map_err(retention_error)?;

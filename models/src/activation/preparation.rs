@@ -4,6 +4,8 @@
 //! The CPU aliases point into C7-owned retained RAM. `BindingSlots` keeps the
 //! corresponding Mapping values, not references to these wrapper values, so
 //! moving this adapter does not create a self-reference.
+extern crate alloc;
+use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::{
@@ -35,12 +37,12 @@ use modelos_core::{
 pub struct Preparation<'a, G: Copy + Eq> {
     image: ObjectId,
     template: UnsafeCell<Option<TemplateStorage<'a>>>,
-    // The original charged CPU arenas. Only the exclusive owner reborrows
-    // them after every installed template reader and Step ticket is gone.
     template_memory: (*mut [u8], *mut [u32], *mut [RelocationSlot]),
     slots: BindingSlots<'a>,
     aliases: [UnsafeCell<Option<SlotAliases<'a>>>; PREPARATION_SLOTS],
-    cache: UnsafeCell<Option<(G, InstalledProgram<'a>)>>,
+    // Entries consume disjoint prefixes of the one charged arena. Its byte
+    // capacity bounds retention; no geometry allocates another command arena.
+    cache: UnsafeCell<Vec<(G, InstalledProgram<'a>)>>,
 }
 
 /// Regions owned by a prepared Program.
@@ -133,7 +135,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
             template_memory,
             slots,
             aliases: aliases.map(|alias| UnsafeCell::new(alias)),
-            cache: UnsafeCell::new(None),
+            cache: UnsafeCell::new(Vec::new()),
         })
     }
 
@@ -144,23 +146,8 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
     /// # Safety
     /// The owner keeps the installed recording until its last ticket retires.
     pub(crate) unsafe fn cached(&self, geometry: G) -> Option<&InstalledProgram<'a>> {
-        let (shape, installed) = (&*self.cache.get()).as_ref()?;
-        (*shape == geometry).then_some(installed)
-    }
-
-    /// # Safety
-    /// The owner has retired every ticket and dropped every BoundProgram
-    /// borrowing this cache. A current unbound slot lease may remain held.
-    /// Device idleness alone does not discharge an accepted reader.
-    pub(crate) unsafe fn recycle_template(&self) {
-        *self.cache.get() = None;
-        *self.template.get() = None;
-        let (descriptors, push, relocations) = self.template_memory;
-        *self.template.get() = Some(TemplateStorage {
-            descriptors: &mut *descriptors,
-            push_words: &mut *push,
-            relocations: &mut *relocations,
-        });
+        (&*self.cache.get()).iter()
+            .find_map(|(shape, installed)| (*shape == geometry).then_some(installed))
     }
 
     /// Borrow one slot's stable CPU aliases while its matching lease is held.
@@ -274,15 +261,13 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         Ok((area, aliases.extra.as_mut_ptr().cast()))
     }
 
-    /// Retain one complete recording and publish it in the stable cache.
-    ///
-    /// A refusal restores the charged template aliases.
+    /// Retain a shape in the remaining charged arena; reclaim it only when full.
     ///
     /// # Safety
     /// The caller is the exclusive idle owner. `recorded`, the
     /// optional COPY port and `slot` from this frame describe the same
-    /// completed recording. No cache entry or template-alias
-    /// borrow from this frame is live.
+    /// completed recording. Every previous ticket and BoundProgram has retired;
+    /// only this idle owner can reclaim the arena when the next shape fills it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn retain_and_install(
         &self,
@@ -297,16 +282,33 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         let key = graph
             .template_key(self.image, shape, None, mask)
             .ok_or(Error::Invalid)?;
+        let cache = &mut *self.cache.get();
         let aliases = &mut *self.template.get();
-        let storage = aliases.take().ok_or(Error::State)?;
-        let installed = match install(key, recorded, copy_slots, storage, slot) {
-            Ok(installed) => installed,
-            Err((error, storage)) => {
-                *aliases = Some(storage);
-                return Err(retention_error(error));
-            }
-        };
-        Ok(&(&mut *self.cache.get()).insert((geometry, installed)).1)
+        let mut memory = aliases.take().ok_or(Error::State)?;
+        let (descriptors, push, relocations) = (
+            recorded.descriptors.len(), recorded.push_words.len(), recorded.relocations.len(),
+        );
+        if descriptors > memory.descriptors.len() || push > memory.push_words.len()
+            || relocations > memory.relocations.len() {
+            cache.clear();
+            let (descriptors, push_words, relocations) = self.template_memory;
+            memory = TemplateStorage {
+                descriptors: &mut *descriptors,
+                push_words: &mut *push_words,
+                relocations: &mut *relocations,
+            };
+        }
+        let (descriptors, free_descriptors) = memory.descriptors.split_at_mut(descriptors);
+        let (push_words, free_push) = memory.push_words.split_at_mut(push);
+        let (relocations, free_relocations) = memory.relocations.split_at_mut(relocations);
+        *aliases = Some(TemplateStorage {
+            descriptors: free_descriptors, push_words: free_push, relocations: free_relocations,
+        });
+        let installed = install(key, recorded, copy_slots,
+            TemplateStorage { descriptors, push_words, relocations }, slot)
+            .map_err(|(error, _)| retention_error(error))?;
+        cache.push((geometry, installed));
+        Ok(&cache.last().unwrap().1)
     }
 
     /// Materialize the retained Program in the caller's unique slot.

@@ -49,9 +49,9 @@ pub struct RecordedProgram<'a> {
     pub(super) layout: RecordedLayout,
     pub(super) addresses: SlotAddresses,
     pub(super) recording: Recording,
-    pub(super) descriptors: &'a [u8],
-    pub(super) push_words: &'a [u32],
-    pub(super) relocations: &'a [RelocationSlot],
+    pub descriptors: &'a [u8],
+    pub push_words: &'a [u32],
+    pub relocations: &'a [RelocationSlot],
     pub(super) worker_sites: usize,
 }
 

@@ -104,12 +104,12 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let batch = [work];
     let key = RequestKey { session: 1, request: 1, handle: work.handle };
     let ready = [ReadyRequest { key, ready_tokens: 1 }];
-    let demands = [PassDemand { request: key, pass: 0, target_rows: 3, target_query_work: 3 }];
     let limits = [PassLimit { pass: 0, physical_rows: 16, query_work: u64::MAX, per_request_rows: 16 }];
     let mut planner = Planner::new(16, 3).unwrap();
-    let mut program_id = None;
+    let mut programs = Vec::new();
     let mut previous_readback: Option<u64> = None;
-    for (previous, requested_slot) in [0, 1, 0, 1].into_iter().enumerate() {
+    for (previous, requested_slot, target_rows) in [(0,0,3),(1,1,2),(2,0,3),(3,1,2)] {
+        let demands = [PassDemand { request: key, pass: 0, target_rows, target_query_work: target_rows as u64 }];
         let mut speculation = native.compiler.inputs.speculation(work);
         speculation.previous = previous as u32;
         native.compiler.inputs.set_speculation(work, speculation);
@@ -153,7 +153,11 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         assert_eq!(native.retire_mtp(unsafe { step.poll(&mut []) }.unwrap().unwrap(), &mut [0]), Err(Error::State));
         let (bound, ()) = step.retire().ok().unwrap();
         assert_eq!(bound.key().bindings, requested_slot as u64);
-        assert_eq!(*program_id.get_or_insert(bound.key().program), bound.key().program);
+        if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == target_rows) {
+            assert_eq!(*program,bound.key().program,"MTP shape {target_rows} was re-recorded");
+        } else {
+            programs.push((target_rows,bound.key().program));
+        }
         previous_readback = Some(areas.readback.address());
         drop(bound);
         drop(held);
