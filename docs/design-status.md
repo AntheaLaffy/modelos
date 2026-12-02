@@ -90,7 +90,7 @@ new measurements.
 | Direct channels, GPFIFO, semaphores | `os/gpu/channel.rs`, execution/device ports and Step tickets are in all successful model runs. | Current sealed Steps still need per-shape device submission counts; the historical staged counts are recorded below. A window's spin waits (Strata's `wait_flag_ge_kernel` on the Live `flag`, `flag_a`, `flag_b`) are device semaphore acquires (`Sequence::wait_external`) imported by `runtime/captured.rs::Model::record_captured` through `Sequence::import_captured`, using the captured launch declarations; the unused `gpu/waits.rs` cut-list patcher is deleted. Gaps: a window with a host rendezvous keeps its waits, and a prefill publication's own waits are still the captured ones. Device check requested in `test-requests.md`. |
 | Multiple copy engines | `gpu/device/channels.rs::take_copy`, activation `owner/copies.rs`, prefix movement and Flash copy pool retain original COPY4/COPY5 contexts; `Pass::free_copy` now feeds `copy_table.preferred`. | A CPU worker holds a lent COPY context for its Step (`gpu::copy::Lease`: Qwen's MTP worker, Flash's prompt worker for its PCIe share) and posts beside compute; the Device's separate prepared-COPY slot and its `ROLE_COPY_OVERLAP` receipt are gone. Earlier receipts showed submission overlap only, not whole-round fill/compute overlap. |
 | Runlist priority and CTA preemption | `policy/schedule.rs`, `owner_loop::schedule_plan`, bootstrap execution/preemption and acknowledged schedules are connected. Cargo ablations select their recorded tables. | RQ3 default/off receipts below do not establish two concurrent business contenders; no hardware scheduling gain can be attributed from those points. |
-| Large pages, BAR and polled NVMe | Large-page leaves, PCI BAR CPU mappings and the System NVMe queue are connected. The peer BAR Window and `PeerDma` have host coverage only. | Missing: exclusive BAR1 instance/PDB handoff, its matching walk format, an NVMe-domain peer route and GPU cache visibility. The 2026-12-02 23:28 UTC read-only pod inventory sees only g485's host-storage NVMe; lab inventory is unavailable because SSH authentication is refused. The recorded guest uses file-backed disks and its GPU BAR DMA mapping returns `-22`. Commands, ownership limits and evidence are recorded below. |
+| Large pages, BAR and polled NVMe | Large-page leaves, PCI BAR CPU mappings and the System NVMe queue are connected. The peer BAR Window and `PeerDma` have host coverage only. | Missing: exclusive BAR1 instance/PDB handoff, its matching walk format, an NVMe-domain peer route and GPU cache visibility. Read-only pod inventories on 2026-12-02 see only in-use host-storage NVMe: one controller on g485 (23:28 UTC), two on lab (23:39 UTC); no unused passthrough candidate is visible. The recorded guest uses file-backed disks and its GPU BAR DMA mapping returns `-22`. Commands, ownership limits and evidence are recorded below. |
 | Replayable GPU faults | `gpu/device/events.rs` drains the ring; `image/activation/resources.rs` lays out an optional declared tail; owner/lifecycle route and replay it on every run (the `demand-faults` feature is gone). | Hybrid recurrent-prefix layouts fall back to fully backed state (`Layout::within`); the existence of a tail test is not full-context hybrid first-touch qualification. |
 | Access counters / KV heat | GPU event drain feeds `memory/access.rs` and `policy/kv.rs`; cold-idle park selection reads the heat table. | Heat currently ranks whole idle Instances rather than producing a per-KV-block tier migration table. No selected receipt here establishes a real nonzero notification-to-useful-eviction benefit. Do not label that absence “the ring is unwired”; item 7 needs a bounded batch checkpoint if still material. |
 | CPU workers and waits | Implementation: bounded `UMONITOR`/`UMWAIT`, with a pause fallback when WAITPKG is absent. Production: `dispatch::poll` visits all shared AP registrations, then waits on a descriptor state word only when all rings are idle; unassigned APs wait on the cache/TLB request word. Shared AP registrations were fixed in `75186fe94`. | Host tests cover descriptor dispatch, idle/pending decisions, shared rings, stop acknowledgement and the wait's monitor/recheck race. Device coverage for this address-wait wiring is requested for 0.6B short requests and 27B; no hardware benefit is recorded yet. The prior count-4 bindings crossed the second-Instance State refusal, without proving all long-request deadlines. |
@@ -131,6 +131,138 @@ and the sysfs snapshot remain in
 `/workspaces/.agent-state/coordinator/pod-agents/t-2259-bar1-pdb/evidence/`
 (`platform.json`, `lsblk.log`, `lab.log`). No driver binding, namespace,
 mount, guest configuration or Image was changed.
+
+The lab follow-up at 2026-12-02 23:39 UTC ran directly inside its Workspace
+pod, on CPUs 20–23, after the g485 inventory recorded in `d64cc1af3`.
+It sees two live PCIe NVMe controllers, each with one active namespace:
+
+| Controller / PCI ID | Namespace / capacity / IOMMU group | Observed use |
+|---|---|---|
+| `nvme0`, `0000:01:00.0`, `144d:a810`, Samsung SSD 9100 PRO 2TB | `nvme0n1`, NSID 1, 3,907,029,168 sectors of 512 bytes (1.8 TiB), group 14 | `nvme0n1p1` is ext4, label `workspace-data`. Pod `/etc/hostname` and `/etc/resolv.conf` are mounted from it; the hostname source is under `/.runtime/k3s-containerd/`. In use by the container runtime. |
+| `nvme1`, `0000:03:00.0`, `144d:a80d`, Samsung SSD 990 EVO 1TB | `nvme1n1`, NSID 1, 1,953,525,168 sectors of 512 bytes (931.5 GiB), group 16 | `nvme1n1p1` is a 1 GiB FAT32 EFI System Partition. Ext4 `nvme1n1p2` backs `/workspaces`, `/local-nvme`, `/var/lib/docker` and kubelet files. Its UUID matches the host boot command line's root UUID. |
+
+Both controllers remain bound to `nvme`; each IOMMU group contains only
+its controller. That isolation does not make an occupied controller available
+for VFIO. Neither disk is an unused passthrough candidate. No other NVMe-class
+PCI function or active namespace is visible in this pod. The `vmd` and `ahci`
+functions and the three `VIRTUAL-DISK` block devices below do not establish an
+additional unused NVMe controller. Empty block `holders` directories do not
+negate the recorded filesystem mounts. The pod's own `/` is an overlay, and
+there is no `/host` mount; this view does not enumerate all host processes,
+all host mounts, or inactive namespaces. The root disk identification uses
+`/proc/cmdline` and read-only `blkid -p` UUID matching, not the pod overlay.
+`lspci` is absent (exit 127); sysfs supplies the PCI IDs, binding and IOMMU
+groups. No binding, namespace, mount, guest configuration or Image was changed.
+
+Commands and output for this lab inventory follow (trailing spaces omitted).
+The complete capture also
+remains at
+`/workspaces/.agent-state/coordinator/pod-agents/t-2337-lab-nvme/evidence/inventory.log`.
+
+<details>
+<summary>Lab read-only inventory, 2026-12-02 23:39 UTC</summary>
+
+```text
+$ date -u; hostname; cat /sys/class/dmi/id/product_name; cat /proc/self/status | rg Cpus_allowed_list
+Wed Dec  2 23:39:44 UTC 2026
+coder-0dd5b5d2-83bb-401e-a999-0b60c6f94188-7f84c5b776-4nlw2
+Z890M Riptide WiFi
+Cpus_allowed_list:	20-23
+exit=0
+
+$ lspci -Dnn
+bash: line 1: lspci: command not found
+exit=127
+
+$ for d in /sys/bus/pci/devices/*; do
+  case "$(cat "$d/class")" in 0x01*)
+    printf '%s class=%s vendor=%s device=%s driver=%s group=%s members=' "${d##*/}" "$(cat "$d/class")" "$(cat "$d/vendor")" "$(cat "$d/device")" "$(basename "$(readlink -f "$d/driver")")" "$(basename "$(readlink -f "$d/iommu_group")")"
+    ls "$d/iommu_group/devices" | tr '\n' ' '; printf '\n';;
+  esac
+done
+0000:00:0e.0 class=0x010400 vendor=0x8086 device=0xad0b driver=vmd group=11 members=0000:00:0e.0
+0000:01:00.0 class=0x010802 vendor=0x144d device=0xa810 driver=nvme group=14 members=0000:01:00.0
+0000:03:00.0 class=0x010802 vendor=0x144d device=0xa80d driver=nvme group=16 members=0000:03:00.0
+0000:80:17.0 class=0x010601 vendor=0x8086 device=0x7f62 driver=ahci group=22 members=0000:80:17.0
+exit=0
+
+$ for n in /sys/class/nvme/*; do
+  printf '%s path=%s\n' "${n##*/}" "$(readlink -f "$n")"
+  for k in model serial state transport address; do printf '  %s=%s\n' "$k" "$(cat "$n/$k")"; done
+  for b in "$n"/nvme*n*; do
+    test -f "$b/size" || continue
+    printf '  %s nsid=%s sectors512=%s\n' "${b##*/}" "$(cat "$b/nsid")" "$(cat "$b/size")"
+  done
+done
+nvme0 path=/sys/devices/pci0000:00/0000:00:01.0/0000:01:00.0/nvme/nvme0
+  model=Samsung SSD 9100 PRO 2TB
+  serial=S7YCNJ0L400590T
+  state=live
+  transport=pcie
+  address=0000:01:00.0
+  nvme0n1 nsid=1 sectors512=3907029168
+nvme1 path=/sys/devices/pci0000:00/0000:00:06.1/0000:03:00.0/nvme/nvme1
+  model=Samsung SSD 990 EVO 1TB
+  serial=S7M3NL0XA09547E
+  state=live
+  transport=pcie
+  address=0000:03:00.0
+  nvme1n1 nsid=1 sectors512=1953525168
+exit=0
+
+$ lsblk -e7 -o NAME,KNAME,MAJ:MIN,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL,SERIAL
+NAME        KNAME     MAJ:MIN   SIZE TYPE FSTYPE MOUNTPOINTS             MODEL                                    SERIAL
+sda         sda         8:0     256G disk                                VIRTUAL-DISK                             beaf11
+sdb         sdb         8:16    256G disk                                VIRTUAL-DISK                             beaf21
+sdc         sdc         8:32    128G disk                                VIRTUAL-DISK                             beaf31
+nvme0n1     nvme0n1   259:0     1.8T disk                                Samsung SSD 9100 PRO 2TB                 S7YCNJ0L400590T
+└─nvme0n1p1 nvme0n1p1 259:1     1.8T part        /etc/resolv.conf
+                                                 /etc/hostname
+nvme1n1     nvme1n1   259:2   931.5G disk                                Samsung SSD 990 EVO 1TB                  S7M3NL0XA09547E
+├─nvme1n1p1 nvme1n1p1 259:3       1G part
+└─nvme1n1p2 nvme1n1p2 259:4   930.5G part        /var/lib/docker
+                                                 /dev/termination-log
+                                                 /etc/hosts
+                                                 /run/coder-agent-config
+                                                 /local-nvme
+                                                 /workspaces
+exit=0
+
+$ findmnt -o TARGET,SOURCE,FSTYPE -T /workspaces; findmnt -o TARGET,SOURCE,FSTYPE -T /local-nvme; findmnt -o TARGET,SOURCE,FSTYPE -T /etc/hostname; findmnt -o TARGET,SOURCE,FSTYPE -T /etc/hosts; findmnt -o TARGET,SOURCE,FSTYPE -T /
+TARGET      SOURCE                                                                                                             FSTYPE
+/workspaces /dev/nvme1n1p2[/var/lib/rancher/k3s/storage/pvc-9b37a94a-d585-4b3b-8d85-11ade74aa560_coder_modelos-lab-workspaces] ext4
+TARGET      SOURCE                                                                               FSTYPE
+/local-nvme /dev/nvme1n1p2[/var/lib/coder-local-nvme/coder-0dd5b5d2-83bb-401e-a999-0b60c6f94188] ext4
+TARGET        SOURCE                                                                                                                                                 FSTYPE
+/etc/hostname /dev/nvme0n1p1[/.runtime/k3s-containerd/io.containerd.grpc.v1.cri/sandboxes/f918f468b4d224b4765b7c86e9897d05b59bf0f3c022f916fa9f79fb23fa4561/hostname] ext4
+TARGET     SOURCE                                                                               FSTYPE
+/etc/hosts /dev/nvme1n1p2[/var/lib/kubelet/pods/10a0b93c-c1b9-459e-ada0-82c562a5bdea/etc-hosts] ext4
+TARGET SOURCE  FSTYPE
+/      overlay overlay
+exit=0
+
+$ cat /proc/cmdline; blkid -p /dev/nvme0n1p1 /dev/nvme1n1p1 /dev/nvme1n1p2; cat /proc/swaps
+BOOT_IMAGE=/boot/vmlinuz-7.3.0-070300rc3-generic root=UUID=85355174-a2ad-4e84-bf78-53fac30b89fb ro panic=10 lsm=landlock,lockdown,yama,integrity,apparmor,bpf splash quiet iommu=pt apparmor=0 vt.handoff=7
+/dev/nvme0n1p1: LABEL="workspace-data" UUID="864c5664-999e-43c2-9967-4edaeee79d57" VERSION="1.0" FSBLOCKSIZE="4096" BLOCK_SIZE="4096" FSLASTBLOCK="488378385" FSSIZE="2000397864960" TYPE="ext4" USAGE="filesystem" PART_ENTRY_SCHEME="gpt" PART_ENTRY_NAME="workspace-data" PART_ENTRY_UUID="676a13b3-28e8-4f6d-957c-8d356a87bbce" PART_ENTRY_TYPE="0fc63daf-8483-4772-8e79-3d69d8477de4" PART_ENTRY_NUMBER="1" PART_ENTRY_OFFSET="2048" PART_ENTRY_SIZE="3907027087" PART_ENTRY_DISK="259:0"
+/dev/nvme1n1p1: UUID="CB9C-7286" VERSION="FAT32" FSBLOCKSIZE="4096" BLOCK_SIZE="512" FSSIZE="1127219200" TYPE="vfat" USAGE="filesystem" PART_ENTRY_SCHEME="gpt" PART_ENTRY_UUID="53f4b359-12f3-4618-8505-3ad2717d5aba" PART_ENTRY_TYPE="c12a7328-f81f-11d2-ba4b-00a0c93ec93b" PART_ENTRY_NUMBER="1" PART_ENTRY_OFFSET="2048" PART_ENTRY_SIZE="2201600" PART_ENTRY_DISK="259:2"
+/dev/nvme1n1p2: UUID="85355174-a2ad-4e84-bf78-53fac30b89fb" VERSION="1.0" FSBLOCKSIZE="4096" BLOCK_SIZE="4096" FSLASTBLOCK="243914752" FSSIZE="999074824192" TYPE="ext4" USAGE="filesystem" PART_ENTRY_SCHEME="gpt" PART_ENTRY_UUID="2f0971a9-a76a-4163-af46-e36cdb8ef4e8" PART_ENTRY_TYPE="0fc63daf-8483-4772-8e79-3d69d8477de4" PART_ENTRY_NUMBER="2" PART_ENTRY_OFFSET="2203648" PART_ENTRY_SIZE="1951318016" PART_ENTRY_DISK="259:2"
+Filename				Type		Size		Used		Priority
+/swap.img                               file		8388604		0		-1
+exit=0
+
+$ for b in /sys/class/block/nvme*; do printf '%s holders=' "${b##*/}"; ls "$b/holders" | tr '\n' ' '; printf '\n'; done
+ls -ld /host /proc/1/root
+nvme0n1 holders=
+nvme0n1p1 holders=
+nvme1n1 holders=
+nvme1n1p1 holders=
+nvme1n1p2 holders=
+ls: cannot access '/host': No such file or directory
+lrwxrwxrwx 1 root root 0 Dec  2 23:38 /proc/1/root -> /
+exit=2
+```
+
+</details>
 
 The runtime gaps are separate from that platform refusal.
 `gpu/page_tables/bar.rs::Resource::inherit` requires the actual BAR1 PDB,
