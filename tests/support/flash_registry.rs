@@ -27,6 +27,12 @@ pub fn modules_with(model: &flash::Model<'_>, owner: &mut Owner, extra: &[u32]) 
     indices.extend([20, 22, 23, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
     indices.extend([0, 18, 19, 25, 26, 27, 28, 29, 30]);
     indices.extend_from_slice(extra);
+    for key in [
+        flash::native_qsa::norm_rope_key(true), flash::native_qsa::index_append_key(true),
+        flash::native_qsa::kv_append_key(true), flash::native_qsa::SNAPSHOT_KEY,
+    ] {
+        indices.push(prompt.kernel_role(key).unwrap().expect("prompt row-table entry"));
+    }
     let mut types: Vec<_> = (0..model.experts().layers())
         .flat_map(|layer| {
             let format = model.experts().format(layer).unwrap();

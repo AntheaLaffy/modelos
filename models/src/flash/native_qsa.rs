@@ -487,10 +487,10 @@ impl super::Model<'_> {
         }
         Ok(())
     }
-    pub(in crate::flash) fn native_qsa_index_calls(
+    pub(in crate::flash) fn native_qsa_index_prefix(
         &self,
         p: &IndexInput<'_, '_>,
-        roles: [u32; 5],
+        roles: [u32; 3],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -504,7 +504,6 @@ impl super::Model<'_> {
         let rows = u64::from(p.rows);
         let width = u64::from(g.idx_dim);
         let blocks = u64::from(r.pooled_rows);
-        let capacity = u64::from(g.index_capacity().ok_or(Error::Bounds)?);
         let tail_bytes = u64::from(state.index_block - 1) * width * 4;
         let tail = self.bank_operand(p.bank, r.tail, tail_bytes)?;
         let dead = self.bank_operand(p.bank, r.dead, width * 4)?;
@@ -515,8 +514,6 @@ impl super::Model<'_> {
         let steps = p.steps.head(rows * 4 * 4)?;
         let positions = p.positions.head(rows * u64::from(g.idx_heads) * 4)?;
         let snapshot = p.snapshot.head(tail_bytes)?;
-        let scores = p.scores.head(rows * blocks * 4)?;
-        let ids = p.ids.head(rows * capacity * 4)?;
         let gamma = |role| {
             let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;
             super::program::locate(operands, w.data, width * 4)
@@ -594,6 +591,26 @@ impl super::Model<'_> {
             norm.0
                 .call_with(roles[2], [p.rows * g.idx_heads, 1, 1], [256, 1, 1], 0),
         )?;
+        Ok(())
+    }
+    pub(in crate::flash) fn native_qsa_index_calls(
+        &self, p: &IndexInput<'_, '_>, roles: [u32; 5],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.native_qsa_index_prefix(p, [roles[0], roles[1], roles[2]], operands, sink)?;
+        let g = self.geometry();
+        let raw = self.state().map_err(|_| Error::Invalid)?;
+        let state = super::state::qsa_layer(raw, p.layer / g.attention_interval).map_err(|_| Error::Invalid)?;
+        let blocks = u64::from(state.running.pooled_rows);
+        let pooled = self.bank_operand(p.bank, state.running.pooled, blocks * u64::from(g.idx_dim) * 4)?;
+        let dead = self.bank_operand(p.bank, state.running.dead, u64::from(g.idx_dim) * 4)?;
+        let rows = u64::from(p.rows);
+        let capacity = u64::from(g.index_capacity().ok_or(Error::Bounds)?);
+        let query = p.query.head(rows * u64::from(g.idx_heads) * u64::from(g.idx_dim) * 4)?;
+        let steps = p.steps.head(rows * 16)?;
+        let scores = p.scores.head(rows * blocks * 4)?;
+        let ids = p.ids.head(rows * capacity * 4)?;
         let score = Scores {
             pooled: pooled.address(),
             dead: dead.address(),

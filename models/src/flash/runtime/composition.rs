@@ -65,6 +65,8 @@ pub enum HostBuffer {
     Prelude,
     /// Reusable E-9 step and KV-position rows, independent of the prompt slice.
     MtpRows,
+    /// Query, KV and index position planes, each at the frame capacity.
+    QsaPositions,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -81,7 +83,7 @@ pub struct CompositionLayout {
     pub staging: StagingLayout,
     copy: CommandLayout,
     device: [Span; 3],
-    host: [Span; 27],
+    host: [Span; 28],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -142,7 +144,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 27];
+        let mut host = [Span::default(); 28];
         // The prompt worker's PCIe share: up to the ring's two intervals.
         let copy = modelos_core::memory::state::transfer::CommandLayout::for_regions(
             2 * super::super::walk::prompt::GROUP as u32,
@@ -200,6 +202,7 @@ impl CompositionLayout {
             copy.bytes,
             core::mem::size_of::<super::prompt::PreludeCopies>() as u64,
             row * (5 + u64::from(g.kv_heads)) * 4,
+            row * u64::from(g.heads + g.kv_heads + g.idx_heads) * 4,
         ]) {
             *slot = append(&mut frame, size)?;
         }
@@ -573,6 +576,14 @@ impl<'a> Composition<'a> {
             rows as usize * 4,
         );
         PositionRows::write_iter(positions, position..position + rows, g.idx_top_k, block);
+        let mut plane = self.host_pointer(HostBuffer::QsaPositions).cast::<i32>();
+        for heads in [g.heads, g.kv_heads, g.idx_heads] {
+            for row in 0..rows {
+                core::slice::from_raw_parts_mut(plane.add((row * heads) as usize), heads as usize)
+                    .fill((position + row) as i32);
+            }
+            plane = plane.add(self.layout().capacity as usize * heads as usize);
+        }
         if records != 0 {
             let mtp = core::slice::from_raw_parts_mut(
                 self.host_pointer(HostBuffer::MtpRecords).cast::<i32>(),
@@ -678,6 +689,7 @@ impl modelos_core::model::graph::Places for Composition<'_> {
         let id = match role {
             vocabulary::PLE_INPUT => HostBuffer::Ple,
             vocabulary::PROMPT_TOKENS => HostBuffer::Tokens,
+            vocabulary::PROMPT_POSITIONS => HostBuffer::QsaPositions,
             vocabulary::MTP_RECORDS => HostBuffer::MtpRecords,
             vocabulary::ROUTE_READBACK => HostBuffer::RouteIds,
             vocabulary::EXPERT_INPUT => HostBuffer::Input,

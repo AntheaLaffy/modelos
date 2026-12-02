@@ -81,6 +81,7 @@ pub const QSA_KEY_POSITIONS: u32 = 40;
 pub const QSA_QUERY_POSITIONS: u32 = 41;
 /// The prompt chunk's token ids, one i32 a row, in the host buffer the owner fills.
 pub const PROMPT_TOKENS: u32 = 72;
+pub const PROMPT_POSITIONS: u32 = 73;
 /// Native FFN products, retained by the round owner.
 /// Native residual boundary ports, independently of captured input templates.
 pub const NATIVE_RESIDUAL: u32 = 49;
@@ -1346,7 +1347,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let p = Qsa {
                     layer,
                     rows,
-                    position: self.batch.first().ok_or(gpu::Error::Invalid)?.position,
+                    head_positions: range(15)?,
                     bank: self.banks.one()?,
                     positions: self.positions.ok_or(gpu::Error::Missing)?,
                     buffers: QsaBuffers {

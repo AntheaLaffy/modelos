@@ -570,6 +570,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             b(B::ATTENTION_F16),
             b(B::OUTPUT),
             b(B::SCRATCH),
+            live(V::PROMPT_POSITIONS),
         ],
     )?;
     // The write adds the half's output back into the streams and fuses the

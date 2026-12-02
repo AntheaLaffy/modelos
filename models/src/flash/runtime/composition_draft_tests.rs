@@ -87,6 +87,18 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 };
                 unsafe { c.prompt_inputs(&model, &sequence, original.position, original.count) }
                     .unwrap();
+                let g = model.geometry();
+                let mut offset = 0;
+                for heads in [g.heads, g.kv_heads, g.idx_heads] {
+                    let positions = unsafe { core::slice::from_raw_parts(
+                        c.host_pointer(HostBuffer::QsaPositions).cast::<i32>().add(offset),
+                        original.count as usize * heads as usize,
+                    ) };
+                    for (row, positions) in positions.chunks_exact(heads as usize).enumerate() {
+                        assert!(positions.iter().all(|&position| position == 17 + row as i32));
+                    }
+                    offset += layout.capacity as usize * heads as usize;
+                }
                 let options = mtp::Options {
                     hidden_per_stream: false,
                     rotate_cache: true,

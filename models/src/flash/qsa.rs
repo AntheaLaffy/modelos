@@ -4,8 +4,8 @@
 use super::{
     linear::{Input, Projection, WeightId},
     product,
-    program::{self, Arguments as Args, Call},
-    state, Model, Rotary,
+    program::{Arguments as Args, Call},
+    state, native_qsa, Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
@@ -70,27 +70,11 @@ pub struct Buffers<'a> {
 pub struct Qsa<'a> {
     pub layer: u32,
     pub rows: u32,
-    pub position: u32,
+    /// Fixed query, KV and index position planes in the charged prompt frame.
+    pub head_positions: MappedRange<'a>,
     pub bank: &'a BankBinding<'a>,
     pub positions: PositionRows<'a>,
     pub buffers: Buffers<'a>,
-}
-fn rope_args(a: &mut Args, r: &Rotary) {
-    for n in [
-        r.theta_scale,
-        r.freq_scale,
-        r.corr_low,
-        r.corr_high,
-        r.ext_factor,
-        r.attn_factor,
-    ] {
-        a.word(n);
-    }
-    a.wide(r.mrope);
-    a.wide(r.cos);
-    a.wide(r.sin);
-    a.word(r.max_pos);
-    a.word(0);
 }
 pub(super) fn rms(
     sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -106,34 +90,6 @@ pub(super) fn rms(
     }
     a.word(eps);
     sink(a.call(33, [rows, 1, 1]))
-}
-pub(super) fn rope(
-    sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    x: u64,
-    rows: u32,
-    heads: u32,
-    dim: u32,
-    stride: u32,
-    position: u32,
-    r: &Rotary,
-) -> Result<()> {
-    let mut a = Args::new();
-    for n in [
-        x,
-        u64::from(heads),
-        u64::from(dim),
-        u64::from(stride),
-        u64::from(position),
-    ] {
-        a.wide(n);
-    }
-    rope_args(&mut a, r);
-    sink(a.call_with(
-        32,
-        [rows.checked_mul(heads).ok_or(gpu::Error::Bounds)?, 1, 1],
-        [32, 1, 1],
-        0,
-    ))
 }
 pub(super) fn fwht(sink: &mut dyn FnMut(Call<'_>) -> Result<()>, x: u64, rows: u32) -> Result<()> {
     let mut a = Args::new();
@@ -151,12 +107,10 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let weights = self.prompt().weights();
         let g = self.geometry();
         // Shapes come from this Image's admitted geometry and original
         // kernel registry. Operand extents below are checked against the same
         // state schema and retained mappings, without a model-size whitelist.
-        let end = p.position.checked_add(p.rows).ok_or(gpu::Error::Bounds)?;
         let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
         let state = state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| gpu::Error::Invalid)?;
@@ -215,29 +169,6 @@ impl<'image> Model<'image> {
             self.bank_operand(p.bank, index.block_position, 4)?,
         ];
         let pages = self.bank_operand(p.bank, kv.page_table_va, u64::from(kv.logical_pages) * 4)?;
-        let rotary = self.rotary().map_err(|_| gpu::Error::Invalid)?;
-        // The multimodal table is mutable request input. Its owner binding is not
-        // supplied by this text path; never guess its extent or captured contents.
-
-        let tensor = |role| {
-            weights
-                .tensor(p.layer, role)
-                .map_err(|_| gpu::Error::Invalid)
-        };
-        let mut gamma = [None; 4];
-        for (i, (role, n)) in [
-            (21, g.head_dim),
-            (22, g.head_dim),
-            (25, g.idx_dim),
-            (26, g.idx_dim),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let w = tensor(role)?;
-            gamma[i] = Some(program::locate(operands, w.data, u64::from(n) * 4)?);
-        }
-
         let projection = |role, k, n, input, output| Projection {
             weight: WeightId::Layer {
                 layer: p.layer,
@@ -266,144 +197,30 @@ impl<'image> Model<'image> {
         ] {
             self.projection_calls(&proj, sink)?;
         }
-        rms(
-            sink,
-            kc.address(),
-            gamma[1].unwrap().address(),
-            p.rows * g.kv_heads,
-            g.head_dim,
-            g.eps.to_bits(),
-        )?;
-        rope(
-            sink,
-            kc.address(),
-            p.rows,
-            g.kv_heads,
-            g.head_dim,
-            kvw,
-            p.position,
-            &rotary,
-        )?;
-        fwht(sink, kc.address(), p.rows * g.kv_heads)?;
-        fwht(sink, vc.address(), p.rows * g.kv_heads)?;
-        let mut a = Args::new();
-        for n in [
-            kc.address(),
-            vc.address(),
-            u64::from(p.position),
-            pages.address(),
-            u64::from(kv.page_size),
-            0,
-            0,
-            pool[0].address(),
-            pool[1].address(),
-            pool[2].address(),
-            pool[3].address(),
-        ] {
-            a.wide(n);
-        }
-        for _ in 0..16 {
-            a.wide(0);
-        }
-        sink(a.call_with(36, [p.rows, g.kv_heads, 8], [64, 1, 1], 0))?;
-        let mut a = Args::new();
-        for n in [qf.address(), q.address(), row] {
-            a.wide(n);
-        }
-        sink(
-            a.call(
-                34,
-                [
-                    (row * u64::from(qz))
-                        .div_ceil(256)
-                        .try_into()
-                        .map_err(|_| gpu::Error::Bounds)?,
-                    1,
-                    1,
-                ],
-            ),
-        )?;
-        rms(
-            sink,
-            q.address(),
-            gamma[0].unwrap().address(),
-            p.rows * g.heads,
-            g.head_dim,
-            g.eps.to_bits(),
-        )?;
-        rope(
-            sink,
-            q.address(),
-            p.rows,
-            g.heads,
-            g.head_dim,
-            qz,
-            p.position,
-            &rotary,
-        )?;
-        fwht(sink, q.address(), p.rows * g.heads)?;
-        rms(
-            sink,
-            qi.address(),
-            gamma[3].unwrap().address(),
-            p.rows * g.idx_heads,
-            g.idx_dim,
-            g.eps.to_bits(),
-        )?;
-        rope(
-            sink,
-            qi.address(),
-            p.rows,
-            g.idx_heads,
-            g.idx_dim,
-            iq,
-            p.position,
-            &rotary,
-        )?;
-        if p.position == 0 {
-            let mut a = Args::new();
-            a.wide(idx.address());
-            a.wide(gamma[2].unwrap().address());
-            a.word(g.eps.to_bits());
-            a.wide(pool[5].address());
-            a.wide(pool[6].address());
-            rope_args(&mut a, &rotary);
-            sink(a.call(37, [1, 1, 1]))?;
-        }
-        let first = p.position / 4;
-        let hi = (end - 1).checked_sub(3).map(|v| v / 4);
-        if let Some(hi) = hi.filter(|&hi| hi >= first) {
-            let mut a = Args::new();
-            for n in [idx.address(), row, u64::from(p.position)] {
-                a.wide(n);
-            }
-            a.word(0);
-            a.wide(gamma[2].unwrap().address());
-            a.word(g.eps.to_bits());
-            for n in [
-                pool[4].address(),
-                pool[5].address(),
-                pool[6].address(),
-                pool[7].address(),
-                u64::from(first),
-                u64::from(hi),
-            ] {
-                a.wide(n);
-            }
-            rope_args(&mut a, &rotary);
-            sink(a.call(38, [hi - first + 1, 1, 1]))?;
-        }
-        let mut a = Args::new();
-        for n in [idx.address(), row, u64::from(p.position), pool[4].address()] {
-            a.wide(n);
-        }
-        sink(a.call_with(39, [3, 1, 1], [g.idx_dim, 1, 1], 0))?;
+        let capacity = p.head_positions.bytes() / (u64::from(g.heads + g.kv_heads + g.idx_heads) * 4);
+        let query_positions = p.head_positions.head(capacity * u64::from(g.heads) * 4)?;
+        let key_offset = query_positions.bytes();
+        let key_positions = p.head_positions.sub(key_offset, capacity * u64::from(g.kv_heads) * 4)?;
+        let index_positions = p.head_positions.sub(key_offset + key_positions.bytes(), capacity * u64::from(g.idx_heads) * 4)?;
+        let role = |name| self.prompt().kernel_role(name).map_err(|_| gpu::Error::Invalid)?.ok_or(gpu::Error::Missing);
+        let norm = role(native_qsa::norm_rope_key(true))?;
+        let fwht_role = role(native_qsa::FWHT_KEY)?;
+        self.native_qsa_kv_calls(&native_qsa::KvInput {
+            layer: p.layer, rows: p.rows, bank: p.bank, key: kc, value: vc, positions: key_positions, steps,
+        }, [norm, fwht_role, role(native_qsa::kv_append_key(true))?], operands, sink)?;
+        self.native_qsa_query_calls(&native_qsa::QueryInput {
+            layer: p.layer, rows: p.rows, query_gate: qf, positions: query_positions, output: q,
+        }, [norm, fwht_role], operands, sink)?;
+        self.native_qsa_index_prefix(&native_qsa::IndexInput {
+            layer: p.layer, rows: p.rows, bank: p.bank, key: idx, query: qi, steps,
+            positions: index_positions, snapshot: b.scratch, scores, ids,
+        }, [role(native_qsa::SNAPSHOT_KEY)?, role(native_qsa::index_append_key(true))?, norm], operands, sink)?;
         for t0 in (0..p.rows).step_by(256) {
             let nq = (p.rows - t0).min(256);
             let query = qi.address() + u64::from(t0) * u64::from(iq) * 4;
             let table = steps.address() + u64::from(t0) * 16;
             let ids = ids.address() + u64::from(t0) * u64::from(cap) * 4;
-            let reach = ((p.position + t0 + nq) / 4 + 1).min(index.pooled_rows);
+            let reach = index.pooled_rows;
             let shared = (16 * (iq + 4) + 32 * (g.idx_dim + 4)) * 4;
             let mut a = Args::new();
             for n in [

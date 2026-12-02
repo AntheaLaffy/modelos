@@ -125,8 +125,10 @@ pub(super) fn exercise(
     }
     spans.push((model.prompt().weights().state().unwrap().ple_conv, d * 2));
     for layer in (g.attention_interval - 1..g.layers).step_by(g.attention_interval as usize) {
-        let w = model.prompt().weights().tensor(layer, 25).unwrap();
-        spans.push((w.data, u64::from(w.ne0) * 4));
+        for role in [21, 22, 25, 26] {
+            let w = model.prompt().weights().tensor(layer, role).unwrap();
+            spans.push((w.data, u64::from(w.ne0) * 4));
+        }
     }
     let rotary = model.rotary().unwrap();
     let table = u64::from(rotary.max_pos) * u64::from(g.rope_dims / 2) * 4;
@@ -171,6 +173,7 @@ pub(super) fn exercise(
         max_local,
     } = registry::modules_with(model, owner, &roles);
     let command = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 8192);
+    let prompt_data = owner.map(0x8000000000, 1 << 30);
     let windows = DriverWindows {
         shared: 0x5000000000,
         local: 0x5800000000,
@@ -196,6 +199,34 @@ pub(super) fn exercise(
             &command,
             &local,
         ]);
+        // The production prompt QSA keeps its TC scorer for >8 rows and its
+        // complete recording unchanged when the coherent positions advance.
+        for rows in [3, 257] {
+            let chunk = |i: u64| MappedRange::new(&prompt_data, i * (64 << 20), 64 << 20);
+            let mut positions = vec![0; rows as usize * 4];
+            let mut first = None;
+            for position in [0, 33] {
+                crate::flash::qsa::PositionRows::write_iter(&mut positions, position..position + rows, g.idx_top_k, 4);
+                let mut calls = Vec::new();
+                model.qsa_calls(&crate::flash::qsa::Qsa {
+                    layer: g.attention_interval - 1, rows, bank: &banks[0],
+                    positions: unsafe { crate::flash::qsa::PositionRows::after_upload(&positions, chunk(0)) },
+                    head_positions: MappedRange::new(&prompt_data, 1 << 20,
+                        512 * u64::from(g.heads + g.kv_heads + g.idx_heads) * 4),
+                    buffers: crate::flash::qsa::Buffers {
+                        mixed_f16: chunk(1), mixed_bf16: chunk(2), mixed_low: None,
+                        key: chunk(3), value: chunk(4), query_gate: chunk(5), query: chunk(6),
+                        index_key: chunk(7), index_query: chunk(8), scores: chunk(9), ids: chunk(10),
+                        attention: chunk(11), attention_f16: chunk(12), output: chunk(13), scratch: chunk(14),
+                    },
+                }, &[], &maps, &mut |call| {
+                    calls.push((call.index, call.parameters.to_vec(), call.grid, call.block, call.shared));
+                    Ok(())
+                }).unwrap();
+                assert_eq!(calls.iter().filter(|call| call.0 == 40).count(), rows.div_ceil(256) as usize);
+                if let Some(first) = &first { assert_eq!(&calls, first); } else { first = Some(calls); }
+            }
+        }
         let mut calls = Vec::new();
         let role = |name| model.prompt().kernel_role(name).unwrap().unwrap();
         let mut sink = |call: crate::flash::program::Call<'_>| {
@@ -530,6 +561,7 @@ pub(super) fn exercise(
     assert_eq!(native.version(0), version0);
     assert_eq!(native.version(1), version1);
     owner.retire(local);
+    owner.retire(prompt_data);
     owner.retire(command);
     for m in code {
         owner.retire(m);

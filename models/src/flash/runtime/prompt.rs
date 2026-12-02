@@ -60,6 +60,7 @@ impl Phase {
             Self::NativeDraft => Some(1),
             Self::Body => Some(if device_plan { 4 } else { 2 }),
             Self::NativeCommit => Some(3),
+            Self::Prompt => Some(6),
             _ => None,
         }
     }
