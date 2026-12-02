@@ -64,7 +64,7 @@ impl NativeExecutionLayout {
         let mtp = if model.composed_draft_declared()? {
             Some(NativeMtpLayout::new(
                 model,
-                composition.units,
+                &composition,
                 context,
                 MAX_WINDOW as u32,
             )?)

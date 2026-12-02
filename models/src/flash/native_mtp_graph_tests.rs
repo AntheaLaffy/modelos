@@ -454,7 +454,9 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             // CPU metadata and zero word; device arithmetic stays unexecuted.
             use flash::runtime::{NativeMtpFrame, NativeMtpInput, NativeMtpLayout};
             use std::alloc::{alloc, dealloc};
-            let layout = NativeMtpLayout::new(&model, 80, 8192, 4).unwrap();
+            let graph = graph::Graph::parse(model.architecture(0).unwrap()).unwrap();
+            let composition = flash::runtime::CompositionLayout::new(&model, &graph, 80, 512).unwrap();
+            let layout = NativeMtpLayout::new(&model, &composition, 8192, 4).unwrap();
             let allocation = core::alloc::Layout::from_size_align(
                 layout.host.size().next_multiple_of(4096),
                 2 << 20,

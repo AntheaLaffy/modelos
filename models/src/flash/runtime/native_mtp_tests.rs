@@ -36,8 +36,10 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let mut model = Model::parse(&data).unwrap();
             model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
+            let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
+            let composition = CompositionLayout::new(&model, &graph, 80, 512).unwrap();
             for (capacity, position) in [(64, 0), (64, 63), (8192, 4096)] {
-                let l = NativeMtpLayout::new(&model, 80, capacity, 4).unwrap();
+                let l = NativeMtpLayout::new(&model, &composition, capacity, 4).unwrap();
                 let allocation =
                     Layout::from_size_align(l.host.size().next_multiple_of(4096), 2 << 20).unwrap();
                 let cpu = unsafe { alloc(allocation) };

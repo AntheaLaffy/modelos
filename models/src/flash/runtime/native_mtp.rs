@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Charged one-row MTP arguments over the common graph/Program/copy path.
 use super::{
-    composition::Span,
+    composition::{CompositionLayout, DeviceBuffer, Span},
     native_frame::{append, array},
     NativeWindowFrame,
 };
@@ -44,7 +44,8 @@ pub struct NativeMtpLayout {
     streams: u32,
 }
 impl NativeMtpLayout {
-    pub fn new(model: &Model<'_>, units: u32, capacity: u32, outputs: u32) -> Result<Self> {
+    pub fn new(model: &Model<'_>, composition: &CompositionLayout, capacity: u32, outputs: u32) -> Result<Self> {
+        let units = composition.units;
         if outputs == 0 || outputs > i32::MAX as u32 {
             return Err(Error::Invalid);
         }
@@ -76,18 +77,7 @@ impl NativeMtpLayout {
             array::<u8>(graph_data.layout(1, &mut offsets)?)?,
         )?;
         let counter = Span { offset: arena.offset + offsets[counter as usize], bytes: 4 };
-        // Same original stream-k fixup extent as CompositionLayout.
-        let mut fixup_bytes = 0;
-        for i in 0..model.prompt().mmq_rows() {
-            let k = model.prompt().mmq(i).map_err(|_| Error::Invalid)?;
-            let n = u64::from(units)
-                .checked_mul(u64::from(k.i))
-                .and_then(|n| n.checked_mul(u64::from(k.j)))
-                .and_then(|n| n.checked_mul(4))
-                .ok_or(Error::Capacity)?;
-            fixup_bytes = fixup_bytes.max(n);
-        }
-        let fixup = append(&mut device, array::<u8>(fixup_bytes)?)?;
+        let fixup = append(&mut device, array::<u8>(composition.device(DeviceBuffer::Fixup).bytes)?)?;
         let ids = append(&mut device, array::<i32>(u64::from(capacity))?)?;
         let wide = g.n.checked_mul(g.hc).ok_or(Error::Capacity)?;
         let next_residual = append(&mut device, array::<f32>(u64::from(wide))?)?;

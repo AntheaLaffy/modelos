@@ -77,7 +77,8 @@ windows retain catch-up fronts and every draft in the same body Program.
 MTP fronts and drafts use one ordered list of recording parts and retained operand
 views. The original indexed-copy kernel reads GPU keep−1 to select the first draft's
 raw residual, token, step and rotary positions. Drafts chain on device into
-separate proposal cells, after one declared counter-reset Move. No CPU keep
+separate proposal cells, after one declared counter-reset Move. The MTP layout uses the
+composition layout's MMQ fixup size for its own separate scratch allocation. No CPU keep
 read or second compute submission separates the body and drafts. The fixed
 front slots cover the declared target rows; attention reads only positions
 below its selected step, and the draft chain overwrites its future KV slots.
