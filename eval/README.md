@@ -11,9 +11,10 @@ device. It is the layer under `./modelos bench`, `./modelos perf` and
 
 | Module | What it does |
 |---|---|
-| `job.py` | The single VM-suite controller: one job directory, one guest, one `done.json` |
+| `job.py` | The VM-suite controller: submission, queue, GPU leases, worker results and cold-sample scheduling |
 | `bench/bench.py` | Resolve registered scenes, submit through `modelos test`, and index/report job receipts |
-| `perf.py` | The job controller's performance adapter: prepare a server guest and drive its configured traffic |
+| `perf.py` | The performance guest worker: boot a prepared server guest and drive its configured traffic |
+| `cold.py` | File-page residency, eviction and the first-request measurement inside a cold sample |
 | `lifecycle.py` | Baseline server processes and their sleep, restore and coexistence measurements, called by the performance adapter/client |
 | `native.py` | Native-kernel fixtures, reference execution and comparison for the job controller's GPU suite |
 | `perf_client.py` | The isolated upstream batch client, including replay, lifecycle and cold-start modes |
@@ -30,9 +31,12 @@ A job writes its inputs, its source revision, its raw output and a `done.json`.
 Every guest suite goes through `job.py`, `./modelos test boot` included: a boot
 is a suite, and `boot.py` supplies its modes rather than a second controller.
 The device-check and CI path is `modelos bench run` → `modelos test perf` →
-`job.py supervise/prepare/run` → `perf.py`. The `eval/perf.py JOB` child keeps
-the GPU lease; the caller can send it SIGTERM to retain its measurement and
-tear down the guest. Ordinary performance jobs and a scene's closed batch use
+`job.py supervise/prepare/run` → `perf.py`. The controller prepares baseline
+payloads, schedules fresh cold samples, and uses the same worker launch and
+GPU lease for functional and performance suites. `perf.py` and `cold.py` have
+no separate controller entry. The `eval/perf.py JOB` worker remains the SIGTERM
+target for run20 and CI: it retains its measurement and tears down the guest.
+Ordinary performance jobs and a scene's closed batch use
 the same client initialization, start receipt, completion and process-group
 cleanup. A scene initializes its closed client alongside guest boot, then
 reads the selected Instance route before traffic starts. Ordinary jobs retain

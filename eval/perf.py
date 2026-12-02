@@ -1,4 +1,4 @@
-"""Plan-shaped benchmark adapter; all guests use guest.py and the job runner."""
+"""Performance guest worker, scheduled and leased by eval.job."""
 
 import json
 from contextlib import closing, contextmanager, ExitStack
@@ -36,72 +36,6 @@ def served_model(base, cfg):
     if not isinstance(model, str) or not model:
         raise ValueError("Missing baseline model identity")
     return model
-
-
-def execute(job, inputs):
-    """Take the GPU lock outside the disposable benchmark child, as for gates."""
-    config = inputs.get("perf") or inputs["lifecycle"]
-    verify(config)
-    if config.get("cold_start"):
-        from eval.cold import execute as cold_start
-        return cold_start(job, inputs)
-    if config["engine"] != "modelos" and not config.get("payload"):
-        import shutil
-        from eval.stock import prepare, payload
-
-        if config.get("lifecycle"):
-            import shlex
-            worker=Path(__file__).with_name("lifecycle.py")
-            argv=[str(paths["venvs"] / "perf-vllm/bin/python"),str(worker),str(job)]
-            (job/"guest.sh").write_text("set -eu\nexec "+shlex.join(argv)+"\n")
-        else:
-            script = Path(config["server_script"])
-            declared = {item["path"] for item in config["artifacts"]}
-            if str(script) not in declared:
-                raise ValueError("Missing or changed accepted baseline server_script path")
-            # llama.cpp reads its GGUF from the read-only models share; the
-            # existing kernel/initrd guest needs no unrelated raw model disk.
-            if not config.get("disk") and config["engine"] != "llamacpp":
-                raise ValueError("Specify the accepted baseline local raw disk")
-            shutil.copyfile(script, job / "guest.sh")
-        mode=config.get("lifecycle",{})
-        configured_mount=mode.get("disk_mount")
-        mount=(Path(configured_mount) if isinstance(configured_mount,str) else job/"lifecycle/model") if configured_mount else None
-        if mount:mount.mkdir(parents=True,exist_ok=True)
-        data_mounts=config.get("data_disks",[])
-        for disk in data_mounts:Path(disk["mount"]).mkdir(parents=True,exist_ok=True)
-        read_roots=config.get("read_roots",[])
-        if read_roots:
-            # Include declared auxiliary inputs (stdio, scripts, corpora), not
-            # just large model/runtime roots. Preserve the same guest paths.
-            read_roots=[*read_roots,*(item["path"] for item in config.get("artifacts",[]))]
-        prepare(job,disk_mount=mount,data_mounts=data_mounts,
-            read_roots=read_roots,external_roots=[model['path'] for model in mode.get('models',[])],
-            switch_root=any(model.get("checkpoint") for model in mode.get("models",[])))
-        save(job / "perf-prepared.json", dict(payload=payload(job,kernel_args=config.get("kernel_args",())),
-            local_read_inputs=json.loads((job/"local-read-inputs.json").read_text())["roots"]))
-    command = [
-        sys.executable,
-        str(Path(__file__).resolve()),
-        str(job),
-    ]
-    # A CPU-only guest never touches the GPU, so it does not hold the GPU lock: it runs beside the GPU
-    # job on its own cgroup (eval/memory.py job_cgroup) instead of waiting for it. Every profile
-    # that passes the device through takes the lock.
-    if config.get("profile") != "cpu-only":
-        command = ["flock", "--no-fork", str(paths["gpu_lock"]), *command]
-    with subprocess.Popen(command) as child:
-        try:
-            code = child.wait()
-        except BaseException:
-            child.terminate()
-            child.wait(timeout=10)
-            raise
-    result = json.loads((job / "perf-done.json").read_text())
-    if code or not result["pass_"]:
-        raise RuntimeError(result.get("error", "performance adapter failed"))
-    return result
-
 
 
 def model_state(control,target,state,timeout,poll_seconds=.001):

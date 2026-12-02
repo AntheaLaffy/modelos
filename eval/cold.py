@@ -55,32 +55,6 @@ def evict(path):
         os.close(fd)
 
 
-def execute(job, inputs):
-    """Repeat the existing perf adapter in fresh guests, with one request each."""
-    import json
-    from pathlib import Path
-    from eval.perf import execute as performance
-    from eval.result import save
-
-    config = inputs.get("perf") or inputs["lifecycle"]
-    samples = config["cold_start"].get("samples", 5)
-    rows = []
-    for index in range(samples):
-        sample = job / f"cold-{index}"
-        sample.mkdir()
-        cfg = dict(config)
-        cfg["cold_sample"] = cfg.pop("cold_start")
-        child = dict(inputs, perf=cfg)
-        save(sample / "inputs.json", child)
-        measured = performance(sample, child)
-        rows.append(dict(measured["cold_start"], sample=index, directory=str(sample)))
-        save(job / "cold-start.json", dict(diagnostic=True, samples=rows))
-    result = dict(pass_=True, diagnostic=True, cold_start=rows,
-        boundary="Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.")
-    save(job / "perf-done.json", result)
-    return result
-
-
 def sample_files(config, payload, disk, job):
     """Evict the actual boot files and timing disk before QEMU starts."""
     from pathlib import Path

@@ -32,13 +32,13 @@ class ExternalModelGuest(unittest.TestCase):
             self.assertEqual(server.read_text(),'production')
 
     def test_lifecycle_preparation_includes_its_declared_model_bundles(self):
-        from eval import perf
+        from eval import job as controller
         class Prepared(Exception):pass
         with tempfile.TemporaryDirectory() as directory:
             job=Path(directory)
             cfg=dict(engine='vllm',lifecycle=dict(models=[dict(path='/local-nvme/assets/original-worker')]),artifacts=[])
-            with patch.object(perf,'verify'),patch('eval.stock.prepare',side_effect=Prepared) as prepare:
-                with self.assertRaises(Prepared):perf.execute(job,dict(perf=cfg))
+            with patch.object(controller,'verify'),patch('eval.stock.prepare',side_effect=Prepared) as prepare:
+                with self.assertRaises(Prepared):controller.measurements(job,dict(perf=cfg))
             self.assertIn('/local-nvme/assets/original-worker',prepare.call_args.kwargs['external_roots'])
 
     def test_actual_nonperf_submission_block_freezes_model_disks(self):

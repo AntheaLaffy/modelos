@@ -507,6 +507,82 @@ def terminal_marker(job):
     return job / name
 
 
+def guest_result(command, marker, *, gpu):
+    """Own the GPU lease and completion receipt for either suite worker."""
+    if gpu:
+        command = ["flock", "--no-fork", str(paths["gpu_lock"]), *command]
+    with subprocess.Popen(command) as child:
+        try:
+            code = child.wait()
+        except BaseException:
+            child.terminate()
+            child.wait(timeout=10)
+            raise
+    row = json.loads(marker.read_text())
+    return code, row
+
+
+def measurements(job, inputs):
+    """Schedule performance, lifecycle and cold samples in the job controller."""
+    config = inputs.get("perf") or inputs["lifecycle"]
+    verify(config)
+    if config.get("cold_start"):
+        rows = []
+        for index in range(config["cold_start"].get("samples", 5)):
+            sample = job / f"cold-{index}"
+            sample.mkdir()
+            cfg = dict(config)
+            cfg["cold_sample"] = cfg.pop("cold_start")
+            child = dict(inputs, perf=cfg)
+            save(sample / "inputs.json", child)
+            measured = measurements(sample, child)
+            rows.append(dict(measured["cold_start"], sample=index, directory=str(sample)))
+            save(job / "cold-start.json", dict(diagnostic=True, samples=rows))
+        result = dict(pass_=True, diagnostic=True, cold_start=rows,
+            boundary="Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.")
+        save(job / "perf-done.json", result)
+        return result
+    if config["engine"] != "modelos" and not config.get("payload"):
+        from eval.stock import prepare, payload
+
+        if config.get("lifecycle"):
+            import shlex
+            worker=REPO / "eval/lifecycle.py"
+            argv=[str(paths["venvs"] / "perf-vllm/bin/python"),str(worker),str(job)]
+            (job/"guest.sh").write_text("set -eu\nexec "+shlex.join(argv)+"\n")
+        else:
+            script = Path(config["server_script"])
+            declared = {item["path"] for item in config["artifacts"]}
+            if str(script) not in declared:
+                raise ValueError("Missing or changed accepted baseline server_script path")
+            # llama.cpp reads its GGUF from the read-only models share; the
+            # existing kernel/initrd guest needs no unrelated raw model disk.
+            if not config.get("disk") and config["engine"] != "llamacpp":
+                raise ValueError("Specify the accepted baseline local raw disk")
+            shutil.copyfile(script, job / "guest.sh")
+        mode=config.get("lifecycle",{})
+        configured_mount=mode.get("disk_mount")
+        mount=(Path(configured_mount) if isinstance(configured_mount,str) else job/"lifecycle/model") if configured_mount else None
+        if mount:mount.mkdir(parents=True,exist_ok=True)
+        data_mounts=config.get("data_disks",[])
+        for disk in data_mounts:Path(disk["mount"]).mkdir(parents=True,exist_ok=True)
+        read_roots=config.get("read_roots",[])
+        if read_roots:
+            # Include declared auxiliary inputs (stdio, scripts, corpora), not
+            # just large model/runtime roots. Preserve the same guest paths.
+            read_roots=[*read_roots,*(item["path"] for item in config.get("artifacts",[]))]
+        prepare(job,disk_mount=mount,data_mounts=data_mounts,
+            read_roots=read_roots,external_roots=[model['path'] for model in mode.get('models',[])],
+            switch_root=any(model.get("checkpoint") for model in mode.get("models",[])))
+        save(job / "perf-prepared.json", dict(payload=payload(job,kernel_args=config.get("kernel_args",())),
+            local_read_inputs=json.loads((job/"local-read-inputs.json").read_text())["roots"]))
+    code, row = guest_result([sys.executable, str(REPO / "eval/perf.py"), str(job)],
+                             job / "perf-done.json", gpu=config.get("profile") != "cpu-only")
+    if code or not row["pass_"]:
+        raise RuntimeError(row.get("error", "performance adapter failed"))
+    return row
+
+
 def run(job):
     inputs = json.loads((job / "inputs.json").read_text())
     if inputs["suite"] == "boot":
@@ -599,14 +675,10 @@ def _run(job):
                 if inputs.get("strata_baseline"):
                     from eval.strata_baseline import execute as strata_baseline
                     r["strata_baseline"] = strata_baseline(job, inputs["strata_baseline"])
-                if inputs.get("lifecycle"):
-                    from eval.perf import execute as lifecycle_measure
-                    r["lifecycle"] = lifecycle_measure(job, inputs)
-                if suite == "perf":
-                    from eval.perf import execute
-
-                    r["measurements"] = execute(job, inputs)
-                elif not (inputs.get("source_control") or inputs.get("strata_baseline") or inputs.get("lifecycle") or
+                if inputs.get("lifecycle") or suite == "perf":
+                    key = "measurements" if suite == "perf" else "lifecycle"
+                    r[key] = measurements(job, inputs)
+                elif not (inputs.get("source_control") or inputs.get("strata_baseline") or
                           (inputs.get("offload_oracle") and not inputs["build"]) or
                           (inputs.get("training_reference") and not inputs["training_reference"].get("after_modelos"))):
                     # Configured baseline measurements are independent of the
@@ -674,16 +746,7 @@ def _run(job):
                         ]
                         if boot_adapter:
                             command.append("--boot-adapter")
-                        if side != "cpu":
-                            command = ["flock", "--no-fork", str(paths["gpu_lock"]), *command]
-                        with subprocess.Popen(command) as child:
-                            try:
-                                code = child.wait()
-                            except BaseException:
-                                child.terminate()
-                                child.wait(timeout=10)
-                                raise
-                        row = json.loads((root / "done.json").read_text())
+                        code, row = guest_result(command, root / "done.json", gpu=side != "cpu")
                         r["guests"].append(row)
                         if code or not row["pass_"]:
                             if not side.startswith("cpu") and row.get("vendor_after") != "0xffff":
