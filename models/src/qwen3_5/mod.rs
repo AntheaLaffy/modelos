@@ -7,7 +7,6 @@ pub mod gdn;
 mod program;
 pub use modelos_core::gpu::program::Invocation;
 pub use program::Op;
-pub mod attention;
 pub mod binding;
 pub mod blockscaled;
 pub mod fp8_matrix;

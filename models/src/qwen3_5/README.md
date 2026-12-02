@@ -91,28 +91,24 @@ the actual ELF parameter layout. The `qwen35_quantization` CPU cases consume
 this bank with `MODELOS_FP4_QUANTIZATION`; they compare original calls and
 check real Mapping extents for sixteen rows and multiple expert masks/scales.
 
-`attention::Attention` serializes the original FlashInfer BF16-query/FP8-KV
-paged entry from model geometry and named Mapping views. KV page and query
-group divisors use the original vendored CCCL host calculation. The typed
-plan inputs carry request/tile/indptr/chunk/mask data from the model; their
-contents and Memory reservations remain retained through the enclosing Step.
-`attention::Merge` uses that same plan and the original base-two LSE partials.
-Source padding and disabled mask/ALiBi pointers are absent from these packets.
+The Image recipe stages serialize the original FlashInfer BF16-query/FP8-KV
+attention, its base-two LSE merge, Q/K RoPE, sigmoid gate and MTP input.
+`tools/arch/hybrid.rs` consumes the original specialization geometry and
+records these parameter layouts; runtime supplies the retained addresses and
+round facts. There is no separate leaf builder for these stages.
 
 `python3 -m models.qwen3_5.attention INVENTORY --layouts LAYOUTS --output BANK`
 reads the actual generated SDK layout and both entries' original ELF tables.
 It pairs attention and merge operands in graph order. Source KV/context
 capacities come from the retained stock-engine log and original pool shape;
-the conservative fixture spans do not inspect GPU plan contents. Set
-`MODELOS_ATTENTION_BINDINGS` to that bank for the original-packet cases in
-`qwen35_attention`. Geometry relocation and larger-row bounds are CPU checks;
-the owner still needs to wire staged tables and Versions into native rounds
-and validate inference.
+the conservative fixture spans do not inspect GPU plan contents. Whole-wave
+forward and prompt tests exercise attention through the Image recipe stages;
+these CPU checks do not establish GPU inference.
 
 `plan::Configuration::stage` fills the attention tables from sequences whose
 pages are held by the model's Memory reservations. The caller supplies CPU
 aliases of its mapped table buffers. The returned row/index/block/partial
-counts feed the same typed attention and merge builders. Direct attention
+counts feed the Image's attention and merge stages. Direct attention
 uses one KV tile; split attention uses the selected chunk size and a merge
 indptr for each real query row. Destination capacity or a bad later page
 leaves all old words intact. No allocation, admission or queue is added.

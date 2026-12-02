@@ -105,10 +105,6 @@ name = "qwen35_quantization"
 path = "../tests/qwen35_quantization.rs"
 
 [[test]]
-name = "qwen35_attention"
-path = "../tests/qwen35_attention.rs"
-
-[[test]]
 name = "qwen35_plan"
 path = "../tests/qwen35_plan.rs"
 
@@ -123,10 +119,6 @@ path = "../tests/qwen35_kv_store.rs"
 [[test]]
 name = "qwen35_gate"
 path = "../tests/qwen35_gate.rs"
-
-[[test]]
-name = "qwen35_transform"
-path = "../tests/qwen35_transform.rs"
 
 [[test]]
 name = "qwen35_norm"

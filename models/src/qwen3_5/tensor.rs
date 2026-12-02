@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Shared original PyTorch embedding and SGLang dense SiLU call factories.
-use super::{commands::Command, gate::{frame_at, record}, Invocation, Op};
+use super::{commands::Command, gate::record, Invocation, Op};
 use modelos_core::gpu::{program::Recipe, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 pub fn silu(
@@ -39,37 +39,10 @@ pub fn embedding(
     record(program, Op::Embedding, &launch, sink)
 }
 
-/// Original MTP embedding lookup, two Gemma norms and hidden concatenation.
-/// Hidden/vocabulary and launch resources come from its source specialization.
+/// Original MTP input geometry used to publish the Image stage.
 pub struct MtpInput {
     pub hidden: u32,
     pub vocabulary: u32,
     pub threads: u32,
     pub shared: u32,
-}
-pub struct MtpInputBuffers<'a> {
-    pub ids: MappedRange<'a>,
-    pub embedding: MappedRange<'a>,
-    pub embedding_norm: MappedRange<'a>,
-    pub hidden: MappedRange<'a>,
-    pub hidden_norm: MappedRange<'a>,
-    pub concat: MappedRange<'a>,
-}
-impl MtpInput {
-    /// The selected original entry consumes int32 IDs and BF16 operands.
-    /// Its two output pointers are halves of one row-strided concatenation,
-    /// not two independently allocated dense output matrices.
-    pub fn build(&self, recipe: &Recipe<'_>, rows: u32, b: MtpInputBuffers<'_>) -> Result<Invocation<96, Op>> {
-        let half = b.concat.address() + self.hidden as u64 * 2;
-        let addresses = [
-            b.ids.address(),
-            b.embedding.address(),
-            b.embedding_norm.address(),
-            b.hidden.address(),
-            b.hidden_norm.address(),
-            b.concat.address(),
-            half,
-        ];
-        frame_at(recipe, b"mtp_input", Op::Embedding, &[rows.into()], &addresses, ([rows * 2, 1, 1], [self.threads, 1, 1], self.shared))
-    }
 }

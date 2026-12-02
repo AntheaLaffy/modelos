@@ -94,54 +94,6 @@ fn sixteen_rows_charge_both_gate_halves_and_all_embedding_outputs() {
 }
 
 #[test]
-#[ignore = "set MODELOS_MTP_INPUT_BINDINGS to original production source"]
-fn original_mtp_input_shares_embedding_and_reconstructs_the_strided_concat() {
-    use modelos_models::qwen3_5::tensor::{MtpInput, MtpInputBuffers};
-    let data = std::fs::read(
-        std::env::var_os("MODELOS_MTP_INPUT_BINDINGS").expect("original MTP input bank"),
-    )
-    .unwrap();
-    assert_eq!(&data[..8], b"MOSMTI01");
-    let mut p = &data[8..];
-    let count = word(&mut p);
-    assert!(count > 0);
-    let mut bytes = 0;
-    for _ in 0..count {
-        let w: Vec<_> = (0..5).map(|_| word(&mut p)).collect();
-        let objects: Vec<_> = (0..6).map(|_| (wide(&mut p), wide(&mut p))).collect();
-        let mut owner = support::Owner::new();
-        let maps = views::captured_maps(&mut owner, &objects);
-        let v = views::capture_views(&maps, &objects);
-        let spec = MtpInput {
-            hidden: w[1],
-            vocabulary: w[2],
-            threads: w[3],
-            shared: w[4],
-        };
-        let buffers = |concat| MtpInputBuffers {
-            ids: v[0],
-            embedding: v[1],
-            embedding_norm: v[2],
-            hidden: v[3],
-            hidden_norm: v[4],
-            concat,
-        };
-        let call = spec.build(&Recipe::parse(&recipe::matrix()).unwrap(), w[0], buffers(v[5])).unwrap();
-        let grid = core::array::from_fn(|_| word(&mut p));
-        let block = core::array::from_fn(|_| word(&mut p));
-        let shared = word(&mut p);
-        let n = word(&mut p) as usize;
-        assert_eq!((call.grid, call.block, call.shared), (grid, block, shared));
-        assert_eq!(call.parameters(), &p[..n]);
-        p = &p[n..];
-        bytes += n;
-
-    }
-    assert!(p.is_empty());
-    println!("original MTP input calls={count} parameter_bytes={bytes} differences=0");
-}
-
-#[test]
 fn original_index_select_row_stride_copies_only_the_int32_sample_word() {
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 4096);
