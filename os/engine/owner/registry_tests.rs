@@ -823,3 +823,34 @@ fn flushing_every_prefix_skips_instances_that_are_not_ready() {
         destroy(id).unwrap();
     }
 }
+
+#[test]
+fn a_failed_serving_pass_returns_allocations_to_the_system_owner() {
+    unsafe {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        let mut held = crate::engine::objects::tests::instance(Policy::Deadline, 1);
+        let knobs = held.knobs;
+        knobs.fail_prepare.set(Some(Error::Engine));
+        let engine = core::mem::replace(&mut held.engine, Gpu::new());
+        let img = image();
+        let id = prepare(1, Policy::Deadline, false, move |slot| {
+            *slot = engine;
+            Ok((1, img))
+        }).unwrap();
+        get(id).unwrap().complete_activation();
+        get(id).unwrap().admit(crate::engine::objects::Admission {
+            session: 1, sharing_scope: 1, request: 1, output: 2,
+            first_deadline: 10, token_interval: 5,
+        }, &[3, 4]).unwrap();
+        let mut live = crate::engine::Live::new();
+        assert!(matches!(crate::engine::pass_once(&mut live, 100), Err(Error::Engine)));
+        let previous = crate::platform::objects::act_for(0);
+        // Clean up the same Instance before checking the observed attribution.
+        knobs.fail_prepare.set(None);
+        crate::engine::pass_once(&mut live, 101).unwrap();
+        get(id).unwrap().retire().unwrap();
+        destroy(id).unwrap();
+        assert_eq!(previous, 0, "the next system allocation must not belong to the failed Instance");
+    }
+}

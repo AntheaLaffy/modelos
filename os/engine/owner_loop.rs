@@ -685,7 +685,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
             ..Pass::default()
         });
     }
-    let mut result = pass(
+    let result = pass(
         &mut candidates[..count],
         &mut found,
         &mut live.events,
@@ -693,8 +693,9 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         &mut live.posted_at,
         &mut live.post_cursor,
         now,
-    )?;
+    );
     crate::platform::objects::act_for(0);
+    let mut result = result?;
     result.activation = activation;
     live.copy_table.preferred = result.free_copy;
     Ok(result)
