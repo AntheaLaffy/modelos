@@ -29,11 +29,7 @@ pub const EVENTS: usize = 32;
 /// The runlist a device channel belongs to, if the owner gave it one. A
 /// channel outside the set is unranked.
 fn runlist_of(runlists: &crate::gpu::runlist::Runlists, channel: i32) -> Option<usize> {
-    if channel < 0 {
-        return None;
-    }
-    let channel = channel as usize;
-    runlists.get(channel).map(|_| channel)
+    usize::try_from(channel).ok().filter(|&at| runlists.get(at).is_some())
 }
 
 /// ModelOS's own runlist schedule (experiments.md RQ3): the priority table
