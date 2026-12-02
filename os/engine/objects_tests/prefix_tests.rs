@@ -226,6 +226,27 @@ fn cancellation_retains_the_restore_until_its_terminal_poll_and_then_the_ack() {
 
 
 #[test]
+fn session_cancellation_keeps_the_existing_restore_ticket_until_its_fence() {
+    let mut c = restoring();
+    let h = c.admit(shared(1), &[9, 10, 11]).unwrap();
+    let ticket = c.requests[h.slot as usize].unwrap().restoring;
+    assert!(ticket.is_some());
+    assert_eq!(c.cancel_session(2), Ok(0));
+    assert_eq!(c.cancel_session(1), Ok(1));
+    assert_eq!(c.cancel_session(1), Ok(0));
+    assert_eq!(c.requests[h.slot as usize].unwrap().restoring, ticket);
+    let mut events = [None; TEST_ROWS];
+    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
+    settle(&mut c, false);
+    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert!(events[0].unwrap().cancelled);
+    c.acknowledge(1, h, 0).unwrap();
+    assert_eq!(c.accounting().live, 0);
+}
+
+
+#[test]
 fn ready_activity_is_recorded_while_a_restore_prevents_posting() {
     let mut c = restoring();
     c.admit(shared(1), &[9, 10, 11]).unwrap();

@@ -1438,23 +1438,14 @@ impl<'a> Instance<'a> {
     /// `cancel` does each; returns how many were asked to stop.
     pub fn cancel_session(&mut self, session: u64) -> Result<usize> {
         let mut cancelled = 0;
-        while let Some(h) = self
-            .requests
-            .iter()
-            .flatten()
-            .find(|r| {
-                r.admission.session == session
-                    && !matches!(
-                        r.state,
-                        RequestState::Done
-                            | RequestState::Cancelling
-                            | RequestState::Cancelled
-                    )
-            })
-            .map(|r| r.handle)
-        {
-            self.cancel(session, h)?;
-            cancelled += 1;
+        for slot in 0..self.request_slots {
+            if let Some(h) = self.requests[slot].as_ref().filter(|r| r.admission.session == session
+                && !matches!(r.state, RequestState::Done | RequestState::Cancelling | RequestState::Cancelled))
+                .map(|r| r.handle)
+            {
+                self.cancel(session, h)?;
+                cancelled += 1;
+            }
         }
         Ok(cancelled)
     }
