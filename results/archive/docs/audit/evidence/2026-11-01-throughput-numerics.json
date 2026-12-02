@@ -826,7 +826,7 @@
         "sha256": "614250eb46ee11082d792ad2b375facb4463d13a47117444abb7b9eaedd70b95"
       }
     ],
-    "retained_probe_files_limit": "39 file identities only; mixed historical passes, failures and superseded probes retain their own original verdicts."
+    "retained_probe_files_limit": "39 file identities only; historical passes, failures and other probes retain their own original outcomes."
   },
   "formal": {
     "run": "2026-11-01-045632Z-2998474",

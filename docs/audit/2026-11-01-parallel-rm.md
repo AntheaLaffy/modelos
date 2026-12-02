@@ -105,8 +105,8 @@ Graph is favored for this tested decoder; no universal persistent/Graph
 winner,1.3x OS benefit or strongest-engine parity follows.
 
 The later five-node optimization chain `next=[1,2,3,4,-1]` now has a separate
-passing native archive and exact console match. It supersedes the old
-failed-chain/independent-node boundary for this new named run. A18 remains:
+passing native archive and exact console match. This new named run is recorded alongside the earlier
+failed-chain/independent-node reports. A18 remains:
 neither a passing dependency chain nor output equality distinguishes the
 current full-set page permutations from table bypass.
 

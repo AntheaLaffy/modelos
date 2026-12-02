@@ -24,8 +24,8 @@ recovery**. The regenerated path remains separately named
 /workspaces/logs/audit/20261101-continuation-native/continuation-rebuild.cubin;
 the original is /workspaces/kexec/continuation/continuation.cubin. No regenerated
 file is presented as an original, and no new GPU output is inferred.
-The old report's pending observation is historical and is superseded by this
-readback. The cancelled native config retry remains its literal143/837s result.
+The old report's pending observation is historical; this
+readback is recorded separately. The cancelled native config retry remains its literal143/837s result.
 
 The only lingering audit operation observed was a tail reader of its own
 native-clean-build.log. Its PID/complete argv were matched before sending

@@ -897,7 +897,7 @@
       "owner_bounded_functional_pass": true,
       "requests_released": 304,
       "checked_tokens": 13852,
-      "boundary": "Four persistent binary sessions, immediate same-connection cancel/reuse,100 arena cycles,192 host HTTP requests without replacement connection. Warm closed-loop boundary excludes startup connection handshakes/cold upload. All observed samples meet1sTTFT/50msITL, superseding a2 tail misses only for this tested policy/config; not sustainable open-loop/energy/C1 acceptance.",
+      "boundary": "Four persistent binary sessions, immediate same-connection cancel/reuse,100 arena cycles,192 host HTTP requests without replacement connection. Warm closed-loop boundary excludes startup connection handshakes/cold upload. All observed samples meet1sTTFT/50msITL; a2 tail misses are recorded under their own tested policy/config; not sustainable open-loop/energy/C1 acceptance.",
       "B4_output_and_owner_SLO_cohort_tps": [
         331.91,
         333.28,

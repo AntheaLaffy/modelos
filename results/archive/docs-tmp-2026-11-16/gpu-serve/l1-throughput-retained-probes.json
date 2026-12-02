@@ -1,5 +1,5 @@
 {
-  "purpose": "retain exploratory, setup-failure and superseded copies outside Git; passing and failed probes are labeled individually, not all rejected",
+  "purpose": "retain exploratory, setup-failure and other probes outside Git; passing and failed probes are recorded individually",
   "archive": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z",
   "artifacts": [
     {

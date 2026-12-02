@@ -287,7 +287,7 @@
   "scene_count": 56,
   "field_difference_count": 0,
   "route_difference_count": 0,
-  "boundary": "CPU observation supersedes earlier missing-client-field notes on prior harness versions. All selected RQ1 points are open-loop with think_s0; this is not an agent-session pacing runtime validation or a native-policy/function/GPU result. Runtime input/store/weight/RAM/graphs feasibility and actual client outcomes remain separate.",
+  "boundary": "CPU observation records client fields on this harness version; earlier missing-client-field notes refer to prior harness versions. All selected RQ1 points are open-loop with think_s0; this is not an agent-session pacing runtime validation or a native-policy/function/GPU result. Runtime input/store/weight/RAM/graphs feasibility and actual client outcomes remain separate.",
   "scene_dry_after_metadata": {
     "rq1-count-12-kvcached": 0,
     "rq1-count-12-sleep1": 0,

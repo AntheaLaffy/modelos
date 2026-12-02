@@ -2509,10 +2509,10 @@
         "equal_fraction": 0.9941294512096321
       }
     },
-    "limit": "Historical first-envelope view at5ebedb3; superseded for complete logical controls by8c55f81. It excludes16512 continuation bytes per direction."
+    "limit": "Historical first-envelope view at5ebedb3; complete logical controls are recorded separately at8c55f81. It excludes16512 continuation bytes per direction."
   },
   "L2_control_reassembled_readback": {
-    "classification": "independent read-only reassembly and byte comparison; supersedes the first-envelope view",
+    "classification": "independent read-only reassembly and byte comparison; recorded alongside the first-envelope view",
     "source_commit": "8c55f81",
     "tapes": {
       "joint2": {

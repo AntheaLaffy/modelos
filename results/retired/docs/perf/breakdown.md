@@ -175,8 +175,8 @@ The decode-specific ideal gap-removal ceiling tightens to **1.0556x**. With
 decode gaps unchanged, 1.3x requires 24.36% less GPU activity time (about
 1.322x faster GPU execution). With all decode gaps removed, 18.80% less GPU
 time is still needed. Deleting only measured decode memcpy execution caps at
-about 1.00195x. These supersede mixed-prefill/decode ceilings for a decode
-mechanism. The actual 1.275-ms uninstrumented B1 median ITL remains separate.
+about 1.00195x. These decode ceilings are recorded alongside the mixed-prefill/decode
+ceilings. The actual 1.275-ms uninstrumented B1 median ITL remains separate.
 Large prefill gaps may be valuable for TTFT, but deleting them does not remove
 the weight-streaming decode work. No unprofiled end-to-end speedup is inferred.
 

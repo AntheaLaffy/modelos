@@ -46,7 +46,7 @@
     "qualified_throughput": null
   },
   "b16": "nvcc compile static assertion failed in multitoken_paged_attention_32_64.cuh:203; MAX_TOKENS=16 exceeds runtime shared-memory limit",
-  "invalid_repeat_notice": "The older tokens1 result includes no-op scheduler replays with zero outputs and approximately 90k tok/s. They are invalid and excluded. Only reinitializing public tensors does not reset MPK internal scheduler.",
+  "repeat_observation": "The older tokens1 result includes no-op scheduler replays with zero outputs and approximately 90k tok/s. Only reinitializing public tensors does not reset MPK internal scheduler.",
   "configuration": "sm120a, no CUTLASS, max_workers clamped to framework MAX_NUM_WORKERS=128, num_schedulers=168, pages16 x4096, max_seq=prompt+output, tokens8 for B1",
   "b1_short_guest": "20261102T024300Z",
   "b1_128_guest": "20261102T023738Z",

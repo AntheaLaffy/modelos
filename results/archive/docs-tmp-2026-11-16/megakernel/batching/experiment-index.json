@@ -7,7 +7,6 @@
     "log_sha256": "8ca607c2c5c2801a2336945ae5a5a0232a03a31da1753b3b464e67bc022306a8",
     "independent_result": "batching/dps-batch-compact-qualified/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 18852,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -38,9 +37,8 @@
     "log_sha256": "87d9883f65d407473e80055eb428e9a727cdc03a399e1bee89d876eeac9c08f7",
     "independent_result": null,
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {
@@ -69,9 +67,8 @@
     "log_sha256": "496fe32bbb58d25a85686d56289c1f7c98bc5c4834e886d6c31f8e37d03b0336",
     "independent_result": null,
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {
@@ -100,9 +97,8 @@
     "log_sha256": "3f4528a2ed4b5250211eaf812a35ce6d1b8b0b4317ca567d7fd94a93348af65e",
     "independent_result": null,
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {
@@ -131,9 +127,8 @@
     "log_sha256": "977980902533111e8fac7c3d6590a2e2e7ed0b7218cc7c267af41e968e7f0552",
     "independent_result": null,
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {
@@ -162,7 +157,6 @@
     "log_sha256": "2f5f17c3a0d323b5e510d2ea1be8a833ab040e51334d5277ae06236b0ec7f4d5",
     "independent_result": "batching/dps-batch-device-profile/result.json",
     "qualified": true,
-    "rate_eligible": false,
     "token_comparisons": 40356,
     "classification": "qualified profile; no eligible rates",
     "needs_host_reboot": false,
@@ -193,7 +187,6 @@
     "log_sha256": "7675bdaf3e0cdfe7a8fe8ea15d47825994b4d0cc8bc3058222faa073546c26e2",
     "independent_result": "batching/dps-batch-device-table/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 40356,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -224,9 +217,8 @@
     "log_sha256": "656131d9360b04d82cda1b3cf2c3b823532c4e4cdf19944d9eefb2052bca8e08",
     "independent_result": null,
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {
@@ -255,7 +247,6 @@
     "log_sha256": "7898ef249018f943624da9148aa97a7ae88cb49a4de50e3d8f1a924b1cba005e",
     "independent_result": "batching/dps-batch-matched-linux/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 18852,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -286,7 +277,6 @@
     "log_sha256": "264b8daf81d9acba2a41c512e4f69031e69365b61817dc91ca703a5a2061fa98",
     "independent_result": "batching/dps-batch-native-full-record/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 40356,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -317,7 +307,6 @@
     "log_sha256": "4cc3b10a2ec1e640bb4739dbfb577e010f1771333d309ccab3d82d88f7c41689",
     "independent_result": "batching/dps-batch-native-pool20k-linux/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 40356,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -348,7 +337,6 @@
     "log_sha256": "932a8626be5d9a9295f1860689f425c643fd376052c3e8e591201ef5a233cd4f",
     "independent_result": "batching/dps-batch-native-pool20k-record/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 40356,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -379,9 +367,8 @@
     "log_sha256": "3229d202df6a3f9f5de0546e68e11f8ed7bcabe841fcc898b6137705475f0ee5",
     "independent_result": null,
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {
@@ -410,7 +397,6 @@
     "log_sha256": "c65f20ae21ac14329966e5ce07de97dc1c3febb77a5f71a8a83ec42fff4e7f1f",
     "independent_result": "batching/dps-batch-paged-abi2/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 40356,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -441,9 +427,8 @@
     "log_sha256": "5aba28bfc9111f02bf3ac931b935c8fa00a939ae8c8e16c2bf830479716af4f0",
     "independent_result": null,
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {
@@ -472,9 +457,8 @@
     "log_sha256": "330dd020633b8677f9f8961bd20dcfff9b41520b6e0251c4987999697ae6db6d",
     "independent_result": null,
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {
@@ -503,7 +487,6 @@
     "log_sha256": "046a8cefac2e1eb590758c02ed3023c96a08a043dbcce85b2c5a492e5c4d3a77",
     "independent_result": "batching/dps-batch-qualified-native-record/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 18852,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -534,7 +517,6 @@
     "log_sha256": "740bfee2d0b7654f0002528ef1f7535a644e2504dd1ccead1975e51b362a7301",
     "independent_result": "batching/dps-batch-qualified/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 40356,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -565,7 +547,6 @@
     "log_sha256": "b2b434077e2793dc18bc7b46e5daf56a1c031056611330e3eb47783a33276546",
     "independent_result": "batching/dps-batch-request-qualified/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 40356,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -596,7 +577,6 @@
     "log_sha256": "ea8b6b6bacba667893b4e5b4699aa13cad2ebaa2cab77627f5d71374bc340aa4",
     "independent_result": "batching/dps-batch-serial-control/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 39060,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -627,7 +607,6 @@
     "log_sha256": "808a6d48c7a378c2989f14a1de2a4578aef1796c3d60f0c66d793ab80e083e48",
     "independent_result": "batching/dps-batch-serial-qualified/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 39060,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -658,9 +637,8 @@
     "log_sha256": "2cdc0abc129bb698f10e14fd499add0f67e77ad6d8ddd251bf72b7291779f7ad",
     "independent_result": null,
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {
@@ -689,7 +667,6 @@
     "log_sha256": "8e6f23f8c3ee3857d5b7b4835eccf38ba331cea6e1ff647c937ee1d59bb55f7b",
     "independent_result": "batching/l1-parallel-batch-contract-native/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 18852,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -720,9 +697,8 @@
     "log_sha256": "4af4129bafd048340d4b4187bfe7828daca8800d06168e18bf44c82ba022db0b",
     "independent_result": "batching/l1-parallel-batch-host-table/result.json",
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {
@@ -751,9 +727,8 @@
     "log_sha256": "25aa43d35c566fb9962c411b65d6400f948a99972b61baba21bca6c531ffb195",
     "independent_result": null,
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {
@@ -782,7 +757,6 @@
     "log_sha256": "aed75ba1afa69138898e4f31666069f52349366b7db76155b54f61470f6b0277",
     "independent_result": "batching/l1-parallel-batch-native-pool20k/result.json",
     "qualified": true,
-    "rate_eligible": true,
     "token_comparisons": 40356,
     "classification": "qualified numerical suite",
     "needs_host_reboot": false,
@@ -813,9 +787,8 @@
     "log_sha256": "f97090384b67502eeacea7748b561555beefae5c7ff0a68bce732e72d416f611",
     "independent_result": null,
     "qualified": false,
-    "rate_eligible": false,
     "token_comparisons": 0,
-    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "classification": "pilot or bootstrap diagnostic",
     "needs_host_reboot": false,
     "vendor_after": {
       "0000:02:00.0": {

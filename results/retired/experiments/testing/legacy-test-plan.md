@@ -226,8 +226,8 @@ now combines direct BAR0/VA/flush ownership with a UUID-bound SM-order reply
 and bounded transport. The owner checks the fixed 32-word cubin, three exact
 VA returns, 2D notification and root free; counters are 101 CPU creations,
 63 GSP allocations and 197/213 messages. Named RM text is only 7.55% smaller
-than baseline, with 92.45% retained. This supersedes the earlier independent-
-variant composition boundary for this fixed fixture, while standalone
+than baseline, with 92.45% retained. This fixed fixture is recorded alongside the earlier independent-
+variant observations, while standalone
 RM-free initialization, Qwen execution, cross-GPU/power-cycle coverage and
 performance acceptance remain pending. This lane only reads committed reports.
 
@@ -238,8 +238,8 @@ has an unresolved device builtin; the accepted emulated-copy port selects upstre
 compatibility copy/scheduling paths and typed constant-bank resources.
 357.607 versus 360.061 output tokens/s is a bounded unlocked-clock observation,
 not a causal OS win. TCP, B16, training and the full matched matrix remain
-unqualified. This supersedes earlier native-DPS pending statements only for
-that exact port/configuration. FP16 checkpoint conversion is not lossless;
+unqualified. This records the native-DPS outcome for
+that exact port/configuration alongside earlier pending statements. FP16 checkpoint conversion is not lossless;
 the owner retains its correction and numerical evidence.
 
 L2 later replaces the watchdog range proxy with an explicit VAS owner and
