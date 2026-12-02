@@ -1061,26 +1061,34 @@ impl Filler {
         }
         Ok(self.ple_cursor.get() < self.ple_count.get())
     }
-    /// Make progress on the accepted input source without one full owner
-    /// turn between each disk post and collection. A short service quantum
-    /// bounds time borrowed from other Instances; it never completes a read.
-    unsafe fn pump_ple(
-        &self,
-        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
-        mut clock: impl FnMut() -> u64,
-    ) -> Result<bool> {
-        const SERVICE_NS: u64 = 1_000_000;
-        let start = clock();
-        loop {
-            self.land(reader)?;
-            if !self.serve_ple(reader)? {
-                return Ok(false);
+    /// The walk owns the PLE reader until its rows and every accepted read
+    /// drain. The owner resumes Expert service after the quiet publication.
+    unsafe fn prefetch_ple(&self) -> core::task::Poll<Result<()>> {
+        use core::task::Poll;
+        let fills = &self.fills;
+        let round = fills.ple_round.load(Ordering::Acquire);
+        if fills.ple_quiet.load(Ordering::Acquire) != round {
+            let Some(reader) = (*self.reader.get()).as_mut() else {
+                return Poll::Ready(Err(Error::State));
+            };
+            let result = (|| {
+                self.land(reader)?;
+                if fills.failed.load(Ordering::Acquire) == 0 && !self.serve_ple(reader)? {
+                    fence(Ordering::SeqCst);
+                    fills.ple_ready.store(round, Ordering::Release);
+                }
+                Ok(())
+            })();
+            self.finish_source_pass(result, reader.busy());
+            if fills.ple_quiet.load(Ordering::Acquire) != round {
+                return Poll::Pending;
             }
-            if clock().saturating_sub(start) >= SERVICE_NS {
-                return Ok(true);
-            }
-            core::hint::spin_loop();
         }
+        Poll::Ready(if fills.failed.load(Ordering::Acquire) == 0 {
+            Ok(())
+        } else {
+            Err(Error::Engine)
+        })
     }
     /// The Expert request's half of the owner's pass, the one path every
     /// missed blob is read by (the walk's step and a prompt worker
@@ -1181,6 +1189,12 @@ impl Filler {
     /// # Safety
     /// Owner core.
     pub(crate) unsafe fn serve(&self, model: &super::Model<'_>) {
+        // The worker has exclusive use of the reader while it fetches PLE.
+        if self.fills.ple_quiet.load(Ordering::Acquire)
+            != self.fills.ple_round.load(Ordering::Acquire)
+        {
+            return;
+        }
         let Some(reader) = (*self.reader.get()).as_mut() else {
             return;
         };
@@ -1194,17 +1208,9 @@ impl Filler {
             if fills.failed.load(Ordering::Acquire) != 0 {
                 return Ok(());
             }
-            // The PLE rows first: layer 0's walk waits on them.
-            if self.pump_ple(&mut *reader, super::runtime::now_ns)? {
+            // The independent activation probe uses the idle reader too.
+            if self.serve_ple(&mut *reader)? || self.inflight.get() != 0 {
                 return Ok(());
-            }
-            if self.inflight.get() != 0 {
-                return Ok(());
-            }
-            let round = fills.ple_round.load(Ordering::Acquire);
-            if self.ple_count.get() != 0 && fills.ple_ready.load(Ordering::Relaxed) != round {
-                fence(Ordering::SeqCst);
-                fills.ple_ready.store(round, Ordering::Release);
             }
             // The Expert request: its blobs together on every free lane.
             unsafe { self.pump_request(model, &mut *reader, super::runtime::now_ns) }?;
@@ -1316,6 +1322,7 @@ pub(crate) struct Walk<'a> {
     inner: usize,
     formats: [LayerFormat; MAX_LAYERS],
     fills: *const Fills,
+    filler: *const Filler,
     /// The RAM tier, read for the blobs it already holds (`slot_of`).
     tier: *const modelos_core::memory::tier::RamTier,
     scratch: *mut Scratch,
@@ -1446,6 +1453,7 @@ impl<'a> Walk<'a> {
             inner,
             formats,
             fills: &filler.fills,
+            filler,
             tier: &filler.tier,
             scratch,
             helpers: 0,
@@ -1704,6 +1712,10 @@ impl Walk<'_> {
     /// Pending keeps the AP available to its other registered queues.
     fn walk_round(&mut self, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         use core::task::Poll;
+        match unsafe { (*self.filler).prefetch_ple() } {
+            Poll::Ready(Ok(())) => {}
+            other => return other,
+        }
         let steps = (args & 0xffff) as u32;
         let round = args & !0xffff;
         let fills = unsafe { &*self.fills };
@@ -1739,6 +1751,10 @@ impl Walk<'_> {
         use core::task::Poll;
         // Safety: the owner keeps the body in its charged scratch, unchanged
         // but for the worker's own cells, until this Op's completion drains.
+        match unsafe { (*self.filler).prefetch_ple() } {
+            Poll::Ready(Ok(())) => {}
+            other => return other,
+        }
         let body = unsafe { &*(args as *const super::runtime::PromptBody<'_>) };
         let (k, layers) = body.progress();
         if k >= layers {
@@ -1751,11 +1767,6 @@ impl Walk<'_> {
         if let Err(error) = unsafe { body.step(self, k) } {
             return Poll::Ready(Err(error));
         }
-        if k == 0 {
-            if let Err(error) = self.wait_ple() {
-                return Poll::Ready(Err(error));
-            }
-        }
         body.advance(k + 1);
         fence(Ordering::SeqCst);
         unsafe { &*self.flag }.store(k + 1, Ordering::Release);
@@ -1764,20 +1775,6 @@ impl Walk<'_> {
         } else {
             Poll::Pending
         }
-    }
-    /// Layer 0's release lets layer 1 read the `ple` port: wait for the
-    /// round's PLE rows to land first.
-    fn wait_ple(&self) -> Result<()> {
-        self.mark(0, 6, 0);
-        let fills = unsafe { &*self.fills };
-        let want = fills.ple_round.load(Ordering::Acquire);
-        while fills.ple_quiet.load(Ordering::Acquire) != want {
-            core::hint::spin_loop();
-        }
-        if fills.failed.load(Ordering::Acquire) != 0 {
-            return Err(Error::Engine);
-        }
-        Ok(())
     }
     /// Raise a prompt layer's `flag_a`: its groups' run is recorded.
     pub(crate) fn prompt_groups_ready(&self, layer: u32) {
@@ -1902,9 +1899,6 @@ impl Walk<'_> {
             unsafe {
                 (*self.flag_a).store(step + 1, Ordering::Release);
                 (*self.flag_b).store(step + 1, Ordering::Release);
-            }
-            if step == 0 {
-                self.wait_ple()?;
             }
             self.mark(step, 5, 0);
             return Ok(());
@@ -2040,9 +2034,6 @@ impl Walk<'_> {
             let spent = super::runtime::now_ns().saturating_sub(filled);
             fills.pool_ns.fetch_add(spent, Ordering::Relaxed);
             fills.pool_jobs.fetch_add(cpu as u64, Ordering::Relaxed);
-        }
-        if step == 0 {
-            self.wait_ple()?;
         }
         self.mark(step, 5, missed);
         fence(Ordering::SeqCst);
