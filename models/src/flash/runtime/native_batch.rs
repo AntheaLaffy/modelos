@@ -200,12 +200,11 @@ impl<'a> FlashSlot<'a> {
         let mut commits = [Commit {
             version: core::ptr::null_mut(),
             tokens: core::ptr::null(),
-            rows: 0,
             keep: 0,
             position: 0,
         }; MAX_REQUESTS];
-        // Validate every destination and live Request before Memory's single
-        // all-record validation/write. Released Requests still consume inputs.
+        // Resolve every live Request before publishing the batch.
+        // Released Requests still consume inputs.
         for (index, group) in plan.groups[..plan.count].iter().flatten().enumerate() {
             let record = unsafe { frame.version_record(group.bank as u32) };
             let end = group
@@ -224,14 +223,11 @@ impl<'a> FlashSlot<'a> {
             commits[index] = Commit {
                 version: record,
                 tokens: tokens[group.first as usize..].as_ptr().cast(),
-                rows: group.rows,
                 keep: group.rows,
                 position: u64::from(group.work.position),
             };
         }
-        if unsafe { state::commit_batch(commits.as_ptr(), plan.count as u32) } != 0 {
-            return Err(Error::Invalid);
-        }
+        unsafe { state::commit_batch(commits.as_ptr(), plan.count as u32) };
         for group in plan.groups[..plan.count].iter().flatten() {
             frame.history().append(
                 group.bank as u32,

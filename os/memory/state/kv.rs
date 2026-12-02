@@ -630,7 +630,7 @@ impl KvReservation {
         self.writer.set(Some(Writer { step, position, rows }));
     }
     /// Form a Commit for the exact writer after its Step has fenced. The caller
-    /// retains the token view through commit_batch, which validates the batch.
+    /// retains the admitted token view through commit_batch.
     pub fn commit_item(&self, done: &CompletedStep<'_>, tokens: &[i32], keep: u32) -> Result<Commit> {
         if !done.succeeded() || !done.was_accepted() {
             return Err(Error::Invalid);
@@ -639,7 +639,6 @@ impl KvReservation {
         Ok(Commit {
             version: self.version.get(),
             tokens: tokens.as_ptr(),
-            rows: w.rows,
             keep,
             position: u64::from(w.position),
         })

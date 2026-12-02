@@ -272,7 +272,7 @@ fn mtp_attention_keeps_dense_source_operands_and_checks_all_bindings_before_laun
                 model
                     .slot_schema(bank.selected())
                     .unwrap()
-                    .address(s.key, 4)
+                    .address(s.key)
                     .unwrap()
             );
             assert_eq!(
@@ -280,7 +280,7 @@ fn mtp_attention_keeps_dense_source_operands_and_checks_all_bindings_before_laun
                 model
                     .slot_schema(bank.selected())
                     .unwrap()
-                    .address(s.page_table_va, 4)
+                    .address(s.page_table_va)
                     .unwrap()
             );
             let mut bad = Vec::new();

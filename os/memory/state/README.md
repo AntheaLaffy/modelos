@@ -2,8 +2,8 @@
 
 `Version`, `initialize`, `copy_version` and `commit_batch` are the canonical
 state publication interface. `Commit(n_keep)` tracks consumed input history,
-never generated output. The unused C ABI names are removed; existing Rust
-validation/lineage semantics are preserved. `Region`, `SchemaWorkspace` and
+never generated output. The owner validates device-returned counts and tokens
+at readback; Commit directly publishes its constructed records. `Region`, `SchemaWorkspace` and
 `Bank` describe model-declared extents without interpreting them. The model
 owns schema decoding; the GPU CopyPlan accepts the resulting Regions and
 the prefix snapshot retains the declared frame and its exact Object pin.
@@ -18,7 +18,7 @@ COW prefix sharing, GPU initialization or a second cache/allocator.
 `PoolSource` adapts admission/release to that same pool and ObjectMemory table;
 it has no execution or polling callback. Initializing a fresh logical Version
 requires a provider proof that the physical pool initialization already fenced.
-Model adapters use the same public validation/whole-batch Commit ports; no
+Model adapters use the same whole-batch Commit port; no
 architecture-specific state publisher lives in Memory. Native stores these pins in its charged Inputs arena and publishes its original
 canonical batch only after the matching Step drains.
 

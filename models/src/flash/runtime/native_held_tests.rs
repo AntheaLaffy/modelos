@@ -97,9 +97,9 @@ with patch.object(flash_image,'directory',configured):
             let request=slot.requests[i].as_ref().unwrap();
             let commit=modelos_core::memory::state::Commit {
                 version:record,tokens:request.prompt.as_ptr().cast(),
-                rows:request.frontier,keep:request.frontier,position:0,
+                keep:request.frontier,position:0,
             };
-            assert_eq!(unsafe {modelos_core::memory::state::commit_batch(&commit,1)},0);
+            unsafe {modelos_core::memory::state::commit_batch(&commit,1)};
             frame.published(i as u32);
         }
         assert_eq!(slot.reserve(work(99,99),&[5,6,7],5),Err(Error::Capacity));

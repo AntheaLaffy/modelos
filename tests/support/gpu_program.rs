@@ -245,7 +245,7 @@ pub fn publish_kv(
         panic!("the modeled KV writer must complete");
     };
     let record = lease.commit_item(&done, tokens, keep).unwrap();
-    assert_eq!(unsafe { commit_batch(&record, 1) }, 0);
+    unsafe { commit_batch(&record, 1) };
     unsafe { lease.release_writer_after_fence() };
 }
 

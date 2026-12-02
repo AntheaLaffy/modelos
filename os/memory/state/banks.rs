@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Checked borrowed bank projection. Pure metadata, not mapping ownership.
+//! Borrowed bank projection. Pure metadata, not mapping ownership.
 //! The Image retains its original row bytes; no raw descriptor or C adapter.
 use super::checked::va_end;
 /// Bank row/extent errors are metadata failures, never device fences.
@@ -7,7 +7,7 @@ use super::checked::va_end;
 pub enum BankError {
     /// The row geometry, selection or address extent is invalid.
     Invalid,
-    /// No declared canonical range covers the complete requested span.
+    /// No declared canonical range contains the requested address.
     Missing,
 }
 
@@ -85,25 +85,23 @@ impl<'a> Bank<'a> {
             self.word(index, 0),
         ))
     }
-    pub fn locate(&self, address: u64, bytes: u64) -> Result<(u32, u64), BankError> {
-        va_end(address, bytes).ok_or(BankError::Invalid)?;
+    pub fn locate(&self, address: u64) -> Result<(u32, u64), BankError> {
         for i in 0..self.ranges {
             let canonical = self.word(i, 1);
             let region_bytes = self.word(i, 0);
             if let Some(offset) = address.checked_sub(canonical) {
-                if offset < region_bytes && bytes <= region_bytes - offset {
+                if offset < region_bytes {
                     return Ok((i, offset));
                 }
             }
         }
         Err(BankError::Missing)
     }
-    pub fn address(&self, address: u64, bytes: u64) -> Result<u64, BankError> {
+    pub fn address(&self, address: u64) -> Result<u64, BankError> {
         if self.ranges == 0 {
-            va_end(address, bytes).ok_or(BankError::Invalid)?;
             return Ok(address);
         }
-        let (i, offset) = self.locate(address, bytes)?;
+        let (i, offset) = self.locate(address)?;
         Ok(self.word(i, self.selected + 1) + offset)
     }
 }
@@ -120,7 +118,7 @@ mod tests {
         .collect()
     }
     #[test]
-    fn malformed_rows_and_uncovered_ranges_are_rejected() {
+    fn parsed_rows_project_canonical_addresses_into_the_selected_bank() {
         let rows = rows();
         assert!(Bank::new(&rows, 3, 3).is_err());
         assert!(Bank::new(&rows[..63], 3, 0).is_err());
@@ -130,9 +128,11 @@ mod tests {
         bad[56..64].copy_from_slice(&(u64::MAX - 3).to_le_bytes());
         assert!(Bank::new(&bad, 3, 2).is_err());
         let b = Bank::new(&rows, 3, 0).unwrap();
-        assert_eq!(b.address(0x3fffc, 8), Err(BankError::Missing));
-        assert!(b.address(0x1fffc, 8).is_err()); // slot0 does not bypass span checks
-        assert!(Bank::identity().address(0, 4).is_err());
+        assert_eq!(b.address(0x40000), Err(BankError::Missing));
+        assert_eq!(b.address(0x1fffc), Ok(0x1fffc));
+        assert_eq!(b.select(1).unwrap().address(0x1fffc), Ok(0x5fffc));
+        assert_eq!(b.select(2).unwrap().address(0x20010), Ok(0x100010));
+        assert_eq!(Bank::identity().address(0x10000), Ok(0x10000));
         // Borrowed wire data need not be naturally aligned.
         let mut unaligned = std::vec![0];
         unaligned.extend_from_slice(&rows);

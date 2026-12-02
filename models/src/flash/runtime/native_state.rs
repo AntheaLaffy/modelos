@@ -156,7 +156,7 @@ pub(super) fn publish(
     };
     // These are actual immutable inputs, not target IDs or newly emitted text.
     let tokens = window.inputs().tokens();
-    commit_inputs(r, frame, tokens, tail.keep)?;
+    commit_inputs(r, frame, tokens, tail.keep);
     // The diagnostic trace (`modelos_core::log::trace`, off by default): the
     // original fenced head outputs and the accepted-prefix Commit of this
     // window, not a second inference or sampler.
@@ -227,7 +227,7 @@ fn publish_prefix(
     let end = r.position.checked_add(r.rows).ok_or(Error::Capacity)? as usize;
     let tokens = r.inputs.as_ref().ok_or(Error::State)?.tokens;
     let answer = request.prompt[end];
-    commit_inputs(r, frame, tokens, r.rows)?;
+    commit_inputs(r, frame, tokens, r.rows);
     request.bank = Some(r.bank);
     request.frontier = end as u32;
     request.draft_count = 0;
@@ -265,18 +265,14 @@ fn commit_inputs(
     frame: &NativeExecutionFrame<'_>,
     tokens: &[u32],
     keep: u32,
-) -> Result<()> {
+) {
     let record = unsafe { frame.version_record(r.bank as u32) };
     let item = Commit {
         version: record,
         tokens: tokens.as_ptr().cast(),
-        rows: r.rows,
         keep,
         position: u64::from(r.position),
     };
-    if unsafe { state::commit_batch(&item, 1) } != 0 {
-        return Err(Error::Invalid);
-    }
-    Ok(())
+    unsafe { state::commit_batch(&item, 1) };
 }
 

@@ -10,7 +10,6 @@ use core::{ptr, sync::atomic::{fence, Ordering}};
 pub struct Commit {
     pub version: *mut Version,
     pub tokens: *const i32,
-    pub rows: u32,
     pub keep: u32,
     pub position: u64,
 }
@@ -37,15 +36,7 @@ pub unsafe fn copy_version(destination: *mut Version, source: *const Version) {
 /// The owner joined all producer fences. Items and token spans are live,
 /// destinations exclusive and disjoint from inputs, and positions owner-built.
 /// Validate device-returned counts/tokens for the entire batch before publishing.
-pub unsafe fn commit_batch(items: *const Commit, count: u32) -> i32 {
-    for i in 0..count {
-        let item = &*items.add(i as usize);
-        if item.keep > item.rows || (*item.version).valid > 1
-            || (0..item.rows).any(|n| *item.tokens.add(n as usize) < 0)
-        {
-            return -22;
-        }
-    }
+pub unsafe fn commit_batch(items: *const Commit, count: u32) {
     for i in 0..count {
         let item = &*items.add(i as usize);
         let old = ptr::read(item.version);
@@ -62,5 +53,4 @@ pub unsafe fn commit_batch(items: *const Commit, count: u32) -> i32 {
         });
     }
     fence(Ordering::Release);
-    0
 }

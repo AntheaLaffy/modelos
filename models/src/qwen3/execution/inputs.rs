@@ -323,12 +323,7 @@ impl<'a> Inputs<'a> {
                 .map_err(kv_error)?;
             records.add(i).write(record);
         }
-        match commit_batch(records, self.assigned as u32) {
-            0 => {}
-            -22 => return Err(Error::Invalid),
-            -75 => return Err(Error::Capacity),
-            _ => return Err(Error::Engine),
-        }
+        commit_batch(records, self.assigned as u32);
         for a in self.assignments() {
             a.reservation()
                 .release_writer_after_fence();

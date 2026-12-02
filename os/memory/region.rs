@@ -103,10 +103,8 @@ impl<'a> MemoryRegion<&'a Mapping> {
 }
 
 /// Coherent RAM retains its original allocator pin and CPU direct-map alias.
-pub enum CoherentRam {
-    Allocated {
-        lease: Option<Lease>,
-    },
+pub struct CoherentRam {
+    lease: Option<Lease>,
 }
 
 impl MemoryRegion<CoherentRam> {
@@ -169,7 +167,7 @@ impl MemoryRegion<CoherentRam> {
         Self {
             object: Some(object.id),
             offset: 0,
-            backing: CoherentRam::Allocated { lease: Some(lease) },
+            backing: CoherentRam { lease: Some(lease) },
             address: base,
             bytes: object.bytes,
         }
@@ -179,9 +177,7 @@ impl MemoryRegion<CoherentRam> {
     /// # Safety
     /// All CPU, GPU and DMA users of the old region have drained.
     pub unsafe fn into_lease(mut self) -> core::result::Result<Lease, (Error, Self)> {
-        match &mut self.backing {
-            CoherentRam::Allocated { lease, .. } => lease.take().ok_or((Error::Missing, self)),
-        }
+        self.backing.lease.take().ok_or((Error::Missing, self))
     }
 
     pub fn object(&self) -> ObjectId {
@@ -190,9 +186,7 @@ impl MemoryRegion<CoherentRam> {
 
     /// Borrow the original pin retained by this allocation.
     pub(crate) fn lease(&self) -> Result<&Lease> {
-        match &self.backing {
-            CoherentRam::Allocated { lease, .. } => lease.as_ref().ok_or(Error::Missing),
-        }
+        self.backing.lease.as_ref().ok_or(Error::Missing)
     }
 
     pub fn physical(&self) -> Range {
@@ -210,17 +204,13 @@ impl MemoryRegion<CoherentRam> {
     /// # Safety
     /// Every accepted hardware user has completed or been stopped by reset.
     pub unsafe fn retire(mut self) -> core::result::Result<(), (Error, Self)> {
-        match &mut self.backing {
-            CoherentRam::Allocated { lease } => {
-                if let Some(pin) = lease.take() {
-                    if let Err((error, pin)) = objects::with_memory(|m| m.try_unpin(pin)) {
-                        *lease = Some(pin);
-                        return Err((error, self));
-                    }
-                }
-                objects::object_free(self.object.unwrap()).map_err(|error| (error, self))
+        if let Some(pin) = self.backing.lease.take() {
+            if let Err((error, pin)) = objects::with_memory(|m| m.try_unpin(pin)) {
+                self.backing.lease = Some(pin);
+                return Err((error, self));
             }
         }
+        objects::object_free(self.object.unwrap()).map_err(|error| (error, self))
     }
 
     /// Preserve the same owner in its slot if retirement is refused.
@@ -239,9 +229,9 @@ impl MemoryRegion<CoherentRam> {
 
 impl CoherentRam {
     fn cpu_at(&self, at: u64) -> *mut u8 {
-        match self {
-            Self::Allocated { lease: Some(_), .. } => (objects::map_base() + at) as *mut u8,
-            Self::Allocated { lease: None, .. } => core::ptr::null_mut(),
+        match self.lease {
+            Some(_) => (objects::map_base() + at) as *mut u8,
+            None => core::ptr::null_mut(),
         }
     }
 }

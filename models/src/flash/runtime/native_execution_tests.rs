@@ -124,8 +124,8 @@ with patch.object(flash_image,'directory',configured):
         let record=unsafe { slot.native_execution.unwrap().version_record(0) };
         assert_eq!(unsafe { modelos_core::memory::state::initialize(record) },0);
         let inputs:Vec<_>=slot.prompt(work(1)).unwrap()[..16384].iter().map(|&t|t as i32).collect();
-        let commit=modelos_core::memory::state::Commit {version:record,tokens:inputs.as_ptr(),rows:16384,keep:16384,position:0};
-        assert_eq!(unsafe { modelos_core::memory::state::commit_batch(&commit,1) },0);
+        let commit=modelos_core::memory::state::Commit {version:record,tokens:inputs.as_ptr(),keep:16384,position:0};
+        unsafe { modelos_core::memory::state::commit_batch(&commit,1) };
         slot.native_execution.unwrap().published(0);
         let request=slot.requests[0].as_mut().unwrap();
         request.bank=Some(0);request.frontier=16384;

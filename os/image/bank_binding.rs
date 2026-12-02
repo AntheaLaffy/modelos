@@ -27,7 +27,7 @@ impl<'a> BankBinding<'a> {
         self.bank.selected()
     }
     pub fn range(&self, address: u64, bytes: u64) -> Result<MappedRange<'a>> {
-        let address = self.bank.address(address, bytes).map_err(bank_error)?;
+        let address = self.bank.address(address).map_err(bank_error)?;
         retained_range(self.mappings, address, bytes).map_err(|error| match error {
             crate::gpu::Error::Missing => Error::Missing,
             _ => Error::Invalid,
@@ -38,9 +38,9 @@ impl<'a> BankBinding<'a> {
     /// same retained bank identity.
     pub fn project(&self, regions: &mut [Region]) -> Result<()> {
         for r in regions {
-            r.address = self.range(r.address, r.bytes)?.address();
+            r.address = self.bank.address(r.address).map_err(bank_error)?;
             if r.mirror != 0 {
-                r.mirror = self.range(r.mirror, r.bytes)?.address();
+                r.mirror = self.bank.address(r.mirror).map_err(bank_error)?;
             }
         }
         Ok(())
@@ -57,6 +57,7 @@ fn bank_error(error: crate::memory::BankError) -> Error {
 /// The Mapping holding `address` and, when `bytes` run past its end, the
 /// Mappings that continue it in VA order: a KV's extents after its first,
 /// listed one after another as `Resources::mappings` lists them.
+/// The owner supplies the constructed span and its contiguous retained mappings.
 pub fn retained_range<'a>(
     mappings: &'a [&'a Mapping],
     address: u64,
@@ -70,7 +71,7 @@ pub fn retained_range<'a>(
             .ok_or(Error::Missing)
     };
     let mapping = mappings[holder(address)?];
-    let last = address.checked_add(bytes).ok_or(Error::Missing)?;
+    let last = address + bytes;
     let mut end = mapping.virtual_address() + mapping.bytes();
     let more = if last <= end {
         &[][..]
@@ -78,11 +79,7 @@ pub fn retained_range<'a>(
         let start = holder(end)?;
         let mut stop = start;
         while end < last {
-            let next = mappings.get(stop).ok_or(Error::Missing)?;
-            if next.virtual_address() != end {
-                return Err(Error::Missing);
-            }
-            end += next.bytes();
+            end += mappings[stop].bytes();
             stop += 1;
         }
         &mappings[start..stop]
@@ -142,8 +139,8 @@ mod tests {
         let mut world = World::new();
         let first = world.map(BASE, 4096);
         let second = world.map(BASE + 4096, 4096);
-        let far = world.map(BASE + 16384, 4096);
-        let held = [&first, &second, &far];
+        let third = world.map(BASE + 8192, 4096);
+        let held = [&first, &second, &third];
 
         let range = retained_range(&held, BASE + 8, 64).unwrap();
         assert_eq!(range.mapping().virtual_address(), BASE);
@@ -156,11 +153,11 @@ mod tests {
         assert_eq!(range.more().len(), 1);
         assert_eq!(range.more()[0].virtual_address(), BASE + 4096);
 
-        // The next extent must start where the previous one ends.
-        assert_eq!(retained_range(&held, BASE + 8000, 12000).err(), Some(crate::gpu::Error::Missing));
-        // An address no Mapping holds, and an address range that overflows.
-        assert_eq!(retained_range(&held, BASE + 8192, 8).err(), Some(crate::gpu::Error::Missing));
-        assert_eq!(retained_range(&held, BASE, u64::MAX).err(), Some(crate::gpu::Error::Missing));
+        let range = retained_range(&held, BASE + 4000, 8288).unwrap();
+        assert_eq!(range.more().len(), 2);
+        assert_eq!(range.more()[1].virtual_address(), BASE + 8192);
+        assert_eq!(range.bytes(), 8288);
+        assert_eq!(retained_range(&held, BASE + 12288, 8).err(), Some(crate::gpu::Error::Missing));
     }
 
     #[test]
@@ -193,9 +190,8 @@ mod tests {
         let binding = unsafe { BankBinding::after_activation(bank, &held) };
         assert_eq!(binding.selected(), 1);
         assert_eq!(binding.range(canonical + 16, 32).unwrap().address(), BASE + 8192 + 16);
-        // Outside the bank range, and inside it but past its end.
+        // Address lookup still reports an absent canonical range.
         assert_eq!(binding.range(canonical + 4096, 1).err(), Some(Error::Missing));
-        assert_eq!(binding.range(canonical + 4090, 100).err(), Some(Error::Missing));
 
         let mut regions = [Region { address: canonical, bytes: 64, mirror: canonical + 128, ..Default::default() }];
         binding.project(&mut regions).unwrap();

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual row storage, bank leases and Memory metadata; no device math/fences.
 use super::*;
-use modelos_core::{image::BankBinding, memory::Version, model::graph::Graph};
+use modelos_core::{image::BankBinding, model::graph::Graph};
 
 fn round<'a>(
     batch: &'a [Work],
@@ -121,7 +121,6 @@ pub(in crate::flash::runtime) fn exercise(
         frame.remember(bank, unsafe { record.read() });
     }
     let first = frame.saved_for(0).unwrap().version;
-    let second = frame.saved_for(1).unwrap().version;
     // Ready-phase fixture supplies frozen head IDs only, never model output
     // arithmetic or transport. Existing ABI tests cover physical Commit Calls.
     let target = unsafe { window.target_tokens(model.image().description().vocab) };
@@ -153,15 +152,7 @@ pub(in crate::flash::runtime) fn exercise(
             }
         }
     }
-    sample(&window, cpu, host_va, &[101, 102, 103]);
-    let bad = Version {
-        valid: 2,
-        ..second
-    };
-    unsafe {
-        frame.version_record(1).write(bad);
-    }
-    frame.remember(1, bad);
+    sample(&window, cpu, host_va, &[101, -1, 103]);
     slot.native = Some(round(&works, maps, plan, window));
     let mut output = [0xdeadbeef; 2];
     assert_eq!(slot.publish_native_batch(&mut output), Err(Error::Invalid));
@@ -169,10 +160,8 @@ pub(in crate::flash::runtime) fn exercise(
     let frame = slot.native_execution.unwrap();
     assert_eq!(unsafe { frame.version_record(0).read() }, first);
     assert!(frame.saved_for(0).is_some() && frame.saved_for(1).is_some());
-    unsafe {
-        frame.version_record(1).write(second);
-    }
-    frame.remember(1, second);
+    let window = slot.native.as_ref().unwrap().window.as_ref().unwrap();
+    sample(window, cpu, host_va, &[101, 102, 103]);
     slot.publish_native_batch(&mut output).unwrap();
     assert_eq!(output, [13, 22]);
     assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 2);
