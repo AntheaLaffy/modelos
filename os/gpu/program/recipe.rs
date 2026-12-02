@@ -66,9 +66,6 @@ impl<'a> Recipe<'a> {
         }
         Ok(at)
     }
-    fn entry_at(&self, index: u32) -> Result<usize> {
-        self.item(self.word(5)? as usize, self.word(3)?, index)
-    }
     fn name_at(&self, at: usize) -> Result<&'a [u8]> {
         let bytes = self.word(at + 1)? as usize;
         let end = at + self.word(at)? as usize;
@@ -91,7 +88,7 @@ impl<'a> Recipe<'a> {
         Ok(self.named(self.word(5)? as usize, self.word(3)?, name)?.0)
     }
     pub fn entry_name(&self, index: u32) -> Result<&'a [u8]> {
-        self.name_at(self.entry_at(index)?)
+        self.name_at(self.item(self.word(5)? as usize, self.word(3)?, index)?)
     }
 
     fn run(&self, at: usize, instructions: u32, regs: &mut [i128; REGISTERS]) -> Result<()> {
@@ -133,7 +130,7 @@ impl<'a> Recipe<'a> {
     /// Evaluate entry `entry` for `args` and write each address of `addresses`
     /// at the offsets its frame names.
     pub fn launch(&self, entry: u32, args: &[i64], addresses: &[u64]) -> Result<Launch> {
-        let e = self.entry_at(entry)?;
+        let e = self.item(self.word(5)? as usize, self.word(3)?, entry)?;
         let f = self.item(FRAMES_AT, self.word(2)?, self.word(e + 2)?)?;
         let (bytes, arguments, constants, instructions) =
             (self.word(f + 1)? as usize, self.word(f + 2)? as usize, self.word(f + 4)?, self.word(f + 5)?);
