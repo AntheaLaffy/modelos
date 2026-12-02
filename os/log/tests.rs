@@ -283,7 +283,7 @@ fn a_rejected_summary_can_retry_after_sent_storage_is_reclaimed() {
 }
 
 #[test]
-fn admission_stays_in_ram_until_the_existing_retirement_flush() {
+fn a_rare_note_flushes_deferred_admission_and_round_in_order() {
     let _guard = RING_TEST.lock().unwrap_or_else(|e| e.into_inner());
     empty();
     let admission = b"ROLE_REQUEST_ADMITTED session=1\n";
@@ -295,13 +295,13 @@ fn admission_stays_in_ram_until_the_existing_retirement_flush() {
     assert!(received.is_empty(), "admission performs no serial flush");
     assert_eq!(recorded(), admission);
     ring::record(b"original-round-fence\n");
-    super::record_note(b"ROLE_REQUEST_RETIRED session=1\n", || {
+    super::record_note(b"ROLE_RARE_EVENT session=1\n", || {
         received.extend_from_slice(recorded());
         empty();
     });
     assert_eq!(
         received,
-        b"ROLE_REQUEST_ADMITTED session=1\noriginal-round-fence\nROLE_REQUEST_RETIRED session=1\n"
+        b"ROLE_REQUEST_ADMITTED session=1\noriginal-round-fence\nROLE_RARE_EVENT session=1\n"
     );
     assert_eq!(dropped(), 0);
     assert!(recorded().is_empty());

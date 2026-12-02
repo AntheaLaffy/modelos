@@ -169,9 +169,9 @@ unsafe fn stamp() {
 ///
 /// A decode round's serial line costs about 225 bytes on COM1, two port exits
 /// each, and a round happens per token, so printing every one puts the port
-/// in the token's path. `record` keeps the bytes in RAM instead; `flush`
-/// writes them at retirement or failure. The same owner can also transmit
-/// one ready FIFO batch while a compute/copy fence is pending.
+/// in the token's path. `record` keeps the bytes in RAM instead; each serving
+/// pass transmits one ready FIFO batch. Direct output and a full ring flush
+/// preceding bytes without changing their order.
 ///
 /// The same serialized owner appends and transmits, so the ring needs no
 /// lock: HEAD/TAIL retain exactly the bytes not yet sent.
@@ -225,7 +225,7 @@ pub mod ring {
         finish_partial_with(|| flush());
     }
 
-    /// At most one FIFO batch, without spinning, while compute/copy is pending.
+    /// At most one FIFO batch per serving pass, without spinning.
     /// # Safety
     /// The existing serialized owner retains the UART and ring storage.
     pub unsafe fn poll_serial() {
@@ -379,8 +379,8 @@ fn record_deferred_note(line: &[u8], mut flush: impl FnMut()) {
 }
 
 /// Keep an ordinary admission in the same RAM ring as its model rounds.
-/// Retirement/failure retains the existing flush; a full ring first drains
-/// preceding evidence. No allocation, separate writer or missing event.
+/// The serving pass drains ready batches; a full ring first flushes preceding
+/// evidence. No allocation, separate writer or missing event.
 pub fn defer_note(label: &[u8], values: &[(&[u8], u64)]) {
     #[cfg(all(feature = "kernel", target_os = "none"))]
     {

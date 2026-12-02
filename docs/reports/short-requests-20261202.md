@@ -195,3 +195,86 @@ the same check subsequently passed without any source change. Both logs are
 retained in `coordinator/pod-agents/short-perf/verification/timeline-41/` in the
 local workspace state. This continuation has production delta 0; the two prior
 runtime fixes together removed 12 production lines, excluding tests.
+
+
+## Checks 43/44: remaining request time and UART retirement
+
+Existing receipts, without rerunning a scene, were added to the CSV (600 ->
+630 rows). The previous 600 rows are field-for-field unchanged. The complete
+15-request profiles from each job, their original log line numbers and all six
+profile timing fields are in `results/short-requests-phases-20261202.json`.
+
+| Check | Measured commit | Date UTC | 64/1 latency median, all five | Later four | Later-four TTFT | Owner wall | Device interval |
+|---|---|---|---:|---:|---:|---:|---:|
+| 43 | 925ff9e6f | 2026-12-02T13:09 | 3.516697 | 3.476888 | 3.440844 | 2.139850 | 1.880448 |
+| 44 | 878cd9845 | 2026-12-02T14:30 | 3.542742 | 3.537502 | 3.499082 | 2.209931 | 1.880960 |
+
+The all-five medians reproduce the task's 3.517/3.543 ms figures. The first
+request is retained separately in the JSON/CSV: 7.974890/7.922082 ms latency/TTFT
+in check 43, and 7.865597/7.809385 ms in check 44. The approved measured record
+remains 2.279918 ms at a885b9082. Neither it nor any other record was rerun or
+reclassified.
+
+`ROLE_ROUND_PROFILE.wall_ns` is not just GPU waiting time. At both measured
+commits, `platform::entry` captures `now` before `stage::pass_once`; serving
+then admits before `engine::pass_once`. `owner_loop::pass` uses that same
+`now` for `posted_at` when it submits, and the `now` of the completion pass
+for the other endpoint. Consequently wall includes serving/admission and
+preparation in the post pass, intermediate polling passes and device work;
+it excludes the completion pass's later retirement/framing work. Device
+`kernel_ns` spans the recorded Program, including its ordered COPY/launch and
+sampler work. It is not an isolated matrix-kernel timer.
+
+| Request stage | Current source and existing timing boundary | Measured-source a885b9082 path |
+|---|---|---|
+| HTTP receive and parse | `net::stack::poll` -> `serve::read`; client headers are 1.279500/1.421000 ms later-four medians, including client send, TCP, admission and initial submission. No separate receive CPU timestamp is retained. | `mos_net_poll` -> `receive_one` -> `parse_header`; same direct tap/vhost TCP network in the launch receipt. |
+| Tokenize and admit | `retain_wire` -> `text_binding::open` -> upstream `encode_batch`/adopt -> `engine::admit` -> private KV reservation and prefix lookup; encoded bytes survive capacity retries. These occur within the initial wall pass; there are no independent stage timers in these receipts. | `parse_body` posts upstream `mos_text_http_prepare` to the text worker; `poll_text` adopts its wire before `admit`/`mos_admit_batch`. The upstream text encoder also uses `encode_batch`. |
+| Step construction and submission | Planner -> `prepare_program_step` -> geometry-cache lookup -> per-slot metadata and COPY operand binding -> GPU post. At 925ff9e6f same-slot coherent command storage is retained; current main also uses the common Program Step. No per-request re-recording or full descriptor reupload is needed on a cache hit. | Owner `post_step` -> `mos_submit` with existing native command production. The earlier approved source and later Rust rewrite are different source paths, so a call-count difference alone supplies no latency amount. |
+| GPU and sampling | Recorded target Program includes the original sampler, then its actual completion/readback is polled. Later-four device medians are 1.880448/1.880960 ms. No kernel is changed. | Original target native Program and sampler; the approved receipt has no per-request device interval to subtract from these. |
+| Poll and retirement | Later-four owner-wall medians are 2.139850/2.209931 ms. Per-request wall-minus-device median is 0.259930/0.327371 ms. These residuals include preparation, submission, observation and intervening work, not just CPU waiting. `fill/copy/cpu/wait` are recorded zero for every one-token round here; zero does not establish zero cost for those phases. | `poll_step` -> `mos_poll` -> raw output queue -> acknowledgement; no ordinary per-round serial flush in the owner HTTP loop. |
+| Decode and reply | `serve::drain` writes headers, decodes/frames one final SSE event, writes its terminal marker, flushes the original transport, then releases the Request. Later-four first-token-to-stream-end medians are 0.036610/0.036521 ms. These host intervals do not isolate server decode CPU time. | `event_one` -> `mos_owner_text_event`, `send_one` -> network flush; terminal text and Request cleanup use their existing output queue. |
+| Diagnostics after reply | Before this deletion, terminal release also synchronously called `ring::flush`; the serialized owner could not return to receive/admit until all retained UART bytes were sent. The C owner has no corresponding per-request diagnostic drain. | No UART flush in `release_request` or `send_one` on ordinary successful requests. |
+
+For each request the recorded latency minus wall is 1.253534-1.377041 ms in
+check 43's later four and 1.311548-1.416792 ms in check 44's later four.
+These are arithmetic residuals between different timing boundaries: they
+contain transport/client work outside the owner window and completion-pass
+work after its timestamp. They are not an independently measured server stage.
+Headers overlap the wall interval, so adding headers + wall is incorrect.
+The old source has no corresponding per-request wall or receive/return clock,
+which prevents assigning the entire 1.236779/1.262824 ms all-five median gap
+from 2.279918 ms to an individual function from these records alone.
+
+One concrete additional wait is removed: terminal HTTP retirement no longer
+synchronously empties the UART ring. The completion pass appends its new
+220-byte round profile after its last pending-fence poll, so even an otherwise
+empty ring owes at least 14 batches at the observed 16-byte FIFO credit; this
+is a call/byte count, not a measured UART duration. The existing `poll_serial` call is moved
+from two engine-fence branches into the serving pass after transport drainage.
+It advances at most one ready FIFO batch per pass, also during idle passes and
+between requests. A UART without credit returns immediately. This uses the
+same ring, transmitter and byte order, retains all admission/round/prefix
+records, and introduces no thread, buffer or timing threshold. Direct rare
+output, failure output and full-ring flush behavior remain available. The
+change removes the retirement wait as code behavior; its contribution to
+physical request latency still needs the requested short-request device
+receipt. No numerical speedup is assigned to it.
+
+Host verification at d6b1c7076 before the deletion: server tests 37/37 and
+log tests 15/15 in both ordinary and kernel configurations. After the deletion,
+server 37/37, log 15/15 and Instance 34/34 tests pass in both configurations; all four
+os/models `cargo test --no-run --lib --tests` checks and the real release role
+build pass. Existing ring tests cover a busy UART returning no bytes, partial
+FIFO drainage, compaction, byte order and direct output finishing a partial
+line. Existing server tests cover partial writes, terminal flush/release retry,
+framing and decoder lifetime. Logs are retained in the workspace at
+`coordinator/pod-agents/short-perf/verification/serial-20261202/`.
+
+The remaining work is physical confirmation of this named retirement wait and
+further attribution of the residual outside the owner timing window. The
+available receipts do not contain the separate HTTP/tokenize/admit/build/
+submit/sample/reply clocks needed for a unique numerical partition. The
+single requested physical scenario is short-requests-modelos, comparing this
+change with its parent while retaining headers, TTFT, all round fields and
+serial record order. No benchmark setting, README, paper, design, kernel or
+Image is changed by this continuation.

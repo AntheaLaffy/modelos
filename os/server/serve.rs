@@ -584,10 +584,6 @@ pub fn drain(
             .flatten()
         {
             release(connection.instance, event)?;
-            #[cfg(all(feature = "kernel", target_os = "none"))]
-            unsafe {
-                crate::log::ring::flush()
-            };
             connection.released += 1;
             connection.live = connection.live.saturating_sub(1);
             // Each row owns one decoder. The first row ID may already have

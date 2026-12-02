@@ -260,6 +260,9 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     ).is_ok_and(|written| written > 0);
     #[cfg(not(all(feature = "kernel", not(test))))]
     let drained = false;
+    // Advance diagnostics even between requests, without waiting for UART credit.
+    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+    crate::log::ring::poll_serial();
     matches!(pass, Ok(done) if done.active()) || served || drained
 }
 

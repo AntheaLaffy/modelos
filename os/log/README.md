@@ -2,8 +2,10 @@
 
 `log` is the one owner-core serial, formatting and deferred-ring interface.
 `write_byte`/`write_str` use the original polled UART; `put`/`put_hex` format into
-caller storage; `ring::record` defers existing diagnostic lines until a drained
-request calls `flush`. Overflow drops whole lines and retains its count.
+caller storage; `ring::record` retains diagnostic lines while the serving pass
+advances one ready UART batch, including between requests. Request retirement
+does not wait for the port. Direct output and a full deferred ring still flush
+preceding bytes in order. Overflow drops whole lines and retains its count.
 
 Dependencies are core atomics and the actual UART port. No clock, allocator,
 model policy or second output implementation lives here. The boot envelope
