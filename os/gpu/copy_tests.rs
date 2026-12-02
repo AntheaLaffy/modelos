@@ -96,8 +96,8 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
             // bootstrap handoff fixture. The retained Mapping/pin is real.
             gpu.prepare(
                 unsafe {
-                    Submission::copy(
-                        keys[i],
+                    Submission::new(
+                        keys[i], false,
                         crate::memory::MemoryRegion::mapped(&map, i as u64 * 64, 32),
                         &signals[i],
                         11,

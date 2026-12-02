@@ -176,8 +176,8 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         let timing = crate::gpu::program::Timing::after_mapping(
             MappedRange::new(&maps[2], 2048, 32), reports,
         );
-        mover.prepare_gpu(Submission::copy(
-            key, MemoryRegion::mapped(&maps[2], 0, 16), signal, 1, &live,
+        mover.prepare_gpu(Submission::new(
+            key, false, MemoryRegion::mapped(&maps[2], 0, 16), signal, 1, &live,
         ).with_timing(timing));
         let program = Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings };
         let ticket = Ticket { step: 8, op: 0 };

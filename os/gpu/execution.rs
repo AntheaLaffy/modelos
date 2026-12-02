@@ -47,32 +47,9 @@ impl<'a> Submission<'a> {
     /// producer, allocation, alias and mapping until all of that Step drains,
     /// including on cancellation or dropping the adapter. The owner constructs
     /// encodable commands and disjoint output/flag ranges.
-    /// A timeout is not a release fence.
+    /// A timeout is not a release fence. With `needs_compute` false, commands
+    /// contain no compute methods/QMDs and may run on either inherited engine role.
     pub unsafe fn new(
-        key: Key,
-        push: MemoryRegion<&'a Mapping>,
-        release: &'a UnsafeCell<u32>,
-        value: u32,
-        mappings: &'a [&'a Mapping],
-    ) -> Self {
-        Self::commands(key, true, push, release, value, mappings)
-    }
-
-    /// An original transfer or host-control Program may run on either inherited engine role.
-    /// # Safety
-    /// The command and operand owners, visibility, and final release satisfy
-    /// new()'s contract. The command words contain no compute methods/QMDs.
-    pub unsafe fn copy(
-        key: Key,
-        push: MemoryRegion<&'a Mapping>,
-        release: &'a UnsafeCell<u32>,
-        value: u32,
-        mappings: &'a [&'a Mapping],
-    ) -> Self {
-        Self::commands(key, false, push, release, value, mappings)
-    }
-
-    fn commands(
         key: Key,
         needs_compute: bool,
         push: MemoryRegion<&'a Mapping>,

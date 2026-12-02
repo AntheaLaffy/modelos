@@ -283,8 +283,8 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     /// Original GpuDevice submission. Its borrow holds this owner while posted.
     pub fn submission(&self) -> Submission<'_> {
         unsafe {
-            Submission::copy(
-                self.key,
+            Submission::new(
+                self.key, false,
                 self.storage.push.commands(0, self.modules.layout.push_words),
                 self.storage.signal_cpu,
                 self.storage.value,

@@ -192,8 +192,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         bindings: 7,
     };
     let submission = unsafe {
-        Submission::copy(
-            key,
+        Submission::new(
+            key, false,
             modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4),
             release,
             17,
@@ -247,8 +247,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     clear_device
         .prepare(
             unsafe {
-                Submission::copy(
-                    key,
+                Submission::new(
+                    key, false,
                     modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4),
                     release,
                     23,
@@ -312,13 +312,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let mut model = GpuDevice::new(compute);
     let loan_key = Key { segment: 20, ..key };
     let publish = |compute| unsafe {
-        let make = if compute {
-            Submission::new
-        } else {
-            Submission::copy
-        };
-        make(
-            loan_key,
+        Submission::new(
+            loan_key, compute,
             modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4),
             release,
             23,

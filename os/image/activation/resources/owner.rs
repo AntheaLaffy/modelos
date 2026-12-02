@@ -1819,7 +1819,7 @@ impl<'c> Resources<'c> {
             bindings: self.id,
         };
         let push = crate::memory::MemoryRegion::mapped(maps[own + 3], 0, words as u64 * 4);
-        let submission = Submission::copy(key, push, signal, 1, maps);
+        let submission = Submission::new(key, false, push, signal, 1, maps);
         body.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(submission);
         let device = body.gpu_device();
         body.step.as_mut().ok_or(Error::State)?.append(Node { device, op: Op::Gpu { program: key.program, segment: 0, bindings: key.bindings }, after: 0 })?;

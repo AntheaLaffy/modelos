@@ -240,7 +240,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     // Each Program is prepared only after the prior ticket's actual fence.
     for i in 0..4 {
         device.prepare(unsafe {
-            Submission::new(key(i), MemoryRegion::mapped(&mapping, i as u64 * 32, 32),
+            Submission::new(key(i), true, MemoryRegion::mapped(&mapping, i as u64 * 32, 32),
                 &words[i], 7, &mappings)
         }).unwrap();
         let mut step = Step::new(81 + i as u64, &nodes[i..i + 1], &[]).unwrap();
@@ -331,7 +331,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     // copy payload. The actual GPU program end supplies this release in use.
     let submission = unsafe {
         Submission::new(
-            key(0),
+            key(0), true,
             MemoryRegion::mapped(&push, 0, (words as u64) * 4),
             &release_word,
             9,

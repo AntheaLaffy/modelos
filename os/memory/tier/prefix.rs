@@ -870,8 +870,8 @@ impl Store {
                     segment: u32::MAX,
                     bindings: op.ticket,
                 };
-                let submission = Submission::copy(
-                    key,
+                let submission = Submission::new(
+                    key, false,
                     crate::memory::MemoryRegion::mapped(cmd_map, commands_at, (words as u64) * 4),
                     signal,
                     1,
