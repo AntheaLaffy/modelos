@@ -93,6 +93,8 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                 for rows in [1, 3, 8].into_iter().filter(|&n| n <= capacity) {
                     for position in [0, 3, 4096] {
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
+                        // The PLE worker owns its output, which row preparation preserves.
+                        unsafe { cpu.add(layout.ple.offset as usize).write(0x7b) };
                         let frame = unsafe {
                             NativeInputFrame::initialize(
                                 layout,
@@ -106,6 +108,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                         }
                         .unwrap();
                         assert_eq!(frame.rows(), rows);
+                        assert_eq!(unsafe { cpu.add(layout.ple.offset as usize).read() }, 0x7b);
                         let places = InputPlaces(&frame);
                         let ids = unsafe {
                             core::slice::from_raw_parts(

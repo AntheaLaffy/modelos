@@ -112,9 +112,13 @@ impl NativeWindowLayout {
         for (layer, bytes) in frames.chunks_exact_mut(core::mem::size_of::<NativeLayerFrame<'_>>()).enumerate() {
             let part = NativeLayerLayout::new(model, layer as u32, self.capacity)?;
             let (layer_cpu, tail) = layers.split_at_mut(part.host.size());
-            part.initialize_graphs(model, layer_cpu)?;
+            let graphs = part.initialize_graphs(model, layer_cpu)?;
             layers = tail;
-            unsafe { core::ptr::addr_of_mut!((*bytes.as_mut_ptr().cast::<NativeLayerFrame<'_>>()).layout).write_unaligned(part) };
+            unsafe {
+                let frame = bytes.as_mut_ptr().cast::<NativeLayerFrame<'_>>();
+                core::ptr::addr_of_mut!((*frame).layout).write(part);
+                core::ptr::addr_of_mut!((*frame).graphs).write(graphs);
+            }
         }
         native_ple::decode_ple(
             model,
@@ -299,16 +303,16 @@ impl<'a> NativeWindowFrame<'a> {
             cpu = tail;
             consumed += h.bytes;
             device_at += d.bytes;
-            frames
-                .add(layer as usize)
-                .write(NativeLayerFrame::initialize(
-                    part,
-                    inputs.rows(),
-                    self_commit,
-                    bytes,
-                    range(host, h)?,
-                    range(device, d)?,
-                )?);
+            // The immutable graphs were parsed once at activation. Only the
+            // active row geometry and mapped views change between Steps.
+            let graphs = core::ptr::addr_of!((*frames.add(layer as usize)).graphs).read();
+            let mut offsets = [0; MAX_BUFFERS];
+            graphs[usize::from(self_commit)].layout(inputs.rows(), &mut offsets)?;
+            bytes.as_mut_ptr().add(part.keep().offset as usize).cast::<u32>().write(1);
+            frames.add(layer as usize).write(NativeLayerFrame {
+                layout: part, rows: inputs.rows(), graphs, self_commit, offsets,
+                host: range(host, h)?, device: range(device, d)?,
+            });
         }
         let (_, cpu) = cpu.split_at_mut((layout.ple_graph.offset - consumed) as usize);
         let (ple_bytes, cpu) = cpu.split_at_mut(layout.ple_graph.bytes as usize);

@@ -88,14 +88,18 @@ impl NativeLayerLayout {
             keep,
         })
     }
-    pub(super) fn initialize_graphs(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
+    pub(super) fn initialize_graphs<'a>(&self, model: &Model<'_>, cpu: &'a mut [u8]) -> Result<[Graph<'a>; 2]> {
         if cpu.len() != self.host.size() { return Err(Error::Invalid); }
         let graphs = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
         graphs.fill(0);
         for (variant, bytes) in graphs.chunks_exact_mut(arch::GRAPH_BYTES).enumerate() {
             native_layer::decode_layer(model, self.layer, variant != 0, bytes)?;
         }
-        Ok(())
+        let first = Graph::parse(&graphs[..arch::GRAPH_BYTES])?;
+        let second = if graphs.len() > arch::GRAPH_BYTES {
+            Graph::parse(&graphs[arch::GRAPH_BYTES..])?
+        } else { first };
+        Ok([first, second])
     }
     pub fn keep(&self) -> Span {
         self.keep
@@ -106,82 +110,26 @@ impl NativeLayerLayout {
 /// is initialized metadata; it grants no Expert lease or transfer receipt.
 pub(crate) struct NativeLayerFrame<'a> {
     pub(super) layout: NativeLayerLayout,
-    rows: u32,
-    graph: Graph<'a>,
-    host: MappedRange<'a>,
-    device: MappedRange<'a>,
+    pub(super) rows: u32,
+    pub(super) graphs: [Graph<'a>; 2],
+    pub(super) self_commit: bool,
+    pub(super) offsets: [u64; MAX_BUFFERS],
+    pub(super) host: MappedRange<'a>,
+    pub(super) device: MappedRange<'a>,
 }
 impl<'a> NativeLayerFrame<'a> {
-    /// # Safety
-    /// Host is the MMU-fenced alias of exactly these charged CPU bytes; device
-    /// is the layer's exclusive charged frame. The layout belongs to this
-    /// immutable Model. All earlier readers/writers/Commit uses have drained.
-    /// Hold both Objects, mappings and CPU bytes through every accepted reader,
-    /// including cancellation and error. initialize_graphs ran before
-    /// binding; this initializes mutable records and no device data.
-    pub unsafe fn initialize(
-        layout: NativeLayerLayout,
-        rows: u32,
-        self_commit: bool,
-        cpu: &'a mut [u8],
-        host: MappedRange<'a>,
-        device: MappedRange<'a>,
-    ) -> Result<Self> {
-        if rows == 0
-            || rows > layout.capacity
-            || self_commit && rows != 1
-            || cpu.len() != layout.host.size()
-            || cpu.as_ptr() as usize % layout.host.align() != 0
-        {
-            return Err(Error::Invalid);
-        }
-        let host = range(
-            host,
-            Span {
-                offset: 0,
-                bytes: layout.host.size() as u64,
-            },
-        )?;
-        let device = range(
-            device,
-            Span {
-                offset: 0,
-                bytes: layout.device.size() as u64,
-            },
-        )?;
-        cpu.as_mut_ptr()
-            .add(layout.keep.offset as usize)
-            .cast::<u32>()
-            .write(1);
-        let variant = usize::from(self_commit && layout.ports.gdn_commit.is_some());
-        let start = layout.graph.offset as usize + variant * arch::GRAPH_BYTES;
-        let graph = Graph::parse(&cpu[start..][..arch::GRAPH_BYTES])?;
-        let mut offsets = [0; MAX_BUFFERS];
-        if graph.layout(rows, &mut offsets)? > layout.arena.bytes {
-            return Err(Error::Capacity);
-        }
-        Ok(Self {
-            layout,
-            rows,
-            graph,
-            host,
-            device,
-        })
-    }
     pub fn graph(&self) -> &Graph<'a> {
-        &self.graph
+        &self.graphs[usize::from(self.self_commit)]
     }
     pub fn arena(&self) -> Result<MappedRange<'a>> {
         range(self.device, self.layout.arena)
     }
     pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        let mut offsets = [0; MAX_BUFFERS];
-        self.graph.layout(self.rows, &mut offsets)?;
-        let bytes = self.graph.buffer_bytes(index, self.rows)?;
+        let bytes = self.graph().buffer_bytes(index, self.rows)?;
         range(
             self.arena()?,
             Span {
-                offset: offsets[index as usize],
+                offset: self.offsets[index as usize],
                 bytes,
             },
         )

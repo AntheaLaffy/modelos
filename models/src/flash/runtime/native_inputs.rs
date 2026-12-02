@@ -91,8 +91,8 @@ impl NativeInputLayout {
     }
     pub(super) fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
         if cpu.len() != self.host.size() { return Err(Error::Invalid); }
+        cpu.fill(0);
         let graph = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
-        graph.fill(0);
         arch::decode_prelude(model, self.capacity, graph)?;
         Ok(())
     }
@@ -172,7 +172,6 @@ impl<'a> NativeInputFrame<'a> {
                 bytes: layout.device.size() as u64,
             },
         )?;
-        cpu[layout.tokens.offset as usize..].fill(0);
         let words = core::slice::from_raw_parts_mut(
             cpu.as_mut_ptr()
                 .add(layout.steps.offset as usize)
