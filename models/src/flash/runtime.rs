@@ -101,6 +101,7 @@ pub(crate) struct FlashSlot<'a> {
     /// program banks but no channel; the owner binds one at activation, so
     /// this is `None` until then and `device_mut` says so.
     device: Option<GpuDevice<'a, 'a>>,
+    queue_id: u32,
     requests: [Option<Request<'a>>; MAX_REQUESTS],
     /// Vacant request entries own disjoint slices of the charged token bank.
     sequences: [Option<&'a mut [u32]>; MAX_REQUESTS],
@@ -308,6 +309,7 @@ impl<'a> FlashSlot<'a> {
     pub(crate) fn new(
         model: &'a Model<'a>,
         device: GpuDevice<'a, 'a>,
+        queue_id: u32,
         registry: Registry<'a>,
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
@@ -326,6 +328,7 @@ impl<'a> FlashSlot<'a> {
             resident: Some(resident),
             model: Some(model),
             device: Some(device),
+            queue_id,
             requests: [const { None }; MAX_REQUESTS],
             sequences: core::array::from_fn(|index| {
                 (index < native_execution.layout().banks as usize)
@@ -650,10 +653,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.request_capacity = slots;
         Ok(())
     }
-    /// Flash's queue is the owner's own: the graph Image carries no
-    /// separate OS/runlist queue of its own to name.
     fn queue_id(&self) -> u32 {
-        0
+        self.queue_id
     }
     fn devices_mut(
         &mut self,

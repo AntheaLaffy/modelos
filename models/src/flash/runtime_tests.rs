@@ -35,6 +35,7 @@ impl<'a> FlashSlot<'a> {
             resident: None,
             model,
             device: None,
+            queue_id: 0,
             requests: [const { None }; MAX_REQUESTS],
             sequences: core::array::from_fn(|_| {
                 Some(std::boxed::Box::leak(std::vec![0; MAX_PROMPT].into_boxed_slice()))

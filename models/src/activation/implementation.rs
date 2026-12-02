@@ -594,7 +594,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     unsafe fn bind_execution(
         &'a self,
         channel: Channel<'a>,
-        _: u32,
+        queue_id: u32,
         flights: &'a mut [Flight],
         registry: Registry<'a>,
         _windows: modelos_core::gpu::entry::DriverWindows,
@@ -692,6 +692,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         *slot = Some(flash::runtime::FlashSlot::new(
             &self.model,
             device,
+            queue_id,
             registry,
             storage,
             mappings,
