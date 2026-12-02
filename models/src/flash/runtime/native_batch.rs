@@ -104,16 +104,6 @@ impl<'a> FlashSlot<'a> {
                 {
                     return Ok(None);
                 }
-                let version = frame
-                    .saved_for(bank as u32)
-                    .map(|saved| saved.version)
-                    .or_else(|| frame.version(bank as u32));
-                if r.bank.is_some()
-                    && version.is_none_or(|v| v.position != u64::from(work.position))
-                    || r.bank.is_none() && work.position != 0
-                {
-                    return Ok(None);
-                }
             }
             let lookup = if solo
                 && !known

@@ -22,7 +22,6 @@ fn round<'a>(
         inputs: None,
         window: Some(window),
         native_tail: None,
-        owned: true,
         reset: g.reset,
         copies: [(0, 0, 0); MAX_COPIES],
         copied: 0,

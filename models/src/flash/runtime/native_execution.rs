@@ -508,13 +508,6 @@ impl<'a> NativeExecutionFrame<'a> {
         banks[bank as usize] = false;
         self.published.set(banks);
     }
-    pub(super) fn untracked(&self) -> Result<()> {
-        if self.saved().is_some() {
-            return Err(Error::State);
-        }
-        self.published.set([false; MAX_REQUESTS]);
-        Ok(())
-    }
     /// Only a completed native publication can expose this bank's lineage.
     /// A retained recovery frame masks its bank until actual restoration.
     pub(crate) fn version(&self, bank: u32) -> Option<Version> {

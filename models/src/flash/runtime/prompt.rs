@@ -64,7 +64,6 @@ pub(super) struct PromptRound<'a> {
     inputs: Option<PromptInputs<'a>>,
     window: Option<NativeWindowFrame<'a>>,
     native_tail: Option<window::NativeTail<'a>>,
-    owned: bool,
     reset: bool,
     copies: [(u64, u64, u64); MAX_COPIES],
     copied: usize,
@@ -192,19 +191,6 @@ impl<'a> FlashSlot<'a> {
             .as_ref()
             .map_or(retained.bank.unwrap_or(0), |p| p.first().bank);
         let frame = self.native_execution.ok_or(Error::State)?;
-        let owned = !prompt
-            || reset
-            || frame
-                .saved_for(bank as u32)
-                .map(|saved| saved.version)
-                .or_else(|| frame.version(bank as u32))
-                .is_some_and(|v| v.position == u64::from(work.position));
-        if !owned {
-            frame.untracked()?;
-            for bank in 0..frame.layout().banks {
-                frame.history().stage(bank, &[]);
-            }
-        }
         let c = self.composition.ok_or(Error::State)?;
         let operands = unsafe {
             c.retain_mappings(
@@ -216,7 +202,7 @@ impl<'a> FlashSlot<'a> {
             for group in plan.groups[..plan.count].iter().flatten() {
                 self.history_inputs(group.request, group.bank, group.work.position)?;
             }
-        } else if owned {
+        } else {
             self.history_inputs(request, bank, work.position)?;
         }
         let inputs = if prompt {
@@ -268,12 +254,6 @@ impl<'a> FlashSlot<'a> {
             })
         } else {
             None
-        };
-        let mut copies = [(0, 0, 0); MAX_COPIES];
-        let copied = if reset && !owned {
-            self.round_copies(None, &[bank], &mut copies)?
-        } else {
-            0
         };
         if modelos_core::log::trace::ON && window.is_some() {
             modelos_core::log::trace::positions(
@@ -337,10 +317,9 @@ impl<'a> FlashSlot<'a> {
             inputs,
             window,
             native_tail,
-            owned,
             reset,
-            copies,
-            copied,
+            copies: [(0, 0, 0); MAX_COPIES],
+            copied: 0,
             reset_at: 0,
             phase: Phase::Body,
             sequence: 0,
@@ -356,16 +335,7 @@ impl<'a> FlashSlot<'a> {
         ) }?;
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
         unsafe { filler.start_prompt_inputs(ple.0, ple.1) }?;
-        let stage = if r.owned {
-            self.native_begin_state(&mut r, nodes)
-        } else if r.window.is_some() {
-            self.native_body(&mut r, nodes)
-        } else {
-            if r.reset {
-                self.uploaded.set(true);
-            }
-            self.prompt_body(&mut r, nodes)
-        };
+        let stage = self.native_begin_state(&mut r, nodes);
         match stage {
             Ok(stage) => {
                 self.native = Some(r);
@@ -833,9 +803,9 @@ impl<'a> FlashSlot<'a> {
                 return Err(Error::Engine);
             }
         }
-        if publish && r.owned && r.banked.is_some() {
+        if publish && r.banked.is_some() {
             self.publish_native_batch(out)?;
-        } else if publish && r.owned {
+        } else if publish {
             let tokens = if let Some(window) = r.window {
                 let keep = r.native_tail.as_ref().ok_or(Error::State)?.keep;
                 &window.inputs().tokens()[..keep as usize]
@@ -862,14 +832,6 @@ impl<'a> FlashSlot<'a> {
                 });
                 self.alone_windows += 1;
             }
-        } else if publish {
-            let request = self.requests[r.request].as_mut().ok_or(Error::State)?;
-            let end = r.position + r.rows;
-            request.bank = Some(r.bank);
-            request.frontier = end;
-            request.draft_count = 0;
-            request.drafts_at = end;
-            out[0] = request.prompt[end as usize];
         }
         let r = self.native.as_ref().ok_or(Error::State)?;
         let decode = r.banked.as_ref().map_or_else(

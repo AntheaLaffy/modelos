@@ -184,7 +184,6 @@ with patch.object(flash_image,'directory',configured):
         assert!(native.version(0).is_none() && native.version(1).is_none());
         assert_eq!(native.saved_for(0).unwrap().version,first);
         assert_eq!(native.saved_for(1).unwrap().version,second);
-        assert!(native.untracked().is_err());
         unsafe { native.restore_version_after_fence(0) }.unwrap();
         assert_eq!(native.version(0),Some(first));
         assert!(native.version(1).is_none());
