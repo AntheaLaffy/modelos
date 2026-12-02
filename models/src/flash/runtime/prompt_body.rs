@@ -79,13 +79,9 @@ impl<'a> PromptBody<'a> {
         let mut sources = [0u32; MAX_MISSES];
         let mut gpu = 0;
         for &expert in &tables.order[..summary.experts] {
-            match policy.table.target(expert)? {
-                Target::Probe => {
-                    *sources.get_mut(gpu).ok_or(Error::Capacity)? = expert;
-                    gpu += 1;
-                }
-                Target::Resident => {}
-                _ => return Err(Error::State),
+            if policy.table.target(expert) == Target::Probe {
+                *sources.get_mut(gpu).ok_or(Error::Capacity)? = expert;
+                gpu += 1;
             }
         }
         let mut count = gpu;
@@ -172,17 +168,15 @@ impl<'a> PromptBody<'a> {
         let mut groups = 0;
         let mut streamed = 0;
         for &expert in &tables.order[..summary.experts] {
-            let address = match policy.table.target(expert)? {
-                Target::Resident => (*self.resident)
+            let address = if policy.table.target(expert) == Target::Probe {
+                let address = ring.address() + streamed * blob_bytes;
+                streamed += 1;
+                address
+            } else {
+                (*self.resident)
                     .blob(layer, expert)?
                     .ok_or(Error::Invalid)?
-                    .address(),
-                Target::Probe => {
-                    let address = ring.address() + streamed * blob_bytes;
-                    streamed += 1;
-                    address
-                }
-                Target::Cpu => return Err(Error::Invalid),
+                    .address()
             };
             let first = tables.offsets[expert as usize];
             for start in (first..first + tables.counts[expert as usize]).step_by(GROUP_ENTRIES) {

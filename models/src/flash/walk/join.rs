@@ -31,7 +31,7 @@ pub(super) unsafe fn resident_rows(
         if p.ids[..first].contains(&expert) {
             continue;
         }
-        if join.target(expert as u32)? != Target::Resident {
+        if join.target(expert as u32) != Target::Resident {
             *misses.get_mut(missed).ok_or(Error::Capacity)? = expert as u32;
             missed += 1;
             continue;
@@ -90,9 +90,9 @@ mod tests {
             res[expert] = slot;
         }
         let offsets = [4096, 128, 8192, 64];
-        let mut split = [Target::Cpu as u32; 16];
+        let mut split = [Target::Cpu; 16];
         for expert in [3, 5, 7, 9] {
-            split[expert] = Target::Resident as u32;
+            split[expert] = Target::Resident;
         }
         let (mut pointers, mut starts, mut dst, mut tokens) = ([0; 8], [0; 9], [0; 8], [0; 8]);
         let mut output = [1.; 16];
@@ -174,12 +174,12 @@ mod tests {
         unsafe {
             bank.publish(&[Strategy::Probe as u32; 2], &[0,2,0,2, 0,2,0,2], 4).unwrap();
         };
-        assert_eq!(unsafe { bank.layer(1).target(0) }, Ok(Target::Resident));
-        assert_eq!(unsafe { bank.layer(1).target(1) }, Ok(Target::Cpu));
+        assert_eq!(unsafe { bank.layer(1).target(0) }, Target::Resident);
+        assert_eq!(unsafe { bank.layer(1).target(1) }, Target::Cpu);
         unsafe {
             bank.publish(&[Strategy::Probe as u32; 2], &[0,1,0,2, 0,1,0,2], 4).unwrap();
         };
-        assert_eq!(unsafe { bank.layer(1).target(1) }, Ok(Target::Probe));
+        assert_eq!(unsafe { bank.layer(1).target(1) }, Target::Probe);
     }
 }
 

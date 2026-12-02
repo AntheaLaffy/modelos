@@ -710,12 +710,9 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
                 } else {
                     crate::model::join::Target::Cpu
                 };
-                assert_eq!(table.target(key).unwrap(), want, "layer {layer} key {key}");
+                assert_eq!(table.target(key), want, "layer {layer} key {key}");
             }
-            assert!(
-                table.target(4).is_err(),
-                "a key past the dictionary is not in the table"
-            );
+            assert_eq!(table.entries(), 4);
         }
     }
     // A model with no Join bank hands the object no table, and the bank it
@@ -750,7 +747,7 @@ fn the_default_loaded_join_publishes_once_before_step_preparation() {
             let table = unsafe { bank.layer(layer) };
             assert_eq!(table.strategy, crate::model::join::Strategy::Probe);
             for key in 0..4 {
-                assert_eq!(table.target(key).unwrap() as u32, expected[(layer * 4 + key) as usize]);
+                assert_eq!(table.target(key) as u32, expected[(layer * 4 + key) as usize]);
             }
         }
     }

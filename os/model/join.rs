@@ -49,21 +49,17 @@ impl TryFrom<u32> for Target {
 #[derive(Clone, Copy)]
 pub struct Table<'a> {
     pub strategy: Strategy,
-    split: &'a [u32],
+    split: &'a [Target],
 }
 impl<'a> Table<'a> {
-    pub fn from_policy(strategy: Strategy, split: &'a [u32]) -> Self {
+    pub fn from_policy(strategy: Strategy, split: &'a [Target]) -> Self {
         Self {
             strategy,
             split,
         }
     }
-    pub fn target(&self, key: u32) -> Result<Target> {
-        self.split
-            .get(key as usize)
-            .copied()
-            .ok_or(Error::Invalid)?
-            .try_into()
+    pub fn target(&self, key: u32) -> Target {
+        self.split[key as usize]
     }
     pub fn entries(&self) -> usize {
         self.split.len()
@@ -71,8 +67,8 @@ impl<'a> Table<'a> {
     /// Read each published destination once into the row planner's mask.
     pub fn cpu_mask(&self, out: &mut [bool]) -> Result<()> {
         if out.len() < self.split.len() { return Err(Error::Capacity); }
-        for (key, selected) in out.iter_mut().enumerate().take(self.split.len()) {
-            *selected = self.target(key as u32)? == Target::Cpu;
+        for (selected, &target) in out.iter_mut().zip(self.split) {
+            *selected = target == Target::Cpu;
         }
         Ok(())
     }
@@ -90,9 +86,9 @@ pub struct Bank<'a> {
 }
 impl<'a> Bank<'a> {
     /// # Safety
-    /// These are initialized coherent CPU aliases of the retained Instance
-    /// frame. One owner controls publication; all readers/writers obey the
-    /// accepted Step's actual fences, including failure and cancellation.
+    /// These coherent CPU aliases of the retained Instance frame hold valid
+    /// Strategy/Target values. One owner controls publication; readers/writers
+    /// obey the accepted Step's fences, including failure and cancellation.
     pub unsafe fn from_coherent(
         layers: u32,
         entries: u32,
@@ -141,7 +137,7 @@ impl<'a> Bank<'a> {
             self.targets
                 .as_ptr()
                 .add(layer as usize * self.entries as usize)
-                .cast::<u32>(),
+                .cast::<Target>(),
             self.entries as usize,
         );
         Table::from_policy(strategy, targets)
@@ -164,7 +160,7 @@ mod tests {
             let table = unsafe { bank.layer(layer) };
             assert_eq!(table.strategy as u32, input[layer as usize]);
             for key in 0..4 {
-                assert_eq!(table.target(key).unwrap() as u32, split[layer as usize * 4 + key as usize]);
+                assert_eq!(table.target(key) as u32, split[layer as usize * 4 + key as usize]);
             }
         }
         let mut invalid = split;
@@ -175,16 +171,16 @@ mod tests {
             let table = unsafe { bank.layer(layer) };
             assert_eq!(table.strategy as u32, input[layer as usize]);
             for key in 0..4 {
-                assert_eq!(table.target(key).unwrap() as u32, split[layer as usize * 4 + key as usize]);
+                assert_eq!(table.target(key) as u32, split[layer as usize * 4 + key as usize]);
             }
         }
     }
     #[test]
     fn split_destinations_are_policy_data_for_all_routed_rows() {
         let entries = [
-            Target::Resident as u32,
-            Target::Probe as u32,
-            Target::Cpu as u32,
+            Target::Resident,
+            Target::Probe,
+            Target::Cpu,
         ];
         let mut mask = [false; 3];
         for strategy in [Strategy::Resident, Strategy::Probe, Strategy::Scan] {
@@ -192,7 +188,7 @@ mod tests {
             table.cpu_mask(&mut mask).unwrap();
             assert_eq!(table.strategy, strategy);
             assert_eq!(mask, [false, false, true]);
-            assert_eq!(table.target(1), Ok(Target::Probe));
+            assert_eq!(table.target(1), Target::Probe);
             assert_eq!(table.cpu_mask(&mut mask[..2]), Err(Error::Capacity));
         }
     }

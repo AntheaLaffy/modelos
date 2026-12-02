@@ -49,7 +49,7 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             if (p.routes)(swap.outgoing) {
                 continue;
             }
-            if join.target(swap.incoming)? != Target::Probe {
+            if join.target(swap.incoming) != Target::Probe {
                 continue;
             }
             let Some(k) = p.misses.iter().position(|&e| e == swap.incoming) else {
@@ -68,7 +68,7 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             fetches += 1;
         }
         for k in 0..missed {
-            if join.target(p.misses[k])? != Target::Probe {
+            if join.target(p.misses[k]) != Target::Probe {
                 continue;
             }
             if fetches == p.room {
@@ -108,7 +108,7 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
         } else {
             Target::Cpu
         };
-        if join.target(expert)? != expected {
+        if join.target(expert) != expected {
             return Err(Error::State);
         }
     }
@@ -186,7 +186,7 @@ mod tests {
                     .unwrap()
                     .landed
             );
-            assert_eq!(unsafe { join.target(other) }, Ok(Target::Probe));
+            assert_eq!(unsafe { join.target(other) }, Target::Probe);
             // The same pending swap while the window routes its outgoing
             // Expert 0: no fetch into Expert 0's VRAM slot, the swap stays
             // pending, and Expert 7 is an ordinary share entry.
