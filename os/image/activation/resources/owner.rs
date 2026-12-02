@@ -1391,11 +1391,6 @@ impl<'c> Resources<'c> {
         );
         Ok(())
     }
-    unsafe fn map_local(&mut self, space: &mut Space<'_>) -> Result<bool> {
-        let first = MAPS + KV_EXTENTS;
-        let batch = SlotBatch::new(self.slots, first, first + self.local_count.saturating_sub(1));
-        self.map.map(batch.headed(local_slot(0)), space)
-    }
     fn local_listed(&self) -> usize {
         self.local_count.saturating_sub(1)
     }
@@ -1659,7 +1654,9 @@ impl<'c> Resources<'c> {
             }
             let index = self.mapped;
             let step = if index == 1 {
-                self.map_local(space)
+                let first = MAPS + KV_EXTENTS;
+                let batch = SlotBatch::new(self.slots, first, first + self.local_count.saturating_sub(1));
+                self.map.map(batch.headed(local_slot(0)), space)
             } else if index == 4 {
                 self.map_kv(space)
             } else {

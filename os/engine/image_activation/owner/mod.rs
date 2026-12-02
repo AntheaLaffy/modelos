@@ -238,7 +238,11 @@ impl Owner {
         {
             self.copies.collect(channels, space);
         }
-        self.service_counter_clear();
+        if let Some(Ok(space)) = self.gpu_space.as_mut() {
+            if let Err(code) = self.copies.counter(space) {
+                crate::log::note(b"ROLE_GPU_EVENTS clear_step_refused code=", &[(b"", code as u64)]);
+            }
+        }
         // The GPU's fault ring and access counters, every pass: a fault is
         // reported as it lands, not only by the Step deadline it stalls.
         // each fault of a bound channel then goes to
@@ -281,17 +285,6 @@ impl Owner {
     }
     pub(crate) fn set_schedule_table(&mut self, table: crate::engine::policy::schedule::Table) {
         self.schedule_table = table;
-    }
-
-    /// One original idle copy channel services counter epochs; the prefix
-    /// copy engine keeps its own accepted work and failure ownership.
-    unsafe fn service_counter_clear(&mut self) {
-        let Some(Ok(space)) = self.gpu_space.as_mut() else {
-            return;
-        };
-        if let Err(code) = self.copies.counter(space) {
-            crate::log::note(b"ROLE_GPU_EVENTS clear_step_refused code=", &[(b"", code as u64)]);
-        }
     }
 
     /// Every stage's position, as one number: which stages have started,
@@ -1186,7 +1179,7 @@ impl Owner {
                         .as_mut()
                         .ok_or(crate::Error::State)?
                         .bind(|maps| {
-                            body.publish_ram_tier_mappings(maps);
+                            body.model().set_ram_tier_mappings(maps);
                             Ok(())
                         })?;
                 }

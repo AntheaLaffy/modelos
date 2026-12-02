@@ -503,7 +503,7 @@ impl Resident {
         }
         if memory.pool.is_none() {
             let count = body.ram_tier_chunks();
-            let Some(tier) = body.ram_tier().filter(|_| count != 0) else {
+            let Some(tier) = body.model().ram_tier().filter(|_| count != 0) else {
                 memory.pool_settled = true;
                 return;
             };
@@ -528,12 +528,12 @@ impl Resident {
                 let Ok(mappings) = pool.mappings() else {
                     return;
                 };
-                if let Some(tier) = body.ram_tier() {
+                if let Some(tier) = body.model().ram_tier() {
                     for (index, mapping) in mappings.iter().enumerate() {
                         tier.set_gpu(index, mapping.virtual_address());
                     }
                 }
-                body.publish_ram_tier_mappings(mappings);
+                body.model().set_ram_tier_mappings(mappings);
                 memory.pool_published = true;
                 memory.pool_settled = true;
             }
@@ -566,7 +566,7 @@ impl Resident {
         {
             return false;
         }
-        let Some(keep) = body.ram_tier().and_then(|tier| tier.surplus()) else {
+        let Some(keep) = body.model().ram_tier().and_then(|tier| tier.surplus()) else {
             return false;
         };
         self.shrinking = Some((keep, false));
@@ -599,7 +599,7 @@ impl Resident {
                 if !boundary {
                     return Ok(());
                 }
-                if !body.ram_tier().is_some_and(|tier| unsafe { tier.detach(keep) }) {
+                if !body.model().ram_tier().is_some_and(|tier| unsafe { tier.detach(keep) }) {
                     self.shrinking = None;
                     return Ok(());
                 }
@@ -607,7 +607,7 @@ impl Resident {
                 if memory.pool_published {
                     if let Some(Ok(mappings)) = memory.pool.as_ref().map(Residency::mappings) {
                         unsafe {
-                            body.publish_ram_tier_mappings(&mappings[..keep.min(mappings.len())])
+                            body.model().set_ram_tier_mappings(&mappings[..keep.min(mappings.len())])
                         };
                     }
                 }
@@ -619,7 +619,7 @@ impl Resident {
                 let pool = memory.pool.as_mut().ok_or(Error::State)?;
                 unsafe { pool.retire_to(keep, space) }?;
             }
-            Shrink::Free(index) => unsafe { body.ram_tier().ok_or(Error::State)?.give_back(index) }?,
+            Shrink::Free(index) => unsafe { body.model().ram_tier().ok_or(Error::State)?.give_back(index) }?,
             Shrink::Done => {
                 self.shrinking = None;
             }
@@ -636,8 +636,8 @@ impl Resident {
             return;
         }
         if let (Some(pool), Some(body)) = (graph.memory.pool.as_ref(), self.body.as_ref()) {
-            unsafe { body.publish_ram_tier_mappings(&[]) };
-            if let Some(tier) = body.ram_tier() {
+            unsafe { body.model().set_ram_tier_mappings(&[]) };
+            if let Some(tier) = body.model().ram_tier() {
                 for index in 0..pool.count() {
                     tier.set_gpu(index, 0);
                 }

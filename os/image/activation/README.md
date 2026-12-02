@@ -37,7 +37,9 @@ Both parsed formats transfer through `Activation::take_parts`; their registered
 Instance and source reader have one handoff. Binding moves the completed stage
 owners directly into Resident before the same owner advances the catalogue.
 Code and Resources borrow Body's Step and Mover directly for node submission;
-the retained lifecycle maps and publishes the model's RamTier directly. Room
+the retained lifecycle maps and publishes the model's RamTier directly, with
+no Body forwarding port. The park Step appends its state Moves where it owns
+the mapped backup and channel, using the same span layout for completion. Room
 readiness belongs to the saved allocation plan across suspension and wake.
 The pending wait and Suspension name the same Stage that drives the pipeline;
 there is no second set of wait-site identities.

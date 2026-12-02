@@ -238,7 +238,36 @@ impl<'c> Resources<'c> {
         }
         if self.mover.is_none() && step.node_count() == 1 && step.completed_node(0).is_ok() {
             self.taken = channel.take();
-            self.append_state_copy()?;
+            let retained = self.state_moves(Direction::Save)?;
+            let maps = &retained[..self.own() + MAPS];
+            let command = self.command.as_ref().ok_or(Error::State)?;
+            let key = Key {
+                program: self.model.facts().key,
+                segment: 0,
+                bindings: self.id,
+            };
+            let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
+            self.mover = Some(crate::gpu::device::mover::Mover::over_command(
+                command,
+                channel,
+                core::slice::from_raw_parts_mut(self.flights, self.depth),
+                retained,
+                core::slice::from_raw_parts_mut(self.copies, self.copy_capacity),
+                maps[self.own() + 3].virtual_address(),
+                key,
+                ZERO_BYTES,
+            ));
+            let moves = ptr::addr_of!(self.moves);
+            let step = self.step.as_mut().ok_or(Error::State)?;
+            for index in 0..plan.count {
+                step.append(Node {
+                    device: 1,
+                    op: Op::Move {
+                        plan: (*moves)[index].as_ref().unwrap_or(&crate::memory::Move::EMPTY),
+                    },
+                    after: 1,
+                })?;
+            }
         }
         let step = self.step.as_mut().ok_or(Error::State)?;
         if self.mover.is_some() && (1..=plan.count).all(|i| step.completed_node(i as u16).is_ok()) {
@@ -442,42 +471,6 @@ impl<'c> Resources<'c> {
         })
         .map_err(|_| Error::Invalid)?;
         Ok(retained)
-    }
-    /// The backup's Map fenced: the Mover over the channel, and the save's
-    /// Moves as nodes of the park Step after it.
-    unsafe fn append_state_copy(&mut self) -> Result<()> {
-        let retained = self.state_moves(Direction::Save)?;
-        let maps = &retained[..self.own() + MAPS];
-        let command = self.command.as_ref().ok_or(Error::State)?;
-        let plan = self.state_layout()?;
-        let key = Key {
-            program: self.model.facts().key,
-            segment: 0,
-            bindings: self.id,
-        };
-        let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
-        self.mover = Some(crate::gpu::device::mover::Mover::over_command(
-            command,
-            channel,
-            core::slice::from_raw_parts_mut(self.flights, self.depth),
-            retained,
-            core::slice::from_raw_parts_mut(self.copies, self.copy_capacity),
-            maps[self.own() + 3].virtual_address(),
-            key,
-            ZERO_BYTES,
-        ));
-        let moves = ptr::addr_of!(self.moves);
-        let step = self.step.as_mut().ok_or(Error::State)?;
-        for index in 0..plan.count {
-            step.append(Node {
-                device: 1,
-                op: Op::Move {
-                    plan: (*moves)[index].as_ref().unwrap_or(&crate::memory::Move::EMPTY),
-                },
-                after: 1,
-            })?;
-        }
-        Ok(())
     }
     /// The restore's Moves as nodes of the body's activation Step, after
     /// the pieces its Upload copied there, on the same copy engine; the

@@ -1481,24 +1481,9 @@ impl Body {
         }
         Ok(())
     }
-    /// # Safety
-    /// Fenced pool Residency and its reference slice stay retained through
-    /// model readers; an empty publication follows their actual drainage.
-    pub(crate) unsafe fn publish_ram_tier_mappings(
-        &self,
-        mappings: &'static [&'static crate::gpu::page_tables::Mapping],
-    ) {
-        if let Some(model) = self.model {
-            model.set_ram_tier_mappings(mappings);
-        }
-    }
-    /// The model's RAM tier, if it keeps one.
-    pub(crate) fn ram_tier(&self) -> Option<&crate::memory::tier::RamTier> {
-        self.model?.ram_tier()
-    }
     /// The RAM tier chunks the model still holds RAM for.
     pub(crate) fn ram_tier_chunks(&self) -> usize {
-        self.ram_tier().map_or(0, |tier| {
+        self.model().ram_tier().map_or(0, |tier| {
             (0..crate::memory::tier::POOL_CHUNKS)
                 .take_while(|&index| tier.chunk(index).is_some())
                 .count()
