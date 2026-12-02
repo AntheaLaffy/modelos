@@ -68,6 +68,8 @@ operands, compilation and math. The engine retains the generic Instance
 handoff; the OS `model::runtime` trait dispatches to architecture builders in
 `models/src/` without a compatibility model module or second owner in the
 engine.
+Image identity and name stay on Image/Instance. `Gpu` uses its retained
+Image key and execution bounds.
 
 ## Test
 

@@ -9,8 +9,6 @@ impl Gpu<'_> {
         self.image_key = image.identity().layout;
         self.bounds = Some(image.bounds());
         self.quantum = image.bounds().prefill_quantum;
-        self.identity = Some(image.identity());
-        self.name = image.name();
         Ok(())
     }
     pub fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
@@ -203,7 +201,6 @@ impl Gpu<'_> {
         self.release_model()?;
         self.image_key = 0;
         self.bounds = None;
-        self.identity = None;
         Ok(())
     }
 }
