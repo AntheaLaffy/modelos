@@ -11,7 +11,7 @@ use crate::{
 use core::{
     cell::UnsafeCell,
     ptr,
-    sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering},
+    sync::atomic::{AtomicPtr, AtomicU32, Ordering},
 };
 
 const NEW: u32 = 0;
@@ -22,12 +22,10 @@ const STOPPED: u32 = 3;
 /// Storage provisioned by the owner and exclusively consumed by one AP.
 /// Several Instances may register disjoint rings on that same AP.
 /// Queue, registered Experts and their buffers remain borrowed until the AP
-/// acknowledges stop. The owner reads only atomic state/receipt fields.
+/// acknowledges stop. The owner reads only atomic state/link fields.
 pub struct Assignment<'queue> {
     context: UnsafeCell<(Worker<'queue, 1>, &'queue mut dyn CpuKernels)>,
     state: AtomicU32,
-    observed_core: AtomicU32,
-    completed: AtomicUsize,
     // Intrusive membership needs no separate allocation. The owner initializes
     // this link before publishing; only the assigned AP unlinks registrations.
     next: AtomicPtr<Assignment<'static>>,
@@ -51,8 +49,6 @@ impl<'queue> Assignment<'queue> {
             Self {
                 context: UnsafeCell::new((worker, kernels)),
                 state: AtomicU32::new(NEW),
-                observed_core: AtomicU32::new(u32::MAX),
-                completed: AtomicUsize::new(0),
                 next: AtomicPtr::new(ptr::null_mut()),
             },
         ))
@@ -107,15 +103,6 @@ impl<'queue> Assignment<'queue> {
         }
         (self.state.load(Ordering::Acquire) == STOPPED).then_some(()).ok_or(Error::State)
     }
-    pub fn completed(&self) -> usize {
-        self.completed.load(Ordering::Acquire)
-    }
-    pub fn observed_core(&self) -> Option<u32> {
-        match self.observed_core.load(Ordering::Acquire) {
-            u32::MAX => None,
-            core => Some(core),
-        }
-    }
 }
 
 /// Number of actual online APs, excluding the boot/owner core.
@@ -161,11 +148,7 @@ pub unsafe fn poll(core: u32) -> bool {
             assignment.state.store(STOPPED, Ordering::Release);
         } else {
             let (worker, kernels) = &mut *assignment.context.get();
-            let ran = worker.run_one(&mut **kernels);
-            if ran {
-                assignment.observed_core.store(core, Ordering::Release);
-                assignment.completed.fetch_add(1, Ordering::Release);
-            }
+            worker.run_one(&mut **kernels);
             previous = pointer;
         }
         pointer = next;
@@ -176,7 +159,7 @@ pub unsafe fn poll(core: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::{cpu::Expert, Rows};
+    use crate::engine::{cpu::Expert, Device, Rows};
 
     #[test]
     fn a_published_assignment_holds_its_ring_until_the_stop_is_acknowledged() {
@@ -188,12 +171,12 @@ mod tests {
         let core = 1;
         let mut queue = CpuQueue::<1>::new();
         let mut experts: [Expert<'_>; 0] = [];
-        let (_device, assignment) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
+        let (mut device, assignment) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
         assert!(!unsafe { poll(core) }, "no Assignment published yet");
         unsafe { assignment.publish(core).unwrap() };
         assert!(unsafe { poll(core) }, "a live Assignment keeps the AP here");
         assert_eq!(assignment.state.load(Ordering::Acquire), LIVE);
-        assert_eq!(assignment.completed(), 0, "an empty ring runs nothing");
+        assert!(device.poll().unwrap().is_none(), "an empty ring runs nothing");
         assert_eq!(unsafe { assignment.stop() }, Err(Error::State));
         assert_eq!(unsafe { assignment.stop() }, Err(Error::State));
         assert!(
@@ -272,13 +255,12 @@ mod tests {
             poll(core);
             poll(core);
         }
-        assert_eq!(da.poll().unwrap().unwrap().ticket, ta);
-        assert_eq!(db.poll().unwrap().unwrap().ticket, tb, "b runs on the same AP");
-        assert_eq!((a.completed(), b.completed()), (1, 1));
-        assert_eq!(
-            (a.observed_core(), b.observed_core()),
-            (Some(core), Some(core))
-        );
+        let completion = da.poll().unwrap().unwrap();
+        assert_eq!((completion.ticket, completion.result), (ta, Ok(())));
+        let completion = db.poll().unwrap().unwrap();
+        assert_eq!((completion.ticket, completion.result), (tb, Ok(())), "b runs on the same AP");
+        assert!(da.poll().unwrap().is_none());
+        assert!(db.poll().unwrap().is_none());
         // a is the interior/tail registration. Its stop cannot remove b.
         unsafe {
             let _ = a.stop();
@@ -290,8 +272,9 @@ mod tests {
         unsafe {
             poll(core);
         }
-        assert_eq!(db.poll().unwrap().unwrap().ticket, tb);
-        assert_eq!(b.completed(), 2);
+        let completion = db.poll().unwrap().unwrap();
+        assert_eq!((completion.ticket, completion.result), (tb, Ok(())));
+        assert!(db.poll().unwrap().is_none());
         unsafe {
             let _ = b.stop();
             poll(core);

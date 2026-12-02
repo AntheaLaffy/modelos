@@ -671,7 +671,7 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     // engine's own source view, runs the object, and publishes what it
     // wrote into the same bank.
     let mut joined = join_instance(Policy::Deadline, 2, 4, &[(0, 1), (1, 3)]);
-    assert!(joined.join_policy().is_some(), "the engine owns a bank");
+    assert!(joined.engine.model().unwrap().join_policy().is_some(), "the engine owns a bank");
     let object = Box::new(
         crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::tests::sample())
             .expect("the built sample loads"),
@@ -679,7 +679,7 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     joined.attach_policy(object).unwrap();
     // Safety: the attachment ran its round, and no Flight is in progress.
     unsafe {
-        let bank = joined.join_policy().unwrap();
+        let bank = joined.engine.model().unwrap().join_policy().unwrap();
         for layer in 0..2 {
             let table = bank.layer(layer);
             assert_eq!(
@@ -704,13 +704,13 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     // A model with no Join bank hands the object no table, and the bank it
     // has stays as it was.
     let mut plain = instance(Policy::Deadline, 4);
-    assert!(plain.join_policy().is_none());
+    assert!(plain.engine.model().unwrap().join_policy().is_none());
     let object = Box::new(
         crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::tests::sample())
             .expect("the built sample loads"),
     );
     plain.attach_policy(object).unwrap();
-    assert!(plain.join_policy().is_none());
+    assert!(plain.engine.model().unwrap().join_policy().is_none());
 }
 
 /// The Step baseline: the first Step sets it, a shorter Step takes it at

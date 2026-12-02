@@ -952,11 +952,6 @@ impl<'a> Instance<'a> {
     pub fn policy(&self) -> Policy {
         self.policy
     }
-    /// The same retained model's Join bank. Borrowing it grants no right to
-    /// publish during a Flight; its unsafe writer requires all readers drained.
-    pub fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
-        self.engine.native.as_ref().and_then(|native| native.join_policy())
-    }
     /// This Instance's KV heat at `now` (`policy::kv`), which the VRAM
     /// pressure path reads: 0 is cold.
     pub fn kv_heat(&self, now: u64) -> u64 {
