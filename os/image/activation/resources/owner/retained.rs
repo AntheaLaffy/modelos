@@ -388,7 +388,7 @@ impl<'c> Resources<'c> {
     }
     pub(super) unsafe fn advance_restore(
         &mut self,
-        body: &mut crate::image::activation::body::Placed,
+        body: &mut crate::image::activation::body::Body,
         space: &mut Space<'_>,
     ) -> Result<bool> {
         // The map and the Move nodes come first, once.
@@ -484,7 +484,7 @@ impl<'c> Resources<'c> {
     /// Step seals with them.
     unsafe fn append_state_moves(
         &mut self,
-        body: &mut crate::image::activation::body::Placed,
+        body: &mut crate::image::activation::body::Body,
     ) -> Result<()> {
         let retained = self.state_moves(Direction::Restore)?;
         body.gpu.as_mut().ok_or(Error::State)?.set_extra(retained);

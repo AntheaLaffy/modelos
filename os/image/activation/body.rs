@@ -40,12 +40,6 @@ impl LoadedPart {
         unsafe { core::slice::from_raw_parts(self.payload.cpu(), self.payload.bytes() as usize) }
     }
 }
-/// A native Image's body, as the one `Body` above stages it.
-pub type Placed = Body;
-/// One retained body activation. No automatic destructor releases the reader,
-/// source pin, current accepted Move, RAM or failed partial allocations.
-#[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
-
 /// One arena's retained backing, its extent, and its Step bookkeeping. A
 /// graph body has the program arena, then one arena per tensor bank, then one
 /// per control bank (`slot`).
@@ -450,12 +444,6 @@ impl Body {
         }
         (count, bytes)
     }
-    /// users retired. No disk read or payload copy occurs here.
-    pub(crate) fn resume_ram(&mut self, next: u64, now: u64) -> Result<()> {
-        self.next = self.next.max(next);
-        self.started = now;
-        Ok(())
-    }
     /// One original Device/Step action per existing owner pass. Cancellation
     /// deadline is policy and never retires source/target or fabricates data.
     /// One pass of this body's own reads, whichever format it is: a native
@@ -528,7 +516,7 @@ impl Body {
         StagingRanges::new(kind, self.source(kind))?.len()
     }
     /// One immutable source only after its exact Disk Step drained. Later
-    /// sources may still be device-writable, so no whole-Placed view is returned.
+    /// sources may still be device-writable, so no whole-body view is returned.
     pub fn fenced_part(&self, kind: NativePart, index: usize) -> Result<Option<LoadedPart>> {
         if let Some(e) = self.failed {
             return Err(e);
@@ -576,10 +564,15 @@ impl Body {
             payload: owner.slice(r.leading as u64, r.logical as u64).map_err(|_| Error::Invalid)?,
         })
     }
-    /// Original modules, not recompiled or replaced device code.
+    /// The original program container for either Image format.
     pub fn program_payload(&self) -> Result<ProgramPayload<'static>> {
-        let part = self.part(NativePart::Programs)?;
-        ProgramPayload::new(part.source, part.bytes()).map_err(|_| Error::Invalid)
+        let input = self.input_bytes()?;
+        let source = if self.is_native() {
+            self.source(NativePart::Programs)
+        } else {
+            FileRange { offset: 0, bytes: input.len() as u64 }
+        };
+        ProgramPayload::new(source, input).map_err(|_| Error::Invalid)
     }
     /// Logical Instance registered at the one metadata handoff. Identity is
     /// retained on failure; it never supplies a resource or Ready capability.
@@ -744,7 +737,7 @@ pub struct Body {
     /// pass, and 2.0 GB of it stalls every other serving model, so it is
     /// bounded per pass exactly as a disk read is.
     zero_at: u64,
-    started: u64,
+    pub(crate) started: u64,
     /// The first and last time a load was seen in flight: the raw evidence
     /// a GB/s figure is computed from, not a claim.
     first_move: Option<u64>,
@@ -814,8 +807,6 @@ const ZERO_CHUNK: u64 = 4 << 20;
 
 const PROGRAM: usize = 0;
 use crate::model::MAX_CACHE_CHUNKS;
-/// RAM the cache leaves free for the activation's later stages.
-const CACHE_RESERVE: u64 = 4 << 30;
 /// The most loads one body carries, each a node of its one Step: Flash's
 /// shipped Image has 1,839.
 /// The cache's immutable layout survives a pre-I/O RAM admission wait.
@@ -883,11 +874,6 @@ impl Body {
     pub fn is_native(&self) -> bool {
         self.bag_header.is_some()
     }
-    /// The body's own failure, as the enum reports it.
-    pub fn failed_error(&self) -> Option<Error> {
-        self.failed
-    }
-
     /// The exact failed backing admission, before any new DMA was posted.
     pub(crate) fn ram_demand(&self) -> Option<core::alloc::Layout> {
         self.waiting_ram
@@ -1045,7 +1031,7 @@ impl Body {
         // Mandatory arenas precede the optional cache. Ask the original RAM
         // allocator about their actual ordered extents before opening the
         // weight port or creating a partial body. Cache chunks already leave
-        // CACHE_RESERVE for descriptors and later activation stages.
+        // room for descriptors and later activation stages.
         let requests = graph_ram_requests(self.arenas.iter().map(|a| a.bytes), planned as usize)?;
         let order = graph_arena_order(&requests)?;
         let room = objects::with_memory(|m| {
@@ -1538,32 +1524,6 @@ impl Body {
                 .count()
         })
     }
-    /// Lend the model's cache alias and the activation's retained mappings to
-    /// the tier's original Memory Move planner.
-    pub(crate) unsafe fn cache_movement(
-        &self,
-        chunk: usize,
-        mappings: &[&crate::gpu::page_tables::Mapping],
-    ) -> Result<crate::memory::Move> {
-        self.resident.movement(
-            chunk,
-            self.model().cache().ok_or(Error::State)?.va,
-            mappings,
-        )
-    }
-    pub(crate) fn cache_mapping(
-        &self,
-        index: usize,
-        vram: &[Option<ObjectId>; MAX_CACHE_CHUNKS],
-    ) -> Result<super::residency::Part> {
-        self.resident
-            .mapping(index, self.model().cache().ok_or(Error::State)?.va, vram)
-    }
-    /// Prepare the placed VRAM prefix and the model's optional RAM suffix.
-    pub(crate) unsafe fn prepare_cache(&mut self, vram: usize) -> Result<()> {
-        self.resident
-            .prepare_with_ram(vram, CACHE_RESERVE, self.model().cache_ram())
-    }
     /// Native cache parts had no Image VA. Their original MMU owner has now
     /// fenced all mappings; publish those exact addresses before any copy.
     pub(crate) fn bind_cache(
@@ -1577,12 +1537,6 @@ impl Body {
             }
         }
         Ok(())
-    }
-    pub fn cache_chunks(&self) -> usize {
-        self.resident.active()
-    }
-    pub(crate) fn cache_vram_chunks(&self) -> usize {
-        self.resident.vram()
     }
     /// Fill a chunk from the weight disk as nodes of this Step on the weight
     /// lanes, so the activation's reads and copies are one Step. The caller
@@ -2427,7 +2381,7 @@ mod metadata_admission_tests {
                 Ok(body)=>body,
                 Err((error,_))=>panic!("read-table Capacity must wait with the original cold Body, not fail it: {error:?}"),
             };
-            assert!(body.failed_error().is_none());
+            assert!(body.failed().is_none());
             assert!(body.metadata.is_none() && body.reads.is_null());
             assert_eq!(body.prepared, 0);
             assert!(body.step.is_none());
@@ -2457,7 +2411,7 @@ mod metadata_admission_tests {
                 Ok(false),
                 "unposted read-table admission does not quarantine device work"
             );
-            assert!(body.failed_error().is_none());
+            assert!(body.failed().is_none());
             // Return only the needed original neighbour record, then reserve
             // exactly the original read table. No disk lane can accept I/O.
             let peer = peers.pop().unwrap();
@@ -2468,7 +2422,7 @@ mod metadata_admission_tests {
             );
             assert!(body.metadata.is_some());
             assert!(!body.reads.is_null());
-            assert!(body.failed_error().is_none());
+            assert!(body.failed().is_none());
             assert!(body.step.is_none());
             assert_eq!(body.prepared, 0);
             let next = body.next_step_id().unwrap();

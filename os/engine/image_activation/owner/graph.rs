@@ -36,15 +36,7 @@ unsafe fn remaining_device_requests(
     out: &mut [crate::memory::Ask],
 ) -> crate::Result<usize> {
     let model = body.model();
-    let input = body.directory().input();
-    let payload = image::ProgramPayload::new(
-        image::FileRange {
-            offset: 0,
-            bytes: input.len() as u64,
-        },
-        input,
-    )
-    .map_err(|_| crate::Error::Invalid)?;
+    let payload = body.program_payload()?;
     let programs = || image::Programs {
         list,
         key: model.facts().key,
@@ -368,7 +360,10 @@ impl Owner {
                 let program_staged = usize::from(program_vram.is_some());
                 let prepared = groups
                     .and(placed)
-                    .and_then(|(staged, _)| body.prepare_cache(staged));
+                    // Leave RAM for descriptors and later activation stages.
+                    .and_then(|(staged, _)| {
+                        body.resident.prepare_with_ram(staged, 4 << 30, body.model().cache_ram())
+                    });
                 let cache_parts = body.resident.mapping_count();
                 let count = count + cache_parts + program_staged;
                 let vram = self.graph.memory.banks;
@@ -390,7 +385,9 @@ impl Owner {
                         }
                         if index + cache_parts + stages >= count {
                             let part = index + cache_parts + stages - count;
-                            return body.cache_mapping(part, &cache_vram);
+                            return body.resident.mapping(
+                                part, body.model().cache().ok_or(crate::Error::State)?.va, &cache_vram,
+                            );
                         }
                         if index < programs {
                             let alias = directory
@@ -482,8 +479,8 @@ impl Owner {
                         b"ROLE_GRAPH_RESIDENCY mapped parts=",
                         &[
                             (b"", residency.count() as u64),
-                            (b" cache_vram_chunks=", body.cache_vram_chunks() as u64),
-                            (b" of=", body.cache_chunks() as u64),
+                            (b" cache_vram_chunks=", body.resident.vram() as u64),
+                            (b" of=", body.resident.active() as u64),
                             (b" vram_free=", crate::platform::objects::with_memory(|m| m.stats(crate::memory::Tier::Vram).free_bytes)),
                         ],
                     );

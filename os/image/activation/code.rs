@@ -4,7 +4,7 @@
 use crate::memory::{CoherentRam, MemoryRegion};
 use super::{region, retirement::Allocation};
 use crate::resources::SlotBatch;
-use super::{body::Placed, upload::Upload};
+use super::{body::Body, upload::Upload};
 use crate::memory::state::transfer::MappedRange;
 use crate::{
     gpu::device::{channels::Taken, slots::SlotStep, space::Space},
@@ -259,7 +259,7 @@ impl<'c> Code<'c> {
         Ok((count, layout.local_bytes))
     }
     pub(crate) fn room_asks(
-        body: &Placed,
+        body: &Body,
         factory: &'static dyn Factory,
     ) -> Result<alloc::vec::Vec<(Tier, memory::Ask)>> {
         let directory = body.native_directory()?;
@@ -286,7 +286,7 @@ impl<'c> Code<'c> {
     /// Fresh private code/argument extents; no accepted model work or concurrent CPU
     /// writer. Retain Body, tensor owner, Space and this owner through all users.
     pub unsafe fn new(
-        body: &Placed,
+        body: &Body,
         tensors: &mut Upload<'c>,
         graph_programs: Option<&'static [crate::image::Program<'static>]>,
         space: &mut Space<'_>,
@@ -295,15 +295,7 @@ impl<'c> Code<'c> {
         let (programs, payload, model, native, parts, operands) = if let Some(list) = graph_programs
         {
             let model = body.model();
-            let input = body.directory().input();
-            let payload = ProgramPayload::new(
-                crate::image::FileRange {
-                    offset: 0,
-                    bytes: input.len() as u64,
-                },
-                input,
-            )
-            .map_err(|_| (Error::Invalid, None))?;
+            let payload = body.program_payload().map_err(|e| (e, None))?;
             (
                 crate::image::Programs {
                     list,
@@ -617,7 +609,7 @@ impl<'c> Code<'c> {
     /// actual channel. Constructor refusal accepted no Code work.
     pub(crate) unsafe fn drain_refused(
         &mut self,
-        body: &mut Placed,
+        body: &mut Body,
         next: &mut u64,
     ) -> Result<Option<Taken<'c>>> {
         if body.gpu_attached() {
@@ -694,7 +686,7 @@ impl Code<'static> {
     /// Original Code backing stays pinned; old model and resource views ended.
     pub(crate) unsafe fn resume(
         &mut self,
-        body: &Placed,
+        body: &Body,
         tensors: &mut Upload<'static>,
     ) -> Result<()> {
         if body.is_native() {
@@ -710,7 +702,7 @@ impl Code<'static> {
     /// A timer cannot complete or retire code/DMA ownership.
     pub fn poll(
         &mut self,
-        body: &mut Placed,
+        body: &mut Body,
         space: &mut Space<'_>,
     ) -> Result<bool> {
         if let Some(e) = self.failed {
@@ -727,7 +719,7 @@ impl Code<'static> {
     }
     unsafe fn advance(
         &mut self,
-        body: &mut Placed,
+        body: &mut Body,
         space: &mut Space<'_>,
     ) -> Result<bool> {
         // A shared module's slot holds nothing: it maps through its first
@@ -756,7 +748,7 @@ impl Code<'static> {
         self.done = true;
         return Ok(true);
     }
-    unsafe fn prepare_step(&mut self, body: &mut Placed) -> Result<()> {
+    unsafe fn prepare_step(&mut self, body: &mut Body) -> Result<()> {
         let count = self.layout.modules + STAGING_MAPS;
         let programs = self.programs;
         for i in 0..count {

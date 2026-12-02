@@ -566,15 +566,11 @@ impl Owner {
         if let Some(mut body) = wake.body {
             // Admitted at first activation: its parts are the body's.
             self.stages.set(Stage::Image);
-            let resumed = if body.is_native() {
-                body.resume_ram(self.next_activation_step, now)
-            } else {
-                Ok(())
-            };
-            self.body = Some(match resumed {
-                Ok(()) => Ok(body),
-                Err(error) => Err((error, body)),
-            });
+            if body.is_native() {
+                body.next = body.next.max(self.next_activation_step);
+                body.started = now;
+            }
+            self.body = Some(Ok(body));
         }
         // A growth kept its weights mapped, whether its body kept their RAM
         // copy or dropped it: nothing is copied, and the engine joins the body's
@@ -643,7 +639,7 @@ impl Owner {
             .body
             .as_ref()
             .and_then(|body| match body {
-                Ok(body) => body.failed_error(),
+                Ok(body) => body.failed(),
                 Err((error, _)) => Some(*error),
             })
             .or_else(|| {
@@ -1137,7 +1133,7 @@ impl Owner {
         let Some(Ok(body)) = self.body.as_ref() else {
             return false;
         };
-        if body.failed_error().is_some() || body.ram_demand().is_none() {
+        if body.failed().is_some() || body.ram_demand().is_none() {
             return false;
         }
         if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
@@ -1160,7 +1156,7 @@ impl Owner {
         }
         if let Some(Ok(body)) = self.body.as_ref() {
             if self.graph_body()
-                && body.failed_error().is_none()
+                && body.failed().is_none()
                 && self.retained_activations.as_mut().is_some_and(|images| {
                     images.request_graph_aliases(body.instance(), &body.directory())
                 })
@@ -1179,7 +1175,7 @@ impl Owner {
         // fourth Image, `ROLE_NATIVE_BODY_ERROR code=5 phase=ram_admission`).
         if !self.body_admitted && self.restoring.is_none() && self.runtime_operation.is_none() {
             if let Some(Ok(body)) = self.body.as_ref() {
-                if let (Some(need), None) = (body.ram_need(), body.failed_error()) {
+                if let (Some(need), None) = (body.ram_need(), body.failed()) {
                     use crate::engine::policy::budget::{admit_ram, RamAdmission};
                     let instance = body.instance();
                     let free = crate::platform::objects::free_bytes();

@@ -21,6 +21,8 @@ parts, mapped banks and Program lists. Every stage snapshots its exact ordered
 asks at the initial room check; suspension and retry carry that same plan instead
 of reconstructing it from the stage name. First admission and suspended retry
 use the owner's same shortage query, including Upload's peer-reclaim decision.
+All stages borrow Body directly. It supplies one program payload view for
+both Image formats, and cache placement and upload use its retained cache state.
 Code and Resources always advance through their borrowed Body and its Step. Engine boot
 retains disk/System/GPU startup and passes their original ports into it. The
 callback runs every stage each pass in dependency order (`f0babd42`), so a

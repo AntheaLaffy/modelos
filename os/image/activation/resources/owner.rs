@@ -4,7 +4,7 @@
 use crate::memory::{CoherentRam, MemoryRegion};
 use crate::image::activation::region;
 use super::{
-    body::Placed,
+    body::Body,
     code::Code,
     experts::HeldExperts,
     plan::{
@@ -1567,7 +1567,7 @@ impl<'c> Resources<'c> {
     /// One map/fence or original initialization Step action per owner pass.
     pub fn poll(
         &mut self,
-        body: &mut Placed,
+        body: &mut Body,
         space: &mut Space<'_>,
     ) -> Result<bool> {
         if let Some(e) = self.failed {
@@ -1588,7 +1588,7 @@ impl<'c> Resources<'c> {
         }
         r
     }
-    unsafe fn advance(&mut self, body: &mut Placed, space: &mut Space<'_>) -> Result<bool> {
+    unsafe fn advance(&mut self, body: &mut Body, space: &mut Space<'_>) -> Result<bool> {
         if let Some(owner) = self.prepare_backings.as_mut() {
             if !owner.poll(space)? {
                 return Ok(false);
@@ -1708,7 +1708,7 @@ impl<'c> Resources<'c> {
         }
         Ok(())
     }
-    unsafe fn prepare_step(&mut self, body: &mut Placed) -> Result<()> {
+    unsafe fn prepare_step(&mut self, body: &mut Body) -> Result<()> {
         self.fill_refs()?;
         let own = self.own();
         let maps: &'static [&'static Mapping] = core::slice::from_raw_parts(
@@ -2507,7 +2507,7 @@ mod mapping_pressure_tests {
 
     impl Resources<'static> {
         pub(crate) unsafe fn joined_acceptance_fixture(
-            body: &mut Placed,
+            body: &mut Body,
             model: &'static dyn Model<'static>,
             uploaded: &'static Uploaded<'static, 'static>,
         ) -> Self {

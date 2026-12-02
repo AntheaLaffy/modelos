@@ -2,7 +2,7 @@
 //! Original immutable tensor payloads -> real VRAM through the SAME private
 //! Space, inherited Channel, CAB5 builder, GpuDevice and whole activation Step.
 use crate::memory::{CoherentRam, MemoryRegion};
-use super::body::{LoadedPart, Placed};
+use super::body::{LoadedPart, Body};
 use super::{region, retirement::Allocation};
 use crate::{
     gpu::device::{channels::Taken, slots::SlotStep, space::Space},
@@ -87,7 +87,7 @@ pub(crate) const MAX_PROGRAM_BANKS: usize = 64;
 /// after the program aliases and, when the program arena went to VRAM, that
 /// arena's staging part. Each bank's aliases follow in class order
 /// (`graph_residency`), the order `bind_graph_tensors` binds them in.
-unsafe fn first_tensor_part(body: &Placed, mappings: &[&Mapping]) -> usize {
+unsafe fn first_tensor_part(body: &Body, mappings: &[&Mapping]) -> usize {
     let programs = body.directory().program_aliases() as usize;
     let staged = body.arena(0).ok().is_some_and(|(object, _)| {
         mappings
@@ -98,7 +98,7 @@ unsafe fn first_tensor_part(body: &Placed, mappings: &[&Mapping]) -> usize {
 }
 
 unsafe fn bank_copy(
-    body: &Placed,
+    body: &Body,
     mappings: &[&Mapping],
     index: usize,
 ) -> Result<Option<(u64, u64, u64)>> {
@@ -237,13 +237,13 @@ impl<'c> Upload<'c> {
     /// The two aligned native target parts; each may span physical extents. The owner
     /// uses their existing alignment/extent to ask idle Images for room before
     /// taking a channel or leaving a partly admitted upload on refusal.
-    pub(crate) fn device_bytes(body: &Placed) -> Result<[u64; 2]> {
+    pub(crate) fn device_bytes(body: &Body) -> Result<[u64; 2]> {
         Ok([
             super::large(body.source(NativePart::Weights).bytes)?,
             super::large(body.source(NativePart::Rotary).bytes)?,
         ])
     }
-    pub(crate) fn room_asks(body: &Placed) -> Result<[(Tier, memory::Ask); 2]> {
+    pub(crate) fn room_asks(body: &Body) -> Result<[(Tier, memory::Ask); 2]> {
         let bytes = Self::device_bytes(body)?;
         let tiers = Self::part_tiers(bytes, Self::share(body));
         Ok(core::array::from_fn(|n| (tiers[n], memory::Ask::kv(bytes[n], LARGE))))
@@ -256,7 +256,7 @@ impl<'c> Upload<'c> {
     }
     /// The Instance's VRAM share (`registry::vram_share`, design.md 6, quote
     /// 186); 0, no cap, when the registry names none.
-    fn share(body: &Placed) -> u64 {
+    fn share(body: &Body) -> u64 {
         unsafe { crate::engine::owner::registry::vram_share(body.instance()) }.unwrap_or(0)
     }
     /// Where each device part, the weights and then the rotary table, goes
@@ -284,7 +284,7 @@ impl<'c> Upload<'c> {
     /// No accepted user may access those ranges before their MMU/data fences.
     /// Retain Body, Space, prior mappings and this owner through all readers.
     pub unsafe fn new(
-        body: &Placed,
+        body: &Body,
         taken: Taken<'c>,
         space: &mut Space<'_>,
         now: u64,
@@ -318,11 +318,11 @@ impl<'c> Upload<'c> {
                     if resident {
                         0
                     } else {
-                        body.cache_vram_chunks() + banks
+                        body.resident.vram() + banks
                     },
                     Some(CacheStream {
                         mappings,
-                        chunk: if resident { body.cache_chunks() } else { 0 },
+                        chunk: if resident { body.resident.active() } else { 0 },
                         cursor: 0,
                         landed: 0,
                         node: None,
@@ -412,7 +412,7 @@ impl<'c> Upload<'c> {
             }
         }
     }
-    unsafe fn prepare(&mut self, body: &Placed, space: &mut Space<'_>) -> Result<()> {
+    unsafe fn prepare(&mut self, body: &Body, space: &mut Space<'_>) -> Result<()> {
         let mut count = 0usize;
         for kind in [NativePart::Weights, NativePart::Rotary] {
             for i in 0..body.piece_count(kind)? {
@@ -684,7 +684,7 @@ impl Upload<'static> {
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
     pub(crate) unsafe fn rejoin(
         &mut self,
-        body: &mut Placed,
+        body: &mut Body,
         taken: Taken<'static>,
     ) -> core::result::Result<(), (Error, Option<Taken<'static>>)> {
         let id = match body.next_step_id() {
@@ -713,11 +713,11 @@ impl Upload<'static> {
         Ok(())
     }
     /// Append cache reads and bank Moves to the body's same activation Step.
-    unsafe fn feed_cache(&mut self, body: &mut Placed) -> Result<bool> {
+    unsafe fn feed_cache(&mut self, body: &mut Body) -> Result<bool> {
         loop {
             let cache = self.cache.as_mut().ok_or(Error::State)?;
             let chunk = cache.chunk;
-            if chunk >= body.cache_chunks() {
+            if chunk >= body.resident.active() {
                 break;
             }
             if cache.node.is_none()
@@ -725,11 +725,13 @@ impl Upload<'static> {
             {
                 return Ok(false);
             }
-            if chunk < body.cache_vram_chunks() {
+            if chunk < body.resident.vram() {
                 let node = match cache.node {
                     Some(node) => node,
                     None => {
-                        let movement = body.cache_movement(chunk, self.cache_mappings()?)?;
+                        let movement = body.resident.movement(
+                            chunk, body.model().cache().ok_or(Error::State)?.va, self.cache_mappings()?,
+                        )?;
                         let node = self.append_move(body, movement)?;
                         self.cache.as_mut().ok_or(Error::State)?.node = Some(node);
                         body.step_pass()?;
@@ -780,7 +782,7 @@ impl Upload<'static> {
         Ok(true)
     }
     /// One Move of this upload, a node of the body's Step on the copy engine.
-    unsafe fn append_move(&mut self, body: &mut Placed, movement: memory::Move) -> Result<u16> {
+    unsafe fn append_move(&mut self, body: &mut Body, movement: memory::Move) -> Result<u16> {
         if self.moves.len() == self.moves.capacity() {
             return Err(Error::Capacity);
         }
@@ -817,7 +819,7 @@ impl Upload<'static> {
                 &mut m.region(target.owner(), to_offset, bytes))
         }).map_err(|_| Error::Invalid)
     }
-    pub fn poll(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
+    pub fn poll(&mut self, body: &mut Body, space: &mut Space<'_>, now: u64) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
         }
@@ -838,7 +840,7 @@ impl Upload<'static> {
     /// each source maps once its own load fenced.
     unsafe fn advance(
         &mut self,
-        body: &mut Placed,
+        body: &mut Body,
         space: &mut Space<'_>,
         now: u64,
     ) -> Result<bool> {
@@ -925,7 +927,7 @@ impl Upload<'static> {
     }
     /// One mapping action a pass: the targets and command as one batch
     /// first, then each source once its own load fenced.
-    unsafe fn map_next(&mut self, body: &Placed, space: &mut Space<'_>) -> Result<bool> {
+    unsafe fn map_next(&mut self, body: &Body, space: &mut Space<'_>) -> Result<bool> {
         if self.mapped < self.base_maps() {
             let result = self.map.map(SlotBatch::new(self.slots, 0, self.base_maps()), space);
             if super::resources::mapping_progress(&mut self.map_waiting, result)? {
