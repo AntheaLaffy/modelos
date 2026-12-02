@@ -792,7 +792,7 @@ impl<'a> Gpu<'a> {
         (read.saturating_sub(self.fill_base.0), copy.saturating_sub(self.fill_base.1))
     }
 
-    pub fn post_placement(&mut self, resident: bool) -> Result<u64> {
+    pub fn post_placement(&mut self, resident: bool) -> u64 {
         self.serial += 1;
         let ticket = self.serial;
         self.placement = Some(Placement {
@@ -800,7 +800,7 @@ impl<'a> Gpu<'a> {
             complete: false,
             error: None,
         });
-        Ok(ticket)
+        ticket
     }
     pub fn poll_placement(&mut self) -> Result<bool> {
         let p = self.placement.as_ref().ok_or(Error::State)?;

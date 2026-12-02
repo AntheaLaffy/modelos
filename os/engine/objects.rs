@@ -1106,7 +1106,8 @@ impl<'a> Instance<'a> {
         if self.state != from || self.holds_requests() || self.activation.is_some() {
             return Err(Error::State);
         }
-        self.post_park()
+        self.post_park();
+        Ok(())
     }
     /// When this Instance last had ready work (0: never), for the VRAM
     /// budget's park order.
@@ -1158,15 +1159,10 @@ impl<'a> Instance<'a> {
             self.waiting_deadline = deadline;
         }
     }
-    fn post_park(&mut self) -> Result<()> {
-        let ticket = self.engine.post_placement(false)?;
-        if ticket == 0 {
-            return Err(Error::Engine);
-        }
-        self.activation = Some(ticket);
+    fn post_park(&mut self) {
+        self.activation = Some(self.engine.post_placement(false));
         self.engine_activation = true;
         self.state = InstanceState::Parking;
-        Ok(())
     }
     /// Record what the owner measured of this Instance's last Step, so
     /// `activate` can route by it.
@@ -1201,7 +1197,7 @@ impl<'a> Instance<'a> {
     }
     /// Post the engine's empty-batch placement Step that brings a `Retained` or
     /// `Activating` Instance back into service, invalidating prefix lookups first.
-    /// `poll_placement` publishes the arrival; a zero ticket means `Failed`.
+    /// `poll_placement` publishes the arrival.
     pub fn activate(&mut self) -> Result<()> {
         // A just-registered Instance activates from `Activating`; one that was
         // parked activates from `Retained`. Both post the engine's own
@@ -1237,11 +1233,7 @@ impl<'a> Instance<'a> {
         // resident program instead. Nothing measured yet means the GPU, which
         // is what the resident program is for.
         let resident = !matches!(self.route(), Some(crate::engine::policy::SELECT_CPU));
-        let ticket = self.engine.post_placement(resident)?;
-        if ticket == 0 {
-            return Err(Error::Engine);
-        }
-        self.activation = Some(ticket);
+        self.activation = Some(self.engine.post_placement(resident));
         self.engine_activation = true;
         self.placement_order = PLACEMENTS.fetch_add(1, core::sync::atomic::Ordering::Relaxed) + 1;
         self.waiting_deadline = 0;
