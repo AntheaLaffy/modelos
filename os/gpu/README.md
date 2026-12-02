@@ -21,7 +21,10 @@ FIFO credit and direct doorbell/release access. A release, rather than a cursor
 or timeout, retires a ticket. `execution::GpuDevice` implements the shared resource Device contract:
 one Op names one prepared linked Program, one native post, and one final SYS
 release. Channel holds each original Step ticket beside its release in the sole
-pending table; collection returns that ticket without a native-ticket mapping.
+pending table's occupied prefix; collection returns that ticket without a native-ticket mapping.
+The prefix length supplies FIFO credit and busy state, and polling reads only
+those tickets. Collecting a release compacts the prefix without changing the
+remaining tickets' order; unused FIFO capacity is never scanned for completion.
 Cancellation keeps accepted work draining. Multiple Ops mean multiple posts even in one call to Step::post_ready.
 Submission borrows the actual Mapping owners; its unsafe preparation contract
 also retains every initialized operand and coherent release CPU alias through

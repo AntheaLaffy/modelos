@@ -774,3 +774,96 @@ At the initial cb1e82750 base, production lines are 88,793 -> 88,789: accounting
 -8, two existing-record boundaries +4, net -4 excluding tests. This task's
 previous recorded deletions totaled 25 production lines. No other lane's
 changes are counted as this task's reduction.
+
+
+## Check 48 and the Channel's live ticket prefix
+
+The existing check 48 job `bench-short-requests-modelos-1796238565658045910`
+measured `1c955df981ff8051042835195deca738da696633` at
+2026-12-02T19:09:46.026413+00:00. All 15 requests completed. Its observations
+are appended to the CSV (675 -> 690), preserving the first 675 rows byte for
+byte. Original note text, log line numbers, endpoints and all measurements
+are in `results/short-requests-check48-20261202.json`.
+
+| Segment | Later-four 64/1 median, ms |
+|---|---:|
+| P-R: receive-pass prefix to admission entry | 0.011704 |
+| R-A: parse/tokenize/admit/reserve | 0.178760 |
+| A-S: activation/planner/build/submit | 0.386041 |
+| S-O: submit return to completion-pass start | 1.774810 |
+| O-F: serving/activation/poll/retirement | 0.347115 |
+| F-T: finish owner pass and frame final token | 0.008173 |
+| T-W: TCP flush | 0.003102 |
+| P-W: complete recorded server interval | 2.710684 |
+| Client latency | 3.557266 |
+| Client first token | 3.492495 |
+| Device timestamp interval, overlapping the server intervals | 1.881136 |
+
+Each request's seven disjoint server intervals add to W-P. The median of the
+individual client-minus-P-W differences is 0.846582 ms. Client and server
+endpoints differ; that residual is not a per-function network measurement.
+This build precedes fe6ab6c1d, so it has neither that accounting change nor
+poll_ns/post_ns. It does not measure the live-prefix change below. The
+approved source a885b9082's 2.279918 ms remains as recorded, without a rerun.
+
+One source-level difference from a885b9082 is now removed. Its
+`serve/gpu-native/src/channel.rs` held a single pending ticket and checked
+that ticket's release directly. Current Channel supports concurrent Ops and
+shared views, but before this change both count/busy queries and completion
+polling scanned its entire hardware-sized Pending table. Check 48's retained
+inputs declare four channels with 1,024 FIFO entries each; each table has
+1,023 Pending entries. A short request usually posts one Program, but each
+GpuDevice drain check, copy adapter's busy query and unsuccessful Channel
+poll still walked unused capacity. These calls occur during submission,
+intervening busy passes and retirement; the existing receipt does not time
+that scan independently.
+
+Channel now appends original tickets to the occupied prefix of the same
+charged table. Its length is the occupancy; no second ticket list or
+completion map exists. Count/busy queries use that length. Poll reads only
+occupied entries, and only a matching real SYS release permits removal and
+returns shared FIFO credit. Removal compacts the remaining prefix in order.
+Posting still stops at the original depth, re-arms reused release storage,
+and publishes through the same FIFO, USERD, fences and doorbell. Multiple
+views, COPY loans, cancellation drainage and hardware capacity remain.
+The old initialization fill is also unnecessary: the prefix starts empty
+under the original exclusive, already-fenced inheritance contract.
+
+An optimized host fixture uses the same 1,023-entry capacity and one actual
+posted ticket with its release still pending. Each of 100,000 iterations
+per sample calls count, in_flight and poll. Before: 597, 517, 514 ns per
+iteration. After: 5, 5, 5 ns. This is a host metadata/Channel measurement at
+opt-level 3, not physical request latency or the role's opt-level 2. The
+same fixture and original logs are retained under workspace
+`coordinator/pod-agents/short-perf/verification/channel-pending-20261202`;
+the temporary timing loop is removed from production and test source.
+
+The retained public-interface regression fills all 1,023 entries, confirms
+that a refused extra post changes neither cursor nor release, retires odd
+then even tickets by their individual releases, and repeats across FIFO wrap
+and reuse. It passes on both the previous implementation and this change.
+Existing shared-view/credit, COPY, Program and real GpuDevice integration
+coverage is retained. No GPU kernel, Image, benchmark, top-level README,
+paper or design is changed, and no guest is started here.
+
+The remaining task is numerical attribution of the whole difference from
+2.279918 ms and physical confirmation of these named removals. Check 48's
+O-F still spans serving and activation before the Instance poll; the exact
+missing inner endpoints are the poll_ns/post_ns fields already added in
+fe6ab6c1d at `os/engine/owner_loop.rs`. An existing short-requests-modelos
+queue request is extended to this change; it does not request a repeat of
+the approved source.
+
+
+Validation at 883fd6477: ordinary/kernel configurations each pass 16 focused
+tests (Channel 5, COPY 4, Program 4, GpuDevice integration 3). The original
+four Channel, four COPY and four Program outcomes match the baseline; the
+new hardware-capacity regression also passes on the baseline. The extra
+baseline host-timing test is temporary, and a gpu::execution:: library
+filter selects no tests; GpuDevice is verified by the three real integration
+tests instead. All four os/models ordinary/kernel no-run compilations and
+the x86_64-unknown-none release role build pass. Logs remain in workspace
+verification/channel-pending-20261202. Production Rust delta is zero:
+Channel's occupied-prefix bookkeeping replaces the old scans without a net
+line increase; this task's prior cumulative reduction remains 29 lines,
+excluding tests and concurrent mainline changes.

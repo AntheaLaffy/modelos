@@ -34,7 +34,7 @@ pub struct Aliases {
     pub doorbell_bytes: usize,
     pub token: u32,
 }
-/// One posted Op that has not yet released. `ticket.step==0` marks a free slot.
+/// One posted Op that has not yet released, in the Channel's live prefix.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Pending {
@@ -67,6 +67,7 @@ pub struct Channel<'a> {
     engine: Engine,
     put: u32,
     pending: Table<Pending>,
+    pending_len: usize,
     /// The channel's share record, or null for a channel no view shares.
     share: *mut Share,
     _resources: core::marker::PhantomData<&'a ()>,
@@ -85,7 +86,7 @@ impl<'a> Channel<'a> {
     /// length, so `Aliases` does not repeat them.
     pub unsafe fn inherit_engine(
         a: Aliases,
-        mut pending: Table<Pending>,
+        pending: Table<Pending>,
         engine: Engine,
     ) -> Result<Self> {
         let put = unsafe { read_volatile(a.userd.add(0x8c / 4)) };
@@ -93,12 +94,12 @@ impl<'a> Channel<'a> {
             return Err(Error::Invalid);
         }
         fence(Ordering::Acquire);
-        pending.fill(Pending::FREE);
         Ok(Self {
             aliases: a,
             engine,
             put,
             pending,
+            pending_len: 0,
             share: core::ptr::null_mut(),
             _resources: core::marker::PhantomData,
         })
@@ -141,7 +142,7 @@ impl<'a> Channel<'a> {
     }
     #[inline]
     pub fn count(&self) -> usize {
-        self.pending.iter().filter(|p| p.ticket.step != 0).count()
+        self.pending_len
     }
     /// Posting `n` Ops before any completes needs `n+1` FIFO entries: the
     /// producer index may not pass an entry the GPU has not consumed. Credit
@@ -169,10 +170,7 @@ impl<'a> Channel<'a> {
         release: *mut u32,
         value: u32,
     ) -> Result<()> {
-        let slot = match self.pending.iter().position(|p| p.ticket.step == 0) {
-            Some(slot) if slot < self.depth() => slot,
-            _ => return Err(Error::Busy),
-        };
+        if self.pending_len == self.depth() { return Err(Error::Busy); }
         // Multiple views share FIFO credit and read the last published cursor.
         // A sole view already holds that cursor and its own pending credit.
         if self.views() > 1 {
@@ -208,11 +206,12 @@ impl<'a> Channel<'a> {
         }
         fence(Ordering::SeqCst);
         self.put = put;
-        self.pending[slot] = Pending {
+        self.pending[self.pending_len] = Pending {
             ticket,
             release,
             value,
         };
+        self.pending_len += 1;
         if !self.share.is_null() {
             unsafe { (*self.share).outstanding += 1 };
         }
@@ -223,13 +222,14 @@ impl<'a> Channel<'a> {
     }
     /// Collect one original Step ticket only after its own SYS release.
     pub fn poll(&mut self) -> Option<Ticket> {
-        for pending in self.pending.iter_mut() {
-            if pending.ticket.step == 0 { continue; }
+        for at in 0..self.pending_len {
+            let pending = self.pending[at];
             if unsafe { read_volatile(pending.release) } != pending.value { continue; }
             // The GPU's SYS release makes outputs visible before collection.
             fence(Ordering::Acquire);
             let ticket = pending.ticket;
-            *pending = Pending::FREE;
+            self.pending.copy_within(at + 1..self.pending_len, at);
+            self.pending_len -= 1;
             if !self.share.is_null() {
                 unsafe { (*self.share).outstanding = (*self.share).outstanding.saturating_sub(1) };
             }
@@ -429,5 +429,44 @@ mod overlap_tests {
         words[0] = 1;
         assert_eq!(channel.poll(), Some(tickets[0]));
         assert!(unsafe { post(&mut channel, 0x9100, 4, &mut words[0], 1) }.is_ok());
+    }
+
+    #[test]
+    fn a_hardware_sized_channel_reuses_credit_after_out_of_order_releases() {
+        const DEPTH: usize = 1023;
+        let mut fifo = std::vec![0u64; DEPTH + 1];
+        let mut userd = [0u32; 0x90 / 4];
+        let mut doorbell = [0u32; 0x94 / 4];
+        let mut pending = std::vec![Pending::FREE; DEPTH];
+        let mut releases = std::vec![0u32; DEPTH];
+        let mut channel = unsafe { Channel::inherit_engine(
+            Aliases {
+                fifo: fifo.as_mut_ptr(), entries: (DEPTH + 1) as u32,
+                userd: userd.as_mut_ptr(), userd_bytes: 0x90,
+                doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 0x94, token: 7,
+            },
+            Table::from_raw_parts(pending.as_mut_ptr(), DEPTH), Engine::Compute,
+        ) }.unwrap();
+        for cycle in 0..3 {
+            for at in 0..DEPTH {
+                unsafe { channel.post(Ticket { step: cycle + 1, op: at as u16 },
+                    0x1000, 4, &mut releases[at], 1) }.unwrap();
+            }
+            let put = channel.put();
+            let mut refused = 99;
+            assert_eq!(unsafe { channel.post(Ticket { step: 9, op: 0 },
+                0x1000, 4, &mut refused, 1) }, Err(Error::Busy));
+            assert_eq!((channel.count(), channel.put(), refused), (DEPTH, put, 99));
+            assert_eq!(channel.poll(), None);
+            for parity in [1, 0] {
+                for at in (parity..DEPTH).step_by(2) { releases[at] = 1; }
+                for at in (parity..DEPTH).step_by(2) {
+                    assert_eq!(channel.poll(), Some(Ticket { step: cycle + 1, op: at as u16 }));
+                }
+                assert_eq!(channel.count(), if parity == 1 { DEPTH / 2 + 1 } else { 0 });
+                assert_eq!(channel.poll(), None);
+            }
+            assert!(!channel.in_flight());
+        }
     }
 }
