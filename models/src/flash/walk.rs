@@ -135,7 +135,6 @@ struct Fills {
     /// take entries from it.
     board: AtomicU64,
     board_step: AtomicU32,
-    board_tokens: AtomicU32,
     board_pairs: AtomicU32,
     board_done: AtomicU32,
     board_error: AtomicU32,
@@ -303,6 +302,8 @@ pub struct Filler {
     ram_keep: Cell<u16>,
     /// The RAM tier: its pool, tables and eviction policy.
     pub(crate) tier: modelos_core::memory::tier::RamTier,
+    /// Current filled residency entries, maintained by the owner at slot writes.
+    pub(crate) resident: Cell<u32>,
     /// The entries of the request being served that need a read.
     need: UnsafeCell<[usize; MAX_MISSES]>,
     need_count: Cell<u32>,
@@ -346,7 +347,6 @@ impl Filler {
                 slots: [const { AtomicU32::new(0) }; MAX_MISSES],
                 board: AtomicU64::new(0),
                 board_step: AtomicU32::new(0),
-                board_tokens: AtomicU32::new(0),
                 board_pairs: AtomicU32::new(0),
                 board_done: AtomicU32::new(0),
                 board_error: AtomicU32::new(0),
@@ -382,6 +382,7 @@ impl Filler {
             read_base: Cell::new(0),
             seed: UnsafeCell::new(None),
             seed_error: Cell::new(None),
+            resident: Cell::new(0),
             ram_keep: Cell::new(0),
             tier: modelos_core::memory::tier::RamTier::new(),
             need: UnsafeCell::new([0; MAX_MISSES]),
@@ -821,10 +822,15 @@ impl Filler {
         let mut landed = 0u32;
         for entry in f.pending.iter() {
             if let Some(p) = Pending::unpack(entry.load(Ordering::Acquire)).filter(|p| p.landed) {
-                unsafe {
-                    *table.add(at(p.layer, p.outgoing)) = -1;
-                    *table.add(at(p.layer, p.incoming)) = p.slot as i32;
-                }
+                let filled = f.cache_filled.load(Ordering::Relaxed);
+                let replace = |expert, slot: i32| unsafe {
+                    let cell = table.add(at(p.layer, expert));
+                    let present = |slot: i32| slot >= 0 && (slot as u32) < filled;
+                    self.resident.set(self.resident.get() - u32::from(present(cell.read())) + u32::from(present(slot)));
+                    cell.write(slot);
+                };
+                replace(p.outgoing, -1);
+                replace(p.incoming, p.slot as i32);
                 entry.store(0, Ordering::Release);
                 landed += 1;
             }
@@ -1393,7 +1399,11 @@ impl<'a> Walk<'a> {
                 let format = modelos_core::engine::cpu::Format {
                     input: width, hidden: inner, gate_up: f.gu_type, down: f.down_type,
                 };
-                formats[layer as usize] = Some((format, format.layout()?));
+                let layout = format.layout()?;
+                if layout.activation_bytes > 4096 || layout.hidden_bytes > 8192 {
+                    return Err(Error::Capacity);
+                }
+                formats[layer as usize] = Some((format, layout));
             }
         }
         if width > 4096 || inner > 1024 {
@@ -1479,6 +1489,7 @@ impl<'a> Walk<'a> {
                 slot >= 0 && (slot as u32) < walk.cache_slots
             })
             .count() as u64;
+        filler.resident.set(resident as u32);
         walk.tail_eligible = resident < total && resident * 10 < total * 9;
         Ok(walk)
     }
@@ -1525,10 +1536,9 @@ impl<'a> Walk<'a> {
     }
     /// Put a step's missed Experts on the board, take entries with the
     /// helpers until none are left, and wait until every one is computed.
-    fn share(&self, step: u32, tokens: usize, pairs: usize, count: usize) -> Result<()> {
+    fn share(&self, step: u32, pairs: usize, count: usize) -> Result<()> {
         let fills = unsafe { &*self.fills };
         fills.board_step.store(step, Ordering::Relaxed);
-        fills.board_tokens.store(tokens as u32, Ordering::Relaxed);
         fills.board_pairs.store(pairs as u32, Ordering::Relaxed);
         fills.board_done.store(0, Ordering::Relaxed);
         fills.board_error.store(0, Ordering::Relaxed);
@@ -1913,7 +1923,7 @@ impl Walk<'_> {
         if cpu != 0 {
             let filled = super::runtime::now_ns();
             if self.helpers > 0 && cpu > 1 {
-                self.share(step, tokens, n, cpu)?;
+                self.share(step, n, cpu)?;
             } else {
                 for (k, &expert) in misses[..cpu].iter().enumerate() {
                     self.mark(step, 4, k);

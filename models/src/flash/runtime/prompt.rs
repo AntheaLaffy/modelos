@@ -474,13 +474,20 @@ impl<'a> FlashSlot<'a> {
             };
             let mut plans: [MaybeUninit<GroupPlan<'_, 'a, 'a>>; MAX_LAYERS] =
                 [const { MaybeUninit::uninit() }; MAX_LAYERS];
+            let mixed = if round.window.is_none() && layers != 0 {
+                let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
+                c.graph.layout(round.rows, &mut offsets)?;
+                let buffer = crate::flash::arch::buffer::EXPERT_Q81;
+                Some(c.arena.sub(offsets[buffer as usize], c.graph.buffer_bytes(buffer, round.rows)?)
+                    .map_err(|_| Error::Invalid)?)
+            } else { None };
             for (l, groups) in declared.iter().enumerate() {
                 // The groups write the routed rows into the walk's `ymiss`,
                 // beside the CPU share; the combine reads them both there.
                 let work = match round.window {
                     Some(window) => window.layer(l as u32)?.group_work(port(roles.ymiss.va, roles.ymiss.bytes)?)?,
                     None => GroupWork {
-                        mixed: c.buffer(crate::flash::arch::buffer::EXPERT_Q81, round.rows)?,
+                        mixed: mixed.unwrap(),
                         hidden: c.device(DeviceBuffer::QuantizedHidden)?,
                         output: c.host(HostBuffer::Routed)?,
                         staged: false, sub16: true,

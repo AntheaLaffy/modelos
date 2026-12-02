@@ -307,9 +307,6 @@ impl<'a> CompositionFrame<'a> {
     }
 }
 fn subrange<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    if offset > range.bytes() || bytes > range.bytes() - offset {
-        return Err(Error::Capacity);
-    }
     range.sub(offset, bytes).map_err(|_| Error::Invalid)
 }
 
@@ -429,12 +426,6 @@ impl<'a> Composition<'a> {
             (commands, words),
             (release, completion),
         ))
-    }
-    pub fn buffer(&self, index: u32, rows: u32) -> Result<MappedRange<'a>> {
-        let mut offsets = [0; MAX_BUFFERS];
-        self.graph.layout(rows, &mut offsets)?;
-        let offset = *offsets.get(index as usize).ok_or(Error::Invalid)?;
-        subrange(self.arena, offset, self.graph.buffer_bytes(index, rows)?)
     }
     /// Publish the retained operand list when its owner binds or changes
     /// pool mappings. Repeated references need no deduplication for lookup.

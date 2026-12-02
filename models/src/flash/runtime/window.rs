@@ -65,7 +65,8 @@ impl<'a> FlashSlot<'a> {
         };
         let model = self.model();
         let layers = model.experts().layers() as usize;
-        r.device_plan = self.resident.as_ref().is_some_and(|cache| cache.complete())
+        r.device_plan = self.filler.is_some_and(|filler|
+            filler.resident.get() == layers as u32 * model.experts().experts())
             && (0..layers as u32).all(|layer| unsafe {
                 self.composition.unwrap().join_bank().layer(layer).strategy
                     == modelos_core::model::join::Strategy::Resident

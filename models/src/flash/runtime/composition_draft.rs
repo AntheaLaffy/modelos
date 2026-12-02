@@ -148,7 +148,9 @@ impl<'a> Composition<'a> {
                 u64::from(original.count) * 4,
             )?,
             token_cpu: self.host_pointer(HostBuffer::MtpRecords).cast(),
-            residual: self.buffer(arch::buffer::RESIDUAL, original.count)?,
+            // Residual is buffer zero, so its offset is always zero.
+            residual: self.arena.sub(0, self.graph.buffer_bytes(arch::buffer::RESIDUAL, original.count)?)
+                .map_err(|_| Error::Invalid)?,
             bounds: subrange(self.host(HostBuffer::MtpBatch)?, bounds_offset, self.host(HostBuffer::MtpBatch)?.bytes() - bounds_offset)?,
             bounds_cpu: cpu.add(bounds_offset as usize).cast(),
             work_cpu: cpu.add(work_offset as usize).cast(),

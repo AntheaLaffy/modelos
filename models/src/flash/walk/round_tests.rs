@@ -78,6 +78,8 @@ fn a_landed_swap_moves_its_slot_in_the_residency_table_and_others_stay_pending()
     let filler = Filler::new();
     filler.fills.residency_at.store(table.as_mut_ptr() as u64, Ordering::Relaxed);
     filler.fills.geometry.store(2 << 32 | u64::from(EXPERTS), Ordering::Relaxed);
+    filler.fills.cache_filled.store(6, Ordering::Relaxed);
+    filler.resident.set(1);
     let swap = Pending { layer: 0, incoming: 2, outgoing: 1, slot: 5, landed: false };
     let later = Pending { layer: 1, incoming: 3, outgoing: 0, slot: 6, landed: false };
     filler.fills.pending[0].store(Pending { landed: true, ..swap }.pack(), Ordering::Release);
@@ -86,6 +88,7 @@ fn a_landed_swap_moves_its_slot_in_the_residency_table_and_others_stay_pending()
     assert_eq!(filler.land_swaps(true), 1);
     assert_eq!(filler.residency(0, 1), None);
     assert_eq!(filler.residency(0, 2), Some(5));
+    assert_eq!(filler.resident.get(), 1);
     assert_eq!(filler.fills.pending[0].load(Ordering::Relaxed), 0);
     assert_eq!(Pending::unpack(filler.fills.pending[1].load(Ordering::Relaxed)), Some(later));
     assert_eq!(filler.fills.windows.load(Ordering::Relaxed), 1);
@@ -129,4 +132,26 @@ fn the_runtime_swap_records_use_the_current_residency_and_keep_their_rounds() {
     records.rounds[0] = 0;
     filler.write_swaps(&records);
     assert_eq!(filler.fills.pending[0].load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn residency_coverage_follows_slot_replacements_without_scanning_the_dictionary() {
+    let mut table = [0i32, 1, 2, 3, 4, 5, 6, 7];
+    let filler = Filler::new();
+    filler.fills.residency_at.store(table.as_mut_ptr() as u64, Ordering::Relaxed);
+    filler.fills.geometry.store(2 << 32 | 4, Ordering::Relaxed);
+    filler.fills.cache_filled.store(8, Ordering::Relaxed);
+    filler.resident.set(8);
+    assert_eq!(filler.resident.get(), table.len() as u32);
+    // An already-resident incoming key, a self replacement, an ordinary
+    // replacement and an unfilled slot exercise both sides of coverage.
+    for (outgoing, incoming, slot, expected) in [(1, 2, 1, 7), (2, 2, 1, 7),
+        (3, 1, 3, 7), (0, 3, 8, 6), (3, 0, 0, 7)] {
+        filler.fills.pending[0].store(Pending {
+            layer: 0, incoming, outgoing, slot, landed: true,
+        }.pack(), Ordering::Release);
+        assert_eq!(filler.land_swaps(false), 1);
+        assert_eq!(filler.resident.get(), expected);
+        assert_eq!(filler.resident.get(), table.iter().filter(|&&slot| slot >= 0 && slot < 8).count() as u32);
+    }
 }

@@ -90,3 +90,7 @@ Owner-loop service eligibility is separate from compute-channel occupancy.
 cancellation before a compute Flight exists. The owner polls these exact
 receipts and can then submit their ordinary suffix work; `in_flight` keeps
 its original scheduling/occupancy meaning.
+
+RAM-pool mappings may advance while a Step runs. Their publication replaces
+the model's borrowed operand list only at the existing Step boundary, after
+prior readers have drained; shrink and retirement retain their actual fences.

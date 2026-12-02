@@ -43,9 +43,6 @@ pub(super) fn array<T>(n: u64) -> Result<Layout> {
         .map_err(|_| Error::Capacity)
 }
 pub(super) fn range<'a>(base: MappedRange<'a>, span: Span) -> Result<MappedRange<'a>> {
-    if span.offset > base.bytes() || span.bytes > base.bytes() - span.offset {
-        return Err(Error::Capacity);
-    }
     base.sub(span.offset, span.bytes).map_err(|_| Error::Invalid)
 }
 impl NativeLayerLayout {

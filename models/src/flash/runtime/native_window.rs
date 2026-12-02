@@ -247,28 +247,7 @@ impl<'a> NativeWindowFrame<'a> {
         host: MappedRange<'a>,
         device: MappedRange<'a>,
     ) -> Result<Self> {
-        if cpu.len() != layout.host.size()
-            || cpu.as_ptr() as usize % layout.host.align() != 0
-            || tokens.is_empty()
-            || tokens.len() > layout.capacity as usize
-            || self_commit && tokens.len() != 1
-        {
-            return Err(Error::Invalid);
-        }
-        range(
-            host,
-            Span {
-                offset: 0,
-                bytes: layout.host.size() as u64,
-            },
-        )?;
-        range(
-            device,
-            Span {
-                offset: 0,
-                bytes: layout.device.size() as u64,
-            },
-        )?;
+        if self_commit && tokens.len() != 1 { return Err(Error::Invalid); }
         let base = cpu.as_mut_ptr();
         let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
         let inputs = NativeInputFrame::initialize_positioned(

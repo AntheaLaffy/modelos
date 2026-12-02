@@ -41,3 +41,7 @@ producer lineage. A layout still grants no transfer fence or publication.
 `speculation::Greedy` stages frozen candidate chains and records the unchanged
 SGLang acceptance entry. Counts exclude the mandatory input; Commit keeps
 count + 1. Model arithmetic and scheduling stay in their existing owners.
+
+Join tables hold owner-published destinations for each Expert dictionary.
+Prompt grouping admits GPU keys once while building the retained source,
+offset and count rows; CPU consumers reuse those intervals.

@@ -48,6 +48,19 @@ A prompt chunk's routing tables are built on the host from the route
 readback (`walk/prompt.rs`, Strata's prefill grouping); Flash has no
 device-side row composer of its own.
 
+Grouping admits GPU route IDs once and retains source, offset and count rows.
+CPU Experts consume those grouped intervals directly, preserving the complete
+Expert's singleton choice across scratch batches. The walk derives CPU layouts
+and checks capabilities at binding; each batch borrows the admitted layout.
+Residency coverage changes with the owner's slot replacements, so native
+windows read the maintained count rather than scanning the dictionary.
+
+Activation publishes the retained operand Mapping list. Pool changes replace
+it at the existing Step boundary after prior readers drain; rounds borrow the
+list directly. Internal frame views use their allocated geometry, and prompt
+recording resolves the shared mixed-buffer layout once for all layers. E-9's
+residual is buffer zero and needs only its declared byte count.
+
 Prompt bodies and all E-9 batches share one retained compute Program. Slots
 and known-input windows append their MTP fronts to the body recording, with
 separate Work, bounds, position and bank bindings for each row. The head

@@ -349,21 +349,16 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         Err(Error::Invalid)
                     ));
                 }
-                assert!(matches!(
-                    unsafe {
-                        NativeWindowFrame::initialize(
-                            layout,
-                            &model,
-                            &[17],
-                            0,
-                            false,
-                            core::slice::from_raw_parts_mut(cpu, layout.host.size()),
-                            full(&host),
-                            MappedRange::new(&device, 0, layout.device.size() as u64 - 1),
-                        )
-                    },
-                    Err(Error::Capacity)
-                ));
+                // An internal logical span does not revalidate allocated geometry;
+                // the actual Mapping still retains the whole device frame.
+                let backed = unsafe {
+                    NativeWindowFrame::initialize(
+                        layout, &model, &[17], 0, false,
+                        core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                        full(&host), MappedRange::new(&device, 0, layout.device.size() as u64 - 1),
+                    )
+                }.unwrap();
+                assert!(backed.layer(layout.layers - 1).unwrap().arena().is_ok());
                 owner.retire(device);
                 owner.retire(host);
                 unsafe { dealloc(cpu, allocation) };

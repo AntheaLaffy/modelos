@@ -57,10 +57,12 @@ fn main() {
     assert!(modelos_core::engine::cpu::available());
     let l = format.layout().unwrap();
     let source = fs::read(&args[0]).unwrap();
+    assert_eq!(source.len(), l.blob_bytes);
     let mut blob = Aligned::new(source.len(), 64);
     blob.bytes().copy_from_slice(&source);
     let input_raw = fs::read(&args[1]).unwrap();
     let input = floats(&input_raw);
+    assert_eq!(input.len() % format.input, 0);
     let tokens = input.len() / format.input;
     let expected = fs::read(&args[2]).unwrap();
     assert_eq!(expected.len(), input_raw.len());

@@ -33,9 +33,12 @@ completion. Role-core initialization enables vector state once. The backend
 performs no allocation or task/FPU transition. It has no raw command decoder
 or diagnostic-only callable entry.
 
-`models/src/flash/cpu_layer.rs` derives formats from the admitted Image, validates
-routing and current placement, and emits CPU nodes for the existing owner
-Step. Its typed `Layer::run` is the serial owner form over the same queue.
+Flash's walk derives formats and layouts from the admitted Image and checks
+CPU capability once when it binds. `models/src/flash/cpu_layer.rs` consumes the
+existing grouped source intervals or window routing and gathers bounded
+scratch batches over the same production kernels. `Expert::new` is an unsafe
+borrow of that admitted layout and its aligned buffers; it does not repeat
+capability or internal geometry checks for each batch.
 The same three-window original final-layer cohort passes all 53,760 CPU
 output floats on all seven actual AP workers, bitwise against both the
 serial guest and Strata. The owner drains each exact ticket through

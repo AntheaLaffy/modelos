@@ -149,20 +149,6 @@ impl<'a> NativeInputFrame<'a> {
         {
             return Err(Error::Invalid);
         }
-        let host = range(
-            host,
-            Span {
-                offset: 0,
-                bytes: layout.host.size() as u64,
-            },
-        )?;
-        let device = range(
-            device,
-            Span {
-                offset: 0,
-                bytes: layout.device.size() as u64,
-            },
-        )?;
         let words = core::slice::from_raw_parts_mut(
             cpu.as_mut_ptr()
                 .add(layout.steps.offset as usize)
