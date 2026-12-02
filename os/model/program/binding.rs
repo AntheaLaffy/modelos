@@ -36,7 +36,7 @@ pub(super) struct SlotCell<'a> {
     storage: SlotStorage<'a>,
     held: Cell<bool>,
     /// The installed Program whose bytes the slot holds, in CPU memory and on the
-    /// device, as its last accepted Step left them; zero when none does.
+    /// device, as its last completed Step left them; zero when none does.
     pub(super) bound: Cell<u64>,
 }
 

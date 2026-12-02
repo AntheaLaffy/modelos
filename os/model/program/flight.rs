@@ -124,7 +124,7 @@ impl StepId {
 #[must_use]
 pub struct StepTicket<'a, R> {
     step: Step<'a>,
-    /// The slot's device image record, set once the device accepted the Step.
+    /// The slot's device image record, set after the whole Step succeeds.
     image: Option<(&'a Cell<u64>, u64)>,
     resources: ManuallyDrop<R>,
     output: Option<&'a [UnsafeCell<i64>]>,
@@ -167,9 +167,6 @@ impl<'a, R> StepTicket<'a, R> {
             }
             result => result,
         };
-        if let Some((slot, program)) = self.image.filter(|_| self.step.has_posted_work()) {
-            slot.set(program);
-        }
         result
     }
 
@@ -215,6 +212,7 @@ impl<'a, R> StepTicket<'a, R> {
         // This flight retains the original Step and every bound output cell.
         let mut proof = unsafe { self.step.retirement() };
         if let Some(done) = proof.as_mut().filter(|done| done.succeeded()) {
+            if let Some((slot, program)) = self.image { slot.set(program); }
             done.output = self.output;
         }
         Ok(proof)
@@ -295,5 +293,55 @@ impl<'a> CompletedStep<'a> {
         let cell = self.output?.get(row)?;
         // Only successful collection sets these retained output cells.
         u32::try_from(unsafe { core::ptr::read_volatile(cell.get()) }).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::step::{Completion, Posted, Ticket};
+
+    struct Queue {
+        accepts: bool,
+        result: Result<()>,
+        ticket: Option<Ticket>,
+    }
+    impl Device for Queue {
+        fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+            if !self.accepts { return Ok(Posted::Busy); }
+            self.ticket = Some(ticket);
+            Ok(Posted::Accepted)
+        }
+        fn poll(&mut self) -> Result<Option<Completion>> {
+            Ok(self.ticket.take().map(|ticket| Completion { ticket, result: self.result, busy_ns: 0 }))
+        }
+    }
+
+    #[test]
+    fn only_a_completed_program_keeps_its_slot_device_image() {
+        for (gpu_accepts, cancel, fails) in [
+            (false, true, false), (true, true, false),
+            (true, false, true), (true, false, false),
+        ] {
+            let image = Cell::new(0);
+            let nodes = [
+                Node { device: 0, after: 0, op: Op::Gpu { program: 42, segment: 0, bindings: 0 } },
+                Node { device: 1, after: 0, op: Op::Cpu {
+                    kernel: 1, args: 0, rows: Rows { first: 0, count: 1 },
+                    producer: Producer::NONE, release: Release::NONE,
+                } },
+            ];
+            let mut gpu = Queue { accepts: gpu_accepts, result: if fails { Err(Error::Engine) } else { Ok(()) }, ticket: None };
+            let mut cpu = Queue { accepts: true, result: Ok(()), ticket: None };
+            let mut devices: [&mut dyn Device; 2] = [&mut gpu, &mut cpu];
+            let mut step = unsafe { StepTicket::new(StepId::reserve_after(0).unwrap(), &nodes, &[], (), None) }.unwrap();
+            step.image = Some((&image, 42));
+            assert_eq!(unsafe { step.post(&mut devices) }, Ok(1 + usize::from(gpu_accepts)));
+            assert_eq!(image.get(), 0, "a peer acceptance does not complete the Program upload");
+            if cancel { step.cancel(); }
+            let done = unsafe { step.poll(&mut devices) }.unwrap().unwrap();
+            assert_eq!(done.succeeded(), !cancel && !fails);
+            assert_eq!(image.get(), if done.succeeded() { 42 } else { 0 });
+        }
     }
 }
