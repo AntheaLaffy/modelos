@@ -288,10 +288,7 @@ fn a_rare_note_flushes_deferred_admission_and_round_in_order() {
     empty();
     let admission = b"ROLE_REQUEST_ADMITTED session=1\n";
     let mut received = alloc::vec::Vec::new();
-    super::record_deferred_note(admission, || {
-        received.extend_from_slice(recorded());
-        empty();
-    });
+    ring::record(admission);
     assert!(received.is_empty(), "admission performs no serial flush");
     assert_eq!(recorded(), admission);
     ring::record(b"original-round-fence\n");
@@ -308,24 +305,15 @@ fn a_rare_note_flushes_deferred_admission_and_round_in_order() {
 }
 
 #[test]
-fn a_deferred_admission_drains_only_when_unsent_evidence_fills_the_ring() {
+fn a_full_ring_rejects_a_deferred_line_and_reuses_only_transmitted_space() {
     let _guard = RING_TEST.lock().unwrap_or_else(|e| e.into_inner());
     empty();
     let full = alloc::vec![b'x'; ring::BYTES];
     ring::record(&full);
     let admission = b"ROLE_REQUEST_ADMITTED session=1\n";
-    let mut received = alloc::vec::Vec::new();
-    super::record_deferred_note(admission, || {
-        received.extend_from_slice(recorded());
-        empty();
-    });
-    assert_eq!(received, full);
-    assert_eq!(recorded(), admission);
-    assert_eq!(
-        dropped(),
-        0,
-        "the retained admission was never dropped"
-    );
+    ring::record(admission);
+    assert_eq!(recorded(), full);
+    assert_eq!(dropped(), 1);
     empty();
     ring::record(&full);
     let mut sent = 0;
@@ -333,9 +321,7 @@ fn a_deferred_admission_drains_only_when_unsent_evidence_fills_the_ring() {
         sent = bytes.len();
         bytes.len()
     });
-    super::record_deferred_note(admission, || {
-        panic!("already-transmitted space is reusable")
-    });
+    ring::record(admission);
     assert_eq!(&recorded()[..full.len() - sent], &full[sent..]);
     assert!(recorded().ends_with(admission));
     assert_eq!(dropped(), 0);

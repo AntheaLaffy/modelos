@@ -170,16 +170,16 @@ unsafe fn stamp() {
 /// A decode round's serial line costs about 225 bytes on COM1, two port exits
 /// each, and a round happens per token, so printing every one puts the port
 /// in the token's path. `record` keeps the bytes in RAM instead; each serving
-/// pass transmits one ready FIFO batch. Direct output and a full ring flush
-/// preceding bytes without changing their order.
+/// pass transmits one ready FIFO batch. Explicit output flushes preceding
+/// bytes without changing their order; a full ring counts rejected lines.
 ///
 /// The same serialized owner appends and transmits, so the ring needs no
 /// lock: HEAD/TAIL retain exactly the bytes not yet sent.
 pub mod ring {
     use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-    /// Room for a whole request's lines before its flush: a full ring drains on
-    /// the owner core inside a round. A Flash job's ~260 round lines are 44 KB.
+    /// Room for a whole request's deferred lines. A Flash job's ~260 round
+    /// lines are 44 KB; appending never waits for the serial port.
     pub const BYTES: usize = 65536;
 
     pub(super) static mut DATA: [u8; BYTES] = [0; BYTES];
@@ -266,11 +266,6 @@ pub mod ring {
         }
         HEAD.store((used + bytes.len()) as u64, Ordering::Release);
         true
-    }
-
-    // The same serialized owner may compact already-sent bytes on append.
-    pub(super) fn remaining() -> usize {
-        BYTES - (HEAD.load(Ordering::Relaxed) - TAIL.load(Ordering::Relaxed)) as usize
     }
 
     /// Write what was recorded to the serial line, then empty the ring.
@@ -367,26 +362,15 @@ fn record_note(line: &[u8], mut flush: impl FnMut()) {
     flush();
 }
 
-#[cfg(any(test, all(feature = "kernel", target_os = "none")))]
-fn record_deferred_note(line: &[u8], mut flush: impl FnMut()) {
-    // These bounded notes fit in an empty ring. Drain preceding records only
-    // when their unsent bytes leave insufficient room; do not count a drop
-    // for a line that this same owner can retain after that drain.
-    if ring::remaining() < line.len() {
-        flush();
-    }
-    ring::record(line);
-}
-
 /// Keep an ordinary admission in the same RAM ring as its model rounds.
-/// The serving pass drains ready batches; a full ring first flushes preceding
-/// evidence. No allocation, separate writer or missing event.
+/// The serving pass drains ready batches; a full ring counts a rejected line
+/// without waiting for the serial port. No allocation or separate writer.
 pub fn defer_note(label: &[u8], values: &[(&[u8], u64)]) {
     #[cfg(all(feature = "kernel", target_os = "none"))]
     {
         let mut line = [0u8; NOTE_LINE];
         let at = fields(&mut line, label, values);
-        record_deferred_note(&line[..at], || unsafe { ring::flush() });
+        ring::record(&line[..at]);
     }
     #[cfg(not(all(feature = "kernel", target_os = "none")))]
     let _ = (label, values);

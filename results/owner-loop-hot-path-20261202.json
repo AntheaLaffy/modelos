@@ -1,0 +1,332 @@
+{
+  "date": "2026-12-02",
+  "base_commit": "640a72f65ab2d4efe47384adec10370c08f4a549",
+  "findings": [
+    "F2",
+    "F4"
+  ],
+  "changes": [
+    "Remove ROLE_STEP_POSTED and four additional per-pass/post/poll clock reads; retain ROLE_ROUND_PROFILE token, wall, pass, fill, copy, kernel, CPU and wait fields.",
+    "Deferred notes append directly to the existing RAM ring. Full storage rejects and counts an entire diagnostic line instead of synchronously flushing the UART; explicit notes still drain in order.",
+    "Prepare an in-flight successor only in the poll traversal; post returns zero while the predecessor remains in flight."
+  ],
+  "validation": {
+    "checks": [
+      {
+        "name": "os-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "exit_code": 0,
+        "seconds": 129.61,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/changed-os-host.log"
+      },
+      {
+        "name": "os-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ],
+        "exit_code": 0,
+        "seconds": 6.24,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/changed-os-kernel.log"
+      },
+      {
+        "name": "models-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "exit_code": 0,
+        "seconds": 15.57,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/changed-models-host.log"
+      },
+      {
+        "name": "models-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ],
+        "exit_code": 0,
+        "seconds": 15.99,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/changed-models-kernel.log"
+      },
+      {
+        "name": "focused-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "--",
+          "engine::owner_loop",
+          "log::tests",
+          "engine::objects::tests",
+          "--test-threads=1"
+        ],
+        "exit_code": 0,
+        "seconds": 0.19,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/changed-focused-host.log"
+      },
+      {
+        "name": "focused-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "--features",
+          "kernel",
+          "--",
+          "engine::owner_loop",
+          "log::tests",
+          "engine::objects::tests",
+          "--test-threads=1"
+        ],
+        "exit_code": 0,
+        "seconds": 0.18,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/changed-focused-kernel.log"
+      },
+      {
+        "name": "role",
+        "command": [
+          "cargo",
+          "build",
+          "--release",
+          "--target=x86_64-unknown-none",
+          "-Zbuild-std=core,alloc,compiler_builtins",
+          "-Zbuild-std-features=compiler-builtins-mem",
+          "--manifest-path",
+          "kernel/role/Cargo.toml"
+        ],
+        "exit_code": 0,
+        "seconds": 14.34,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/changed-role.log"
+      }
+    ],
+    "focused_comparison": {
+      "baseline_count": 68,
+      "changed_count": 68,
+      "new_failures": [],
+      "removed_test_names": [
+        "log::tests::a_deferred_admission_drains_only_when_unsent_evidence_fills_the_ring"
+      ],
+      "added_test_names": [
+        "log::tests::a_full_ring_rejects_a_deferred_line_and_reuses_only_transmitted_space"
+      ],
+      "reason": "The full-ring test now checks counted rejection and reuse of already transmitted storage; all tests are retained."
+    },
+    "host_focused_passed": 68,
+    "kernel_focused_passed": 68,
+    "integrated_checks": [
+      {
+        "name": "os-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "exit_code": 0,
+        "seconds": 6.65,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/integrated-os-host.log"
+      },
+      {
+        "name": "os-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ],
+        "exit_code": 0,
+        "seconds": 6.63,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/integrated-os-kernel.log"
+      },
+      {
+        "name": "models-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "exit_code": 0,
+        "seconds": 9.14,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/integrated-models-host.log"
+      },
+      {
+        "name": "models-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests",
+          "--features",
+          "kernel"
+        ],
+        "exit_code": 0,
+        "seconds": 9.14,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/integrated-models-kernel.log"
+      },
+      {
+        "name": "focused-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "--",
+          "engine::owner_loop",
+          "log::tests",
+          "engine::objects::tests",
+          "--test-threads=1"
+        ],
+        "exit_code": 0,
+        "seconds": 0.08,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/integrated-focused-host.log"
+      },
+      {
+        "name": "focused-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--lib",
+          "--features",
+          "kernel",
+          "--",
+          "engine::owner_loop",
+          "log::tests",
+          "engine::objects::tests",
+          "--test-threads=1"
+        ],
+        "exit_code": 0,
+        "seconds": 0.09,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/integrated-focused-kernel.log"
+      },
+      {
+        "name": "role",
+        "command": [
+          "cargo",
+          "build",
+          "--release",
+          "--target=x86_64-unknown-none",
+          "-Zbuild-std=core,alloc,compiler_builtins",
+          "-Zbuild-std-features=compiler-builtins-mem",
+          "--manifest-path",
+          "kernel/role/Cargo.toml"
+        ],
+        "exit_code": 0,
+        "seconds": 7.57,
+        "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification/integrated-role.log"
+      }
+    ],
+    "integrated_host_focused_passed": 68,
+    "integrated_kernel_focused_passed": 68
+  },
+  "short_requests_before": [
+    {
+      "check": 49,
+      "commit": "390f22b87",
+      "source": "/workspaces/.agent-state/lanes/design-1129/test-runs.md",
+      "receipt": "/workspaces/.agent-state/lanes/ws/codex/design-review/checkpoints-530/confirmation.M0ecOZvi",
+      "batch": 1,
+      "output_tokens": 1,
+      "requests_per_shape": 5,
+      "input_tokens": [
+        64,
+        512,
+        1024
+      ],
+      "latency_median_ms": [
+        4.44,
+        9.216,
+        12.915
+      ],
+      "first_token_median_ms": [
+        4.395,
+        9.145,
+        12.856
+      ]
+    },
+    {
+      "check": 50,
+      "commit": "24a4a153c",
+      "source": "/workspaces/.agent-state/lanes/design-1129/test-runs.md",
+      "receipt": "/workspaces/.agent-state/lanes/ws/codex/design-review/checkpoints-530/confirmation.YIpzbk5L",
+      "batch": 1,
+      "output_tokens": 1,
+      "requests_per_shape": 5,
+      "input_tokens": [
+        64,
+        512,
+        1024
+      ],
+      "latency_median_ms": [
+        2.45,
+        6.125,
+        12.138
+      ],
+      "first_token_median_ms": [
+        2.415,
+        6.08,
+        12.102
+      ]
+    }
+  ],
+  "short_requests_after": null,
+  "remaining": "The coordinator runs the device checks; append the source fix to the existing short-requests-modelos queue and record its commit-linked device measurements. No device measurements for this change exist yet.",
+  "production_rust_lines_removed": 26,
+  "evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification",
+  "integrated_parent_commit": "e365cae6e5adb16467ca28c78d8bbe824794807f",
+  "production_rust_lines": {
+    "parent": 87834,
+    "change": 87808,
+    "net_removed": 26,
+    "excludes": "tests and concurrent main changes"
+  }
+}
