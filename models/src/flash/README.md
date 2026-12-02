@@ -128,6 +128,7 @@ A window keeps its layer views and layouts until the Program shape changes.
 Internal views slice their retained Mappings directly; bank metadata writes
 and pointer access return their values without a fallible adapter. QSA index,
 KV and attention calls consume each exact group view without slicing it again.
+Native port aliases use their initialized argument-frame offsets.
 
 Flash controller passes use the same `activation::preparation::Preparation`
 as Qwen. The original charged template capacity is one shared arena; distinct

@@ -455,14 +455,11 @@ impl<'a> NativeExecutionFrame<'a> {
         &self,
         model: &Model<'_>,
         entries: &mut [u32],
-    ) -> Result<()> {
+    ) {
         let role = model.live().residency;
-        let Some(pointer) = self.port_host(crate::flash::Role {
-            va: role.va,
-            bytes: role.bytes,
-        })?
+        let Some(pointer) = self.port_host(role.va)
         else {
-            return Ok(());
+            return;
         };
         let table = core::slice::from_raw_parts(pointer.cast::<i32>(), role.bytes as usize / 4);
         for (entry, &slot) in table.iter().enumerate() {
@@ -470,30 +467,15 @@ impl<'a> NativeExecutionFrame<'a> {
                 *cell = entry as u32;
             }
         }
-        Ok(())
     }
     /// The exact retained coherent alias for a bound native port. Captured
     /// ports use their Image-backed view instead. No global RAM lookup occurs.
-    pub(crate) fn port_host(&self, role: crate::flash::Role) -> Result<Option<*mut u8>> {
-        if self.layout.ports.is_none() {
-            return Ok(None);
-        }
-        let span = self.layout.ports_host;
-        let mapped = self.host.sub(span.offset, span.bytes)?;
-        let offset = role
-            .va
-            .checked_sub(mapped.address())
-            .ok_or(Error::Invalid)?;
-        if offset > span.bytes || role.bytes > span.bytes - offset {
-            return Err(Error::Invalid);
-        }
-        let at = usize::try_from(span.offset - self.layout.window_host.offset + offset)
-            .map_err(|_| Error::Capacity)?;
-        let end = at
-            .checked_add(usize::try_from(role.bytes).map_err(|_| Error::Capacity)?)
-            .ok_or(Error::Capacity)?;
-        let bytes = self.cpu.get(at..end).ok_or(Error::Invalid)?;
-        Ok(Some(bytes.as_ptr().cast::<u8>().cast_mut()))
+    pub(crate) fn port_host(&self, address: u64) -> Option<*mut u8> {
+        self.layout.ports.map(|_| unsafe {
+            self.cpu.as_ptr().cast::<u8>().add(
+                (address - self.host.address() - self.layout.window_host.offset) as usize,
+            ).cast_mut()
+        })
     }
     pub fn layout(&self) -> NativeExecutionLayout {
         self.layout

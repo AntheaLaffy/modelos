@@ -557,7 +557,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             (&*slot.get()).as_ref().is_none_or(|assignment| assignment.stop().is_ok())
         }), "Flash AP registrations still own their buffers");
         if let Some((_, native)) = (&*self.execution.get()).as_ref() {
-            let _ = native.retain_cache_entries(
+            native.retain_cache_entries(
                 &self.model,
                 &mut (&mut *self.cache_index.get())[..self.cache_named.get() as usize],
             );
@@ -610,10 +610,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 &(&*self.cache_index.get())[..self.cache_named.get() as usize],
             )?;
             let role = self.model.live().residency;
-            let pointer = match native.port_host(flash::Role {
-                va: role.va,
-                bytes: role.bytes,
-            })? {
+            let pointer = match native.port_host(role.va) {
                 Some(pointer) => pointer,
                 None => flash::runtime::host_view(&self.model, mappings, role.va, role.bytes)?,
             };
