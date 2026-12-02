@@ -23,6 +23,6 @@ pub use preparation::{
 };
 /// Retained runtime borrowing and exact Step/round publication.
 pub use runtime::{
-    Binding, CheckpointLayout, HistoryWrites, ModelGraphBinding, Runtime,
+    Binding, CheckpointLayout, HistoryWrites, Runtime,
     StateContract, StateCopy,
 };

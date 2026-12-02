@@ -19,7 +19,7 @@ use modelos_core::{
     image::{modules::Registry, Header, MappedPart, NativeBinding, NativeDirectory, Program, TensorBinding},
     memory::PoolSource,
     model::{
-        graph::{ShapeClass, ShapeClassId},
+        graph::ShapeClassId,
         HistoryWrites, StateContract,
     },
     Error, Result,
@@ -52,8 +52,6 @@ struct Context<'a> {
     parts: UnsafeCell<Option<[MappedPart<'a>; 2]>>,
     facts: Header,
     state_contract: StateContract,
-    architecture: modelos_core::model::graph::Graph<'a>,
-    shapes: &'static [ShapeClass<'static>],
     eager: ShapeClassId,
     inputs: UnsafeCell<Option<qwen::Inputs<'a>>>,
     metadata: UnsafeCell<Option<Metadata<'a>>>,
@@ -90,8 +88,6 @@ pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
     state_contract: modelos_core::model::StateContract,
     architecture: modelos_core::model::graph::Graph<'a>,
-    execution_pass: modelos_core::model::graph::PassShape,
-    execution_shape: modelos_core::model::graph::ShapeClass<'a>,
     composition_layout: core::cell::Cell<Option<flash::runtime::NativeExecutionLayout>>,
     composition_frame: UnsafeCell<Option<flash::runtime::NativeExecutionArguments<'a>>>,
     preparation: UnsafeCell<Option<crate::activation::preparation::Preparation<'a>>>,
@@ -239,15 +235,6 @@ impl<'a> FlashContext<'a> {
 impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn facts(&self) -> Header {
         self.model.facts()
-    }
-    fn execution_graph(
-        &self,
-        shape: modelos_core::model::graph::ShapeClassId,
-    ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
-        modelos_core::model::ModelGraphBinding::new(
-            self.architecture.with_shape_classes(core::slice::from_ref(&self.execution_shape)),
-            shape,
-        )
     }
     fn state_contract(&self) -> modelos_core::model::StateContract {
         self.state_contract
@@ -698,7 +685,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             resident,
             core::array::from_fn(|i| banks[i].as_ref()),
         ));
-        let binding = slot.as_mut().expect("a just-bound Flash slot").binding();
+        let binding = modelos_core::model::Binding::after_retention(
+            slot.as_mut().expect("a just-bound Flash slot"),
+        );
         match refused {
             Some(error) => {
                 Err(BindFailure::Binding(error, binding))
@@ -744,7 +733,6 @@ impl modelos_core::model::Factory for Models {
         let model = flash::Model::from_directory(*directory).map_err(|_| Error::Invalid)?;
         let architecture = modelos_core::model::graph::Graph::parse(model.architecture(0)?)?;
         let state_contract = state_contract(true, model.composed_draft_declared()?);
-        let execution_rows = model.execution_rows();
         // The pool this Image's Expert grid sizes, at the floor `adopt` never
         // goes below: one RAM chunk Object per `POOL_CHUNK` slots and the
         // tables' own Object, the shape adoption holds. Room above the floor
@@ -763,15 +751,6 @@ impl modelos_core::model::Factory for Models {
             model,
             state_contract,
             architecture,
-            execution_pass: modelos_core::model::graph::PassShape {
-                id: 0,
-                rows: execution_rows,
-                segments: flash::arch::EXECUTION_SEGMENTS,
-            },
-            execution_shape: modelos_core::model::graph::ShapeClass {
-                id: flash::arch::EXECUTION_CLASS,
-                passes: &[],
-            },
             composition_layout: core::cell::Cell::new(None),
             composition_frame: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
@@ -797,10 +776,6 @@ impl modelos_core::model::Factory for Models {
             scratch: UnsafeCell::new(core::mem::MaybeUninit::uninit()),
             pool_geometry,
         });
-        // The context is pinned in its charged owner frame for `'a`. Point
-        // the Image's one shape at the pass stored in that same frame.
-        let pass: &'a modelos_core::model::graph::PassShape = &(*context).execution_pass;
-        (*context).execution_shape.passes = core::slice::from_ref(pass);
         core::ptr::write_bytes((*(*context).scratch.get()).as_mut_ptr(), 0, 1);
         let named = (*context)
             .model
@@ -840,28 +815,22 @@ unsafe fn bind_context<'a>(
             binding.directory().tensor_inline_named(b"modelos.qwen3_5"),
             Ok(Some(_))
         );
-        let (model, facts, contract, architecture, shapes, eager) = if hybrid {
+        let (model, facts, contract, eager) = if hybrid {
             let m = common::binding::Model::bind_hybrid_inline(binding).map_err(|_| Error::Invalid)?;
-            let architecture = m.architecture();
             let facts = m.schema().facts();
             (
                 Live::Hybrid(m),
                 facts,
                 state_contract(true, true),
-                architecture,
-                common::arch::hybrid_shapes(true),
                 common::arch::HYBRID_DECODE_CLASS,
             )
         } else {
             let m = common::binding::Model::new(binding, ()).map_err(|_| Error::Invalid)?;
-            let architecture = m.architecture();
             let facts = m.binding.directory().metadata();
             (
                 Live::Dense(m),
                 facts,
                 state_contract(false, false),
-                architecture,
-                common::arch::dense_shapes(),
                 common::arch::DENSE_SAMPLE_CLASS,
             )
         };
@@ -872,8 +841,6 @@ unsafe fn bind_context<'a>(
             parts: UnsafeCell::new(None),
             facts,
             state_contract: contract,
-            architecture,
-            shapes,
             eager,
             inputs: UnsafeCell::new(None),
             metadata: UnsafeCell::new(None),
@@ -891,14 +858,6 @@ impl<'a> Context<'a> {
 impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     fn facts(&self) -> Header {
         self.facts
-    }
-    fn execution_graph(
-        &self,
-        shape: ShapeClassId,
-    ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
-        modelos_core::model::ModelGraphBinding::new(
-            self.architecture.with_shape_classes(self.shapes), shape,
-        )
     }
     fn state_contract(&self) -> StateContract {
         self.state_contract
@@ -1126,7 +1085,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         // Qwen3 and Qwen3.5 share this runtime slot type and owner path.
         let slot: &'a mut Option<qwen::Binding<'a>> = &mut *slot;
         let runtime = slot.insert(binding);
-        Ok(runtime.binding())
+        Ok(modelos_core::model::Binding::after_retention(runtime))
     }
 }
 #[cfg(test)]

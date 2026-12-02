@@ -14,12 +14,6 @@ use modelos_core::{
     Error, Image, Phase, Result, Work,
 };
 
-impl<'a> Binding<'a> {
-    /// Retain the initialized execution frame through OS admission and retirement.
-    pub fn binding(&'a mut self) -> os_model::Binding<'a> {
-        os_model::Binding::after_retention(self)
-    }
-}
 impl<'a> Runtime<'a> for Binding<'a> {
     fn load(&mut self, _: &Image) -> Result<()> {
         Ok(())

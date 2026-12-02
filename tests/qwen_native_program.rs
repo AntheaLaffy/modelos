@@ -832,9 +832,7 @@ fn actual_image_projection(
                 None,
             )
         };
-        manual_runtime
-            .write(native)
-            .binding()
+        modelos_core::model::Binding::after_retention(manual_runtime.write(native))
     };
     let round = model_owner::Case {
         commands,

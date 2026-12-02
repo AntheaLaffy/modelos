@@ -15,8 +15,6 @@ use modelos_core::{Error, Result};
 pub const GRAPH_BYTES: usize = 16 << 10;
 /// The Image's complete Flash execution graph at its declared row capacity.
 pub const EXECUTION_CLASS: ShapeClassId = ShapeClassId(1);
-/// The Image prompt graph declares ATTENTION through WINDOW_JOIN.
-pub const EXECUTION_SEGMENTS: u32 = (1 << (segment::WINDOW_JOIN + 1)) - 1;
 
 /// The graph's buffers, in order.
 pub mod buffer {

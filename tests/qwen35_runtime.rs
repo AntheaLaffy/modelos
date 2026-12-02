@@ -77,13 +77,6 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     if let Some(layout) = preparation {
         assert_eq!(layout.worker_copy_max, 0);
     }
-    let graph = model
-        .execution_graph(shape)
-        .expect("the shared binding exposes the fixed hybrid decode graph");
-    assert_eq!(graph.shape().passes[0].rows, 16);
-    assert!(model
-        .execution_graph(modelos_core::model::graph::ShapeClassId(u32::MAX))
-        .is_err());
     unsafe { model.retire() };
     owner.retire(weights);
     owner.retire(rotary);

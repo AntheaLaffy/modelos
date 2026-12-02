@@ -330,9 +330,6 @@ impl<'a> FlashSlot<'a> {
     fn single_request(&self, batch: &[Work]) -> bool {
         batch.len() == 1 && self.requests.iter().flatten().count() == 1
     }
-    pub(crate) fn binding(&'a mut self) -> os_model::Binding<'a> {
-        os_model::Binding::after_retention(self)
-    }
     /// A token published into this Request by a successfully drained window.
     fn answer(&self, work: Work) -> Result<Option<u32>> {
         let request = self.request(work)?;

@@ -14,35 +14,6 @@ use crate::{
 };
 use core::ops::{Deref, DerefMut};
 
-/// An Image's parsed architecture and one shape the producer declared in it.
-/// Stage operands remain the original Graph declarations. Instance Mapping,
-/// channels, cache entries and prepared Steps belong to the execution owner.
-#[derive(Clone, Copy)]
-pub struct ModelGraphBinding<'a> {
-    graph: super::graph::Graph<'a>,
-    shape: super::graph::ShapeClass<'a>,
-}
-
-impl<'a> ModelGraphBinding<'a> {
-    pub fn new(
-        graph: super::graph::Graph<'a>,
-        class: super::graph::ShapeClassId,
-    ) -> crate::gpu::Result<Self> {
-        let shape = graph
-            .shape_class(class)
-            .map_err(|_| crate::gpu::Error::Unsupported)?;
-        Ok(Self { graph, shape })
-    }
-
-    pub fn graph(&self) -> &super::graph::Graph<'a> {
-        &self.graph
-    }
-
-    pub fn shape(&self) -> super::graph::ShapeClass<'a> {
-        self.shape
-    }
-}
-
 /// Which backing a history writer can touch during the Step. The writer
 /// still needs the corresponding runtime lease and actual completion proof.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -317,46 +288,5 @@ impl<'a> Deref for Binding<'a> {
 impl DerefMut for Binding<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.port
-    }
-}
-
-#[cfg(test)]
-mod serving_contract_tests {
-    use super::*;
-    use crate::model::graph::{Graph, Operand, PassShape, ShapeClass, ShapeClassId, Writer};
-
-    #[test]
-    fn model_graph_binding_uses_the_images_declared_shapes_and_operand_roles() {
-        let mut writer = Writer::<0, 0, 1, 16>::new([]);
-        let operand = Operand {
-            kind: Operand::STATE,
-            index: 2,
-        };
-        writer.stage("test", 0, 0, 0, 0, 0, &[operand]).unwrap();
-        let mut bytes = [0; 256];
-        let len = writer.finish(&mut bytes).unwrap();
-        let graph = Graph::parse(&bytes[..len]).unwrap();
-        let id = ShapeClassId(4);
-        assert!(matches!(
-            ModelGraphBinding::new(graph, id),
-            Err(crate::gpu::Error::Unsupported)
-        ));
-        let pass = PassShape {
-            id: 0,
-            rows: 16,
-            segments: 1,
-        };
-        let shapes = [ShapeClass {
-            id,
-            passes: &[pass],
-        }];
-        let graph = graph.with_shape_classes(&shapes);
-        let binding = ModelGraphBinding::new(graph, id).unwrap();
-        assert_eq!(binding.shape(), shapes[0]);
-        assert_eq!(binding.graph().stage(0).unwrap().operands[0], operand);
-        assert!(matches!(
-            ModelGraphBinding::new(graph, ShapeClassId(5)),
-            Err(crate::gpu::Error::Unsupported)
-        ));
     }
 }

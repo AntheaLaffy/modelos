@@ -182,11 +182,6 @@ pub trait Factory {
 pub trait Model<'a> {
     /// Immutable facts from the admitted Image.
     fn facts(&self) -> Header;
-    /// Resolve one Image-declared execution shape for the shared compiler.
-    fn execution_graph(
-        &self,
-        shape: crate::model::graph::ShapeClassId,
-    ) -> crate::gpu::Result<crate::model::ModelGraphBinding<'_>>;
     /// Declare which state groups a prepared Step may write.
     /// Every model states its actual KV and history ownership; there is no
     /// implicit recovery contract.
