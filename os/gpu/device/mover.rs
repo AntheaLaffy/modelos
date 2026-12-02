@@ -90,7 +90,7 @@ impl<'a, 'c> Mover<'a, 'c> {
             .iter()
             .find_map(|map| {
                 let offset = push.checked_sub(map.virtual_address())?;
-                MemoryRegion::mapped(map, offset, (commands.len() as u64) * 4).ok()
+                (offset < map.bytes()).then(|| MemoryRegion::mapped(map, offset, (commands.len() as u64) * 4))
             })
             // The owner places the push buffer inside one of `live`'s Mappings.
             .unwrap();
@@ -155,7 +155,7 @@ impl<'a, 'c> Mover<'a, 'c> {
                     .then_some((*map, inside))
             })
             .ok_or(Error::Invalid)?;
-        MemoryRegion::mapped(map, inside, bytes).map_err(|_| Error::Invalid)
+        Ok(MemoryRegion::mapped(map, inside, bytes))
     }
 }
 impl Device for Mover<'_, '_> {
@@ -207,8 +207,7 @@ impl Device for Mover<'_, '_> {
             self.push.mapping(),
             self.push.address() - self.push.mapping().virtual_address(),
             (words as u64) * 4,
-        )
-        .map_err(|_| Error::Invalid)?;
+        );
         let submission = unsafe { Submission::copy(self.key, push, self.signal, 1, self.live) };
         self.device.prepare(submission)?;
         let op = Op::Gpu {

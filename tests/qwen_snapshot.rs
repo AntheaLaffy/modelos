@@ -37,7 +37,7 @@ fn handle(slot: u32) -> Handle {
     }
 }
 fn freeze(r: &memory::KvReservation) {
-    unsafe { r.initialize_after_fence() }.unwrap();
+    unsafe { r.initialize_after_fence() };
     support::publish_kv(r, 0, &[7i32; 128], 128);
 }
 fn header(view: &Checkpoint<'_, '_>) -> (CheckpointLayout, [u8; 32], [Region; 4]) {
@@ -63,7 +63,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     let layers = layers(range.address(), 2304);
     freeze(&source);
     unsafe {
-        target.initialize_after_fence().unwrap();
+        target.initialize_after_fence();
     }
     let view =
         Checkpoint::dense(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).unwrap();

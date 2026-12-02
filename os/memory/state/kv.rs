@@ -601,11 +601,8 @@ impl KvReservation {
     /// # Safety
     /// The physical KV pool/initialization and mapping fences have completed;
     /// no writer, consumer or snapshot can observe/reuse this reservation yet.
-    pub unsafe fn initialize_after_fence(&self) -> Result<()> {
-        match initialize(self.version.get()) {
-            0 => Ok(()),
-            _ => Err(Error::Invalid),
-        }
+    pub unsafe fn initialize_after_fence(&self) {
+        initialize(self.version.get());
     }
     /// The serialized owner claims its constructed append before posting.
     pub fn begin_write(&self, step: u64, position: u32, rows: u32) {
@@ -682,8 +679,7 @@ impl PoolSource {
         let reservation = unsafe { &mut *self.pool }.reserve(unsafe { &mut *self.memory }, handle, demand)?;
         // Fresh, exclusive Version only: no device Op or external callback can
         // intervene. The provider retains the actual initialized-pool proof.
-        unsafe { reservation.initialize_after_fence() }
-            .expect("fresh private KV Version is initialized once");
+        unsafe { reservation.initialize_after_fence() };
         Ok(reservation)
     }
     pub fn release(

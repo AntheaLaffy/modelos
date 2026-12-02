@@ -102,7 +102,7 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
                 unsafe {
                     Submission::copy(
                         keys[i],
-                        crate::memory::MemoryRegion::mapped(&map, i as u64 * 64, 32).unwrap(),
+                        crate::memory::MemoryRegion::mapped(&map, i as u64 * 64, 32),
                         &signals[i],
                         11,
                         &mappings,

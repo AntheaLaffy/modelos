@@ -257,8 +257,8 @@ mod tier {
                 .unwrap();
             Ok(objects::with_memory(|memory| {
                 memory.copy_range(
-                    &MemoryRegion::mapped(source, 0, chunk.bytes)?,
-                    &mut MemoryRegion::mapped(target, 0, chunk.bytes)?,
+                    &MemoryRegion::mapped(source, 0, chunk.bytes),
+                    &mut MemoryRegion::mapped(target, 0, chunk.bytes),
                 )
             })?)
         }

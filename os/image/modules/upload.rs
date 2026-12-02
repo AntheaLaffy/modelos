@@ -281,17 +281,16 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
         }
     }
     /// Original GpuDevice submission. Its borrow holds this owner while posted.
-    pub fn submission(&self) -> crate::Result<Submission<'_>> {
-        Ok(unsafe {
+    pub fn submission(&self) -> Submission<'_> {
+        unsafe {
             Submission::copy(
                 self.key,
-                self.storage.push.commands(0, self.modules.layout.push_words)
-                    .map_err(|_| crate::Error::Invalid)?,
+                self.storage.push.commands(0, self.modules.layout.push_words),
                 self.storage.signal_cpu,
                 self.storage.value,
                 self.retained,
             )
-        })
+        }
     }
     /// Exact unpublished commands, for the original native post.
     pub fn commands(&self) -> &[u32] {

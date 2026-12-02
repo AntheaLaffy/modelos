@@ -46,7 +46,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         modelos_core::Handle { slot: 0 },
         KvDemand::new(1, 128, 128).unwrap(),
     ).unwrap();
-    unsafe { lease.initialize_after_fence() }.unwrap();
+    unsafe { lease.initialize_after_fence() };
     let mut slots = vec![0; lease.capacity() as usize];
     lease.write_slots(&mut slots).unwrap();
     let assignments = [KvAssignment::from_memory(&lease, &slots, whole(&state))];

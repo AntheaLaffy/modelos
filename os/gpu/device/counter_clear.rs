@@ -178,8 +178,7 @@ impl Clear {
                 );
                 let offset = va - maps[0].virtual_address();
                 let push =
-                    crate::memory::MemoryRegion::mapped(maps[0], offset, (words.len() as u64) * 4)
-                        .map_err(|_| Error::Invalid)?;
+                    crate::memory::MemoryRegion::mapped(maps[0], offset, (words.len() as u64) * 4);
                 let submission = Submission::copy(KEY, push, signal, 1, maps);
                 self.device.as_mut().unwrap().prepare(submission)?;
                 slots.space.begin_counter_clear();

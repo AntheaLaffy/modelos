@@ -87,7 +87,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert_eq!(r.version().valid, 0);
     assert_eq!(r.writer(), None);
     // EMULATED initial data/MMU fence. This is no physical initialization proof.
-    unsafe { r.initialize_after_fence() }.unwrap();
+    unsafe { r.initialize_after_fence() };
     let initial = r.version();
     let nodes = [Node {
         device: 0,
@@ -231,7 +231,7 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
         .unwrap();
     let mut slots = vec![0; r.capacity() as usize];
     r.write_slots(&mut slots).unwrap();
-    unsafe { r.initialize_after_fence() }.unwrap(); // Simulated data/init fence only.
+    unsafe { r.initialize_after_fence() }; // Simulated data/init fence only.
     let assignments = [KvAssignment::from_memory(&r, &slots, whole(&mapping))];
     let w = [Work {
         handle: handle(0),
@@ -453,7 +453,7 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         .collect();
     let mut slots = vec![0; r.capacity() as usize];
     r.write_slots(&mut slots).unwrap();
-    unsafe { r.initialize_after_fence() }.unwrap(); // Simulated data/init fence only.
+    unsafe { r.initialize_after_fence() }; // Simulated data/init fence only.
     let w = [Work {
         handle: handle(0),
         request: 17,

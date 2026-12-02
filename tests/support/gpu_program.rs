@@ -257,7 +257,7 @@ pub unsafe fn submission<'a>(
 ) -> modelos_core::Result<modelos_core::gpu::execution::Submission<'a>> {
     Ok(modelos_core::gpu::execution::Submission::new(
         modelos_core::gpu::execution::Key { program: 1, segment: 0, bindings: 0 },
-        storage.push.commands(0, recording.words).map_err(|_| modelos_core::Error::Invalid)?,
+        storage.push.commands(0, recording.words),
         storage.signal_cpu, storage.value, mappings,
     ))
 }

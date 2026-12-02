@@ -116,7 +116,7 @@ impl PrepareBackings {
             return Ok(());
         }
         let backing = self.ram[region.backing as usize].as_mut().ok_or(Error::State)?;
-        let mut region = backing.slice_mut(region.offset, region.bytes).map_err(|_| Error::Invalid)?;
+        let mut region = backing.slice_mut(region.offset, region.bytes);
         let storage = core::slice::from_raw_parts_mut(
             region.cpu_mut().cast(),
             region.bytes() as usize / mem::size_of::<RelocationSlot>(),
@@ -244,7 +244,7 @@ unsafe fn alias<T>(
         return Err(Error::Invalid);
     }
     let backing = ram.get_mut(region.backing as usize).ok_or(Error::Invalid)?.as_mut().ok_or(Error::State)?;
-    let mut region = backing.slice_mut(region.offset, region.bytes).map_err(|_| Error::Invalid)?;
+    let mut region = backing.slice_mut(region.offset, region.bytes);
     let pointer = region.cpu_mut().cast::<T>();
     if pointer as usize & (mem::align_of::<T>() - 1) != 0 {
         return Err(Error::Invalid);
@@ -361,15 +361,11 @@ mod tests {
     }
 
     #[test]
-    fn relocation_tables_refuse_a_missing_backing_and_an_out_of_range_region() {
+    fn relocation_tables_refuse_a_missing_backing() {
         let (_pool, mut owner) = with_ram(4096);
         assert!(matches!(
             unsafe { owner.initialize_relocations(region(1, 0, 64)) },
             Err(Error::State)
-        ));
-        assert!(matches!(
-            unsafe { owner.initialize_relocations(region(0, 4096, 64)) },
-            Err(Error::Invalid)
         ));
     }
 }

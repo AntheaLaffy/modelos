@@ -1,7 +1,9 @@
 # Versioned state
 
 `Version`, `initialize`, `copy_version` and `commit_batch` are the canonical
-state publication interface. `Commit(n_keep)` tracks consumed input history,
+state publication interface. Initialization directly publishes the fenced empty state;
+Commit publishes the owner's completed append without rechecking its position.
+`Commit(n_keep)` tracks consumed input history,
 never generated output. The owner validates device-returned counts and tokens
 at readback; Commit directly publishes its constructed records. `Region`, `SchemaWorkspace` and
 `Bank` describe model-declared extents without interpreting them. The model

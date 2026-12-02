@@ -21,10 +21,9 @@ impl Version {
 }
 /// # Safety
 /// Exclusive live Version storage; the initialization fence has completed.
-pub unsafe fn initialize(version: *mut Version) -> i32 {
+pub unsafe fn initialize(version: *mut Version) {
     ptr::write(version, Version { history: [-1, -1], valid: 1, ..Version::default() });
     fence(Ordering::Release);
-    0
 }
 /// # Safety
 /// Live records serialized by their owner. The actual bank copy has fenced.
@@ -48,7 +47,7 @@ pub unsafe fn commit_batch(items: *const Commit, count: u32) {
         ptr::write(item.version, Version {
             position: item.position + u64::from(item.keep),
             history,
-            valid: u32::from(old.valid != 0 && old.position == item.position),
+            valid: 1,
             reserved: 0,
         });
     }

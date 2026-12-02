@@ -73,7 +73,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
                 .unwrap(),
             )
             .unwrap();
-        unsafe { r.initialize_after_fence() }.unwrap();
+        unsafe { r.initialize_after_fence() };
         prompts[i as usize * stride..i as usize * stride + 3].copy_from_slice(&[
             101 + i,
             201 + i,
@@ -228,7 +228,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
             let r = pool
                 .reserve(&mut owner.memory, w.handle, KvDemand::new(w.request, 1, 1).unwrap())
                 .unwrap();
-            unsafe { r.initialize_after_fence() }.unwrap();
+            unsafe { r.initialize_after_fence() };
             r
         })
         .collect();
@@ -464,7 +464,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
                     .unwrap(),
                 )
                 .unwrap();
-            unsafe { r.initialize_after_fence() }.unwrap();
+            unsafe { r.initialize_after_fence() };
             if w.position != 0 {
                 let prefix: Vec<_> = prompts[begin..begin + w.position as usize]
                     .iter()
@@ -633,7 +633,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         let reservation = pool
             .reserve(&mut owner.memory, handle, KvDemand::new(17, 125, 2).unwrap())
             .unwrap();
-        unsafe { reservation.initialize_after_fence() }.unwrap();
+        unsafe { reservation.initialize_after_fence() };
         let stride = schema.facts().sequence as usize;
         let mut words = vec![0; 16 * stride];
         for n in 0..125 {
@@ -756,7 +756,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
             let r = pool
                 .reserve(&mut owner.memory, w.handle, KvDemand::new(w.request, 4, 8).unwrap())
                 .unwrap();
-            unsafe { r.initialize_after_fence() }.unwrap();
+            unsafe { r.initialize_after_fence() };
             support::publish_kv(&r, 0, &[1, 2, 3, 4], 4);
             r
         })
@@ -925,7 +925,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     let reservation = pool
         .reserve(&mut owner.memory, handle, KvDemand::new(17, 3, 4).unwrap())
         .unwrap();
-    unsafe { reservation.initialize_after_fence() }.unwrap();
+    unsafe { reservation.initialize_after_fence() };
     let mut slots = vec![0; reservation.capacity() as usize];
     reservation.write_slots(&mut slots).unwrap();
     let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map))];
@@ -1068,7 +1068,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     let reservation = pool
         .reserve(&mut owner.memory, handle, KvDemand::new(1, 262141, 3).unwrap())
         .unwrap();
-    unsafe { reservation.initialize_after_fence() }.unwrap();
+    unsafe { reservation.initialize_after_fence() };
     let prefix = vec![101; 262141];
     support::publish_kv(&reservation, 0, &prefix, 262141);
     let mut slots = vec![0; reservation.capacity() as usize];

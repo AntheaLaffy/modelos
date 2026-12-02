@@ -432,7 +432,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
     };
     let r = pool.reserve(&mut owner.memory, handle, KvDemand::new(7, 3, 1).unwrap()).unwrap();
     // EMULATED initialization/data fences only; no hardware readiness claim.
-    unsafe { r.initialize_after_fence() }.unwrap();
+    unsafe { r.initialize_after_fence() };
     support::publish_kv(&r, 0, &[10, 11, 12], 3);
     let extents: Vec<_> = r.extents().collect();
     assert_eq!(extents.len(), 3);

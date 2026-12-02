@@ -121,7 +121,7 @@ with patch.object(flash_image,'directory',configured):
         // A committed consumed prefix and its retained key extend beyond the
         // old inline limit. No state tensor or GPU completion is emulated.
         let record=unsafe { slot.native_execution.version_record(0) };
-        assert_eq!(unsafe { modelos_core::memory::state::initialize(record) },0);
+        unsafe { modelos_core::memory::state::initialize(record) };
         let inputs:Vec<_>=slot.prompt(work(1)).unwrap()[..16384].iter().map(|&t|t as i32).collect();
         let commit=modelos_core::memory::state::Commit {version:record,tokens:inputs.as_ptr(),keep:16384,position:0};
         unsafe { modelos_core::memory::state::commit_batch(&commit,1) };

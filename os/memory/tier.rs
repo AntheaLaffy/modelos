@@ -534,10 +534,7 @@ impl RamTier {
             return None;
         }
         let chunk = unsafe { &*self.pool.get() }[slot as usize / POOL_CHUNK].as_ref()?;
-        chunk
-            .slice(self.slot_offset(slot), self.slot_bytes(slot))
-            .ok()
-            .map(|slot| slot.cpu().cast_mut())
+        Some(chunk.slice(self.slot_offset(slot), self.slot_bytes(slot)).cpu().cast_mut())
     }
     /// The tier's tables: the slot (+ 1) each key is in, the key (+ 1) each
     /// slot holds, and each slot's clock state.

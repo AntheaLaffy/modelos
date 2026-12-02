@@ -194,8 +194,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let submission = unsafe {
         Submission::copy(
             key,
-            modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4)
-                .unwrap(),
+            modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4),
             release,
             17,
             &mappings,
@@ -252,8 +251,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             unsafe {
                 Submission::copy(
                     key,
-                    modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4)
-                        .unwrap(),
+                    modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4),
                     release,
                     23,
                     &mappings,
@@ -324,8 +322,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         };
         make(
             loan_key,
-            modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4)
-                .unwrap(),
+            modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4),
             release,
             23,
             &mappings,

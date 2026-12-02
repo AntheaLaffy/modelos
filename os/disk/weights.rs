@@ -424,7 +424,7 @@ impl ReadLanes {
             .bounce
             .as_mut()
             .unwrap()
-            .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer)?;
+            .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer);
         let plan = objects::with_memory(|m| {
             m.copy_range(&m.region(from, source.offset & !511, target.bytes()), &mut target)
         })?;
@@ -452,7 +452,7 @@ impl ReadLanes {
             .bounce
             .as_ref()
             .unwrap()
-            .slice(BOUNCE_FRONT, bytes)?;
+            .slice(BOUNCE_FRONT, bytes);
         core::ptr::copy_nonoverlapping(from.cpu(), to, bytes as usize);
         Ok((tag, bytes))
     }

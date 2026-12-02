@@ -96,13 +96,11 @@ impl Read {
         let end = self.destination + self.bytes;
         let target = self.buffer.as_mut().or(arena).ok_or(Error::State)?;
         if self.saved_front != 0 {
-            let mut front = target.slice_mut(start, self.saved_front as u64)
-                .map_err(|_| Error::Invalid)?;
+            let mut front = target.slice_mut(start, self.saved_front as u64);
             core::ptr::copy_nonoverlapping(self.saved.as_ptr(), front.cpu_mut(), self.saved_front);
         }
         if self.saved_back != 0 {
-            let mut back = target.slice_mut(end, self.saved_back as u64)
-                .map_err(|_| Error::Invalid)?;
+            let mut back = target.slice_mut(end, self.saved_back as u64);
             core::ptr::copy_nonoverlapping(self.saved.as_ptr().add(512), back.cpu_mut(), self.saved_back);
         }
         Ok(())
@@ -483,7 +481,7 @@ impl Body {
         Ok(Some(LoadedPart {
             source: read.source,
             owner: read.buffer.as_ref().ok_or(Error::State)?,
-            payload: read.buffer.as_ref().ok_or(Error::State)?.slice(read.leading as u64, read.logical as u64).map_err(|_| Error::Invalid)?,
+            payload: read.buffer.as_ref().ok_or(Error::State)?.slice(read.leading as u64, read.logical as u64),
         }))
     }
     /// Original complete logical Image extent, independent of staging pieces.
@@ -505,7 +503,7 @@ impl Body {
         Ok(LoadedPart {
             source: r.source,
             owner,
-            payload: owner.slice(r.leading as u64, r.logical as u64).map_err(|_| Error::Invalid)?,
+            payload: owner.slice(r.leading as u64, r.logical as u64),
         })
     }
     /// The original program container for either Image format.
@@ -1207,8 +1205,7 @@ impl Body {
             let left = read.bytes.saturating_sub(start);
             let chunk = left.min(ZERO_CHUNK as u64);
             if chunk != 0 {
-                let mut write = arena.slice_mut(destination + start, chunk)
-                    .map_err(|_| Error::Invalid)?;
+                let mut write = arena.slice_mut(destination + start, chunk);
                 core::ptr::write_bytes(write.cpu_mut(), 0, chunk as usize);
             }
             self.zero_at += chunk;
@@ -1528,7 +1525,7 @@ impl Body {
         let source = if read.weight {
             self.weight_disk.as_ref().ok_or(Error::State)?._pin.as_ref().ok_or(Error::State)?
         } else { &self.source };
-        let mut write = target.slice_mut(destination, read.transfer).map_err(|_| Error::Invalid)?;
+        let mut write = target.slice_mut(destination, read.transfer);
         let plan = objects::with_memory(|m| {
             m.copy_range(&m.region(source, read.source.offset & !511, read.transfer), &mut write)
         }).map_err(|_| Error::Invalid)?;
@@ -1546,11 +1543,11 @@ impl Body {
             let front = read.leading;
             let back = stop - end;
             if front != 0 {
-                let before = target.slice(start as u64, front as u64).map_err(|_| Error::Invalid)?;
+                let before = target.slice(start as u64, front as u64);
                 read.saved[..front].copy_from_slice(core::slice::from_raw_parts(before.cpu(), front));
             }
             if back != 0 {
-                let after = target.slice(end as u64, back as u64).map_err(|_| Error::Invalid)?;
+                let after = target.slice(end as u64, back as u64);
                 read.saved[512..512 + back].copy_from_slice(core::slice::from_raw_parts(after.cpu(), back));
             }
             read.saved_front = front;
@@ -1598,7 +1595,7 @@ impl Body {
         let read = &*self.reads.add(index);
         if !read.finished { return None; }
         let owner = read.buffer.as_ref()?;
-        Some(LoadedPart { source: read.source, owner, payload: owner.slice(read.leading as u64, read.bytes).ok()? })
+        Some(LoadedPart { source: read.source, owner, payload: owner.slice(read.leading as u64, read.bytes) })
     }
     pub(crate) unsafe fn release_read(&mut self, index: usize) -> Result<()> {
         MemoryRegion::retire_slot(&mut (*self.reads.add(index)).buffer).map_err(|_| Error::Engine)

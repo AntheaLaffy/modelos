@@ -204,7 +204,7 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             let target = read.buffer.as_ref().or(arena.as_ref()).unwrap();
             let offset = read.target_offset();
             let plan = objects::with_memory(|m| {
-                m.copy_range(&source.slice(0, read.transfer).unwrap(),
+                m.copy_range(&source.slice(0, read.transfer),
                     &mut m.region(target.lease().unwrap(), offset, read.transfer))
             }).unwrap();
             read.plan.write(plan);

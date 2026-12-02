@@ -352,8 +352,7 @@ impl PrpLists {
         let entries = remaining.div_ceil(self.page);
         let mut list = self
             .region
-            .slice_mut(cid as u64 * self.page, self.page)
-            .map_err(|_| Error::Invalid)?;
+            .slice_mut(cid as u64 * self.page, self.page);
         let cpu = list.cpu_mut().cast::<u64>();
         for i in 0..entries as usize {
             unsafe { ptr::write_volatile(cpu.add(i), next + i as u64 * self.page) };

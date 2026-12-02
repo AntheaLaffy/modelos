@@ -723,7 +723,7 @@ impl<'c> Code<'c> {
             .map_err(|_| Error::Invalid)?;
         self.prepared.write(Some(prepared));
         let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();
-        let submission = prepared.submission()?;
+        let submission = prepared.submission();
         body.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(submission);
         let device = body.gpu_device();
         self.node = body.step.as_mut().ok_or(Error::State)?.append(prepared.node(device))?;

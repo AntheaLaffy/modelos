@@ -33,12 +33,11 @@ impl<'a> MappedRange<'a> {
         &self,
         offset: u64,
         words: usize,
-    ) -> Result<crate::memory::MemoryRegion<&'a Mapping>> {
+    ) -> crate::memory::MemoryRegion<&'a Mapping> {
         let bytes = words as u64 * 4;
         let address = self.address() + offset;
-        let mapping = self.mapping_at(address).ok_or(Error::Bounds)?;
+        let mapping = self.mappings().find(|m| contains(m, address)).unwrap();
         crate::memory::MemoryRegion::mapped(mapping, address - mapping.virtual_address(), bytes)
-            .map_err(|_| Error::Bounds)
     }
 
     pub fn new(mapping: &'a Mapping, offset: u64, bytes: u64) -> Self {

@@ -329,8 +329,7 @@ impl Activation {
         state.pending = Some(buffer);
         state.leading = leading;
         state.logical = logical;
-        let mut target = state.pending.as_mut().unwrap().slice_mut(0, total)
-            .map_err(|_| Error::Invalid)?;
+        let mut target = state.pending.as_mut().unwrap().slice_mut(0, total);
         let plan = objects::with_memory(|m| {
             m.copy_range(&m.region(state.source_pin.as_ref().unwrap(), first, total), &mut target)
         }).map_err(|_| Error::Invalid)?;
@@ -376,8 +375,7 @@ impl Activation {
             return Ok(false);
         }
         let buffer = state.pending.as_ref().ok_or(Error::State)?;
-        let payload = buffer.slice(state.leading as u64, state.logical as u64)
-            .map_err(|_| Error::Invalid)?;
+        let payload = buffer.slice(state.leading as u64, state.logical as u64);
         let bytes: &'static [u8] =
             core::slice::from_raw_parts(payload.cpu(), payload.bytes() as usize);
         self.step = None; // release the exact Move borrow before moving its backing holder.

@@ -51,7 +51,7 @@ fn pool<const R: usize>(owner: &mut support::Owner) -> KvPool<R> {
 fn advance(r: &KvReservation, n: u32) {
     // Only simulated initialization/producer visibility. The real reservation
     // and canonical publication are CPU work, not physical GPU state evidence.
-    unsafe { r.initialize_after_fence() }.unwrap();
+    unsafe { r.initialize_after_fence() };
     if n != 0 {
         support::publish_kv(r, 0, &vec![2; n as usize], n);
     }

@@ -24,17 +24,15 @@ impl<B> MemoryRegion<B> {
         self.bytes
     }
 
-    pub fn slice(&self, offset: u64, bytes: u64) -> Result<MemoryRegion<&B>> {
-        if bytes == 0 || offset.checked_add(bytes).is_none_or(|end| end > self.bytes) {
-            return Err(Error::Invalid);
-        }
-        Ok(MemoryRegion {
+    /// Project the owner's constructed byte range, retaining its backing borrow.
+    pub fn slice(&self, offset: u64, bytes: u64) -> MemoryRegion<&B> {
+        MemoryRegion {
             address: self.address + offset,
             bytes,
             backing: &self.backing,
             object: self.object,
             offset: self.offset + offset,
-        })
+        }
     }
 }
 
@@ -46,16 +44,14 @@ pub struct RegionWrite<'a, B> {
 }
 
 impl<B> MemoryRegion<B> {
+    /// Project the owner's constructed writable range with an exclusive borrow.
     pub fn slice_mut(
         &mut self,
         offset: u64,
         bytes: u64,
-    ) -> Result<MemoryRegion<RegionWrite<'_, B>>> {
-        if bytes == 0 || offset.checked_add(bytes).is_none_or(|end| end > self.bytes) {
-            return Err(Error::Invalid);
-        }
+    ) -> MemoryRegion<RegionWrite<'_, B>> {
         let address = self.address + offset;
-        Ok(MemoryRegion {
+        MemoryRegion {
             address,
             bytes,
             object: self.object,
@@ -64,7 +60,7 @@ impl<B> MemoryRegion<B> {
                 backing: &self.backing,
                 exclusive: core::marker::PhantomData,
             },
-        })
+        }
     }
 }
 
@@ -84,17 +80,14 @@ impl MemoryRegion<RegionWrite<'_, CoherentRam>> {
 impl<'a> MemoryRegion<&'a Mapping> {
     /// A contiguous GPU VA window of this live MMU-fenced Mapping. This
     /// borrows the Mapping and cannot create a second writable DMA owner.
-    pub fn mapped(mapping: &'a Mapping, offset: u64, bytes: u64) -> Result<Self> {
-        if bytes == 0 || offset.checked_add(bytes).is_none_or(|end| end > mapping.bytes()) {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
+    pub fn mapped(mapping: &'a Mapping, offset: u64, bytes: u64) -> Self {
+        Self {
             backing: mapping,
             object: Some(mapping.object()),
             offset: mapping.object_offset() + offset,
             address: mapping.virtual_address() + offset,
             bytes,
-        })
+        }
     }
 
     pub fn mapping(&self) -> &'a Mapping {
@@ -245,12 +238,8 @@ mod tests {
         let _pool = crate::platform::objects::HostPool::new(1 << 16);
         let mut region = unsafe { MemoryRegion::allocate(0, 32, 8) }.unwrap();
         let base = region.physical().address;
-        for (offset, length) in [(0, 0), (32, 1), (31, 2), (u64::MAX, 2)] {
-            assert!(matches!(region.slice(offset, length), Err(Error::Invalid)));
-            assert!(matches!(region.slice_mut(offset, length), Err(Error::Invalid)));
-        }
-        assert_eq!(region.slice(31, 1).unwrap().address(), base + 31);
-        let mut part = region.slice_mut(13, 19).unwrap();
+        assert_eq!(region.slice(31, 1).address(), base + 31);
+        let mut part = region.slice_mut(13, 19);
         assert_eq!((part.address(), part.bytes()), (base + 13, 19));
         unsafe { part.cpu_mut().write(2) };
         assert_eq!(unsafe { *region.pointer().add(13) }, 2);

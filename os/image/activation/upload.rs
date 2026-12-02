@@ -52,8 +52,8 @@ fn target_moves<const O: usize, const R: usize, S, D>(
         let stop = end.min(target_end);
         if start < stop {
             moves.push(unsafe { memory.copy_range(
-                &source.slice(start - destination, stop - start)?,
-                &mut target.slice_mut(start - base, stop - start)?,
+                &source.slice(start - destination, stop - start),
+                &mut target.slice_mut(start - base, stop - start),
             )? });
         }
         base = target_end;
@@ -91,7 +91,7 @@ unsafe fn bank_move(body: &Body, mappings: &[&Mapping], index: usize) -> Result<
         seen += 1;
         if next != index { return Ok(None); }
         objects::with_memory(|m| m.copy_range(
-            &body.arena_buffer(slot).slice(offset, bytes)?,
+            &body.arena_buffer(slot).slice(offset, bytes),
             &mut m.region(target.owner(), target.object_offset(), bytes),
         )).map(Some).map_err(|_| Error::Invalid)
     };

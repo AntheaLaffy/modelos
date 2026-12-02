@@ -93,7 +93,7 @@ with patch.object(flash_image,'directory',configured):
             // or hardware completion is inferred from this control fixture.
             let frame=slot.native_execution.unwrap();
             let record=unsafe {frame.version_record(i as u32)};
-            assert_eq!(unsafe {modelos_core::memory::state::initialize(record)},0);
+            unsafe {modelos_core::memory::state::initialize(record)};
             let request=slot.requests[i].as_ref().unwrap();
             let commit=modelos_core::memory::state::Commit {
                 version:record,tokens:request.prompt.as_ptr().cast(),

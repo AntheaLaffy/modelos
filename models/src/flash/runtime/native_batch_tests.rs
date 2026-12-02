@@ -115,7 +115,7 @@ pub(in crate::flash::runtime) fn exercise(
             .unwrap();
     for bank in 0..2 {
         let record = unsafe { frame.version_record(bank) };
-        assert_eq!(unsafe { state::initialize(record) }, 0);
+        unsafe { state::initialize(record) };
         assert!(frame.version(bank).is_none(), "empty initialization is not publication");
     }
     let first = unsafe { frame.version_record(0).read() };

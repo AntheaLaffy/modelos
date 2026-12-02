@@ -93,8 +93,8 @@ impl Layout {
     ) -> memory::Result<()> {
         for (index, span) in self.spans[..self.count].iter().enumerate() {
             let mut owner = state(span.slot).ok_or(memory::Error::Invalid)?;
-            let mut state = owner.slice_mut(0, span.bytes)?;
-            let mut backup = backup.slice_mut(span.offset, span.bytes)?;
+            let mut state = owner.slice_mut(0, span.bytes);
+            let mut backup = backup.slice_mut(span.offset, span.bytes);
             *out.get_mut(index).ok_or(memory::Error::Capacity)? = Some(match direction {
                 Direction::Save => memory.copy_range(&state, &mut backup)?,
                 Direction::Restore => memory.copy_range(&backup, &mut state)?,

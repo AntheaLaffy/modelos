@@ -872,7 +872,7 @@ impl Store {
                 };
                 let submission = Submission::copy(
                     key,
-                    crate::memory::MemoryRegion::mapped(cmd_map, commands_at, (words as u64) * 4)?,
+                    crate::memory::MemoryRegion::mapped(cmd_map, commands_at, (words as u64) * 4),
                     signal,
                     1,
                     refs,

@@ -30,7 +30,7 @@ fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
 mod hybrid_input;
 
 fn freeze(r: &memory::KvReservation) {
-    unsafe { r.initialize_after_fence() }.unwrap();
+    unsafe { r.initialize_after_fence() };
     support::publish_kv(r, 0, &[10, 11, 12], 3);
 }
 fn encode(view: &Checkpoint<'_, '_>) -> (Vec<u8>, Vec<Region>) {
@@ -103,7 +103,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
     let range = MappedRange::new(&mapped, 0, geometry.bytes());
     let target_range = MappedRange::new(&target_map, 0, grown.bytes());
     freeze(&source);
-    unsafe { target.initialize_after_fence() }.unwrap();
+    unsafe { target.initialize_after_fence() };
     let view = Checkpoint::hybrid(
         &schema,
         geometry,
@@ -506,9 +506,9 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
             vec![10, 11, 12]
         };
         let prompt: Vec<i32> = known.iter().map(|&n| n as i32).collect();
-        unsafe { source.initialize_after_fence() }.unwrap();
+        unsafe { source.initialize_after_fence() };
         support::publish_kv(&source, 0, &prompt[..tokens as usize], tokens);
-        unsafe { target.initialize_after_fence() }.unwrap();
+        unsafe { target.initialize_after_fence() };
         let view =
             Checkpoint::hybrid(&schema, geometry, range, &source, StateCopy::Save, &known).unwrap();
         let (header, regions) = encode(&view);
