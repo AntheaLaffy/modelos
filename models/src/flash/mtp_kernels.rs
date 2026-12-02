@@ -250,7 +250,7 @@ impl Model<'_> {
             }
             .build()
         };
-        let call = matrix(xn.address(), down.address(), lo.address(), g.lr, g.n * g.hc)?;
+        let call = matrix(xn.address(), down.address(), lo.address(), g.lr, g.n * g.hc);
         sink(call.call())?;
         let mut a = Args::new();
         for x in [lo.address(), lo16.address(), 0, rows * lr] {
@@ -270,7 +270,7 @@ impl Model<'_> {
             gated.address(),
             g.n * g.hc,
             g.lr,
-        )?;
+        );
         sink(call.call())?;
         let mut a = Args::new();
         for x in [

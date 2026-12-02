@@ -181,7 +181,7 @@ impl<'image> Model<'image> {
             d,
             low_rank.address(),
             g.lr,
-        )?;
+        );
         let inject_gemm = match (wi, inject) {
             (Some(wi), Some(inject)) => Some(matrix(
                 normalized.address(),
@@ -191,7 +191,7 @@ impl<'image> Model<'image> {
                 d,
                 inject.address(),
                 8,
-            )?),
+            )),
             _ => None,
         };
         let up = if let Some(gated) = gated {
@@ -203,7 +203,7 @@ impl<'image> Model<'image> {
                 g.lr,
                 gated.address(),
                 d,
-            )?)
+            ))
         } else {
             None
         };

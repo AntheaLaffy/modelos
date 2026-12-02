@@ -9,7 +9,9 @@ Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutabl
 directory records produced by `tools/arch/flash.py`. Activation borrows the
 prompt graph; E-9 binds capacity and unit-count facts to its recorded template.
 Native fragments retain their declared layer and ports when the common Writer
-assembles a layer/front. These declarations are read from the Image at runtime.
+assembles a layer/front. These declarations are read from the Image at runtime. Native layer and Commit
+assembly select their Image graph indices directly. Matrix parameter encoding
+uses the supplied bound geometry and operand addresses in the original ABI.
 
 The public interface is `Model::{parse, loads, bind_slot}`, the Program builders
 and CPU Expert gathering (`cpu_layer`). Bank binding requires retained Object leases and actual fenced

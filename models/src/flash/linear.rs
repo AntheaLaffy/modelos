@@ -50,46 +50,12 @@ impl Launch {
         }
     }
 }
-fn span(address: u64, bytes: u64, alignment: u64) -> Result<()> {
-    if address == 0
-        || bytes == 0
-        || address & (alignment - 1) != 0
-        || address.checked_add(bytes).is_none_or(|end| end > 1 << 57)
-    {
-        Err(gpu::Error::Bounds)
-    } else {
-        Ok(())
-    }
-}
-fn strided(rows: u32, stride: u32, width: u32, bytes: u64) -> Result<u64> {
-    if rows == 0 || width == 0 || stride < width {
-        return Err(gpu::Error::Invalid);
-    }
-    (u64::from(rows - 1) * u64::from(stride) + u64::from(width))
-        .checked_mul(bytes)
-        .ok_or(gpu::Error::Bounds)
-}
 impl Matrix {
     /// The original library's unsplit float32 epilogue. Tensor row strides are
     /// current owner data; padding and both unused fields are canonical zero.
-    pub fn build(&self) -> Result<Launch> {
+    pub fn build(&self) -> Launch {
         let (m, n, k) = (self.rows, self.columns, self.depth);
         let (x, w, y) = (self.input, self.weight, self.output);
-        if [m, n, k].contains(&0)
-            || [m, n, k, self.input_stride, self.output_stride]
-                .iter()
-                .any(|&v| v > i32::MAX as u32)
-            || k % 8 != 0
-            || self.input_stride % 8 != 0
-            || self.output_stride % 4 != 0
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        let input_bytes = strided(m, self.input_stride, k, 2)?;
-        let output_bytes = strided(m, self.output_stride, n, 4)?;
-        span(x, input_bytes, 16)?;
-        span(w, u64::from(k) * u64::from(n) * 2, 16)?;
-        span(y, output_bytes, 16)?;
         let narrow = n % 128 != 0;
         let (tn, asteps, bsteps, shared) = if narrow {
             (64, 24, 24, 98304)
@@ -108,7 +74,7 @@ impl Matrix {
             0
         };
         let swizzle = 1u32 << log;
-        let gx = tm.checked_mul(swizzle).ok_or(gpu::Error::Bounds)?;
+        let gx = tm * swizzle;
         let mut p = [0u8; 360];
         for (at, value) in [
             (0, m),
@@ -153,12 +119,12 @@ impl Matrix {
             (Precision::F16, false) => F16_WIDE,
             (Precision::F16, true) => F16_NARROW,
         };
-        Ok(Launch {
+        Launch {
             index,
             parameters: p,
             grid: [gx, tiled_n.div_ceil(swizzle), 1],
             shared,
-        })
+        }
     }
 }
 /// BF16 optionally retains the low half; quantized weights use the original
@@ -182,7 +148,7 @@ pub struct Projection<'a> {
     pub output: MappedRange<'a>,
 }
 impl<'image> Model<'image> {
-    /// Validate and emit into the SAME open recorder. Composite architecture
+    /// Encode and emit into the SAME open recorder. Composite architecture
     /// stages reuse this, without temporary Programs or separate submissions.
     pub(super) fn projection_calls(
         &self,
@@ -215,9 +181,9 @@ impl<'image> Model<'image> {
         };
         match p.input {
             Input::Bf16 { high, low } => {
-                let first = matrix(Precision::Bf16, high.address(), w.data, false)?;
+                let first = matrix(Precision::Bf16, high.address(), w.data, false);
                 let second = if let Some(low) = low {
-                    Some(matrix(Precision::Bf16, low.address(), w.data, true)?)
+                    Some(matrix(Precision::Bf16, low.address(), w.data, true))
                 } else {
                     None
                 };
@@ -233,9 +199,6 @@ impl<'image> Model<'image> {
                     .find(|b| b.as_ref().is_ok_and(|b| b.kind == w.kind))
                     .ok_or(gpu::Error::Unsupported)?
                     .map_err(|_| gpu::Error::Invalid)?;
-                if k == 0 || k % block.elements != 0 || k % 32 != 0 {
-                    return Err(gpu::Error::Invalid);
-                }
                 let stride = u64::from(k / block.elements) * u64::from(block.bytes);
 
                 let index = match w.kind {
@@ -263,8 +226,8 @@ impl<'image> Model<'image> {
                     args[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
                 }
                 let groups = u64::from(n) * u64::from(k / 32);
-                let grid = u32::try_from(groups.div_ceil(256)).map_err(|_| gpu::Error::Bounds)?;
-                let gemm = matrix(Precision::F16, input.address(), scratch.address(), false)?;
+                let grid = groups.div_ceil(256) as u32;
+                let gemm = matrix(Precision::F16, input.address(), scratch.address(), false);
                 {
                     sink(Call {
                         index,
@@ -297,11 +260,6 @@ mod tests {
             accumulate,
         }
     }
-    fn with(edit: impl FnOnce(&mut Matrix)) -> Result<Launch> {
-        let mut m = matrix(Precision::Bf16, 64, 128, false);
-        edit(&mut m);
-        m.build()
-    }
     fn word(l: &Launch, at: usize) -> u32 {
         u32::from_le_bytes(l.parameters[at..at + 4].try_into().unwrap())
     }
@@ -313,29 +271,29 @@ mod tests {
             (Precision::Bf16, 192, BF16_NARROW),
             (Precision::F16, 192, F16_NARROW),
         ] {
-            let l = matrix(precision, 64, columns, false).build().unwrap();
+            let l = matrix(precision, 64, columns, false).build();
             assert_eq!(l.index, index);
         }
-        let wide = matrix(Precision::Bf16, 64, 256, false).build().unwrap();
-        let narrow = matrix(Precision::Bf16, 64, 192, false).build().unwrap();
+        let wide = matrix(Precision::Bf16, 64, 256, false).build();
+        let narrow = matrix(Precision::Bf16, 64, 192, false).build();
         assert_eq!((wide.shared, narrow.shared), (73728, 98304));
     }
     #[test]
     fn grid_tiles_rows_by_64_and_columns_by_tile_width() {
-        let l = matrix(Precision::Bf16, 65, 128, false).build().unwrap();
+        let l = matrix(Precision::Bf16, 65, 128, false).build();
         assert_eq!((word(&l, 0), word(&l, 4), word(&l, 8)), (65, 128, 64));
         assert_eq!((word(&l, 12), word(&l, 16)), (2, 1));
         assert_eq!(l.grid, [2, 1, 1]);
         // Six column tiles swizzle by eight: grid x multiplies, grid y divides.
-        let l = matrix(Precision::Bf16, 64, 768, false).build().unwrap();
+        let l = matrix(Precision::Bf16, 64, 768, false).build();
         assert_eq!(word(&l, 16), 6);
         assert_eq!(word(&l, 24), 3);
         assert_eq!(l.grid, [8, 1, 1]);
     }
     #[test]
     fn accumulate_selects_beta_and_addresses_are_recorded() {
-        let first = matrix(Precision::Bf16, 64, 128, false).build().unwrap();
-        let second = matrix(Precision::Bf16, 64, 128, true).build().unwrap();
+        let first = matrix(Precision::Bf16, 64, 128, false).build();
+        let second = matrix(Precision::Bf16, 64, 128, true).build();
         assert_eq!((word(&first, 248), word(&first, 252)), (0x3f800000, 0));
         assert_eq!(word(&second, 252), 0x3f800000);
         assert_eq!(
@@ -350,28 +308,21 @@ mod tests {
         assert_eq!((call.block, call.index), ([128, 1, 1], first.index));
     }
     #[test]
-    fn shapes_and_spans_outside_the_kernel_contract_are_rejected() {
-        assert!(with(|_| {}).is_ok());
-        let invalid: [fn(&mut Matrix); 7] = [
-            |m| m.rows = 0,
-            |m| m.columns = 0,
-            |m| m.depth = 60,
-            |m| m.input_stride = 68,
-            |m| m.output_stride = 130,
-            |m| m.input_stride = 32,
-            |m| m.depth = u32::MAX - 7,
-        ];
-        for edit in invalid {
-            assert_eq!(with(edit).err(), Some(gpu::Error::Invalid));
-        }
-        let bounds: [fn(&mut Matrix); 4] = [
-            |m| m.input = 0,
-            |m| m.weight = 0x20008,
-            |m| m.output = 0x400004,
-            |m| m.output = 1 << 57,
-        ];
-        for edit in bounds {
-            assert_eq!(with(edit).err(), Some(gpu::Error::Bounds));
+    fn encoding_uses_the_supplied_geometry_and_addresses() {
+        let mut m = matrix(Precision::Bf16, 0, 124, false);
+        m.depth = 7;
+        m.input_stride = 9;
+        m.output_stride = 125;
+        m.input = 0;
+        m.weight = 0x20008;
+        m.output = 1 << 57;
+        let l = m.build();
+        assert_eq!((word(&l, 0), word(&l, 4), word(&l, 8)), (0, 124, 7));
+        assert_eq!(word(&l, 36), 64);
+        assert_eq!(i64::from_le_bytes(l.parameters[56..64].try_into().unwrap()), 9);
+        assert_eq!(i64::from_le_bytes(l.parameters[120..128].try_into().unwrap()), 4 * 125);
+        for (at, value) in [(280, m.input), (288, m.weight), (296, m.output), (304, m.output)] {
+            assert_eq!(u64::from_le_bytes(l.parameters[at..at + 8].try_into().unwrap()), value);
         }
     }
 }

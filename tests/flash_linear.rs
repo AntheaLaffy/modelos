@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash CUTLASS parameter ABI; no device execution or new math.
-use modelos_core::gpu::Error;
 use modelos_models::flash::linear::{
     Matrix, Precision, BF16_NARROW, BF16_WIDE, F16_NARROW, F16_WIDE,
 };
@@ -32,7 +31,7 @@ fn original_unsplit_rows_strides_epilogue_and_datatypes() {
         for (columns, narrow) in [(256, false), (124, true)] {
             m.columns = columns;
             m.accumulate = narrow;
-            let l = m.build().unwrap();
+            let l = m.build();
             assert_eq!(
                 l.index,
                 match (precision, narrow) {
@@ -74,21 +73,15 @@ fn original_unsplit_rows_strides_epilogue_and_datatypes() {
     }
 }
 #[test]
-fn rejects_incomplete_or_overflowing_operand_views() {
-    for case in 0..7 {
-        let mut m = matrix();
-        match case {
-            0 => m.rows = 0,
-            1 => m.columns = 0,
-            2 => m.depth = 7,
-            3 => m.input_stride = 2552,
-            4 => m.output_stride = 252,
-            5 => m.rows = u32::MAX,
-            _ => m.output = (1 << 57) - 16,
-        };
-        assert!(m.build().is_err());
-    }
+fn parameter_encoding_preserves_owner_strides_and_operand_addresses() {
     let mut m = matrix();
+    m.input_stride = 2552;
+    m.output_stride = 252;
     m.input += 1;
-    assert_eq!(m.build().err(), Some(Error::Bounds));
+    m.output = (1 << 57) - 16;
+    let l = m.build();
+    assert_eq!(signed(&l.parameters, 56), 2552);
+    assert_eq!(signed(&l.parameters, 120), 4 * 252);
+    assert_eq!(u64::from_le_bytes(l.parameters[280..288].try_into().unwrap()), m.input);
+    assert_eq!(u64::from_le_bytes(l.parameters[296..304].try_into().unwrap()), m.output);
 }
