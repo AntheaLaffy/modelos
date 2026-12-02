@@ -127,6 +127,8 @@ pub mod buffer {
     pub const EMBEDDINGS: u32 = 40;
     pub const PLE_KEY: u32 = 41;
     pub const PLE_QUERY: u32 = 42;
+    /// The Experts' input, quantized to Q8_1 rows for the grouped kernels.
+    pub const EXPERT_Q81: u32 = 43;
 }
 
 /// The recurrence and attention scratch, which Strata sizes once (64 MiB).
@@ -547,6 +549,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         (B::EMBEDDINGS, "embeddings", 4, per_row(fact::HIDDEN)),
         (B::PLE_KEY, "ple_key", 4, per_row(fact::WIDE)),
         (B::PLE_QUERY, "ple_query", 4, per_row(fact::WIDE)),
+        (B::EXPERT_Q81, "expert_q81", 36, [rows, Term::constant(g.n / 32), one]),
     ] {
         w.buffer(id, name, bytes, dimensions)?;
     }
@@ -722,6 +725,11 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
                 b(B::SHARED_SCALAR),
                 b(B::SCRATCH),
             ],
+        ),
+        (
+            "native_expert_quantize",
+            SHARED,
+            &[b(B::MIXED), b(B::EXPERT_Q81), c(g.n)],
         ),
         (
             "expert_groups",

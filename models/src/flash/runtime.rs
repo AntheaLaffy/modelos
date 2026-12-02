@@ -31,7 +31,7 @@ mod resident;
 mod verdict;
 pub use composition::{
     Composition, CompositionFrame, CompositionLayout, DeviceBuffer, DraftBatch, DraftRound,
-    GroupBuffers, HostBuffer, PromptInputs,
+    HostBuffer, PromptInputs,
 };
 pub use native_execution::{NativeExecutionArguments, NativeExecutionFrame, NativeExecutionLayout};
 pub(crate) use native_frame::{NativeLayerFrame, NativeLayerLayout};

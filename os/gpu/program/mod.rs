@@ -19,7 +19,7 @@ pub use layout::StagingLayout;
 pub use recipe::{Launch, Recipe, MAX_PARAMETERS};
 use relocation::{KernelSite, RelocationSite};
 pub use relocation::RelocationSlot;
-pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence, WorkerRun};
+pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};
 pub use storage::Storage;
 pub use template::{ProgramTemplate, TemplateStorage};
 pub use timing::Timing;

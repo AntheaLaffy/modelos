@@ -7,19 +7,11 @@ use super::{
     Model, PromptMmq,
 };
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::{
-    gpu::{self},
-    Work,
-};
+use modelos_core::gpu::{self};
 type Result<T> = gpu::Result<T>;
 #[cfg(test)]
 #[path = "mmq_tests.rs"]
 mod tests;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Phase {
-    GateUp,
-    Down,
-}
 #[derive(Clone, Copy)]
 pub struct Selection {
     pub entry: PromptMmq,
@@ -57,25 +49,6 @@ pub struct ProductBuffers<'a> {
     pub output: MappedRange<'a>,
     pub fixup: Option<MappedRange<'a>>,
 }
-#[derive(Clone, Copy)]
-pub struct Product<'a> {
-    pub layer: u32,
-    pub phase: Phase,
-    pub experts: u32,
-    /// Gate/up uses all routed pairs; down uses this group's own rows.
-    pub total_rows: u32,
-    pub max_rows: u32,
-    pub units: u32,
-    pub buffers: ProductBuffers<'a>,
-}
-pub struct Quantize<'a> {
-    pub layer: u32,
-    pub phase: Phase,
-    pub active_rows: u32,
-    pub input: MappedRange<'a>,
-    pub slots: Option<MappedRange<'a>>,
-    pub output: MappedRange<'a>,
-}
 /// A dense projection uses the same original MMQ ABI as one Expert, with
 /// contiguous identity rows and one bounds interval. E-9's hidden branch
 /// has `rows * hc` rows, independently of the main prompt's row count.
@@ -89,53 +62,6 @@ pub struct Dense<'a> {
 }
 
 impl<'image> Model<'image> {
-    pub(super) fn mmq_geometry(
-        &self,
-        layer: u32,
-        phase: Phase,
-    ) -> Result<(u32, u32, u32, u64, u32, u32)> {
-        let g = self.geometry();
-        let f = self
-            .experts()
-            .format(layer)
-            .map_err(|_| gpu::Error::Invalid)?;
-        let (kind, rows, cols) = match phase {
-            Phase::GateUp => (
-                f.gu_type,
-                g.ff.checked_mul(2).ok_or(gpu::Error::Bounds)?,
-                g.n,
-            ),
-            Phase::Down => (f.down_type, g.n, g.ff),
-        };
-        let weights = self.prompt().weights();
-        let b = (0..weights.blocks())
-            .map(|i| weights.block(i))
-            .find(|b| b.as_ref().is_ok_and(|b| b.kind == kind))
-            .ok_or(gpu::Error::Unsupported)?
-            .map_err(|_| gpu::Error::Invalid)?;
-        let stride = product(&[u64::from(cols / b.elements), u64::from(b.bytes)])?;
-        Ok((
-            kind,
-            rows,
-            cols,
-            product(&[u64::from(rows), stride])?,
-            b.elements,
-            b.bytes,
-        ))
-    }
-    /// Preserve ggml's original first minimum-column-tiles choice, stream-k
-    /// waves/90% rule and fixup decision. units is actual device-owner metadata.
-    pub fn select_mmq(
-        &self,
-        layer: u32,
-        phase: Phase,
-        experts: u32,
-        max_rows: u32,
-        units: u32,
-    ) -> Result<Selection> {
-        let (kind, rows, _, expert_bytes, _, _) = self.mmq_geometry(layer, phase)?;
-        self.select_mmq_shape(kind, rows, experts, max_rows, units, expert_bytes)
-    }
     fn select_mmq_shape(
         &self,
         kind: u32,
@@ -194,20 +120,6 @@ impl<'image> Model<'image> {
             fixup_bytes,
             expert_bytes,
         })
-    }
-    pub(super) fn mmq_calls(
-        &self,
-        p: &Product<'_>,
-        batch: &[Work],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let total = p.total_rows;
-        let plan = self.select_mmq(p.layer, p.phase, p.experts, p.max_rows, p.units)?;
-        let (_, w_rows, w_cols, _, elements, bytes) = self.mmq_geometry(p.layer, p.phase)?;
-        self.product_calls(
-            &p.buffers, p.experts, total, p.max_rows, w_rows, w_cols, elements, bytes, plan, 4096,
-            sink,
-        )
     }
     /// Lower E-9's Q8_0 matrices through the registered MMQ kernels. The
     /// caller produces identity/bounds and quantizes its FP32 branch first.
@@ -350,88 +262,5 @@ impl<'image> Model<'image> {
             ))?;
         }
         Ok(())
-    }
-    pub(super) fn quantize_calls(
-        &self,
-        p: &Quantize<'_>,
-        batch: &[Work],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.geometry();
-        let rows: u32 = batch.iter().map(|w| w.count).sum();
-        let total = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
-        let (kind, _, cols, _, _, _) = self.mmq_geometry(p.layer, p.phase)?;
-        let mut chosen = None;
-        for i in 0..self.prompt().mmq_rows() {
-            let m = self.prompt().mmq(i).map_err(|_| gpu::Error::Invalid)?;
-            if m.kind == kind {
-                chosen = Some(m);
-                break;
-            }
-        }
-        let chosen = chosen.ok_or(gpu::Error::Unsupported)?;
-        let slots = match (p.phase, p.slots) {
-            (Phase::GateUp, Some(s)) if p.active_rows == rows => {
-                Some(s.head(u64::from(total) * 4)?)
-            }
-            (Phase::Down, None) => None,
-            _ => return Err(gpu::Error::Invalid),
-        };
-        let input = p
-            .input
-            .head(product(&[u64::from(p.active_rows), u64::from(cols), 4])?)?;
-        let total = if p.phase == Phase::Down {
-            p.active_rows
-        } else {
-            total
-        };
-        let output = p.output.head(q8_bytes(total, cols)?)?;
-
-        let index = self
-            .prompt()
-            .quantize(chosen.layout)
-            .map_err(|_| gpu::Error::Invalid)?[usize::from(slots.is_some())]
-        .ok_or(gpu::Error::Unsupported)?;
-        let width = (u64::from(cols) + 511) & !511;
-        let mut a = Args::new();
-        for n in [
-            input.address(),
-            slots.map_or(0, |s| s.address()),
-            output.address(),
-            u64::from(cols),
-        ] {
-            a.wide(n);
-        }
-        if slots.is_some() {
-            for n in [0, u64::from(cols), 0] {
-                a.wide(n);
-            }
-        } else {
-            for n in [
-                u64::from(cols),
-                u64::from(p.active_rows) * u64::from(cols),
-                u64::from(p.active_rows) * u64::from(cols),
-            ] {
-                a.wide(n);
-            }
-        }
-        a.wide(width);
-        for n in [total, 1, if slots.is_some() { g.top_k } else { 0 }] {
-            a.word(n);
-        }
-        sink(
-            a.call_with(
-                index,
-                [
-                    p.active_rows,
-                    (width.div_ceil(512))
-                        .try_into()
-                        .map_err(|_| gpu::Error::Bounds)?,
-                    1,
-                ],
-                [128, 1, 1],
-                0,
-            ),
-        )
     }
 }

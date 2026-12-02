@@ -3,7 +3,6 @@
 //! Transfers and CPU-Expert rendezvous stay on the Engine's existing devices.
 use super::{
     linear::{Input, Projection, WeightId},
-    mmq::{Phase, Product, Quantize},
     product,
     program::{Arguments as Args, Call},
     Model,
@@ -29,67 +28,6 @@ pub struct Shared<'a> {
     pub output: MappedRange<'a>,
     pub scalar: MappedRange<'a>,
     pub scratch: MappedRange<'a>,
-}
-/// A frozen faithful blob, not a pointer inferred from initial residency.
-pub struct ExpertBlob<'a, 'image> {
-    model: &'a Model<'image>,
-    layer: u32,
-    expert: u32,
-    data: MappedRange<'a>,
-}
-impl<'a, 'image> ExpertBlob<'a, 'image> {
-    /// # Safety
-    /// The owner completed the exact Image Expert transfer into data, retained
-    /// its Object/assignment, and excludes relocation and writers until drainage
-    /// of every submitted reader, including cancellation or failure.
-    pub unsafe fn after_transfer(
-        model: &'a Model<'image>,
-        layer: u32,
-        expert: u32,
-        data: MappedRange<'a>,
-    ) -> Result<Self> {
-        let f = model
-            .experts()
-            .format(layer)
-            .map_err(|_| gpu::Error::Invalid)?;
-        if expert >= model.experts().experts() || data.bytes() < f.bytes || data.address() & 15 != 0
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        Ok(Self {
-            model,
-            layer,
-            expert,
-            data,
-        })
-    }
-    pub fn expert(&self) -> u32 {
-        self.expert
-    }
-    pub fn data(&self) -> MappedRange<'a> {
-        self.data
-    }
-}
-/// Group membership is borrowed only while recording; blob mappings remain
-/// borrowed by the Program through its retained operands.
-pub struct Gather<'plan, 'a, 'image> {
-    pub layer: u32,
-    pub phase: Phase,
-    pub blobs: &'plan [ExpertBlob<'a, 'image>],
-    pub gate_up: MappedRange<'a>,
-    pub down: MappedRange<'a>,
-}
-pub struct Group<'plan, 'a, 'image> {
-    pub gather: Gather<'plan, 'a, 'image>,
-    pub product: Product<'a>,
-}
-#[derive(Clone, Copy)]
-pub struct Hidden<'a> {
-    pub layer: u32,
-    pub active_rows: u32,
-    pub gate_up: MappedRange<'a>,
-    pub hidden: MappedRange<'a>,
-    pub quantized: MappedRange<'a>,
 }
 /// Original routed/shared sum plus HC write. CPU and GPU product writers
 /// must be ordered by the existing Step before consumption; this is NOT a
@@ -347,119 +285,5 @@ impl<'image> Model<'image> {
             sink(a.call_with(50 + (best - 32) / 32, [1, 1, 1], [best, 1, 1], 0))?;
         }
         Ok(())
-    }
-    pub(super) fn group_calls(
-        &self,
-        p: &Group<'_, '_, 'image>,
-        batch: &[Work],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = &p.gather;
-        let m = &p.product;
-        self.gather_calls(g, sink)?;
-        self.mmq_calls(m, batch, sink)
-    }
-    pub(super) fn gather_calls(
-        &self,
-        p: &Gather<'_, '_, 'image>,
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let n = u32::try_from(p.blobs.len()).map_err(|_| gpu::Error::Bounds)?;
-        let f = self
-            .experts()
-            .format(p.layer)
-            .map_err(|_| gpu::Error::Invalid)?;
-        let (_, _, _, gu, _, _) = self.mmq_geometry(p.layer, Phase::GateUp)?;
-        let (_, _, _, down, _, _) = self.mmq_geometry(p.layer, Phase::Down)?;
-        let gout = p.gate_up.head(
-            product(&[u64::from(n), gu, 1])?
-                .checked_add(4096)
-                .ok_or(gpu::Error::Bounds)?,
-        )?;
-        let dout = p.down.head(
-            product(&[u64::from(n), down, 1])?
-                .checked_add(4096)
-                .ok_or(gpu::Error::Bounds)?,
-        )?;
-
-        let mut a = Args::new();
-        for i in 0..16 {
-            let address = if let Some(blob) = p.blobs.get(i) {
-                let data = blob.data.head(f.bytes)?;
-
-                data.address()
-            } else {
-                0
-            };
-            a.wide(address);
-        }
-        for v in [f.up / 16, f.down / 16, gu / 16, down / 16, 4096 / 16] {
-            a.wide(v);
-        }
-        a.word(0);
-        a.word(n);
-        let na = if p.phase == Phase::GateUp { gu / 32 } else { 0 };
-        let nc = if p.phase == Phase::Down { down / 16 } else { 0 };
-        let nz = 4096 / 16;
-        for v in [na, nc, nz, gout.address(), dout.address(), 0] {
-            a.wide(v);
-        }
-        let grid = (2 * na + nc + 2 * nz)
-            .div_ceil(256)
-            .try_into()
-            .map_err(|_| gpu::Error::Bounds)?;
-        sink(a.call(48, [grid, n, 1]))
-    }
-    pub(super) fn hidden_calls(
-        &self,
-        p: &Hidden<'_>,
-        batch: &[Work],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.geometry();
-        let input = p
-            .gate_up
-            .head(product(&[u64::from(p.active_rows), u64::from(g.ff), 8])?)?;
-        let hidden = p
-            .hidden
-            .head(product(&[u64::from(p.active_rows), u64::from(g.ff), 4])?)?;
-
-        let mut a = Args::new();
-        for n in [
-            input.address(),
-            hidden.address(),
-            u64::from(p.active_rows),
-            u64::from(g.ff),
-        ] {
-            a.wide(n);
-        }
-        a.byte(0);
-        sink(
-            a.call(
-                49,
-                [
-                    u64::from(p.active_rows)
-                        .checked_mul(u64::from(g.ff))
-                        .ok_or(gpu::Error::Bounds)?
-                        .div_ceil(256)
-                        .try_into()
-                        .map_err(|_| gpu::Error::Bounds)?,
-                    1,
-                    1,
-                ],
-            ),
-        )?;
-        self.quantize_calls(
-            &Quantize {
-                layer: p.layer,
-                phase: Phase::Down,
-                active_rows: p.active_rows,
-                input: hidden,
-                slots: None,
-                output: p.quantized,
-            },
-            batch,
-            sink,
-        )
     }
 }

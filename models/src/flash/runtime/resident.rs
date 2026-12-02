@@ -2,10 +2,11 @@
 //! Current cache assignments over the activation's filled packed prefix.
 //! Slot offsets are immutable; the owner changes the residency table only
 //! after the preceding readers and replacement transfers fence.
-use super::super::{expert::ExpertBlob, program, Model};
+use super::super::{program, Model};
 use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::page_tables::Mapping,
+    memory::state::transfer::MappedRange,
     Error, Result,
 };
 
@@ -59,7 +60,7 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
     /// The owner excludes cache replacement, table changes and relocation
     /// until every accepted reader of the returned blob drains, including
     /// cancellation/error. A copy into a cache slot is an actual prior fence.
-    pub unsafe fn blob(&self, layer: u32, expert: u32) -> Result<Option<ExpertBlob<'a, 'image>>> {
+    pub unsafe fn blob(&self, layer: u32, expert: u32) -> Result<Option<MappedRange<'a>>> {
         let Some(slot) = self.slot(layer, expert)? else {
             return Ok(None);
         };
@@ -76,8 +77,7 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
             .format(layer)
             .map_err(|_| Error::Invalid)?
             .bytes;
-        let range = program::locate(self.mappings, address, bytes).map_err(|_| Error::Invalid)?;
-        ExpertBlob::after_transfer(self.model, layer, expert, range)
+        program::locate(self.mappings, address, bytes)
             .map(Some)
             .map_err(|_| Error::Invalid)
     }

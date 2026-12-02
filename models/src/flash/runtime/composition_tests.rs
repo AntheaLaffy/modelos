@@ -39,7 +39,7 @@ fn layout_spans_are_aligned_disjoint_and_inside_their_storage() {
         disjoint_inside(&l.host, l.frame.size() as u64);
         assert_eq!(l.frame.size() % l.frame.align(), 0);
         assert!(l.capacity >= l.rows && l.layers > 0 && l.experts > 0 && l.top_k > 0);
-        assert_eq!(l.device(DeviceBuffer::GateUpWeights), l.device[0]);
+        assert_eq!(l.device(DeviceBuffer::QuantizedHidden), l.device[0]);
         assert_eq!(l.host(HostBuffer::StateCounts), l.host[HostBuffer::StateCounts as usize]);
     });
 }

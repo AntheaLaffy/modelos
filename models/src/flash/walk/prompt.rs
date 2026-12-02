@@ -5,18 +5,6 @@
 use modelos_core::{Error, Result};
 
 pub const GROUP: usize = 16;
-pub fn bounds_words(experts: usize) -> Result<usize> {
-    experts
-        .checked_add(1)
-        .and_then(|n| {
-            experts
-                .div_ceil(GROUP)
-                .checked_mul(GROUP + 1)?
-                .checked_add(n)
-        })
-        .ok_or(Error::Capacity)
-}
-
 /// Owner-provided scratch, either coherent RAM or temporary recording data.
 /// GPU/CPU readers must be fenced before rebuilding any of these tables.
 pub struct Tables<'a> {
@@ -25,7 +13,6 @@ pub struct Tables<'a> {
     pub order: &'a mut [u32],
     pub slots: &'a mut [i32],
     pub source: &'a mut [i32],
-    pub bounds: &'a mut [i32],
     pub identity: &'a mut [i32],
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,43 +20,6 @@ pub struct Summary {
     pub experts: usize,
     pub gpu_rows: u32,
     pub cpu_rows: u32,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GroupRows {
-    /// Expert order entries; the weight gather uses exactly this interval.
-    pub first: usize,
-    pub experts: usize,
-    pub row: u32,
-    pub rows: u32,
-    pub max_rows: u32,
-    /// Word offsets into bounds: global for gate/up, group-relative for down.
-    pub gate_up_bounds: usize,
-    pub down_bounds: usize,
-}
-impl Summary {
-    pub fn groups(self) -> usize {
-        self.experts.div_ceil(GROUP)
-    }
-    pub fn group(self, tables: &Tables<'_>, group: usize) -> Result<GroupRows> {
-        if group >= self.groups() {
-            return Err(Error::Invalid);
-        }
-        let first = group * GROUP;
-        let end = (first + GROUP).min(self.experts);
-        Ok(GroupRows {
-            first,
-            experts: end - first,
-            row: tables.bounds[first] as u32,
-            rows: (tables.bounds[end] - tables.bounds[first]) as u32,
-            max_rows: tables.order[first..end]
-                .iter()
-                .map(|&e| tables.counts[e as usize])
-                .max()
-                .ok_or(Error::Invalid)?,
-            gate_up_bounds: first,
-            down_bounds: self.experts + 1 + group * (GROUP + 1),
-        })
-    }
 }
 impl Tables<'_> {
     /// `on_cpu` is the placement decision, not a share selected here. The
@@ -87,7 +37,6 @@ impl Tables<'_> {
             || [self.slots.len(), self.source.len(), self.identity.len()]
                 .into_iter()
                 .any(|n| n < ids.len())
-            || self.bounds.len() < bounds_words(experts)?
         {
             return Err(Error::Capacity);
         }
@@ -132,27 +81,11 @@ impl Tables<'_> {
             self.source[at] = (pair / top_k as usize) as i32;
             self.identity[pair] = pair as i32;
         }
-        for (j, &e) in self.order[..count].iter().enumerate() {
-            self.bounds[j] = self.offsets[e as usize] as i32;
-        }
-        self.bounds[count] = gpu_rows as i32;
-        self.relative_bounds(count);
         Ok(Summary {
             experts: count,
             gpu_rows,
             cpu_rows: row - gpu_rows,
         })
-    }
-    fn relative_bounds(&mut self, count: usize) {
-        let (absolute, relative) = self.bounds.split_at_mut(count + 1);
-        for (group, out) in relative[..count.div_ceil(GROUP) * (GROUP + 1)]
-            .chunks_exact_mut(GROUP + 1)
-            .enumerate()
-        {
-            for (i, at) in out.iter_mut().enumerate() {
-                *at = absolute[count.min(group * GROUP + i)] - absolute[group * GROUP];
-            }
-        }
     }
 }
 
@@ -166,7 +99,6 @@ mod tests {
         let mut order = [0; 4];
         let mut slots = [0; 8];
         let mut source = [0; 8];
-        let mut bounds = [0; 22];
         let mut identity = [0; 8];
         let mut t = Tables {
             counts: &mut counts,
@@ -174,7 +106,6 @@ mod tests {
             order: &mut order,
             slots: &mut slots,
             source: &mut source,
-            bounds: &mut bounds,
             identity: &mut identity,
         };
         let ids = [3, 1, 0, 3, 1, 2, 3, 0];
@@ -193,20 +124,6 @@ mod tests {
         assert_eq!(t.slots, &[3, 6, 0, 4, 7, 2, 5, 1]);
         assert_eq!(t.source, &[1, 3, 2, 0, 1, 3, 0, 2]);
         assert_eq!(t.identity, &[0, 1, 2, 3, 4, 5, 6, 7]);
-        assert_eq!(&t.bounds[..8], &[0, 2, 3, 6, 0, 2, 3, 6]);
-        assert!(t.bounds[8..21].iter().all(|&v| v == 6));
-        assert_eq!(
-            s.group(&t, 0).unwrap(),
-            GroupRows {
-                first: 0,
-                experts: 3,
-                row: 0,
-                rows: 6,
-                max_rows: 3,
-                gate_up_bounds: 0,
-                down_bounds: 4
-            }
-        );
         // Rebuild the same storage for no GPU groups; no previous rows leak.
         let s = t.build(&ids, 2, &[true; 4]).unwrap();
         assert_eq!(
@@ -217,51 +134,20 @@ mod tests {
                 cpu_rows: 8
             }
         );
-        assert_eq!(s.groups(), 0);
-        assert_eq!(t.bounds[0], 0);
         assert_eq!(t.slots, &[5, 2, 0, 6, 3, 4, 7, 1]);
-        assert!(s.group(&t, 0).is_err());
     }
     #[test]
-    fn second_group_uses_absolute_gate_and_relative_down_bounds() {
-        let mut counts = [0; 18];
-        let mut offsets = [0; 19];
-        let mut order = [0; 18];
-        let mut slots = [0; 36];
-        let mut source = [0; 36];
-        let mut identity = [0; 36];
-        let mut bounds = [0; 53];
+    fn out_of_range_expert_ids_are_refused() {
+        let (mut counts, mut offsets, mut order) = ([0; 18], [0; 19], [0; 18]);
+        let (mut slots, mut source, mut identity) = ([0; 4], [0; 4], [0; 4]);
         let mut t = Tables {
             counts: &mut counts,
             offsets: &mut offsets,
             order: &mut order,
             slots: &mut slots,
             source: &mut source,
-            bounds: &mut bounds,
             identity: &mut identity,
         };
-        let ids = core::array::from_fn::<_, 36, _>(|i| (17 - i % 18) as i32);
-        let s = t.build(&ids, 2, &[false; 18]).unwrap();
-        assert_eq!(s.groups(), 2);
-        let g = s.group(&t, 1).unwrap();
-        assert_eq!(
-            g,
-            GroupRows {
-                first: 16,
-                experts: 2,
-                row: 32,
-                rows: 4,
-                max_rows: 2,
-                gate_up_bounds: 16,
-                down_bounds: 36
-            }
-        );
-        assert_eq!(&t.bounds[16..19], &[32, 34, 36]);
-        assert_eq!(&t.bounds[36..39], &[0, 2, 4]);
-        assert!(t.bounds[39..].iter().all(|&v| v == 4));
-        for (pair, &slot) in t.slots.iter().enumerate() {
-            assert_eq!(t.source[slot as usize], (pair / 2) as i32);
-        }
         assert!(t.build(&[-1, 1], 2, &[false; 18]).is_err());
         assert!(t.build(&[18, 1], 2, &[false; 18]).is_err());
     }

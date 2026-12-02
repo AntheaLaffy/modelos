@@ -20,12 +20,6 @@ pub struct DeclaredGroups<'a, 'image> {
     tables: GroupTables<'a>,
 }
 impl<'a, 'image> DeclaredGroups<'a, 'image> {
-    pub(crate) fn layer(&self) -> u32 {
-        self.layer
-    }
-    pub(crate) fn rows(&self) -> u32 {
-        self.rows
-    }
     /// # Safety
     /// Before any command reads these tables, its declared producer/ready
     /// dependency orders the real worker's writes and source completion.
@@ -42,7 +36,6 @@ impl<'a, 'image> DeclaredGroups<'a, 'image> {
         rows: u32,
         tables: GroupTables<'a>,
     ) -> Result<Self> {
-        router_key(rows)?;
         let g = model.geometry();
         if (g.experts, g.top_k) != (512, 10) {
             return Err(Error::Unsupported);

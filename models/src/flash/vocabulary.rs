@@ -27,7 +27,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{CopySlot, Sequence, Storage, WorkerRun},
+        program::{CopySlot, Sequence, Storage},
     },
     Work,
 };
@@ -205,13 +205,6 @@ pub enum ExpertOp<'plan, 'a, 'image> {
     Native {
         groups: &'plan super::native_moe::DeclaredGroups<'a, 'image>,
         work: super::native_moe::GroupWork<'a>,
-    },
-    /// A prompt layer's original gather/MMQ groups, which the CPU worker
-    /// records into `bytes` of reserved descriptors once routing chose them
-    /// (`Sequence::worker_run`); the run is handed back through `run`.
-    Worker {
-        run: &'plan core::cell::Cell<Option<WorkerRun>>,
-        bytes: usize,
     },
 }
 
@@ -1403,9 +1396,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     .ok_or(gpu::Error::Missing)?;
                 let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
                 match p.ops {
-                    [ExpertOp::Worker { run, bytes }] => {
-                        run.set(Some(sequence.worker_run(cpu.tables, *bytes)?));
-                    }
                     [ExpertOp::Native { groups, work }] => {
                         sequence.wait_external(cpu.tables)?;
                         self.model.native_grouped_calls(groups, work, &mut |call| {

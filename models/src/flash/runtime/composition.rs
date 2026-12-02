@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Charged views for composed rounds. The activation owns both Objects;
 //! this module only lays out and borrows their model buffers.
-use super::super::{expert::Hidden, mmq, walk::prompt::GroupRows, Model};
+use super::super::Model;
 use core::{
     alloc::Layout,
     cell::UnsafeCell,
@@ -24,11 +24,7 @@ pub struct Span {
 #[derive(Clone, Copy)]
 #[repr(usize)]
 pub enum DeviceBuffer {
-    GateUpWeights,
-    DownWeights,
-    QuantizedInput,
-    GateUp,
-    Hidden,
+    /// The grouped kernels' Q8_1 intermediate, one row a routed pair.
     QuantizedHidden,
     Fixup,
     StreamRing,
@@ -39,8 +35,12 @@ pub enum HostBuffer {
     RouteIds,
     RouteWeights,
     Slots,
-    Bounds,
     Identity,
+    /// The worker's group table: a blob address, a start entry, and the
+    /// group count.
+    GroupPointers,
+    GroupStarts,
+    GroupCounts,
     Input,
     Routed,
     Positions,
@@ -76,8 +76,8 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     copy: CommandLayout,
-    device: [Span; 8],
-    host: [Span; 23],
+    device: [Span; 3],
+    host: [Span; 25],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -108,13 +108,9 @@ impl CompositionLayout {
             256,
         )
         .map_err(|_| Error::Capacity)?;
-        let mut gate_up = 0;
-        let mut down = 0;
         let mut blob = 0;
         for layer in 0..g.layers {
             let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;
-            gate_up = gate_up.max(bytes(&[u64::from(f.ff), 2, f.gu_row]));
-            down = down.max(bytes(&[u64::from(f.n), f.down_row]));
             blob = blob.max(f.bytes);
         }
         let mut fixup = 0;
@@ -127,16 +123,13 @@ impl CompositionLayout {
                 4,
             ]));
         }
-        // The original gather kernel accepts sixteen Experts. The MMQ
-        // stream-k fixup, when needed, has one tile per actual compute unit.
-        let mut device = [Span::default(); 8];
+        // The stream-k fixup, when needed, has one tile per actual compute unit.
+        let mut device = [Span::default(); 3];
         for (slot, size) in device.iter_mut().zip([
-            gate_up * 16 + 4096,
-            down * 16 + 4096,
-            mmq::q8_bytes(entries, g.n).map_err(|_| Error::Capacity)?,
-            bytes(&[u64::from(entries), u64::from(g.ff), 8]),
-            bytes(&[u64::from(entries), u64::from(g.ff), 4]),
-            mmq::q8_bytes(entries, g.ff).map_err(|_| Error::Capacity)?,
+            super::super::native_mmvq::q8_bytes(g.ff, rows)
+                .map_err(|_| Error::Capacity)?
+                .checked_mul(u64::from(g.top_k))
+                .ok_or(Error::Capacity)?,
             fixup,
             // Original grouped staged walk: two sixteen-Expert intervals.
             // The next copies never overwrite the interval compute still reads.
@@ -145,7 +138,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 23];
+        let mut host = [Span::default(); 25];
         // The prompt worker's PCIe share: up to the ring's two intervals.
         let copy = modelos_core::memory::state::transfer::CommandLayout::for_regions(
             2 * super::super::walk::prompt::GROUP as u32,
@@ -159,8 +152,10 @@ impl CompositionLayout {
             pairs * 4,
             pairs * 4,
             pairs * 4,
-            super::super::walk::prompt::bounds_words(g.experts as usize)? as u64 * 4,
             pairs * 4,
+            pairs * 8,
+            (pairs + 1) * 4,
+            4,
             bytes(&[row, u64::from(g.n), 4]),
             bytes(&[pairs, u64::from(g.n), 4]),
             row * 16,
@@ -202,9 +197,9 @@ impl CompositionLayout {
         ]) {
             *slot = append(&mut frame, size)?;
         }
-        // Bound one segment from the existing builders: two group phases
-        // (gather/MMQ/fixup), embedding/scalar row launches, or captured MTP.
-        let mut kernels = (g.experts as usize * 6 + 4).max(rows as usize + 64);
+        // Bound one segment from the existing builders: the grouped Experts'
+        // three launches, embedding/scalar row launches, or captured MTP.
+        let mut kernels = (rows as usize + 64).max(4);
         for i in 0..model.image().graphs.count() {
             let t = model.image().graphs.get(i).map_err(|_| Error::Invalid)?;
             if t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT {
@@ -215,11 +210,7 @@ impl CompositionLayout {
         let copies = (g.experts as usize * 3)
             .max(rows.min(super::MTP_ROWS) as usize * 4)
             .max(super::MAX_COPIES);
-        // A prompt body records every layer (`runtime::prompt_body`): a
-        // segment's launches and the worker's reserved groups run, whose
-        // 512-byte head and 256-byte alignment take two more descriptors.
-        let run = 1 + 8 * (g.experts as usize).div_ceil(super::super::walk::prompt::GROUP);
-        let kernels = (kernels + run + 2) * g.layers as usize;
+        let kernels = kernels * g.layers as usize;
         let staging = StagingLayout::for_launches(bank, kernels, kernels, copies)
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
@@ -307,16 +298,6 @@ impl<'a> CompositionFrame<'a> {
         })
     }
 }
-/// The existing group builders' operands, borrowed from the activation.
-/// Weight gathers reuse their group scratch; down reads group-local Q8 rows
-/// and writes this group's interval in the shared coherent output.
-#[derive(Clone, Copy)]
-pub struct GroupBuffers<'a> {
-    pub gate_up: mmq::Product<'a>,
-    pub hidden: Hidden<'a>,
-    pub down: mmq::Product<'a>,
-}
-
 fn subrange<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
     if offset > range.bytes() || bytes > range.bytes() - offset {
         return Err(Error::Capacity);
@@ -616,120 +597,6 @@ impl<'a> Composition<'a> {
             ple_output: self.host_pointer(HostBuffer::Ple).cast::<f32>(),
         })
     }
-    /// Quantize each input token once and scatter its top-k rows through
-    /// Strata's inverse slot map. Run once before this layer's GPU groups.
-    pub fn expert_input(&self, layer: u32, rows: u32) -> Result<mmq::Quantize<'a>> {
-        Ok(mmq::Quantize {
-            layer,
-            phase: mmq::Phase::GateUp,
-            active_rows: rows,
-            input: self.buffer(super::super::arch::buffer::MIXED, rows)?,
-            slots: Some(self.host(HostBuffer::Slots)?),
-            output: self.device(DeviceBuffer::QuantizedInput)?,
-        })
-    }
-    /// Lower one already-planned group's row intervals into the original
-    /// MMQ and hidden builders. This chooses no membership or placement.
-    pub fn expert_group(
-        &self,
-        model: &Model<'_>,
-        layer: u32,
-        rows: u32,
-        group: GroupRows,
-    ) -> Result<GroupBuffers<'a>> {
-        use mmq::{Phase, Product, ProductBuffers};
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
-        let total = rows * g.top_k;
-        let bounds = self.host(HostBuffer::Bounds)?;
-        let ids = self.host(HostBuffer::Identity)?;
-        let mut products = [None, None];
-        for (i, phase) in [Phase::GateUp, Phase::Down].into_iter().enumerate() {
-            let chosen = model
-                .select_mmq(
-                    layer,
-                    phase,
-                    group.experts as u32,
-                    group.max_rows,
-                    self.frame.layout.units,
-                )
-                .map_err(|_| Error::Invalid)?;
-            let fixup = if chosen.fixup {
-                Some(subrange(
-                    self.device(DeviceBuffer::Fixup)?,
-                    0,
-                    chosen.fixup_bytes,
-                )?)
-            } else {
-                None
-            };
-            let (weights, quantized, bound, output, total_rows) = if phase == Phase::GateUp {
-                (
-                    self.device(DeviceBuffer::GateUpWeights)?,
-                    self.device(DeviceBuffer::QuantizedInput)?,
-                    group.gate_up_bounds,
-                    self.device(DeviceBuffer::GateUp)?,
-                    total,
-                )
-            } else {
-                (
-                    self.device(DeviceBuffer::DownWeights)?,
-                    subrange(
-                        self.device(DeviceBuffer::QuantizedHidden)?,
-                        0,
-                        mmq::q8_bytes(group.rows, g.ff).map_err(|_| Error::Capacity)?,
-                    )?,
-                    group.down_bounds,
-                    subrange(
-                        self.host(HostBuffer::Routed)?,
-                        bytes(&[u64::from(group.row), u64::from(g.n), 4]),
-                        bytes(&[u64::from(group.rows), u64::from(g.n), 4]),
-                    )?,
-                    group.rows,
-                )
-            };
-            products[i] = Some(Product {
-                layer,
-                phase,
-                experts: group.experts as u32,
-                total_rows,
-                max_rows: group.max_rows,
-                units: self.frame.layout.units,
-                buffers: ProductBuffers {
-                    weights,
-                    quantized,
-                    bounds: subrange(bounds, bound as u64 * 4, (group.experts as u64 + 1) * 4)?,
-                    identity: subrange(ids, 0, u64::from(total_rows) * 4)?,
-                    output,
-                    fixup,
-                },
-            });
-        }
-        let gate_up = products[0].ok_or(Error::State)?;
-        let down = products[1].ok_or(Error::State)?;
-        Ok(GroupBuffers {
-            gate_up,
-            down,
-            hidden: Hidden {
-                layer,
-                active_rows: group.rows,
-                gate_up: subrange(
-                    gate_up.buffers.output,
-                    bytes(&[u64::from(group.row), u64::from(g.ff), 8]),
-                    bytes(&[u64::from(group.rows), u64::from(g.ff), 8]),
-                )?,
-                hidden: subrange(
-                    self.device(DeviceBuffer::Hidden)?,
-                    bytes(&[u64::from(group.row), u64::from(g.ff), 4]),
-                    bytes(&[u64::from(group.rows), u64::from(g.ff), 4]),
-                )?,
-                quantized: down.buffers.quantized,
-            },
-        })
-    }
     /// # Safety
     /// CPU accesses only this buffer's initialized bytes, with no GPU/worker
     /// writer until its own Op completion, and no access during retirement.
@@ -754,7 +621,7 @@ impl<'a> Composition<'a> {
         top_k: u32,
         experts: u32,
     ) -> Result<(&[i32], super::super::walk::prompt::Tables<'_>)> {
-        use super::super::walk::prompt::{bounds_words, Tables};
+        use super::super::walk::prompt::Tables;
         let pairs = rows as usize * top_k as usize;
         let experts = experts as usize;
         let pointer = |id, words: usize| -> Result<*mut i32> {
@@ -780,10 +647,6 @@ impl<'a> Composition<'a> {
                 ),
                 slots: core::slice::from_raw_parts_mut(pointer(HostBuffer::Slots, pairs)?, pairs),
                 source: core::slice::from_raw_parts_mut(pointer(HostBuffer::Source, pairs)?, pairs),
-                bounds: core::slice::from_raw_parts_mut(
-                    pointer(HostBuffer::Bounds, bounds_words(experts)?)?,
-                    bounds_words(experts)?,
-                ),
                 identity: core::slice::from_raw_parts_mut(
                     pointer(HostBuffer::Identity, pairs)?,
                     pairs,

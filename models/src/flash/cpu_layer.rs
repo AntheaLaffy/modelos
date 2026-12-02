@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn prompt_cpu_batches_use_grouped_slots_and_full_expert_cardinality() {
         use crate::flash::walk::{
-            prompt::{bounds_words, Tables},
+            prompt::Tables,
             MAX_ROWS,
         };
         for tokens in [1, 8, 9, 17, 64, 65, 127, 128, 512] {
@@ -188,14 +188,12 @@ mod tests {
             let mut slots = std::vec![0; ids.len()];
             let mut source = std::vec![0; ids.len()];
             let mut identity = std::vec![0; ids.len()];
-            let mut bounds = std::vec![0; bounds_words(3).unwrap()];
             let mut tables = Tables {
                 counts: &mut counts,
                 offsets: &mut offsets,
                 order: &mut order,
                 slots: &mut slots,
                 source: &mut source,
-                bounds: &mut bounds,
                 identity: &mut identity,
             };
             let summary = tables.build(&ids, 2, &[false, false, true]).unwrap();

@@ -4,50 +4,45 @@
 //! publishes its routing readback and expert input on `seq`. The worker, one
 //! Op on the walk's AP, plans the layer's Join and groups, asks for its
 //! missed blobs, writes the PCIe share's operands for the layer's declared
-//! COPY Move and waits for its release, records the routed groups into the layer's reserved run and raises
-//! `flag_a`, then computes the CPU share; its `flag` releases the combine.
+//! COPY Move and waits for its release, writes the routed groups' table (blob
+//! address, entry range) and raises `flag_a`, then computes the CPU share; its
+//! `flag` releases the combine. The Program holds one quantize and one grouped
+//! GU and down launch a layer, recorded once, which read only that table.
 use super::*;
 use crate::flash::{
-    expert::{CpuExchange, ExpertBlob, Gather, Group},
+    expert::CpuExchange,
+    native_moe::{DeclaredGroups, GroupTables, GroupWork},
     program::flag_of,
     walk::{prompt::GROUP, Share, Walk, MAX_LAYERS, MAX_MISSES, PROMPT},
 };
 use core::{
-    cell::{Cell, UnsafeCell},
+    cell::UnsafeCell,
     sync::atomic::{AtomicU32, Ordering},
 };
 use modelos_core::{
     gpu::{
-        entry::DriverWindows,
-        launch::LocalStorage,
         copy::Lease,
-        program::{CopyOperands, WorkerRun},
+        program::CopyOperands,
     },
     model::join::Target,
     resources::{Move, Producer, Release, Rows},
 };
 
+/// The most entries one group holds: the grouped kernels stage this many
+/// rows of activations.
+const GROUP_ENTRIES: usize = 8;
 /// Ring blobs one layer's PCIe share fills: the ring's two intervals.
 const RING: usize = 2 * GROUP;
 
 /// What the worker reads and its COPY channel. It lives in the composition's
 /// charged E-9 scratch from the body's preparation until the Step drains;
-/// only `walked`, `runs` and the worker's `copy` change meanwhile.
+/// only `walked` and the worker's COPY handshake change meanwhile.
 pub(crate) struct PromptBody<'a> {
     composition: &'a Composition<'a>,
     model: &'a Model<'a>,
-    registry: Registry<'a>,
-    windows: DriverWindows,
-    local: LocalStorage,
-    /// The CPU alias of the Program's descriptor staging, which the GPU
-    /// reads in place.
-    stage: *mut u8,
-    /// Each layer's reserved groups run, set while the Program records.
-    runs: [Cell<Option<WorkerRun>>; MAX_LAYERS],
     resident: *const ResidentSources<'a, 'a>,
     filler: &'a crate::flash::walk::Filler,
     operands: &'a [&'a Mapping],
-    batch: &'a [Work],
     rows: u32,
     layers: u32,
     pcie: u32,
@@ -105,17 +100,14 @@ impl<'a> PromptBody<'a> {
         // The PCIe share in group order, then the CPU share.
         let mut sources = [0u32; MAX_MISSES];
         let mut gpu = 0;
-        for group in 0..summary.groups() {
-            let rows = summary.group(&tables, group)?;
-            for &expert in &tables.order[rows.first..rows.first + rows.experts] {
-                match policy.table.target(expert)? {
-                    Target::Probe => {
-                        *sources.get_mut(gpu).ok_or(Error::Capacity)? = expert;
-                        gpu += 1;
-                    }
-                    Target::Resident => {}
-                    _ => return Err(Error::State),
+        for &expert in &tables.order[..summary.experts] {
+            match policy.table.target(expert)? {
+                Target::Probe => {
+                    *sources.get_mut(gpu).ok_or(Error::Capacity)? = expert;
+                    gpu += 1;
                 }
+                Target::Resident => {}
+                _ => return Err(Error::State),
             }
         }
         let mut count = gpu;
@@ -158,7 +150,7 @@ impl<'a> PromptBody<'a> {
                 core::hint::spin_loop();
             }
         }
-        self.record(layer, &summary, &tables, &sources[..gpu], policy)?;
+        self.write_groups(layer, &summary, &tables, &sources[..gpu], policy)?;
         walk.prompt_groups_ready(layer);
         let share = Share {
             ids: c.host_pointer(HostBuffer::RouteIds).cast(),
@@ -185,9 +177,10 @@ impl<'a> PromptBody<'a> {
         }
         Ok(())
     }
-    /// Record the layer's original quantize and gather/MMQ groups into its
-    /// reserved run: resident blobs in place, the PCIe share in the ring.
-    unsafe fn record(
+    /// Write the layer's group table: one entry per eight rows of a GPU
+    /// Expert, naming its blob (resident in place, or in the ring), in the
+    /// Experts' ascending order. The launches read it after `flag_a`.
+    unsafe fn write_groups(
         &self,
         layer: u32,
         summary: &crate::flash::walk::prompt::Summary,
@@ -196,71 +189,35 @@ impl<'a> PromptBody<'a> {
         policy: crate::flash::vocabulary::JoinPolicy<'_>,
     ) -> Result<()> {
         let (c, model) = (self.composition, self.model);
-        let run = self.runs.get(layer as usize).and_then(Cell::get).ok_or(Error::State)?;
-        let (at, bytes) = run.region();
-        let region = core::slice::from_raw_parts_mut(self.stage.add(at), bytes);
         let ring = c.device(DeviceBuffer::StreamRing)?;
         let blob_bytes = model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
-        let (gate_up, down) = (
-            c.device(DeviceBuffer::GateUpWeights)?,
-            c.device(DeviceBuffer::DownWeights)?,
-        );
-        let input = c.expert_input(layer, self.rows)?;
-        let invalid = |_| modelos_core::gpu::Error::Invalid;
-        run.record(region, &self.windows, &self.local, |sequence| {
-            let mut sink = |call: crate::flash::program::Call<'_>| {
-                model.record_call(self.registry, &mut *sequence, call)
-            };
-            model.quantize_calls(&input, self.batch, &mut sink)?;
-            for group in 0..summary.groups() {
-                let rows = summary.group(tables, group).map_err(invalid)?;
-                let mut blobs: [core::mem::MaybeUninit<ExpertBlob<'_, '_>>; GROUP] =
-                    [const { core::mem::MaybeUninit::uninit() }; GROUP];
-                let order = &tables.order[rows.first..rows.first + rows.experts];
-                for (blob, &expert) in blobs.iter_mut().zip(order) {
-                    blob.write(match policy.table.target(expert).map_err(invalid)? {
-                        Target::Resident => (*self.resident)
-                            .blob(layer, expert)
-                            .map_err(invalid)?
-                            .ok_or(modelos_core::gpu::Error::Invalid)?,
-                        Target::Probe => {
-                            let at = streamed
-                                .iter()
-                                .position(|&e| e == expert)
-                                .ok_or(modelos_core::gpu::Error::Invalid)?;
-                            ExpertBlob::after_transfer(
-                                model,
-                                layer,
-                                expert,
-                                ring.sub(at as u64 * blob_bytes, blob_bytes)?,
-                            )?
-                        }
-                        Target::Cpu => return Err(modelos_core::gpu::Error::Invalid),
-                    });
+        let pointers = c.host_pointer(HostBuffer::GroupPointers).cast::<u64>();
+        let starts = c.host_pointer(HostBuffer::GroupStarts).cast::<u32>();
+        let mut groups = 0;
+        for &expert in &tables.order[..summary.experts] {
+            let address = match policy.table.target(expert)? {
+                Target::Resident => (*self.resident)
+                    .blob(layer, expert)?
+                    .ok_or(Error::Invalid)?
+                    .address(),
+                Target::Probe => {
+                    let at = streamed.iter().position(|&e| e == expert).ok_or(Error::Invalid)?;
+                    ring.sub(at as u64 * blob_bytes, blob_bytes)
+                        .map_err(|_| Error::Invalid)?
+                        .address()
                 }
-                // Every blob below `rows.experts` is initialized above.
-                let blobs = core::slice::from_raw_parts(
-                    blobs.as_ptr().cast::<ExpertBlob<'_, '_>>(),
-                    rows.experts,
-                );
-                let b = c.expert_group(model, layer, self.rows, rows).map_err(invalid)?;
-                let gather = |phase| Gather { layer, phase, blobs, gate_up, down };
-                model.group_calls(
-                    &Group { gather: gather(crate::flash::mmq::Phase::GateUp), product: b.gate_up },
-                    self.batch,
-                    &mut sink,
-                )?;
-                model.hidden_calls(&b.hidden, self.batch, &mut sink)?;
-                model.group_calls(
-                    &Group { gather: gather(crate::flash::mmq::Phase::Down), product: b.down },
-                    self.batch,
-                    &mut sink,
-                )?;
+                Target::Cpu => return Err(Error::Invalid),
+            };
+            let first = tables.offsets[expert as usize];
+            for start in (first..first + tables.counts[expert as usize]).step_by(GROUP_ENTRIES) {
+                pointers.add(groups).write(address);
+                starts.add(groups).write(start);
+                groups += 1;
             }
-            Ok(())
-        })
-        .map(drop)
-        .map_err(|_| Error::Invalid)
+        }
+        starts.add(groups).write(summary.gpu_rows);
+        c.host_pointer(HostBuffer::GroupCounts).cast::<u32>().write(groups as u32);
+        Ok(())
     }
 }
 
@@ -289,15 +246,6 @@ impl<'a> FlashSlot<'a> {
         for va in [roles.seq.va, roles.flag.va, roles.flag_a.va, roles.flag_b.va] {
             word(va)?.store(0, Ordering::Release);
         }
-        let registry = self.registry;
-        let storage = self.storage.as_mut().ok_or(Error::State)?;
-        let (windows, local) = (storage.windows, storage.local);
-        let stage = storage.descriptor_bytes.as_mut_ptr();
-        // The run's worst case: the input quantize, then for every group a
-        // gather, MMQ and fixup each way and the hidden activation's two.
-        let bank = registry.largest_constant_bank().ok_or(Error::Invalid)?;
-        let kernels = 1 + 8 * (model.experts().experts() as usize).div_ceil(GROUP);
-        let run_bytes = 512 + kernels * (bank.next_multiple_of(256) + 512);
         let scratch = c.host(HostBuffer::MtpBatch)?;
         let pointer = unsafe { c.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>() };
         if scratch.bytes() < core::mem::size_of::<PromptBody<'a>>() as u64
@@ -319,15 +267,9 @@ impl<'a> FlashSlot<'a> {
             pointer.write(PromptBody {
                 composition: c,
                 model,
-                registry,
-                windows,
-                local,
-                stage,
-                runs: [const { Cell::new(None) }; MAX_LAYERS],
                 resident: self.resident.as_ref().ok_or(Error::State)?,
                 filler,
                 operands: r.operands,
-                batch: r.batch,
                 rows: r.rows,
                 layers: layers as u32,
                 pcie,
@@ -356,9 +298,16 @@ impl<'a> FlashSlot<'a> {
         let flag = |va, layer: usize| {
             flag_of(operands, va, layer as u32 + 1).map_err(|_| Error::Invalid)
         };
+        let tables = GroupTables {
+            counts: c.host(HostBuffer::GroupCounts)?,
+            starts: c.host(HostBuffer::GroupStarts)?,
+            destinations: c.host(HostBuffer::Identity)?,
+            tokens: c.host(HostBuffer::Source)?,
+            pointers: c.host(HostBuffer::GroupPointers)?,
+        };
         let mut flags: [MaybeUninit<[CoherentFlag<'a>; 3]>; MAX_LAYERS] =
             [const { MaybeUninit::uninit() }; MAX_LAYERS];
-        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; MAX_LAYERS] =
+        let mut groups: [MaybeUninit<DeclaredGroups<'a, 'a>>; MAX_LAYERS] =
             [const { MaybeUninit::uninit() }; MAX_LAYERS];
         for l in 0..layers {
             flags[l].write([
@@ -366,12 +315,30 @@ impl<'a> FlashSlot<'a> {
                 flag(roles.flag_a.va, l)?,
                 flag(roles.flag.va, l)?,
             ]);
-            ops[l].write(ExpertOp::Worker { run: &body.runs[l], bytes: run_bytes });
+            groups[l].write(
+                unsafe { DeclaredGroups::new(model, l as u32, r.rows, tables) }
+                    .map_err(|_| Error::Invalid)?,
+            );
         }
         // Every element below `layers` is initialized above; none needs Drop.
         let flags = unsafe {
             core::slice::from_raw_parts(flags.as_ptr().cast::<[CoherentFlag<'a>; 3]>(), layers)
         };
+        let groups = unsafe {
+            core::slice::from_raw_parts(groups.as_ptr().cast::<DeclaredGroups<'a, 'a>>(), layers)
+        };
+        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; MAX_LAYERS] =
+            [const { MaybeUninit::uninit() }; MAX_LAYERS];
+        for (l, groups) in groups.iter().enumerate() {
+            let work = GroupWork {
+                mixed: c.buffer(crate::flash::arch::buffer::EXPERT_Q81, r.rows)?,
+                hidden: c.device(DeviceBuffer::QuantizedHidden)?,
+                output: c.host(HostBuffer::Routed)?,
+                staged: false,
+                sub16: true,
+            };
+            ops[l].write(ExpertOp::Native { groups, work });
+        }
         let ops = unsafe {
             core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), layers)
         };
@@ -381,7 +348,7 @@ impl<'a> FlashSlot<'a> {
             let [h, tables, x] = &flags[l];
             plans[l].write(GroupPlan {
                 layer: l as u32,
-                table: c.host(HostBuffer::Bounds)?,
+                table: c.host(HostBuffer::GroupCounts)?,
                 routed: c.host(HostBuffer::Routed)?,
                 slots: c.host(HostBuffer::Slots)?,
                 ops: core::slice::from_ref(&ops[l]),
