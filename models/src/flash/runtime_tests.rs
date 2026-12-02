@@ -107,18 +107,25 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
             let prompt = [5u32, 6, 7];
             let w = work(1, 2);
             slot.reserve(w, &prompt, 16).unwrap();
+            assert!(slot.requests[0].is_none());
+            let retained = slot.requests[1].as_ref().unwrap().prompt.as_ptr();
             assert_eq!(slot.prompt(w).unwrap(), &prompt[..], "the retained copy");
             // A second admitted request owns a distinct retained token slice.
-            slot.reserve(work(3, 4), &[8, 9], 16).unwrap();
+            slot.reserve(work(0, 4), &[8, 9], 16).unwrap();
             assert_eq!(slot.prompt(w).unwrap(), &prompt[..]);
-            assert_eq!(slot.prompt(work(3, 4)).unwrap(), &[8, 9]);
-            slot.release(work(3, 4)).unwrap();
+            assert_eq!(slot.prompt(work(0, 4)).unwrap(), &[8, 9]);
+            slot.release(work(0, 4)).unwrap();
             slot.release(w).unwrap();
             assert!(
                 slot.prompt(w).is_err(),
                 "a released request is not readable"
             );
             assert!(slot.release(w).is_err());
+            let reused = work(w.handle.slot, 99);
+            slot.reserve(reused, &[42], 1).unwrap();
+            assert_eq!(slot.requests[1].as_ref().unwrap().prompt.as_ptr(), retained);
+            assert_eq!(slot.prompt(reused).unwrap(), &[42]);
+            slot.release(reused).unwrap();
         });
         unsafe { model.release_native_live() };
 
@@ -268,7 +275,7 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
                 position: 3,
                 token: 17,
                 count: 1,
-                ..work(1, 1)
+                ..work(0, 1)
             };
             slot.reserve(cached, &[5, 6, 7], 4).unwrap();
             let request = slot.requests[0].as_mut().unwrap();
@@ -286,7 +293,7 @@ fn the_runtime_hands_the_policy_one_outcome_and_retains_its_lookup_drafts() {
         let data = physical_parts().unwrap();
         let model = Model::parse(&data).unwrap();
         with_committed_slot(&model, 3, |slot| {
-            let w = work(1, 1);
+            let w = work(0, 1);
             slot.reserve(w, &[5, 6, 7], 16).unwrap();
             let request = slot.requests[0].as_mut().unwrap();
             request.bank = Some(0);

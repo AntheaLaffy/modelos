@@ -112,9 +112,10 @@ The runtime holds its model, composition, native frame, resident sources,
 worker context and recording storage directly from activation. Device and
 COPY channel ownership still move out only after their real readers drain.
 
-Every Request owns a disjoint context-sized slice of the activation's charged
-token bank. Releasing a Request returns its slice to the vacant request entry;
-all Image formats use the same storage, including captured-kernel Images.
+Every Request uses its owner's `Work.handle.slot` for the request table and a
+disjoint context-sized slice of the activation's charged token bank. Releasing
+a Request returns that slot's slice; all Image formats use the same storage,
+including captured-kernel Images.
 Builders append GPU, COPY and CPU worker Ops directly to the owner's open Step;
 the Program ticket seals it without a temporary node array or copy.
 Admission writes the prompt prefix; publication initializes each following token.

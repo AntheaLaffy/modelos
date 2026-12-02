@@ -314,7 +314,7 @@ impl<'a> FlashSlot<'a> {
     /// SAVE freezes the current bank. RESTORE writes the root retained by
     /// Store into any unoccupied private bank, regardless of its prior contents.
     fn snapshot_bank(&self, work: Work, copy: StateCopy) -> Result<u32> {
-        let index = self.slot(work)?;
+        let index = work.handle.slot as usize;
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
         if let StateCopy::Restore(_) = copy {
             return request.select_bank(self.native_execution.layout().banks as usize, |bank|
@@ -357,17 +357,7 @@ impl<'a> FlashSlot<'a> {
             })
     }
     fn request(&self, work: Work) -> Result<&Request<'a>> {
-        self.requests[self.slot(work)?].as_ref().ok_or(Error::Invalid)
-    }
-    fn slot(&self, work: Work) -> Result<usize> {
-        self.requests
-            .iter()
-            .position(|request| {
-                request
-                    .as_ref()
-                    .is_some_and(|r| r.work.handle == work.handle && r.work.request == work.request)
-            })
-            .ok_or(Error::Invalid)
+        self.requests[work.handle.slot as usize].as_ref().ok_or(Error::Invalid)
     }
 }
 
@@ -393,7 +383,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         drafts
     }
     fn set_lookup(&mut self, work: Work, tokens: &[u32], matched: usize) {
-        let index = self.slot(work).unwrap();
+        let index = work.handle.slot as usize;
         let request = self.requests[index].as_ref().unwrap();
         let count = tokens.len().min(MAX_WINDOW - 1);
         let mut l = Lookup {
@@ -461,11 +451,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.requests.iter().flatten().count() >= self.request_capacity.min(MAX_REQUESTS) {
             return Err(Error::Capacity);
         }
-        let index = self
-            .requests
-            .iter()
-            .position(Option::is_none)
-            .ok_or(Error::Capacity)?;
+        let index = work.handle.slot as usize;
         let copy = self.sequences[index].take().ok_or(Error::State)?;
         copy[..prompt.len()].copy_from_slice(prompt);
         self.requests[index] = Some(Request {
@@ -498,7 +484,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(&request.prompt[..request.count])
     }
     fn release(&mut self, work: Work) -> Result<()> {
-        let index = self.slot(work)?;
+        let index = work.handle.slot as usize;
         self.sequences[index] = Some(self.requests[index].take().ok_or(Error::State)?.prompt);
         Ok(())
     }
@@ -645,7 +631,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 && u64::from(item.position) + 2 * MAX_WINDOW as u64 <= context
             {
                 let drafts = self.model.live().draft.max_drafts;
-                let proposals = self.lookup.filter(|l| l.request == self.slot(*item).unwrap()
+                let proposals = self.lookup.filter(|l| l.request == item.handle.slot as usize
                     && l.at == item.position).map_or_else(|| {
                         if request.draft_count == drafts as usize && request.drafts_at == item.position {
                             drafts
@@ -732,7 +718,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let bank = self.snapshot_bank(work, StateCopy::Restore(*version))?;
         let native = self.native_execution;
         modelos_core::memory::state::copy_version(native.version_record(bank), version);
-        let index = self.slot(work)?;
+        let index = work.handle.slot as usize;
         let request = self.requests[index].as_mut().ok_or(Error::State)?;
         request.bank = Some(bank as usize);
         Ok(())

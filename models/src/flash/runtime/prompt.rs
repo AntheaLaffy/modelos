@@ -109,7 +109,7 @@ impl<'a> FlashSlot<'a> {
             return Ok(None);
         }
         let work = batch[0];
-        let r = self.requests[self.slot(work)?]
+        let r = self.requests[work.handle.slot as usize]
             .as_ref()
             .ok_or(Error::State)?;
         let Some(bank) = r.select_bank(self.native_execution.layout().banks as usize, |bank|
@@ -145,7 +145,7 @@ impl<'a> FlashSlot<'a> {
         };
         let started = now_ns();
         let work = plan.as_ref().map_or(batch[0], |p| p.groups[0].unwrap().work);
-        let request = self.slot(work)?;
+        let request = work.handle.slot as usize;
         let retained = self.requests[request].as_ref().ok_or(Error::State)?;
         let reset = retained.bank.is_none();
         let bank = plan

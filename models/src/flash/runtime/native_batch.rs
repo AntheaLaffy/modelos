@@ -59,7 +59,7 @@ impl<'a> FlashSlot<'a> {
             }
         }
         for (index, &work) in batch.iter().enumerate() {
-            let request = self.slot(work)?;
+            let request = work.handle.slot as usize;
             let r = self.requests[request].as_ref().ok_or(Error::State)?;
             let known = (work.position as usize) < r.count;
             let needed = work.position + if known { work.count } else { 1 };

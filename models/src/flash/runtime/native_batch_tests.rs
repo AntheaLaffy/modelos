@@ -40,7 +40,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let works = [
         Work {
             handle: modelos_core::Handle {
-                slot: 1,
+                slot: 0,
             },
             request: 1,
             position: 0,
@@ -49,7 +49,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         },
         Work {
             handle: modelos_core::Handle {
-                slot: 2,
+                slot: 1,
             },
             request: 2,
             position: 0,
@@ -310,7 +310,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     slot.release(mixed[1]).unwrap();
     let replacement = Work {
         handle: modelos_core::Handle {
-            slot: 2,
+            slot: 1,
         },
         request: 3,
         token: 91,
@@ -324,7 +324,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(frame.version(0), Some(unchanged));
     assert_eq!(frame.version(1).unwrap().position, 2);
     assert_eq!(frame.version(1).unwrap().history, [21, 22]);
-    let new = slot.requests[slot.slot(replacement).unwrap()]
+    let new = slot.requests[replacement.handle.slot as usize]
         .as_ref()
         .unwrap();
     assert_eq!(slot.version(replacement).unwrap().position, 0);

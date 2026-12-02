@@ -9,8 +9,9 @@ impl FlashSlot<'_> {
     pub(super) fn native_bank_state(&mut self, r: &PromptRound<'_>, copies: &mut [CopyOperands]) -> Result<usize> {
         let mut copied = 0;
         for group in r.groups.iter().flatten() {
-            if let Ok(index) = self.slot(group.work) {
-                self.requests[index].as_mut().unwrap().bank = None;
+            if let Some(request) = self.requests[group.work.handle.slot as usize].as_mut()
+                .filter(|request| request.work.request == group.work.request) {
+                request.bank = None;
             }
             if group.reset {
                 let frame = self.native_execution;
@@ -122,8 +123,8 @@ impl FlashSlot<'_> {
         unsafe { state::commit_batch(commits.as_ptr(), count as u32) };
         for group in groups.iter().flatten() {
             let end = (group.work.position + group.rows) as usize;
-            if let Ok(index) = self.slot(group.work) {
-                let request = self.requests[index].as_mut().unwrap();
+            if let Some(request) = self.requests[group.work.handle.slot as usize].as_mut()
+                .filter(|request| request.work.request == group.work.request) {
                 if !group.known {
                     request.prompt[group.work.position as usize + 1..=end].copy_from_slice(
                         &targets[group.first as usize..(group.first + group.rows) as usize],
