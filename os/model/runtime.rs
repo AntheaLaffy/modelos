@@ -185,20 +185,23 @@ pub trait Runtime<'a> {
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         None
     }
-    /// The adaptive tier's swap table the placement policy writes.
-    fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
-        None
-    }
+    /// Copy the adaptive tier's current table into the policy ABI scratch.
+    fn read_swaps(&self, _swaps: &mut crate::engine::policy::abi::Swaps) -> bool { false }
+    /// Apply the policy's swaps after its successful ABI call.
+    fn write_swaps(&self, _swaps: &crate::engine::policy::abi::Swaps) {}
     /// What the model's disk fills have taken so far, in total: nanoseconds
     /// the disk held its reads, and nanoseconds copying them in. A model that
     /// reads nothing after its Image loaded reports zero.
     fn fill(&self) -> (u64, u64) {
         (0, 0)
     }
-    /// The draft table the draft policy reads and writes between Steps.
-    fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
-        None
-    }
+    /// Take the last one-Request decode window's outcome once.
+    fn take_outcome(&mut self) -> Option<crate::engine::policy::DraftOutcome> { None }
+    /// Retained history, MTP drafts and capacity for the next window.
+    fn next_window(&self) -> Option<(&[u32], &[u32], usize)> { None }
+    /// Publish the policy's lookup drafts for the next window.
+    fn set_lookup(&mut self, _tokens: &[u32], _matched: usize) {}
+
     /// Preferred consumed prefix for a cache split, not a validity limit on
     /// existing Snapshots. None leaves the ordinary prompt budget intact.
     fn preferred_prefix_tokens(&self, _position: u32, maximum: u32) -> Result<Option<u32>> {

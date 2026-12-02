@@ -1056,15 +1056,15 @@ impl<'a> Instance<'a> {
             self.placement,
             counters,
             link,
-            self.engine.native.as_ref().and_then(|native| native.swap_table()),
+            self.engine.native.as_ref().map(|native| &**native),
             &inputs,
             join,
         ) {
             self.placement = next;
             self.engine.set_placement(next);
         }
-        if let Some(drafts) = self.engine.native.as_mut().and_then(|native| native.draft_table()) {
-            self.loaded.draft(drafts, &inputs);
+        if let Some(native) = self.engine.native.as_mut() {
+            self.loaded.draft(&mut **native, &inputs);
         }
     }
     /// Park a drained Instance while retaining its existing memory/channels.

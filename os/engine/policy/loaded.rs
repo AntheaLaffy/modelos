@@ -278,7 +278,7 @@ impl Policy {
         placement: crate::engine::policy::abi::Placement,
         counters: crate::engine::policy::Counters,
         link: u64,
-        table: Option<&dyn crate::engine::policy::SwapTable>,
+        table: Option<&dyn crate::model::Runtime<'_>>,
         inputs: &Inputs,
         join: Option<(&dyn Fn(u32, u32) -> crate::Result<crate::model::join::Eligibility>, crate::model::join::Bank<'_>)>,
     ) -> Option<crate::engine::policy::abi::Placement> {
@@ -295,9 +295,9 @@ impl Policy {
         if !self.object.serves(abi::HOOK_PLACEMENT) {
             return None;
         }
-        let table = table.filter(|_| self.object.serves(abi::HOOK_TIER));
-        if let Some(table) = table {
-            fill(&mut self.swaps, table);
+        let table = table.filter(|_| self.object.serves(abi::HOOK_TIER))
+            .filter(|table| table.read_swaps(&mut self.swaps));
+        if table.is_some() {
             context.hooks |= abi::HOOK_TIER;
             context.swaps = &mut *self.swaps as *mut abi::Swaps;
         }
@@ -312,7 +312,7 @@ impl Policy {
             return None;
         }
         if let Some(table) = table {
-            apply(&self.swaps, table);
+            table.write_swaps(&self.swaps);
         }
         if let Some(join) = join {
             self.publish_join(join.1);
@@ -433,7 +433,7 @@ impl Policy {
     /// the object learns from it.
     pub(crate) fn draft(
         &mut self,
-        table: &mut dyn crate::engine::policy::DraftTable,
+        table: &mut dyn crate::model::Runtime<'_>,
         inputs: &Inputs,
     ) {
         if !self.object.serves(abi::HOOK_DRAFT) {
@@ -527,80 +527,6 @@ impl Inputs {
         Self {
             kv,
             states: states.into_boxed_slice(),
-        }
-    }
-}
-
-/// Copy the mechanism's swap table into the ABI scratch, over the span the
-/// model's geometry names.
-fn fill(scratch: &mut abi::Swaps, table: &dyn crate::engine::policy::SwapTable) {
-    let (layers, experts) = table.geometry();
-    scratch.layers = layers;
-    scratch.experts = experts;
-    let count = (layers.min(64) as usize) * (experts.min(512) as usize);
-    if let Some(usage) = table.usage() {
-        let n = usage.len().min(count);
-        scratch.usage[..n].copy_from_slice(&usage[..n]);
-    }
-    for layer in 0..layers.min(64) {
-        for expert in 0..experts.min(512) {
-            let at = layer as usize * 512 + expert as usize;
-            let (byte, bit) = (at / 8, 1u8 << (at % 8));
-            if table.resident(layer, expert) {
-                scratch.resident[byte] |= bit;
-            } else {
-                scratch.resident[byte] &= !bit;
-            }
-            if table.at_hand(layer, expert) {
-                scratch.at_hand[byte] |= bit;
-            } else {
-                scratch.at_hand[byte] &= !bit;
-            }
-        }
-    }
-    for i in 0..abi::SWAPS {
-        match table.entry(i) {
-            Some((swap, round)) => {
-                scratch.entries[i] = swap;
-                scratch.rounds[i] = round;
-            }
-            None => {
-                scratch.entries[i] = abi::Swap::default();
-                scratch.rounds[i] = 0;
-            }
-        }
-    }
-}
-
-/// Give the mechanism whatever the policy wrote: its entries first, then the
-/// routing counts it decayed or grew, so a swap's bookkeeping and the counts
-/// it was chosen from land in one round.
-fn apply(scratch: &abi::Swaps, table: &dyn crate::engine::policy::SwapTable) {
-    let (layers, experts) = table.geometry();
-    // Entries the policy dropped, then the ones it holds: a `write` needs the
-    // slot free, which is the mechanism's own contract.
-    for i in 0..abi::SWAPS {
-        let held = table.entry(i);
-        if scratch.rounds[i] == 0 {
-            if held.is_some() {
-                table.clear(i);
-            }
-            continue;
-        }
-        let next = scratch.entries[i];
-        if held.is_some_and(|(have, _)| have == next) {
-            continue;
-        }
-        if held.is_some() {
-            table.clear(i);
-        }
-        let _ = table.write(i, next, scratch.rounds[i]);
-    }
-    if layers == scratch.layers && experts == scratch.experts {
-        if let Some(usage) = table.usage() {
-            let count = (layers.min(64) as usize) * (experts.min(512) as usize);
-            let n = usage.len().min(count);
-            usage[..n].copy_from_slice(&scratch.usage[..n]);
         }
     }
 }

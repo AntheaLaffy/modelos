@@ -178,3 +178,28 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
     request.prompt[3..5].copy_from_slice(&[17, 18]);
     assert_eq!(slot.committed_output(cached), Ok(Some(18)));
 }
+
+#[test]
+fn the_runtime_hands_the_policy_one_outcome_and_retains_its_lookup_drafts() {
+    let data = physical_parts().unwrap();
+    let model = Model::parse(&data).unwrap();
+    let mut slot = FlashSlot::device_less(Some(&model));
+    let w = work(1, 1);
+    slot.reserve(w, &[5, 6, 7], 16).unwrap();
+    let request = slot.requests[0].as_mut().unwrap();
+    request.frontier = 3;
+    request.prompt[3] = 17;
+    slot.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
+        rows: 3, accepted: 2, ..Default::default()
+    });
+    assert_eq!(slot.take_outcome().unwrap().accepted, 2);
+    assert!(slot.take_outcome().is_none());
+    let (history, mtp, capacity) = slot.next_window().unwrap();
+    assert_eq!(history, &[5, 6, 7, 17]);
+    assert!(mtp.is_empty());
+    assert_eq!(capacity, MAX_WINDOW - 1);
+    slot.set_lookup(&[19, 23], 3);
+    let lookup = slot.lookup.unwrap();
+    assert_eq!((lookup.request, lookup.at, lookup.count, lookup.matched), (0, 3, 2, 3));
+    assert_eq!(&lookup.tokens[..2], &[19, 23]);
+}

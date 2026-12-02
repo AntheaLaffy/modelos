@@ -501,44 +501,6 @@ pub enum StepRound {
     Slots,
 }
 
-/// The adaptive tier's swap table as a model's mechanism keeps it. The
-/// placement policy reads residency and the pool and writes swaps into
-/// free entries; the mechanism fetches a swap's incoming Expert into the
-/// slot it takes and lands it after the round (design.md: "Policies
-/// produce tables ... the mechanism only reads it").
-pub trait SwapTable {
-    /// Layers, and Experts a layer; no Experts while there is no table.
-    fn geometry(&self) -> (u32, u32);
-    /// The decayed routing counts, in (layer, Expert) order.
-    #[allow(clippy::mut_from_ref)]
-    fn usage(&self) -> Option<&mut [f32]>;
-    /// Whether VRAM holds the Expert in a slot the cache filled.
-    fn resident(&self, layer: u32, expert: u32) -> bool;
-    /// Whether a missing Expert can come in now: the GPU maps its blob.
-    fn at_hand(&self, layer: u32, expert: u32) -> bool;
-    /// Entry `i`'s swap and the policy round that wrote it; `None` if free.
-    fn entry(&self, i: usize) -> Option<(abi::Swap, u32)>;
-    /// Free entry `i`.
-    fn clear(&self, i: usize);
-    /// Write `swap` into free entry `i` for round `round`; false when its
-    /// outgoing Expert holds no slot.
-    fn write(&self, i: usize, swap: abi::Swap, round: u32) -> bool;
-}
-
-/// A model's draft table (design part 7): after a Step the draft policy
-/// reads what the last one-Request window did and what the next one feeds,
-/// and writes the next window's drafts, which the model's next round reads.
-pub trait DraftTable {
-    /// The last one-Request decode window's outcome, once.
-    fn take_outcome(&mut self) -> Option<DraftOutcome>;
-    /// The next one-Request decode window: the Request's history through the
-    /// token it feeds, the MTP's drafts for it (empty: none), and the most
-    /// drafts it carries.
-    fn next_window(&self) -> Option<(&[u32], &[u32], usize)>;
-    /// The next window carries these lookup drafts, of this match length.
-    fn set_lookup(&mut self, tokens: &[u32], matched: usize);
-}
-
 #[cfg(test)]
 mod join_tests {
     extern crate std;

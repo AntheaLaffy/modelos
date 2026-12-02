@@ -80,26 +80,16 @@ fn the_swap_and_draft_scratch_cross_the_boundary_by_value() {
     // The sample writes no swaps and no drafts: what it is handed
     // crosses the call and comes back unchanged, which is what a table
     // with one writer needs from a policy that ignores that hook.
-    let table = Table::new();
-    let next = policy
-        .place(
-            crate::engine::policy::abi::Placement::NONE,
-            Default::default(),
-            1024,
-            Some(&table),
-            &Inputs::default(),
-            None,
-        )
-        .expect("the sample writes a table");
+    let mut swaps = swaps();
+    let next = run_swaps(&mut policy, &mut swaps, Default::default(), 1024);
     assert_eq!(next, sample_table());
-    assert_eq!(
-        table.entries.borrow().len(),
-        abi::SWAPS
-    );
-    assert_eq!(table.usage[1], 0.25, "the mechanism's counts come back");
-    let mut drafts = Drafts::new();
-    policy.draft(&mut drafts, &Inputs::default());
-    assert_eq!(drafts.taken, true, "the outcome is read exactly once");
+    assert_eq!(swaps.entries.len(), abi::SWAPS);
+    assert_eq!(swaps.usage[1], 0.25, "the counts come back");
+    let mut drafts = drafts();
+    let before = drafts.outcome;
+    run_drafts(&mut policy, &mut drafts, &Inputs::default());
+    assert_eq!(drafts.outcome, before, "the outcome crosses the ABI unchanged");
+
 }
 
 #[test]
@@ -151,9 +141,9 @@ fn the_models_counter_inputs_cross_the_abi_boundary() {
     assert!(next.prefill != 0, "the KV observation reached the object");
     assert_eq!(next.tail_skip, 12, "all twelve state rows reached it");
     // The draft hook carries the same inputs.
-    let mut drafts = Drafts::new();
-    policy.draft(&mut drafts, &inputs);
-    assert!(drafts.taken);
+    let mut drafts = drafts();
+    run_drafts(&mut policy, &mut drafts, &inputs);
+    assert_eq!(drafts.history_len, 15);
 }
 
 #[test]
@@ -234,20 +224,19 @@ fn a_body_that_is_not_a_policy_is_refused() {
 #[test]
 fn the_default_object_learns_drafts_and_writes_the_next_windows_lookup() {
     let mut policy = Policy::new(DEFAULT).expect("the default object loads");
-    let mut t = Drafts::new();
-    policy.draft(&mut t, &Inputs::default());
-    let (first, _, matched) = t.written.expect("the repeat's continuation is drafted");
-    assert_eq!(first, 4, "what followed the earlier 1, 2, 3");
-    assert!(matched >= 3);
-    // The MTP's first guess disagrees: no lookup is written.
-    t.mtp = [9];
-    t.written = None;
-    policy.draft(&mut t, &Inputs::default());
-    assert_eq!(t.written, None);
-    // A window with no MTP drafts needs no agreement.
-    t.with_mtp = false;
-    policy.draft(&mut t, &Inputs::default());
-    assert!(t.written.is_some());
+    let mut t = drafts();
+    run_drafts(&mut policy, &mut t, &Inputs::default());
+    assert!(t.lookup_len > 0, "the repeat's continuation is drafted");
+    assert_eq!(t.lookup[0], 4, "what followed the earlier 1, 2, 3");
+    assert!(t.matched >= 3);
+    t.mtp[0] = 9;
+    t.lookup_len = 0;
+    run_drafts(&mut policy, &mut t, &Inputs::default());
+    assert_eq!(t.lookup_len, 0, "the MTP disagrees");
+    t.mtp_len = 0;
+    run_drafts(&mut policy, &mut t, &Inputs::default());
+    assert!(t.lookup_len > 0, "no MTP draft needs agreement");
+
 }
 
 #[test]
@@ -290,113 +279,69 @@ fn the_default_object_refines_the_one_request_share_and_a_fixed_share_holds() {
 #[test]
 fn the_default_object_writes_its_swaps_every_four_decode_windows() {
     let mut policy = Policy::new(DEFAULT).expect("the default object loads");
-    let mut table = Table::new();
-    table.usage = [3.0, 0.5, 5.0, 1.0];
-    let open = crate::engine::policy::abi::Placement::NONE;
+    let mut swaps = swaps();
+    swaps.usage[..4].copy_from_slice(&[3.0, 0.5, 5.0, 1.0]);
     let mut seen = crate::engine::policy::Counters::default();
     for _ in 0..3 {
         seen.decode_windows += 1;
-        policy.place(open, seen, 0, Some(&table), &Inputs::default(), None);
+        run_swaps(&mut policy, &mut swaps, seen, 0);
     }
-    use crate::engine::policy::SwapTable;
-    assert_eq!(table.entry(0), None, "no round before the fourth window");
+    assert_eq!(swaps.rounds[0], 0, "no round before the fourth window");
     seen.decode_windows += 1;
-    policy.place(open, seen, 0, Some(&table), &Inputs::default(), None);
-    let (swap, round) = table.entry(0).expect("Expert 2 takes Expert 1's slot");
-    assert_eq!(
-        (swap.layer, swap.incoming, swap.outgoing, round),
-        (0, 2, 1, 1)
-    );
-    assert!((table.usage[2] - 3.5).abs() < 1e-6, "the counts decay");
-    // Never landed: eight rounds later the entry is dropped.
+    run_swaps(&mut policy, &mut swaps, seen, 0);
+    let swap = swaps.entries[0];
+    assert_eq!((swap.layer, swap.incoming, swap.outgoing, swaps.rounds[0]), (0, 2, 1, 1));
+    assert!((swaps.usage[2] - 3.5).abs() < 1e-6, "the counts decay");
     seen.decode_windows += 32;
-    policy.place(open, seen, 0, Some(&table), &Inputs::default(), None);
-    assert_eq!(table.entry(0), None);
-    // A restart forgets the counted windows: four more start a round.
+    run_swaps(&mut policy, &mut swaps, seen, 0);
+    assert_eq!(swaps.rounds[0], 0);
     policy.restart().unwrap();
     seen.decode_windows = 4;
-    table.usage = [3.0, 0.5, 5.0, 1.0];
-    policy.place(open, seen, 0, Some(&table), &Inputs::default(), None);
-    assert_eq!(table.entry(0).map(|(_, round)| round), Some(1));
+    swaps.usage[..4].copy_from_slice(&[3.0, 0.5, 5.0, 1.0]);
+    run_swaps(&mut policy, &mut swaps, seen, 0);
+    assert_eq!(swaps.rounds[0], 1);
 }
 
-/// One layer of four Experts with a usage count on each.
-struct Table {
-    usage: [f32; 4],
-    entries: core::cell::RefCell<
-        [Option<(abi::Swap, u32)>;
-            abi::SWAPS],
-    >,
+fn swaps() -> Box<abi::Swaps> {
+    let mut swaps = unsafe { Box::<abi::Swaps>::new_zeroed().assume_init() };
+    swaps.layers = 1;
+    swaps.experts = 4;
+    swaps.usage[..4].copy_from_slice(&[0.0, 0.25, 0.5, 0.75]);
+    swaps.resident[0] = 0b0011;
+    swaps.at_hand[0] = 0b1111;
+    swaps
 }
-impl Table {
-    fn new() -> Self {
-        Self {
-            usage: [0.0, 0.25, 0.5, 0.75],
-            entries: core::cell::RefCell::new([None; abi::SWAPS]),
-        }
-    }
+fn run_swaps(policy: &mut Policy, swaps: &mut abi::Swaps, counters: crate::engine::policy::Counters, link: u64) -> abi::Placement {
+    let mut context = abi::Context {
+        placement: abi::Placement::NONE,
+        placement_out: abi::Placement::NONE,
+        counters, link,
+        hooks: abi::HOOK_PLACEMENT | abi::HOOK_TIER,
+        swaps,
+        ..abi::Context::default()
+    };
+    assert_eq!(policy.object.run(&mut context), abi::OK);
+    context.placement_out
 }
-impl crate::engine::policy::SwapTable for Table {
-    fn geometry(&self) -> (u32, u32) {
-        (1, 4)
-    }
-    fn usage(&self) -> Option<&mut [f32]> {
-        // Safety: one owner, one round.
-        Some(unsafe { &mut *(self.usage.as_ptr() as *mut [f32; 4]) })
-    }
-    fn resident(&self, _layer: u32, expert: u32) -> bool {
-        expert < 2
-    }
-    fn at_hand(&self, _layer: u32, _expert: u32) -> bool {
-        true
-    }
-    fn entry(&self, i: usize) -> Option<(abi::Swap, u32)> {
-        self.entries.borrow()[i]
-    }
-    fn clear(&self, i: usize) {
-        self.entries.borrow_mut()[i] = None;
-    }
-    fn write(&self, i: usize, swap: abi::Swap, round: u32) -> bool {
-        self.entries.borrow_mut()[i] = Some((swap, round));
-        true
-    }
-}
-
-/// A window whose history repeats, with a draft already pending.
-struct Drafts {
-    history: [u32; 15],
-    mtp: [u32; 1],
-    with_mtp: bool,
-    taken: bool,
-    written: Option<(u32, usize, usize)>,
-}
-impl Drafts {
-    fn new() -> Self {
-        Self {
-            history: [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3],
-            mtp: [4],
-            with_mtp: true,
-            taken: false,
-            written: None,
-        }
-    }
-}
-impl crate::engine::policy::DraftTable for Drafts {
-    fn take_outcome(&mut self) -> Option<crate::engine::policy::DraftOutcome> {
-        self.taken = true;
-        Some(crate::engine::policy::DraftOutcome {
+fn drafts() -> abi::Drafts {
+    static HISTORY: [u32; 15] = [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3];
+    let mut drafts = abi::Drafts {
+        outcome: crate::engine::policy::DraftOutcome {
             flags: crate::engine::policy::DraftOutcome::LOOKUP,
-            rows: 3,
-            accepted: 2,
-            matched: 8,
-            ms: 1.0,
-        })
-    }
-    fn next_window(&self) -> Option<(&[u32], &[u32], usize)> {
-        let mtp: &[u32] = if self.with_mtp { &self.mtp } else { &[] };
-        Some((&self.history[..], mtp, 7))
-    }
-    fn set_lookup(&mut self, tokens: &[u32], matched: usize) {
-        self.written = Some((tokens[0], tokens.len(), matched));
-    }
+            rows: 3, accepted: 2, matched: 8, ms: 1.0,
+        },
+        history: HISTORY.as_ptr(), history_len: HISTORY.len() as u32,
+        mtp_len: 1, widest: 7,
+        ..abi::Drafts::EMPTY
+    };
+    drafts.mtp[0] = 4;
+    drafts
+}
+fn run_drafts(policy: &mut Policy, drafts: &mut abi::Drafts, inputs: &Inputs) {
+    let mut context = abi::Context {
+        hooks: abi::HOOK_DRAFT, drafts,
+        kv: inputs.kv.unwrap_or_default(), kv_present: u32::from(inputs.kv.is_some()),
+        ..abi::Context::default()
+    }.with_inputs(&inputs.states, None);
+    assert_eq!(policy.object.run(&mut context), abi::OK);
 }

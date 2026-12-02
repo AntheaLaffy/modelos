@@ -193,7 +193,7 @@ pub(crate) struct FlashSlot<'a> {
     /// captured slot tables (`round_copies`) and clears the round flags.
     uploaded: core::cell::Cell<bool>,
     native: Option<prompt::PromptRound<'a>>,
-    /// The draft table (`policy::DraftTable`): the last one-Request
+    /// The draft table (draft policy): the last one-Request
     /// window's outcome for the draft policy, and the lookup drafts it
     /// wrote for the next window.
     draft_outcome: Option<modelos_core::engine::policy::DraftOutcome>,
@@ -653,10 +653,7 @@ impl<'a> FlashSlot<'a> {
     }
 }
 
-/// The draft table the draft policy reads and writes between Steps
-/// (the policy object's draft hook): the next window is a lone Request's decode window
-/// with room for a full window before the context's end.
-impl modelos_core::engine::policy::DraftTable for FlashSlot<'_> {
+impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn take_outcome(&mut self) -> Option<modelos_core::engine::policy::DraftOutcome> {
         self.draft_outcome.take()
     }
@@ -705,9 +702,6 @@ impl modelos_core::engine::policy::DraftTable for FlashSlot<'_> {
         l.tokens[..count].copy_from_slice(&tokens[..count]);
         self.lookup = Some(l);
     }
-}
-
-impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// A graph Image is the only representation this slot serves, and the
     /// model's own facts — every field read from that same Image — are the
     /// identity it must carry.
@@ -961,12 +955,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn fill(&self) -> (u64, u64) {
         self.filler.map_or((0, 0), |filler| filler.fill())
     }
-    fn draft_table(&mut self) -> Option<&mut dyn modelos_core::engine::policy::DraftTable> {
-        Some(self as &mut dyn modelos_core::engine::policy::DraftTable)
+    fn read_swaps(&self, swaps: &mut modelos_core::engine::policy::abi::Swaps) -> bool {
+        self.filler.is_some_and(|filler| filler.read_swaps(swaps))
     }
-    fn swap_table(&self) -> Option<&dyn modelos_core::engine::policy::SwapTable> {
-        self.filler
-            .map(|filler| filler as &dyn modelos_core::engine::policy::SwapTable)
+    fn write_swaps(&self, swaps: &modelos_core::engine::policy::abi::Swaps) {
+        if let Some(filler) = self.filler { filler.write_swaps(swaps); }
     }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
         // Positions run to the Image's context, not the window's rows.

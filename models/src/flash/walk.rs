@@ -2035,63 +2035,72 @@ fn routes_only_at_tail(
         .all(|i| i % top_k >= tail)
 }
 
-/// The adaptive tier's swap table (`policy::SwapTable`): the placement
-/// policy reads the residency table and the pool and writes `pending`; the
-/// walk fetches a pending swap's Expert into its slot (`dst2`) and
-/// `land_swaps` lands it.
-impl modelos_core::engine::policy::SwapTable for Filler {
-    fn geometry(&self) -> (u32, u32) {
-        if self.fills.residency_at.load(Ordering::Relaxed) == 0 {
-            return (0, 0);
+impl Filler {
+    pub(super) fn read_swaps(&self, out: &mut modelos_core::engine::policy::abi::Swaps) -> bool {
+        if self.fills.residency_at.load(Ordering::Relaxed) == 0 { return false; }
+        let g = self.fills.geometry.load(Ordering::Relaxed);
+        let (layers, experts) = ((g >> 32) as u32, g as u32);
+        out.layers = layers;
+        out.experts = experts;
+        let count = layers.min(64) as usize * experts.min(512) as usize;
+        if let Some(usage) = self.tier.usage() {
+            let n = usage.len().min(count);
+            out.usage[..n].copy_from_slice(&usage[..n]);
+        }
+        let filled = self.fills.cache_filled.load(Ordering::Relaxed);
+        for layer in 0..layers.min(64) {
+            for expert in 0..experts.min(512) {
+                let at = layer as usize * 512 + expert as usize;
+                let (byte, bit) = (at / 8, 1u8 << (at % 8));
+                out.resident[byte] &= !bit;
+                out.at_hand[byte] &= !bit;
+                if self.residency(layer, expert).is_some_and(|slot| slot < filled) {
+                    out.resident[byte] |= bit;
+                }
+                if self.fills.kept_gpu(&self.tier, layer, expert).is_some() {
+                    out.at_hand[byte] |= bit;
+                }
+            }
+        }
+        for (i, entry) in self.fills.pending.iter().enumerate() {
+            match Pending::unpack(entry.load(Ordering::Acquire)) {
+                Some(p) => {
+                    out.entries[i] = modelos_core::engine::policy::abi::Swap {
+                        gain: 0.0, layer: p.layer, incoming: p.incoming, outgoing: p.outgoing,
+                    };
+                    out.rounds[i] = self.fills.pending_round[i].load(Ordering::Relaxed);
+                }
+                None => {
+                    out.entries[i] = modelos_core::engine::policy::abi::Swap::default();
+                    out.rounds[i] = 0;
+                }
+            }
+        }
+        true
+    }
+    pub(super) fn write_swaps(&self, swaps: &modelos_core::engine::policy::abi::Swaps) {
+        for (i, entry) in self.fills.pending.iter().enumerate() {
+            let held = Pending::unpack(entry.load(Ordering::Acquire));
+            if swaps.rounds[i] == 0 { entry.store(0, Ordering::Release); continue; }
+            let next = swaps.entries[i];
+            if next.gain == 0.0 && held.is_some_and(|p|
+                (p.layer, p.incoming, p.outgoing) == (next.layer, next.incoming, next.outgoing)) {
+                continue;
+            }
+            entry.store(0, Ordering::Release);
+            let Some(slot) = self.residency(next.layer, next.outgoing) else { continue; };
+            self.fills.pending_round[i].store(swaps.rounds[i], Ordering::Relaxed);
+            entry.store(Pending {
+                layer: next.layer, incoming: next.incoming, outgoing: next.outgoing, slot, landed: false,
+            }.pack(), Ordering::Release);
         }
         let g = self.fills.geometry.load(Ordering::Relaxed);
-        ((g >> 32) as u32, g as u32)
-    }
-    #[allow(clippy::mut_from_ref)]
-    fn usage(&self) -> Option<&mut [f32]> {
-        self.tier.usage()
-    }
-    fn resident(&self, layer: u32, expert: u32) -> bool {
-        let filled = self.fills.cache_filled.load(Ordering::Relaxed);
-        self.residency(layer, expert)
-            .is_some_and(|slot| slot < filled)
-    }
-    fn at_hand(&self, layer: u32, expert: u32) -> bool {
-        // A swap fetches from the pool in place, so only a kept blob.
-        self.fills.kept_gpu(&self.tier, layer, expert).is_some()
-    }
-    fn entry(&self, i: usize) -> Option<(modelos_core::engine::policy::abi::Swap, u32)> {
-        let p = Pending::unpack(self.fills.pending.get(i)?.load(Ordering::Acquire))?;
-        let swap = modelos_core::engine::policy::abi::Swap {
-            gain: 0.0,
-            layer: p.layer,
-            incoming: p.incoming,
-            outgoing: p.outgoing,
-        };
-        Some((swap, self.fills.pending_round[i].load(Ordering::Relaxed)))
-    }
-    fn clear(&self, i: usize) {
-        if let Some(entry) = self.fills.pending.get(i) {
-            entry.store(0, Ordering::Release);
+        if (swaps.layers, swaps.experts) == ((g >> 32) as u32, g as u32) {
+            if let Some(usage) = self.tier.usage() {
+                let n = usage.len().min(swaps.layers.min(64) as usize * swaps.experts.min(512) as usize);
+                usage[..n].copy_from_slice(&swaps.usage[..n]);
+            }
         }
-    }
-    fn write(&self, i: usize, swap: modelos_core::engine::policy::abi::Swap, round: u32) -> bool {
-        let (Some(entry), Some(slot)) = (
-            self.fills.pending.get(i),
-            self.residency(swap.layer, swap.outgoing),
-        ) else {
-            return false;
-        };
-        let p = Pending {
-            layer: swap.layer,
-            incoming: swap.incoming,
-            outgoing: swap.outgoing,
-            slot,
-            landed: false,
-        };
-        self.fills.pending_round[i].store(round, Ordering::Relaxed);
-        entry.store(p.pack(), Ordering::Release);
-        true
     }
 }
 

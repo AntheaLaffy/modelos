@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! A round's PCIe share, the placement table and the adaptive tier's swaps.
+extern crate std;
 use super::*;
 use modelos_core::engine::policy::abi::Placement;
 
@@ -102,4 +103,30 @@ fn without_a_residency_table_nothing_lands_and_no_window_counts() {
     assert_eq!(filler.land_swaps(true), 0);
     assert_eq!(filler.fills.windows.load(Ordering::Relaxed), 0);
     assert_eq!(filler.residency(0, 0), None);
+}
+
+#[test]
+fn the_runtime_swap_records_use_the_current_residency_and_keep_their_rounds() {
+    use modelos_core::engine::policy::abi::{Swap, Swaps};
+    let filler = Filler::new();
+    let mut residency = [-1i32; 4];
+    residency[1] = 5;
+    filler.fills.residency_at.store(residency.as_mut_ptr() as u64, Ordering::Relaxed);
+    filler.fills.geometry.store(1 << 32 | 4, Ordering::Relaxed);
+    filler.fills.cache_filled.store(6, Ordering::Relaxed);
+    let mut records = unsafe { std::boxed::Box::<Swaps>::new_zeroed().assume_init() };
+    assert!(filler.read_swaps(&mut records));
+    assert_eq!((records.layers, records.experts), (1, 4));
+    assert!(Swaps::bit(&records.resident, 1));
+    assert!(!Swaps::bit(&records.resident, 2));
+    records.entries[0] = Swap { gain: 1.0, layer: 0, incoming: 2, outgoing: 1 };
+    records.rounds[0] = 7;
+    filler.write_swaps(&records);
+    let pending = Pending::unpack(filler.fills.pending[0].load(Ordering::Acquire)).unwrap();
+    assert_eq!((pending.layer, pending.incoming, pending.outgoing, pending.slot), (0, 2, 1, 5));
+    assert!(filler.read_swaps(&mut records));
+    assert_eq!(records.rounds[0], 7);
+    records.rounds[0] = 0;
+    filler.write_swaps(&records);
+    assert_eq!(filler.fills.pending[0].load(Ordering::Acquire), 0);
 }
