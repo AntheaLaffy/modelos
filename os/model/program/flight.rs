@@ -6,12 +6,12 @@ use crate::{
     Device, Error, Result, Work,
 };
 use core::{
-    cell::UnsafeCell,
+    cell::{Cell, UnsafeCell},
     mem::ManuallyDrop,
     sync::atomic::{AtomicU64, Ordering},
 };
 
-impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
+impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// Declare a CPU kernel on the Runtime's worker port. The flag indices
     /// are the recorder's ports rebound to this exact charged slot. The owner
     /// posts the CPU Op once its producer published and publishes its release
@@ -79,6 +79,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         match Step::new(id.0, nodes, batch) {
             Ok(step) => Ok(StepTicket {
                 step,
+                image: Some((&self.slot.slot.bound, self.record.program)),
                 resources: ManuallyDrop::new((self, resources)),
                 output,
             }),
@@ -123,6 +124,8 @@ impl StepId {
 #[must_use]
 pub struct StepTicket<'a, R> {
     step: Step<'a>,
+    /// The slot's device image record, set once the device accepted the Step.
+    image: Option<(&'a Cell<u64>, u64)>,
     resources: ManuallyDrop<R>,
     output: Option<&'a [UnsafeCell<i64>]>,
 }
@@ -144,6 +147,7 @@ impl<'a, R> StepTicket<'a, R> {
         }
         Ok(Self {
             step: Step::new(id.0, nodes, batch)?,
+            image: None,
             resources: ManuallyDrop::new(resources),
             output,
         })
@@ -152,7 +156,7 @@ impl<'a, R> StepTicket<'a, R> {
     /// # Safety
     /// These are the Step's exclusive device adapters in device-index order.
     pub(crate) unsafe fn post(&mut self, devices: &mut [&mut dyn Device]) -> Result<usize> {
-        match self.step.post_ready(devices) {
+        let result = match self.step.post_ready(devices) {
             Err(error) => {
                 self.step.refuse(error);
                 if self.step.has_posted_work() {
@@ -162,7 +166,11 @@ impl<'a, R> StepTicket<'a, R> {
                 }
             }
             result => result,
+        };
+        if let Some((slot, program)) = self.image.filter(|_| self.step.has_posted_work()) {
+            slot.set(program);
         }
+        result
     }
 
     /// The busy time this Step's collected completions reported, by Op kind.

@@ -249,13 +249,6 @@ impl Requirements {
         Ok(self)
     }
 
-    pub(super) const fn experts(&self) -> Option<ModelExpertRequirements<'static>> {
-        match self.expert {
-            Some(expert) => Some(expert.requirements),
-            None => None,
-        }
-    }
-
     fn bytes(&self, tier: Tier) -> Result<u64> {
         let asks = match tier {
             Tier::Ram => &self.ram[..],
@@ -499,7 +492,6 @@ mod tests {
         let asks = requirements(EMPTY)
             .with_experts_in(expert, &memory)
             .unwrap();
-        assert_eq!(asks.experts(), Some(expert));
 
         let budget = BudgetTable {
             ram_bytes: 16 * MIB,

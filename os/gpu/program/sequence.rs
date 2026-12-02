@@ -118,7 +118,6 @@ pub struct RecordedProgram<'a> {
     pub(super) push_words: &'a [u32],
     pub(super) relocations: &'a [RelocationSlot],
     pub(super) worker_sites: usize,
-    pub(super) data_sites: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -725,7 +724,7 @@ impl<'a> Sequence<'a> {
             windows: *self.windows,
             local: *self.local,
         };
-        let (relocations, worker_sites, data_sites) = self
+        let (relocations, worker_sites) = self
             .relocations.ok_or(Error::Unsupported)?.finish()?;
         Ok(RecordedProgram {
             addresses,
@@ -735,7 +734,6 @@ impl<'a> Sequence<'a> {
             push_words,
             relocations,
             worker_sites,
-            data_sites,
         })
     }
 
@@ -1335,17 +1333,35 @@ struct Invocation {
             fresh.descriptors
         );
         assert_eq!(&target.push_words[..rebound.words], fresh.push_words);
-        // A later bind of the same Program into the slot its last bind left it
-        // in writes only the per-Step sites and still equals a fresh bind.
-        template
-            .prepare(&mut target, &old_copies, true, &old_workers, moved_readback)
-            .unwrap();
-        let again = template
-            .prepare(&mut target, &new_copies, true, &workers, moved_readback)
-            .unwrap();
+        // A later bind of the same Program into the slot an earlier accepted
+        // Step left it in writes only the per-Step sites, uploads only the
+        // descriptor bytes they changed and still equals a fresh bind.
+        let mut device = [0u8; 8192];
+        device[..rebound.bytes].copy_from_slice(&target.descriptor_bytes[..rebound.bytes]);
+        let skip = if upload { CopySlot::WORDS } else { 0 };
+        let mut uploaded = 0;
+        let mut again = rebound;
+        for (copies, workers) in [(&old_copies, &old_workers[..]), (&new_copies, &workers[..])] {
+            again = template
+                .prepare(&mut target, copies, true, workers, moved_readback)
+                .unwrap();
+            if upload {
+                // The Step's own COPY moves the changed bytes into the device image.
+                let push = &target.push_words;
+                let word = |at: usize| u64::from(push[at]);
+                let (source, destination) = (word(3) << 32 | word(4), word(5) << 32 | word(6));
+                let at = (destination - target.descriptors.address()) as usize;
+                uploaded = push[8] as usize;
+                assert_eq!(source - target.descriptor_source.unwrap().address(), at as u64);
+                device[at..at + uploaded]
+                    .copy_from_slice(&target.descriptor_bytes[at..at + uploaded]);
+                assert_eq!(&device[..again.bytes], &target.descriptor_bytes[..again.bytes]);
+            }
+        }
         assert_eq!(again, fresh.recording);
+        assert_eq!(&target.push_words[skip..again.words], &fresh.push_words[skip..]);
         assert_eq!(&target.descriptor_bytes[..again.bytes], fresh.descriptors);
-        assert_eq!(&target.push_words[..again.words], fresh.push_words);
+        assert!(!upload || (0 < uploaded && uploaded < rebound.bytes));
 
         // An ordinary port and a worker port may be patched together, in
         // declared order independent of the worker event's recording order.

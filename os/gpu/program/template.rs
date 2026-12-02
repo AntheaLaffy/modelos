@@ -48,7 +48,7 @@ impl<'a> ProgramTemplate<'a> {
         push_words.copy_from_slice(recorded.push_words);
         let relocations = &mut storage.relocations[..recorded.relocations.len()];
         let patch_end = relocation::retain_sites(
-            relocations, recorded.relocations, recorded.worker_sites, recorded.data_sites, copy_slots,
+            relocations, recorded.relocations, recorded.worker_sites, copy_slots,
         );
         let original = RecordedProgram {
             descriptors, push_words, relocations,
@@ -67,9 +67,9 @@ impl<'a> ProgramTemplate<'a> {
 
     /// Restore the recording and bind its declared COPY and readback ports.
     /// The slot counts as relocated when its addresses differ from the recorded ones.
-    /// `current` says the slot already holds this recording as an earlier bind
-    /// left it: only the per-Step sites are written again. A refused
-    /// preparation leaves the slot unpublished.
+    /// `current` says the slot, in CPU memory and on the device, already holds
+    /// this recording as an earlier accepted Step left it: only the per-Step
+    /// sites are written again and only their descriptor bytes are uploaded.
     pub(crate) fn prepare(
         &self,
         storage: &mut Storage<'_>,
@@ -94,6 +94,7 @@ impl<'a> ProgramTemplate<'a> {
             if relocated && !current { relocations } else { &relocations[..self.patch_end] },
             workers,
             relocated,
+            current,
             readback,
         )
     }

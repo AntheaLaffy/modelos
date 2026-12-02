@@ -93,14 +93,13 @@ pub(super) fn retain_sites(
     retained: &mut [RelocationSlot],
     original: &[RelocationSlot],
     worker_sites: usize,
-    data_sites: usize,
     patch_slots: &[CopySlot],
 ) -> usize {
     retained.copy_from_slice(original);
     // The worker events stay in order even when a worker COPY is patchable.
     let mut patch_end = worker_sites;
     for (index, declared) in patch_slots.iter().enumerate() {
-        let found = retained[..data_sites]
+        let found = retained
             .iter()
             .position(|entry| matches!(&entry.0, Some(RelocationSite::Copy { slot, .. }) if slot == declared))
             .expect("validated COPY slot");
@@ -113,7 +112,14 @@ pub(super) fn retain_sites(
             patch_end += 1;
         }
     }
-
+    // The upload ends the prefix: it sees the worker words the sites before it rewrote.
+    if let Some(upload) = retained
+        .iter()
+        .rposition(|entry| matches!(entry.0, Some(RelocationSite::DescriptorUpload(_))))
+    {
+        retained.swap(patch_end, upload);
+        patch_end += 1;
+    }
     patch_end
 }
 
@@ -170,7 +176,7 @@ impl<'a> Trace<'a> {
 
     pub(super) fn finish(
         self,
-    ) -> Result<(&'a [RelocationSlot], usize, usize)> {
+    ) -> Result<(&'a [RelocationSlot], usize)> {
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -183,16 +189,7 @@ impl<'a> Trace<'a> {
                 worker_sites += 1;
             }
         }
-        // Keep ordinary data copies next to the ordered worker sites. The
-        // fixed upload, kernel and root entries never become COPY ports.
-        let mut data_sites = worker_sites;
-        for index in worker_sites..slots.len() {
-            if matches!(slots[index].0, Some(RelocationSite::Copy { .. })) {
-                slots.swap(data_sites, index);
-                data_sites += 1;
-            }
-        }
-        Ok((slots, worker_sites, data_sites))
+        Ok((slots, worker_sites))
     }
 }
 
@@ -276,9 +273,11 @@ pub(super) fn apply(
     relocations: &[RelocationSlot],
     workers: &[&CoherentFlag<'_>],
     relocated: bool,
+    current: bool,
     readback: Option<u64>,
 ) -> Result<Recording> {
     let old = source.addresses;
+    let (mut first, mut end) = (usize::MAX, 0);
     for site in sites(relocations) {
         match site {
             RelocationSite::WorkerPublish { qmd, port } => {
@@ -286,6 +285,8 @@ pub(super) fn apply(
                 let words = target.descriptor_bytes[qmd..qmd + 384].as_chunks_mut::<4>().0;
                 let release = dma::secondary_release_words(flag.range().address(), flag.value());
                 words[24..28].copy_from_slice(&release);
+                first = first.min(qmd + 96);
+                end = end.max(qmd + 112);
             }
             RelocationSite::Copy { slot, operands, worker, patch } => {
                 slot.bind(new.signal, worker.map(|port| workers[port]))
@@ -302,8 +303,15 @@ pub(super) fn apply(
                 patch_qmd(target.descriptor_bytes, qmd, new, bank, next);
             }
             RelocationSite::DescriptorUpload(slot) => {
-                slot.bind(new.signal, None)
-                    .write(new.descriptor_upload(source.recording.bytes), target.push_words);
+                let mut copy = new.descriptor_upload(source.recording.bytes);
+                if current {
+                    // The device holds the last Step's image: copy the worker words, or four unchanged bytes.
+                    let (first, end) = if first < end { (first, end) } else { (0, 4) };
+                    copy.source += first as u64;
+                    copy.destination += first as u64;
+                    copy.bytes = (end - first) as u32;
+                }
+                slot.bind(new.signal, None).write(copy, target.push_words);
             }
             command => command.push_command(
                 new, (&source.layout.windows, &source.layout.local), workers, |at, words| {

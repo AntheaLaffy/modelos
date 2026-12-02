@@ -217,9 +217,6 @@ impl Pins {
         }
         Ok(pins)
     }
-    fn held(&self) -> bool {
-        self.leases[0].is_some()
-    }
     /// Unpin from the last extent back; a refusal keeps that pin and those
     /// before it.
     fn release<const O: usize, const A: usize>(

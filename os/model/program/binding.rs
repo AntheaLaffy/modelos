@@ -31,12 +31,12 @@ pub struct SlotStorage<'a> {
     pub extra: Option<MappedRange<'a>>,
 }
 
-struct SlotCell<'a> {
+pub(super) struct SlotCell<'a> {
     storage: SlotStorage<'a>,
     held: Cell<bool>,
-    /// The installed Program whose bytes the slot holds as its last bind left
-    /// them; zero when none does.
-    bound: Cell<u64>,
+    /// The installed Program whose bytes the slot holds, in CPU memory and on the
+    /// device, as its last accepted Step left them; zero when none does.
+    pub(super) bound: Cell<u64>,
 }
 
 impl<'a> SlotCell<'a> {
@@ -83,7 +83,7 @@ impl<'a> BindingSlots<'a> {
 /// this value with their other owners for every accepted reader and writer.
 #[must_use]
 pub struct SlotLease<'s, 'a> {
-    slot: &'s SlotCell<'a>,
+    pub(super) slot: &'s SlotCell<'a>,
     index: usize,
 }
 
@@ -104,7 +104,7 @@ impl Drop for SlotLease<'_, '_> {
 }
 
 pub struct InstalledProgram<'a> {
-    program: u64,
+    pub(super) program: u64,
     template: ProgramTemplate<'a>,
     readback: Option<MappedRange<'a>>,
 }
@@ -160,7 +160,6 @@ pub unsafe fn bind<'s, 'a, 'd>(
             record.readback.map(|source| (source, areas.readback)),
         )
         .map_err(|_| Error::Invalid)?;
-    slot.slot.bound.set(record.program);
     Ok(BoundProgram {
         record,
         slot,
@@ -174,8 +173,8 @@ pub unsafe fn bind<'s, 'a, 'd>(
 /// template throughout the next actual Flight.
 #[must_use]
 pub struct BoundProgram<'s, 'a, 'd> {
-    record: &'s InstalledProgram<'a>,
-    slot: SlotLease<'s, 'a>,
+    pub(super) record: &'s InstalledProgram<'a>,
+    pub(super) slot: SlotLease<'s, 'a>,
     storage: Storage<'d>,
     recording: Recording,
     pub(super) workers: &'d [&'d CoherentFlag<'d>],
