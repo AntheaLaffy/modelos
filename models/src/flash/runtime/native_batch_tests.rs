@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual row storage, bank leases and Memory metadata; no device math/fences.
 use super::*;
-use modelos_core::{image::BankBinding, memory::Version};
+use modelos_core::{image::BankBinding, memory::Version, model::graph::Graph};
 
 fn round<'a>(
     batch: &'a [Work],
@@ -39,8 +39,10 @@ pub(in crate::flash::runtime) fn exercise(
     banks: &[BankBinding<'_>],
     maps: &[&Mapping],
     cpu: *mut u8,
-    host_va: u64,
+    host: MappedRange<'_>,
+    arena: MappedRange<'_>,
 ) {
+    let host_va = host.address();
     let works = [
         Work {
             handle: modelos_core::Handle {
@@ -68,8 +70,15 @@ pub(in crate::flash::runtime) fn exercise(
             ..works[1]
         },
     ];
+    let layout = native.layout().composition;
+    let mut arguments = unsafe { CompositionFrame::initialize(layout,
+        core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
+    unsafe { arguments.bind_mapping(host.head(layout.frame.size() as u64).unwrap()) }.unwrap();
+    let composition = arguments.finish(Graph::parse(model.architecture(0).unwrap()).unwrap(),
+        arena.head(layout.arena_bytes).unwrap()).unwrap();
     let mut slot = FlashSlot::device_less(Some(model));
     slot.native_execution = Some(native);
+    slot.composition = Some(&composition);
     slot.sequences = core::array::from_fn(|index| {
         (index < native.layout().banks as usize)
             .then(|| unsafe { native.request_sequence(index) })
@@ -232,6 +241,48 @@ pub(in crate::flash::runtime) fn exercise(
         assert_eq!(&prepared.tokens[..target_rows as usize], &[105, 201, 202, 203][..target_rows as usize]);
         assert_eq!(prepared.lookup, (target_rows > 1).then_some(3));
     }
+    // The same planned banked rows carry a decode input and a prompt cell.
+    assert!(slot.mixed());
+    let works_mixed = [next[0], mixed[1]];
+    use modelos_core::engine::policy::batch::*;
+    let mut ready = works_mixed.map(|work| ReadyRequest {
+        key: RequestKey { session: 1, request: work.request, handle: work.handle },
+        ready_tokens: 1,
+    });
+    let mut demands = [PassDemand::default(); 4];
+    let mut limits = [PassLimit::default(); 2];
+    let (count_mixed, budget) = slot.program_facts(modelos_core::Phase::Prefill,
+        &works_mixed, &mut ready, &mut demands, &mut limits).unwrap();
+    let mut planner = Planner::new(2, 4).unwrap();
+    let intent = planner.plan_next(&ReadySnapshot {
+        ready_requests: &ready, pass_demands: &demands[..count_mixed],
+    }, budget).unwrap();
+    assert_eq!(intent.entries.len(), 2);
+    slot.plan_round(intent);
+    let prepared = slot.native_row_plan(&works_mixed, false, slot.planned_rows).unwrap().unwrap();
+    assert_eq!((prepared.count, prepared.rows), (2, 2));
+    assert_eq!(&prepared.tokens[..2], &[105, 22]);
+    assert_eq!(&prepared.positions[..2], &[2, 1]);
+    assert!(!prepared.groups[0].unwrap().known && prepared.groups[1].unwrap().known);
+    assert_eq!(prepared.groups.map(|g| g.map(|g| g.bank))[..2], [Some(0), Some(1)]);
+    // A sole ready prompt may use its wide shape while another Request owns
+    // bank zero. Select the free bank rather than treating 'one ready' as 'alone'.
+    let saved = {
+        let r = slot.requests[1].as_mut().unwrap();
+        let saved = (r.bank, r.frontier, r.count);
+        (r.bank, r.frontier, r.count) = (None, 0, 10);
+        saved
+    };
+    assert_eq!(slot.composed_for(&works[1..], modelos_core::engine::policy::StepRound::Prefill).unwrap(), Some(1));
+    slot.prefill = true;
+    ready[1].ready_tokens = 10;
+    let (n, budget) = slot.program_facts(modelos_core::Phase::Prefill,
+        &works[1..], &mut ready[1..], &mut demands, &mut limits).unwrap();
+    assert_eq!(budget.round, modelos_core::engine::policy::StepRound::Prefill);
+    assert_eq!((n, ready[1].ready_tokens), (1, 9));
+    let r = slot.requests[1].as_mut().unwrap();
+    (r.bank, r.frontier, r.count) = saved;
+    slot.prefill = false;
     let request = slot.requests[0].as_mut().unwrap();
     assert_eq!(request.frontier, 2);
     (request.count, request.prompt[2]) = (count, token);
@@ -332,7 +383,8 @@ pub(in crate::flash::runtime) fn exercise(
         after: 0,
     };
     let mut nodes = [node; 2];
-    // The device-less slot has no composition; the body stops there.
+    // Exclude the composition to stop at the body without a device.
+    slot.composition = None;
     assert_eq!(slot.native_saved(&mut chunk, &mut nodes), Err(Error::State));
     assert_eq!(chunk.copied, 0);
     assert_eq!(frame.saved_for(1).unwrap().version, saved);

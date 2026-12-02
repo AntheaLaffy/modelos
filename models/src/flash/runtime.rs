@@ -855,11 +855,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let window = self.window_rows().min(if single { self.model().live().max_tokens } else { MAX_WINDOW as u32 });
         let mut round = if single { StepRound::Window } else { StepRound::Slots };
         let mut capacity = window;
-        if single && self.prefill {
+        if work.len() == 1 && self.prefill {
             let request = self.request(work[0])?;
             let candidate = Work { count: 1, ..work[0] };
             if (request.count as u32).saturating_sub(request.frontier) > window
-                && self.composed_for(&[candidate], StepRound::Prefill, true)?
+                && self.composed_for(&[candidate], StepRound::Prefill)?.is_some()
             {
                 round = StepRound::Prefill;
                 capacity = self.composition.unwrap().layout().rows;
@@ -923,12 +923,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             batch_slots: self.request_capacity as u32,
         }))
     }
-    /// Flash's Expert walks run on worker cores after their layer's device
-    /// program, so a round may carry both. Until the runtime binds a device
-    /// there is no joint Step to say so, and this answers `false`.
-    fn mixed(&self) -> bool {
-        false
-    }
+    /// Each bank group carries its own known prompt or sampled decode input.
+    fn mixed(&self) -> bool { true }
     /// Prepare only from the actual activation-bound recorder and device.
     fn prepare(
         &mut self,
