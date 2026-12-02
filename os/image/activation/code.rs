@@ -50,7 +50,7 @@ pub struct Code<'c> {
     /// The programs this Code uploads, and the native directory when the
     /// Image is native (its model is bound here from it).
     programs: crate::image::Programs<'static>,
-    native: Option<(NativeDirectory<'static>, core::alloc::Layout)>,
+    pub(super) native: Option<(NativeDirectory<'static>, core::alloc::Layout)>,
     slots: *mut Allocation,
     refs: *mut &'static gpu::page_tables::Mapping,
     prepared: *mut Option<Prepared<'static, 'static, 'static>>,

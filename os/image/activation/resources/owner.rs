@@ -132,6 +132,75 @@ fn kv_over_room(kv: u64, others: [u64; 3], share: u64) -> bool {
     kv > crate::memory::tier::share_room(share, others)
 }
 
+/// Only a cold Resources construction may choose a different capacity: a
+/// retained state or an already reserved growth extent keeps its own layout.
+fn pending_cold_state(
+    previous: u32,
+    pending: u64,
+    query: impl FnOnce(u32) -> crate::Result<crate::model::StateLayout>,
+) -> crate::Result<Option<crate::model::StateLayout>> {
+    let wanted = pending.min(u64::from(u32::MAX)) as u32;
+    if wanted <= previous {
+        return Ok(None);
+    }
+    match query(wanted) {
+        Ok(layout) if layout.kv_tokens > previous => Ok(Some(layout)),
+        Ok(_) | Err(crate::Error::Capacity) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod pending_state_tests {
+    use super::pending_cold_state;
+    use crate::{model::StateLayout, Error};
+
+    #[test]
+    fn cold_capacity_uses_buffered_demand_before_allocating_the_first_pool() {
+        let selected = pending_cold_state(8192, 34793, |tokens| {
+            assert_eq!(tokens, 34793);
+            Ok(StateLayout {
+                kv_tokens: tokens,
+                kv_stride: 4096,
+                kv_bytes: 2 << 20,
+                input_bytes: 4096,
+                metadata_bytes: 4096,
+                metadata_source_bytes: 4096,
+                page_tokens: 1,
+            })
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(selected.kv_tokens, 34793);
+        assert_eq!(selected.kv_bytes, 2 << 20);
+        for pending in [0, 8191, 8192] {
+            assert!(
+                pending_cold_state(8192, pending, |_| panic!("no new layout needed"))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn cold_query_preserves_fixed_models_and_reports_actual_layout_errors() {
+        assert!(pending_cold_state(8192, 34793, |_| Err(Error::Capacity))
+            .unwrap()
+            .is_none());
+        assert!(matches!(
+            pending_cold_state(8192, 34793, |_| Err(Error::Invalid)),
+            Err(Error::Invalid)
+        ));
+        assert!(pending_cold_state(8192, u64::MAX, |tokens| {
+            assert_eq!(tokens, u32::MAX);
+            Err(Error::Capacity)
+        })
+        .unwrap()
+        .is_none());
+    }
+}
+
+
 #[cfg(test)]
 mod pressure_tests {
     use super::*;
@@ -888,6 +957,7 @@ impl<'c> Resources<'c> {
         space: &mut Space<'_>,
         now: u64,
         tokens: u32,
+        pending: u64,
         reserved: &mut Option<ReservedState>,
         admit: impl FnOnce(&Requirements) -> bool,
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
@@ -901,6 +971,24 @@ impl<'c> Resources<'c> {
         let upstream = code.mappings().map_err(|e| (e, None))?;
         let (local_thread, local_bytes) = Self::local_layout(model, uploaded.layout().local_bytes)
             .map_err(|e| (e, None))?;
+        let share = crate::engine::owner::registry::vram_share(code.instance()).unwrap_or(0);
+        let ids: alloc::vec::Vec<_> = upstream.iter().chain(code.tensors())
+            .map(|mapping| mapping.object()).collect();
+        let held = objects::with_memory(|memory| held_vram(memory, &ids));
+        let first = |state: KvLayout| -> Result<Tier> {
+            let [kv, local, metadata] = Self::device_bytes(state, local_bytes, false)?;
+            Ok(if kv_over_room(kv.bytes, [held, local.bytes, metadata.bytes], share) {
+                Tier::Ram
+            } else { Tier::Vram })
+        };
+        if reserved.is_none() {
+            if let Some(state) = pending_cold_state(tokens, pending, |tokens| KvLayout::backed(model, tokens))
+                .map_err(|e| (e, None))? {
+                let layout = KvLayout::over(model, state).map_err(|e| (e, None))?;
+                *reserved = Self::reserve_state_layout_in(layout, first(layout).map_err(|e| (e, None))?)
+                    .map_err(|e| (e, None))?;
+            }
+        }
         let kv = reserved.as_ref().map_or_else(
             || KvLayout::of(model, tokens), |held| Ok(held.layout),
         ).map_err(|e| (e, None))?;
@@ -910,10 +998,9 @@ impl<'c> Resources<'c> {
         let kv_bytes = kv.backing().map_err(|e| (e, None))?;
         // A growth reserved while VRAM was full went to RAM; its park gave
         // that VRAM back. The wake places it again from VRAM first when the
-        // Instance's VRAM share holds it (`kv_over_share`, as for a cold
+        // Instance's VRAM share holds it (the same tier choice as a cold
         // activation), and gives the RAM reservation back.
         if let Some(held) = reserved.as_mut() {
-            let share = crate::engine::owner::registry::vram_share(code.instance()).unwrap_or(0);
             let (bytes, tokens, granule) = (
                 held.layout.backing().unwrap_or(0),
                 held.layout.state.kv_tokens,
@@ -921,9 +1008,9 @@ impl<'c> Resources<'c> {
             );
             let fresh = match (
                 held.backing.as_ref(),
-                Self::kv_over_share(code, held.layout, share),
+                first(held.layout),
             ) {
-                (Some(backing), Ok(false)) if bytes != 0 => {
+                (Some(backing), Ok(Tier::Vram)) if bytes != 0 => {
                     objects::with_memory(|m| Self::more_in_vram(m, bytes, tokens, granule, backing))
                 }
                 _ => None,
@@ -940,10 +1027,10 @@ impl<'c> Resources<'c> {
                 }
             }
         }
-        let kv_tier = reserved
-            .as_ref()
-            .and_then(|held| held.backing.as_ref())
-            .map_or(Tier::Vram, KvBacking::tier);
+        let kv_tier = reserved.as_ref().and_then(|held| held.backing.as_ref())
+            .map(KvBacking::tier).map_or_else(
+                || if code.native.is_some() { first(kv) } else { Ok(Tier::Vram) }, Ok,
+            ).map_err(|e| (e, None))?;
         let native_bytes = state.metadata_bytes;
         // Calculate once: admission saves these same ordered asks on a
         // wait; construction keeps their metadata offsets and backing sizes.
@@ -991,8 +1078,8 @@ impl<'c> Resources<'c> {
             ];
             let held = reserved.as_ref()
                 .map(|held| held.backing.as_ref().ok_or(Error::State)).transpose()?;
-            let mut asks = Requirements::new(ram, Self::device_bytes(kv, local_bytes, reserved.is_some())?);
-            asks.state = Some(kv.requirements(Tier::Vram, held)?);
+            let mut asks = Requirements::new(ram, Self::device_bytes(kv, local_bytes, true)?);
+            asks.state = Some(kv.requirements(kv_tier, held)?);
             if let Some(shape) = model.eager_preparation_shape() {
                 let mut bank = 0;
                 for index in 0..layout.modules {
@@ -2022,7 +2109,7 @@ impl<'c> Resources<'c> {
     /// the same Resources construction below. The reservation starts at
     /// `first`: a native activation starts at RAM when its Instance's VRAM
     /// share cannot hold the KV beside what the activation already holds
-    /// (`kv_over_share`, and `growth_over_share` for a live growth).
+    /// (the same share calculation as `growth_over_share` for a live growth).
     pub(crate) fn reserve_state_layout_in(
         layout: KvLayout,
         first: Tier,
@@ -2094,29 +2181,6 @@ impl<'c> Resources<'c> {
             let _ = fresh.retire(memory);
             None
         }
-    }
-    /// Whether a native activation's KV of `state` goes straight to RAM: its
-    /// Instance's VRAM share (design.md 6, quote 186), less the VRAM its
-    /// weights, rotary table and code already hold and the local storage and
-    /// metadata it still needs, cannot hold it. No share (0): never.
-    pub(crate) fn kv_over_share(code: &Code<'c>, state: KvLayout, share: u64) -> Result<bool> {
-        if share == 0 {
-            return Ok(false);
-        }
-        let (_, local) = Self::local_layout(code.model()?, code.uploaded()?.layout().local_bytes)?;
-        let [kv, local, metadata] = Self::device_bytes(state, local, false)?;
-        let ids: alloc::vec::Vec<memory::ObjectId> = code
-            .mappings()?
-            .iter()
-            .chain(code.tensors())
-            .map(|mapping| mapping.object())
-            .collect();
-        let held = unsafe { objects::with_memory(|m| held_vram(m, &ids)) };
-        Ok(kv_over_room(
-            kv.bytes,
-            [held, local.bytes, metadata.bytes],
-            share,
-        ))
     }
     /// Immutable resident backing besides KV, each original Object once.
     /// Use the same owner set for the share floor and growth admission: code,

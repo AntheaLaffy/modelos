@@ -181,8 +181,10 @@ struct ExpertCharge {
 }
 
 /// Exact ordered geometry consumed by the existing Resources stage.  RAM
-/// roles are checked first, then device roles, just as construction allocates
-/// them.  A zero-byte role remains absent and consumes no Object record.
+/// roles are checked first, then state backing and device roles, just as
+/// construction allocates them. StateRequirements owns the KV demand in either
+/// tier; the device roles contain its local storage and metadata only.
+/// A zero-byte role remains absent and consumes no Object record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Requirements {
     pub(super) ram: [Ask; RAM_ROLES],
@@ -261,15 +263,17 @@ impl Requirements {
         // actual Objects still consume the same policy budget. Count each
         // held extent in its real tier; `backing_bytes` remains the complete
         // logical layout and may be larger than an incremental reservation.
-        let base = match self.state.map(|state| state.backing) {
-            Some(StateBacking::Held(extents)) => extents
+        let base = match self.state {
+            Some(StateRequirements { backing: StateBacking::Held(extents), .. }) => extents
                 .iter()
                 .flatten()
                 .filter(|object| object.location.tier == tier)
                 .try_fold(base, |sum, object| {
                     sum.checked_add(object.bytes).ok_or(Error::Capacity)
                 })?,
-            Some(StateBacking::Requested(_)) | None => base,
+            Some(state) if state.backing == StateBacking::Requested(tier) => base
+                .checked_add(state.backing_bytes).ok_or(Error::Capacity)?,
+            _ => base,
         };
         let base = self
             .prepare
@@ -288,8 +292,14 @@ impl Requirements {
         self.ram
             .into_iter()
             .filter(move |_| tier == Tier::Ram)
-            .chain(self.device.into_iter().filter(move |_| tier == Tier::Vram))
             .map(move |ask| (tier, ask))
+            .chain(self.state.into_iter().filter_map(move |state| match state.backing {
+                StateBacking::Requested(preferred) if preferred == tier =>
+                    Some((tier, Ask::kv(state.backing_bytes, state.alignment))),
+                _ => None,
+            }))
+            .chain(self.device.into_iter().filter(move |_| tier == Tier::Vram)
+                .map(move |ask| (tier, ask)))
             .chain(
                 self.prepare
                     .into_iter()
@@ -447,6 +457,38 @@ mod tests {
             [EMPTY; DEVICE_ROLES],
         )
     }
+    #[test]
+    fn requested_kv_uses_its_selected_tier_and_held_extents_are_charged_once() {
+        use crate::memory::state::{kv::KvBacking, layout::StateRequirements};
+        for tier in [Tier::Ram, Tier::Vram] {
+            let mut memory = memory::ObjectMemory::<32, 64>::new(98);
+            for backing_tier in [Tier::Ram, Tier::Vram] {
+                memory.add_range(backing_tier, Range { address: 2 * MIB, bytes: 16 * MIB }).unwrap();
+            }
+            let mut asks = requirements(EMPTY);
+            asks.state = Some(StateRequirements {
+                tokens: 10, page_tokens: 1, va_bytes: 20 * MIB,
+                backing_bytes: 20 * MIB, alignment: 2 * MIB,
+                backing: StateBacking::Requested(tier),
+            });
+            let budget = BudgetTable { ram_bytes: 20 * MIB, vram_bytes: 20 * MIB };
+            assert_eq!(resource_plan(&asks, &memory, &budget).unwrap().state(), PlanState::NeedsRoom(tier));
+            // The original request fits as two extents after RAM/VRAM is returned.
+            memory.add_range(tier, Range { address: 32 * MIB, bytes: 12 * MIB }).unwrap();
+            assert_eq!(resource_plan(&asks, &memory, &budget).unwrap().state(), PlanState::Ready);
+            let tight = BudgetTable { ram_bytes: 19 * MIB, vram_bytes: 19 * MIB };
+            assert_eq!(resource_plan(&asks, &memory, &tight).unwrap().state(), PlanState::DeferredByBudget);
+            let backing = KvBacking::reserve(&mut memory, tier, 20 * MIB, 2 * MIB, 10, 1).unwrap();
+            let mut held = [None; crate::memory::state::kv::KV_EXTENTS];
+            for (slot, extent) in held.iter_mut().zip(backing.extents()) { *slot = Some(*extent); }
+            asks.state.as_mut().unwrap().backing = StateBacking::Held(held);
+            // Held backing asks for no second allocation, but keeps its full budget charge.
+            assert_eq!(resource_plan(&asks, &memory, &budget).unwrap().state(), PlanState::Ready);
+            assert_eq!(resource_plan(&asks, &memory, &tight).unwrap().state(), PlanState::DeferredByBudget);
+            backing.retire(&mut memory).ok().unwrap();
+        }
+    }
+
     #[test]
     fn expert_backings_charge_held_objects_once() {
         let mut memory = memory::ObjectMemory::<16, 32>::new(98);

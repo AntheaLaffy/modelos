@@ -108,6 +108,13 @@ Image's retirement owner unmaps each allocation (`Mapped::unmap`) and waits
 on its MMU fence, then returns the VA and finally its backing; MMU uncertainty
 retains every original capability.
 
+Resources selects the cold KV layout and backing tier once alongside its
+shader-local geometry. The same StateRequirements supplies the RAM/VRAM room
+query, budget charge and actual allocation; Owner passes only retained capacity
+and pending demand. A RAM KV waits with the complete Resources asks, without an
+earlier separate RAM reservation. Optional larger cold pools and already held
+growth backing retain their original fallback and ownership.
+
 For token-capacity growth, `ReservedState` holds already-charged original KV
 backing before old users drain. `Resources::new_for_tokens` consumes that same
 capability after handoff checks, then uses the normal mapping/initialization

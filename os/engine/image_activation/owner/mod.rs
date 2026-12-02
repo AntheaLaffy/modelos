@@ -120,38 +120,6 @@ pub(crate) struct Owner {
     events_refused: bool,
 }
 
-/// The tier a native activation's KV is reserved in first: RAM when its
-/// Instance's VRAM share (`registry::vram_share`, design.md 6, quote 186),
-/// less what the activation already holds in VRAM, cannot hold it.
-fn native_kv_tier(
-    code: &image::activation::code::Code<'static>,
-    layout: image::activation::resources::KvLayout,
-) -> crate::memory::Tier {
-    let share = unsafe { crate::engine::owner::registry::vram_share(code.instance()) }.unwrap_or(0);
-    match image::activation::resources::Resources::kv_over_share(code, layout, share) {
-        Ok(true) => crate::memory::Tier::Ram,
-        _ => crate::memory::Tier::Vram,
-    }
-}
-
-/// Only a cold Resources construction may choose a different capacity: a
-/// retained state or an already reserved growth extent keeps its own layout.
-fn pending_cold_state(
-    previous: u32,
-    pending: u64,
-    query: impl FnOnce(u32) -> crate::Result<crate::model::StateLayout>,
-) -> crate::Result<Option<crate::model::StateLayout>> {
-    let wanted = pending.min(u64::from(u32::MAX)) as u32;
-    if wanted <= previous {
-        return Ok(None);
-    }
-    match query(wanted) {
-        Ok(layout) if layout.kv_tokens > previous => Ok(Some(layout)),
-        Ok(_) | Err(crate::Error::Capacity) => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
 /// Check and retain the same ordered asks for the first wait and its retry.
 unsafe fn wait_room(
     images: Option<&mut crate::engine::image_activation::Retained>,
@@ -173,55 +141,6 @@ unsafe fn wait_room(
     true
 }
 
-#[cfg(test)]
-mod pending_state_tests {
-    use super::pending_cold_state;
-    use crate::{model::StateLayout, Error};
-
-    #[test]
-    fn cold_capacity_uses_buffered_demand_before_allocating_the_first_pool() {
-        let selected = pending_cold_state(8192, 34793, |tokens| {
-            assert_eq!(tokens, 34793);
-            Ok(StateLayout {
-                kv_tokens: tokens,
-                kv_stride: 4096,
-                kv_bytes: 2 << 20,
-                input_bytes: 4096,
-                metadata_bytes: 4096,
-                metadata_source_bytes: 4096,
-                page_tokens: 1,
-            })
-        })
-        .unwrap()
-        .unwrap();
-        assert_eq!(selected.kv_tokens, 34793);
-        assert_eq!(selected.kv_bytes, 2 << 20);
-        for pending in [0, 8191, 8192] {
-            assert!(
-                pending_cold_state(8192, pending, |_| panic!("no new layout needed"))
-                    .unwrap()
-                    .is_none()
-            );
-        }
-    }
-
-    #[test]
-    fn cold_query_preserves_fixed_models_and_reports_actual_layout_errors() {
-        assert!(pending_cold_state(8192, 34793, |_| Err(Error::Capacity))
-            .unwrap()
-            .is_none());
-        assert!(matches!(
-            pending_cold_state(8192, 34793, |_| Err(Error::Invalid)),
-            Err(Error::Invalid)
-        ));
-        assert!(pending_cold_state(8192, u64::MAX, |tokens| {
-            assert_eq!(tokens, u32::MAX);
-            Err(Error::Capacity)
-        })
-        .unwrap()
-        .is_none());
-    }
-}
 
 impl Owner {
     /// The one Image pipeline, fed by startup and runtime catalogue requests.
@@ -1551,82 +1470,10 @@ impl Owner {
             if let (Some(Ok(code)), Some(Ok(space))) =
                 (self.native_code.as_mut(), self.gpu_space.as_mut())
             {
-                if self.restoring.is_some()
-                    && !graph_body
-                    && self.native_resources.is_none()
-                    && self.restore_growth.is_none()
-                {
-                    let pending = crate::engine::owner::registry::get(code.instance())
-                        .map(|instance| instance.pending_state_tokens())
-                        .unwrap_or(0);
-                    // A cold Image has no live KV to copy: the larger initial pool
-                    // pending demand prefers is optional, and refusing it keeps the
-                    // retained capacity (`pending_cold_state`).
-                    let reservation = code.model().and_then(|model| {
-                        pending_cold_state(
-                            self.restore_tokens,
-                            pending,
-                            |tokens| image::activation::resources::KvLayout::backed(model, tokens),
-                        )?
-                        .map_or(Ok(None), |state| {
-                            let layout = image::activation::resources::KvLayout::over(model, state)?;
-                            let first = native_kv_tier(code, layout);
-                            image::activation::resources::Resources::reserve_state_layout_in(
-                                layout, first,
-                            )
-                        })
-                    });
-                    match reservation {
-                        Ok(Some(state)) => {
-                            self.restore_tokens = state.tokens();
-                            self.restore_growth = Some(state);
-                        }
-                        Ok(None) => {
-                            // Keep the parked capacity and continue below. No
-                            // channel, original state or waiting Request was
-                            // surrendered to the declined optional growth.
-                        }
-                        Err(error) => {
-                            self.stages.set(Stage::ResourcesStarted);
-                            self.native_resources = Some(Err((error, None)));
-                            return;
-                        }
-                    }
-                }
-                // A first activation's KV that the Instance's VRAM share
-                // cannot hold beside its weights, rotary table and code is
-                // reserved in RAM before Resources start (design.md 6).
-                if !graph_body
-                    && self.native_resources.is_none()
-                    && self.restore_growth.is_none()
-                {
-                    let tokens = self.restore_tokens;
-                    let chosen = code
-                        .model()
-                        .and_then(|model| image::activation::resources::KvLayout::of(model, tokens));
-                    if let Ok(layout) = chosen {
-                        if native_kv_tier(code, layout) == crate::memory::Tier::Ram {
-                            match image::activation::resources::Resources::reserve_state_layout_in(
-                                layout,
-                                crate::memory::Tier::Ram,
-                            ) {
-                                Ok(Some(state)) => self.restore_growth = Some(state),
-                                Ok(None) => {
-                                    wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                                        suspended::Site::StateRam, 0,
-                                        layout.backing().map(|bytes| [(crate::memory::Tier::Ram,
-                                            crate::memory::Ask::kv(bytes, 2 << 20))].into_iter()), code.instance());
-                                    return;
-                                }
-                                Err(error) => {
-                                    self.stages.set(Stage::ResourcesStarted);
-                                    self.native_resources = Some(Err((error, None)));
-                                    return;
-                                }
-                            }
-                        }
-                    }
-                }
+                let pending = if self.restoring.is_some() && !graph_body {
+                    crate::engine::owner::registry::get(code.instance())
+                        .map_or(0, |instance| instance.pending_state_tokens())
+                } else { 0 };
                 // Admission and construction consume the same calculated
                 // state, metadata and preparation geometry, before taking
                 // any of the caller's reserved backing.
@@ -1636,6 +1483,7 @@ impl Owner {
                     space,
                     envelope::role_now_ns(),
                     self.restore_tokens,
+                    pending,
                     &mut self.restore_growth,
                     |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
                         suspended::Site::Resources, 0,

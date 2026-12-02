@@ -50,7 +50,6 @@ pub(crate) const ACCEPTANCE_RECORDS: usize = 3;
 pub(crate) enum Site {
     Upload,
     Code,
-    StateRam,
     Resources,
     Restore,
     Map,
