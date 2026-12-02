@@ -558,13 +558,12 @@ impl<'c> Code<'c> {
     pub(crate) fn parked(&self) -> bool {
         self.done && self.model.is_none()
     }
-    /// Actual charged module objects kept in VRAM; shared module slots are
-    /// empty and counted once. Staging/control RAM is not included here.
-    pub(crate) unsafe fn resident_modules(&self) -> Result<(usize, u64)> {
+    /// Bytes of the charged module objects kept in VRAM; shared module slots
+    /// are empty and counted once. Staging/control RAM is not included here.
+    pub(crate) unsafe fn resident_module_bytes(&self) -> Result<u64> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
-        let mut count = 0;
         let mut bytes = 0u64;
         for i in 0..self.layout.modules {
             if let Some(id) = (*self.slots.add(i)).id {
@@ -573,11 +572,10 @@ impl<'c> Code<'c> {
                 if object.location.tier != Tier::Vram {
                     return Err(Error::State);
                 }
-                count += 1;
                 bytes = bytes.checked_add(object.bytes).ok_or(Error::Capacity)?;
             }
         }
-        Ok((count, bytes))
+        Ok(bytes)
     }
     /// New state initialization follows both the retained modules' original
     /// upload and the current tensor upload. Reuse creates no synthetic fence.

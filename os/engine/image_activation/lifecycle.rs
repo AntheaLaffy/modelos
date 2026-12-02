@@ -672,8 +672,8 @@ impl Completed {
         let code = self
             .code
             .as_ref()
-            .and_then(|code| unsafe { code.resident_modules() }.ok())
-            .map_or(0, |(_, bytes)| bytes);
+            .and_then(|code| unsafe { code.resident_module_bytes() }.ok())
+            .unwrap_or(0);
         body.saturating_add(state).saturating_add(code)
     }
     /// Shed only an already-drained parked body's immutable staging. A new
