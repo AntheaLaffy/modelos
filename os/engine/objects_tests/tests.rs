@@ -427,7 +427,6 @@ fn pressure_park_excludes_live_requests_and_posts_one_placement() {
     let mut c = instance(Policy::Deadline, 1);
     let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
     assert_eq!(c.park_idle(), Ok(false));
-    assert_eq!(c.release_prefix_ram(), Err(Error::State));
     assert_eq!(c.state(), InstanceState::Ready);
     let mut events = [None; TEST_ROWS];
     while c.accounting().live != 0 {

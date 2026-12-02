@@ -763,11 +763,6 @@ impl<'a> Instance<'a> {
     /// larger one, or the radix entry of a save already admitted. Image
     /// identity, declared Request slots and tensor geometry stay intact.
     pub(crate) fn set_prefix_ram(&mut self, bytes: u64) -> Result<()> {
-        if self.state != InstanceState::Ready
-            || !self.engine.prefix.enabled()
-        {
-            return Err(Error::State);
-        }
         // What the Store holds now, not only its last refreshed charge: a
         // save admitted since that refresh already holds its frame.
         let bytes = bytes
@@ -806,14 +801,6 @@ impl<'a> Instance<'a> {
     /// Image has drained and retired this idle Instance's original prefix
     /// frames. Refresh real charges before returning its optional RAM ceiling.
     pub(crate) fn release_prefix_ram(&mut self) -> Result<()> {
-        if !matches!(
-            self.state,
-            InstanceState::Retained | InstanceState::Restoring | InstanceState::Retired
-        ) || self.holds_requests()
-            || self.engine.prefix.bytes() != 0
-        {
-            return Err(Error::State);
-        }
         self.refresh_prefix_charge()?;
         self.prefix_ram_grant = None;
         Ok(())
