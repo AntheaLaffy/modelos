@@ -572,8 +572,6 @@ pub struct Instance<'a> {
     /// What the owner has measured of this Instance's Steps. Empty means
     /// nothing is measured yet, so no route is chosen.
     pub(crate) costs: crate::engine::policy::Costs,
-    /// The placement table its policy object last wrote.
-    placement: crate::engine::policy::abi::Placement,
     /// Its policy object (`policy::loaded`): the default one from
     /// registration (`os/policy-default`) until the control port attaches
     /// another. It writes the placement, adaptive-tier and draft tables
@@ -603,8 +601,6 @@ pub struct Instance<'a> {
     waiting_deadline: u64,
     flight: Option<Flight>,
     budget: StepBudget,
-    pub(crate) activation: Option<u64>,
-    pub(crate) engine_activation: bool,
     batch: Table<Work>,
     output: Table<u32>,
     ready: Table<crate::engine::policy::batch::ReadyRequest>,
@@ -646,7 +642,7 @@ impl<'a> Instance<'a> {
                 (b"", self.image.identity().layout),
                 (b" state=", self.state as u64),
                 (b" live=", self.accounting.live),
-                (b" ticket=", self.activation.unwrap_or(0)),
+                (b" ticket=", self.placement_request().map_or(0, |p| p.ticket)),
                 (b" error=", error as u64),
                 (b" now_ns=", unsafe {
                     crate::platform::envelope::role_now_ns()
@@ -656,8 +652,6 @@ impl<'a> Instance<'a> {
         let _ = (label, error);
         self.flight = None;
         self.engine.discard_step();
-        self.activation = None;
-        self.engine_activation = false;
         for r in self.requests.iter_mut().flatten() {
             if !matches!(r.state, RequestState::Done | RequestState::Cancelled) {
                 r.state = RequestState::Cancelling;
@@ -677,8 +671,6 @@ impl<'a> Instance<'a> {
     /// its next Request wakes it from its Image.
     fn abandon_placement(&mut self) {
         self.engine.discard_step();
-        self.activation = None;
-        self.engine_activation = false;
         self.state = InstanceState::Retained;
     }
 
@@ -706,6 +698,7 @@ impl<'a> Instance<'a> {
         let b = image.bounds;
         let request_slots = workspace.slots;
         engine.bind_batch_storage(workspace.posted.as_mut_ptr(), workspace.slots);
+        engine.set_placement(policy.placement());
         core::ptr::addr_of_mut!((*storage).instance).write(instance);
         core::ptr::addr_of_mut!((*storage).image).write(image);
         core::ptr::addr_of_mut!((*storage).engine).write(engine);
@@ -716,7 +709,6 @@ impl<'a> Instance<'a> {
         core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Activating);
         core::ptr::addr_of_mut!((*storage).policy).write(policy);
         core::ptr::addr_of_mut!((*storage).costs).write(crate::engine::policy::Costs::default());
-        core::ptr::addr_of_mut!((*storage).placement).write(policy.placement());
         core::ptr::addr_of_mut!((*storage).loaded).write(loaded);
         core::ptr::addr_of_mut!((*storage).policy_inputs).write(Default::default());
         core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
@@ -734,8 +726,6 @@ impl<'a> Instance<'a> {
             prefill_batch: b.max_batch,
             decode_batch: b.max_batch,
         });
-        core::ptr::addr_of_mut!((*storage).activation).write(None);
-        core::ptr::addr_of_mut!((*storage).engine_activation).write(false);
         core::ptr::addr_of_mut!((*storage).batch).write(workspace.batch);
         core::ptr::addr_of_mut!((*storage).output).write(workspace.output);
         core::ptr::addr_of_mut!((*storage).ready).write(workspace.ready);
@@ -974,8 +964,7 @@ impl<'a> Instance<'a> {
         }
         self.engine.planned_slot = None;
         self.policy = policy;
-        self.placement = policy.placement();
-        self.engine.set_placement(self.placement);
+        self.engine.set_placement(policy.placement());
         Ok(())
     }
     /// Attach a policy object the control port loaded
@@ -1003,7 +992,7 @@ impl<'a> Instance<'a> {
     }
     /// The placement table this Instance's mechanism reads now.
     pub fn policy_table(&self) -> crate::engine::policy::abi::Placement {
-        self.placement
+        self.engine.table
     }
     /// Publish placement and adaptive-tier tables between Steps. Per-Request
     /// draft advice is handed to C4 when the next ready batch is selected.
@@ -1023,13 +1012,12 @@ impl<'a> Instance<'a> {
         // (not measured) and its PCIe share stays at the Image's.
         let link = 0;
         if let Some(next) = self.loaded.place(
-            self.placement,
+            self.engine.table,
             counters,
             link,
             native.map(|native| &**native),
             inputs,
         ) {
-            self.placement = next;
             self.engine.set_placement(next);
         }
     }
@@ -1069,7 +1057,7 @@ impl<'a> Instance<'a> {
     }
     /// The one park: from `from`, holding no Request and no placement.
     fn park_from(&mut self, from: InstanceState) -> Result<()> {
-        if self.state != from || self.holds_requests() || self.activation.is_some() {
+        if self.state != from || self.holds_requests() || self.placement_request().is_some() {
             return Err(Error::State);
         }
         self.post_park();
@@ -1126,8 +1114,7 @@ impl<'a> Instance<'a> {
         }
     }
     fn post_park(&mut self) {
-        self.activation = Some(self.engine.post_placement(false));
-        self.engine_activation = true;
+        self.engine.post_placement(false);
         self.state = InstanceState::Parking;
     }
     /// Record what the owner measured of this Instance's last Step, so
@@ -1150,10 +1137,9 @@ impl<'a> Instance<'a> {
     /// A newly bound model counts from zero, so its policy object starts
     /// over, from the Instance's policy's table. A refused mapping keeps the
     /// one that runs, with what it learned.
-    pub(crate) fn restart_placement(&mut self) -> crate::engine::policy::abi::Placement {
+    pub(crate) fn restart_placement(&mut self) {
         let _ = self.loaded.restart();
-        self.placement = self.policy.placement();
-        self.placement
+        self.engine.set_placement(self.policy.placement());
     }
     /// Post the engine's empty-batch placement Step that brings a `Retained` or
     /// `Activating` Instance back into service, invalidating prefix lookups first.
@@ -1184,7 +1170,7 @@ impl<'a> Instance<'a> {
         if !matches!(
             self.state,
             InstanceState::Retained | InstanceState::Activating
-        ) || self.activation.is_some()
+        ) || self.placement_request().is_some()
         {
             return Err(Error::State);
         }
@@ -1196,8 +1182,7 @@ impl<'a> Instance<'a> {
             self.loaded.route(&self.costs),
             Some(crate::engine::policy::SELECT_CPU)
         );
-        self.activation = Some(self.engine.post_placement(resident));
-        self.engine_activation = true;
+        self.engine.post_placement(resident);
         self.placement_order = PLACEMENTS.fetch_add(1, core::sync::atomic::Ordering::Relaxed) + 1;
         self.waiting_deadline = 0;
         self.state = InstanceState::Restoring;
@@ -1220,8 +1205,6 @@ impl<'a> Instance<'a> {
         match self.engine.poll_placement() {
             Ok(false) => Ok(false),
             Ok(true) => {
-                self.activation = None;
-                self.engine_activation = false;
                 self.state = if self.state == InstanceState::Parking {
                     InstanceState::Retained
                 } else {

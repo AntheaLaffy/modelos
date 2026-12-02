@@ -85,9 +85,11 @@ queued Round. Its device math/activation/fences are emulated. The original
 the retained reference; CPU cases or activation receipts cannot replace it.
 
 `Instance::park` and `activate` now post placement to the same Image owner.
-Placement keeps its ticket in that Instance until the actual disk/GPU/MMU
+Placement keeps its sole ticket in the Instance's `Gpu` until the actual disk/GPU/MMU
 Steps finish. The old model cannot admit work after detachment. Weight charges
 change only when backing retirement or re-activation has completed.
+The same `Gpu` holds the policy's host placement table, read directly by
+Instance policy hooks and Join and published to the bound model between Steps.
 
 The owner requests the ready Request counts and the Instance clamps them to
 its Image, rather than applying a fixed batch of 16. `owner_loop::pass` accepts

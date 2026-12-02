@@ -379,8 +379,7 @@ pub struct Gpu<'a> {
     pub(crate) copy_loan: Option<crate::gpu::copy::Loan<'a>>,
     pub(crate) prefix: crate::memory::tier::Store,
     placement: Option<Placement>,
-    /// The table the Instance's policy wrote last; the owner reads its
-    /// `prefill` bit when it picks each Step's prompt round.
+    /// The single host table its policy last wrote, also read by Join.
     pub(crate) table: crate::engine::policy::abi::Placement,
     /// The channel `unload` detached from this model, held for the rebuild a
     /// later `load` performs over the same retained Image stages. A park hands
@@ -618,7 +617,7 @@ impl<'a> Gpu<'a> {
         (read.saturating_sub(self.fill_base.0), copy.saturating_sub(self.fill_base.1))
     }
 
-    pub fn post_placement(&mut self, resident: bool) -> u64 {
+    pub fn post_placement(&mut self, resident: bool) {
         self.serial += 1;
         let ticket = self.serial;
         self.placement = Some(Placement {
@@ -626,7 +625,6 @@ impl<'a> Gpu<'a> {
             complete: false,
             error: None,
         });
-        ticket
     }
     pub fn poll_placement(&mut self) -> Result<bool> {
         let p = self.placement.as_ref().ok_or(Error::State)?;
@@ -716,8 +714,6 @@ impl<'a> crate::Instance<'a> {
     /// not `Failed`, so a later request wakes it.
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
     pub(crate) fn refuse_wake(&mut self) {
-        self.activation = None;
-        self.engine_activation = false;
         self.state = crate::InstanceState::Retained;
         self.engine.placement = None;
     }
@@ -737,8 +733,7 @@ impl<'a> crate::Instance<'a> {
         }
         self.engine.hold_model(native);
         // The bound model reads its Instance's policy table from the first Step.
-        let table = self.restart_placement();
-        self.engine.set_placement(table);
+        self.restart_placement();
         if let Err(error) = self.poll_placement() {
             let native = self.engine.native.take().unwrap();
             return Err((error, native.into_binding()));
@@ -766,8 +761,7 @@ impl<'a> crate::Instance<'a> {
         // A bound model installs its policy's table before its first Step
         // (design: "Policies produce tables ... the mechanism only reads
         // it"); a control request replaces it between Steps (`set_policy`).
-        let table = self.restart_placement();
-        self.engine.set_placement(table);
+        self.restart_placement();
         Ok(())
     }
 
