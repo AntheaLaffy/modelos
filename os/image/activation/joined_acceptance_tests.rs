@@ -10,7 +10,7 @@ use crate::{
     gpu::{
         self,
         channel::{Aliases, Channel, Pending},
-        execution::{GpuDevice, Key, Submission},
+        execution::{Key, Submission},
         page_tables::Mapping,
         program::Storage,
     },
@@ -200,7 +200,6 @@ pub(crate) unsafe fn accept(
         crate::gpu::channel::Engine::Compute,
     )
     .unwrap();
-    let device = GpuDevice::new(channel);
     let command = Box::leak(Box::new(owner.map_in(Tier::Ram, 0xe900000000, 4096)));
     let commands = Box::leak(Box::new([0u32; 128]));
     let signal = Box::leak(Box::new(UnsafeCell::new(0u32)));
@@ -212,21 +211,10 @@ pub(crate) unsafe fn accept(
     };
     let push = crate::memory::MemoryRegion::mapped(command, 0, 16);
     let submission = Submission::copy(key, push, signal, 1, command_maps);
-    let mover = crate::gpu::device::mover::Mover::new(
-        device,
-        command_maps,
-        commands,
-        command.virtual_address(),
-        signal,
-        command.virtual_address() + 1024,
-        Box::leak(Box::new([gpu::dma::DmaCopy {
-            source: 0,
-            destination: 0,
-            bytes: 0,
-            release: 0,
-            value: 0,
-        }])),
-        4096,
+    let mover = crate::gpu::device::mover::Mover::bind(
+        channel,
+        (memory::state::transfer::MappedRange::new(command, 0, 512), commands),
+        (memory::state::transfer::MappedRange::new(command, 1024, 4), signal),
     );
     let mut body = Body::joined_acceptance_fixture(parts, mover, submission, key, signal, 1);
     let mut resources = Resources::joined_acceptance_fixture(&mut body, model, uploaded);

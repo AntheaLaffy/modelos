@@ -238,17 +238,14 @@ impl<'c> Resources<'c> {
         }
         if self.mover.is_none() && step.node_count() == 1 && step.completed_node(0).is_ok() {
             self.taken = channel.take();
-            let retained = self.state_moves(Direction::Save)?;
-            let maps = &retained[..self.own() + MAPS];
+            self.state_moves(Direction::Save)?;
+            let mapping = self.mapping(3)?;
             let command = self.command.as_ref().ok_or(Error::State)?;
             let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
             self.mover = Some(crate::gpu::device::mover::Mover::over_command(
                 command,
                 channel,
-                retained,
-                core::slice::from_raw_parts_mut(self.copies, self.copy_capacity),
-                maps[self.own() + 3].virtual_address(),
-                ZERO_BYTES,
+                mapping,
             ));
             let moves = ptr::addr_of!(self.moves);
             let step = self.step.as_mut().ok_or(Error::State)?;
@@ -441,7 +438,7 @@ impl<'c> Resources<'c> {
     /// in one Step on the channel's copy engine (`gpu::device::mover`).
     /// The state spans' Moves, one a span between the state object and its
     /// place in the RAM backup, and the mappings they resolve through.
-    unsafe fn state_moves(&mut self, direction: Direction) -> Result<&'static [&'static Mapping]> {
+    unsafe fn state_moves(&mut self, direction: Direction) -> Result<()> {
         self.fill_refs()?;
         let backup = self.mapping(MAPS)?;
         // The backup's Mapping follows the KV's other extents' (`fill_refs`).
@@ -458,7 +455,18 @@ impl<'c> Resources<'c> {
             }, m.region(backup.owner(), backup.object_offset(), backup.bytes()), direction, moves)
         })
         .map_err(|_| Error::Invalid)?;
-        Ok(retained)
+        let mut next = 0;
+        for slot in &mut self.moves[..plan.count] {
+            let movement = slot.take().unwrap();
+            let start = next;
+            for copy in CopyOperands::project(&movement, retained.iter().copied(), ZERO_BYTES)
+                .map_err(|_| Error::Invalid)? {
+                self.copies.add(next).write(copy);
+                next += 1;
+            }
+            *slot = Some(movement.listed(self.copies.add(start) as u64, (next - start) as u32));
+        }
+        Ok(())
     }
     /// The restore's Moves as nodes of the body's activation Step, after
     /// the pieces its Upload copied there, on the same copy engine; the
@@ -467,8 +475,7 @@ impl<'c> Resources<'c> {
         &mut self,
         body: &mut crate::image::activation::body::Body,
     ) -> Result<()> {
-        let retained = self.state_moves(Direction::Restore)?;
-        body.gpu.as_mut().ok_or(Error::State)?.set_extra(retained);
+        self.state_moves(Direction::Restore)?;
         let moves = ptr::addr_of!(self.moves);
         for index in 0..self.state_layout()?.count {
             let plan: &'static crate::memory::Move =

@@ -147,8 +147,10 @@ case exercises actual Memory/PageTables/MMIO adapters with an emulated fence;
 it is not a physical GPU retirement receipt. `frame_layout` returns typed GPU errors and
 is called by the snapshot's composition owner, never from Memory.
 
-`device::mover::Mover` executes both mapped-object Moves and producer-written
-COPY operand lists through one batch encoder, channel post and ticket collector.
+`device::mover::Mover` executes COPY operand lists through one batch encoder,
+channel post and ticket collector. Upload and retained-state owners project
+their mapped-object Moves into those same operands before appending their nodes;
+each list stays with its original owner through the Move's fence.
 The Step retains the producer, independent channel lease, command storage and
 release alias until drainage; an empty list still produces exactly one completion.
 Stage Programs retain their existing Submission and device timing.

@@ -101,6 +101,30 @@ pub struct CopyOperands {
 }
 
 impl CopyOperands {
+    /// Project a retained Move before its owner appends it to a Step. The
+    /// owner stores these operands and keeps both mapped backings until drainage.
+    pub(crate) fn project<'a>(
+        plan: &crate::memory::Move,
+        mappings: impl Iterator<Item = &'a crate::gpu::page_tables::Mapping> + Clone,
+        chunk: u64,
+    ) -> Result<impl Iterator<Item = Self>> {
+        let object = plan.object();
+        let address = |location: crate::memory::Location| {
+            mappings.clone().find_map(|map| {
+                let backing = unsafe { crate::platform::objects::with_memory(|m| m.get(map.object())) }.ok()?;
+                let inside = location.address.checked_sub(backing.location.address + map.object_offset())?;
+                (backing.location.tier == location.tier && inside + object.bytes <= map.bytes())
+                    .then_some(map.virtual_address() + inside)
+            }).ok_or(Error::Invalid)
+        };
+        let source = address(object.location)?;
+        let destination = address(plan.destination())?;
+        Ok((0..object.bytes).step_by(chunk as usize).map(move |offset| Self {
+            source: source + offset,
+            destination: destination + offset,
+            bytes: (object.bytes - offset).min(chunk) as u32,
+        }))
+    }
     pub(crate) fn with_release(self, release: u64, value: u32) -> DmaCopy {
         let Self { source, destination, bytes } = self;
         DmaCopy { source, destination, bytes, release, value }

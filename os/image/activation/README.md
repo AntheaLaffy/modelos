@@ -43,8 +43,10 @@ Program list, and retirement releases it after its Code users.
 Both parsed formats transfer through `Activation::take_parts`; their registered
 Instance and source reader have one handoff. Binding moves the completed stage
 owners directly into Resident before the same owner advances the catalogue.
-Code and Resources borrow Body's Step and Mover directly for node submission;
-the retained lifecycle maps and publishes the model's RamTier directly, with
+Code and Resources borrow Body's Step and Mover directly for node submission.
+Upload and retained state write each Move's COPY operands into their charged
+descriptor storage before appending nodes.
+The retained lifecycle maps and publishes the model's RamTier directly, with
 no Body forwarding port. The park Step appends its state Moves where it owns
 the mapped backup and channel, using the same span layout for completion. Room
 readiness belongs to the saved allocation plan across suspension and wake.

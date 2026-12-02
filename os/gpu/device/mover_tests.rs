@@ -9,7 +9,8 @@ use crate::{
         page_tables::{PageTables, Quiescent},
         simulated::Mmu,
     },
-    memory::{CoherentRam, MemoryRegion, Tier},
+    memory::{CoherentRam, Location, MemoryRegion, Tier},
+    platform::objects,
     step::{Node, Status, Step},
 };
 
@@ -83,6 +84,10 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             objects::with_memory(|memory| memory.copy_range(&disk_bytes, &mut source)).unwrap();
         let upload =
             objects::with_memory(|memory| memory.copy_range(&source, &mut target)).unwrap();
+        let copies: std::vec::Vec<_> = CopyOperands::project(&upload, live.iter().copied(), 1024)
+            .unwrap().collect();
+        assert_eq!(copies.len(), 4);
+        let upload = upload.listed(copies.as_ptr() as u64, copies.len() as u32);
         let mut step = Step::open(7, &[]).unwrap();
         step.append(Node {
             device: 0,
@@ -112,25 +117,12 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             crate::gpu::channel::Engine::Compute,
         )
         .unwrap();
-        let device = GpuDevice::new(channel);
         let commands = core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), 128);
         let signal = &*command.pointer().add(1024).cast::<UnsafeCell<u32>>();
-        let mut copies = [DmaCopy {
-            source: 0,
-            destination: 0,
-            release: 0,
-            bytes: 0,
-            value: 0,
-        }; 4];
-        let mut mover = Mover::new(
-            device,
-            &live,
-            commands,
-            maps[2].virtual_address(),
-            signal,
-            maps[2].virtual_address() + 1024,
-            &mut copies,
-            1024,
+        let mut mover = Mover::bind(
+            channel,
+            (MappedRange::new(&maps[2], 0, 512), commands),
+            (MappedRange::new(&maps[2], 1024, 4), signal),
         );
         let node = step
             .append(Node {
@@ -148,14 +140,17 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         // Execute only addresses that the actual CE packet maps. Before the
         // fix the destination aliases the first mapping's unmapped VA gap.
         assert!(core::ptr::eq(mover.push.mapping(), &maps[2]));
-        for copy in &mover.copies[..4] {
+        let mut expected = [0; 128];
+        let words = dma::encode_batch(copies.iter().map(|copy| copy.with_release(mover.release, 1)), false, &mut expected).unwrap();
+        assert_eq!(&mover.commands[..words], &expected[..words]);
+        for copy in &copies {
             let from = mmu.translate(root, copy.source).expect("source VA must be mapped");
             let to = mmu.translate(root, copy.destination).expect("target VA must be mapped");
             assert_eq!(from.address - source.address(), to.address - target.address());
             ptr::copy_nonoverlapping(from.address as *const u8, to.address as *mut u8, copy.bytes as usize);
         }
         assert!(mover.poll().unwrap().is_none(), "all transfers still owe their final SYS release");
-        let release = mmu.translate(root, mover.copies[3].release).unwrap();
+        let release = mmu.translate(root, mover.release).unwrap();
         (release.address as *mut u32).write_volatile(1);
         mover = mover.into_device().err().unwrap();
         step.complete(1, mover.poll().unwrap().unwrap()).unwrap();
@@ -165,6 +160,14 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             core::slice::from_raw_parts(target.pointer(), 4096),
             core::slice::from_raw_parts(disk_bytes.pointer(), 4096)
         );
+        let terminated = [CopyOperands { source: 0, destination: 0, bytes: 0 }, copies[0]];
+        for plan in [crate::memory::Move::EMPTY,
+            crate::memory::Move::EMPTY.listed(terminated.as_ptr() as u64, 2)] {
+            let ticket = Ticket { step: 7, op: 2 };
+            assert_eq!(mover.post(ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Accepted));
+            assert_eq!(mover.poll().unwrap().unwrap().ticket, ticket);
+            assert!(mover.poll().unwrap().is_none());
+        }
         // A stage Program retains its reports and final fence between Moves.
         let key = crate::gpu::execution::Key { program: 7, segment: 1, bindings: 7 };
         let reports = &*command.pointer().add(2048).cast::<[UnsafeCell<u64>; 4]>();
@@ -178,6 +181,17 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         ).with_timing(timing));
         let program = Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings };
         let ticket = Ticket { step: 8, op: 0 };
+        let mut share = crate::gpu::channel::Share { outstanding: 3, views: 2 };
+        mover.device.channel.attach(&mut share);
+        let put = mover.device.channel().put();
+        for _ in 0..2 {
+            assert_eq!(mover.post(ticket, &program, &[]), Ok(Posted::Busy));
+            assert_eq!(mover.device.prepared().unwrap().key(), key);
+            assert!(mover.gpu.is_none());
+            assert!(mover.poll().unwrap().is_none());
+            assert_eq!(mover.device.channel().put(), put);
+        }
+        share.outstanding = 0;
         assert_eq!(mover.post(ticket, &program, &[]), Ok(Posted::Accepted));
         assert!(mover.poll().unwrap().is_none(), "reports do not complete the Program");
         assert_eq!(mover.post(ticket, &Op::Move { plan: &upload }, &[]), Ok(Posted::Busy));

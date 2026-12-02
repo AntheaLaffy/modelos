@@ -11,6 +11,8 @@ borrows charged descriptors, commands and coherent release. Neither selects
 models or placement, allocates Objects, submits work, or polls devices.
 Dependencies are the original CUBIN ABI, entry/launch/DMA encoders and fenced
 Mapping owners. Model adapters own argument semantics and source admission.
+`CopyOperands::project` projects an owner's retained Move through its fenced
+Mappings; owners store those operands through the enclosing Step's drainage.
 Recorder construction and storage, relocation, timing and descriptor-upload
 setup return values directly. Encoding and sealing retain their real errors.
 `Timing::after_mapping` and `BoundProgram::submission` also return their values

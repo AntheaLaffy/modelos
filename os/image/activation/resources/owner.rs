@@ -23,7 +23,8 @@ use crate::{
         space::{Reservation, Space},
     },
     gpu::{
-        dma::{self, DmaCopy},
+        dma,
+        program::CopyOperands,
         entry::DriverWindows,
         execution::{GpuDevice, Key, Submission},
         launch::LocalStorage,
@@ -93,7 +94,7 @@ impl Metadata {
             (retained, size_of::<&Mapping>(), align_of::<&Mapping>()),
             (entries, size_of::<Entry>(), align_of::<Entry>()),
             (functions, size_of::<Function>(), align_of::<Function>()),
-            (copies, size_of::<DmaCopy>(), align_of::<DmaCopy>()),
+            (copies, size_of::<CopyOperands>(), align_of::<CopyOperands>()),
             (1, size_of::<Option<Pool>>(), align_of::<Option<Pool>>()),
             (1, size_of::<Option<PoolSource>>(), align_of::<Option<PoolSource>>()),
             (usize::from(experts), size_of::<HeldExperts>(), align_of::<HeldExperts>()),
@@ -848,7 +849,7 @@ pub(crate) struct Resources<'c> {
     refs: *mut &'static Mapping,
     entries: *mut Entry<'static>,
     functions: *mut Function<'static>,
-    copies: *mut DmaCopy,
+    copies: *mut CopyOperands,
     model: &'static dyn Model<'static>,
     uploaded: &'static Uploaded<'static, 'static>,
     upstream: &'static [&'static Mapping],
@@ -1185,12 +1186,10 @@ impl<'c> Resources<'c> {
             self.slots.add(i).write(Allocation::new());
         }
         for i in 0..self.copy_capacity {
-            self.copies.add(i).write(DmaCopy {
+            self.copies.add(i).write(CopyOperands {
                 source: 0,
                 destination: 0,
-                release: 0,
                 bytes: 0,
-                value: 0,
             });
         }
         // NativeContext v2 contains no driver windows. Lease new disjoint 4GiB
@@ -1783,12 +1782,10 @@ impl<'c> Resources<'c> {
             let mut offset = 0;
             while offset < bytes {
                 let count = (bytes - offset).min(ZERO_BYTES) as u32;
-                copies.add(next).write(DmaCopy {
+                copies.add(next).write(CopyOperands {
                     source: maps[own + 2].virtual_address(),
                     destination: destination + offset,
-                    release,
                     bytes: count,
-                    value: 1,
                 });
                 offset += count as u64;
                 next += 1;
@@ -1808,7 +1805,7 @@ impl<'c> Resources<'c> {
         let words = dma::encode_batch(
             core::slice::from_raw_parts(self.copies, next)
                 .iter()
-                .copied(),
+                .map(|copy| copy.with_release(release, 1)),
             false,
             core::slice::from_raw_parts_mut(
                 command.pointer().cast::<u32>(),

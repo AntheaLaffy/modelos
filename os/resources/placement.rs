@@ -93,9 +93,10 @@ impl Move {
         self.release = release;
         self
     }
-    /// Declared at recording: the copies are the `capacity` operands at `list`
-    /// (a CPU address), ended by a zero-byte entry. The producer writes them
+    /// Declared at recording: up to `capacity` operands at `list` (a CPU
+    /// address), with a zero-byte entry ending the list early. The producer writes them
     /// before it publishes, so the post reads what it selected.
+    /// GPU Moves use this list; object/destination retain the Memory plan.
     pub fn listed(mut self, list: u64, capacity: u32) -> Self {
         self.list = (list, capacity);
         self

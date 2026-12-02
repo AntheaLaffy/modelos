@@ -8,7 +8,7 @@ use crate::{
     gpu::device::{channels::Taken, slots::SlotStep, space::Space},
     resources::SlotBatch,
     gpu::{
-        dma::DmaCopy,
+        program::CopyOperands,
         execution::GpuDevice,
         page_tables::Mapping,
     },
@@ -131,8 +131,8 @@ pub struct Upload<'c> {
     command: Option<MemoryRegion<CoherentRam>>,
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
-    copies: *mut DmaCopy,
-    copy_count: usize,
+    /// Next unused operand in this upload's charged descriptor storage.
+    copies: *mut CopyOperands,
     taken: Option<Taken<'c>>,
     device: Option<GpuDevice<'static, 'c>>,
     mapped: usize,
@@ -282,7 +282,6 @@ impl<'c> Upload<'c> {
         let queue = taken.id;
         let rm_handle = taken.rm_handle;
         let compute = taken.compute;
-        let copy_count = usize::from(cache.is_some());
         let mut this = Self {
             cache,
             ranges,
@@ -298,7 +297,6 @@ impl<'c> Upload<'c> {
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             copies: ptr::null_mut(),
-            copy_count,
             taken: Some(taken),
             device: None,
             mapped: 0,
@@ -336,7 +334,16 @@ impl<'c> Upload<'c> {
     unsafe fn prepare(&mut self, body: &Body, space: &mut Space<'_>) -> Result<()> {
         let external = self.cache.as_ref().map_or(&[][..], |cache| cache.mappings);
         let count = if self.cache.is_some() {
-            1 // One cache chunk or placed bank at a time.
+            let mut count = self.moves.capacity();
+            for chunk in &body.resident.layout()[..body.resident.vram()] {
+                count += chunk.bytes.div_ceil(u32::MAX as u64).saturating_sub(1) as usize;
+            }
+            let mut bank = 0;
+            while let Some(movement) = bank_move(body, external, bank)? {
+                count += movement.object().bytes.div_ceil(u32::MAX as u64).saturating_sub(1) as usize;
+                bank += 1;
+            }
+            count
         } else {
             let mut count = 0usize;
             for kind in [NativePart::Weights, NativePart::Rotary] {
@@ -352,7 +359,8 @@ impl<'c> Upload<'c> {
             // Every target boundary may split one additional source copy.
             count + MAX_TARGETS
         };
-        let words = count
+        let words = if self.cache.is_some() { 1 } else { count };
+        let words = words
             .checked_mul(11)
             .and_then(|n| n.checked_add(6))
             .filter(|n| *n < (1 << 21))
@@ -378,8 +386,8 @@ impl<'c> Upload<'c> {
         let (copies, end) = region(
             end,
             count,
-            size_of::<DmaCopy>(),
-            align_of::<DmaCopy>(),
+            size_of::<CopyOperands>(),
+            align_of::<CopyOperands>(),
         )?;
         let (sources, end) = region(
             end,
@@ -400,7 +408,6 @@ impl<'c> Upload<'c> {
         self.refs = base.add(refs).cast();
         self.copies = base.add(copies).cast();
         self.sources = base.add(sources).cast();
-        self.copy_count = count;
         for i in 0..self.map_count {
             self.slots.add(i).write(Allocation::new());
         }
@@ -588,7 +595,6 @@ impl Upload<'static> {
             self.device = mover.into_device().ok();
             return Err((Error::State, None));
         }
-        body.gpu.as_mut().ok_or((Error::State, None))?.set_live(live);
         self.fence = Some(id);
         Ok(())
     }
@@ -608,7 +614,6 @@ impl Upload<'static> {
             let residency = cache.source.as_mut().unwrap();
             if cache.node.is_none() {
                 if !residency.poll(space)? { return Ok(false); }
-                body.gpu.as_mut().unwrap().set_extra(residency.mappings()?);
                 let target = super::residency::bank_mapping(body, cache.mappings, slot);
                 let movement = objects::with_memory(|m| target_moves(m, &source.payload,
                     &mut [m.region(target.owner(), target.object_offset(), target.bytes())], offset))
@@ -619,7 +624,6 @@ impl Upload<'static> {
                 return Ok(false);
             }
             if !body.gpu_node_done(cache.node.unwrap()) { return Ok(false); }
-            body.gpu.as_mut().unwrap().set_extra(&[]);
             if !residency.retire(space)? { return Ok(false); }
             cache.source = None;
             cache.node = None;
@@ -698,7 +702,17 @@ impl Upload<'static> {
         if self.moves.len() == self.moves.capacity() {
             return Err(Error::Capacity);
         }
-        self.moves.push(movement);
+        let live = if self.cache.is_some() { self.cache_mappings()? } else { self.live()? };
+        let extra = self.cache.as_ref().and_then(|c| c.source.as_ref())
+            .map(|source| source.mappings()).transpose()?.unwrap_or(&[]);
+        let mut count = 0;
+        for copy in CopyOperands::project(&movement, live.iter().chain(extra).copied(), u32::MAX as u64)
+            .map_err(|_| Error::Invalid)? {
+            self.copies.add(count).write(copy);
+            count += 1;
+        }
+        self.moves.push(movement.listed(self.copies as u64, count as u32));
+        self.copies = self.copies.add(count);
         let plan: &'static memory::Move = &*self.moves.as_ptr().add(self.moves.len() - 1);
         let node = body.append_gpu(plan)?;
         self.nodes.push(node);
@@ -764,7 +778,6 @@ impl Upload<'static> {
                 self.first_post.get_or_insert(now);
             }
         }
-        body.gpu.as_mut().ok_or(Error::State)?.set_live(live);
         if self.cache.is_some() {
             body.step_pass()?;
             if !self.feed_reads(body, space)? || body.current != body.count || !self.feed_cache(body)? {
@@ -864,22 +877,19 @@ impl Upload<'static> {
         Ok(core::slice::from_raw_parts(self.refs, self.mapped))
     }
     /// The channel's copy engine over this upload's command buffer (mapped
-    /// at `live[push_at]`), and copies.
+    /// at `live[push_at]`).
     unsafe fn mover(
         &mut self,
         live: &'static [&'static Mapping],
         push_at: usize,
     ) -> Result<crate::gpu::device::mover::Mover<'static, 'static>> {
         let command = self.command.as_ref().ok_or(Error::State)?;
-        let push = live.get(push_at).ok_or(Error::State)?.virtual_address();
+        let mapping = live.get(push_at).ok_or(Error::State)?;
         let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
         Ok(crate::gpu::device::mover::Mover::over_command(
             command,
             channel,
-            live,
-            core::slice::from_raw_parts_mut(self.copies, self.copy_count),
-            push,
-            u32::MAX as u64,
+            mapping,
         ))
     }
     /// Piece `index` as a Memory Move: from its RAM backing at the piece's
