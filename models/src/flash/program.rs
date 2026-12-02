@@ -24,12 +24,9 @@ pub use modelos_core::image::modules::{Entry, Function, Registry};
 
 pub struct Program<'a, 'image> {
     _model: &'a Model<'image>,
-    pub(super) exchange: Option<[&'a Mapping; 2]>,
-    registry: Registry<'a>,
     pub(super) storage: Storage<'a>,
     recording: Recording,
     key: Key,
-    operands: &'a [&'a Mapping],
     /// Token and raw-residual COPY ports emitted by the original MTP lowering.
     pub(super) mtp_inputs: [Option<(CopySlot, MappedRange<'a>)>; 2],
 }
@@ -143,6 +140,8 @@ impl<'a, 'image> Program<'a, 'image> {
         self.storage
     }
     /// # Safety
+    /// `mappings` is the Instance's retained command, code, operand and worker
+    /// mappings in this Channel's Space, all held through the whole Step.
     /// Publish the complete staged bytes through real coherent aliases or a
     /// completed upload. signal_cpu is the exact coherent signal alias. All
     /// inputs are initialized before their first reader. With an exchange,
@@ -161,26 +160,6 @@ impl<'a, 'image> Program<'a, 'image> {
     where
         'a: 'b,
     {
-        for required in [
-            self.storage.descriptors.mapping(),
-            self.storage.push.mapping(),
-            self.storage.signal.mapping(),
-        ]
-        .into_iter()
-        .chain(self.registry.code_mappings())
-        .chain(self.operands.iter().copied())
-        {
-            if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
-                return Err(modelos_core::Error::Invalid);
-            }
-        }
-        if let Some(flags) = self.exchange {
-            for mapping in flags {
-                if !mappings.iter().any(|m| core::ptr::eq(*m, mapping)) {
-                    return Err(modelos_core::Error::Invalid);
-                }
-            }
-        }
         // Passed-through packets may contain compute without contributing to
         // the composed kernel count. Only an entirely copy-only recording can
         // use an inherited copy context; mixed Programs keep the compute role.
@@ -356,7 +335,6 @@ impl<'image> Model<'image> {
         storage: &mut Option<Storage<'a>>,
         key: Key,
         batch: &[Work],
-        operands: &'a [&'a Mapping],
         encode: impl FnOnce(&mut Sequence<'_>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
         // The functions are exactly this Image's three import providers, each
@@ -394,12 +372,9 @@ impl<'image> Model<'image> {
         let recording = sequence.finish()?;
         Ok(Program {
             _model: self,
-            exchange: None,
-            registry,
             storage: storage.take().unwrap(),
             recording,
             key,
-            operands,
             mtp_inputs: [None; 2],
         })
     }

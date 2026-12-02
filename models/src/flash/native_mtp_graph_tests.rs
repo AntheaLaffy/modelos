@@ -435,8 +435,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         }
                         assert_eq!(p.recording().copies, if mode == 0 { 0 } else { 3 }, "mode={mode}");
                         assert!(unsafe { p.submission(&maps) }.is_ok());
-                        assert!(unsafe { p.submission(&maps[..maps.len() - 1]) }.is_err());
-                        assert!(unsafe { p.submission(&maps[state_refs.len()..]) }.is_err());
                     }
                 }
             }
@@ -541,8 +539,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             assert_eq!(p.recording().kernels, full_kernels + 1); // original dense iota
             assert_eq!(p.recording().copies, 3);
             assert!(unsafe { p.submission(&maps) }.is_ok());
-            assert!(unsafe { p.submission(&maps[..maps.len() - 1]) }.is_err());
-            assert!(unsafe { p.submission(&maps[state_refs.len()..]) }.is_err());
             let full_descriptors = p.descriptor_bytes().to_vec();
             let full_push = p.push_words().to_vec();
             let suffix = if w.draft_options().unwrap().rotate_cache {
@@ -574,7 +570,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             assert_eq!(front.recording().kernels, full_kernels + 1 - suffix);
             assert_eq!(front.recording().copies, 3); // inputs only; no head counter reader
             assert!(unsafe { front.submission(&maps) }.is_ok());
-            assert!(unsafe { front.submission(&maps[..maps.len() - 1]) }.is_err());
             let front_descriptors = front.descriptor_bytes().to_vec();
             let front_push = front.push_words().to_vec();
             // The unrelated held Work deliberately comes first at cell30;

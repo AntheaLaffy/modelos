@@ -1516,7 +1516,7 @@ impl<'image> Model<'image> {
     ) -> gpu::Result<Program<'a, 'image>> {
         let mtp_inputs = core::cell::Cell::new([None; 2]);
         let mut program = self
-            .record_sequence(registry, storage, key, batch, operands, |sequence| {
+            .record_sequence(registry, storage, key, batch, |sequence| {
                 if let Some(flag) = copied {
                     sequence.wait_external(flag)?;
                 }
@@ -1547,12 +1547,6 @@ impl<'image> Model<'image> {
                 Ok(())
             })?;
         program.mtp_inputs = mtp_inputs.get();
-        // The plan borrows its coherent flags for the Program's entire lifetime;
-        // their mappings are also among the retained operands checked above.
-        program.exchange = plans
-            .iter()
-            .find_map(|p| p.exchange)
-            .map(|cpu| [cpu.h.range().mapping(), cpu.x.range().mapping()]);
         Ok(program)
     }
 }
