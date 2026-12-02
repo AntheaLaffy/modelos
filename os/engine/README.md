@@ -19,6 +19,7 @@ The server owns admission/transport and calls it between input and output.
 Request lifecycle eligibility and circular slot traversal share the same helpers
 across admission, scheduling, deadlines and completion polling.
 Ready counts and batch selection share the committed-output lookup and Request phase.
+Requests read committed outputs directly from their bound Native runtime.
 The pass polls original in-flight Instances, refreshes their actual channel
 ownership, then submits real ranked work, including the first idle Step.
 Missing or overflowed owners forbid dispatch. Counters report accepted

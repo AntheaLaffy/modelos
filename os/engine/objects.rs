@@ -1566,7 +1566,8 @@ impl<'a> Instance<'a> {
         ready
     }
     fn request_ready(&self, request: &Request) -> bool {
-        request.ready() && self.engine.committed_output(Work { count: 1, ..request.work() })
+        request.ready() && self.engine.native.as_ref().map_or(Ok(None), |native|
+            native.committed_output(Work { count: 1, ..request.work() }))
             .is_ok_and(|token| token.is_none())
     }
     /// Limits may be updated while a Step runs; only its successor sees them.
@@ -1880,10 +1881,10 @@ impl<'a> Instance<'a> {
                 else {
                     continue;
                 };
-                let Some(token) = self.engine.committed_output(Work {
+                let Some(token) = self.engine.native.as_ref().map_or(Ok(None), |native| native.committed_output(Work {
                     count: 1,
                     ..r.work()
-                })?
+                }))?
                 else {
                     continue;
                 };
@@ -2121,12 +2122,11 @@ impl<'a> Instance<'a> {
                     r.restoring.is_some()
                         || r.state == RequestState::Cancelling
                         || (r.ready()
-                            && self
-                                .engine
-                                .committed_output(Work {
+                            && self.engine.native.as_ref().map_or(Ok(None), |native|
+                                native.committed_output(Work {
                                     count: 1,
                                     ..r.work()
-                                })
+                                }))
                                 .map_or(true, |token| token.is_some()))
                 }))
     }
