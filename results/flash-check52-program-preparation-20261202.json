@@ -1,0 +1,104 @@
+{
+  "observed_commit": "8aae79a99",
+  "last_completed_reference": "db911a90f",
+  "path_comparison": "results/flash-first-step-last-good-20261202.json (17b0aa07d)",
+  "host_baseline_commit": "d64cc1af3",
+  "synced_parent_commit": "17b3167cf",
+  "device_observations": {
+    "job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796252413675729743",
+    "image": "/local-nvme/model-disks/flash-parts.raw",
+    "image_publication_commit": "eec918865",
+    "disk_loads": 1083,
+    "program_banks": 0,
+    "arena_lookup_error": 2,
+    "module_entries": 527,
+    "callable_functions": 3,
+    "catalogue_retained_count": 2,
+    "steps_submitted": 0,
+    "termination_signal": 15,
+    "sources": [
+      "guest/eval-boot.log",
+      "done.json"
+    ]
+  },
+  "program_source": {
+    "explanation": "No program-bank arena is allocated because the directory declares zero banks. The retained directory suffix supplies 530 ELF Program entries to the existing Code module upload. The arena lookup reports State (2); it does not determine Code readiness.",
+    "source": [
+      "os/image/directory.rs:program_payload",
+      "os/image/activation/body.rs:prepare,allocate_arena,programs,program_payload",
+      "os/image/activation/code.rs:device_requests"
+    ]
+  },
+  "identified_defect": {
+    "name": "Graph residency omits fixed C7 descriptor backing from remaining VRAM demand",
+    "preview": "Body remaining_device_requests includes Code, state/local/metadata and Acceptance workspace, but Resources device_requests omits PrepareRequirements VRAM backing.",
+    "allocation": "Resources new_for_tokens packs and allocates C7 descriptors before Acceptance allocates its contiguous workspace. Optional bank/cache placement can consume the extent needed by both.",
+    "catalogue_relation": "At AcceptanceStarted a room refusal can pass the drained stages through yield_room/retain_stages and start_next_image. exhausted loaded counts Retained entries, including suspensions; it does not imply that the second Instance has bound execution.",
+    "reference_difference": "db911a90f Acceptance device_bytes requests workspace and descriptor targets together. Current C7 allocates the descriptor target earlier in Resources. The cold remaining-demand projection must include that same packed backing.",
+    "fix": "Resources device_requests uses its existing PrepareRequirements::from_layout packing with the Code-inspected largest constant bank, and returns the descriptor ask before the Acceptance workspace. Body reserves one extra request slot and drops the program-arena diagnostic.",
+    "device_attribution_limit": "The guest log contains no free-range ledger or named suspension receipt. The host reproduction establishes the omitted-demand defect; the queued device check establishes activation and first-Step progress with the correction."
+  },
+  "host_reproduction": {
+    "image": "/local-nvme/model-disks/flash-parts.raw",
+    "configuration": "Real Flash Factory and original ELF metadata; 170 compute units; production graph declarations over the retained Image payload. No device started.",
+    "program_count": 530,
+    "program_banks": 0,
+    "largest_constant_bytes": 2272,
+    "compiled_local_bytes_per_thread": 96,
+    "rounded_module_vram_bytes": 125829120,
+    "model_state_logical_bytes": 4119445504,
+    "workspace_logical_bytes": 2161791744,
+    "argument_frame_bytes": 367259648,
+    "c7_descriptor_bytes": 436457472,
+    "fragmentation_case": "Controlled numerical ObjectMemory ledger, not a capture of the guest free-range list: prior state/local/metadata extent plus one workspace+256MiB hole and a separate descriptor-128MiB hole. Total bytes suffice; ordering and contiguous extent shape matter.",
+    "before": {
+      "preview": "Ready",
+      "workspace_after_c7_allocation": "NeedsRoom(Vram)",
+      "assertion": "failed"
+    },
+    "after": {
+      "preview": "NeedsRoom(Vram)",
+      "workspace_after_c7_allocation": "NeedsRoom(Vram)",
+      "assertion": "passed"
+    },
+    "probe": "A temporary extension of the existing C7 handoff test exposes the private Resources projection for the host probe only; repository API visibility and the original test are restored after recording the result.",
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-2329-flash-check52/verification/",
+    "logs": [
+      "baseline-installed-exact.log",
+      "reproduction.log",
+      "reproduction.patch",
+      "fixed-reproduction.log",
+      "fixed-probe.patch"
+    ]
+  },
+  "image_publication": "No Image rebuild is required for this source correction; the existing Image and raw captures are retained.",
+  "device_validation": "Queued Flash validation must establish activation binding, first Step, original output and request completion, plus COPY/worker/Commit/GPU fence drainage. No post-fix device measurement is recorded here.",
+  "production_code_delta": -7,
+  "test_code_delta": 0,
+  "validation": {
+    "status": "passed",
+    "compilation": [
+      "os --no-run --lib --tests",
+      "os --features kernel --no-run --lib --tests",
+      "models --no-run --lib --tests",
+      "models --features kernel --no-run --lib --tests"
+    ],
+    "real_role": "release x86_64-unknown-none, build-std core/alloc/compiler_builtins and compiler-builtins-mem",
+    "focused_per_configuration": {
+      "activation_body_code_plan": 22,
+      "flash_composition_native_execution_and_c7": 5,
+      "installed_flash_c7": 1,
+      "failures": 0
+    },
+    "baseline_comparison": "The 22 OS and 4 model tests have identical names and outcomes in ordinary/kernel configurations; the additional existing C7 handoff test passes in both configurations and against the installed Flash Image. Its ordinary baseline also passed before the correction.",
+    "test_source_delta": 0,
+    "logs": [
+      "final-checks.json",
+      "comparison.json",
+      "baseline-checks.json",
+      "synced-checks.json",
+      "rebase-final.log"
+    ],
+    "synced_status": "passed: all four compile configurations, both focused configurations and installed Image checks, and real role build repeated after 17b3167cf"
+  }
+}

@@ -18,6 +18,10 @@ initialization and final native binding to one registered Instance. All real
 Move/Program work uses the original DiskDevice/GpuDevice and Step; publication
 requires the matching whole fence. Failure retains source, mappings, pins,
 channels and partial frames until actual drainage or reset.
+Graph residency's remaining VRAM demand includes the same packed C7 descriptor
+backing that Resources allocates before Acceptance's workspace. Graph directories
+with no program banks carry their ELF modules in the retained suffix; Code uploads
+those modules directly, without a program-bank arena.
 
 `modules::upload` owns the common original module relocation/upload capability;
 its `Entry`, `Function` and `Registry` retain exact Image source/code identity.

@@ -396,22 +396,6 @@ impl Body {
                 (b" move_elapsed_ns=", last.saturating_sub(first.unwrap_or(0))),
             ],
         );
-        // The program arena is what a registry maps: a graph Image's banks ARE its
-        // modules. Every bank's alias VA names the mapping the registry binds at.
-        let (object, bytes, arena_error) = match self.arena(0) {
-            Ok((object, bytes)) => (u64::from(object.slot), bytes, 0),
-            Err(code) => (0, 0, code as u64),
-        };
-        let banks = self.directory().program_banks();
-        crate::log::note(
-            b"ROLE_GRAPH_BODY programs object=",
-            &[
-                (b"", object),
-                (b" bytes=", bytes),
-                (b" arena_error=", arena_error),
-                (b" banks=", banks as u64),
-            ],
-        );
         }
         self.done = true;
         Ok(true)
@@ -568,7 +552,7 @@ impl Body {
         let out = &mut *table.requests;
         if table.remaining.is_none() {
             let (code, layout) = super::code::Code::device_requests(programs, payload, out)?;
-            let resources = super::resources::Resources::device_requests(model, layout.local_bytes, tokens)?;
+            let resources = super::resources::Resources::device_requests(model, layout, tokens)?;
             let end = code + resources.len();
             out[code..end].copy_from_slice(&resources);
             let mut next = end;
@@ -679,10 +663,10 @@ impl MetadataLayout {
         let (layout, programs) = Layout::array::<Read>(reads).map_err(|_| Error::Capacity)?
             .extend(Layout::array::<crate::image::Program<'_>>(count).map_err(|_| Error::Capacity)?)
             .map_err(|_| Error::Capacity)?;
-        // Resources::device_requests supplies the same three state/local
-        // allocations after at most one code allocation per declared Program,
-        // then Acceptance its workspace.
-        let request_count = count.checked_add(4).ok_or(Error::Capacity)?;
+        // Resources supplies state/local/metadata and C7 descriptor backing
+        // after at most one code allocation per declared Program;
+        // Acceptance then supplies its workspace.
+        let request_count = count.checked_add(5).ok_or(Error::Capacity)?;
         let (layout, requests) = layout
             .extend(Layout::array::<crate::memory::Ask>(request_count).map_err(|_| Error::Capacity)?)
             .map_err(|_| Error::Capacity)?;
@@ -1524,7 +1508,7 @@ impl Body {
         MemoryRegion::retire_slot(&mut (*self.reads.add(index)).buffer).map_err(|_| Error::Engine)
     }
     /// One arena's extent, for a caller that maps it. Slot 0 is the program
-    /// arena: a graph Image's banks ARE its modules, so a registry maps it.
+    /// arena for bank-backed code; native ELF modules use the retained suffix.
     /// A tensor or control bank's slot is `bank_slot`.
     pub fn arena(&self, slot: usize) -> Result<(ObjectId, u64)> {
         let arena = self.arenas.get(slot).ok_or(Error::Invalid)?;

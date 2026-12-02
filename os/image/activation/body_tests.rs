@@ -706,8 +706,8 @@ mod program_tests {
         assert!(layout.programs >= core::mem::size_of::<Read>() * 7);
         assert!(layout.requests >= layout.programs + core::mem::size_of::<crate::image::Program<'_>>() * 3);
         assert_eq!(layout.requests % core::mem::align_of::<crate::memory::Ask>(), 0);
-        // One code allocation per Program, three Resources asks and one workspace.
-        assert_eq!(layout.request_count, 7);
+        // One code allocation per Program, four Resources asks and one workspace.
+        assert_eq!(layout.request_count, 8);
         assert!(
             layout.layout.size()
                 >= layout.requests + core::mem::size_of::<crate::memory::Ask>() * layout.request_count

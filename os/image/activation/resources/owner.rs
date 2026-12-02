@@ -929,14 +929,23 @@ impl<'c> Resources<'c> {
         ])
     }
     /// Read-only cold-activation demand before optional resident placement.
-    /// Construction below uses these same state/local alignment rules.
+    /// Construction uses these same state/local and packed C7 backing layouts.
     pub(crate) fn device_requests(
         model: &dyn crate::model::Model<'_>,
-        compiled_local: u32,
+        compiled: crate::image::modules::upload::Layout,
         tokens: u32,
-    ) -> Result<[Ask; 3]> {
-        let (_, local) = Self::local_layout(model, compiled_local)?;
-        Self::device_bytes(KvLayout::of(model, tokens)?, local, false)
+    ) -> Result<[Ask; 4]> {
+        let (_, local) = Self::local_layout(model, compiled.local_bytes)?;
+        let kv = KvLayout::of(model, tokens)?;
+        let [state, local, metadata] = Self::device_bytes(kv, local, false)?;
+        let mut preparation = Ask::from((0, 4096));
+        if let Some(shape) = model.eager_preparation_shape() {
+            if let Some(layout) = model.preparation_layout(shape, kv.state, compiled.largest_constant)? {
+                preparation = PrepareRequirements::from_layout(layout)?.backings[1]
+                    .map_or(preparation, |backing| backing.ask);
+            }
+        }
+        Ok([state, local, metadata, preparation])
     }
 
     /// Rebuild the same Image at its retained capacity. A pre-reserved backing
