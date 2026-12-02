@@ -136,9 +136,6 @@ impl<'a> Queue<'a> {
     pub fn active(&self) -> usize {
         self.active
     }
-    pub fn uncertain(&self) -> bool {
-        self.uncertain
-    }
     pub fn submission_bus(&self) -> u64 {
         self.sq.address()
     }
