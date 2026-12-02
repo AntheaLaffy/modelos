@@ -114,9 +114,6 @@ impl<'a> Schema<'a> {
         Err(Error::Invalid)
     }
     pub fn layer(&self, index: u32) -> Result<Layer> {
-        if index >= self.layers()? {
-            return Err(Error::Bounds);
-        }
         match word(self.data, self.field(3)? as usize + index as usize * 4)? {
             0 => Ok(Layer::GatedDelta),
             1 => Ok(Layer::Attention),
@@ -124,9 +121,6 @@ impl<'a> Schema<'a> {
         }
     }
     pub fn view(&self, index: u32) -> Result<View> {
-        if index >= self.count()? {
-            return Err(Error::Bounds);
-        }
         let p = self
             .data
             .get(HEADER + index as usize * VIEW..HEADER + (index as usize + 1) * VIEW)
@@ -230,9 +224,6 @@ impl<'a> Schema<'a> {
     /// allocates, changes placement, reads device memory or publishes a Version.
     pub fn mapped(&self, index: u32, binding: &NativeBinding<'a>) -> Result<MappedRange<'a>> {
         let t = self.directory.tensor(index).map_err(|_| Error::Invalid)?;
-        if binding.directory().metadata().key != self.directory.metadata().key {
-            return Err(Error::Invalid);
-        }
         binding.mapped_named(t.name).map_err(|_| Error::Bounds)
     }
 }
