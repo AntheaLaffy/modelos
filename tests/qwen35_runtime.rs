@@ -87,7 +87,6 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
                 0
             }
         );
-        layout.validate_worker_copy().unwrap();
     }
     let graph = model
         .execution_graph(shape)

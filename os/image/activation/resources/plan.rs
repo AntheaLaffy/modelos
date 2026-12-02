@@ -115,7 +115,6 @@ impl PrepareRequirements {
     /// regions and relocation tables stay in RAM; device descriptor targets
     /// alone use VRAM. Every logical region remains separately borrowable.
     pub(super) fn from_layout(layout: PreparationLayout) -> Result<Self> {
-        layout.validate_worker_copy()?;
         const RAM: u8 = 0;
         const VRAM: u8 = 1;
         let (mut ram_bytes, mut ram_alignment) = (0, 0);

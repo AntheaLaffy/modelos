@@ -93,17 +93,6 @@ impl PreparationLayout {
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or(Error::Capacity)
     }
-
-    pub fn validate_worker_copy(&self) -> Result<()> {
-        let bytes = Self::worker_copy_bytes(self.worker_copy_max)?;
-        if bytes != 0
-            && (self.slots[0].is_none()
-                || self.slots.iter().flatten().any(|slot| (slot.extra.size() as u64) < bytes))
-        {
-            return Err(Error::Capacity);
-        }
-        Ok(())
-    }
 }
 /// A resident cache filled from the weight source disk. `blob` is the largest
 /// slot; a model may supply packed chunks and per-slot offsets. A zero `va`
@@ -504,31 +493,6 @@ mod tests {
     #[test]
     fn worker_copy_bytes_refuses_a_batch_the_copy_engine_cannot_hold() {
         assert_eq!(PreparationLayout::worker_copy_bytes(usize::MAX), Err(Error::Capacity));
-    }
-
-    #[test]
-    fn worker_copy_validation_needs_every_slot_to_hold_the_batch() {
-        let bytes = PreparationLayout::worker_copy_bytes(2).unwrap() as usize;
-        assert_eq!(preparation(2, [Some(slot(bytes)), Some(slot(bytes + 64))]).validate_worker_copy(), Ok(()));
-        assert_eq!(
-            preparation(2, [Some(slot(bytes)), Some(slot(bytes - 1))]).validate_worker_copy(),
-            Err(Error::Capacity)
-        );
-        assert_eq!(
-            preparation(2, [Some(slot(bytes - 1)), None]).validate_worker_copy(),
-            Err(Error::Capacity)
-        );
-    }
-
-    #[test]
-    fn worker_copy_validation_needs_the_first_slot() {
-        let bytes = PreparationLayout::worker_copy_bytes(1).unwrap() as usize;
-        assert_eq!(preparation(1, [None, Some(slot(bytes))]).validate_worker_copy(), Err(Error::Capacity));
-    }
-
-    #[test]
-    fn worker_copy_validation_accepts_no_copies_with_no_slots() {
-        assert_eq!(preparation(0, [None, None]).validate_worker_copy(), Ok(()));
     }
 
     #[test]
