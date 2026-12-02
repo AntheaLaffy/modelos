@@ -13,7 +13,6 @@ use modelos_core::{
         page_tables::Mapping,
         program::{CoherentFlag, Recording, Sequence, Storage},
     },
-    Work,
 };
 type Result<T> = gpu::Result<T>;
 
@@ -286,36 +285,10 @@ impl<'image> Model<'image> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record_sequence<'a>(
         &'a self,
-        registry: Registry<'a>,
         storage: &mut Option<Storage<'a>>,
         key: Key,
-        batch: &[Work],
         encode: impl FnOnce(&mut Sequence<'_>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
-        // The functions are exactly this Image's three import providers, each
-        // once, as `Model::import_binding` names them.
-        let (a, b) = self.prompt().symbol_modules();
-        for (module, name) in [
-            (a, "vprintf"),
-            (a, "__assertfail"),
-            (b, "__cuda_syscall_asmFuncs"),
-        ] {
-            let source = self
-                .import_binding(module, name)
-                .map_err(|_| gpu::Error::Invalid)?;
-            if registry
-                .functions
-                .iter()
-                .filter(|f| f.source() == source)
-                .count()
-                != 1
-            {
-                return Err(gpu::Error::Missing);
-            }
-        }
-        if registry.functions.len() != 3 {
-            return Err(gpu::Error::Invalid);
-        }
         // These bindings currently retain coherent staging only. A descriptor
         // source needs to enter every operand/exchange exclusion first.
         let held = storage.as_mut().ok_or(gpu::Error::Invalid)?;

@@ -14,6 +14,7 @@ fn round<'a>(
         batch,
         banked: Some(plan),
         device_plan: false,
+        captured: None,
         operands,
         request: g.request,
         bank: g.bank,

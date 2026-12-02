@@ -1480,8 +1480,7 @@ impl<'image> Model<'image> {
     /// PRELUDE takes the exact `tokens` for these rows and the prepared PLE
     /// input through `Places::live` role PLE_INPUT. ROUTE copies ids to
     /// ROUTE_READBACK after the router, before its completion is published.
-    /// Each part supplies its row count and input Work; `batch` validates the
-    /// enclosing Work at recording. The owner retains each actual Step batch.
+    /// Each part supplies its row count and input Work. The owner retains the Step batch.
     /// `copied` is the flag the round's declared COPY Move raises when its copies
     /// are done; the Program waits for it before its first launch.
     /// Grouped banks must cover exactly the graph's row count.
@@ -1494,13 +1493,36 @@ impl<'image> Model<'image> {
         registry: Registry<'a>,
         storage: &mut Option<Storage<'a>>,
         key: Key,
-        batch: &[Work],
         operands: &'a [&'a Mapping],
         copied: Option<&gpu::program::CoherentFlag<'_>>,
     ) -> gpu::Result<Program<'a, 'image>>
     where 'a: 'p, 'image: 'p,
     {
-        self.record_sequence(registry, storage, key, batch, |sequence| {
+        // The functions are exactly this Image's three import providers, each
+        // once, as `Model::import_binding` names them.
+        let (a, b) = self.prompt().symbol_modules();
+        for (module, name) in [
+            (a, "vprintf"),
+            (a, "__assertfail"),
+            (b, "__cuda_syscall_asmFuncs"),
+        ] {
+            let source = self
+                .import_binding(module, name)
+                .map_err(|_| gpu::Error::Invalid)?;
+            if registry
+                .functions
+                .iter()
+                .filter(|f| f.source() == source)
+                .count()
+                != 1
+            {
+                return Err(gpu::Error::Missing);
+            }
+        }
+        if registry.functions.len() != 3 {
+            return Err(gpu::Error::Invalid);
+        }
+        self.record_sequence(storage, key, |sequence| {
                 if let Some(flag) = copied {
                     sequence.wait_external(flag)?;
                 }

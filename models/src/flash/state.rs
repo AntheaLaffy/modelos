@@ -307,6 +307,11 @@ pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema> {
         index_block: shape.index_block,
     })
 }
+/// Index geometry is also present in captures without positional checkpoints.
+pub(crate) fn index_shape(raw: &[u8], layer: u32) -> Result<(u32, u32, u32)> {
+    let (_, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
+    Ok((shape.index_block, shape.index_width, unsafe { qsa(&shape, layer) }.pooled_rows))
+}
 /// The drafter's own positional pool follows the main QSA layers in the
 /// canonical checkpoint schema. Initial page maps are metadata, not live KV.
 pub fn draft_pool(raw: &[u8]) -> Result<Q8> {

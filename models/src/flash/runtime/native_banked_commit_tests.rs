@@ -521,7 +521,6 @@ pub(super) fn exercise(
                         segment: 1,
                         bindings: 1,
                     },
-                    &works,
                     &maps,
                     None,
                 )
@@ -559,7 +558,7 @@ pub(super) fn exercise(
                     let compiled = model.compile_graph(
                         &parts, &[], None,
                         crate::flash::program::Registry { entries: &entries, functions: &functions },
-                        &mut storage, Key { program: 3, segment: 1, bindings: 1 }, &works, &maps, None,
+                        &mut storage, Key { program: 3, segment: 1, bindings: 1 }, &maps, None,
                     ).unwrap();
                     let [ready, done] = unsafe { next.verdict_flags() }.unwrap();
                     let wait = modelos_core::gpu::launch::acquire_words(done.range().address(), 1, true);
@@ -593,8 +592,7 @@ pub(super) fn exercise(
                     }],
                     &[], None,
                     crate::flash::program::Registry { entries: &entries, functions: &functions },
-                    &mut spare, Key { program: 2, segment: 1, bindings: 1 },
-                    &works, &maps, None,
+                    &mut spare, Key { program: 2, segment: 1, bindings: 1 }, &maps, None,
                 ).unwrap();
                 assert!(second.storage.descriptors.address() >= program.storage.descriptors.address() + program.storage.descriptors.bytes());
                 assert!(second.storage.push.address() >= program.storage.push.address() + program.storage.push.bytes());

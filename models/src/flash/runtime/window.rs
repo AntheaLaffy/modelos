@@ -65,7 +65,7 @@ impl<'a> FlashSlot<'a> {
         };
         let model = self.model();
         let layers = model.experts().layers() as usize;
-        r.device_plan = self.resident.as_ref().is_some_and(|cache| cache.complete())
+        r.device_plan = r.captured.is_none() && self.resident.as_ref().is_some_and(|cache| cache.complete())
             && (0..layers as u32).all(|layer| unsafe {
                 self.composition.unwrap().join_bank().layer(layer).strategy
                     == modelos_core::model::join::Strategy::Resident
@@ -85,6 +85,9 @@ impl<'a> FlashSlot<'a> {
             word(va)?.store(0, Ordering::Release);
         }
         let window = r.window.ok_or(Error::State)?;
+        if r.captured.is_some() {
+            unsafe { ram_view(r.operands, roles.ymiss.va, roles.ymiss.bytes)?.write_bytes(0, roles.ymiss.bytes as usize) };
+        }
         if r.banked.is_none() {
             let tail = r.native_tail.as_mut().ok_or(Error::State)?;
             tail.keep = r.rows;

@@ -51,3 +51,10 @@ windows determine their accepted prefix at the body's fence, then replay
 one retained tail containing every catch-up front and draft. Drafts chain on
 device and write separate proposal cells; only the first counter needs its
 COPY reset. These windows still use two compute submissions per Step.
+
+An Image with a matching canonical-bank-0 window and no native MTP frame
+selects the original captured QMD producer in this same controller and cache.
+Its token, step and position records come from the shared input frame; its
+output COPY releases the same head worker before the captured Commit suffix.
+This producer requires current architecture metadata alongside the preserved
+capture. Captured prefill packets and MTP windows are not connected yet.

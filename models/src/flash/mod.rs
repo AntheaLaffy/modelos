@@ -395,8 +395,7 @@ impl<'a> Model<'a> {
                 .ok_or(Error::Capacity)?;
             Ok((block, g.idx_dim, rows))
         } else {
-            let q = state::qsa_layer(self.state()?, layer)?;
-            Ok((q.index_block, q.index_width, q.running.pooled_rows))
+            state::index_shape(self.state()?, layer)
         }
     }
     /// State extents of a selected slot. A solo Image has identity addresses

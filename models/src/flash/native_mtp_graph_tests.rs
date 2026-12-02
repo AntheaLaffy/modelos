@@ -188,7 +188,7 @@ fn record_mtp<'a, 'image>(
     mtp: &flash::runtime::NativeMtpFrame<'a>,
     input: flash::runtime::NativeMtpInput<'a>,
     bank: &'a BankBinding<'a>, registry: Registry<'a>,
-    storage: &mut Option<Storage<'a>>, key: Key, batch: &[Work],
+    storage: &mut Option<Storage<'a>>, key: Key, _batch: &[Work],
     maps: &'a [&'a Mapping], complete: bool,
     copied: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
 ) -> modelos_core::gpu::Result<flash::program::Program<'a, 'image>> {
@@ -199,7 +199,7 @@ fn record_mtp<'a, 'image>(
         segments: if complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) },
         arena: mtp.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
         places: flash::vocabulary::PlanPlaces::new(&places),
-    }], &[], None, registry, storage, key, batch, maps, copied)
+    }], &[], None, registry, storage, key, maps, copied)
 }
 #[test]
 fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publications() {
@@ -435,7 +435,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                     segment: mask,
                                     bindings: 1,
                                 },
-                                &batch,
                                 &maps,
                                 None,
                             )
@@ -462,8 +461,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             let combined = model.compile_graph(
                                 &parts, &[], None,
                                 Registry { entries: &entries, functions: &functions },
-                                &mut Some(p.into_storage()), Key { program: 2, segment: mask, bindings: 1 },
-                                &batch, &maps, None,
+                                &mut Some(p.into_storage()), Key { program: 2, segment: mask, bindings: 1 }, &maps, None,
                             ).unwrap();
                             assert_eq!(combined.recording().kernels, 2 * prefix_kernels);
                             assert_eq!(combined.recording().copies, 6);
@@ -685,7 +683,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             segment: 3,
                             bindings: 1,
                         },
-                        &batch,
                         &maps,
                         None,
                     )
@@ -720,7 +717,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             }).collect();
             let combined = model.compile_graph(&parts, &[], None,
                 Registry { entries: &entries, functions: &functions }, &mut Some(storage),
-                Key { program: 4, segment: 0, bindings: 1 }, &batch, &maps, None,
+                Key { program: 4, segment: 0, bindings: 1 }, &maps, None,
             ).unwrap();
             assert_eq!(combined.recording().copies, 9);
             assert_eq!(combined.recording().kernels, (full_kernels + 1) * 3 - suffix);
