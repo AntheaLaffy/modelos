@@ -69,6 +69,10 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         Checkpoint::dense(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).unwrap();
     let (layout, schema, regions) = header(&view);
     let version = layout.version;
+    let exact = Checkpoint::dense(
+        range, &layers, 1, 2, &source, StateCopy::SavePrefix(128), &[7; 128],
+    ).unwrap();
+    assert_eq!(header(&exact), (layout, schema, regions));
     assert_eq!(
         (
             layout.space.region_capacity,

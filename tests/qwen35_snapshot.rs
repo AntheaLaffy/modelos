@@ -131,6 +131,11 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         (schema_bytes, copy_count, payload_bytes)
     );
     let (header, regions) = encode(&view);
+    let exact = Checkpoint::hybrid(
+        &schema, geometry, range, &source, StateCopy::SavePrefix(version.position as u32), &[10, 11, 12],
+    ).unwrap();
+    assert_eq!(exact.layout(), l);
+    assert_eq!(encode(&exact), (header.clone(), regions.clone()));
     let restore = Checkpoint::hybrid(
         &schema,
         grown,
@@ -513,6 +518,11 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
             Checkpoint::hybrid(&schema, geometry, range, &source, StateCopy::Save, &known).unwrap();
         let (header, regions) = encode(&view);
         let l = view.layout();
+        let exact = Checkpoint::hybrid(
+            &schema, geometry, range, &source, StateCopy::SavePrefix(tokens), &known,
+        ).unwrap();
+        assert_eq!(exact.layout(), l);
+        assert_eq!(encode(&exact), (header.clone(), regions.clone()));
         // A different next token after the shared prefix remains compatible:
         // MTP's last KV entry and normalized draft hidden are not in this codec.
         let mut incoming = known.clone();

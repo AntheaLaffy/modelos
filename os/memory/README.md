@@ -22,6 +22,9 @@ capacity is explicitly caller-charged; it is not a fixed model batch size.
 Models own their schema decoding and provide opaque workspace sizes to the
 snapshot API. `prefix` owns the one radix/snapshot path. `placement` holds migration policy
 metadata; existing Moves keep both tiers charged through the provider fence.
+Prefix saves reuse the full layout at the current consumed position. Snapshot
+schema and Regions are prepared before the first map reservation and retained
+while its MMU fence is pending; map polling does not regenerate them.
 Shared identities, Request handles and range values come from `os/resources`.
 No Model/kernel math, device polling or independent Request loop lives here.
 

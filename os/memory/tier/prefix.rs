@@ -461,24 +461,6 @@ impl Store {
     /// identical one falls back to a shorter entry, because an entry must
     /// leave a token to compute (`acquire_prefix`). The fallback is taken
     /// once, so a budget-halved length never returns to it.
-    fn save_prefix<L>(
-        position: u32,
-        tokens: usize,
-        n: u32,
-        consumed: &mut bool,
-        mut layout: impl FnMut(u32) -> Result<Option<L>>,
-    ) -> Result<Option<(u32, L)>> {
-        if let Some(l) = layout(n)? {
-            return Ok(Some((n, l)));
-        }
-        if !*consumed && n < position && position as usize <= tokens {
-            *consumed = true;
-            if let Some(l) = layout(position)? {
-                return Ok(Some((position, l)));
-            }
-        }
-        Ok(None)
-    }
     /// Retain a producing Work and choose a model-proved prefix within budget.
     pub fn start_save(
         &mut self,
@@ -504,14 +486,20 @@ impl Store {
         let room = self.save_room();
         let mut consumed = false;
         while n != 0 {
-            let Some((at, layout)) =
-                Self::save_prefix(position, sequence.len(), n, &mut consumed, |n| {
-                    native.checkpoint_layout(work, StateCopy::SavePrefix(n))
-                })?
-            else {
-                return Ok(PrefixPublish::Skipped);
+            let layout = if n == position {
+                Some(full)
+            } else {
+                native.checkpoint_layout(work, StateCopy::SavePrefix(n))?
             };
-            n = at;
+            let layout = match layout {
+                Some(layout) => layout,
+                None if !consumed && n < position && position as usize <= sequence.len() => {
+                    consumed = true;
+                    n = position;
+                    full
+                }
+                None => return Ok(PrefixPublish::Skipped),
+            };
             let frame = crate::memory::state::transfer::frame_layout(layout.space)?;
             let estimate = frame.bytes
                 + size_of::<Frame>() as u64
@@ -820,9 +808,11 @@ impl Store {
                     StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())
                 }
             };
-            let encoded = native
-                .checkpoint(op.work, copy, &mut f.schema, &mut f.regions)
-                .and_then(|_| f.mapped(space));
+            // The first map reserves id after encoding. Its MMU polls keep
+            // these same frozen schema/Regions until the copy can be posted.
+            let encoded = if f.mapping.id.is_none() {
+                native.checkpoint(op.work, copy, &mut f.schema, &mut f.regions).map(|_| ())
+            } else { Ok(()) }.and_then(|_| f.mapped(space));
             if !Self::mapping_admission(f, op, encoded)? {
                 return Ok(op.done);
             }
