@@ -14,7 +14,11 @@ not transfer or release their resource pins.
 
 `owner` holds the same directory/body/upload/code/resources/acceptance stage
 machine for both catalogue startup and queued runtime creation. Its private
-graph stages and prefix-medium binding remain in that same owner. Engine boot
+graph placement data and prefix-medium binding remain in that same owner.
+Body construction/retirement, Upload construction/polling and Code construction/
+resume each have one entry for both formats; format projection supplies their
+parts, mapped banks and Program lists. Room waits snapshot Resources' exact
+ordered asks once, then use the same allocator query as Upload and other stages. Engine boot
 retains disk/System/GPU startup and passes their original ports into it. The
 callback runs every stage each pass in dependency order (`f0babd42`), so a
 stage whose input the one before it just finished starts in the same pass;

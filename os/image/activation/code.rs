@@ -288,84 +288,48 @@ impl<'c> Code<'c> {
     pub unsafe fn new(
         body: &Placed,
         tensors: &mut Upload<'c>,
+        graph_programs: Option<&'static [crate::image::Program<'static>]>,
         space: &mut Space<'_>,
         factory: &'static dyn Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        let parts = tensors.tensor_parts().map_err(|e| (e, None))?;
-        let directory = body.native_directory().map_err(|e| (e, None))?;
-        let payload = body.program_payload().map_err(|e| (e, None))?;
-        let programs = body.native_programs().map_err(|e| (e, None))?;
+        let (programs, payload, model, native, parts, operands) = if let Some(list) = graph_programs
+        {
+            let model = body.model();
+            let input = body.directory().input();
+            let payload = ProgramPayload::new(
+                crate::image::FileRange {
+                    offset: 0,
+                    bytes: input.len() as u64,
+                },
+                input,
+            )
+            .map_err(|_| (Error::Invalid, None))?;
+            (
+                crate::image::Programs {
+                    list,
+                    key: model.facts().key,
+                },
+                payload,
+                Some(model),
+                None,
+                None,
+                tensors.cache_mappings().map_err(|e| (e, None))?,
+            )
+        } else {
+            (
+                body.native_programs().map_err(|e| (e, None))?,
+                body.program_payload().map_err(|e| (e, None))?,
+                None,
+                Some(body.native_directory().map_err(|e| (e, None))?),
+                Some(tensors.tensor_parts().map_err(|e| (e, None))?),
+                &[][..],
+            )
+        };
         let layout = Layout::for_image(&programs, payload).map_err(|_| (Error::Invalid, None))?;
-        // A native Upload left the channel's copy engine in the body's Step:
-        // the module upload joins it as its last node (the key names that
-        // Step) and Code takes the device back after it.
-        let after = tensors.completed_step().map_err(|e| (e, None))?;
         let id = body.step_id().ok_or((Error::State, None))?;
+        let tensors_step = tensors.completed_step().map_err(|e| (e, None))?;
         let channel = tensors.channel_facts();
-        Self::start(
-            programs,
-            payload,
-            layout,
-            None,
-            Some(directory),
-            Some(parts),
-            &[],
-            channel,
-            id,
-            body.instance(),
-            after,
-            space,
-            factory,
-        )
-    }
-    /// A graph Image's modules through the same loader, registry and Step.
-    /// `programs` is the list its model binds (`Model::kernel_bindings`),
-    /// `payload` the admitted Image bytes those programs index, `model` the
-    /// model its body bound, and `operands` its banks mapped for the GPU in
-    /// place at their alias VAs (`Residency`). `channel` is a compute channel from the same pool
-    /// a native Upload takes from, or the body's activation Step its upload
-    /// joins (then `id` is that Step's); `id` continues after the body's Steps.
-    /// # Safety
-    /// As `new`. The graph body, its arenas and their mappings are retained
-    /// through every user of this Code.
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn new_graph(
-        programs: crate::image::Programs<'static>,
-        payload: ProgramPayload<'static>,
-        model: &'static dyn Model<'static>,
-        operands: &'static [&'static gpu::page_tables::Mapping],
-        channel: (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>, usize),
-        id: u64,
-        instance: u64,
-        space: &mut Space<'_>,
-        factory: &'static dyn Factory,
-    ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        let layout = Layout::for_image(&programs, payload).map_err(|_| (Error::Invalid, None))?;
-        if id == 0 || id == u64::MAX {
-            return Err((Error::Invalid, None));
-        }
-        Self::start(
-            programs, payload, layout, Some(model), None, None, operands, channel,
-            id, instance, 0, space, factory,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn start(
-        programs: crate::image::Programs<'static>,
-        payload: ProgramPayload<'static>,
-        layout: Layout,
-        model: Option<&'static dyn Model<'static>>,
-        native: Option<NativeDirectory<'static>>,
-        parts: Option<[MappedPart<'static>; 2]>,
-        operands: &'static [&'static gpu::page_tables::Mapping],
-        channel: (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>, usize),
-        id: u64,
-        instance: u64,
-        tensors_step: u64,
-        space: &mut Space<'_>,
-        factory: &'static dyn Factory,
-    ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        let instance = body.instance();
         let (queue, rm_handle, compute, depth) = channel;
         let mut code = Self {
             metadata: None,
@@ -649,16 +613,13 @@ impl<'c> Code<'c> {
     pub(crate) fn unposted_capacity(&self) -> bool {
         self.failed == Some(Error::Capacity) && !self.appended
     }
-    pub(crate) fn retry_next_step_id(&self) -> Result<u64> {
-        self.id
-            .max(self.tensors_step)
-            .checked_add(1)
-            .filter(|next| *next < u64::MAX)
-            .ok_or(Error::Capacity)
-    }
     /// Close only the already accepted Body/Upload Step, then recover its
     /// actual channel. Constructor refusal accepted no Code work.
-    pub(crate) unsafe fn drain_refused(&mut self, body: &mut Placed) -> Result<Option<Taken<'c>>> {
+    pub(crate) unsafe fn drain_refused(
+        &mut self,
+        body: &mut Placed,
+        next: &mut u64,
+    ) -> Result<Option<Taken<'c>>> {
         if body.gpu_attached() {
             body.seal_gpu()?;
             body.step_pass()?;
@@ -669,6 +630,13 @@ impl<'c> Code<'c> {
             self.device = Some(device);
             // The original Step is Complete; no replacement completion is made.
         }
+        *next = (*next).max(
+            self.id
+                .max(self.tensors_step)
+                .checked_add(1)
+                .filter(|n| *n < u64::MAX)
+                .ok_or(Error::Capacity)?,
+        );
         let device = self.device.take().ok_or(Error::State)?;
         match device.into_channel() {
             Ok(channel) => Ok(Some(Taken {
@@ -721,36 +689,21 @@ impl<'c> Code<'c> {
 }
 
 impl Code<'static> {
-    /// Reuse the same Uploaded/module/relocation owners after a NEW tensor
-    /// upload. No parsing, relocation, map or module DMA is repeated here.
+    /// Rebind retained modules to this wake's fenced tensor inputs and Step.
     /// # Safety
-    /// Original Code maps/source/metadata stayed retained; no old Model,
-    /// Resources or Acceptance reader remains. Body is the same Image owner.
-    pub(crate) unsafe fn resume_native(
-        &mut self,
-        tensors: &mut Upload<'static>,
-    ) -> Result<()> {
-        let after = tensors.completed_step()?;
-        let parts = tensors.tensor_parts()?;
-        self.bind_native_parts(parts)?;
-        // A wake's piece copies run in the body's Step and the retained
-        // modules need no upload: Code stays joined to that Step, where
-        // Resources' copy follows the pieces.
-        self.tensors_step = after;
-        Ok(())
-    }
-    /// A parked graph Code over its Image's model and the residency's
-    /// mappings again; the retained modules need no upload, so Code stays
-    /// joined to the body's Step, where Resources' copy follows.
-    /// # Safety
-    /// As `resume_native`: the same Image owner, no old reader left.
-    pub(crate) unsafe fn resume_graph(
+    /// Original Code backing stays pinned; old model and resource views ended.
+    pub(crate) unsafe fn resume(
         &mut self,
         body: &Placed,
-        operands: &'static [&'static gpu::page_tables::Mapping],
+        tensors: &mut Upload<'static>,
     ) -> Result<()> {
-        self.model = Some(body.model());
-        self.operands = operands;
+        if body.is_native() {
+            self.bind_native_parts(tensors.tensor_parts()?)?;
+        } else {
+            self.model = Some(body.model());
+            self.operands = tensors.cache_mappings()?;
+        }
+        self.tensors_step = tensors.completed_step()?;
         Ok(())
     }
     /// One original map/fence or GPU Step action on the existing owner pass.

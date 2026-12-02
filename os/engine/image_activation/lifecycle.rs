@@ -188,7 +188,7 @@ impl Resident {
     /// pipeline wakes it over whatever its park retained (`take_wake`).
     pub(crate) fn wakeable(&self) -> bool {
         if let Some(pause) = &self.suspended {
-            return pause.ready(self);
+            return pause.ready();
         }
         self.down.is_none() && self.shrinking.is_none()
             && self.operation.is_none()
@@ -686,11 +686,10 @@ impl Resident {
         if let Some(code) = self.code.as_mut().filter(|code| code.unposted_capacity()) {
             if self.channel.is_none() {
                 let body = self.body.as_mut().ok_or(Error::State)?;
-                let Some(channel) = code.drain_refused(body)? else {
+                let Some(channel) = code.drain_refused(body, &mut self.next)? else {
                     return Ok(true);
                 };
                 self.channel = Some(channel);
-                self.next = self.next.max(code.retry_next_step_id()?);
             }
         }
         // The same Down as a pressure park (`retire_stages`), then the body.
@@ -1580,7 +1579,7 @@ impl Retained {
         let Some(pause) = wake.suspended.as_ref() else {
             return false;
         };
-        if pause.ready(wake) {
+        if pause.ready() {
             return false;
         }
         let tier = if pause.site == super::owner::suspended::Site::Upload {
@@ -1672,7 +1671,9 @@ impl Retained {
         // though the common Owner cursor advances. Rebase only unposted work
         // before taking any channel or removing this retained owner.
         let owner = &mut self.slots[index];
-        owner.next = owner.image.resume_steps(owner.next.max(request.ticket))?;
+        let next = unsafe { &mut (*owner.image.state).next };
+        *next = (*next).max(owner.next).max(request.ticket);
+        owner.next = *next;
         // An unload left the channel on the engine (`Gpu::released`), its
         // metadata with this owner. A deferred first activation has none.
         if self.slots[index].channel.is_none() && !self.slots[index].unbound {

@@ -270,6 +270,7 @@ impl Owner {
         }
     }
 
+    #[cfg(test)]
     pub(crate) const STAGE_COUNT: usize = STAGES.len();
     /// Shared startup timing only; this carries no activation completion proof.
     pub(crate) fn startup(&mut self) -> &mut crate::platform::boot::Boot {
@@ -292,21 +293,20 @@ impl Owner {
             crate::log::note(b"ROLE_NATIVE_IMAGE source_error code=", &[(b"", code as u64)]);
         }
     }
-    pub(crate) unsafe fn poll_stage(&mut self, index: usize, gpu_settled: bool) {
+    pub(crate) unsafe fn poll(&mut self, gpu_settled: bool) {
         self.gpu_settled = gpu_settled;
-        if index == 0 {
-            self.pending_room = None;
+        self.pending_room = None;
+        for stage in STAGES {
+            let instance = self
+                .native_image
+                .as_ref()
+                .and_then(|r| r.as_ref().ok())
+                .and_then(|i| i.instance())
+                .unwrap_or(0);
+            let previous = crate::platform::objects::act_for(instance);
+            stage(self);
+            crate::platform::objects::act_for(previous);
         }
-        // What a stage allocates belongs to the Instance it activates.
-        let instance = self
-            .native_image
-            .as_ref()
-            .and_then(|r| r.as_ref().ok())
-            .and_then(|i| i.instance())
-            .unwrap_or(0);
-        let previous = crate::platform::objects::act_for(instance);
-        STAGES[index](self);
-        crate::platform::objects::act_for(previous);
     }
     pub(crate) unsafe fn finish_pass(&mut self) -> bool {
         if let Err(error) = self.yield_room() {
@@ -1484,30 +1484,23 @@ impl Owner {
                 };
                 match channel {
                     Ok(channel) => {
-                        self.native_upload = Some(if body.is_native() {
-                            image::activation::upload::Upload::new(
-                                body,
-                                channel,
-                                space,
-                                envelope::role_now_ns(),
-                            )
+                        let mappings = if body.is_native() {
+                            None
                         } else {
-                            let mappings = self
-                                .graph
+                            self.graph
                                 .residency
                                 .as_ref()
                                 .and_then(|r| r.as_ref().ok())
                                 .and_then(|r| r.mappings().ok())
-                                .expect("drained graph residency checked above");
-                            image::activation::upload::Upload::new_cache(
-                                body,
-                                mappings,
-                                channel,
-                                space,
-                                envelope::role_now_ns(),
-                                self.resident_graph,
-                            )
-                        })
+                        };
+                        self.native_upload = Some(image::activation::upload::Upload::new(
+                            body,
+                            channel,
+                            space,
+                            envelope::role_now_ns(),
+                            mappings,
+                            self.resident_graph,
+                        ));
                     }
                     Err(code) => {
                         self.stages.set(Stage::Uploaded);
@@ -1530,11 +1523,7 @@ impl Owner {
                 self.gpu_space.as_mut(),
             ) {
                 match upload {
-                    Ok(upload) => match if body.is_native() {
-                        upload.poll(body, space, envelope::role_now_ns())
-                    } else {
-                        upload.poll_cache(body, space, envelope::role_now_ns())
-                    } {
+                    Ok(upload) => match upload.poll(body, space, envelope::role_now_ns()) {
                         Ok(true) => {
                             self.stages.set(Stage::Uploaded);
                             if !body.is_native() {
@@ -1577,79 +1566,110 @@ impl Owner {
         }
     }
 
-    /// Start code once the upload fenced.
+    /// One Code handoff for either Image: new modules or the retained modules
+    /// rebound to this wake's actual tensor mappings and activation Step.
     unsafe fn native_code_start(&mut self) {
-        if self.stages.has(Stage::Residency) && !self.stages.has(Stage::CodeStarted) {
-            if !self.stages.has(Stage::Uploaded) {
-                return;
-            }
-            if matches!(self.graph.residency, Some(Ok(_))) {
-                self.stages.set(Stage::CodeStarted);
-                if let Err(code) = self.graph_code_start() {
-                    self.stages.set(Stage::Coded);
-                    self.boot.fail();
-                    crate::log::note(b"ROLE_GRAPH_CODE_ERROR start_code=", &[(b"", code as u64)]);
-                } else {
-                    // The graph form's answer to `graph_code_pending`: its
-                    // bindings and programs came from the Image's kernel list,
-                    // through the same Code the native form uses.
-                    crate::log::note(b"ROLE_GRAPH_CODE graph_bound bindings=", &[
-                        (b"", self.graph.bindings as u64),
-                    ]);
-                }
-            }
+        if !self.stages.has(Stage::Body)
+            || !self.stages.has(Stage::Uploaded)
+            || self.stages.has(Stage::CodeStarted)
+        {
             return;
         }
-        // A parked native Code kept its modules in VRAM: it resumes over the
-        // new pieces, joined to the same Step (`Code::resume_native`).
-        if self.stages.has(Stage::Body)
-            && self.stages.has(Stage::Uploaded)
-            && !self.stages.has(Stage::CodeStarted)
-            && self
-                .native_code
-                .as_ref()
-                .is_some_and(|code| code.as_ref().is_ok_and(|code| code.parked()))
-        {
-            let (Some(Ok(_)), Some(Ok(tensors))) =
-                (self.body.as_ref(), self.native_upload.as_mut())
-            else {
+        let parked = self
+            .native_code
+            .as_ref()
+            .is_some_and(|c| c.as_ref().is_ok_and(|c| c.parked()));
+        let programs = if self.graph_body() {
+            if !self.stages.has(Stage::Residency) {
                 return;
-            };
+            }
+            match self.graph_program_list() {
+                Ok(list) => Some(list),
+                Err(error) => {
+                    self.stages.set(Stage::CodeStarted);
+                    let held = self.native_code.take().and_then(|code| match code {
+                        Ok(code) => Some(code),
+                        Err((_, held)) => held,
+                    });
+                    self.native_code = Some(Err((error, held)));
+                    return;
+                }
+            }
+        } else {
+            if !parked {
+                if let Some(Ok(body)) = self.body.as_ref() {
+                    if let Ok(Some(tier)) =
+                        image::activation::code::Code::room_asks(body, self.models)
+                            .and_then(|asks| suspended::short_tier(0, asks.into_iter()))
+                    {
+                        wait_room(
+                            self.retained_activations.as_mut(),
+                            &mut self.pending_room,
+                            suspended::Site::Code,
+                            tier,
+                            body.instance(),
+                        );
+                        return;
+                    }
+                }
+            }
+            None
+        };
+        let (Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) = (
+            self.body.as_ref(),
+            self.native_upload.as_mut(),
+            self.gpu_space.as_mut(),
+        ) else {
+            return;
+        };
+        // Park ended the model's views of retained graph aliases. Reborrow
+        // only the original fenced residency, before either Code handoff.
+        if self.resident_graph {
+            let result = (|| -> crate::Result<()> {
+                self.graph
+                    .residency
+                    .as_mut()
+                    .unwrap()
+                    .as_mut()
+                    .map_err(|e| *e)?
+                    .bind(|maps| {
+                        graph::bind_graph_tensors(body, maps, self.graph.memory.programs.is_some())
+                    })?;
+                if self.graph.memory.pool_published {
+                    self.graph
+                        .memory
+                        .pool
+                        .as_mut()
+                        .ok_or(crate::Error::State)?
+                        .bind(|maps| {
+                            body.publish_ram_tier_mappings(maps);
+                            Ok(())
+                        })?;
+                }
+                Ok(())
+            })();
+            if let Err(error) = result {
+                self.stages.set(Stage::CodeStarted);
+                let held = self.native_code.take().and_then(|code| match code {
+                    Ok(code) => Some(code),
+                    Err((_, held)) => held,
+                });
+                self.native_code = Some(Err((error, held)));
+                return;
+            }
+        }
+        self.stages.set(Stage::CodeStarted);
+        self.native_code = Some(if parked {
             let Some(Ok(mut code)) = self.native_code.take() else {
-                return;
+                unreachable!()
             };
-            self.stages.set(Stage::CodeStarted);
-            self.native_code = Some(match code.resume_native(tensors) {
+            match code.resume(body, tensors) {
                 Ok(()) => Ok(code),
                 Err(error) => Err((error, Some(code))),
-            });
-            return;
-        }
-        if self.stages.has(Stage::Body) && self.stages.has(Stage::Uploaded) && !self.stages.has(Stage::CodeStarted) {
-            if let (Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) = (
-                self.body.as_ref(),
-                self.native_upload.as_mut(),
-                self.gpu_space.as_mut(),
-            ) {
-                if !body.is_native() {
-                    return;
-                };
-                if let Ok(Some(tier)) =
-                    image::activation::code::Code::room_asks(body, self.models)
-                        .and_then(|asks| suspended::short_tier(0, asks.into_iter()))
-                {
-                    wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Code, tier, body.instance());
-                    return;
-                }
-                self.stages.set(Stage::CodeStarted);
-                self.native_code = Some(image::activation::code::Code::new(
-                    body,
-                    tensors,
-                    space,
-                    self.models,
-                ));
             }
-        }
+        } else {
+            image::activation::code::Code::new(body, tensors, programs, space, self.models)
+        });
     }
 
     /// Poll code to its fence, or its error.
@@ -1811,11 +1831,12 @@ impl Owner {
                 // The tier preparation cannot place now (RAM for its
                 // buffers, else VRAM) is asked for room before the channel
                 // is taken; a refusal there is a wait, never a failure.
-                if let Some(tier) = image::activation::resources::Resources::short_tier(
+                if let Some(tier) = image::activation::resources::Resources::room_asks(
                     code,
                     self.restore_tokens,
                     &self.restore_growth,
                 )
+                .and_then(|asks| suspended::short_tier(0, asks))
                 .unwrap_or(None)
                 {
                     wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Resources, tier, code.instance());
@@ -1924,7 +1945,26 @@ impl Owner {
                                     crate::engine::owner::registry::get(resources.instance())
                                         .map(|instance| instance.policy_table())
                                         .unwrap_or(modelos_policy_abi::Placement::NONE);
-                                match body.hand_over_weights(table) {
+                                let adopted = (|| -> crate::Result<bool> {
+                                    if body.retained.is_none() && body.weight_disk.is_none() {
+                                        return Ok(false);
+                                    }
+                                    let reader = match body.retained.take() {
+                                        Some(reader) => reader,
+                                        None => {
+                                            let disk = body.weight_disk.take().unwrap();
+                                            let lanes = disk.lanes;
+                                            crate::WeightReader::new(
+                                                disk,
+                                                body.next + (1 << 32),
+                                                lanes,
+                                            )?
+                                        }
+                                    };
+                                    body.retained = resources.model().adopt_weights(reader, table);
+                                    Ok(body.retained.is_none())
+                                })();
+                                match adopted {
                                     Ok(adopted) => {
                                         crate::log::note(b"ROLE_GRAPH_WEIGHTS adopted=", &[
                                             (b"", adopted as u64),
@@ -2402,7 +2442,7 @@ mod cold_tests {
             id
         });
         let mut big = fixture(source, 32768, &mut entries, stage);
-        let original_cursor = big.image.resume_steps(1).unwrap();
+        let original_cursor = (*big.image.state).next;
         let small = wake(source + 1, 8192, &mut entries);
         let big_id = big.image.instance().unwrap();
         let small_id = small.image.instance().unwrap();
@@ -2505,15 +2545,15 @@ mod cold_tests {
         assert_eq!(owner.restore_tokens, 32768);
         assert!(owner.next_activation_step >= next);
         assert_eq!(
-            owner
+            (*owner
                 .native_image
-                .as_mut()
+                .as_ref()
                 .unwrap()
-                .as_mut()
+                .as_ref()
                 .ok()
                 .unwrap()
-                .resume_steps(1)
-                .unwrap(),
+                .state)
+                .next,
             original_cursor,
             "the suspended reader was not rebased to the other Image's cursor"
         );
@@ -2564,7 +2604,7 @@ mod cold_tests {
         let image = owner.native_image.as_mut().unwrap().as_mut().ok().unwrap();
         // This is the cursor take_parts/take_graph hand to Body. Looking at
         // Owner.next_activation_step alone missed the failed cold rebind.
-        assert!(image.resume_steps(1).unwrap() >= request.ticket);
+        assert!((*image.state).next >= request.ticket);
         assert_eq!(
             registry::get(id).unwrap().state(),
             crate::InstanceState::Restoring

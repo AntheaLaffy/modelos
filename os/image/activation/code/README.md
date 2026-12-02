@@ -24,3 +24,7 @@ follows both uploads; no synthetic code-upload fence is created. This retains
 module VRAM while parked (reported separately as resident_code_objects/bytes),
 not weights or KV. Unload retires everything, and pressure eviction retires the
 parked Code before its Body/payload can be released. Graph park is unchanged.
+
+Both Image formats use `Code::new` and retained modules use `Code::resume`.
+Only the format projection selects the Program list, payload and tensor views;
+module preparation, allocation and the joined activation Step are shared.

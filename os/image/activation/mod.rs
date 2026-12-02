@@ -35,7 +35,7 @@ enum Phase {
     Done,
     Taken,
 }
-struct State {
+pub(crate) struct State {
     disk: Option<SourceDisk>,
     /// Source access stays available after the original port went to Body.
     /// A later activation forks a port, never reopens this physical device.
@@ -61,7 +61,7 @@ struct State {
     /// The catalogue's placement of this source, kept for the body's plan.
     segment: Option<ModelSource>,
     phase: Phase,
-    next: u64,
+    pub(crate) next: u64,
     instance: Option<u64>,
     pending: Option<MemoryRegion<CoherentRam>>,
     leading: usize,
@@ -74,7 +74,7 @@ struct State {
 pub struct Activation {
     metadata: MemoryRegion<CoherentRam>,
     factory: &'static dyn crate::model::activation::Factory,
-    state: *mut State,
+    pub(crate) state: *mut State,
     extent: *mut SourceExtent,
     read: *mut Move,
     step: Option<Step<'static>>,
@@ -426,15 +426,6 @@ impl Activation {
         unsafe { &*self.state }.directory.ok_or(Error::State)
     }
 
-    /// Resume the original Image's Step namespace after a later placement
-    /// ticket. Its returned reader supplies Body's next_step, not the common
-    /// pipeline's cursor. Refused RAM wakes may have advanced the ticket while
-    /// this Image stayed evicted; no completed/pending Step is renumbered.
-    pub(crate) fn resume_steps(&mut self, first: u64) -> Result<u64> {
-        let state = unsafe { &mut *self.state };
-        state.next = state.next.max(first);
-        Ok(state.next)
-    }
     /// Return the original fenced Body reader for a later activation. Retain the
     /// exact header/source pin and logical Instance; never reopen the device.
     pub(crate) fn return_parts(&mut self, disk: SourceDisk, next: u64) {

@@ -8,7 +8,7 @@ use crate::memory::tier::{
 
 /// Cold activation and retained wake borrow the same directory-ordered views.
 /// The residency owns the reference slice through the model's last reader.
-unsafe fn bind_graph_tensors(
+pub(super) unsafe fn bind_graph_tensors(
     body: &image::activation::body::Body,
     mappings: &'static [&'static crate::gpu::page_tables::Mapping],
     program_vram: bool,
@@ -127,7 +127,9 @@ impl Owner {
         Ok(())
     }
     /// The charged table's backing stays pinned through Resident retirement.
-    unsafe fn graph_program_list(&self) -> crate::Result<&'static [image::Program<'static>]> {
+    pub(super) unsafe fn graph_program_list(
+        &self,
+    ) -> crate::Result<&'static [image::Program<'static>]> {
         if self.graph.bindings == 0 {
             return Err(crate::Error::State);
         }
@@ -475,7 +477,7 @@ impl Owner {
                     }
                     self.stages.set(Stage::Residency);
                     // The banks placed in VRAM go up in the activation's
-                    // Upload after the cache's chunks (`Upload::new_cache`).
+                    // Upload after the cache's chunks (`Upload::new`).
                     crate::log::note(
                         b"ROLE_GRAPH_RESIDENCY mapped parts=",
                         &[
@@ -495,93 +497,5 @@ impl Owner {
             },
             Some(Err(_)) => {}
         }
-    }
-
-    /// A graph Image's Code: its model's program list over the Image's own
-    /// bytes, its arenas as the tensor parts, a compute channel from the
-    /// same pool. Resources and Acceptance follow it unchanged.
-    pub(super) unsafe fn graph_code_start(&mut self) -> crate::Result<()> {
-        let programs = self.graph_program_list()?;
-        let (Some(Ok(body)), Some(Ok(residency))) =
-            (self.body.as_ref(), self.graph.residency.as_mut())
-        else {
-            return Err(crate::Error::State);
-        };
-        if body.is_native() {
-            return Err(crate::Error::State);
-        }
-        let model = body.model();
-        if self.resident_graph {
-            // Park ended the model's operand borrows; these exact aliases
-            // stayed mapped. Reborrow only after their original MMU fences.
-            residency.bind(|mappings| {
-                bind_graph_tensors(body, mappings, self.graph.memory.programs.is_some())
-            })?;
-            // The settled RAM pool also stayed mapped, while retire ended
-            // its model view. Restore that view before execution binds it.
-            if self.graph.memory.pool_published {
-                self.graph.memory.pool
-                    .as_mut()
-                    .ok_or(crate::Error::State)?
-                    .bind(|mappings| {
-                        body.publish_ram_tier_mappings(mappings);
-                        Ok(())
-                    })?;
-            }
-        }
-        let input = body.directory().input();
-        let payload = image::ProgramPayload::new(
-            image::FileRange {
-                offset: 0,
-                bytes: input.len() as u64,
-            },
-            input,
-        )
-        .map_err(|_| crate::Error::Invalid)?;
-        // The cache upload left the channel's copy engine in the body's
-        // activation Step: the module upload joins it as the next node, its
-        // key naming that Step. With no upload, Code takes its own channel.
-        let Some(Ok(upload)) = self.native_upload.as_mut() else { return Err(crate::Error::State) };
-        let operands = upload.cache_mappings()?;
-        let id = body.step_id().ok_or(crate::Error::State)?;
-        let channel = upload.channel_facts();
-        // A parked Code kept its modules: it resumes over the same model and
-        // mappings, joined to the body's Step.
-        if self
-            .native_code
-            .as_ref()
-            .is_some_and(|code| code.as_ref().is_ok_and(|code| code.parked()))
-        {
-            let Some(Ok(mut code)) = self.native_code.take() else {
-                return Err(crate::Error::State);
-            };
-            return match code.resume_graph(body, operands) {
-                Ok(()) => {
-                    self.native_code = Some(Ok(code));
-                    Ok(())
-                }
-                Err(error) => {
-                    self.native_code = Some(Err((error, Some(code))));
-                    Err(error)
-                }
-            };
-        }
-        let instance = body.instance();
-        let Some(Ok(space)) = self.gpu_space.as_mut() else { return Err(crate::Error::State) };
-        self.native_code = Some(image::activation::code::Code::new_graph(
-            image::Programs {
-                list: programs,
-                key: model.facts().key,
-            },
-            payload,
-            model,
-            operands,
-            channel,
-            id,
-            instance,
-            space,
-            self.models,
-        ));
-        Ok(())
     }
 }

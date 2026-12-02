@@ -154,43 +154,43 @@ impl Body {
     /// The source keeps its own model/alias geometry; every transfer is driven
     /// by this Body's one bounded Step lifecycle.
     pub unsafe fn new(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
-        match parts.directory {
+        let mut body = Self::empty(
+            parts.disk,
+            parts.source,
+            parts.next_step,
+            parts.instance,
+            now,
+        );
+        let result = match parts.directory {
             super::ParsedParts::Native(header, directory) => {
-                Self::from_extents(parts, header, directory, now)
+                body.part = header.programs();
+                body.bag_header = Some(header);
+                body.native_directory = Some(directory);
+                body.native_programs = match directory.programs().collect() {
+                    Ok(list) => list,
+                    Err(_) => return Err((Error::Invalid, body)),
+                };
+                body.prepare_native_parts()
             }
             super::ParsedParts::Graph(directory, handoff) => {
-                Self::from_banks(parts, directory, handoff, now)
+                body.segment = handoff.segment;
+                body.disk_object = handoff.disk_object;
+                body.part = handoff.part;
+                body.model = Some(handoff.model);
+                body.directory = Some(directory);
+                body.prepare(&directory)
             }
-        }
-    }
-    /// Consume the metadata owner's SAME reader and namespace exactly once.
-    /// # Safety
-    /// Serialized owner after actual metadata reads/direct-map setup. Every
-    /// source/target is private and pinned through all accepted DMA and later
-    /// GPU readers. Non-reused Step IDs continue from that metadata owner.
-    unsafe fn from_extents(
-        parts: Parts,
-        header: NativeHeader,
-        directory: NativeDirectory<'static>,
-        now: u64,
-    ) -> core::result::Result<Self, (Error, Self)> {
-        let mut body = Self::with_native_plan(parts, header, now);
-        body.bag_header = Some(header);
-        body.native_directory = Some(directory);
-        body.native_programs = match directory.programs().collect() {
-            Ok(list) => list,
-            Err(_) => return Err((Error::Invalid, body)),
         };
-        match body.prepare_native_parts() {
+        match result {
             Ok(()) => Ok(body),
-            // The read table has accepted no I/O. Like payload staging, its
-            // RAM/record shortage is admission pressure, not an Image failure.
-            Err(Error::Capacity) if body.waiting_ram.is_some() && body.metadata.is_none() => {
+            Err(Error::Capacity)
+                if body.is_native() && body.waiting_ram.is_some() && body.metadata.is_none() =>
+            {
                 Ok(body)
             }
-            Err(e) => {
-                body.failed = Some(e);
-                Err((e, body))
+            Err(error) => {
+                body.failed = Some(error);
+                Err((error, body))
             }
         }
     }
@@ -617,104 +617,71 @@ impl Body {
         }
         Ok(self.next + (self.count - self.prepared) as u64)
     }
-    /// Retire opaque payload staging only after every GPU source reader retired.
+    /// Retire original readers and staging after their last model/GPU user.
     /// # Safety
-    /// Upload, code, model views and every original Step using these bytes are
-    /// drained and will never read them again; retain refusal ownership.
-    pub(crate) unsafe fn retire_native(&mut self) -> Result<bool> {
-        // A native Step waits open for Upload's Moves. With no copy engine
-        // attached and every load finished, nothing else will join it: it
-        // seals here so a body whose Upload never ran can still retire.
+    /// Every accepted Step and every alias of these backings has drained.
+    pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
         if let Some(step) = self.step.as_mut() {
-            if !self.sealed
-                && self.gpu.is_none()
-                && self.current == self.count
-            {
+            if !self.sealed && self.gpu.is_none() && self.current == self.count {
                 step.seal();
                 self.sealed = true;
             }
         }
         self.step = None;
+        if let Some(fill) = self.fill.as_mut() {
+            if !fill.retire()? {
+                return Ok(false);
+            }
+            self.fill = None;
+        }
+        if let Some(reader) = self.retained.as_mut() {
+            if !reader.retire()? {
+                return Ok(false);
+            }
+            self.retained = None;
+        }
+        if let Some(model) = self.model {
+            if !model.drain_weights()? {
+                return Ok(false);
+            }
+            self.retained = model.release_weights()?;
+            self.model = None;
+            if self.retained.is_some() {
+                return Ok(false);
+            }
+        }
+        if let Some(disk) = self.weight_disk.as_mut() {
+            if !disk.retire()? {
+                return Ok(false);
+            }
+            self.weight_disk = None;
+        }
         if let Some(buffer) = self.reserved_ram.iter_mut().find(|buffer| buffer.is_some()) {
             MemoryRegion::retire_slot(buffer).map_err(|_| Error::Engine)?;
             return Ok(false);
         }
         self.reserved_ram.clear();
-        if self.prepared != 0 {
-            let read = &mut *self.reads.add(self.prepared - 1);
-            MemoryRegion::retire_slot(&mut read.buffer).map_err(|_| Error::Engine)?;
+        if self.is_native() && self.prepared != 0 {
+            MemoryRegion::retire_slot(&mut (*self.reads.add(self.prepared - 1)).buffer)
+                .map_err(|_| Error::Engine)?;
             self.prepared -= 1;
             return Ok(false);
         }
-        MemoryRegion::retire_slot(&mut self.metadata).map_err(|_| Error::Engine)?;
-        Ok(true)
-    }
-    /// Retire one original backing per pass after Code, model views and all
-    /// Graph residency aliases have drained and retired.
-    ///
-    /// # Safety
-    /// Upload, Code, model views and every Step using these bytes drained.
-    pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
-        if self.is_native() {
-            unsafe { self.retire_native() }
-        } else {
-            // A Step no GPU stage joined seals here, as a native one does.
-            if let Some(step) = self.step.as_mut() {
-                if !self.sealed
-                    && self.gpu.is_none()
-                    && self.current == self.count
-                {
-                    step.seal();
-                    self.sealed = true;
-                }
-            }
-            self.step = None;
-            if let Some(fill) = self.fill.as_mut() {
-                if !fill.retire()? {
-                    return Ok(false);
-                }
-                self.fill = None;
-            }
-            if let Some(reader) = self.retained.as_mut() {
-                if !reader.retire()? {
-                    return Ok(false);
-                }
-                self.retained = None;
-            }
-            if let Some(model) = self.model {
-                if !model.drain_weights()? {
-                    return Ok(false);
-                }
-                self.retained = model.release_weights()?;
-                self.model = None;
-                if self.retained.is_some() {
-                    return Ok(false);
-                }
-            }
-            if let Some(disk) = self.weight_disk.as_mut() {
-                if !disk.retire()? {
-                    return Ok(false);
-                }
-                self.weight_disk = None;
-            }
-            // No model views, source Moves or GPU aliases still borrow these
-            // original class/cache buffers. Release one per owner pass.
-            for arena in &mut self.arenas {
-                if arena.buffer.is_some() {
-                    MemoryRegion::retire_slot(&mut arena.buffer).map_err(|_| Error::Engine)?;
-                    return Ok(false);
-                }
-            }
-            if self.resident.retire_next()? {
+        for arena in &mut self.arenas {
+            if arena.buffer.is_some() {
+                MemoryRegion::retire_slot(&mut arena.buffer).map_err(|_| Error::Engine)?;
                 return Ok(false);
             }
-            MemoryRegion::retire_slot(&mut self.metadata).map_err(|_| Error::Engine)?;
-            self.reads = ptr::null_mut();
-            self.count = 0;
-            self.current = 0;
-            self.prepared = 0;
-            Ok(true)
         }
+        if self.resident.retire_next()? {
+            return Ok(false);
+        }
+        MemoryRegion::retire_slot(&mut self.metadata).map_err(|_| Error::Engine)?;
+        self.reads = ptr::null_mut();
+        self.count = 0;
+        self.current = 0;
+        self.prepared = 0;
+        Ok(true)
     }
     /// Return the original reader and the next Step id after its backing retired.
     pub(crate) fn into_parts(self, next: u64) -> (SourceDisk, u64) {
@@ -746,15 +713,15 @@ pub struct Body {
     /// cache, a VRAM prefix and a RAM suffix.
     pub(crate) resident: crate::memory::tier::resident::Resident,
     /// The weight source device, brought up only when the plan names one.
-    weight_disk: Option<SourceDisk>,
+    pub(crate) weight_disk: Option<SourceDisk>,
     /// The reader over it, when the model handed it back.
-    retained: Option<WeightReader>,
+    pub(crate) retained: Option<WeightReader>,
     /// The cache fill's reads, nodes of this Step on the weight lanes.
     fill: Option<crate::disk::weights::ReadLanes>,
     reads: *mut Read,
     count: usize,
     current: usize,
-    next: u64,
+    pub(crate) next: u64,
     /// The body's one Step (design: "Activating a model is itself a Step of
     /// disk and DMA Ops"): every load is a node of it, appended once it is
     /// safe to post (`append_ready`). Device 0 is the Image's own disk and
@@ -798,7 +765,7 @@ pub struct Body {
     /// registry binds. This body fills the arenas by direct DMA, but its
     /// banks do not bind themselves: the activation hands this body's
     /// program arena to the one native Code stage as operands
-    /// (`Code::new_graph`, boot_stages' graph code start), which relocates
+    /// (`Code::new`, boot_stages' graph code start), which relocates
     /// and uploads them through the same loader and Step a native Image's
     /// modules use. So a graph Image has no second upload path, only a body
     /// that fills its banks first.
@@ -909,36 +876,8 @@ fn graph_arena_order(requests: &[(u64, u64)]) -> Result<alloc::vec::Vec<usize>> 
 }
 
 impl Body {
-    /// Plan and start every load the Image's directory names.
-    ///
-    /// # Safety
-    /// Serialized owner after the metadata reads and direct-map setup. Every
-    /// source and destination is private and stays pinned through all
-    /// accepted DMA and later GPU readers. Step ids continue from the
-    /// metadata owner's.
-    unsafe fn from_banks(
-        parts: Parts,
-        directory: crate::image::Directory<'static>,
-        handoff: super::GraphHandoff,
-        now: u64,
-    ) -> core::result::Result<Self, (Error, Self)> {
-        let next = parts.next_step;
-        let mut body = Self::empty(parts.disk, parts.source, next, parts.instance, now);
-        body.segment = handoff.segment;
-        body.disk_object = handoff.disk_object;
-        body.part = handoff.part;
-        body.model = Some(handoff.model);
-        body.directory = Some(directory);
-        match body.prepare(&directory) {
-            Ok(()) => Ok(body),
-            Err(e) => {
-                body.failed = Some(e);
-                Err((e, body))
-            }
-        }
-    }
-
     /// The body a native Image starts from, before any read is planned.
+    #[cfg(test)]
     unsafe fn with_native_plan(parts: Parts, header: NativeHeader, now: u64) -> Self {
         let mut body = Self::empty(parts.disk, parts.source, parts.next_step, parts.instance, now);
         body.part = header.programs();
@@ -1555,37 +1494,6 @@ impl Body {
         }
         Ok(())
     }
-    /// Hand the weight source disk, once every load drained, to the model
-    /// for its own later reads (`Model::adopt_weights`); true when the model
-    /// kept it. A model that keeps none hands it back and this body retains
-    /// it. `table` is the Instance's placement table, which the model's own
-    /// reads follow.
-    ///
-    /// # Safety
-    /// Owner core, after `poll` reported every load drained.
-    pub unsafe fn hand_over_weights(
-        &mut self,
-        table: crate::engine::policy::abi::Placement,
-    ) -> Result<bool> {
-        if self.retained.is_none() && self.weight_disk.is_none() {
-            return Ok(false);
-        }
-        // The weight lanes are devices of the activation's Step: the disk
-        // goes to the model once that Step left the body.
-        self.ensure_weight_reader()?;
-        let reader = self.retained.take().ok_or(Error::State)?;
-        let back = match self.model {
-            Some(model) => model.adopt_weights(reader, table),
-            None => Some(reader),
-        };
-        match back {
-            None => Ok(true),
-            Some(back) => {
-                self.retained = Some(back);
-                Ok(false)
-            }
-        }
-    }
     /// The model's RAM tier chunks as parts to map for the GPU in place
     /// (`Model::ram_tier`); `None` when the model keeps none.
     ///
@@ -1687,18 +1595,6 @@ impl Body {
     }
     pub(crate) fn cache_vram_chunks(&self) -> usize {
         self.resident.vram()
-    }
-    unsafe fn ensure_weight_reader(&mut self) -> Result<()> {
-        if self.retained.is_none() {
-            let disk = self.weight_disk.take().ok_or(Error::State)?;
-            let lanes = disk.lanes;
-            self.retained = Some(WeightReader::new(
-                disk,
-                self.next + (1 << 32),
-                lanes,
-            )?);
-        }
-        Ok(())
     }
     /// Fill a chunk from the weight disk as nodes of this Step on the weight
     /// lanes, so the activation's reads and copies are one Step. The caller

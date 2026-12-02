@@ -13,7 +13,9 @@ Binding. Use canonical kernel-feature checks, the existing DMA/Step subset,
 and the changed-source actual GPU boot; CPU mocks do not qualify hardware.
 
 
-Graph expert-cache activation uses `new_cache` in this same Upload owner.
+Graph expert-cache activation supplies its residency mappings to `Upload::new`.
+Both formats use `poll`: it attaches one Mover, appends source Moves, and
+observes their fences through the body's Step.
 Dense and program allocations precede cache placement; actual VRAM free/largest
 extents minus the existing reserve determine its prefix. Body retains one RAM
 staging chunk and any RAM-resident suffix. The same WeightReader fills each

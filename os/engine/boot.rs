@@ -88,9 +88,7 @@ impl Owner {
             Some(Err((_, owner))) => owner.gpu_absent(),
             None => false,
         };
-        for index in 0..crate::engine::image_activation::owner::Owner::STAGE_COUNT {
-            self.images.poll_stage(index, settled);
-        }
+        self.images.poll(settled);
         let publication = super::image_activation::consume(&mut self.images);
         self.prefix.poll(self.images.prefix_medium());
         let placed = self.images.finish_pass();

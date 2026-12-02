@@ -284,33 +284,30 @@ impl Requirements {
             .ok_or(Error::Capacity)
     }
 
-    fn room_asks(
-        &self,
-        tier: Tier,
-    ) -> impl Iterator<Item = memory::Result<(Tier, Ask)>> + Clone + '_ {
-        let fixed = match tier {
-            Tier::Ram => self.ram.as_slice(),
-            Tier::Vram => self.device.as_slice(),
-            Tier::Disk => &[],
-        };
-        fixed
-            .iter()
-            .copied()
-            .map(move |ask| Ok((tier, ask)))
+    pub(super) fn room_asks(self, tier: Tier) -> impl Iterator<Item = (Tier, Ask)> + Clone {
+        self.ram
+            .into_iter()
+            .filter(move |_| tier == Tier::Ram)
+            .chain(self.device.into_iter().filter(move |_| tier == Tier::Vram))
+            .map(move |ask| (tier, ask))
             .chain(
                 self.prepare
-                    .iter()
-                    .flat_map(|prepare| prepare.backings.iter().flatten())
-                    .filter_map(|backing| backing.held.is_none().then_some((backing.tier, backing.ask)))
-                    .filter(move |(backing_tier, _)| *backing_tier == tier)
-                    .map(Ok),
+                    .into_iter()
+                    .flat_map(|prepare| prepare.backings.into_iter().flatten())
+                    .filter_map(|backing| {
+                        backing
+                            .held
+                            .is_none()
+                            .then_some((backing.tier, backing.ask))
+                    })
+                    .filter(move |(backing_tier, _)| *backing_tier == tier),
             )
             .chain(
                 self.expert
-                    .iter()
+                    .into_iter()
                     .flat_map(|expert| expert.requirements.backings.iter())
                     .filter(move |backing| backing.tier == tier && backing.object.is_none())
-                    .map(move |backing| Ok((tier, Ask::from((backing.bytes, backing.alignment))))),
+                    .map(move |backing| (tier, Ask::from((backing.bytes, backing.alignment)))),
             )
     }
 }
@@ -374,7 +371,12 @@ pub fn resource_plan<const O: usize, const R: usize>(
         PlanState::DeferredByBudget
     } else {
         match memory
-            .short_tier(0, asks.room_asks(Tier::Ram).chain(asks.room_asks(Tier::Vram)))
+            .short_tier(
+                0,
+                asks.room_asks(Tier::Ram)
+                    .chain(asks.room_asks(Tier::Vram))
+                    .map(Ok),
+            )
             .map_err(|_| Error::Capacity)?
         {
             Some(tier) => PlanState::NeedsRoom(tier),
@@ -692,7 +694,9 @@ mod tests {
             Some(object)
         );
         assert!(table.allows(&owner_progress).unwrap());
-        assert!(owner_progress.room_asks(Tier::Ram).all(|ask| ask.unwrap().1.bytes == 0));
+        assert!(owner_progress
+            .room_asks(Tier::Ram)
+            .all(|ask| ask.1.bytes == 0));
 
         memory.free(object_id).unwrap();
     }

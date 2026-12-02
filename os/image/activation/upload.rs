@@ -331,44 +331,69 @@ impl<'c> Upload<'c> {
         taken: Taken<'c>,
         space: &mut Space<'_>,
         now: u64,
+        mappings: Option<&'static [&'static Mapping]>,
+        resident: bool,
     ) -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
-        let (weights_count, rotary_count) = match (
-            body.piece_count(NativePart::Weights),
-            body.piece_count(NativePart::Rotary),
-        ) {
-            (Ok(w), Ok(r)) if w != 0 && r != 0 => (w, r),
-            _ => return Err((Error::State, None, Some(taken))),
-        };
-        let source_count = weights_count + rotary_count;
-        let map_count = source_count + MAX_TARGETS + 1;
         let id = match body.next_step_id() {
             Ok(id) => id,
-            Err(_) => return Err((Error::Capacity, None, Some(taken))),
+            Err(error) => return Err((error, None, Some(taken))),
         };
-        let ranges = [
-            body.source(NativePart::Weights),
-            body.source(NativePart::Rotary),
-        ];
-        Self::start(
-            body, taken, space, now, id, ranges, source_count, weights_count,
-            map_count, source_count + MAX_TARGETS, None,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn start(
-        body: &Placed,
-        taken: Taken<'c>,
-        space: &mut Space<'_>,
-        now: u64,
-        id: u64,
-        ranges: [crate::image::FileRange; 2],
-        source_count: usize,
-        weights_count: usize,
-        map_count: usize,
-        moves: usize,
-        cache: Option<CacheStream>,
-    ) -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
+        // Format projection supplies the same uploader with either bounded
+        // source pieces or mapped banks and the optional streamed cache.
+        let (ranges, source_count, weights_count, map_count, moves, cache) =
+            if let Some(mappings) = mappings {
+                let mut banks = 0;
+                loop {
+                    match bank_copy(body, mappings, banks) {
+                        Ok(Some(_)) => banks += 1,
+                        Ok(None) => break,
+                        Err(error) => return Err((error, None, Some(taken))),
+                    }
+                }
+                (
+                    [crate::image::FileRange {
+                        offset: 0,
+                        bytes: 0,
+                    }; 2],
+                    0,
+                    0,
+                    1,
+                    if resident {
+                        0
+                    } else {
+                        body.cache_vram_chunks() + banks
+                    },
+                    Some(CacheStream {
+                        mappings,
+                        chunk: if resident { body.cache_chunks() } else { 0 },
+                        cursor: 0,
+                        landed: 0,
+                        node: None,
+                        initial: resident,
+                        bank: if resident { banks } else { 0 },
+                    }),
+                )
+            } else {
+                let (weights, rotary) = match (
+                    body.piece_count(NativePart::Weights),
+                    body.piece_count(NativePart::Rotary),
+                ) {
+                    (Ok(w), Ok(r)) if w != 0 && r != 0 => (w, r),
+                    _ => return Err((Error::State, None, Some(taken))),
+                };
+                let sources = weights + rotary;
+                (
+                    [
+                        body.source(NativePart::Weights),
+                        body.source(NativePart::Rotary),
+                    ],
+                    sources,
+                    weights,
+                    sources + MAX_TARGETS + 1,
+                    sources + MAX_TARGETS,
+                    None,
+                )
+            };
         let depth = taken.channel.depth();
         let queue = taken.id;
         let rm_handle = taken.rm_handle;
@@ -555,60 +580,6 @@ impl<'c> Upload<'c> {
         self.map_count = at + 1 + self.source_count;
         Ok(())
     }
-    /// Deferred graph payload uses the same inherited channel, command
-    /// builder, GpuDevice and Upload retirement owner as immutable tensors.
-    /// A `resident` cache and banks stayed in VRAM through a park: nothing
-    /// is copied, and the upload only brings the channel's copy engine into
-    /// the body's new Step for the stages after it.
-    pub unsafe fn new_cache(
-        body: &Placed,
-        mappings: &'static [&'static Mapping],
-        taken: Taken<'c>,
-        space: &mut Space<'_>,
-        now: u64,
-        resident: bool,
-    ) -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
-        let id = match body.next_step_id() {
-            Ok(id) if id != 0 => id,
-            _ => return Err((Error::State, None, Some(taken))),
-        };
-        // One Move a VRAM chunk and one a VRAM bank, the capacity fixed so
-        // a Move never moves while its node borrows it.
-        let mut banks = 0usize;
-        loop {
-            match bank_copy(body, mappings, banks) {
-                Ok(Some(_)) => banks += 1,
-                Ok(None) => break,
-                Err(e) => return Err((e, None, Some(taken))),
-            }
-        }
-        let moves = if resident {
-            0
-        } else {
-            body.cache_vram_chunks() + banks
-        };
-        Self::start(
-            body,
-            taken,
-            space,
-            now,
-            id,
-            [crate::image::FileRange { offset: 0, bytes: 0 }; 2],
-            0,
-            0,
-            1,
-            moves,
-            Some(CacheStream {
-                mappings,
-                chunk: if resident { body.cache_chunks() } else { 0 },
-                cursor: 0,
-                landed: 0,
-                node: None,
-                initial: resident,
-                bank: if resident { banks } else { 0 },
-            }),
-        )
-    }
     unsafe fn prepare_cache(&mut self, space: &mut Space<'_>) -> Result<()> {
         let external = self.cache.as_ref().ok_or(Error::State)?.mappings;
         let (slots, end) = region(0, 1, size_of::<Allocation>(), align_of::<Allocation>())?;
@@ -648,13 +619,6 @@ impl<'c> Upload<'c> {
         slot.id = Some(id);
         slot.reservation = Some(space.reserve_object(id, 4096).map_err(|_| Error::Capacity)?);
         Ok(())
-    }
-    /// The command mapping, then the residency's mappings.
-    unsafe fn maps(&self) -> Result<&'static [&'static Mapping]> {
-        Ok(core::slice::from_raw_parts(
-            self.refs,
-            self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1,
-        ))
     }
     pub(crate) fn cache_mappings(&self) -> Result<&'static [&'static Mapping]> {
         let count = self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1;
@@ -791,53 +755,8 @@ impl Upload<'static> {
         self.fence = Some(id);
         Ok(())
     }
-    pub fn poll_cache(
-        &mut self,
-        body: &mut Placed,
-        space: &mut Space<'_>,
-        now: u64,
-    ) -> Result<bool> {
-        if let Some(error) = self.failed {
-            return Err(error);
-        }
-        if self.done {
-            return Ok(true);
-        }
-        let result = unsafe { self.advance_cache(body, space, now) };
-        if let Err(error) = result {
-            self.failed = Some(error);
-        }
-        result
-    }
-    /// A graph Image's cache and banks into VRAM as nodes of the body's
-    /// Step (design: "Activating a model is itself a Step of disk and DMA
-    /// Ops"): each chunk's reads on the weight lanes, its copy from the one
-    /// staging chunk on the channel's copy engine, then each bank's copy.
-    unsafe fn advance_cache(
-        &mut self,
-        body: &mut Placed,
-        space: &mut Space<'_>,
-        now: u64,
-    ) -> Result<bool> {
-        if self.mapped == 0 {
-            if self.map.map(SlotBatch::new(self.slots, 0, 1), space)? {
-                self.refs
-                    .write((*self.slots).mapped.as_ref().ok_or(Error::State)?.mapping());
-                self.mapped = 1;
-            }
-            return Ok(false);
-        }
-        let live = self.maps()?;
-        if !body.gpu_attached() {
-            let mover = self.mover(live, 0)?;
-            if let Err(mover) = body.attach_gpu(mover) {
-                self.device = mover.into_device().ok();
-                return Err(Error::State);
-            }
-            self.first_post.get_or_insert(now);
-        }
-        body.set_gpu_live(live)?;
-        body.step_pass()?;
+    /// Append cache reads and bank Moves to the body's same activation Step.
+    unsafe fn feed_cache(&mut self, body: &mut Placed) -> Result<bool> {
         loop {
             let cache = self.cache.as_mut().ok_or(Error::State)?;
             let chunk = cache.chunk;
@@ -853,7 +772,7 @@ impl Upload<'static> {
                 let node = match cache.node {
                     Some(node) => node,
                     None => {
-                        let movement = body.cache_movement(chunk, self.maps()?)?;
+                        let movement = body.cache_movement(chunk, self.cache_mappings()?)?;
                         let node = self.append_move(body, movement)?;
                         self.cache.as_mut().ok_or(Error::State)?.node = Some(node);
                         body.step_pass()?;
@@ -901,18 +820,6 @@ impl Upload<'static> {
             self.append_move(body, movement)?;
             self.cache.as_mut().ok_or(Error::State)?.bank += 1;
         }
-        body.step_pass()?;
-        while self.copied < self.appended && body.gpu_node_done(self.nodes[self.copied]) {
-            self.bytes_uploaded += self.moves[self.copied].object().bytes;
-            self.copied += 1;
-        }
-        if self.copied < self.appended {
-            return Ok(false);
-        }
-        // The copy engine stays in the body's Step: Code appends its module
-        // upload there.
-        self.fence = Some(self.id);
-        self.done = true;
         Ok(true)
     }
     /// One Move of this upload, a node of the body's Step on the copy engine.
@@ -933,7 +840,7 @@ impl Upload<'static> {
         &self,
         (source, destination, bytes): (u64, u64, u64),
     ) -> Result<memory::Move> {
-        let live = self.maps()?;
+        let live = self.cache_mappings()?;
         let at = |va: u64| {
             live.iter()
                 .find(|m| {
@@ -978,26 +885,53 @@ impl Upload<'static> {
         space: &mut Space<'_>,
         now: u64,
     ) -> Result<bool> {
-        if self.mapped < self.base_maps() + self.source_count {
-            self.map_next(body, space)?;
-        }
-        if self.mapped < self.base_maps() {
-            return Ok(false);
-        }
-        let live = self.live()?;
+        let push_at = if self.cache.is_some() {
+            if self.mapped == 0 {
+                if self.map.map(SlotBatch::new(self.slots, 0, 1), space)? {
+                    self.refs
+                        .write((*self.slots).mapped.as_ref().unwrap().mapping());
+                    self.mapped = 1;
+                }
+                return Ok(false);
+            }
+            0
+        } else {
+            if self.mapped < self.base_maps() + self.source_count {
+                self.map_next(body, space)?;
+            }
+            if self.mapped < self.base_maps() {
+                return Ok(false);
+            }
+            self.base_maps() - 1
+        };
+        let live = if self.cache.is_some() {
+            self.cache_mappings()?
+        } else {
+            self.live()?
+        };
         if !body.gpu_attached() {
-            let mover = self.mover(live, self.base_maps() - 1)?;
+            let mover = self.mover(live, push_at)?;
             if let Err(mover) = body.attach_gpu(mover) {
                 self.device = mover.into_device().ok();
                 return Err(Error::State);
             }
+            if self.cache.is_some() {
+                self.first_post.get_or_insert(now);
+            }
         }
         body.set_gpu_live(live)?;
-        while self.source_appended + self.base_maps() < self.mapped {
-            for movement in self.piece_moves(self.source_appended)? {
-                self.append_move(body, movement)?;
+        if self.cache.is_some() {
+            body.step_pass()?;
+            if !self.feed_cache(body)? {
+                return Ok(false);
             }
-            self.source_appended += 1;
+        } else {
+            while self.source_appended + self.base_maps() < self.mapped {
+                for movement in self.piece_moves(self.source_appended)? {
+                    self.append_move(body, movement)?;
+                }
+                self.source_appended += 1;
+            }
         }
         body.step_pass()?;
         if !self.posted && body.gpu_in_flight() {
@@ -1016,6 +950,9 @@ impl Upload<'static> {
         // its module upload there and takes the device back after it.
         self.fence = Some(self.id);
         self.done = true;
+        if self.cache.is_some() {
+            return Ok(true);
+        }
         crate::log::note(
             b"ROLE_NATIVE_UPLOAD dma_complete instance=",
             &[

@@ -936,32 +936,23 @@ impl<'c> Resources<'c> {
         }
     }
 
-    /// The tier preparation cannot place now: RAM when the RAM buffers it
-    /// allocates (`ram_asks`) do not fit, else VRAM when its device asks do
-    /// not, else none. The owner asks that tier for room before taking the
-    /// channel (RQ1 rate-2-fixed on d72c92482: the device check passed while
-    /// RAM held 26.9 MB with a 5.4 MB largest extent, the 2 MiB-aligned
-    /// input arena could not be placed, and the Instance failed).
-    pub(crate) fn short_tier(
+    /// The constructor's ordered physical asks, also saved once by a room
+    /// wait. Resuming checks the allocator against this exact geometry.
+    pub(crate) fn room_asks(
         code: &Code<'c>,
         tokens: u32,
         reserved: &Option<ReservedState>,
-    ) -> Result<Option<Tier>> {
+    ) -> Result<impl Iterator<Item = (Tier, Ask)> + Clone> {
         let experts = code.model()?.expert_requirements()?;
         let prepare = Self::preparation_layout(code, tokens, reserved)?
             .map(PrepareRequirements::from_layout)
             .transpose()?;
-        let budget = BudgetTable {
-            ram_bytes: u64::MAX,
-            vram_bytes: u64::MAX,
+        let asks = Self::requirements(code, tokens, reserved, prepare)?;
+        let asks = match experts {
+            Some(experts) => unsafe { objects::with_memory(|m| asks.with_experts_in(experts, m))? },
+            None => asks,
         };
-        match Self::resource_plan(code, tokens, reserved, &budget, prepare, experts)?
-            .state()
-        {
-            PlanState::Ready => Ok(None),
-            PlanState::NeedsRoom(tier) => Ok(Some(tier)),
-            PlanState::DeferredByBudget => Err(Error::Capacity),
-        }
+        Ok(asks.room_asks(Tier::Ram).chain(asks.room_asks(Tier::Vram)))
     }
     /// The RAM buffers `prepare` allocates, in its order: metadata, templates,
     /// zero, commands, the input and native arenas (no bytes when the model

@@ -42,7 +42,6 @@ pub(crate) enum Room {
         records: usize,
         asks: Vec<(Tier, Ask)>,
     },
-    Resources,
     Changed {
         tier: Tier,
         stamp: (u64, u64, usize),
@@ -82,17 +81,11 @@ impl Room {
         };
         Upload::admission(instance, asks.iter().copied())
     }
-    fn ready(&self, wake: &Resident) -> Result<bool> {
+    fn ready(&self) -> Result<bool> {
         match self {
             Self::Allocations { records, asks } => {
                 Ok(short_tier(*records, asks.iter().copied())?.is_none())
             }
-            Self::Resources => Ok(Resources::short_tier(
-                wake.code.as_ref().ok_or(Error::State)?,
-                wake.state_tokens,
-                &wake.growth,
-            )?
-            .is_none()),
             Self::Changed { tier, stamp } => Ok(Self::stamp(*tier) != *stamp),
         }
     }
@@ -108,10 +101,10 @@ pub(crate) struct Suspension {
     pub(crate) room: Room,
 }
 impl Suspension {
-    pub(crate) fn ready(&self, wake: &Resident) -> bool {
+    pub(crate) fn ready(&self) -> bool {
         // Invalid geometry must reach the original stage and its real failure
         // receipt; it must not be hidden forever as a capacity wait.
-        self.room.ready(wake).unwrap_or(true)
+        self.room.ready().unwrap_or(true)
     }
 }
 impl Owner {
@@ -168,7 +161,17 @@ impl Owner {
                 )?;
                 Room::allocations(0, [(Tier::Ram, Ask::kv(kv.backing()?, 2 << 20))])?
             }
-            Site::Resources => Room::Resources,
+            Site::Resources => {
+                let code = self
+                    .native_code
+                    .as_ref()
+                    .and_then(|c| c.as_ref().ok())
+                    .ok_or(Error::State)?;
+                Room::allocations(
+                    0,
+                    Resources::room_asks(code, self.restore_tokens, &self.restore_growth)?,
+                )?
+            }
             Site::Restore => Room::allocations(0, self.resources_ref()?.restore_room_requests()?)?,
             Site::Acceptance => {
                 Room::allocations(ACCEPTANCE_RECORDS, Acceptance::room_requests(self.resources_ref()?)?)?
@@ -278,7 +281,6 @@ mod tests {
 
     #[test]
     fn only_a_saved_allocation_plan_can_be_admitted_as_an_upload() {
-        assert_eq!(Room::Resources.upload_admission(1).err(), Some(Error::State));
         let changed = Room::Changed {
             tier: Tier::Ram,
             stamp: (0, 0, 0),
