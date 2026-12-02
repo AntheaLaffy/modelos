@@ -1,0 +1,255 @@
+{
+  "observed_check": 51,
+  "observed_commit": "1286e62ab",
+  "observed_job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796248821452013654",
+  "observed_log": "guest/eval-boot.log",
+  "observations": {
+    "graph_body_error_code": 0,
+    "demand_bytes": 0,
+    "demand_alignment": 0,
+    "largest_aligned": 0,
+    "ram_objects": 117,
+    "objects": 131,
+    "role_step_posted_count": 0,
+    "job_exit": 1,
+    "termination": "SIGTERM"
+  },
+  "source_reference": {
+    "last_good_commit": "db911a90f",
+    "comparison_check50_commit": "24a4a153c",
+    "record": "results/flash-first-step-last-good-20261202.json",
+    "reference_rerun": false
+  },
+  "diagnosis": {
+    "change_boundary": "db0c7ff4a",
+    "change": "Borrow connected Flash layer graphs and ports from the Image",
+    "installed_publication_commit": "2d913b7d3",
+    "path": [
+      "Owner::body_step",
+      "Body::place",
+      "Body::remaining_device_requests",
+      "FlashContext::execution_layout",
+      "NativeExecutionLayout::new",
+      "NativeWindowLayout::new",
+      "NativeLayerLayout::new(layer=0)",
+      "NativeLayerBuffers::parse"
+    ],
+    "installed_layer0_facts": 4,
+    "runtime_gdn_port_facts": 11,
+    "runtime_qsa_port_facts": 7,
+    "result": "Error::Invalid (0) before model Program preparation or the first execution Step",
+    "zero_demand": "Body::ram_demand is None at this boundary; the existing logger writes zero for None",
+    "host_reproduction": {
+      "source_commit": "564860ef05d1df7744d65a8b4fdcc018c1715d46",
+      "test": "flash_activation_previews_original_modules_before_bank_reads",
+      "exit": 101,
+      "passed": 0,
+      "failed": 1,
+      "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2229-flash-check51/verification/before-installed.log"
+    },
+    "other_changes": "C7 preparation retention and indexed-copy encoding execute after this layout boundary. No compatibility path or new runtime check is needed."
+  },
+  "publication": {
+    "source_commit": "bf9dd37547c5598d6d54c2498d12ae3f7a93d9e1",
+    "recipe": "kernels/capture/image/flash-source.json",
+    "capture_output": "/workspaces/core/mtp-build/capture/flash-8k",
+    "path": "/local-nvme/model-disks/flash-parts.raw",
+    "same_path_replaced": true,
+    "old_container_bytes": 302612480,
+    "container_bytes": 302753792,
+    "old_architecture_records": 249,
+    "architecture_records": 105,
+    "layer0_port_facts": 11,
+    "settings_unchanged": true,
+    "payload_comparison": {
+      "compared_payload_bytes": 299786552,
+      "mismatches": 0,
+      "first_difference": null,
+      "new_initializer_bytes": 302753280
+    },
+    "commands": [
+      "python3 -m kernels.capture flash kernels/capture/image/flash-source.json --output /workspaces/core/mtp-build/capture/flash-8k",
+      "python3 -m kernels.capture parts --weights /local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw --initializer /workspaces/core/mtp-build/capture/flash-8k/strata-model-initialization.bin --output /local-nvme/model-disks"
+    ],
+    "original_data": "Original pack, job logs and measurement records remain at their original paths."
+  },
+  "production_code_delta": 0,
+  "validation": {
+    "compile": [
+      {
+        "name": "os-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "exit": 0,
+        "seconds": 93.69,
+        "source_commit": "bf9dd37547c5598d6d54c2498d12ae3f7a93d9e1",
+        "summary": [
+          "    Finished `test` profile [unoptimized] target(s) in 6.51s"
+        ]
+      },
+      {
+        "name": "os-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "os/Cargo.toml",
+          "--features",
+          "kernel",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "exit": 0,
+        "seconds": 6.53,
+        "source_commit": "bf9dd37547c5598d6d54c2498d12ae3f7a93d9e1",
+        "summary": [
+          "    Finished `test` profile [unoptimized] target(s) in 6.48s"
+        ]
+      },
+      {
+        "name": "models-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "exit": 0,
+        "seconds": 8.77,
+        "source_commit": "bf9dd37547c5598d6d54c2498d12ae3f7a93d9e1",
+        "summary": [
+          "    Finished `test` profile [unoptimized] target(s) in 8.71s"
+        ]
+      },
+      {
+        "name": "models-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--no-run",
+          "--lib",
+          "--tests"
+        ],
+        "exit": 0,
+        "seconds": 16.22,
+        "source_commit": "bf9dd37547c5598d6d54c2498d12ae3f7a93d9e1",
+        "summary": [
+          "    Finished `test` profile [unoptimized] target(s) in 16.17s"
+        ]
+      },
+      {
+        "name": "role",
+        "command": [
+          "cargo",
+          "build",
+          "--release",
+          "--target=x86_64-unknown-none",
+          "-Zbuild-std=core,alloc,compiler_builtins",
+          "-Zbuild-std-features=compiler-builtins-mem",
+          "--manifest-path",
+          "kernel/role/Cargo.toml"
+        ],
+        "exit": 0,
+        "seconds": 17.12,
+        "source_commit": "bf9dd37547c5598d6d54c2498d12ae3f7a93d9e1",
+        "summary": [
+          "    Finished `release` profile [optimized] target(s) in 16.83s"
+        ]
+      }
+    ],
+    "focused": [
+      {
+        "name": "installed-host",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--test",
+          "flash_validate",
+          "flash_activation_previews_original_modules_before_bank_reads",
+          "--",
+          "--nocapture"
+        ],
+        "exit": 0,
+        "seconds": 40.07,
+        "summary": [
+          "    Finished `test` profile [unoptimized] target(s) in 11.48s",
+          "published Flash: entries=527 functions=3 frame=367345664 workspace=2162202880",
+          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 28.53s"
+        ]
+      },
+      {
+        "name": "installed-kernel",
+        "command": [
+          "cargo",
+          "test",
+          "--manifest-path",
+          "models/Cargo.toml",
+          "--features",
+          "kernel",
+          "--test",
+          "flash_validate",
+          "flash_activation_previews_original_modules_before_bank_reads",
+          "--",
+          "--nocapture"
+        ],
+        "exit": 0,
+        "seconds": 40.02,
+        "summary": [
+          "    Finished `test` profile [unoptimized] target(s) in 11.39s",
+          "published Flash: entries=527 functions=3 frame=367345664 workspace=2162202880",
+          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 28.57s"
+        ]
+      }
+    ],
+    "new_focused_failures": 0,
+    "comparison": "The installed-image activation test failed before publication and passes after publication in ordinary and kernel configurations. No runtime source or test implementation changed.",
+    "synchronized": {
+      "runtime_base_commit": "da5fc7b86b0eb60ae96460689553c92c2c37b7de",
+      "compile_passed": [
+        "os-host",
+        "os-kernel",
+        "models-host",
+        "models-kernel",
+        "role"
+      ],
+      "installed_image_passed": [
+        "installed-host",
+        "installed-kernel"
+      ],
+      "ordinary_passed": 1,
+      "kernel_passed": 1,
+      "new_failures": 0,
+      "entries": 527,
+      "functions": 3,
+      "frame_bytes": 367345664,
+      "workspace_bytes": 2162202880,
+      "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-2229-flash-check51/verification/sync"
+    }
+  },
+  "device_execution": "Requested through the unified Flash queue after push; no guest or GPU is started by this task.",
+  "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-2229-flash-check51/verification",
+  "production_accounting": {
+    "before": 86944,
+    "after": 86944,
+    "delta": 0,
+    "scope": "Only this task; no Rust production or test source changes. Concurrent mainline changes are excluded.",
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-2229-flash-check51/verification/production-exact-before-push.log"
+  }
+}
