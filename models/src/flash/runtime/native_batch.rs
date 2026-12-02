@@ -239,7 +239,7 @@ impl<'a> FlashSlot<'a> {
                 None => unsafe {
                     self.native_execution
                         .ok_or(Error::State)?
-                        .mtp(self.model(), group.work)
+                        .mtp(group.work)
                 }?,
             }) else {
                 plan.cursor = plan.count;
@@ -262,14 +262,12 @@ impl<'a> FlashSlot<'a> {
             );
             frame = unsafe {
                 frame.advance(
-                    self.model(),
                     Work {
                         position,
                         token,
                         count: 1,
                         ..group.work
                     },
-                    0,
                 )
             }?;
             let input = if known.is_some() {

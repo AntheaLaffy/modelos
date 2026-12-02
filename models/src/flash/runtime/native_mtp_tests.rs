@@ -86,9 +86,7 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                         .unwrap();
                     NativeMtpFrame::bind(
                         l,
-                        &model,
                         work,
-                        3,
                         core::slice::from_raw_parts(cpu.cast(), l.host.size()),
                         full(&host),
                         full(&device),
@@ -211,12 +209,10 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     unsafe { frame.collect_output(0) }.unwrap();
                     let next = unsafe {
                         frame.advance(
-                            &model,
                             Work {
                                 position: position + 1,
                                 ..work
                             },
-                            1,
                         )
                     }
                     .unwrap();

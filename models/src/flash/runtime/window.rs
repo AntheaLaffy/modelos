@@ -66,8 +66,7 @@ impl<'a> FlashSlot<'a> {
             count: 1,
             ..r.batch[0]
         };
-        frame =
-            unsafe { frame.advance(self.model(), work, if front { 0 } else { tail.generated }) }?;
+        frame = unsafe { frame.advance(work) }?;
         tail.input = Some(if known_next.is_some() {
             frame.seed_input(input.residual)?
         } else {

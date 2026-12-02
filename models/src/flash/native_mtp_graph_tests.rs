@@ -479,9 +479,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     .unwrap();
                 NativeMtpFrame::bind(
                     layout,
-                    &model,
                     work,
-                    3,
                     core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
                     MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
                     MappedRange::new(&mtp_device, 0, mtp_device.bytes()),
@@ -639,14 +637,14 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 unsafe { program.rebind_mtp_inputs(input.token, input.residual) }.unwrap();
                 assert_eq!(program.push_words(), before);
                 storage = program.into_storage();
-                let advanced = unsafe { mtp.advance(&model, Work { position: 30, ..work }, 0) }.unwrap();
+                let advanced = unsafe { mtp.advance(Work { position: 30, ..work }) }.unwrap();
                 let replay = advanced.compile(
                     &model, input, &bank, registry, &mut Some(storage), key, &batch, &maps, complete, None,
                 ).unwrap();
                 assert_eq!(replay.descriptor_bytes(), if complete { &full_descriptors } else { &front_descriptors });
                 assert_eq!(replay.push_words(), if complete { &full_push } else { &front_push });
                 storage = replay.into_storage();
-                mtp = unsafe { advanced.advance(&model, work, 0) }.unwrap();
+                mtp = unsafe { advanced.advance(work) }.unwrap();
             }
             // The input Work loan ends with recording. Only the full engine
             // batch and the original mapped leases outlive this local table.
@@ -694,12 +692,10 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 .collect();
             let mut mtp = unsafe {
                 mtp.advance(
-                    &model,
                     Work {
                         position: work.position + 1,
                         ..work
                     },
-                    1,
                 )
             }
             .unwrap();
@@ -711,7 +707,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 stages,
                 "advance must not rewrite any retained pass graph"
             );
-            let mut mtp = unsafe { mtp.advance(&model, work, 3) }.unwrap();
+            let mut mtp = unsafe { mtp.advance(work) }.unwrap();
             assert_eq!(
                 (0..mtp.graph().stages())
                     .map(|index| mtp.graph().stage(index).unwrap())
@@ -724,9 +720,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let rebound = unsafe {
                 NativeMtpFrame::bind(
                     layout,
-                    &model,
                     Work { token: 11, ..work },
-                    1,
                     core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
                     MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
                     MappedRange::new(&mtp_device, 0, mtp_device.bytes()),

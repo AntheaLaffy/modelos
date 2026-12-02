@@ -293,7 +293,7 @@ impl<'a> FlashSlot<'a> {
         };
         let native_tail = if solo && !prompt {
             Some(window::NativeTail {
-                frame: unsafe { frame.mtp(self.model(), Work { count: 1, ..work }) }?,
+                frame: unsafe { frame.mtp(Work { count: 1, ..work }) }?,
                 input: None,
                 drafts: plan.as_ref().unwrap().drafts,
                 keep: 0,
@@ -510,7 +510,7 @@ impl<'a> FlashSlot<'a> {
         });
         // Slots consume their full rows. Solo acceptance is written by the
         // head-gated worker before this same Program's Commit suffix.
-        if let (Some(window), Some(plan), Some(groups)) = (round.window, round.banked.as_ref(), groups) {
+        if let (Some(window), Some(plan), Some(groups)) = (round.window, round.banked.as_ref().filter(|_| round.phase == Phase::Body), groups) {
             let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| plan.groups[i].map_or(0, |g| g.rows));
             unsafe { window.prepare_banked_commit(groups, &keeps[..plan.count], self.composition.unwrap()) }?;
         }

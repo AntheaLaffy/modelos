@@ -27,6 +27,7 @@ pub struct NativeMtpLayout {
     pub host: Layout,
     pub device: Layout,
     graph: Span,
+    parsed: Span,
     counter: Span,
     work: Span,
     records: Span,
@@ -44,6 +45,7 @@ pub struct NativeMtpLayout {
     next_token: Span,
     heads: u32,
     wide: u32,
+    streams: u32,
 }
 impl NativeMtpLayout {
     pub fn new(model: &Model<'_>, units: u32, capacity: u32, outputs: u32) -> Result<Self> {
@@ -62,6 +64,7 @@ impl NativeMtpLayout {
         let empty = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut host = empty;
         let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
+        let parsed = append(&mut host, Layout::new::<Graph<'_>>())?;
         let work = append(&mut host, Layout::new::<Work>())?;
         let records = append(&mut host, array::<i32>(u64::from(g.heads) + 5)?)?;
         let bounds = append(&mut host, Layout::new::<[i32; 4]>())?;
@@ -100,6 +103,7 @@ impl NativeMtpLayout {
             host: host.pad_to_align(),
             device: device.pad_to_align(),
             graph,
+            parsed,
             counter,
             work,
             records,
@@ -117,6 +121,7 @@ impl NativeMtpLayout {
             next_token,
             heads: g.heads,
             wide,
+            streams: g.hc,
         })
     }
 
@@ -127,11 +132,11 @@ impl NativeMtpLayout {
     /// any pass graph or data port is borrowed. Retain it through retirement.
     pub(crate) unsafe fn initialize(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
+        let parsed = cpu.as_mut_ptr().add(self.parsed.offset as usize).cast::<Graph<'_>>();
         let output = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
         let (n, _) = NativeMtpFrame::record_graph(model, self.units, self.capacity, output)?;
-        if Graph::parse(&output[..n])?.layout(1, &mut [0; MAX_BUFFERS])? > self.arena.bytes {
-            return Err(Error::Capacity);
-        }
+        let graph = Graph::parse(&output[..n])?;
+        parsed.write(graph);
         Ok(())
     }
 }
@@ -191,93 +196,34 @@ impl<'a> NativeMtpFrame<'a> {
     /// Keep all storage through accepted uses, including cancellation and
     /// error. This prepares CPU records only: the recorded iota/counter
     /// copy must execute before their device readers. State version staging/rollback stays with Memory.
-    #[allow(clippy::too_many_arguments)]
     pub unsafe fn bind(
         layout: NativeMtpLayout,
-        model: &Model<'_>,
         work: Work,
-        draft: u32,
         cpu: &'a [UnsafeCell<u8>],
         host: MappedRange<'a>,
         device: MappedRange<'a>,
     ) -> Result<Self> {
-        let host = range(
-            host,
-            Span {
-                offset: 0,
-                bytes: layout.host.size() as u64,
-            },
-        )?;
-        let device = range(
-            device,
-            Span {
-                offset: 0,
-                bytes: layout.device.size() as u64,
-            },
-        )?;
-        // Only the data tail is mutable between Steps. Never clear or rebuild
-        // graph bytes that a retained Program may still name.
-        core::ptr::write_bytes(
-            cpu.as_ptr()
-                .cast::<u8>()
-                .cast_mut()
-                .add(layout.work.offset as usize),
-            0,
-            cpu.len() - layout.work.offset as usize,
-        );
-        let graph = Graph::parse(core::slice::from_raw_parts(
-            cpu.as_ptr().cast::<u8>().add(layout.graph.offset as usize),
-            layout.graph.bytes as usize,
-        ))?;
-        Self::stage(layout, model, work, draft, cpu)?;
-        Ok(Self {
-            layout,
-            graph,
-            cpu,
-            host,
-            device,
-        })
+        let graph = cpu.as_ptr().cast::<u8>().add(layout.parsed.offset as usize).cast::<Graph<'a>>().read();
+        Self { layout, graph, cpu, host, device }.advance(work)
     }
-    /// Advance this same chain without clearing its earlier proposal slots.
-    /// For a fresh chain use bind, which clears only mutable CPU data.
+    /// Stage this input row without touching immutable graphs or earlier outputs.
+    /// The publisher reads only proposal slots collected in this round.
     ///
     /// # Safety
-    /// The preceding producer Program and all readers of this frame have
-    /// drained. Graph bytes remain immutable across advances; Work and row
-    /// records are this frame's mutable data ports. CPU/host/device remain
-    /// the same charged aliases for this Model. Retain them through
-    /// the next Program on the same open Step, including cancellation/recovery.
-    pub unsafe fn advance(self, model: &Model<'_>, work: Work, draft: u32) -> Result<Self> {
-        Self::stage(self.layout, model, work, draft, self.cpu)?;
-        Ok(self)
-    }
-    unsafe fn stage(
-        layout: NativeMtpLayout,
-        model: &Model<'_>,
-        work: Work,
-        draft: u32,
-        cpu: &'a [UnsafeCell<u8>],
-    ) -> Result<()> {
-        let base = cpu.as_ptr().cast::<u8>().cast_mut();
-        base.add(layout.work.offset as usize)
-            .cast::<Work>()
-            .write(work);
+    /// Prior frame readers drained. Retain the same charged CPU/host/device
+    /// aliases through the next Program, including cancellation and recovery.
+    pub unsafe fn advance(self, work: Work) -> Result<Self> {
+        let layout = self.layout;
+        let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
+        base.add(layout.work.offset as usize).cast::<Work>().write(work);
         let records = core::slice::from_raw_parts_mut(
-            base.add(layout.records.offset as usize).cast::<i32>(),
-            layout.records.bytes as usize / 4,
+            base.add(layout.records.offset as usize).cast::<i32>(), layout.records.bytes as usize / 4,
         );
         V::write_mtp_records(records, &[work.token], work.position, layout.heads)
             .map_err(|_| Error::Invalid)?;
-        let hc = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?
-            .hc;
-        base.add(layout.bounds.offset as usize)
-            .cast::<[i32; 4]>()
-            .write([0, 1, 0, hc as i32]);
-        Ok(())
+        base.add(layout.bounds.offset as usize).cast::<[i32; 4]>()
+            .write([0, 1, 0, layout.streams as i32]);
+        Ok(self)
     }
 
     /// Build one fixed graph. The GPU always writes result port zero;

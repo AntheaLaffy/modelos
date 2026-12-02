@@ -555,19 +555,13 @@ impl<'a> NativeExecutionFrame<'a> {
     }
     /// # Safety
     /// All prior MTP readers drained, including borrowed Work/graph views.
-    pub(crate) unsafe fn mtp(
-        &self,
-        model: &Model<'_>,
-        work: Work,
-    ) -> Result<Option<NativeMtpFrame<'a>>> {
+    pub(crate) unsafe fn mtp(&self, work: Work) -> Result<Option<NativeMtpFrame<'a>>> {
         self.layout
             .mtp
             .map(|layout| {
                 NativeMtpFrame::bind(
                     layout,
-                    model,
                     work,
-                    0,
                     core::slice::from_raw_parts(
                         self.cpu.as_ptr().add(
                             (self.layout.mtp_host.offset - self.layout.window_host.offset) as usize,
