@@ -65,16 +65,7 @@ pub trait Hardware {
     }
     fn completed(&mut self, fence: &Self::Fence) -> Result<bool, Error>;
     fn zero_table(&mut self, at: Location) -> Result<(), Error> {
-        for off in (0..PAGE).step_by(8) {
-            self.write(
-                Location {
-                    address: at.address + off,
-                    ..at
-                },
-                0,
-            )?;
-        }
-        Ok(())
+        self.write_entries(at, &[0; 512])
     }
 }
 

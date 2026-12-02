@@ -113,9 +113,6 @@ impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
                 .map_err(|_| Error::Uncertain)
         }
     }
-    fn zero_table(&mut self, at: Location) -> Result<(), Error> {
-        self.write_entries(at, &[0; 512])
-    }
     fn flush(&mut self) -> Result<(), Error> {
         self.ram.flush()?;
         fence(Ordering::SeqCst);
