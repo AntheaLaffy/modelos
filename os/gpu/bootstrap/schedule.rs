@@ -51,7 +51,7 @@ pub(super) struct Trace {
 }
 impl Trace {
     /// Call only after the exact frame was accepted by the original GSP queue.
-    pub(super) fn request(&mut self, frame: Frame<'_>, contexts: &Contexts<'_>) {
+    pub(super) fn request(&mut self, frame: Frame<'_>, contexts: &Contexts) {
         let p = frame.payload();
         if p.len() < 64 || word(p, 12) != 0x67 {
             return;

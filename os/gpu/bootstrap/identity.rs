@@ -101,7 +101,7 @@ pub(super) struct Trace {
 impl Trace {
     /// Actual accepted request only. Typed declared parameters may extend
     /// past RM's logical 64-byte header into the submitted original pages.
-    pub(super) fn request(&mut self, frame: Frame<'_>, contexts: &Contexts<'_>) {
+    pub(super) fn request(&mut self, frame: Frame<'_>, contexts: &Contexts) {
         let p = &frame.bytes()[24..];
         if frame.payload().len() < 64 || word(p, 12) != 0x67 || word(p, 44) != 0xc96f {
             return;

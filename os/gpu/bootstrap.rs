@@ -12,6 +12,7 @@ use crate::{
     resources::{ObjectId, Range},
 };
 use super::channel::Engine;
+use alloc::vec::Vec;
 use core::{cell::UnsafeCell, mem::size_of, ptr};
 const PAGE: u64 = 4096;
 /// Original wire geometry, not a model or Request capacity.
@@ -305,11 +306,10 @@ impl<'a> Doorbell<'a> {
         })
     }
 }
-/// Borrowed existing 24-byte operation framing. This reads only native context
-/// metadata; it does NOT execute/skip other operations or publish GPU Ready.
-pub struct Contexts<'a> {
-    tape: &'a [u8],
-    count: usize,
+/// Native context metadata decoded once from the original operation framing.
+/// This neither executes other operations nor publishes GPU Ready.
+pub struct Contexts {
+    entries: Vec<Context>,
 }
 fn record(bytes: &[u8], offset: usize) -> Result<(u32, u64, u64, &[u8], usize)> {
     let head = bytes
@@ -329,47 +329,34 @@ fn record(bytes: &[u8], offset: usize) -> Result<(u32, u64, u64, &[u8], usize)> 
         next,
     ))
 }
-impl<'a> Contexts<'a> {
-    /// Validate every record boundary and all native context identities/pages.
-    /// Counts follow the tape; no fixed channel/model/Request array is created.
-    pub fn parse(tape: &'a [u8]) -> Result<Self> {
-        let mut view = Self { tape, count: 0 };
+impl Contexts {
+    /// Validate every record boundary and decode each native context once.
+    /// Metadata follows the tape; no fixed channel/model/Request array is created.
+    pub fn parse(tape: &[u8]) -> Result<Self> {
+        let mut entries = Vec::new();
         let mut offset = 0;
         while offset < tape.len() {
             let (kind, _, _, payload, next) = record(tape, offset)?;
             if kind == 30 {
-                Context::parse(payload)?;
-                view.count = view.count.checked_add(1).ok_or(Error::Bounds)?;
+                let context = Context::parse(payload)?;
+                entries.try_reserve(1).map_err(|_| Error::Bounds)?;
+                entries.push(context);
             }
             offset = next;
         }
-        Ok(view)
+        Ok(Self { entries })
     }
     /// Number of actual native handoffs, independent of model count.
     pub fn len(&self) -> usize {
-        self.count
+        self.entries.len()
     }
     /// No native channel record was present; this is never a Ready fallback.
     pub fn is_empty(&self) -> bool {
-        self.count == 0
+        self.entries.is_empty()
     }
-    /// Borrow-free decoded value; no hardware or Memory owner is acquired.
+    /// Decoded value; no tape scan, hardware or Memory owner is acquired.
     pub fn get(&self, index: usize) -> Result<Context> {
-        if index >= self.count {
-            return Err(Error::Bounds);
-        }
-        let (mut offset, mut seen) = (0, 0);
-        while offset < self.tape.len() {
-            let (kind, _, _, payload, next) = record(self.tape, offset)?;
-            if kind == 30 {
-                if seen == index {
-                    return Context::parse(payload);
-                }
-                seen += 1;
-            }
-            offset = next;
-        }
-        Err(Error::Bounds)
+        self.entries.get(index).copied().ok_or(Error::Bounds)
     }
 }
 

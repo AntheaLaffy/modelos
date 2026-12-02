@@ -1035,3 +1035,62 @@ four model ignores; baseline case comparisons are identical. Production
 lines are 88,119→88,034 (−85), excluding tests and concurrent changes.
 The final archive still reserves 648 bytes for Gpu::poll_batch. Host checks
 do not measure a device latency change.
+
+
+## 20:32 UTC: repeated boot-tape parsing before post and poll
+
+The activation callback in platform::entry runs before the engine scans its
+Instances. Every callback calls Booted::runlists. That function obtains four
+roles using Contexts::get, then two compute-channel identities to look up the
+acknowledged preemption modes. Before this change each get restarts record
+parsing at tape offset zero, including input-boundary checks and a second
+Context::parse. This repeats after the complete tape and all contexts were
+already validated at the original input. The fallback order is eagerly
+constructed even when the settled schedule supplies its own levels.
+
+The actual compiled boot input is
+`/local-nvme/assets/native-capacity-boot-r3/compiled/plan.bin`, 126,273,664 bytes
+and 32,296 operations. Its four native contexts start at operation numbers
+32,290–32,293 (zero based). Six queries traverse 193,753 operation headers per
+callback, without reading each operation's payload. This is recurring work
+inside A→C and O→B, which check49 measures at 0.457970 and 0.534097 ms.
+The approved measured source a885b9082 uses the earlier C HTTP owner and has
+no Contexts/runlists-refresh traversal in its serving path. Its 2.279918 ms
+result is retained as recorded, with no request to repeat it.
+
+A temporary host diagnostic calls the production public Contexts::get
+interface with this exact input, reading four role fields and the two compute
+channel fields. It uses release compilation, black_box inputs/results, 256
+samples and eight rounds per sample; tape read/parse is outside the timer.
+On parent edbb35785 the per-round median is 319,193.9375 ns (0.319194 ms).
+With one-time context decoding it is 4.25 ns. Both original logs, all sample
+values, exact probe source, input hash and conditions are retained in
+`results/short-requests-context-lookups-20261202.json` and the local
+`verification/context-decoding-20261202/` directory. The temporary test is
+removed from the source after these measurements. This is the cost of those
+host metadata reads, not a device latency or an isolated measurement of the
+whole activation callback.
+
+Contexts now owns one Vec of decoded Context values and indexes it directly.
+The four provisioned entries require 1,152 bytes of metadata from the same
+existing allocator, acquired once at parse time. The old tape/count fields,
+repeated scan and borrowed metadata lifetime are removed together. External
+record bounds and Context ABI validation stay at input, with fallible vector
+reservation; ordering, duplicates, empty input and index refusal keep the
+same behavior. No per-pass allocation, additional cache, validity scheme,
+model path, hardware mechanism, kernel or benchmark setting is introduced.
+
+This removes a confirmed repeated operation from both large measured gaps.
+The device contribution and the remaining client/server residual still need
+the unified short-request receipt on this revision; host timing is not
+substituted for that receipt.
+
+
+All four required os/models plain/kernel no-run builds and the real role
+build pass. In each configuration the existing 11 bootstrap unit cases and
+three execution integration cases pass. The same two native-handoff tests
+fail before and after at the duplicate-context refusal assertion and the
+old CE fixture's Option::unwrap; every case name/result matches the baseline.
+The original tests are retained. Validation and comparison logs remain in
+`verification/context-decoding-20261202/`. The source replacement removes
+13 production lines, excluding test-only signature updates.

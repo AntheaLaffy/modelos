@@ -92,7 +92,7 @@ impl Owner {
 /// Fully checked immutable tape; owns no hardware readiness or physical memory.
 pub struct Program<'a> {
     tape: &'a [u8],
-    contexts: Contexts<'a>,
+    contexts: Contexts,
     tx: usize,
     rx: usize,
     owner: Owner,
@@ -134,7 +134,7 @@ impl<'a> Program<'a> {
         (self.tx, self.rx)
     }
     /// Dynamic original native queue metadata; still no channel readiness.
-    pub fn contexts(&self) -> &Contexts<'a> {
+    pub fn contexts(&self) -> &Contexts {
         &self.contexts
     }
     /// Original typed hardware identity, absent on diagnostic tapes.
@@ -604,7 +604,7 @@ impl<'a, H: Hardware> Booted<'a, H> {
         self.program.owner
     }
     /// Same tape's actual native contexts, for subsequent exact resource handoff.
-    pub fn contexts(&self) -> &Contexts<'a> {
+    pub fn contexts(&self) -> &Contexts {
         &self.program.contexts
     }
     /// The next sequence after actually posted original RPCs, for this GSP owner.
