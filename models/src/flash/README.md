@@ -230,3 +230,7 @@ without rescanning tokens or repeating prompt limits.
 
 PLE source service reads only a Step's selected rows. IQ4_NL decoding
 and ngram hashing remain covered by host tests.
+
+Coherent seq/flag CPU aliases are bound once with Live ports and retained
+in the native execution frame; prompt and window preparation reset those
+same aliases. All address resolution uses the OS retained Mapping view.

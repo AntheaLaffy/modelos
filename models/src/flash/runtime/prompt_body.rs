@@ -246,14 +246,11 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::Capacity);
         }
         let c = self.composition;
-        let roles = model.live().roles;
-        let mappings = self.mappings;
-        let word = |va| -> Result<&'a AtomicU32> {
-            Ok(unsafe { &*ram_view(mappings, va, 4)?.cast::<AtomicU32>() })
-        };
+        let [seq, flag, flag_a, flag_b] = self.native_execution.flags.get()
+            .map(|pointer| unsafe { &*pointer });
         // Every reader of the last body fenced; the worker counts from zero.
-        for va in [roles.seq.va, roles.flag.va, roles.flag_a.va, roles.flag_b.va] {
-            word(va)?.store(0, Ordering::Release);
+        for word in [seq, flag, flag_a, flag_b] {
+            word.store(0, Ordering::Release);
         }
         let scratch = c.host(HostBuffer::MtpBatch)?;
         let pointer = unsafe { c.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>() };
@@ -300,8 +297,8 @@ impl<'a> FlashSlot<'a> {
         let mut stage = self.prompt_program(r, nodes, key)?;
         // The worker waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
-        let producer = unsafe { Producer::after_prepare(word(roles.seq.va)?, 1) }?;
-        let release = unsafe { Release::after_prepare(word(roles.flag.va)?, layers as u32) }?;
+        let producer = unsafe { Producer::after_prepare(seq, 1) }?;
+        let release = unsafe { Release::after_prepare(flag, layers as u32) }?;
         nodes[stage.nodes] = Node {
             device: 1,
             op: Op::Cpu {

@@ -682,7 +682,7 @@ impl<'a> FlashSlot<'a> {
         unsafe { self.filler.ok_or(Error::State)?.finish_prompt_inputs() }?;
         if r.device_plan {
             let model = self.model;
-            let error = ram_view(self.mappings, model.live().roles.plan_err.va, 4)?;
+            let error = host_view(model, self.mappings, model.live().roles.plan_err.va, 4)?;
             if unsafe { &*error.cast::<AtomicU32>() }.swap(0, core::sync::atomic::Ordering::AcqRel) != 0 {
                 return Err(Error::Engine);
             }

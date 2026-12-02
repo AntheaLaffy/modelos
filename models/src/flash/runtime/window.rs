@@ -24,7 +24,7 @@ impl<'a> FlashSlot<'a> {
         key: modelos_core::gpu::execution::Key,
     ) -> Result<RoundStage> {
         use crate::flash::walk::{ASSIST, MAX_LAYERS, ROUND};
-        use core::sync::atomic::{AtomicU32, Ordering};
+        use core::sync::atomic::Ordering;
         use modelos_core::{
             resources::{Producer, Release, Rows},
         };
@@ -34,14 +34,11 @@ impl<'a> FlashSlot<'a> {
         if layers == 0 || layers > MAX_LAYERS {
             return Err(Error::Capacity);
         }
-        let roles = model.live().roles;
-        let mappings = self.mappings;
-        let word = |va| -> Result<&'a AtomicU32> {
-            Ok(unsafe { &*ram_view(mappings, va, 4)?.cast::<AtomicU32>() })
-        };
+        let [seq, flag, flag_a, flag_b] = self.native_execution.flags.get()
+            .map(|pointer| unsafe { &*pointer });
         // Every reader of the last body fenced; the walk counts from zero.
-        for va in [roles.seq.va, roles.flag.va, roles.flag_a.va, roles.flag_b.va] {
-            word(va)?.store(0, Ordering::Release);
+        for word in [seq, flag, flag_a, flag_b] {
+            word.store(0, Ordering::Release);
         }
         r.phase = Phase::Body;
         let mut stage = self.prompt_program(r, nodes, key)?;
@@ -49,10 +46,10 @@ impl<'a> FlashSlot<'a> {
         // last layer's `flag`; it raises each layer's `flag` itself.
         let rows = Rows { first: 0, count: r.rows };
         let producer = if r.device_plan { Producer::NONE } else {
-            unsafe { Producer::after_prepare(word(roles.seq.va)?, 1) }?
+            unsafe { Producer::after_prepare(seq, 1) }?
         };
         let release = unsafe {
-            Release::after_prepare(word(roles.flag.va)?, if r.device_plan { 1 } else { layers as u32 })
+            Release::after_prepare(flag, if r.device_plan { 1 } else { layers as u32 })
         }?;
         self.walk_round = self.walk_round.wrapping_add(1);
         let args = u64::from(self.walk_round) << 16 | if r.device_plan { 0 } else { layers as u64 };

@@ -108,9 +108,17 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let native = unsafe { &*native_owner };
         unsafe { composition.publish_mappings(&maps, &[]) };
         let plan = model.live().plan;
+        unsafe { modelos_core::platform::objects::with_memory(|memory|
+            core::mem::swap(memory, &mut owner.memory)) };
         unsafe { native.bind_window_ports(&model, &composition,
             modelos_core::model::Cache { va: plan.cache_base, blob: plan.cache_blob, slots: 0 },
             0, &[]) }.unwrap();
+        for (flag, role) in native.flags.get().into_iter()
+            .zip([roles.seq, roles.flag, roles.flag_a, roles.flag_b]) {
+            assert_eq!(flag.cast::<u8>(), host_view(&model, &maps, role.va, 4).unwrap());
+        }
+        unsafe { modelos_core::platform::objects::with_memory(|memory|
+            core::mem::swap(memory, &mut owner.memory)) };
         let mut slot = FlashSlot::device_less(&model, &composition, native);
         slot.state_banks[0] = Some(&bank);
         slot.registry = crate::flash::program::Registry { entries: &entries, functions: &functions };

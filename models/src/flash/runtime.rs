@@ -202,31 +202,13 @@ impl modelos_core::engine::Device for CpuRings<'_> {
 /// Minimum COPY command capacity; reset geometry can require more.
 pub const MAX_COPIES: usize = 512;
 
-/// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
-/// mapped there in place (one of `mappings`), through its Object's direct-map
-/// alias.
-pub(super) fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
-    let mapping = mappings
-        .iter()
-        .find(|m| {
-            va >= m.virtual_address()
-                && va - m.virtual_address() < m.bytes()
-                && bytes <= m.bytes() - (va - m.virtual_address())
-        })
-        .ok_or(Error::Invalid)?;
-    let offset = mapping.object_offset() + (va - mapping.virtual_address());
-    let base = unsafe {
-        modelos_core::platform::objects::ram_cpu_address(mapping.object(), offset + bytes)
-    };
-    Ok(unsafe { base.add(offset as usize) })
-}
-
 /// A RAM bank's CPU view, or its retained initialization staging when the
 /// actual bank is in VRAM. Activation writes residency before uploading it.
 pub(crate) fn host_view(
     model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64,
 ) -> Result<*mut u8> {
-    ram_view(mappings, va, bytes).or_else(|_| {
+    let range = modelos_core::image::retained_range(mappings, va, bytes)
+        .map_err(|_| Error::Invalid).or_else(|_| {
         let image = model.image();
         for (control, tensors) in [(false, &image.tensors), (true, image.controls())] {
             for b in 0..tensors.banks() {
@@ -237,14 +219,21 @@ pub(crate) fn host_view(
                     if va >= alias.va && bytes <= bank.bytes && va - alias.va <= bank.bytes - bytes {
                         let staged = modelos_core::image::staging(image, mappings, control, b)
                             .ok_or(Error::Invalid)?;
-                        return ram_view(mappings, staged.virtual_address()
-                            + modelos_core::image::BANK_ALIGN + va - alias.va, bytes);
+                        return modelos_core::image::retained_range(mappings, staged.virtual_address()
+                            + modelos_core::image::BANK_ALIGN + va - alias.va, bytes)
+                            .map_err(|_| Error::Invalid);
                     }
                 }
             }
         }
         Err(Error::Invalid)
-    })
+    })?;
+    let mapping = range.mapping();
+    let offset = mapping.object_offset() + range.address() - mapping.virtual_address();
+    let base = unsafe {
+        modelos_core::platform::objects::ram_cpu_address(mapping.object(), offset + bytes)
+    };
+    Ok(unsafe { base.add(offset as usize) })
 }
 
 pub(super) use modelos_core::platform::envelope::now_ns;

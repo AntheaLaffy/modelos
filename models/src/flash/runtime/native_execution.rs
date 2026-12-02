@@ -342,6 +342,7 @@ impl<'a> NativeExecutionArguments<'a> {
                 cpu: self.cpu,
                 host,
                 workspace,
+                flags: core::cell::Cell::new([core::ptr::null_mut(); 4]),
             },
         ))
     }
@@ -353,6 +354,8 @@ pub struct NativeExecutionFrame<'a> {
     cpu: &'a [UnsafeCell<u8>],
     pub(super) host: MappedRange<'a>,
     workspace: MappedRange<'a>,
+    /// Actual coherent CPU aliases, bound once with the retained Live ports.
+    pub(super) flags: core::cell::Cell<[*mut core::sync::atomic::AtomicU32; 4]>,
 }
 impl Drop for NativeExecutionFrame<'_> {
     fn drop(&mut self) {
@@ -439,6 +442,11 @@ impl<'a> NativeExecutionFrame<'a> {
             model.bind_native_live(ports.bind_live(original, plan)?);
         }
         let roles = model.live().roles;
+        let mut flags = [core::ptr::null_mut(); 4];
+        for (flag, role) in flags.iter_mut().zip([roles.seq, roles.flag, roles.flag_a, roles.flag_b]) {
+            *flag = super::host_view(model, composition.operand_mappings(), role.va, 4)?.cast();
+        }
+        self.flags.set(flags);
         self.program_workers(0, (0..model.experts().layers()).flat_map(|layer|
             [roles.seq.va, roles.flag_a.va, roles.flag.va].map(move |va|
                 modelos_core::image::retained_range(composition.operand_mappings(), va, 4)
