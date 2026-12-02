@@ -15,10 +15,9 @@ holding that core's `CpuQueue<1>` worker and a borrowed `CpuKernels` body, plus
 
 Expert arrays implement `CpuKernels` directly; every AP uses the same borrowed
 kernel body and registration path until its last completion. `Op::Cpu`
-uses `Kernel` as its kernel ID and the table index as `args`. `Expert` operates
-on token rows; `GateUp` and `Down` operate on projection row ranges, with
-`QuantizeInput` and `QuantizeHidden` between phases. Every phase calls the same
-Strata or ggml production function. Results are unweighted Expert outputs;
+uses `Kernel::Expert` as its kernel ID and the table index as `args`. Each Op
+runs the complete Expert over its token rows using the unchanged Strata or
+ggml production functions. Results are unweighted Expert outputs;
 the routing combine belongs to the caller.
 
 `set_routed_tokens` retains the original Expert group
@@ -51,7 +50,7 @@ limits; every-layer and full-model execution remain unqualified.
 
 ## Public interface
 
-`Kernel` (the six quantize/projection Ops), `Format`/`Layout` (byte spans and
+`Kernel::Expert` (the complete Expert Op), `Format`/`Layout` (byte spans and
 alignment from the admitted dimensions and the vendor ABI), `Expert` (one
 packed weight blob, input rows, exclusive scratch and output),
 the Expert array (the table `Op::Cpu` indexes through `args`), and
@@ -72,7 +71,7 @@ vendor ABI. It knows no Step policy, Request or router.
 
 The host numerical control is the `cpu-expert-check` example in `tests/`.
 It checks a real packed Expert against retained reference bytes: the full
-Expert and all six quantize/projection partition Ops use the same CPU queue.
+Expert and its token row partitions use the same CPU queue.
 It verifies the exact completion Ticket and consumes each slot before reuse.
 The historical no-GPU Expert receipts are recorded in
 [the numerical report](../../../docs/reports/cpu-experts.md). The completed

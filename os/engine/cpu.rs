@@ -3,8 +3,8 @@
 //!
 //! The owner registers buffers before posting Ops and retains the table until
 //! every completion is consumed. `args` is a table index, never a raw pointer.
-//! Row phases permit several workers to partition projections without changing
-//! their arithmetic. A full Expert Op interprets Rows as a range of tokens.
+//! Expert Ops interpret Rows as a range of tokens, so workers can partition
+//! token rows without changing their arithmetic.
 pub mod dispatch;
 mod ffi;
 mod support;
@@ -19,10 +19,6 @@ use core::{ffi::c_void, ptr};
 #[repr(u64)]
 #[derive(Clone, Copy)]
 pub enum Kernel {
-    QuantizeInput = 1,
-    GateUp = 2,
-    QuantizeHidden = 3,
-    Down = 4,
     Expert = 5,
 }
 
@@ -354,36 +350,13 @@ impl<const N: usize> CpuKernels for [Expert<'_>; N] {
         let end = first
             .checked_add(rows.count as usize)
             .ok_or(Error::Invalid)?;
-        let limit = match kernel {
-            x if x == Kernel::GateUp as u64 => job.format.hidden,
-            x if x == Kernel::Down as u64 => job.format.input,
-            x if x == Kernel::Expert as u64
-                || x == Kernel::QuantizeInput as u64
-                || x == Kernel::QuantizeHidden as u64 =>
-            {
-                job.tokens
-            }
-            _ => return core::task::Poll::Ready(Err(Error::Invalid)),
-        };
-        if end > limit {
+        if kernel != Kernel::Expert as u64 || end > job.tokens {
             return core::task::Poll::Ready(Err(Error::Invalid));
         }
-        match kernel {
-            x if x == Kernel::QuantizeInput as u64 => job.quantize(false, first, end),
-            x if x == Kernel::GateUp as u64 => {
-                job.project(false, 0, job.tokens, first as i32, end as i32)
-            }
-            x if x == Kernel::QuantizeHidden as u64 => job.quantize(true, first, end),
-            x if x == Kernel::Down as u64 => {
-                job.project(true, 0, job.tokens, first as i32, end as i32)
-            }
-            _ => {
-                job.quantize(false, first, end);
-                job.project(false, first, end, 0, job.format.hidden as i32);
-                job.quantize(true, first, end);
-                job.project(true, first, end, 0, job.format.input as i32);
-            }
-        }
+        job.quantize(false, first, end);
+        job.project(false, first, end, 0, job.format.hidden as i32);
+        job.quantize(true, first, end);
+        job.project(true, first, end, 0, job.format.input as i32);
         core::task::Poll::Ready(Ok(()))
     }
 }

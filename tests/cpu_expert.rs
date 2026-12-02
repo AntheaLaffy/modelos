@@ -121,9 +121,7 @@ fn main() {
         mismatches, 0,
         "production Expert output differs from retained reference"
     );
-    let full_hidden = raw(&hidden);
-    // Row partitions must leave the original math unchanged. Quantization
-    // boundaries remain whole token rows and projection partitions do not.
+    // Token row partitions use the same complete Expert Op as production.
     output.fill(f32::NAN);
     hidden.fill(f32::NAN);
     let mut jobs = [unsafe { Expert::new(
@@ -137,13 +135,13 @@ fn main() {
         &mut hidden,
     ) }];
     let mut partitions = 0u16;
-    let mut submit = |kernel: Kernel, rows: Rows| {
+    let mut submit = |rows: Rows| {
         let ticket = Ticket {
             step: 2,
             op: partitions,
         };
         let op = Op::Cpu {
-            kernel: kernel as u64,
+            kernel: Kernel::Expert as u64,
             args: 0,
             rows,
             producer: Producer::NONE,
@@ -157,43 +155,28 @@ fn main() {
         assert!(owner.poll().unwrap().is_none());
         partitions += 1;
     };
-    submit(
-        Kernel::QuantizeInput,
-        Rows {
-            first: 0,
-            count: tokens.try_into().unwrap(),
-        },
-    );
-    let split = format.hidden as u32 / 3;
-    for (first, count) in [(0, split), (split, format.hidden as u32 - split)] {
-        submit(Kernel::GateUp, Rows { first, count });
-    }
-    submit(
-        Kernel::QuantizeHidden,
-        Rows {
-            first: 0,
-            count: tokens.try_into().unwrap(),
-        },
-    );
-    let split = format.input as u32 / 3;
-    for (first, count) in [(0, split), (split, format.input as u32 - split)] {
-        submit(Kernel::Down, Rows { first, count });
+    let split = tokens as u32 / 2;
+    for (first, count) in [(0, split), (split, tokens as u32 - split)] {
+        submit(Rows { first, count });
     }
     drop(submit);
-    assert_eq!(partitions, 6);
-    let refused = jobs.run(Kernel::Down as u64, 1, Rows { first: 0, count: 1 });
+    assert_eq!(partitions, 2);
+    let refused = jobs.run(Kernel::Expert as u64, 1, Rows { first: 0, count: 1 });
     assert!(matches!(refused, core::task::Poll::Ready(Err(_))));
     let refused = jobs.run(
-        Kernel::Down as u64,
+        Kernel::Expert as u64,
         0,
         Rows {
-            first: format.input as u32,
+            first: tokens as u32,
             count: 1,
         },
     );
     assert!(matches!(refused, core::task::Poll::Ready(Err(_))));
+    for kernel in 1..=4 {
+        let refused = jobs.run(kernel, 0, Rows { first: 0, count: 1 });
+        assert!(matches!(refused, core::task::Poll::Ready(Err(_))));
+    }
     drop(jobs);
-    assert_eq!(raw(&hidden), full_hidden, "gate/up row partition");
-    assert_eq!(raw(&output), expected, "down row partition");
+    assert_eq!(raw(&output), expected, "output token partition");
     println!("CPU_EXPERT_PASS tokens={tokens} hidden={} output={} mismatched_floats={mismatches} queue=true row_partitions=true queued_partitions={partitions}",format.hidden,format.input);
 }
