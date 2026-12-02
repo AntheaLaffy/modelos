@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-02",
+  "subject": "Flash first prefill reset Move overwritten by the prompt worker",
+  "implementation_base": "788689e8a",
+  "device_observation": {
+    "commit": "1c955df98",
+    "job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796238080084082294",
+    "log": "guest/eval-boot.log",
+    "prompt_tokens": 158,
+    "last_progress": [
+      "ROLE_REQUEST_ADMITTED",
+      "ROLE_PROGRAM_PLANNING",
+      "ROLE_STEP_POSTED",
+      "ROLE_PREFIX_RAM share"
+    ],
+    "round_profile_after_first_step": false,
+    "termination_seconds": 480
+  },
+  "cause": {
+    "producer": "prompt_program appends the reset Move at node 1 when prelude copies exist",
+    "overwrite": "prompt_body overwrote node 1 with PROMPT and reset the count to 2",
+    "dependency": "compute waits for prelude.done=1; PROMPT waits for the first GPU seq; layer Moves wait for PROMPT",
+    "fix": "append PROMPT and layer Moves after the nodes returned by prompt_program",
+    "production_lines_added": 4,
+    "production_lines_removed": 4,
+    "additional_checks": 0
+  },
+  "host_evidence": {
+    "baseline_plain": {
+      "passed": 2,
+      "failed": 0
+    },
+    "baseline_kernel": {
+      "passed": 2,
+      "failed": 0
+    },
+    "regression_before_fix": {
+      "exit_code": 101,
+      "first_failure": "the first prompt retains its reset Move",
+      "cleanup": "The existing source-pool destructor also panicked during assertion unwinding; the core dump is retained."
+    },
+    "after_fix_plain": {
+      "passed": 2,
+      "failed": 0
+    },
+    "after_fix_kernel": {
+      "passed": 2,
+      "failed": 0
+    },
+    "covered": [
+      "157-row initial prefill reset Move retained",
+      "per-layer PCIe Moves retained",
+      "COPY completion publishes prelude.done from 0 to 1",
+      "later prompt without reset",
+      "existing one-row and five-row native windows"
+    ],
+    "compile_checks": {
+      "os-host-compile": 0,
+      "os-kernel-compile": 0,
+      "models-host-compile": 0,
+      "models-kernel-compile": 0,
+      "role": 0
+    },
+    "evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/fix-flash-arena/verification-prefill-copy",
+    "limit": "Hardware execution, routing arithmetic and model output are not emulated by the COPY device fixture.",
+    "integration": "Both focused configurations and all compile checks pass after retaining the returned Program binding in the fixture, matching the current Step-ticket ownership."
+  },
+  "device_request": "Flash single-client function scenario after push; retain original output, Commit and COPY/worker/GPU fences.",
+  "integration_base": "390f22b87010f91373214ccac2beac7cb20d468e",
+  "production_lines": {
+    "parent": 88287,
+    "change": 88287,
+    "net_change": 0,
+    "tests_excluded": true
+  }
+}

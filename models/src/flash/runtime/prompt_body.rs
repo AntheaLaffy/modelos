@@ -301,7 +301,7 @@ impl<'a> FlashSlot<'a> {
         // last layer's `flag`; it raises each layer's `flag` itself.
         let producer = unsafe { Producer::after_prepare(word(roles.seq.va)?, 1) }?;
         let release = unsafe { Release::after_prepare(word(roles.flag.va)?, layers as u32) }?;
-        nodes[1] = Node {
+        nodes[stage.nodes] = Node {
             device: 1,
             op: Op::Cpu {
                 kernel: PROMPT,
@@ -312,15 +312,15 @@ impl<'a> FlashSlot<'a> {
             },
             after: 0,
         };
-        stage.nodes = 2;
+        stage.nodes += 1;
         if pcie != 0 {
             for l in 0..layers {
                 // Safety: `moves` lives in the scratch through the Step's drainage.
                 let plan = unsafe { &*core::ptr::addr_of!(body.moves[l]) };
-                *nodes.get_mut(2 + l).ok_or(Error::Capacity)? =
+                *nodes.get_mut(stage.nodes + l).ok_or(Error::Capacity)? =
                     Node { device: 2, op: Op::Move { plan }, after: 0 };
             }
-            stage.nodes = 2 + layers;
+            stage.nodes += layers;
         }
         Ok(stage)
     }

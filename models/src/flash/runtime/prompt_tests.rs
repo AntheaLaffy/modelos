@@ -94,6 +94,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let work = Work { position: 157, token: 17, count: 1,
             handle: modelos_core::Handle { slot: 0 }, request: 1 };
         let batches = [157, 158, 159].map(|position| [Work { position, ..work }]);
+        let prefill = [Work { position: 0, count: 157, ..work }];
         let mut maps: std::vec::Vec<_> = aliases.iter().chain(&code).collect();
         maps.extend([&host, &workspace, &local]);
         let bank = unsafe { modelos_core::image::BankBinding::after_activation(
@@ -197,9 +198,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
             prompt_installed = Some(installed);
         }
-        // Exercise the Runtime entry after the prefill has committed a bank:
-        // this first stage goes straight to GPU + walk, not a reset Move.
-        // Its CPU aliases require the host map, not the kernel direct map.
+        // Exercise initial prefill and retained-bank windows through production
+        // preparation. CPU aliases use the host map, not the kernel direct map.
         #[cfg(not(feature = "kernel"))]
         {
         let mut rings = [const { None }; 1 + crate::flash::walk::MAX_HELPERS];
@@ -218,6 +218,57 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         // CPU aliases resolve through the boot's canonical Object table.
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
+        // The first prompt's reset COPY must survive appending the worker
+        // and each layer's PCIe Move. Otherwise compute waits on an unposted flag.
+        let key = RequestKey { session: 1, handle: work.handle, request: work.request };
+        let ready = [ReadyRequest { key, ready_tokens: 157, proposals: 0 }];
+        let costs = [PassDemand { request: key, pass: 0, target_rows: 157, target_query_work: 0 }];
+        let limits = [PassLimit { pass: 0, physical_rows: 157, query_work: 0, per_request_rows: 157 }];
+        slot.requests[0].as_mut().unwrap().bank = None;
+        filler.set_placement(modelos_core::engine::policy::abi::Placement {
+            pcie_num: 1, ..modelos_core::engine::policy::abi::Placement::NONE });
+        let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
+            TokenBudget { round: StepRound::Prefill, useful_tokens: 157, passes: &limits, batch_slots: 1 }).unwrap();
+        let mut nodes = [Node { device: 0, op: Op::Gpu { program: 0, segment: 0, bindings: 0 }, after: 0 };
+            modelos_core::step::ROUND_NODES];
+        let (count, bound) = slot.prepare_round(&prefill, 99, &mut nodes, intent,
+            native.preparation().slots().reserve().unwrap()).unwrap();
+        let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
+        assert!(matches!(nodes[0].op, Op::Gpu { .. }));
+        assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { plan }, .. }
+            if core::ptr::eq(plan, &prelude.declared)), "the first prompt retains its reset Move");
+        assert!(matches!(nodes[2], Node { device: 1,
+            op: Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }, .. }));
+        let layers = model.experts().layers() as usize;
+        assert_eq!(count, 3 + layers * usize::from(filler.prompt_pcie() != 0));
+        if filler.prompt_pcie() != 0 {
+            for node in &nodes[3..count] {
+                assert!(matches!(node, Node { device: 2, op: Op::Move { plan }, .. }
+                    if !core::ptr::eq(*plan, &prelude.declared)));
+            }
+        }
+        let mut step = Step::new(99, &nodes[1..2], &prefill).unwrap();
+        let mut copy = CopyDevice(None);
+        let mut devices: [&mut dyn Device; 3] = [&mut copy, &mut CopyDevice(None), &mut CopyDevice(None)];
+        assert_eq!(step.post_ready(&mut devices), Ok(1));
+        assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
+        step.complete(2, devices[2].poll().unwrap().unwrap()).unwrap();
+        assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
+        assert!(step.is_drained());
+        // A later prompt without reset still appends the same worker and
+        // layer Moves immediately after compute, without a phantom prelude.
+        let mut round = slot.native.take().unwrap();
+        composition.prelude_copies(|_| Ok(0)).unwrap();
+        assert_eq!(slot.prompt_body(&mut round, &mut nodes, bound.key()).unwrap().nodes, 2 + layers);
+        assert!(matches!(nodes[1], Node { device: 1,
+            op: Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }, .. }));
+        assert!(nodes[2..2 + layers].iter().all(|node|
+            matches!(node, Node { device: 2, op: Op::Move { .. }, .. })));
+        slot.device.as_mut().unwrap().clear_prepared().unwrap();
+        drop(bound);
+        unsafe { filler.finish_prompt_inputs() }.unwrap();
+        filler.set_placement(modelos_core::engine::policy::abi::Placement::NONE);
+        slot.requests[0].as_mut().unwrap().bank = Some(0);
         for (i, (position, rows)) in [(157, 1), (158, 1), (159, 5)].into_iter().enumerate() {
             let batch = &batches[i];
             assert_eq!(batch[0].position, position);

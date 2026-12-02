@@ -190,6 +190,8 @@ Record staging uses admitted tokens, selected batches and parsed head counts
 directly; the native and E-9 writers do not repeat admission checks.
 The prelude flag starts at zero. Programs without prelude copies acquire zero;
 nonempty preludes acquire one after their COPY Move completes.
+Prompt workers and per-layer PCIe Moves append after that prelude Move,
+so the first prompt keeps its state reset in the same Step.
 
 Reset and prelude lists use the same `CopyOperands` records;
 the prelude borrows each list directly before staging its declared Move.
