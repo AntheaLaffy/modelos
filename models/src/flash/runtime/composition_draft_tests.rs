@@ -55,6 +55,12 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 .unwrap();
             let host = owner.map_object(object, 0xa400000000);
             let arena = owner.map(0xa800000000, layout.arena_bytes);
+            let weights = model.prompt().weights();
+            let start = weights.draft_tensor(mtp::tensor::EMBEDDING).unwrap().native;
+            let end = weights.draft_tensor(mtp::tensor::HIDDEN_NORM).unwrap().data
+                + u64::from(model.geometry().n) * u64::from(model.geometry().hc) * 4;
+            let tensor_mapping = owner.map(start, end - start);
+            let mappings = [&host, &arena, &tensor_mapping];
             {
                 let mut frame = unsafe {
                     CompositionFrame::initialize(
@@ -119,12 +125,11 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                             position: 17 + first
                         }
                     );
-                    // Slots name retained ranges for this control fixture only;
-                    // no MTP tensor bytes/types or arithmetic are fabricated.
-                    let tensors = core::array::from_fn(|i| {
-                        MappedRange::new(&arena, (i * 256) as u64, 256)
-                    });
-                    let prepared = unsafe { draft.prepare(batch, tensors) }.unwrap();
+                    // The real Image tensor records resolve against retained
+                    // mappings; the fixture executes no tensor arithmetic.
+                    // Rebinding row data needs no tensor discovery on replay.
+                    assert!(unsafe { draft.prepare(batch, &model, &[]) }.is_ok());
+                    let prepared = unsafe { draft.prepare(batch, &model, &mappings) }.unwrap();
                     assert_eq!(
                         prepared.work,
                         [Work {
@@ -180,10 +185,12 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     );
                     let size = *graph_size.get_or_insert(prepared.arena.bytes());
                     assert_eq!(size, prepared.arena.bytes());
+                    let mut graph_bytes = vec![0; arch::GRAPH_BYTES];
+                    let graph = prepared.record_graph(layout.units, &mut graph_bytes).unwrap();
                     let probe = Walk::default();
                     assert_eq!(
                         graph::compose(
-                            &prepared.graph,
+                            &graph,
                             &prepared,
                             0..1,
                             prepared.segments,
@@ -232,6 +239,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     Err(Error::Capacity)
                 ));
             }
+            owner.retire(tensor_mapping);
             owner.retire(arena);
             owner.retire(host);
             unsafe { dealloc(cpu, allocation) };

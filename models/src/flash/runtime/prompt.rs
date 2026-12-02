@@ -14,7 +14,7 @@ use crate::flash::{
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
 use modelos_core::{
     gpu::program::{CoherentFlag, CopyOperands},
-    resources::{Move, Producer, Release}, memory::state::transfer::MappedRange, model::RoundStage,
+    resources::{Move, Producer, Release}, model::RoundStage,
 };
 pub(crate) use prompt_body::PromptBody;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -444,49 +444,17 @@ impl<'a> FlashSlot<'a> {
             return node(nodes, 2, Op::Move { plan: unsafe { &*copy_plan } });
         }
         let copied = Some(&copied);
-        let draft_batch = round.draft.as_ref().map(|draft| -> modelos_core::gpu::Result<_> {
-            let weights = self.model().prompt().weights();
-            let tensor = |role| -> modelos_core::gpu::Result<MappedRange<'a>> {
-                let w = weights
-                    .draft_tensor(role)
-                    .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                let count = u64::from(w.ne0) * u64::from(w.ne1);
-                let (address, bytes) = match w.kind {
-                    0 => (w.data, count * 4),
-                    30 => (w.data, count * 2),
-                    8 => {
-                        let b = (0..weights.blocks())
-                            .map(|i| weights.block(i))
-                            .find(|b| b.as_ref().is_ok_and(|b| b.kind == 8))
-                            .ok_or(modelos_core::gpu::Error::Missing)?
-                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                        if count % u64::from(b.elements) != 0 {
-                            return Err(modelos_core::gpu::Error::Invalid);
-                        }
-                        (w.native, count / u64::from(b.elements) * u64::from(b.bytes))
-                    }
-                    _ => return Err(modelos_core::gpu::Error::Unsupported),
-                };
-                crate::flash::program::locate(round.operands, address, bytes)
-            };
-
-                let mut tensors = [tensor(0)?; 10];
-                for (i, t) in tensors.iter_mut().enumerate().skip(1) {
-                    *t = tensor(i as u32)?;
-                }
-                let batch = unsafe {
-                    draft.prepare(
-                        crate::flash::mtp::Batch {
-                            first: round.mtp,
-                            rows: round.mtp_end - round.mtp,
-                            position: round.position + round.mtp,
-                        },
-                        tensors,
-                    )
-                }
-                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                Ok(batch)
-        }).transpose().map_err(|_| Error::Invalid)?;
+        let draft_batch = round.draft.as_ref().map(|draft| unsafe {
+            draft.prepare(
+                crate::flash::mtp::Batch {
+                    first: round.mtp,
+                    rows: round.mtp_end - round.mtp,
+                    position: round.position + round.mtp,
+                },
+                self.model(),
+                round.operands,
+            )
+        }).transpose()?;
         let pass = round.phase.retained(round.device_plan).ok_or(Error::State)?;
         let shape = ProgramShape {
             rows: draft_batch.as_ref().map_or_else(|| if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) { 1 } else { round.rows }, |batch| batch.work[0].count),
@@ -771,9 +739,16 @@ impl<'a> FlashSlot<'a> {
                     compile(&parts)
                 })()
             } else if let Some(batch) = draft_batch.as_ref() {
+                (|| {
+                    let c = self.composition.unwrap();
+                    let bytes = unsafe { core::slice::from_raw_parts_mut(
+                        c.host_pointer(HostBuffer::MtpBatch), crate::flash::arch::GRAPH_BYTES,
+                    ) };
+                    let graph = batch.record_graph(c.layout().units, bytes)
+                        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
                     self.model().compile_graph(
                         &[Part {
-                            graph: &batch.graph,
+                            graph: &graph,
                             layers: 0..1,
                             segments: batch.segments,
                             arena: batch.arena.address(),
@@ -791,6 +766,7 @@ impl<'a> FlashSlot<'a> {
                         round.operands,
                         None,
                     )
+                })()
             } else {
                 (|| {
                     let inputs = round

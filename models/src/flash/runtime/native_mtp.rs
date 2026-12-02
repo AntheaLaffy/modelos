@@ -7,7 +7,7 @@ use super::{
 };
 use crate::flash::{
     arch, native_mtp_front,
-    program::{self, Program, Registry},
+    program::{Program, Registry},
     vocabulary as V, Model,
 };
 use core::{alloc::Layout, cell::UnsafeCell};
@@ -322,27 +322,9 @@ impl<'a> NativeMtpFrame<'a> {
                 .map_err(|_| Error::Invalid)?,
             token: input.token.head(4).map_err(|_| Error::Invalid)?,
         };
-        let weights = model.prompt().weights();
-        let tensor = |role| -> Result<MappedRange<'a>> {
-            let w = weights.draft_tensor(role)?;
-            let count = u64::from(w.ne0) * u64::from(w.ne1.max(1));
-            let (address, bytes) = match w.kind {
-                0 => (w.data, count * 4),
-                30 => (w.data, count * 2),
-                8 => {
-                    let b = (0..weights.blocks())
-                        .map(|i| weights.block(i))
-                        .find_map(|b| b.ok().filter(|b| b.kind == 8))
-                        .ok_or(Error::Invalid)?;
-                    (w.native, count / u64::from(b.elements) * u64::from(b.bytes))
-                }
-                _ => return Err(Error::Invalid),
-            };
-            program::locate(operands, address, bytes).map_err(|_| Error::Invalid)
-        };
-        let mut tensors = [tensor(0)?; 10];
-        for (i, out) in tensors.iter_mut().enumerate().skip(1) {
-            *out = tensor(i as u32)?;
+        let mut tensors = [model.draft_tensor(0, operands)?; 10];
+        for (i, tensor) in tensors.iter_mut().enumerate().skip(1) {
+            *tensor = model.draft_tensor(i as u32, operands)?;
         }
         Ok(NativeMtpPlaces {
             frame: self,

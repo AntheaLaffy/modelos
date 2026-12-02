@@ -11,7 +11,6 @@ mod tests;
 /// One prompt chunk's E-9 resources. The final Expert work has released
 /// StreamRing/Fixup; the prompt's raw residual stays in its distinct buffer.
 pub struct DraftRound<'a> {
-    graph: Graph<'a>,
     arena: MappedRange<'a>,
     original: Work,
     first: u32,
@@ -29,24 +28,38 @@ pub struct DraftRound<'a> {
     fixup: MappedRange<'a>,
     batches: core::iter::Chain<core::option::IntoIter<mtp::Batch>, mtp::Batches>,
     hc: u32,
+    options: mtp::Options,
 }
 
-/// Recording metadata for one exact batch. Its graph and Work reside in the
-/// charged coherent frame, not on the recording caller's stack. The caller
-/// supplies Image-declared, retained tensor views in mtp::tensor order.
-pub struct DraftBatch<'a> {
-    pub graph: Graph<'a>,
+/// One batch's row data and retained operand mappings. The Work stays in the
+/// charged frame; graph lowering and tensor resolution happen only at recording.
+pub struct DraftBatch<'a, 'image> {
+    model: &'a Model<'image>,
+    operands: &'a [&'a Mapping],
     pub arena: MappedRange<'a>,
     pub work: &'a [Work],
     pub segments: u32,
     pub capacity: u32,
-    tensors: [MappedRange<'a>; 10],
+    options: mtp::Options,
     pub(in crate::flash::runtime) ports: [MappedRange<'a>; 6],
 }
-impl Places for DraftBatch<'_> {
+impl DraftBatch<'_, '_> {
+    /// Lower an E-9 shape only when its Program is first recorded. Replays
+    /// prepare the Work/bounds/row tables and rebind the two COPY inputs.
+    pub(in crate::flash::runtime) fn record_graph<'g>(&self, units: u32, bytes: &'g mut [u8]) -> Result<Graph<'g>> {
+        let used = arch::draft_prefix_graph(self.model, self.capacity, units, self.options, true, bytes)?;
+        let graph = Graph::parse(&bytes[..used])?;
+        let mut offsets = [0; MAX_BUFFERS];
+        if graph.layout(self.capacity, &mut offsets)? > self.arena.bytes() {
+            return Err(Error::Capacity);
+        }
+        Ok(graph)
+    }
+}
+impl Places for DraftBatch<'_, '_> {
     fn weight(&self, _: u32, role: u32) -> Result<(u64, u64)> {
-        let r = self.tensors.get(role as usize).ok_or(Error::Invalid)?;
-        Ok((r.address(), r.bytes()))
+        let tensor = self.model.draft_tensor(role, self.operands)?;
+        Ok((tensor.address(), tensor.bytes()))
     }
     fn live(&self, _: u32, role: u32) -> Result<(u64, u64)> {
         let i = match role {
@@ -120,21 +133,11 @@ impl<'a> Composition<'a> {
             return Ok(None);
         };
         let cpu = self.host_pointer(HostBuffer::MtpBatch);
-        let output = core::slice::from_raw_parts_mut(cpu, arch::GRAPH_BYTES);
-        let used =
-            arch::draft_prefix_graph(model, capacity, self.layout().units, options, true, output)?;
-        let graph = Graph::parse(core::slice::from_raw_parts(cpu, used))?;
-        let mut offsets = [0; MAX_BUFFERS];
-        let graph_bytes = graph.layout(capacity, &mut offsets)?;
-        if graph_bytes > region.bytes() {
-            return Err(Error::Capacity);
-        }
         let row_bytes = bytes(&[u64::from(g.n), u64::from(g.hc), 4]);
         let work_offset = arch::GRAPH_BYTES as u64;
         let bounds_offset = work_offset + core::mem::size_of::<Work>() as u64;
         Ok(Some(DraftRound {
-            graph,
-            arena: subrange(region, 0, graph_bytes)?,
+            arena: region,
             original,
             first: first.first,
             capacity,
@@ -155,6 +158,7 @@ impl<'a> Composition<'a> {
             fixup: self.device(DeviceBuffer::Fixup)?,
             batches: Some(first).into_iter().chain(batches),
             hc: g.hc,
+            options,
         }))
     }
 }
@@ -167,14 +171,14 @@ impl<'a> DraftRound<'a> {
     ///
     /// # Safety
     /// batch came from this iterator, in order. Every preceding E-9 Program
-    /// has drained before reusing its Work/bounds/workspace. Tensor views
-    /// describe the Image's ten E-9 tensors with their declared types and
-    /// shapes; all backing and MMU bindings stay retained through drainage.
-    pub unsafe fn prepare(
+    /// has drained before reusing its Work/bounds/workspace. The model and
+    /// its operand mappings stay retained through recording and drainage.
+    pub unsafe fn prepare<'image>(
         &self,
         batch: mtp::Batch,
-        tensors: [MappedRange<'a>; 10],
-    ) -> Result<DraftBatch<'a>> {
+        model: &'a Model<'image>,
+        operands: &'a [&'a Mapping],
+    ) -> Result<DraftBatch<'a, 'image>> {
         let end = batch.first.checked_add(batch.rows).ok_or(Error::Capacity)?;
         if batch.rows == 0
             || batch.rows > self.capacity
@@ -211,7 +215,7 @@ impl<'a> DraftRound<'a> {
         self.work_cpu.write(work);
         core::slice::from_raw_parts_mut(self.bounds_cpu, 4).copy_from_slice(&[0, rows, 0, streams]);
         Ok(DraftBatch {
-            graph: self.graph,
+            options: self.options,
             arena: self.arena,
             work: core::slice::from_raw_parts(self.work_cpu, 1),
             capacity: self.capacity,
@@ -221,7 +225,8 @@ impl<'a> DraftRound<'a> {
                 } else {
                     0
                 },
-            tensors,
+            model,
+            operands,
             ports: [
                 subrange(
                     self.tokens,
