@@ -237,18 +237,13 @@ impl<'a> FlashContext<'a> {
     /// # Safety
     /// No further posts; every accepted Step completion was consumed.
     pub(crate) unsafe fn stop_walks(&self) -> Result<()> {
-        let mut stopped = true;
-        for slot in self.assignments.iter() {
+        let mut result = Ok(());
+        for slot in &self.assignments {
             if let Some(assignment) = (&*slot.get()).as_ref() {
-                let _ = assignment.stop();
-                stopped &= assignment.is_stopped();
+                result = assignment.stop().and(result);
             }
         }
-        if stopped {
-            Ok(())
-        } else {
-            Err(Error::State)
-        }
+        result
     }
 }
 impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
@@ -571,7 +566,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// Detach has acknowledged every AP before its borrowed views are cleared.
     unsafe fn retire(&self) {
         assert!(self.assignments.iter().all(|slot| {
-            (&*slot.get()).as_ref().is_none_or(|assignment| assignment.is_stopped())
+            (&*slot.get()).as_ref().is_none_or(|assignment| assignment.stop().is_ok())
         }), "Flash AP registrations still own their buffers");
         if let Some((_, native)) = (&*self.execution.get()).as_ref() {
             let _ = native.retain_cache_entries(

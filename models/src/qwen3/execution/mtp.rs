@@ -10,7 +10,7 @@ use crate::{
 };
 use crate::activation::preparation::StepStorage;
 use core::{
-    cell::{Cell, UnsafeCell},
+    cell::UnsafeCell,
     mem::MaybeUninit,
     sync::atomic::{AtomicU32, Ordering},
     task::Poll,
@@ -364,8 +364,6 @@ pub(crate) struct MtpWorker<'a> {
     lease: UnsafeCell<Option<gpu::copy::Lease<'a>>>,
     kernel: UnsafeCell<Option<MtpKernel<'a>>>,
     assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a>>>,
-    stopping: Cell<bool>,
-    published: Cell<bool>,
 }
 struct MtpKernel<'a> {
     mailbox: &'a UnsafeCell<Option<&'a mut Flight<'a>>>,
@@ -394,8 +392,6 @@ impl<'a> MtpWorker<'a> {
             lease: UnsafeCell::new(None),
             kernel: UnsafeCell::new(None),
             assignment: UnsafeCell::new(None),
-            stopping: Cell::new(false),
-            published: Cell::new(false),
         }
     }
     pub(crate) unsafe fn bind(&'a self) -> Result<modelos_core::engine::CpuDevice<'a, 1>> {
@@ -417,31 +413,18 @@ impl<'a> MtpWorker<'a> {
             .as_ref()
             .ok_or(Error::State)?
             .publish(1)?;
-        self.published.set(true);
         #[cfg(all(feature = "kernel", target_os = "none"))]
         modelos_core::platform::processor::wake(1).map_err(|_| Error::Engine)?;
         Ok(())
     }
-    pub(crate) fn stop(&self) -> Result<()> {
-        if !self.published.get() {
-            return Ok(());
-        }
-        let assignment = unsafe { (&*self.assignment.get()).as_ref() }.ok_or(Error::State)?;
-        if !self.stopping.get() {
-            unsafe { assignment.stop() }?;
-            self.stopping.set(true);
-        }
-        if assignment.is_stopped() {
-            Ok(())
-        } else {
-            Err(Error::State)
-        }
-    }
     pub(super) unsafe fn copy(&self) -> Option<&mut WorkerCopy<'a, 'a>> {
         (&mut *self.mailbox.get()).as_mut()?.copy.as_mut()
     }
-    /// Give the COPY channel back to the pool at detach.
-    pub(crate) fn release_copy(&self) -> Result<()> {
+    /// Give the AP and COPY channel back after their last completion.
+    pub(crate) fn release(&self) -> Result<()> {
+        if let Some(assignment) = unsafe { (&*self.assignment.get()).as_ref() } {
+            unsafe { assignment.stop() }?;
+        }
         if let Some(lease) = unsafe { (&mut *self.lease.get()).take() } {
             if let Err(lease) = unsafe { lease.release() } {
                 unsafe { *self.lease.get() = Some(lease) };

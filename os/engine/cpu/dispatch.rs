@@ -64,8 +64,8 @@ impl<'queue> Assignment<'queue> {
     ///
     /// # Safety
     /// Owner only. Pin this Assignment, queue, table and all borrowed buffers
-    /// at their current addresses until is_stopped() is observed after a stop
-    /// request. No other executor may access this worker/backend. `core` is a
+    /// at their current addresses until stop() acknowledges the request.
+    /// No other executor may access this worker/backend. `core` is a
     /// dedicated online AP; the caller must arrange its platform wake after
     /// publication. Never drop a possibly published registration on failure.
     pub unsafe fn publish(&self, core: u32) -> Result<()> {
@@ -91,20 +91,21 @@ impl<'queue> Assignment<'queue> {
         }
         Ok(())
     }
-    /// Ask the AP to relinquish its exact registered storage.
+    /// Ask the AP to relinquish its storage and observe its acknowledgement.
+    /// Repeated calls keep the same stop request. An unpublished registration
+    /// has no AP reader and can be released immediately.
     ///
     /// # Safety
     /// Owner only, after all accepted queue completions have been consumed.
-    /// Post no further Ops. Retain every referenced owner until is_stopped()
-    /// observes the AP's acknowledgement; cancellation alone is insufficient.
+    /// Post no further Ops or publish this registration again. Retain every
+    /// referenced owner until this returns Ok; cancellation is insufficient.
     pub unsafe fn stop(&self) -> Result<()> {
-        self.state
-            .compare_exchange(LIVE, STOPPING, Ordering::AcqRel, Ordering::Acquire)
-            .map(|_| ())
-            .map_err(|_| Error::State)
-    }
-    pub fn is_stopped(&self) -> bool {
-        self.state.load(Ordering::Acquire) == STOPPED
+        match self.state.load(Ordering::Acquire) {
+            NEW => self.state.store(STOPPED, Ordering::Release),
+            LIVE => self.state.store(STOPPING, Ordering::Release),
+            _ => {}
+        }
+        (self.state.load(Ordering::Acquire) == STOPPED).then_some(()).ok_or(Error::State)
     }
     pub fn completed(&self) -> usize {
         self.completed.load(Ordering::Acquire)
@@ -191,18 +192,41 @@ mod tests {
         assert!(!unsafe { poll(core) }, "no Assignment published yet");
         unsafe { assignment.publish(core).unwrap() };
         assert!(unsafe { poll(core) }, "a live Assignment keeps the AP here");
-        assert!(!assignment.is_stopped());
+        assert_eq!(assignment.state.load(Ordering::Acquire), LIVE);
         assert_eq!(assignment.completed(), 0, "an empty ring runs nothing");
-        unsafe { assignment.stop().unwrap() };
+        assert_eq!(unsafe { assignment.stop() }, Err(Error::State));
+        assert_eq!(unsafe { assignment.stop() }, Err(Error::State));
         assert!(
             unsafe { poll(core) },
             "the stop is acknowledged by one more poll, not dropped"
         );
-        assert!(assignment.is_stopped(), "the AP retired its storage");
+        assert!(unsafe { assignment.stop().is_ok() }, "the AP retired its storage");
         assert!(
             !unsafe { poll(core) },
             "a retired Assignment leaves the AP on the idle path"
         );
+    }
+    #[test]
+    fn unpublished_registration_can_retire_and_the_same_queue_can_bind_again() {
+        let mut queue = CpuQueue::<1>::new();
+        let mut experts: [Expert<'_>; 0] = [];
+        for _ in 0..2 {
+            let (_device, assignment) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
+            assert_eq!(unsafe { assignment.stop() }, Ok(()));
+            assert_eq!(unsafe { assignment.stop() }, Ok(()));
+            assert_eq!(unsafe { assignment.publish(5) }, Err(Error::State));
+        }
+        for _ in 0..2 {
+            let (_device, assignment) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
+            unsafe {
+                assignment.publish(5).unwrap();
+                assert_eq!(assignment.stop(), Err(Error::State));
+                poll(5);
+                assert_eq!(assignment.stop(), Ok(()));
+                assert_eq!(assignment.stop(), Ok(()));
+                assert!(!poll(5));
+            }
+        }
     }
     #[test]
     fn shared_ap_runs_each_instances_ring_and_retires_only_the_stopped_one() {
@@ -228,7 +252,7 @@ mod tests {
         // so a failed negative control never leaves a dangling global link.
         if second.is_err() {
             unsafe {
-                a.stop().unwrap();
+                let _ = a.stop();
                 poll(core);
             }
         }
@@ -257,11 +281,11 @@ mod tests {
         );
         // a is the interior/tail registration. Its stop cannot remove b.
         unsafe {
-            a.stop().unwrap();
+            let _ = a.stop();
             poll(core);
         }
-        assert!(a.is_stopped());
-        assert!(!b.is_stopped());
+        assert!(unsafe { a.stop().is_ok() });
+        assert_eq!(b.state.load(Ordering::Acquire), LIVE);
         assert_eq!(db.post(tb, &op, &[]), Ok(Posted::Accepted));
         unsafe {
             poll(core);
@@ -269,10 +293,10 @@ mod tests {
         assert_eq!(db.poll().unwrap().unwrap().ticket, tb);
         assert_eq!(b.completed(), 2);
         unsafe {
-            b.stop().unwrap();
+            let _ = b.stop();
             poll(core);
         }
-        assert!(b.is_stopped());
+        assert!(unsafe { b.stop().is_ok() });
         assert!(!unsafe { poll(core) });
     }
 
@@ -294,24 +318,24 @@ mod tests {
             c.publish(core).unwrap();
         }
         unsafe {
-            b.stop().unwrap();
+            let _ = b.stop();
             poll(core);
         }
-        assert!(b.is_stopped());
+        assert!(unsafe { b.stop().is_ok() });
         drop(b);
         unsafe {
-            c.stop().unwrap();
+            let _ = c.stop();
             poll(core);
         }
-        assert!(c.is_stopped());
+        assert!(unsafe { c.stop().is_ok() });
         drop(c);
-        assert!(!a.is_stopped());
+        assert_eq!(a.state.load(Ordering::Acquire), LIVE);
         assert!(unsafe { poll(core) });
         unsafe {
-            a.stop().unwrap();
+            let _ = a.stop();
             poll(core);
         }
-        assert!(a.is_stopped());
+        assert!(unsafe { a.stop().is_ok() });
         assert!(!unsafe { poll(core) });
     }
 
@@ -345,9 +369,9 @@ mod tests {
                 }
                 admitted += 1;
                 unsafe {
-                    registration.stop().unwrap();
+                    let _ = registration.stop();
                 }
-                while !registration.is_stopped() {
+                while !unsafe { registration.stop().is_ok() } {
                     std::thread::yield_now();
                 }
                 // This owner and its queue leave scope while the AP keeps
@@ -357,10 +381,10 @@ mod tests {
             worker.join().unwrap();
         });
         unsafe {
-            base.stop().unwrap();
+            let _ = base.stop();
             poll(core);
         }
-        assert!(base.is_stopped());
+        assert!(unsafe { base.stop().is_ok() });
         assert!(!unsafe { poll(core) });
         assert_eq!(admitted, 256);
     }

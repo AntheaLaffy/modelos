@@ -399,8 +399,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             return Err(Error::State);
         }
         if let Some(worker) = self.native().compiler.mtp_worker {
-            worker.stop()?;
-            worker.release_copy()?;
+            worker.release()?;
         }
         let state = core::mem::replace(&mut self.state, State::Moving);
         match state {
