@@ -628,7 +628,7 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     unsafe {
         registry::get(id).unwrap().quiesce().unwrap();
         registry::get(id).unwrap().retire().unwrap();
-        registry::destroy(id).unwrap();
+        registry::tests::destroy(id).unwrap();
     }
 }
 

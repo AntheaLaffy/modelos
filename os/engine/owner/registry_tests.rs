@@ -6,6 +6,39 @@
 use super::*;
 extern crate std;
 use self::std::boxed::Box;
+/// Retire and free a retired Instance's workspace and its registry entry.
+pub unsafe fn destroy(id: u64) -> Result<()> {
+    let p = find(id)?;
+    if (*p).ready {
+        if (*p).instance.assume_init_ref().state() != InstanceState::Retired {
+            return Err(Error::State);
+        }
+    } else {
+        (*p).failed.assume_init_mut().unload()?;
+    }
+    free_workspace(p)?;
+    // The workspace may now be gone even if freeing the Entry is refused.
+    // Reject get/reload rather than exposing retired tables that no longer
+    // have backing. Retry destruction keeps this metadata-only owner reachable.
+    (*p).ready = false;
+    (*p).failed = MaybeUninit::new(Gpu::new());
+    let mut previous = null_mut::<Entry>();
+    let mut at = *addr_of!(HEAD);
+    while at != p {
+        previous = at;
+        at = (*at).next;
+    }
+    let next = (*p).next;
+    let owner = (*p).owner;
+    // A rejected free keeps the entry reachable, including its reset.
+    free_object(owner)?;
+    if previous.is_null() {
+        addr_of_mut!(HEAD).write(next);
+    } else {
+        (*previous).next = next;
+    }
+    Ok(())
+}
 /// The registry is one process-wide list and `NEXT`, so a test that publishes
 /// an Entry and a test that asserts the list is empty cannot interleave. It is
 /// the pool's lock too: both hold live objects in the same table.

@@ -269,7 +269,7 @@ mod image_stage {
             assert_eq!(instance.image().identity().layout, 77);
             instance.quiesce().unwrap();
             instance.retire().unwrap();
-            crate::engine::owner::registry::destroy(id).unwrap();
+            crate::engine::owner::registry::tests::destroy(id).unwrap();
         }
     }
 
@@ -302,7 +302,7 @@ mod image_stage {
             );
             instance.quiesce().unwrap();
             instance.retire().unwrap();
-            crate::engine::owner::registry::destroy(id).unwrap();
+            crate::engine::owner::registry::tests::destroy(id).unwrap();
             assert!(crate::engine::owner::registry::next(0).unwrap().is_none());
         }
     }
