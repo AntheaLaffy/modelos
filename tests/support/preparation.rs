@@ -90,8 +90,8 @@ pub unsafe fn handoff<'a>(
     cpu: &'a mut [u8],
 ) -> (
     PreparationHandoff<'a>,
-    &'a [UnsafeCell<i64>],
-    &'a UnsafeCell<u32>,
+    [&'a [UnsafeCell<i64>]; 2],
+    [&'a UnsafeCell<u32>; 2],
     core::ops::Range<usize>,
 ) {
     use modelos_core::gpu::program::RelocationSlot;
@@ -118,9 +118,9 @@ pub unsafe fn handoff<'a>(
         ),
     );
     let mut slots = [None, None];
-    let mut output = core::ptr::null::<UnsafeCell<i64>>();
-    let mut output_count = 0;
-    let mut signal = core::ptr::null::<UnsafeCell<u32>>();
+    let mut output = [core::ptr::null::<UnsafeCell<i64>>(); 2];
+    let mut output_count = [0; 2];
+    let mut signal = [core::ptr::null::<UnsafeCell<u32>>(); 2];
     for (index, (out, slot)) in slots.iter_mut().zip(layout.slots).enumerate() {
         let Some(slot) = slot else { continue };
         let rows = preparation_alias::<UnsafeCell<u8>>(mapping, pointer, &mut cursor, slot.rows);
@@ -129,16 +129,16 @@ pub unsafe fn handoff<'a>(
         let push = preparation_alias::<u32>(mapping, pointer, &mut cursor, slot.push);
         let readback =
             preparation_alias::<UnsafeCell<i64>>(mapping, pointer, &mut cursor, slot.readback);
-        if index == 0 {
-            output = pointer
+        {
+            output[index] = pointer
                 .add((cursor - slot.readback.size() as u64) as usize)
                 .cast();
-            output_count = slot.readback.size() / 8;
+            output_count[index] = slot.readback.size() / 8;
         }
         let release =
             preparation_alias::<UnsafeCell<u32>>(mapping, pointer, &mut cursor, slot.signal);
-        if index == 0 {
-            signal = pointer
+        {
+            signal[index] = pointer
                 .add((cursor - slot.signal.size() as u64) as usize)
                 .cast();
         }
@@ -164,8 +164,12 @@ pub unsafe fn handoff<'a>(
         });
     }
     assert!(cursor <= mapping.bytes());
-    // This serialized CPU fixture emulates only slot zero's GPU stores after
-    // acceptance. The Instance has one Flight, so it retires that lease before reuse.
+    // An absent second slot shares only the fixture's completion aliases.
+    // The actual Preparation still receives None and has one charged slot.
+    if signal[1].is_null() {
+        (output[1], output_count[1], signal[1]) = (output[0], output_count[0], signal[0]);
+    }
+    // Both independently mapped slots have their own emulated device stores.
     (
         PreparationHandoff {
             template: TemplateStorage {
@@ -175,8 +179,8 @@ pub unsafe fn handoff<'a>(
             },
             slots: slots,
         },
-        core::slice::from_raw_parts(output, output_count),
-        &*signal,
+        core::array::from_fn(|i| core::slice::from_raw_parts(output[i], output_count[i])),
+        signal.map(|p| &*p),
         template_push,
     )
 }

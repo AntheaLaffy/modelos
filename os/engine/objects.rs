@@ -969,6 +969,7 @@ impl<'a> Instance<'a> {
         if self.flight.is_some() {
             return Err(Error::State);
         }
+        self.engine.planned_slot = None;
         self.policy = policy;
         self.placement = policy.placement();
         self.engine.set_placement(self.placement);
@@ -989,6 +990,7 @@ impl<'a> Instance<'a> {
         if self.flight.is_some() {
             return Err(Error::State);
         }
+        self.engine.planned_slot = None;
         self.loaded = object;
         // The first round runs now, on the numbers the mechanism measured so
         // far, so the table this Instance runs changes at the attachment and
@@ -1370,6 +1372,7 @@ impl<'a> Instance<'a> {
             deadline: a.first_deadline,
         };
         self.engine.reserve(r.work(), prompt, a.output)?;
+        self.engine.planned_slot = None;
         self.requests[slot] = Some(r);
         self.admission_cursor = (slot + 1) % limit;
         self.accounting.live += 1;
@@ -1450,6 +1453,7 @@ impl<'a> Instance<'a> {
         }
         let slot = h.slot as usize;
         if state != RequestState::Cancelling {
+            self.engine.planned_slot = None;
             self.requests[slot].as_mut().unwrap().state = RequestState::Cancelling;
             if let Some(ticket) = self.requests[slot].unwrap().restoring {
                 if self.engine.prefix.cancel(ticket).is_err() {
@@ -1516,6 +1520,7 @@ impl<'a> Instance<'a> {
                 .retire_after_publish = Some(now);
             return Ok(());
         }
+        self.engine.planned_slot = None;
         if self.engine.release(r.work()).is_err() {
             return Err(self.reset(
                 b"ROLE_INSTANCE_FAILED step=acknowledge image_layout=",
@@ -1551,12 +1556,7 @@ impl<'a> Instance<'a> {
         let mut ready = ReadyWork::default();
         for r in self.requests.iter().flatten() {
             if r.ready() {
-                if self
-                    .engine
-                    .committed_output(Work {
-                        count: 1,
-                        ..r.work()
-                    })
+                if self.engine.committed_output(Work { count: 1, ..r.work() })
                     .is_ok_and(|token| token.is_none())
                 {
                     if r.position < r.prompt {
@@ -1582,6 +1582,26 @@ impl<'a> Instance<'a> {
         budget.decode_batch = budget.decode_batch.min(self.image.bounds.max_batch);
         self.budget = budget;
     }
+    /// Prepare only candidate identities and row capacities in the unused charged
+    /// slot. No token, scratch, writer or device submission is taken from N.
+    /// The accepted Work already holds N's useful counts, freeing this table.
+    pub(crate) fn prepare_step(&mut self) {
+        if self.engine.planned_slot.is_some() { return; }
+        let slot = self.engine.native.as_ref().and_then(|n| n.program_slots())
+            .and_then(|slots| slots.reserve());
+        if self.flight.is_some() && slot.is_none() { return; }
+        for (ready, request) in self.ready.iter_mut().zip(self.requests.iter()) {
+            *ready = request.filter(|r| !matches!(r.state,
+                RequestState::Done | RequestState::Cancelled | RequestState::Cancelling | RequestState::Draining))
+                .map(|r| crate::engine::policy::batch::ReadyRequest {
+                    key: crate::engine::policy::batch::RequestKey {
+                        session: r.admission.session, request: r.admission.request, handle: r.handle,
+                    },
+                    ready_tokens: r.prompt.saturating_sub(r.position).max(1),
+                }).unwrap_or_default();
+        }
+        self.engine.planned_slot = slot;
+    }
     /// Publish one step. Admission may continue while its fence is outstanding.
     pub fn submit_step(&mut self) -> Result<bool> {
         if self.flight.is_some() {
@@ -1590,6 +1610,7 @@ impl<'a> Instance<'a> {
         if self.requests.iter().flatten().any(|r| r.restoring.is_some()) {
             return Ok(false);
         }
+        self.prepare_step();
         // One rotated pass finds the next Request, the first ready prompt and
         // the first Request in the phase other than the last Step's. A mixed
         // engine runs every ready prompt with every ready decode row in one
@@ -1611,20 +1632,16 @@ impl<'a> Instance<'a> {
             .or(best)
         };
         let (mut first, mut prompt, mut alternate) = (None, None, None);
-        let mut live = 0;
         for i in rotation(self.cursor, self.request_slots) {
-            self.ready[i].ready_tokens = 0;
             let Some(r) = self.requests[i] else { continue };
-            live += 1;
-            if !r.ready()
+            if self.ready[i].ready_tokens == 0
+                || !r.ready()
                 || !self.engine.committed_output(Work { count: 1, ..r.work() })
                     .is_ok_and(|token| token.is_none())
             {
+                self.ready[i].ready_tokens = 0;
                 continue;
             }
-            // Reuse the charged ready table for slot eligibility until the
-            // batch is selected, then replace it with the packed ready rows.
-            self.ready[i].ready_tokens = 1;
             let is_prompt = r.position < r.prompt;
             first = sooner(first, i, &r);
             if is_prompt && prompt.is_none() {
@@ -1640,6 +1657,7 @@ impl<'a> Instance<'a> {
             first = alternate.or(first);
         }
         let Some(first) = first else {
+            self.engine.planned_slot = None;
             return Ok(false);
         };
         let phase = if self.requests[first].unwrap().position < self.requests[first].unwrap().prompt
@@ -1678,7 +1696,8 @@ impl<'a> Instance<'a> {
                     };
                     if take {
                         decode_rows += usize::from(mixing && class == 0);
-                        self.batch[n] = r.work();
+                        // Carry the prepared cap until the candidate table is packed.
+                        self.batch[n] = Work { count: self.ready[i].ready_tokens, ..r.work() };
                         n += 1;
                         self.requests[i].as_mut().unwrap().state = if p == Phase::Prefill {
                             RequestState::Prefill
@@ -1699,8 +1718,9 @@ impl<'a> Instance<'a> {
                     request: request.admission.request,
                     handle: request.handle,
                 },
-                ready_tokens: u32::from(work.position >= work.count),
+                ready_tokens: work.count.min(request.prompt.saturating_sub(work.position).max(1)),
             };
+            self.batch[index].count = request.prompt;
         }
         if phase == Phase::Prefill {
             // Dynamic snapshots need a consumed prefix shorter than the
@@ -1732,7 +1752,7 @@ impl<'a> Instance<'a> {
             for index in 0..n {
                 let work = self.batch[index];
                 if work.position < work.count {
-                    self.ready[index].ready_tokens = chosen.min(work.count - work.position);
+                    self.ready[index].ready_tokens = self.ready[index].ready_tokens.min(chosen);
                 }
             }
         }
@@ -1747,10 +1767,8 @@ impl<'a> Instance<'a> {
         });
         match self.engine.submit_batch(
             self.instance,
-            live,
             phase,
             &mut self.batch[..n],
-            &mut self.output[..n],
             &mut self.ready[..n],
             &mut self.loaded,
             &self.policy_inputs,
@@ -1763,6 +1781,7 @@ impl<'a> Instance<'a> {
             },
             Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_submit image_layout=", error)),
         }
+        self.prepare_step();
         Ok(true)
     }
     // Snapshot publication is part of this Flight's lifetime. No next Step
@@ -1779,7 +1798,7 @@ impl<'a> Instance<'a> {
             r.position
         } else if prefill {
             r.position
-                .saturating_add(self.ready[row].ready_tokens)
+                .saturating_add(self.engine.posted_rows()[row].count)
                 .min(r.prompt)
         } else {
             r.position + 1
@@ -2038,7 +2057,7 @@ impl<'a> Instance<'a> {
             let prefill = phase == Phase::Prefill && w.position < w.count;
             r.position = if prefill {
                 r.position
-                    .saturating_add(self.ready[j].ready_tokens)
+                    .saturating_add(self.engine.posted_rows()[j].count)
                     .min(r.prompt)
             } else {
                 r.position + 1
@@ -2076,6 +2095,7 @@ impl<'a> Instance<'a> {
         if self.state != InstanceState::Ready {
             return Err(Error::State);
         }
+        self.engine.planned_slot = None;
         self.state = if self.accounting.live == 0 {
             InstanceState::Drained
         } else {

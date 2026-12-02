@@ -198,6 +198,7 @@ fn actual_image_pool(
         state_tokens,
         false,
         None,
+        2,
     )
 }
 fn actual_image_projection(
@@ -211,6 +212,7 @@ fn actual_image_projection(
     state_tokens: Option<u32>,
     projection: bool,
     prefill_replays: Option<&[u32]>,
+    binding_slots: usize,
 ) {
     let (h, d, data) = current(path);
     let directory = h.bind(&d).unwrap();
@@ -740,7 +742,7 @@ fn actual_image_projection(
     let simulated_compute_units = 11;
     assert!(os_model.execution_layout(registry.largest_constant_bank().unwrap(), simulated_compute_units)
         .unwrap().staging.is_none(), "fixed preparation owns Qwen command storage");
-    let preparation_layout = modelos_core::model::activation::Model::preparation_layout(
+    let mut preparation_layout = modelos_core::model::activation::Model::preparation_layout(
         os_model,
         qwen::arch::DENSE_SAMPLE_CLASS,
         limit,
@@ -748,6 +750,7 @@ fn actual_image_projection(
     )
     .unwrap()
     .expect("dense Factory declares its fixed Program preparation");
+    if binding_slots == 1 { preparation_layout.slots[1] = None; }
     // QMD and push addresses must fit the GPU's 40-bit command fields.
     let preparation_mapping = owner.map_in(
         memory::Tier::Ram,
@@ -844,6 +847,7 @@ fn actual_image_projection(
         },
         work: &work,
         sampled: sample,
+        slots: manual_preparation.as_ref().map(|p| p.slots()),
     };
     if automatic {
         if let Some(rows) = prefill_replays {
@@ -851,19 +855,19 @@ fn actual_image_projection(
                 binding,
                 image,
                 round,
-                retained_signal,
-                retained_tokens,
+                &retained_signal,
+                &retained_tokens,
                 rows,
             );
         } else if projection {
-            model_owner::drive_checkpoint(binding, image, round, retained_signal, retained_tokens);
+            model_owner::drive_checkpoint(binding, image, round, &retained_signal, &retained_tokens);
         } else if retained_pool {
             model_owner::drive_automatic_pressure(
                 binding,
                 image,
                 round,
-                retained_signal,
-                retained_tokens,
+                &retained_signal,
+                &retained_tokens,
                 output_budget,
                 state_tokens.is_none(),
             );
@@ -872,8 +876,8 @@ fn actual_image_projection(
                 binding,
                 image,
                 round,
-                retained_signal,
-                retained_tokens,
+                &retained_signal,
+                &retained_tokens,
                 output_budget,
             );
         }
@@ -882,7 +886,13 @@ fn actual_image_projection(
             assert_eq!(os_model.facts().key, facts.key);
         }
     } else {
-        model_owner::drive(binding, image, round, retained_signal, retained_tokens);
+        model_owner::drive(binding, image, round, &retained_signal, &retained_tokens);
+    }
+    if let Some(preparation) = manual_preparation.as_ref() {
+        let first = preparation.slots().reserve().unwrap();
+        let second = preparation.slots().reserve().unwrap();
+        assert!(preparation.slots().reserve().is_none());
+        drop((first, second));
     }
     let setup = gpu::launch::local_pushbuffer(&local).unwrap().map(u32::to_le_bytes);
     let windows = gpu::launch::pushbuffer_with_windows(0, 0x5800000000, 0x5000000000)
@@ -962,6 +972,20 @@ fn actual_image_factory_context_prefill128_decode1() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[test]
+fn actual_image_single_binding_slot_prepares_after_its_predecessor_fences() {
+    std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
+        actual_image_projection(&paths::present(paths::native_image("0.6b")),
+            &[128], true, true, true, 2, false, None, false, None, 1);
+    }).unwrap().join().unwrap();
+}
+
+#[test]
+fn actual_image_late_admission_rebuilds_only_the_unsubmitted_slot() {
+    std::thread::Builder::new().stack_size(16 << 20)
+        .spawn(|| actual(&[8, 8], true, true, false)).unwrap().join().unwrap();
 }
 
 /// The same original factory, compiler and owner fixture on the sole 8B Image.
@@ -1146,6 +1170,7 @@ fn actual_image_06b_checkpoint_uses_the_bound_runtime_state_codec() {
                 None,
                 true,
                 None,
+                2,
             );
         })
         .unwrap()
@@ -1169,6 +1194,7 @@ fn actual_image_06b_full64_prompt_keeps_a_shorter_prefix_after_one_round() {
                 None,
                 true,
                 None,
+                2,
             );
         })
         .unwrap()
@@ -1192,6 +1218,7 @@ fn actual_image_06b_reuses_drained_single_prefills_across_new_requests() {
                 None,
                 false,
                 Some(&[64, 64, 64, 128, 128, 64, 64]),
+                2,
             );
         })
         .unwrap()

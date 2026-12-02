@@ -9,7 +9,7 @@
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
 use crate::engine::policy::batch::{
-    PassDemand, PassLimit, Planner, ReadySnapshot, TokenBudget,
+    PassDemand, PassLimit, Planner,
 };
 use crate::model::{
     program::{ProgramStep, SlotLease, StepId},
@@ -428,12 +428,12 @@ pub struct Gpu<'a> {
     pub(crate) program_demands: Vec<PassDemand>,
     pub(crate) program_limits: Vec<PassLimit>,
     pub(super) program_planner: Option<Planner>,
-    planned_slot: Option<SlotLease<'a, 'a>>,
+    pub(super) planned_slot: Option<SlotLease<'a, 'a>>,
     pub(crate) serial: u64,
     count: usize,
     pub(crate) quantum: u32,
-    batch: *mut Work,
-    capacity: usize,
+    pub(super) batch: *mut Work,
+    pub(super) capacity: usize,
 }
 impl<'a> Gpu<'a> {
     /// An unbound `Gpu`: no model, no pending binding, no Step.
@@ -522,6 +522,7 @@ impl<'a> Gpu<'a> {
     /// Image owner retires the device state they held.
     pub(crate) fn discard_step(&mut self) {
         self.end_task();
+        self.planned_slot = None;
         self.placement = None;
     }
     /// Drop the current Step, keeping an incremental one's storage.
@@ -537,31 +538,9 @@ impl<'a> Gpu<'a> {
         self.batch = batch;
         self.capacity = capacity;
     }
-    /// The Flight must advance by the rows the model actually keeps. Some
-    /// models defer a prompt's final input to their sampled window. Use the
-    /// existing charged Work storage, before any Step accepts its readers.
-    pub(crate) fn normalized_quantum(&self, work: &[Work], mut quantum: u32) -> Result<u32> {
-        let Some(native) = self.native.as_ref() else {
-            return Ok(quantum);
-        };
-        let rows = unsafe {
-            core::ptr::copy_nonoverlapping(work.as_ptr(), self.batch, work.len());
-            core::slice::from_raw_parts_mut(self.batch, work.len())
-        };
-        native.normalize(rows, quantum)?;
-        let requested = quantum;
-        for (original, normalized) in work.iter().zip(rows.iter()) {
-            if original.position < original.count {
-                // A short prompt consumes only its own remaining tail. It
-                // does not lower the other Requests' budget. Only a model
-                // deferral beyond that ordinary limit must cap the Flight.
-                let expected = requested.min(original.count - original.position);
-                if normalized.count < expected {
-                    quantum = quantum.min(normalized.count);
-                }
-            }
-        }
-        Ok(quantum)
+    /// Immutable useful rows of the accepted Step, retained through publication.
+    pub(crate) fn posted_rows(&self) -> &[Work] {
+        unsafe { core::slice::from_raw_parts(self.batch, self.count) }
     }
     /// Retain capacity for every charged Request and every declared pass.
     /// Resizing for the same or a smaller shape reuses the existing storage.
@@ -578,31 +557,6 @@ impl<'a> Gpu<'a> {
             .map_err(|_| Error::Capacity)?;
         self.program_demands.resize(demands, PassDemand::default());
         self.program_limits.resize(passes, PassLimit::default());
-        Ok(())
-    }
-
-    /// Freeze one planned batch in the Instance's reusable storage and hold
-    /// its actual slot while the scheduler obtains the committed inputs.
-    pub(crate) fn plan_program_batch(
-        &mut self,
-        ready: &ReadySnapshot<'_>,
-        budget: TokenBudget<'_>,
-    ) -> Result<()> {
-        let native = self.native.as_ref().ok_or(Error::State)?;
-        let slot = native.program_slots().map(|slots| slots.reserve().ok_or(Error::State))
-            .transpose()?;
-        let entries = self.capacity;
-        let passes = entries
-            .checked_mul(budget.passes.len())
-            .ok_or(Error::Capacity)?;
-        let planner = match self.program_planner.as_mut() {
-            Some(planner) if planner.capacity().0 >= entries && planner.capacity().1 >= passes => {
-                planner
-            }
-            _ => self.program_planner.insert(Planner::new(entries, passes)?),
-        };
-        planner.plan_next(ready, budget)?;
-        self.planned_slot = slot;
         Ok(())
     }
 

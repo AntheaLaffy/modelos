@@ -76,17 +76,30 @@ impl Gpu<'_> {
         if requested == 0 || quantum == 0 {
             return Err(Error::Invalid);
         }
-        let quantum = self.normalized_quantum(work, requested.min(quantum))?;
+        let mut quantum = requested.min(quantum);
+        if let Some(native) = self.native.as_ref() {
+            let rows = unsafe {
+                core::ptr::copy_nonoverlapping(work.as_ptr(), self.batch, work.len());
+                core::slice::from_raw_parts_mut(self.batch, work.len())
+            };
+            native.normalize(rows, quantum)?;
+            let requested = quantum;
+            for (original, normalized) in work.iter().zip(rows.iter()) {
+                if original.position < original.count
+                    && normalized.count < requested.min(original.count - original.position)
+                {
+                    quantum = quantum.min(normalized.count);
+                }
+            }
+        }
         self.quantum = quantum;
         Ok(quantum)
     }
     pub fn submit_batch(
         &mut self,
         instance: u64,
-        _live: u32,
         phase: Phase,
         work: &mut [Work],
-        _output: &mut [u32],
         ready: &mut [crate::engine::policy::batch::ReadyRequest],
         policy: &mut crate::engine::policy::loaded::Policy,
         inputs: &crate::engine::policy::loaded::Inputs,
@@ -95,6 +108,9 @@ impl Gpu<'_> {
         let Some(native) = self.native.as_ref() else {
             return Err(Error::Engine);
         };
+        if self.planned_slot.is_none() {
+            self.planned_slot = native.program_slots().map(|slots| slots.reserve().ok_or(Error::State)).transpose()?;
+        }
         let passes = native.program_pass_count().max(1);
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         if self.program_demands.is_empty() {
@@ -121,7 +137,13 @@ impl Gpu<'_> {
                 ready_requests: ready,
                 pass_demands: demands.get(..demand_count).ok_or(Error::Capacity)?,
             };
-            self.plan_program_batch(&snapshot, budget)?;
+            let entries = self.capacity;
+            let passes = entries.checked_mul(budget.passes.len()).ok_or(Error::Capacity)?;
+            let planner = match self.program_planner.as_mut() {
+                Some(p) if p.capacity().0 >= entries && p.capacity().1 >= passes => p,
+                _ => self.program_planner.insert(crate::engine::policy::batch::Planner::new(entries, passes)?),
+            };
+            planner.plan_next(&snapshot, budget)?;
             Ok(())
         })();
         self.program_demands = demands;

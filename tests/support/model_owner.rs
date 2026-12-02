@@ -11,6 +11,7 @@ pub struct Case<'a> {
     pub phase: modelos_core::Phase,
     pub work: &'a [Work],
     pub sampled: bool,
+    pub slots: Option<&'a modelos_core::model::program::BindingSlots<'a>>,
 }
 use std::cell::UnsafeCell;
 pub(crate) fn ready_batch(
@@ -53,8 +54,8 @@ pub fn drive<'a>(
     binding: impl Into<Binding<'a>>,
     image: Image,
     round: Case<'a>,
-    signal: &UnsafeCell<u32>,
-    tokens: &[UnsafeCell<i64>],
+    signal: &[&UnsafeCell<u32>],
+    tokens: &[&[UnsafeCell<i64>]],
 ) {
     drive_observe(binding, image, round, signal, tokens, false)
 }
@@ -64,8 +65,8 @@ pub fn drive_checkpoint<'a>(
     binding: impl Into<Binding<'a>>,
     image: Image,
     round: Case<'a>,
-    signal: &UnsafeCell<u32>,
-    tokens: &[UnsafeCell<i64>],
+    signal: &[&UnsafeCell<u32>],
+    tokens: &[&[UnsafeCell<i64>]],
 ) {
     drive_observe(binding, image, round, signal, tokens, true)
 }
@@ -73,8 +74,8 @@ fn drive_observe<'a>(
     binding: impl Into<Binding<'a>>,
     mut image: Image,
     round: Case<'a>,
-    signal: &UnsafeCell<u32>,
-    tokens: &[UnsafeCell<i64>],
+    signal: &[&UnsafeCell<u32>],
+    tokens: &[&[UnsafeCell<i64>]],
     project: bool,
 ) {
     let sampled = round.sampled;
@@ -85,6 +86,8 @@ fn drive_observe<'a>(
         drive_instance(binding, image, round, signal, tokens, false, 1, None);
         return;
     }
+    let signal = signal[0];
+    let tokens = tokens[0];
     let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
     let key = image.identity();
     let mut gpu = Gpu::new();
@@ -149,10 +152,8 @@ fn drive_observe<'a>(
         assert_eq!(
             gpu.submit_batch(
                 1,
-                scheduled.len() as u32,
                 round.phase,
                 &mut scheduled,
-                &mut out,
                 &mut ready,
                 &mut modelos_core::engine::policy::loaded::Policy::new(
                     modelos_core::engine::policy::loaded::DEFAULT,
@@ -327,8 +328,8 @@ fn drive_instance<'a>(
     binding: impl Into<Binding<'a>>,
     mut image: Image,
     round: Case<'a>,
-    signal: &UnsafeCell<u32>,
-    tokens: &[UnsafeCell<i64>],
+    signal: &[&UnsafeCell<u32>],
+    tokens: &[&[UnsafeCell<i64>]],
     automatic: bool,
     output_budget: u32,
     pressure: Option<bool>,
@@ -372,7 +373,7 @@ fn drive_instance<'a>(
         return;
     }
     if automatic && round.work.len() > 1 {
-        drive_late_cohort(&mut instance, round.work, signal, tokens, output_budget);
+        drive_late_cohort(&mut instance, round.work, signal, tokens, output_budget, round.slots);
         return;
     }
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
@@ -481,6 +482,9 @@ fn drive_instance<'a>(
     } else {
         assert_eq!(instance.submit_step(), Ok(true));
     }
+    if let Some(slots) = round.slots {
+        assert!(slots.reserve().is_none(), "the pending Step and prepared successor hold both slots");
+    }
     let mut events = vec![None; round.work.len()];
     if automatic {
         let (p, e) = tick(&mut instance, 2);
@@ -490,10 +494,10 @@ fn drive_instance<'a>(
         assert_eq!(instance.poll_step(&mut events), Ok(None));
     }
     assert!(events.iter().all(Option::is_none));
-    for (i, token) in tokens.iter().enumerate() {
+    for (i, token) in tokens[0].iter().enumerate() {
         unsafe { std::ptr::write_volatile(token.get(), 17 + i as i64) }
     }
-    unsafe { std::ptr::write_volatile(signal.get(), 1) };
+    unsafe { std::ptr::write_volatile(signal[0].get(), 1) };
     if automatic {
         let (p, e) = tick(&mut instance, 100);
         assert_eq!(
@@ -521,8 +525,10 @@ fn drive_instance<'a>(
         let (p, _) = tick(&mut instance, 101);
         assert_eq!((p.polled, p.posted), (0, 0));
         unsafe {
-            std::ptr::write_volatile(tokens[0].get(), 18);
-            std::ptr::write_volatile(signal.get(), 1);
+            // Writing only slot one proves the successor retained the other lease
+            // while slot zero was pending; the old serial path cannot finish.
+            std::ptr::write_volatile(tokens[1][0].get(), 18);
+            std::ptr::write_volatile(signal[1].get(), 1);
         }
         let (p, e) = tick(&mut instance, 102);
         assert_eq!((p.polled, p.posted), (1, 0));
@@ -588,8 +594,8 @@ pub fn drive_automatic<'a>(
     binding: impl Into<Binding<'a>>,
     image: Image,
     round: Case<'a>,
-    signal: &UnsafeCell<u32>,
-    tokens: &[UnsafeCell<i64>],
+    signal: &[&UnsafeCell<u32>],
+    tokens: &[&[UnsafeCell<i64>]],
     output_budget: u32,
 ) {
     drive_instance(
@@ -610,9 +616,10 @@ pub fn drive_automatic<'a>(
 fn drive_late_cohort<'a>(
     instance: &mut modelos_core::Instance<'a>,
     work: &[Work],
-    signal: &UnsafeCell<u32>,
-    tokens: &[UnsafeCell<i64>],
+    signal: &[&UnsafeCell<u32>],
+    tokens: &[&[UnsafeCell<i64>]],
     output_budget: u32,
+    slots: Option<&modelos_core::model::program::BindingSlots<'a>>,
 ) {
     use modelos_core::{
         engine::owner_loop::{self, Candidate},
@@ -649,7 +656,8 @@ fn drive_late_cohort<'a>(
     let mut events = vec![None; work.len()];
     let mut posted = [0; owner_loop::MAX_INSTANCES];
     let mut cursor = 0;
-    let mut tick = |instance: &mut modelos_core::Instance<'a>, now| {
+    let mut tick = |instance: &mut modelos_core::Instance<'a>, now, state| {
+        candidates[0].state = state;
         owner_loop::pass(
             &mut candidates,
             &mut [Some(instance)],
@@ -661,25 +669,35 @@ fn drive_late_cohort<'a>(
         )
         .map(|pass| (pass, events.to_vec()))
     };
-    let (first, _) = tick(instance, 1).unwrap();
+    let (first, _) = tick(instance, 1, 1).unwrap();
     assert_eq!((first.posted, first.events), (1, 0));
     assert!(instance.step_in_flight());
+    if let Some(slots) = slots { assert!(slots.reserve().is_none()); }
     handles.push(admit(instance, work.last().unwrap()));
+    if let Some(slots) = slots {
+        let idle = slots.reserve().expect("admission releases only the successor");
+        assert_eq!(idle.index(), 1);
+        assert!(slots.reserve().is_none(), "the predecessor keeps its lease");
+    }
+    // Preparation also runs while dispatch is disabled for this candidate.
+    let (pending, _) = tick(instance, 2, 0).unwrap();
+    assert_eq!((pending.posted, pending.events), (0, 0));
+    if let Some(slots) = slots { assert!(slots.reserve().is_none()); }
     let mut sequences = vec![0u32; work.len()];
     let mut terminal = vec![false; work.len()];
     let mut mixed = false;
     let mut widest = 0;
-    for now in 2..100 {
-        for token in tokens {
+    for now in 3..100 {
+        for token in tokens.iter().flat_map(|rows| rows.iter()) {
             unsafe {
                 std::ptr::write_volatile(token.get(), 17);
             }
         }
         unsafe {
-            std::ptr::write_volatile(signal.get(), 1);
+            for flag in signal { std::ptr::write_volatile(flag.get(), 1); }
         }
         let (pass, events) =
-            tick(instance, now).expect("automatic successor accepts late prefill alongside decode");
+            tick(instance, now, 1).expect("automatic successor accepts late prefill alongside decode");
         widest = widest.max(pass.events);
         let mut this_terminals = Vec::new();
         for event in events[..pass.events].iter().flatten() {
@@ -727,8 +745,8 @@ pub fn drive_automatic_pressure<'a>(
     binding: impl Into<Binding<'a>>,
     image: Image,
     round: Case<'a>,
-    signal: &UnsafeCell<u32>,
-    tokens: &[UnsafeCell<i64>],
+    signal: &[&UnsafeCell<u32>],
+    tokens: &[&[UnsafeCell<i64>]],
     output_budget: u32,
     expected_wait: bool,
 ) {
@@ -747,8 +765,8 @@ pub fn drive_automatic_pressure<'a>(
 fn drive_waiting_cohort<'a>(
     instance: &mut modelos_core::Instance<'a>,
     work: &[Work],
-    signal: &UnsafeCell<u32>,
-    tokens: &[UnsafeCell<i64>],
+    signal: &[&UnsafeCell<u32>],
+    tokens: &[&[UnsafeCell<i64>]],
     budget: u32,
     expected_wait: bool,
 ) {
@@ -834,13 +852,13 @@ fn drive_waiting_cohort<'a>(
                 assert_eq!(connections[index].phase, Phase::Adopt);
             }
         }
-        for token in tokens {
+        for token in tokens.iter().flat_map(|rows| rows.iter()) {
             unsafe {
                 std::ptr::write_volatile(token.get(), 17);
             }
         }
         unsafe {
-            std::ptr::write_volatile(signal.get(), 1);
+            for flag in signal { std::ptr::write_volatile(flag.get(), 1); }
         }
         let pass = owner_loop::pass(
             &mut candidates,
@@ -904,11 +922,13 @@ pub fn drive_prefill_replays<'a>(
     binding: impl Into<Binding<'a>>,
     mut image: Image,
     round: Case<'a>,
-    signal: &UnsafeCell<u32>,
-    tokens: &[UnsafeCell<i64>],
+    signal: &[&UnsafeCell<u32>],
+    tokens: &[&[UnsafeCell<i64>]],
     rows: &[u32],
 ) {
     assert_eq!(round.work.len(), 1);
+    let signal = signal[0];
+    let tokens = tokens[0];
     let mut arena = vec![round.work[0]; image.bounds().max_batch];
     let mut gpu = Gpu::new();
     Gpu::load(&mut gpu, &image).unwrap();
@@ -941,10 +961,8 @@ pub fn drive_prefill_replays<'a>(
         assert_eq!(
             gpu.submit_batch(
                 1,
-                1,
                 modelos_core::Phase::Prefill,
                 &mut [work],
-                &mut output,
                 &mut ready,
                 &mut modelos_core::engine::policy::loaded::Policy::new(
                     modelos_core::engine::policy::loaded::DEFAULT,

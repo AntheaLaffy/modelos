@@ -177,6 +177,9 @@ pub fn pass<'a>(
             }
         }
         candidate.in_flight = u32::from(instance.step_in_flight());
+        if candidate.in_flight != 0 {
+            instance.prepare_step();
+        }
         let (deadline, on_time) = instance.deadlines(now);
         pace[index] = (instance.step_ns(), deadline, on_time);
     }
@@ -272,18 +275,17 @@ impl Pass {
 // An in-flight Step retains its channel, and a refused submission is
 // returned without a shape retry.
 
-/// Post one Step for this Instance, if it has work and none is in flight.
-///
-/// Returns how many Steps were posted, which is 0 or 1: an Instance has at
-/// most one Step posted at a time, and a Step with a fence outstanding blocks
-/// the next.
+/// Prepare the successor while a Step runs; seal and post after its fence.
+/// Returns 0 or 1: preparation alone does not occupy a device channel.
 pub fn post(instance: &mut Instance<'_>, now: u64) -> Result<usize> {
     if instance.step_in_flight() {
+        instance.prepare_step();
         return Ok(0);
     }
     let ready = instance.ready_work();
     instance.mark_active(ready, now);
     if ready.idle() {
+        instance.engine.planned_slot = None;
         return Ok(0);
     }
     // Ready Requests set demand; the Instance clamps it to its Image envelope.

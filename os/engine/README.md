@@ -23,6 +23,15 @@ ownership, then submits real ranked work, including the first idle Step.
 Missing or overflowed owners forbid dispatch. Counters report accepted
 submissions; a refusal returns its error without a guessed-shape retry.
 Fenced publications remain available even if a later post refuses.
+While a Step runs, its accepted Work retains the exact useful row counts.
+The owner reuses the charged ready table to prepare candidate Request identities
+and row capacity upper bounds, paired with the other binding slot and the same
+retained model Programs. After predecessor Commit and acknowledgement, it seals
+the batch with current tokens, exact pass costs and state writers, then launches
+in that reserved slot. A single-slot activation uses the same preparation after
+its predecessor drains. Admission, cancellation, policy changes and retirement
+drop the unsubmitted lease; the accepted Step retains its own slot through its fence.
+
 Mixed Steps place decode Requests before prompt Requests within one Image
 batch bound, reserving a prompt slot when prefill is selected. Decode uses
 one row per Request; prompt Requests share the remaining Image row budget.
