@@ -318,8 +318,147 @@
       ]
     }
   ],
-  "short_requests_after": null,
-  "remaining": "The coordinator runs the device checks; append the source fix to the existing short-requests-modelos queue and record its commit-linked device measurements. No device measurements for this change exist yet.",
+  "short_requests_after": [
+    {
+      "check": 51,
+      "gpu": "g485",
+      "commit": "1286e62ab76678f21a19b3a9ce68060c3f322935",
+      "source": "/workspaces/.agent-state/lanes/design-1129/test-runs.md",
+      "receipt": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796249307163449502/done.json",
+      "job_id": "bench-short-requests-modelos-1796249307163449502",
+      "source_fix_commit": "145dfb83f",
+      "source_fix_in_build": true,
+      "path_observation": "The named inference scene completed its requests. Per-feature SAVE/COPY/fence or hardware-route execution is not separately established by these aggregate metrics.",
+      "groups": [
+        {
+          "batch": 1,
+          "input_tokens": 64,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 2.4552129907533526,
+          "first_token_median_ms": 2.4233179865404963,
+          "tokens_per_second_median": 407.296639340916
+        },
+        {
+          "batch": 1,
+          "input_tokens": 512,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 6.002441979944706,
+          "first_token_median_ms": 5.970267986413091,
+          "tokens_per_second_median": 166.59886148690634
+        },
+        {
+          "batch": 1,
+          "input_tokens": 1024,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 12.261617986951023,
+          "first_token_median_ms": 12.221374025102705,
+          "tokens_per_second_median": 81.555305430671
+        }
+      ]
+    },
+    {
+      "check": 52,
+      "gpu": "g485",
+      "commit": "8aae79a997f36ad304ad644f9be4650abea2870c",
+      "source": "/workspaces/.agent-state/lanes/design-1129/test-runs.md",
+      "receipt": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796252899453218310/done.json",
+      "job_id": "bench-short-requests-modelos-1796252899453218310",
+      "source_fix_commit": "145dfb83f",
+      "source_fix_in_build": true,
+      "path_observation": "The named inference scene completed its requests. Per-feature SAVE/COPY/fence or hardware-route execution is not separately established by these aggregate metrics.",
+      "groups": [
+        {
+          "batch": 1,
+          "input_tokens": 64,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 2.4624750367365777,
+          "first_token_median_ms": 2.426695020403713,
+          "tokens_per_second_median": 406.0954872969031
+        },
+        {
+          "batch": 1,
+          "input_tokens": 512,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 6.1012799851596355,
+          "first_token_median_ms": 6.0654979897663,
+          "tokens_per_second_median": 163.9000344898671
+        },
+        {
+          "batch": 1,
+          "input_tokens": 1024,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 11.893118964508176,
+          "first_token_median_ms": 11.84500299859792,
+          "tokens_per_second_median": 84.08223301088906
+        }
+      ]
+    },
+    {
+      "check": "lab 23:0x",
+      "gpu": "lab group 15",
+      "commit": "8aae79a997f36ad304ad644f9be4650abea2870c",
+      "source": "results/lab-guest-20261202-t2229.json#confirmation",
+      "receipt": "lab pod: /workspaces/modelos/jobs/bench-short-requests-modelos-1796252616899608528/done.json",
+      "job_id": "bench-short-requests-modelos-1796252616899608528",
+      "source_fix_commit": "145dfb83f",
+      "source_fix_in_build": true,
+      "path_observation": "The named inference scene completed; individual feature-specific paths were not separately instrumented.",
+      "groups": [
+        {
+          "batch": 1,
+          "input_tokens": 64,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 2.4238219994003884,
+          "first_token_median_ms": 2.3898559957160614,
+          "tokens_per_second_median": 412.5715503231601
+        },
+        {
+          "batch": 1,
+          "input_tokens": 512,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 5.847241998708341,
+          "first_token_median_ms": 5.814757998450659,
+          "tokens_per_second_median": 171.0207992453366
+        },
+        {
+          "batch": 1,
+          "input_tokens": 1024,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 12.438340003427584,
+          "first_token_median_ms": 12.355072001810186,
+          "tokens_per_second_median": 80.39658022890788
+        }
+      ]
+    }
+  ],
+  "remaining": "Existing checks 51/52 and lab 23:0x include 145dfb83f and completed short-requests-modelos. Their per-shape measurements are recorded above; they contain multiple commits and do not isolate this fix or individually prove every requested fence/ring condition. No new measurement was started.",
   "production_rust_lines_removed": 26,
   "evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/t-2025-owner-loop-perf/verification",
   "integrated_parent_commit": "e365cae6e5adb16467ca28c78d8bbe824794807f",

@@ -130,5 +130,31 @@
     "excluded": "test code and concurrent source reductions",
     "count_log": "/workspaces/.agent-state/coordinator/pod-agents/t-1955-flash-last-good/verification/production-precommit.log"
   },
-  "device_validation": "Pending the unified device check containing 9291771f8. This task did not start a device, change an Image or change benchmark settings."
+  "device_validation": "Existing check backfill: results/device-backfill-20261202.json. Checks 51 (1286e62ab) and 52 (8aae79a99) include 9291771f8; loading/preparation failed and the requested inference path did not execute. Check 50 (24a4a153c) reached ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159 and predates 140248ac2. No completed Flash latency, first-token or token-rate measurements are present. No new device run or Image change.",
+  "device_checks": [
+    {
+      "check": 50,
+      "commit": "24a4a153c6eb358c51554f535c7984a996c7eb47",
+      "source_fix_in_build": true,
+      "observation": "Check 50 reached ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159; the later indexed-copy fix 140248ac2 is absent from this build. No completed request metrics are present.",
+      "receipt": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796245234388084290/done.json",
+      "guest_log": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796245234388084290/guest/eval-boot.log"
+    },
+    {
+      "check": 51,
+      "commit": "1286e62ab76678f21a19b3a9ce68060c3f322935",
+      "source_fix_in_build": true,
+      "observation": "Source entered the build; loading/preparation failed before the requested inference path executed. ROLE_GRAPH_BODY_ERROR code=0.",
+      "receipt": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796248821452013654/done.json",
+      "guest_log": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796248821452013654/guest/eval-boot.log"
+    },
+    {
+      "check": 52,
+      "commit": "8aae79a997f36ad304ad644f9be4650abea2870c",
+      "source_fix_in_build": true,
+      "observation": "Source entered the build; loading/preparation failed before the requested inference path executed. Last progress ROLE_NATIVE_INPUTS pool_inputs_fenced then ROLE_NATIVE_CATALOGUE exhausted; no Flash Acceptance or first Step.",
+      "receipt": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796252413675729743/done.json",
+      "guest_log": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796252413675729743/guest/eval-boot.log"
+    }
+  ]
 }

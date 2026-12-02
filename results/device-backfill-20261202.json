@@ -1,0 +1,1596 @@
+{
+  "date_utc": "2026-12-02",
+  "scope": "Backfill existing checks 50–52 and the completed lab 23:0x receipts; no new device run.",
+  "attribution": "Each check contains multiple commits. No whole-check change is attributed to an individual fix. Original historical attempts, measurements and absent fields remain linked to their own commits.",
+  "flash_boundary": "Check 50 reached ROLE_FLASH_OUTPUT before the indexed-copy fix. Checks 51/52 included that fix but failed in loading/preparation before its target path executed.",
+  "lab_collection": "Lab summary and job metrics are taken from the already committed lab delivery, not a new direct read of the lab pod. Lab ran only short-requests-modelos and qwen38-27b-nvfp4-modelos; it did not run Flash or activation, so source inclusion alone supplies no lab execution evidence for those paths.",
+  "checks": [
+    {
+      "id": "g485-50",
+      "check": 50,
+      "gpu": "g485",
+      "commit": "24a4a153c6eb358c51554f535c7984a996c7eb47",
+      "source": "/workspaces/.agent-state/lanes/design-1129/test-runs.md",
+      "receipt": "/workspaces/.agent-state/lanes/ws/codex/design-review/checkpoints-530/confirmation.YIpzbk5L",
+      "scenes": [
+        {
+          "scene": "short-requests-modelos",
+          "job_id": "bench-short-requests-modelos-1796245719826456124",
+          "receipt": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796245719826456124/done.json",
+          "build_commit": "24a4a153c6eb358c51554f535c7984a996c7eb47",
+          "source_in_build": true,
+          "pass": true,
+          "groups": [
+            {
+              "batch": 1,
+              "input_tokens": 64,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 2.4496950209140778,
+              "first_token_median_ms": 2.4152359692379832,
+              "tokens_per_second_median": 408.2140803090095
+            },
+            {
+              "batch": 1,
+              "input_tokens": 512,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 6.125244952272624,
+              "first_token_median_ms": 6.079801998566836,
+              "tokens_per_second_median": 163.25877704351632
+            },
+            {
+              "batch": 1,
+              "input_tokens": 1024,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 12.13816599920392,
+              "first_token_median_ms": 12.102370033971965,
+              "tokens_per_second_median": 82.38476884115647
+            }
+          ],
+          "target_path_executed": true,
+          "path_observation": "The named inference scene completed its requests. Per-feature SAVE/COPY/fence or hardware-route execution is not separately established by these aggregate metrics."
+        },
+        {
+          "scene": "qwen38-27b-nvfp4-modelos",
+          "job_id": "bench-qwen38-27b-nvfp4-modelos-1796245764690303466",
+          "receipt": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-modelos-1796245764690303466/done.json",
+          "build_commit": "24a4a153c6eb358c51554f535c7984a996c7eb47",
+          "source_in_build": true,
+          "pass": true,
+          "groups": [
+            {
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 1768.843128986191,
+              "first_token_median_ms": 60.503804008476436,
+              "tokens_per_second_median": 72.3636810424014
+            },
+            {
+              "batch": 1,
+              "input_tokens": 2048,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 1955.6524350191467,
+              "first_token_median_ms": 196.35985197965056,
+              "tokens_per_second_median": 65.45130295544915
+            },
+            {
+              "batch": 16,
+              "input_tokens": 128,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 80,
+              "requests": 80,
+              "latency_median_ms": 3297.424712975044,
+              "first_token_median_ms": 570.9575859946199,
+              "tokens_per_second_median": 621.0907536239782
+            }
+          ],
+          "target_path_executed": true,
+          "path_observation": "The named inference scene completed its requests. Per-feature SAVE/COPY/fence or hardware-route execution is not separately established by these aggregate metrics."
+        },
+        {
+          "scene": "flash-sharegpt-1client-function",
+          "job_id": "bench-flash-sharegpt-1client-function-1796245234388084290",
+          "receipt": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796245234388084290/done.json",
+          "build_commit": "24a4a153c6eb358c51554f535c7984a996c7eb47",
+          "source_in_build": true,
+          "pass": false,
+          "groups": [],
+          "target_path_executed": true,
+          "path_observation": "Check 50 reached ROLE_FLASH_OUTPUT keep=-1 rows=6 position=159; the later indexed-copy fix 140248ac2 is absent from this build. No completed request metrics are present.",
+          "guest_log": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796245234388084290/guest/eval-boot.log",
+          "measurement_status": "No completed-request latency, first-token or token-rate measurements."
+        },
+        {
+          "scene": "activation-modelos-qwen",
+          "job_id": "bench-activation-modelos-qwen-1796245844725741605",
+          "receipt": "/workspaces/modelos/jobs/bench-activation-modelos-qwen-1796245844725741605/done.json",
+          "build_commit": "24a4a153c6eb358c51554f535c7984a996c7eb47",
+          "source_in_build": true,
+          "pass": true,
+          "groups": [
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 24.195451,
+              "first_token_median_ms": 24.148285,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 4950243,
+              "activate_to_ready_ns": 464520878,
+              "activate_to_first_token_ns": 713502611
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 23.72913,
+              "first_token_median_ms": 23.686191,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 2897926,
+              "activate_to_ready_ns": 464880086,
+              "activate_to_first_token_ns": 712816378
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 24.118726,
+              "first_token_median_ms": 24.071344,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 3116508,
+              "activate_to_ready_ns": 464010587,
+              "activate_to_first_token_ns": 717113566
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 23.95311,
+              "first_token_median_ms": 23.908333,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 3072142,
+              "activate_to_ready_ns": 462798751,
+              "activate_to_first_token_ns": 710431293
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 23.497856,
+              "first_token_median_ms": 23.452161,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 3081622,
+              "activate_to_ready_ns": 460952756,
+              "activate_to_first_token_ns": 712794944
+            }
+          ],
+          "target_path_executed": true,
+          "path_observation": "The existing 0.6B parked-qwen-wake case completed; this does not cover 27B or Flash park/wake."
+        }
+      ]
+    },
+    {
+      "id": "g485-51",
+      "check": 51,
+      "gpu": "g485",
+      "commit": "1286e62ab76678f21a19b3a9ce68060c3f322935",
+      "source": "/workspaces/.agent-state/lanes/design-1129/test-runs.md",
+      "receipt": "/workspaces/.agent-state/lanes/ws/codex/design-review/checkpoints-530/confirmation.IzlPtHQ2",
+      "scenes": [
+        {
+          "scene": "short-requests-modelos",
+          "job_id": "bench-short-requests-modelos-1796249307163449502",
+          "receipt": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796249307163449502/done.json",
+          "build_commit": "1286e62ab76678f21a19b3a9ce68060c3f322935",
+          "source_in_build": true,
+          "pass": true,
+          "groups": [
+            {
+              "batch": 1,
+              "input_tokens": 64,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 2.4552129907533526,
+              "first_token_median_ms": 2.4233179865404963,
+              "tokens_per_second_median": 407.296639340916
+            },
+            {
+              "batch": 1,
+              "input_tokens": 512,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 6.002441979944706,
+              "first_token_median_ms": 5.970267986413091,
+              "tokens_per_second_median": 166.59886148690634
+            },
+            {
+              "batch": 1,
+              "input_tokens": 1024,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 12.261617986951023,
+              "first_token_median_ms": 12.221374025102705,
+              "tokens_per_second_median": 81.555305430671
+            }
+          ],
+          "target_path_executed": true,
+          "path_observation": "The named inference scene completed its requests. Per-feature SAVE/COPY/fence or hardware-route execution is not separately established by these aggregate metrics."
+        },
+        {
+          "scene": "qwen38-27b-nvfp4-modelos",
+          "job_id": "bench-qwen38-27b-nvfp4-modelos-1796249357031216660",
+          "receipt": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-modelos-1796249357031216660/done.json",
+          "build_commit": "1286e62ab76678f21a19b3a9ce68060c3f322935",
+          "source_in_build": true,
+          "pass": true,
+          "groups": [
+            {
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 1767.4289619899355,
+              "first_token_median_ms": 60.170886979904026,
+              "tokens_per_second_median": 72.42158115134977
+            },
+            {
+              "batch": 1,
+              "input_tokens": 2048,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 1955.8484840090387,
+              "first_token_median_ms": 195.64126897603273,
+              "tokens_per_second_median": 65.44474229293544
+            },
+            {
+              "batch": 16,
+              "input_tokens": 128,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 80,
+              "requests": 80,
+              "latency_median_ms": 3296.501852979418,
+              "first_token_median_ms": 569.7495840140618,
+              "tokens_per_second_median": 621.2646287909691
+            }
+          ],
+          "target_path_executed": true,
+          "path_observation": "The named inference scene completed its requests. Per-feature SAVE/COPY/fence or hardware-route execution is not separately established by these aggregate metrics."
+        },
+        {
+          "scene": "flash-sharegpt-1client-function",
+          "job_id": "bench-flash-sharegpt-1client-function-1796248821452013654",
+          "receipt": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796248821452013654/done.json",
+          "build_commit": "1286e62ab76678f21a19b3a9ce68060c3f322935",
+          "source_in_build": true,
+          "pass": false,
+          "groups": [],
+          "target_path_executed": false,
+          "path_observation": "Source entered the build; loading/preparation failed before the requested inference path executed. ROLE_GRAPH_BODY_ERROR code=0.",
+          "guest_log": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796248821452013654/guest/eval-boot.log",
+          "measurement_status": "No completed-request latency, first-token or token-rate measurements."
+        },
+        {
+          "scene": "activation-modelos-qwen",
+          "job_id": "bench-activation-modelos-qwen-1796249432075184155",
+          "receipt": "/workspaces/modelos/jobs/bench-activation-modelos-qwen-1796249432075184155/done.json",
+          "build_commit": "1286e62ab76678f21a19b3a9ce68060c3f322935",
+          "source_in_build": true,
+          "pass": true,
+          "groups": [
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 27.239995,
+              "first_token_median_ms": 27.182095,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 4448810,
+              "activate_to_ready_ns": 393316085,
+              "activate_to_first_token_ns": 656621750
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 27.695996,
+              "first_token_median_ms": 27.640887,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 4505220,
+              "activate_to_ready_ns": 419933088,
+              "activate_to_first_token_ns": 676018799
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 27.346452,
+              "first_token_median_ms": 27.280157,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 3143548,
+              "activate_to_ready_ns": 407952626,
+              "activate_to_first_token_ns": 669843501
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 27.328714,
+              "first_token_median_ms": 27.275822,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 3131894,
+              "activate_to_ready_ns": 399649042,
+              "activate_to_first_token_ns": 661800165
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 30.500473,
+              "first_token_median_ms": 30.443922,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 4873868,
+              "activate_to_ready_ns": 400455790,
+              "activate_to_first_token_ns": 657280745
+            }
+          ],
+          "target_path_executed": true,
+          "path_observation": "The existing 0.6B parked-qwen-wake case completed; this does not cover 27B or Flash park/wake."
+        }
+      ]
+    },
+    {
+      "id": "g485-52",
+      "check": 52,
+      "gpu": "g485",
+      "commit": "8aae79a997f36ad304ad644f9be4650abea2870c",
+      "source": "/workspaces/.agent-state/lanes/design-1129/test-runs.md",
+      "receipt": "/workspaces/.agent-state/lanes/ws/codex/design-review/checkpoints-530/confirmation.cVCmUa3K",
+      "scenes": [
+        {
+          "scene": "short-requests-modelos",
+          "job_id": "bench-short-requests-modelos-1796252899453218310",
+          "receipt": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796252899453218310/done.json",
+          "build_commit": "8aae79a997f36ad304ad644f9be4650abea2870c",
+          "source_in_build": true,
+          "pass": true,
+          "groups": [
+            {
+              "batch": 1,
+              "input_tokens": 64,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 2.4624750367365777,
+              "first_token_median_ms": 2.426695020403713,
+              "tokens_per_second_median": 406.0954872969031
+            },
+            {
+              "batch": 1,
+              "input_tokens": 512,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 6.1012799851596355,
+              "first_token_median_ms": 6.0654979897663,
+              "tokens_per_second_median": 163.9000344898671
+            },
+            {
+              "batch": 1,
+              "input_tokens": 1024,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 11.893118964508176,
+              "first_token_median_ms": 11.84500299859792,
+              "tokens_per_second_median": 84.08223301088906
+            }
+          ],
+          "target_path_executed": true,
+          "path_observation": "The named inference scene completed its requests. Per-feature SAVE/COPY/fence or hardware-route execution is not separately established by these aggregate metrics."
+        },
+        {
+          "scene": "qwen38-27b-nvfp4-modelos",
+          "job_id": "bench-qwen38-27b-nvfp4-modelos-1796252949305655903",
+          "receipt": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-modelos-1796252949305655903/done.json",
+          "build_commit": "8aae79a997f36ad304ad644f9be4650abea2870c",
+          "source_in_build": true,
+          "pass": true,
+          "groups": [
+            {
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 1769.9877400300466,
+              "first_token_median_ms": 59.960621991194785,
+              "tokens_per_second_median": 72.31688508634932
+            },
+            {
+              "batch": 1,
+              "input_tokens": 2048,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 1959.3611739692278,
+              "first_token_median_ms": 195.72661898564547,
+              "tokens_per_second_median": 65.32741472094224
+            },
+            {
+              "batch": 16,
+              "input_tokens": 128,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 80,
+              "requests": 80,
+              "latency_median_ms": 3295.07635300979,
+              "first_token_median_ms": 570.305595989339,
+              "tokens_per_second_median": 621.5333972851084
+            }
+          ],
+          "target_path_executed": true,
+          "path_observation": "The named inference scene completed its requests. Per-feature SAVE/COPY/fence or hardware-route execution is not separately established by these aggregate metrics."
+        },
+        {
+          "scene": "flash-sharegpt-1client-function",
+          "job_id": "bench-flash-sharegpt-1client-function-1796252413675729743",
+          "receipt": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796252413675729743/done.json",
+          "build_commit": "8aae79a997f36ad304ad644f9be4650abea2870c",
+          "source_in_build": true,
+          "pass": false,
+          "groups": [],
+          "target_path_executed": false,
+          "path_observation": "Source entered the build; loading/preparation failed before the requested inference path executed. Last progress ROLE_NATIVE_INPUTS pool_inputs_fenced then ROLE_NATIVE_CATALOGUE exhausted; no Flash Acceptance or first Step.",
+          "guest_log": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796252413675729743/guest/eval-boot.log",
+          "measurement_status": "No completed-request latency, first-token or token-rate measurements."
+        },
+        {
+          "scene": "activation-modelos-qwen",
+          "job_id": "bench-activation-modelos-qwen-1796253029340331263",
+          "receipt": "/workspaces/modelos/jobs/bench-activation-modelos-qwen-1796253029340331263/done.json",
+          "build_commit": "8aae79a997f36ad304ad644f9be4650abea2870c",
+          "source_in_build": true,
+          "pass": true,
+          "groups": [
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 29.822536,
+              "first_token_median_ms": 28.288834,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 4441997,
+              "activate_to_ready_ns": 403064701,
+              "activate_to_first_token_ns": 661740248
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 30.706753,
+              "first_token_median_ms": 30.641955,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 4766845,
+              "activate_to_ready_ns": 400988252,
+              "activate_to_first_token_ns": 666786620
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 29.429759,
+              "first_token_median_ms": 29.368435,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 4919097,
+              "activate_to_ready_ns": 401951087,
+              "activate_to_first_token_ns": 668162794
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 30.6001,
+              "first_token_median_ms": 30.537387,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 5715153,
+              "activate_to_ready_ns": 398911548,
+              "activate_to_first_token_ns": 669474744
+            },
+            {
+              "case": "parked-qwen-wake",
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 1,
+              "samples": 1,
+              "requests": 1,
+              "complete": 1,
+              "latency_median_ms": 25.715659,
+              "first_token_median_ms": 25.664193,
+              "tokens_per_second_status": "Not reported separately by this activation receipt.",
+              "deactivate_to_inactive_ns": 5470775,
+              "activate_to_ready_ns": 404777743,
+              "activate_to_first_token_ns": 661885255
+            }
+          ],
+          "target_path_executed": true,
+          "path_observation": "The existing 0.6B parked-qwen-wake case completed; this does not cover 27B or Flash park/wake."
+        }
+      ]
+    },
+    {
+      "id": "lab-23",
+      "check": "lab 23:0x",
+      "gpu": "lab group 15",
+      "commit": "8aae79a997f36ad304ad644f9be4650abea2870c",
+      "source": "lab pod: /workspaces/.agent-state/lanes/design-1129/lab/test-runs.md",
+      "collected_source": "results/lab-guest-20261202-t2229.json#confirmation",
+      "report": "docs/reports/lab-guest-20261202-t2229.md",
+      "evidence": "/workspaces/modelos/evidence/lab-guest-20261202-t2229",
+      "cpu_mask": "0-7,20-23",
+      "guest_memory_mib": 32768,
+      "scenes": [
+        {
+          "scene": "short-requests-modelos",
+          "job_id": "bench-short-requests-modelos-1796252616899608528",
+          "receipt": "lab pod: /workspaces/modelos/jobs/bench-short-requests-modelos-1796252616899608528/done.json",
+          "build_commit": "8aae79a997f36ad304ad644f9be4650abea2870c",
+          "source_in_build": true,
+          "target_path_executed": true,
+          "path_observation": "The named inference scene completed; individual feature-specific paths were not separately instrumented.",
+          "pass": true,
+          "groups": [
+            {
+              "batch": 1,
+              "input_tokens": 64,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 2.4238219994003884,
+              "first_token_median_ms": 2.3898559957160614,
+              "tokens_per_second_median": 412.5715503231601
+            },
+            {
+              "batch": 1,
+              "input_tokens": 512,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 5.847241998708341,
+              "first_token_median_ms": 5.814757998450659,
+              "tokens_per_second_median": 171.0207992453366
+            },
+            {
+              "batch": 1,
+              "input_tokens": 1024,
+              "output_tokens": 1,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 12.438340003427584,
+              "first_token_median_ms": 12.355072001810186,
+              "tokens_per_second_median": 80.39658022890788
+            }
+          ]
+        },
+        {
+          "scene": "qwen38-27b-nvfp4-modelos",
+          "job_id": "bench-qwen38-27b-nvfp4-modelos-1796252703123975764",
+          "receipt": "lab pod: /workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-modelos-1796252703123975764/done.json",
+          "build_commit": "8aae79a997f36ad304ad644f9be4650abea2870c",
+          "source_in_build": true,
+          "target_path_executed": true,
+          "path_observation": "The named inference scene completed; individual feature-specific paths were not separately instrumented.",
+          "pass": true,
+          "groups": [
+            {
+              "batch": 1,
+              "input_tokens": 128,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 1772.553135000635,
+              "first_token_median_ms": 60.998813998594414,
+              "tokens_per_second_median": 72.2122217227379
+            },
+            {
+              "batch": 1,
+              "input_tokens": 2048,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 5,
+              "requests": 5,
+              "latency_median_ms": 1958.8143009968917,
+              "first_token_median_ms": 195.1835529980599,
+              "tokens_per_second_median": 65.3456532019689
+            },
+            {
+              "batch": 16,
+              "input_tokens": 128,
+              "output_tokens": 128,
+              "samples": 5,
+              "complete": 80,
+              "requests": 80,
+              "latency_median_ms": 3315.9226740026497,
+              "first_token_median_ms": 581.5860150032677,
+              "tokens_per_second_median": 617.6259826734317
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "request_line": 873,
+      "request_time": "2026-12-02T20:01:02.973691+00:00",
+      "requester": "fix-flash-arena",
+      "commits": [
+        "9291771f8"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 875,
+      "request_time": "2026-12-02T20:12:17.763758+00:00",
+      "requester": "copy-one",
+      "commits": [
+        "64affc829",
+        "fdc436804"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "activation-modelos-qwen"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 877,
+      "request_time": "2026-12-02T20:20:17.535079+00:00",
+      "requester": "t-1955-flash-last-good",
+      "commits": [
+        "17b0aa07d"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 879,
+      "request_time": "2026-12-02T20:24:24.459429+00:00",
+      "requester": "flash-arch-recipe",
+      "commits": [
+        "531d3eaf7",
+        "8a89435a3"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 881,
+      "request_time": "2026-12-02T20:26:20.024997+00:00",
+      "requester": "sweep-os-engine",
+      "commits": [
+        "3760c11d1"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 883,
+      "request_time": "2026-12-02 20:28 UTC",
+      "requester": "short-perf",
+      "commits": [
+        "edbb35785"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 885,
+      "request_time": "2026-12-02T20:29:03.917270+00:00",
+      "requester": "local-composer",
+      "commits": [
+        "8556a7228"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 887,
+      "request_time": "2026-12-02 20:34 UTC",
+      "requester": "short-perf",
+      "commits": [
+        "48818f84b"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 889,
+      "request_time": "2026-12-02T20:37:24.401900+00:00",
+      "requester": "image-b1-stream",
+      "commits": [
+        "c0c1ef300"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function",
+        "activation-modelos-qwen"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 891,
+      "request_time": "2026-12-02T20:42:40.083624+00:00",
+      "requester": "flash-perf",
+      "commits": [
+        "28e72c880"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 893,
+      "request_time": "2026-12-02T20:51:55.952932+00:00",
+      "requester": "prep-overlap",
+      "commits": [
+        "63679c77a"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 895,
+      "request_time": "2026-12-02T20:58:19.313515+00:00",
+      "requester": "t-2010-tests-shrink",
+      "commits": [
+        "972e62dbb",
+        "24a4a153c"
+      ],
+      "checks": [
+        "g485-50",
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 897,
+      "request_time": "2026-12-02T21:01:11.243716+00:00",
+      "requester": "t-2025-flash-layout-perf",
+      "commits": [
+        "640a72f65"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 899,
+      "request_time": "2026-12-02T21:08:50.337527+00:00",
+      "requester": "t-2025-flash-cleanup",
+      "commits": [
+        "4befba8ab"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 901,
+      "request_time": "2026-12-02T21:11:51.773556+00:00",
+      "requester": "t-2025-flash-c7",
+      "commits": [
+        "cdd338a43"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function",
+        "activation-modelos-qwen"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 903,
+      "request_time": "2026-12-02T21:16:43.922424+00:00",
+      "requester": "t-2025-step-protocol",
+      "commits": [
+        "e365cae6e"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 905,
+      "request_time": "2026-12-02T21:16:44.960221+00:00",
+      "requester": "t-2025-owner-loop-perf",
+      "commits": [
+        "145dfb83f"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 907,
+      "request_time": "2026-12-02T21:18:29.293291+00:00",
+      "requester": "t-2025-step-protocol",
+      "commits": [
+        "145dfb83f"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 909,
+      "request_time": "2026-12-02T21:20:04.948634+00:00",
+      "requester": "t-2025-image-layout-perf",
+      "commits": [
+        "d8467b019"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function",
+        "activation-modelos-qwen"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 911,
+      "request_time": "2026-12-02T21:24:13.494286+00:00",
+      "requester": "t-2025-mover-one",
+      "commits": [
+        "3fa6d7b9f"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function",
+        "activation-modelos-qwen"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 913,
+      "request_time": "2026-12-02T21:25:46.121232+00:00",
+      "requester": "t-2032-bar-p2p",
+      "commits": [
+        "c01c5b59c"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 915,
+      "request_time": "2026-12-02T21:27:32.278596+00:00",
+      "requester": "t-2025-policy-default",
+      "commits": [
+        "587d99131"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 917,
+      "request_time": "2026-12-02T21:29:41.405584+00:00",
+      "requester": "t-2032-submission-one",
+      "commits": [
+        "eac7ff24d"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 919,
+      "request_time": "2026-12-02T21:32:02.909063+00:00",
+      "requester": "t-2032-cpu-addr-wait",
+      "commits": [
+        "e8872be34"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 921,
+      "request_time": "2026-12-02T21:36:06.911236+00:00",
+      "requester": "t-2100-flash-route-checks",
+      "commits": [
+        "128ed7ec4"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 923,
+      "request_time": "2026-12-02T21:37:52.557264+00:00",
+      "requester": "t-2100-flash-graph-data",
+      "commits": [
+        "db0c7ff4a"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 925,
+      "request_time": "2026-12-02T21:40:12.077616+00:00",
+      "requester": "t-2100-flash-prompt-cleanup",
+      "commits": [
+        "1dd16c0c8"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 927,
+      "request_time": "2026-12-02T21:42:08.129265+00:00",
+      "requester": "activation-merge",
+      "commits": [
+        "9a1e3a8d0"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function",
+        "activation-modelos-qwen"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 929,
+      "request_time": "2026-12-02T21:43:41.011442+00:00",
+      "requester": "t-2100-training-adapter",
+      "commits": [
+        "71b6afb34"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 931,
+      "request_time": "2026-12-02T21:50:04.759597+00:00",
+      "requester": "t-2100-weight-reader-steps",
+      "commits": [
+        "04de6d75c"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function",
+        "activation-modelos-qwen"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 933,
+      "request_time": "2026-12-02T21:54:16.420166+00:00",
+      "requester": "template-one",
+      "commits": [
+        "705cdb35d"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 935,
+      "request_time": "2026-12-02T21:57:37.358555+00:00",
+      "requester": "t-2141-flash-check50",
+      "commits": [
+        "140248ac2"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 937,
+      "request_time": "2026-12-02T21:59:51.076715+00:00",
+      "requester": "t-2101-27b-ttft",
+      "commits": [
+        "1286e62ab"
+      ],
+      "checks": [
+        "g485-51",
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 939,
+      "request_time": "2026-12-02T22:03:05.361175+00:00",
+      "requester": "t-2100-submission-key",
+      "commits": [
+        "80c3b6b6b"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 941,
+      "request_time": "2026-12-02T22:11:04.077905+00:00",
+      "requester": "t-2126-capture-commit-decl",
+      "commits": [
+        "0129c83cc"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 943,
+      "request_time": "2026-12-02T22:14:27.116114+00:00",
+      "requester": "t-2101-tests-shrink",
+      "commits": [
+        "08425291a"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 945,
+      "request_time": "2026-12-02T22:15:59.174544+00:00",
+      "requester": "t-2126-c7-admission",
+      "commits": [
+        "f4d11f489"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 947,
+      "request_time": "2026-12-02T22:18:40.776148+00:00",
+      "requester": "t-2100-flash-step-build-perf",
+      "commits": [
+        "6cc38bd22"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 949,
+      "request_time": "2026-12-02T22:22:56.803577+00:00",
+      "requester": "t-2126-runtime-binding",
+      "commits": [
+        "9bcd14a4a"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function",
+        "activation-modelos-qwen"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 951,
+      "request_time": "2026-12-02T22:32:31.118513+00:00",
+      "requester": "t-2126-flash-slots-perf",
+      "commits": [
+        "15ef7eb7d",
+        "564860ef0"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 953,
+      "request_time": "2026-12-02T22:36:31.342763+00:00",
+      "requester": "t-2126-small-forwarders",
+      "commits": [
+        "d91ff343b"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 955,
+      "request_time": "2026-12-02T22:40:00.614733+00:00",
+      "requester": "t-2129-bar1-route",
+      "commits": [
+        "bf9dd3754"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 957,
+      "request_time": "2026-12-02T22:44:04.227714+00:00",
+      "requester": "t-2126-instance-rows-perf",
+      "commits": [
+        "1c29d8e9a",
+        "2ad08cd72"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 959,
+      "request_time": "2026-12-02T22:48:18.561218+00:00",
+      "requester": "t-2126-flash-cache-key-perf",
+      "commits": [
+        "da5fc7b86"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 961,
+      "request_time": "2026-12-02T22:51:08.538442+00:00",
+      "requester": "t-2229-flash-check51",
+      "commits": [
+        "eec918865"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 963,
+      "request_time": "2026-12-02T22:52:07.580815+00:00",
+      "requester": "t-2218-copy-operands-perf",
+      "commits": [
+        "a78febc4f"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function",
+        "activation-modelos-qwen"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 965,
+      "request_time": "2026-12-02T22:57:06.064607+00:00",
+      "requester": "t-2218-disk-read-perf",
+      "commits": [
+        "35aa8e6ea"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    },
+    {
+      "request_line": 967,
+      "request_time": "2026-12-02T23:00:00.258341+00:00",
+      "requester": "t-2126-range-checks-perf",
+      "commits": [
+        "8aae79a99"
+      ],
+      "checks": [
+        "g485-52",
+        "lab-23"
+      ],
+      "scenes": [
+        "short-requests-modelos",
+        "qwen38-27b-nvfp4-modelos",
+        "flash-sharegpt-1client-function"
+      ],
+      "execution_boundary": "Build inclusion is established by ancestry. Completed short/27B scenes establish inference only; specialty paths require their own log evidence. Flash checks 51/52 stop during loading/preparation. Check 50 predates 140248ac2."
+    }
+  ]
+}
