@@ -109,13 +109,13 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         native.compiler.inputs.reserve(w, p, b)
     }
     fn prompt(&self, w: Work) -> Result<&[u32]> {
-        self.native().compiler.inputs.prompt(w)
+        Ok(self.native().compiler.inputs.prompt(w))
     }
     fn consumed(&self, w: Work) -> Result<&[u32]> {
         self.native().compiler.inputs.consumed(w)
     }
     fn committed_output(&self, w: Work) -> Result<Option<u32>> {
-        self.native().compiler.inputs.cached(w)
+        Ok(self.native().compiler.inputs.cached(w))
     }
     fn release(&mut self, w: Work) -> Result<()> {
         self.native_mut().compiler.inputs.release(w)
@@ -123,7 +123,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
         let this = self.native();
         for w in batch {
-            w.count = this.compiler.inputs.round_rows(*w, quantum)?;
+            w.count = this.compiler.inputs.round_rows(*w, quantum);
         }
         Ok(())
     }
@@ -201,7 +201,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             let mut spare = 16usize - work.len();
             let mut used = 0;
             for (w, request) in work.iter().zip(ready.iter_mut()) {
-                let prompt = native.compiler.inputs.prompt(*w)?.len() as u32;
+                let prompt = native.compiler.inputs.prompt(*w).len() as u32;
                 let prefill = w.position < prompt;
                 let useful = if prefill {
                     request.ready_tokens.min(prompt - w.position).min(ceiling)
@@ -275,7 +275,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         let prompt = phase == Phase::Prefill;
         for (item, request) in work.iter().zip(ready.iter_mut()) {
             let remaining =
-                (native.compiler.inputs.prompt(*item)?.len() as u32).saturating_sub(item.position);
+                (native.compiler.inputs.prompt(*item).len() as u32).saturating_sub(item.position);
             request.ready_tokens = if !prompt || remaining == 0 {
                 1
             } else {

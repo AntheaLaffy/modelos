@@ -451,7 +451,7 @@ impl<'a> Native<'a> {
     ) -> Result<(&modelos_core::memory::state::kv::KvReservation, &[u32])> {
         let inputs = &self.compiler.inputs;
         let prompt = match copy {
-            modelos_core::model::runtime::StateCopy::Restore(_) => inputs.prompt(w)?,
+            modelos_core::model::runtime::StateCopy::Restore(_) => inputs.prompt(w),
             _ => inputs.consumed(w)?,
         };
         Ok((inputs.reservation(w), prompt))

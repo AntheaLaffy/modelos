@@ -574,19 +574,19 @@ impl<'a> Native<'a> {
         };
         let mut decode = 0;
         for (i, &w) in batch.iter().enumerate() {
-            let prompt = self.compiler.inputs.prompt(w)?;
+            let prompt = self.compiler.inputs.prompt(w);
             round.prompt[i] = prompt.len() as u32;
             round.capacity[i] = self.compiler.inputs.reservation(w).capacity();
             let rows = intent.target_rows(w.handle, w.request)?;
             if phase == Phase::Decode && mtp {
-                self.compiler.inputs.stage_candidates(w, rows)?;
+                self.compiler.inputs.stage_candidates(w, rows);
                 round.verify |= rows > 1;
             }
             let input = Work { count: rows, ..w };
             round.work[i] = input;
             if mtp {
                 round.states[i] = self.compiler.inputs.speculation(w);
-                round.known[i] = self.compiler.inputs.round_tokens(input)?;
+                round.known[i] = self.compiler.inputs.round_tokens(input);
             }
             let end = input.position + input.count;
             round.next[i] = prompt.get(end as usize).copied().unwrap_or(0);

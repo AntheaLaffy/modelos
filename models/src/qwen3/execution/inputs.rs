@@ -137,11 +137,11 @@ impl<'a> Inputs<'a> {
     /// The exact Request remains reserved through the enclosing Step's drain.
     /// Its rows are staged before publication and cannot be changed by another
     /// target, restore, release or reservation until every peer has completed.
-    pub(super) unsafe fn round_tokens(&self, work: Work) -> Result<&'a [UnsafeCell<u32>]> {
-        Ok(slice::from_raw_parts(
+    pub(super) unsafe fn round_tokens(&self, work: Work) -> &'a [UnsafeCell<u32>] {
+        slice::from_raw_parts(
             self.word_ptr::<UnsafeCell<u32>>(self.bank(work) + work.position as usize),
             work.count as usize,
-        ))
+        )
     }
 
     pub(super) fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
@@ -177,10 +177,9 @@ impl<'a> Inputs<'a> {
             .as_ref()
             .unwrap()
     }
-    pub(super) fn prompt(&self, w: Work) -> Result<&[u32]> {
+    pub(super) fn prompt(&self, w: Work) -> &[u32] {
         let i = w.handle.slot as usize;
-        Ok(&self.words()
-            [i * self.layout.sequence..i * self.layout.sequence + self.slots()[i].prompt as usize])
+        &self.words()[i * self.layout.sequence..i * self.layout.sequence + self.slots()[i].prompt as usize]
     }
     pub(super) fn consumed(&self, w: Work) -> Result<&[u32]> {
         let r = self.reservation(w);
@@ -195,18 +194,15 @@ impl<'a> Inputs<'a> {
     pub(super) fn set_speculation(&self, w: Work, state: Speculation) {
         self.slots()[w.handle.slot as usize].speculation.set(state);
     }
-    pub(super) fn cached(&self, w: Work) -> Result<Option<u32>> {
-        let reservation = self.reservation(w);
-        if reservation.writer().is_some() || w.count != 1 {
-            return Ok(None);
+    pub(super) fn cached(&self, w: Work) -> Option<u32> {
+        if self.reservation(w).writer().is_some() || w.count != 1 {
+            return None;
         }
-        let token = self.speculation(w).cached(w.position, w.token);
-
-        Ok(token)
+        self.speculation(w).cached(w.position, w.token)
     }
     /// Stage a known decode input and its already fenced proposals into the
     /// Request's reserved token bank. Only Version.position exposes history.
-    pub(super) fn stage_candidates(&self, w: Work, count: u32) -> Result<()> {
+    pub(super) fn stage_candidates(&self, w: Work, count: u32) {
         let state = self.speculation(w);
         let proposals = state.proposals(w.position, w.token);
 
@@ -215,19 +211,17 @@ impl<'a> Inputs<'a> {
             tokens.write(w.token);
             ptr::copy_nonoverlapping(proposals.as_ptr(), tokens.add(1), count as usize - 1);
         }
-        Ok(())
     }
-    pub(super) fn round_rows(&self, w: Work, quantum: u32) -> Result<u32> {
+    pub(super) fn round_rows(&self, w: Work, quantum: u32) -> u32 {
         let slot = &self.slots()[w.handle.slot as usize];
-
-        Ok(if w.position < slot.prompt {
+        if w.position < slot.prompt {
             quantum.min(slot.prompt - w.position)
         } else {
             1
-        })
+        }
     }
-    pub(super) fn needs_sample(&self, w: Work) -> Result<bool> {
-        Ok((w.position + w.count) as usize >= self.prompt(w)?.len())
+    pub(super) fn needs_sample(&self, w: Work) -> bool {
+        (w.position + w.count) as usize >= self.prompt(w).len()
     }
     pub(super) fn release(&mut self, w: Work) -> Result<()> {
         let r = self
@@ -317,7 +311,7 @@ impl<'a> Inputs<'a> {
         }
         let records = self.cpu.add(self.layout.commits).cast::<Commit>();
         for (i, (w, a)) in work.iter().zip(self.assignments()).enumerate() {
-            let prompt = self.prompt(*w)?;
+            let prompt = self.prompt(*w);
             if w.position as usize >= prompt.len() {
                 if w.count == 1 {
                     self.word_ptr::<u32>(self.bank(*w) + w.position as usize)
