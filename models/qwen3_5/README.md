@@ -27,3 +27,9 @@ rows in the same owner-charged pool. Its Snapshot codec saves canonical
 recurrence/convolution, MTP KV through the penultimate prefix token and true
 target last hidden; the next-token-dependent MTP tail is rebuilt on restore.
 The ordinary schema's layout and Snapshot codec remain unchanged.
+
+`acceptance.py DIRECTORY MODULE --receipt PATH` appends the unchanged SGLang
+VerifyTreeGreedy specialization to the sole Image in place, under both
+canonical build leases. Existing weights, schema and Program IDs stay fixed.
+The header is published after the module and directory fsync; the receipt
+records the inode and extents. The runtime consumes this entry directly.

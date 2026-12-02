@@ -41,22 +41,20 @@ pub struct Preparation<'a, G: Copy + Eq> {
     cache: UnsafeCell<Option<(G, InstalledProgram<'a>)>>,
 }
 
-/// Regions simultaneously owned by a prepared Program and its CPU peers.
+/// Regions owned by a prepared Program.
 pub(crate) struct StepStorage {
-    pub flags: usize,
     pub nodes: usize,
     pub frame: usize,
     pub bytes: usize,
 }
 impl StepStorage {
-    pub(crate) fn new<T>(nodes: usize, flags: usize) -> Result<Self> {
+    pub(crate) fn new<T>(nodes: usize) -> Result<Self> {
         fn add(at: &mut usize, bytes: usize, alignment: usize) -> Result<usize> {
             let start = (*at + alignment - 1) & !(alignment - 1);
             *at = start + bytes;
             Ok(start)
         }
         let mut at = Timing::BYTES as usize;
-        let flag_at = add(&mut at, flags * 4, 4)?;
         let node_at = add(
             &mut at,
             nodes * core::mem::size_of::<modelos_core::step::Node>(),
@@ -65,7 +63,6 @@ impl StepStorage {
         let frame = add(&mut at, core::mem::size_of::<T>(), core::mem::align_of::<T>())?;
         let bytes = add(&mut at, 0, 8)?;
         Ok(Self {
-            flags: flag_at,
             nodes: node_at,
             frame,
             bytes,

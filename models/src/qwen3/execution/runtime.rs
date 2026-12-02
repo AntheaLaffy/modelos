@@ -24,26 +24,12 @@ enum State<'a> {
 /// frame at activation. No allocator, global table or fixed capacity is added.
 pub struct RuntimeSlot<'a> {
     state: State<'a>,
-    cpu: Option<modelos_core::engine::CpuDevice<'a, 1>>,
 }
 impl<'a> RuntimeSlot<'a> {
     pub fn new(binding: Binding<'a>) -> Self {
         Self {
             state: State::Binding(binding),
-            cpu: None,
         }
-    }
-    pub(crate) fn attach_mtp_worker(
-        &mut self,
-        worker: &'a super::mtp::MtpWorker<'a>,
-        cpu: modelos_core::engine::CpuDevice<'a, 1>,
-    ) {
-        if let State::Binding(binding) = &mut self.state {
-            binding.compiler.mtp_worker = Some(worker);
-        } else {
-            unreachable!("initial hybrid binding");
-        }
-        self.cpu = Some(cpu);
     }
     /// Borrow only an initial/refused binding; a loaded owner cannot be rebound.
     pub fn binding(&'a mut self) -> os_model::Binding<'a> {
@@ -81,24 +67,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     }
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
         &mut self.native_mut().device
-    }
-    fn devices_mut(
-        &mut self,
-    ) -> (
-        &mut GpuDevice<'a, 'a>,
-        Option<&mut dyn modelos_core::Device>,
-        Option<&mut dyn modelos_core::Device>,
-    ) {
-        let State::Native(native) = &mut self.state else {
-            panic!("loaded model handle");
-        };
-        (
-            &mut native.device,
-            self.cpu
-                .as_mut()
-                .map(|cpu| cpu as &mut dyn modelos_core::Device),
-            None,
-        )
     }
     fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
         let native = self.native_mut();
@@ -393,9 +361,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
         if !matches!(&self.state, State::Native(native) if native.is_idle()) {
             return Err(Error::State);
-        }
-        if let Some(worker) = self.native().compiler.mtp_worker {
-            worker.release()?;
         }
         let state = core::mem::replace(&mut self.state, State::Moving);
         match state {

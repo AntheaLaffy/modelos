@@ -436,6 +436,8 @@ including raw 16-bit halves of FP32 recurrent state. Logical columns and
 physical recurrent slots have separate Step indices because their layout
 is different. The retained GPU Program also selects the preceding draft's
 last hidden row. Metadata snapshots and per-Request draft outputs live in the Step slot.
-The shared Qwen peer only accepts target samples and publishes indices; GPU
-operations select metadata and hand tokens/hidden to every following draft.
-No worker COPY channel is reserved for this path.
+The original SGLang VerifyTreeGreedy entry publishes accepted columns on the
+GPU. Original index-select then chooses physical recurrent slots, pending
+inputs, metadata, tokens and hidden rows. One GPU node covers target and all
+drafts; the Step retains its flight until that fence, without an AP worker or
+COPY channel. Device IDs and accepted columns are admitted at retirement.

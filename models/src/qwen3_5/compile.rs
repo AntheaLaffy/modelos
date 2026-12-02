@@ -79,8 +79,8 @@ impl Model<'_> {
         let copies = ((clears * 6) + 3);
         let draft = StagingLayout::for_launches(bank, kernels, kernels, copies)?;
         let count = ((self.facts().batch as usize) * 2);
-        let selects = (2 * super::state::Layout::for_tokens(self.schema(), 1)?.layer_counts()[0] as usize + 6)
-            * self.facts().batch as usize;
+        let selects = (2 * super::state::Layout::for_tokens(self.schema(), 1)?.layer_counts()[0] as usize + 8)
+            * self.facts().batch as usize + 1;
         let selection = StagingLayout::for_launches(bank, selects, selects, count)?;
         Ok(StagingLayout {
             descriptors: (target.descriptors + (draft.descriptors * count) + selection.descriptors),

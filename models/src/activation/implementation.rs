@@ -62,7 +62,6 @@ struct Context<'a> {
     preparation: UnsafeCell<
         Option<crate::activation::preparation::Preparation<'a, qwen::preparation::Geometry>>,
     >,
-    mtp_worker: qwen::mtp::MtpWorker<'a>,
 }
 
 /// The Image's architecture graph with its shape classes, bound to one.
@@ -890,7 +889,6 @@ unsafe fn bind_context<'a>(
             metadata: UnsafeCell::new(None),
             arguments: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
-            mtp_worker: qwen::mtp::MtpWorker::new(),
         });
         Ok(&*context)
     }
@@ -1142,19 +1140,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         // Qwen3 and Qwen3.5 share this runtime slot type and owner path.
         let slot: &'a mut Option<qwen::RuntimeSlot<'a>> = &mut *slot;
         let runtime = slot.insert(qwen::RuntimeSlot::new(binding));
-        if matches!(self.state_contract.draft, HistoryWrites::Shadowed) {
-            // Publish only after the returned Binding owns the device and
-            // worker reference. Even wake refusal keeps that same Binding.
-            let worker = &self.mtp_worker;
-            let published = worker.bind().and_then(|cpu| {
-                runtime.attach_mtp_worker(worker, cpu);
-                worker.publish()
-            });
-            if let Err(error) = published {
-                let binding = runtime.binding();
-                return Err(BindFailure::Binding(error, binding));
-            }
-        }
         Ok(runtime.binding())
     }
 }

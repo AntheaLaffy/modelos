@@ -37,3 +37,7 @@ codec report no layout.
 `StateCopy::SavePrefix` requests a model-proved committed selection. The saved
 Version may precede `CheckpointLayout::frozen`; both describe the same retained
 producer lineage. A layout still grants no transfer fence or publication.
+
+`speculation::Greedy` stages frozen candidate chains and records the unchanged
+SGLang acceptance entry. Counts exclude the mandatory input; Commit keeps
+count + 1. Model arithmetic and scheduling stay in their existing owners.

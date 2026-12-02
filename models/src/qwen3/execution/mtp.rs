@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Retained hybrid passes and data-only peers in the engine's original Step.
+//! Retained GPU-only hybrid passes in the engine's original Step.
 use super::{
     preparation::Geometry,
     read_cells, validate_cells, Native, RetainedRound,
@@ -12,27 +12,28 @@ use crate::activation::preparation::StepStorage;
 use core::{
     cell::UnsafeCell,
     mem::MaybeUninit,
-    sync::atomic::{AtomicU32, Ordering},
-    task::Poll,
 };
 use modelos_core::{
     gpu::{
         self,
-        program::{CoherentFlag, CopyOperands, CopySlot},
+        program::{CopyOperands, CopySlot},
     },
     memory::state::transfer::MappedRange,
     model::program::{ProgramStep, CompletedStep, SlotLease, StepId},
-    step::{Node, Op, Rows},
+    step::{Node, Op},
     Error, Phase, Result, Work,
 };
 const ROWS: usize = qwen3_5::arch::MTP_TARGET_ROWS as usize;
-const FLAGS: usize = 2;
+const GREEDY: modelos_core::model::speculation::Greedy = modelos_core::model::speculation::Greedy { batch: ROWS, width: 3, wide: true };
 const PRIME_BANK: usize = 1;
 const SECOND_BANK: usize = 1 + ROWS;
 const COLUMN_BANK: usize = 1 + 2 * ROWS;
 const RECURRENT_BANK: usize = COLUMN_BANK + 1;
-const IDENTITY: usize = (RECURRENT_BANK + 1) * ROWS;
-const METADATA: usize = IDENTITY + ROWS;
+const NEXT_BANK: usize = RECURRENT_BANK + 1;
+const IDENTITY: usize = (NEXT_BANK + 1) * ROWS;
+const RECURRENT_TABLE: usize = IDENTITY + ROWS;
+const ACCEPTANCE: usize = RECURRENT_TABLE + ROWS * 3;
+const METADATA: usize = ACCEPTANCE + GREEDY.cells();
 const EMPTY: Work = Work {
     handle: modelos_core::Handle {
         slot: 0,
@@ -70,15 +71,7 @@ impl<'a> MtpRound<'a> {
         let mut row = 0;
         for i in 0..self.batch.len() {
             let w = self.work[i];
-            let keep = if self.verify {
-                modelos_core::memory::state::Commit::accepted_prefix(
-                    &self.states[i].proposals(w.position, w.token)[..w.count as usize - 1],
-                    &samples[row..row + w.count as usize],
-                )
-            } else {
-                w.count
-            };
-            self.keep[i] = keep;
+            let keep = self.keep[i];
             let at = if self.verify { row } else { i };
             let end = w.position + keep;
             self.states[i].draft_count = 0;
@@ -190,12 +183,10 @@ enum Pass {
     Prime(usize),
     Second(usize),
 }
-struct Flight<'a> {
+pub(crate) struct Flight<'a> {
     round: MtpRound<'a>,
     rounds: Rounds<'a>,
     output: &'a [UnsafeCell<i64>],
-    receipt: &'a [UnsafeCell<i64>],
-    selected: &'a [UnsafeCell<i64>],
     stages: [Pass; 1 + 2 * ROWS],
     stage_count: usize,
 }
@@ -223,26 +214,16 @@ impl<'a> Flight<'a> {
                 } else {
                     [0; ROWS]
                 };
+                if self.round.verify {
+                    for i in 0..self.round.batch.len() {
+                        // The accepted column is a device return, admitted once
+                        // after the enclosing GPU fence before owner publication.
+                        let column = unsafe { self.output[COLUMN_BANK * ROWS + i].get().read_volatile() };
+                        if column < 0 || column >= i64::from(self.round.work[i].count) { return Err(Error::Engine); }
+                        self.round.keep[i] = column as u32 + 1;
+                    }
+                }
                 self.round.accept(&samples);
-                for i in 0..self.round.batch.len() {
-                    let column = self.round.keep[i] - 1;
-                    unsafe {
-                        self.selected[i].get().write_volatile(i64::from(column));
-                        self.selected[ROWS + i].get().write_volatile(i64::from(
-                            self.rounds.geometry().recurrent_slot(self.round.work[i].handle.slot, column),
-                        ));
-                    }
-                }
-                // The target's initial COPY is fenced before this peer. Its
-                // now-unused row snapshot becomes the batch-ordered pending
-                // input receipt. Draft metadata was frozen in this Step's
-                // own readback area before launch. The peer's ticket covers
-                // these stores as well as accept/keep and the selected indices.
-                for (cell, &token) in self.receipt.iter().zip(&self.round.next) {
-                    unsafe {
-                        core::ptr::write_volatile(cell.get(), i64::from(token));
-                    }
-                }
             }
             Pass::Prime(i) => {
                 let n = self.round.keep[i];
@@ -270,93 +251,15 @@ impl<'a> Flight<'a> {
     }
 
 }
-/// The Step slot retains both the draft payload and its coherent flag views.
-pub(crate) struct MtpFrame<'a> {
-    flight: MaybeUninit<Flight<'a>>,
-    flags: [MaybeUninit<CoherentFlag<'a>>; FLAGS],
-    flag_refs: [MaybeUninit<&'a CoherentFlag<'a>>; FLAGS],
-}
-impl MtpFrame<'_> {
+/// The Step slot retains the whole flight until the one GPU fence.
+impl Flight<'_> {
     pub(crate) fn readback_cells(metadata_bytes: u64) -> Result<u32> {
         u32::try_from(METADATA as u64 + 2 * ROWS as u64 * metadata_bytes.div_ceil(8))
             .map_err(|_| Error::Capacity)
     }
     pub(crate) fn layout(mtp: bool) -> Result<StepStorage> {
-        if mtp {
-            StepStorage::new::<Self>(2, FLAGS)
-        } else {
-            StepStorage::new::<()>(1, 0)
-        }
-    }
-}
-// The Context owns these AP-facing objects at fixed charged addresses.
-pub(crate) struct MtpWorker<'a> {
-    queue: UnsafeCell<modelos_core::engine::CpuQueue<1>>,
-    mailbox: UnsafeCell<Option<&'a mut Flight<'a>>>,
-    kernel: UnsafeCell<Option<MtpKernel<'a>>>,
-    assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a>>>,
-}
-struct MtpKernel<'a> {
-    mailbox: &'a UnsafeCell<Option<&'a mut Flight<'a>>>,
-}
-impl modelos_core::engine::CpuKernels for MtpKernel<'_> {
-    fn run(&mut self, _kernel: u64, _args: u64, _rows: Rows) -> Poll<Result<()>> {
-        let result = (|| {
-            let flight = unsafe { (&mut *self.mailbox.get()).as_mut() }.ok_or(Error::State)?;
-            flight.collect(0)
-        })();
-        // Failed metadata never releases a GPU consumer: the Op fails and the
-        // owner resets.
-        Poll::Ready(result.map_err(|_: Error| Error::Engine))
-    }
-}
-impl<'a> MtpWorker<'a> {
-    pub(crate) const fn new() -> Self {
-        Self {
-            queue: UnsafeCell::new(modelos_core::engine::CpuQueue::new()),
-            mailbox: UnsafeCell::new(None),
-            kernel: UnsafeCell::new(None),
-            assignment: UnsafeCell::new(None),
-        }
-    }
-    pub(crate) unsafe fn bind(&'a self) -> Result<modelos_core::engine::CpuDevice<'a, 1>> {
-        if modelos_core::engine::cpu::dispatch::online_workers() == 0 {
-            return Err(Error::Capacity);
-        }
-        let kernel = (*self.kernel.get()).insert(MtpKernel {
-            mailbox: &self.mailbox,
-        });
-        let (device, assignment) = modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
-            &mut *self.queue.get(),
-            kernel,
-        )?;
-        *self.assignment.get() = Some(assignment);
-        Ok(device)
-    }
-    pub(crate) unsafe fn publish(&self) -> Result<()> {
-        (&*self.assignment.get())
-            .as_ref()
-            .ok_or(Error::State)?
-            .publish(1)?;
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        modelos_core::platform::processor::wake(1).map_err(|_| Error::Engine)?;
-        Ok(())
-    }
-    /// Give the AP back after its last completion.
-    pub(crate) fn release(&self) -> Result<()> {
-        if let Some(assignment) = unsafe { (&*self.assignment.get()).as_ref() } {
-            unsafe { assignment.stop() }?;
-        }
-        Ok(())
-    }
-    pub(super) fn active(&self) -> bool {
-        unsafe { (&*self.mailbox.get()).is_some() }
-    }
-
-    unsafe fn clear(&self) {
-        if let Some(flight) = (*self.mailbox.get()).take() {
-            core::ptr::drop_in_place(flight);
-        }
+        if mtp { StepStorage::new::<Self>(1) }
+        else { StepStorage::new::<()>(1) }
     }
 }
 impl<'a> Native<'a> {
@@ -379,8 +282,7 @@ impl<'a> Native<'a> {
         *spare -= extra;
         1 + extra as u32
     }
-    /// All original passes are recorded before the Step is accepted. Peers
-    /// subsequently publishes only the accepted indices and input receipt.
+    /// All original passes, acceptance and handoffs are recorded in one GPU node.
     pub(super) fn prepare_hybrid_program(
         &mut self,
         phase: Phase,
@@ -391,14 +293,10 @@ impl<'a> Native<'a> {
             SlotLease<'a, 'a>,
         ),
     ) -> Result<ProgramStep<'a>> {
-        let worker = self.compiler.mtp_worker;
         let serial = id.get();
         let result = unsafe { self.prepare_hybrid_program_inner(phase, batch, id, plan) };
         if result.is_err() && self.retained.is_none() && self.device.in_flight() == 0 {
             self.device.clear_prepared()?;
-            if let Some(worker) = worker {
-                unsafe { worker.clear() };
-            }
             for a in self.compiler.inputs.assignments() {
                 if a.reservation().writer() == Some(serial) {
                     unsafe { a.reservation().release_writer_after_fence() };
@@ -419,7 +317,6 @@ impl<'a> Native<'a> {
         ),
     ) -> Result<ProgramStep<'a>> {
         let mtp = self.uses_mtp();
-        let worker = self.compiler.mtp_worker;
         let preparation = self.compiler.stable_preparation;
         let rounds = self.compiler.hybrid.ok_or(Error::State)?;
         let mut round = MtpRound {
@@ -522,25 +419,9 @@ impl<'a> Native<'a> {
                 }
             }
         }
-        let flag_count = if stage_count == 1 { 0 } else { FLAGS };
-        let layout = MtpFrame::layout(mtp)?;
-        let (extra, extra_cpu) = preparation.step_storage(&slot)?;
-        let frame = extra_cpu.add(layout.frame).cast::<MtpFrame<'a>>();
-        let flags = if mtp {
-            let flags = core::ptr::addr_of_mut!((*frame).flags).cast::<CoherentFlag<'a>>();
-            let refs = core::ptr::addr_of_mut!((*frame).flag_refs).cast::<&CoherentFlag<'a>>();
-            for i in 0..flag_count {
-                let atom = &*extra_cpu.add(layout.flags + 4 * i).cast::<AtomicU32>();
-                atom.store(0, Ordering::Release);
-                let flag = flags.add(i);
-                let range = extra.sub((layout.flags + 4 * i) as u64, 4).map_err(invalid)?;
-                flag.write(CoherentFlag::after_prepare(range, atom, 1).map_err(invalid)?);
-                refs.add(i).write(&*flag);
-            }
-            core::slice::from_raw_parts(refs, flag_count)
-        } else {
-            &[]
-        };
+        let layout = Flight::layout(mtp)?;
+        let (_, extra_cpu) = preparation.step_storage(&slot)?;
+        let frame = extra_cpu.add(layout.frame).cast::<Flight<'a>>();
         let mut port_operands = [CopyOperands {
             source: upload.source.address(),
             destination: upload.destination.address(),
@@ -589,21 +470,61 @@ impl<'a> Native<'a> {
             Some(preparation.slot_recording_storage(&slot, &self.compiler.storage)?)
         } else { None };
         let mut sequence = recording.as_mut().map(|(storage, relocations)|
-            storage.record(Some(&mut **relocations), flags).map_err(invalid)).transpose()?;
+            storage.record(Some(&mut **relocations), &[]).map_err(invalid)).transpose()?;
         let mut ports = [MaybeUninit::<CopySlot>::uninit(); ROWS + 1];
         if let Some(sequence) = sequence.as_mut() {
             rounds.model.append_recipe(&target, self.compiler.registry, sequence,
                 &round.work[..batch.len()], round.sampled,
                 Some(InputUpload { source: upload.source, destination: upload.destination, bytes: metadata_bytes }),
                 true, readback, &mut ports,
-                (!round.sampled && !flags.is_empty()).then(|| flags[0])).map_err(invalid)?;
-            if !flags.is_empty() {
-                if round.sampled { sequence.publish(flags[0]).map_err(invalid)?; }
-                sequence.wait_external(flags[1]).map_err(invalid)?;
-            }
+                None).map_err(invalid)?;
         }
         if mtp {
             for i in 0..ROWS { output[IDENTITY + i].get().write(i as i64); }
+            for i in 0..batch.len() {
+                output[COLUMN_BANK * ROWS + i].get().write(i64::from(round.work[i].count - 1));
+                output[NEXT_BANK * ROWS + i].get().write(i64::from(round.next[i]));
+                for column in 0..3 {
+                    output[RECURRENT_TABLE + 3*i + column].get().write(i64::from(rounds.geometry().recurrent_slot(round.work[i].handle.slot, column as u32)));
+                }
+            }
+            if round.verify {
+                let lengths: [u32; ROWS] = core::array::from_fn(|i| round.work[i].count);
+                GREEDY.stage(output.as_ptr().add(ACCEPTANCE).cast::<u8>().cast_mut(), &lengths[..batch.len()], &tokens[..rows]);
+                if let Some(sequence) = sequence.as_mut() {
+                    GREEDY.record(self.compiler.registry, sequence,
+                        readback.sub((ACCEPTANCE * 8) as u64, (GREEDY.cells()*8) as u64).map_err(invalid)?,
+                        bank(0)?, bank(COLUMN_BANK)?, batch.len()).map_err(invalid)?;
+                    for argument in (0..64).step_by(8) { sequence.readback_argument(argument, readback, 8).map_err(invalid)?; }
+                }
+            }
+            if let Some(sequence) = sequence.as_mut() {
+                let spec = rounds.model.compiled().map_err(invalid)?.unique(qwen3_5::Op::Embedding).map_err(invalid)?;
+                let recipe = rounds.model.schema().recipe().map_err(invalid)?;
+                let mut row = 0;
+                for i in 0..batch.len() {
+                    let index = if round.verify { bank(COLUMN_BANK)?.sub((i*8) as u64,8).map_err(invalid)? }
+                        else { readback.sub((IDENTITY*8) as u64,8).map_err(invalid)? };
+                    let mut emit = |c: qwen3_5::commands::Command<'_>| -> gpu::Result<()> {
+                        c.record(*rounds.model.binding.directory(), self.compiler.registry, sequence)?;
+                        for argument in [0,216,432] { sequence.readback_argument(argument, readback, 8)?; }
+                        Ok(())
+                    };
+                    if round.verify {
+                        qwen3_5::tensor::embedding(&recipe,spec.program,1,4,3,1,4,index,
+                            readback.sub(((RECURRENT_TABLE+3*i)*8) as u64,24).map_err(invalid)?,
+                            bank(RECURRENT_BANK)?.sub((i*8) as u64,8).map_err(invalid)?, &mut emit).map_err(invalid)?;
+                    }
+                    if round.work[i].position + round.work[i].count >= round.prompt[i] {
+                        let first = if round.verify { row } else { i };
+                        let count = if round.verify { round.work[i].count as usize } else { 1 };
+                        qwen3_5::tensor::embedding(&recipe,spec.program,1,4,count as u32,1,4,index,
+                            readback.sub((first*8) as u64,(count*8) as u64).map_err(invalid)?,
+                            bank(NEXT_BANK)?.sub((i*8) as u64,8).map_err(invalid)?, &mut emit).map_err(invalid)?;
+                    }
+                    row += round.work[i].count as usize;
+                }
+            }
         }
         let identity = || readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64).map_err(invalid);
         let stride = (metadata_bytes as usize).next_multiple_of(8);
@@ -697,26 +618,15 @@ impl<'a> Native<'a> {
         if !mtp {
             return self.bind_target_step(program, slot, upload, batch, id, output, round.sampled);
         }
-        let receipt =
-            core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<i64>>(), batch.len());
-        let worker = worker.ok_or(Error::State)?;
-        let flight = core::ptr::addr_of_mut!((*frame).flight).cast::<Flight<'a>>();
-        flight.write(Flight {
-            round,
-            rounds,
-            output,
-            receipt,
-            selected: &output[COLUMN_BANK * ROWS..IDENTITY],
-            stages,
-            stage_count,
-        });
-        *worker.mailbox.get() = Some(&mut *flight);
+        let receipt = &output[NEXT_BANK * ROWS..NEXT_BANK * ROWS + batch.len()];
+        for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
+        frame.write(Flight { round, rounds, output, stages, stage_count });
         let bound = preparation.bind_program(
             program,
             slot,
             &port_operands[..count],
             &self.compiler.storage,
-            flags,
+            &[],
         )?;
         let submission = bound.submission(self.compiler.mappings)?;
         self.device.prepare(submission)?;
@@ -731,12 +641,8 @@ impl<'a> Native<'a> {
             },
             after: 0,
         });
-        let mut peer = bound.cpu_peer(1, id.get(), Rows { first: 0, count: batch.len() as u32 },
-            (stage_count > 1).then_some(0), (stage_count > 1).then_some(1))?;
-        if stage_count == 1 { peer.after = 1; }
-        destination.add(1).write(peer);
-        let nodes = core::slice::from_raw_parts(destination, 2);
-        let sampled = (&*worker.mailbox.get()).as_ref().unwrap().round.sampled;
+        let nodes = core::slice::from_raw_parts(destination, 1);
+        let sampled = (*frame).round.sampled;
         let step = bound
             .prepare_step(
                 id,
@@ -746,16 +652,11 @@ impl<'a> Native<'a> {
                 sampled.then_some(receipt),
             )
             .map_err(|(e, _, _, _)| e)?;
-        self.retained = Some(RetainedRound {
-            batch,
-            sampled,
-            output: &output[..batch.len()],
-        });
+        self.retained = Some(RetainedRound::Mtp(&mut *frame));
         Ok(step)
     }
     pub(super) fn retire_mtp(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
-        let worker = self.compiler.mtp_worker.ok_or(Error::State)?;
-        let flight = unsafe { (&mut *worker.mailbox.get()).as_mut() }.ok_or(Error::State)?;
+        let Some(RetainedRound::Mtp(flight)) = self.retained.as_mut() else { return Err(Error::State); };
         let batch = flight.round.batch;
         if !proof.succeeded() {
             if proof.was_accepted() {
@@ -766,13 +667,15 @@ impl<'a> Native<'a> {
                 unsafe { a.reservation().release_writer_after_fence() };
             }
             self.device.clear_prepared()?;
-            unsafe { worker.clear() };
             self.retained = None;
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::State);
         }
-        for index in 1..flight.stage_count {
-            flight.collect(index)?;
+        for index in 0..flight.stage_count {
+            if let Err(error) = flight.collect(index) {
+                self.in_place_failed = true;
+                return Err(error);
+            }
         }
         unsafe {
             self.compiler.inputs.commit_work(
@@ -788,7 +691,6 @@ impl<'a> Native<'a> {
         }
         self.device.clear_prepared()?;
         out.copy_from_slice(&flight.round.answers[..batch.len()]);
-        unsafe { worker.clear() };
         self.retained = None;
         unsafe { self.compiler.inputs.clear_assignments() };
         Ok(())
@@ -840,8 +742,8 @@ mod tests {
         }
     }
     #[test]
-    fn accepted_inputs_keep_only_the_matching_prefix_and_exact_cached_answer() {
-        // Pure peer data: no device fence, Version or GPU result is emulated.
+    fn accepted_device_columns_publish_the_exact_cached_answer() {
+        // Owner publication consumes the supplied accepted device column.
         let batch = [input(4)];
         let mut r = round(&batch, 3, 2, 8);
         r.states[0].drafts_at = 4;
@@ -850,6 +752,7 @@ mod tests {
         r.states[0].draft_count = 2;
         let mut samples = [0; ROWS];
         samples[..3].copy_from_slice(&[101, 999, 103]);
+        r.keep[0] = 2;
         r.accept(&samples);
         assert_eq!((r.keep[0], r.answers[0], r.next[0]), (2, 101, 999));
         assert_eq!(r.states[0].cached(5, 101), Some(999));
@@ -865,6 +768,7 @@ mod tests {
         first.states[0].drafts = [101, 102];
         first.states[0].draft_count = 2;
         samples[..3].copy_from_slice(&[999, 102, 103]);
+        first.keep[0] = 1;
         first.accept(&samples);
         assert_eq!((first.keep[0], first.answers[0], first.next[0]), (1, 999, 999));
         assert_eq!(first.states[0].cached(5, 999), None);
@@ -907,6 +811,7 @@ mod tests {
         r.next[0] = 55;
         assert!(!r.prime_sample(0));
         assert!(!r.second_pass(0));
+        r.keep[0] = 128;
         r.accept(&[0; ROWS]);
         assert_eq!((r.keep[0], r.next[0], r.states[0].keep), (128, 55, 0));
         assert!(!r.proposes(0));

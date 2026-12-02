@@ -11,6 +11,7 @@ pub mod join;
 mod preparation;
 pub mod program;
 pub mod runtime;
+pub mod speculation;
 
 /// The architecture adapter presented by an Image's typed factory.
 pub use activation::{

@@ -23,7 +23,7 @@ fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(
 
 #[test]
 #[ignore = "sole 27B Image; original CUBIN and production recorder, GPU/MMU emulated"]
-fn one_accept_peer_and_gpu_drafts_rebind_both_step_slots() {
+fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let image = paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin");
     let (header, directory, payload_bytes) = support::current(image.to_str().unwrap());
     let directory = header.bind(&directory).unwrap();
@@ -104,10 +104,8 @@ fn one_accept_peer_and_gpu_drafts_rebind_both_step_slots() {
     let channel = unsafe { Channel::inherit_fenced(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4)) }.unwrap();
-    let mut binding = unsafe { super::super::Binding::after_hybrid_activation(channel, 37, &mut flights, &model,
+    let binding = unsafe { super::super::Binding::after_hybrid_activation(channel, 37, &mut flights, &model,
         rounds, registry, storage, &mappings, inputs, &preparation) }.ok().unwrap();
-    let worker = MtpWorker::new();
-    binding.compiler.mtp_worker = Some(&worker);
     let mut native = binding.load();
     let batch = [work];
     let key = RequestKey { session: 1, request: 1, handle: work.handle };
@@ -126,13 +124,13 @@ fn one_accept_peer_and_gpu_drafts_rebind_both_step_slots() {
             TokenBudget { round: StepRound::Slots, useful_tokens: 1, passes: &limits, batch_slots: 16 }).unwrap();
         let mut step = native.prepare_hybrid_program(Phase::Decode, &batch, StepId::reserve_after(9001).unwrap(), (intent, slot)).unwrap();
         let extra = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8 };
-        let nodes = unsafe { core::slice::from_raw_parts(extra.add(MtpFrame::layout(true).unwrap().nodes).cast::<Node<'_>>(), 2) };
+        let nodes = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).unwrap().nodes).cast::<Node<'_>>(), 1) };
         assert!(matches!(nodes[0].op, Op::Gpu { .. }));
-        assert!(matches!(nodes[1].op, Op::Cpu { kernel: 1, .. }));
+        assert_eq!(nodes.len(), 1);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };
         for offset in [0, PRIME_BANK * ROWS * 8, SECOND_BANK * ROWS * 8, COLUMN_BANK * ROWS * 8,
-            RECURRENT_BANK * ROWS * 8, IDENTITY * 8, METADATA * 8] {
+            RECURRENT_BANK * ROWS * 8, NEXT_BANK * ROWS * 8, IDENTITY * 8, RECURRENT_TABLE * 8, ACCEPTANCE * 8, METADATA * 8] {
             let address = areas.readback.address() + offset as u64;
             assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "slot {requested_slot} address {address:x}");
             if let Some(previous) = previous_readback {
@@ -166,7 +164,7 @@ fn one_accept_peer_and_gpu_drafts_rebind_both_step_slots() {
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Prefill, useful_tokens: 4, passes: &limits, batch_slots: 16 }).unwrap();
         let mut step = native.prepare_hybrid_program(Phase::Prefill, &batch, StepId::reserve_after(9001).unwrap(), (intent, slot)).unwrap();
-        let flight = unsafe { (&*worker.mailbox.get()).as_ref().unwrap() };
+        let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
         assert!(!flight.round.sampled);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };

@@ -58,7 +58,6 @@ struct Compiler<'a> {
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     stable_preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
-    mtp_worker: Option<&'a mtp::MtpWorker<'a>>,
     inputs: Inputs<'a>,
 }
 pub(crate) struct Native<'a> {
@@ -68,10 +67,9 @@ pub(crate) struct Native<'a> {
     retained: Option<RetainedRound<'a>>,
     in_place_failed: bool,
 }
-struct RetainedRound<'a> {
-    batch: &'a [Work],
-    sampled: bool,
-    output: &'a [UnsafeCell<i64>],
+enum RetainedRound<'a> {
+    Target { sampled: bool, output: &'a [UnsafeCell<i64>] },
+    Mtp(&'a mut mtp::Flight<'a>),
 }
 impl<'a> Binding<'a> {
     /// Bind the complete hybrid model and its live round data before load.
@@ -170,7 +168,6 @@ impl<'a> Binding<'a> {
                 automatic: None,
                 hybrid: None,
                 stable_preparation: preparation,
-                mtp_worker: None,
                 inputs,
             },
         })
@@ -312,7 +309,7 @@ impl<'a> Native<'a> {
             destination: upload.destination.address(),
             bytes: upload.bytes,
         };
-        let step_layout = crate::activation::preparation::StepStorage::new::<()>(1, 0)?;
+        let step_layout = crate::activation::preparation::StepStorage::new::<()>(1)?;
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
         let bound = unsafe {
             preparation.bind_program(program, slot, &[metadata], &self.compiler.storage, &[])
@@ -371,8 +368,7 @@ impl<'a> Native<'a> {
                 return Err(stage(10)(error));
             }
         };
-        self.retained = Some(RetainedRound {
-            batch,
+        self.retained = Some(RetainedRound::Target {
             sampled,
             output,
         });
@@ -384,15 +380,9 @@ impl<'a> Native<'a> {
         proof: modelos_core::model::program::CompletedStep<'_>,
         out: &mut [u32],
     ) -> Result<()> {
-        if self
-            .compiler
-            .mtp_worker
-            .is_some_and(|worker| worker.active())
-        {
-            return self.retire_mtp(proof, out);
-        }
-        let retained = self.retained.as_ref().ok_or(Error::State)?;
-        let (batch, sampled, output) = (retained.batch, retained.sampled, retained.output);
+        if matches!(self.retained, Some(RetainedRound::Mtp(_))) { return self.retire_mtp(proof, out); }
+        let Some(RetainedRound::Target { sampled, output }) = self.retained.as_ref() else { return Err(Error::State); };
+        let (sampled, output) = (*sampled, *output);
         let (step_id, step_batch) = (proof.id(), proof.batch());
         let publish = proof.succeeded();
         let validation = if !publish {
@@ -457,10 +447,6 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn is_idle(&self) -> bool {
         self.retained.is_none()
-            && self
-                .compiler
-                .mtp_worker
-                .is_none_or(|worker| !worker.active())
             && !self.in_place_failed
             && self.device.in_flight() == 0
             && !self.device.channel().in_flight()
