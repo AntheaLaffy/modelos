@@ -162,7 +162,7 @@ impl<'a> FlashSlot<'a> {
             self.native_next_mtp(r, nodes)
         } else {
             r.phase = Phase::NativeCommit;
-            self.prompt_program(r, 1 << S::COMMIT, &[], nodes)
+            self.prompt_program(r, 1 << S::COMMIT, nodes)
         }
     }
     pub(super) fn native_next_mtp(
@@ -230,7 +230,7 @@ impl<'a> FlashSlot<'a> {
         } else {
             Phase::NativeDraft
         };
-        self.prompt_program(r, u32::MAX, &[], nodes)
+        self.prompt_program(r, u32::MAX, nodes)
     }
     /// The window's body as one Program beside the walk (docs/design.md §5,
     /// "Flash expert dependencies"): each layer publishes its routing and
@@ -243,15 +243,9 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        use crate::flash::{
-            expert::CpuExchange,
-            native_moe::{DeclaredGroups, GroupTables},
-            program::{flag_of, locate},
-            walk::{ASSIST, MAX_LAYERS, ROUND},
-        };
+        use crate::flash::walk::{ASSIST, MAX_LAYERS, ROUND};
         use core::sync::atomic::{AtomicU32, Ordering};
         use modelos_core::{
-            gpu::program::CoherentFlag,
             resources::{Producer, Release, Rows},
         };
         let model = self.model();
@@ -265,9 +259,7 @@ impl<'a> FlashSlot<'a> {
         if layers == 0 || layers > MAX_LAYERS {
             return Err(Error::Capacity);
         }
-        let window = r.window.ok_or(Error::State)?;
-        let c = self.composition.ok_or(Error::State)?;
-        let (roles, plan) = (model.live().roles, model.live().plan);
+        let roles = model.live().roles;
         let mappings = self.mappings;
         let word = |va| -> Result<&'a AtomicU32> {
             Ok(unsafe { &*ram_view(mappings, va, 4)?.cast::<AtomicU32>() })
@@ -277,77 +269,6 @@ impl<'a> FlashSlot<'a> {
         for va in [roles.seq.va, roles.flag.va, roles.flag_a.va, roles.flag_b.va] {
             word(va)?.store(0, Ordering::Release);
         }
-        let operands = r.operands;
-        let port = |va, bytes| locate(operands, va, bytes).map_err(|_| Error::Invalid);
-        let x = port(roles.x.va, roles.x.bytes)?;
-        let ymiss = port(roles.ymiss.va, roles.ymiss.bytes)?;
-        let table = |i: usize| port(plan.arrays[i], plan.sizes[i]);
-        let tables = GroupTables {
-            counts: table(0)?,
-            starts: table(1)?,
-            destinations: table(2)?,
-            tokens: table(3)?,
-            pointers: table(4)?,
-        };
-        let flag = |va, layer: usize| {
-            flag_of(operands, va, layer as u32 + 1).map_err(|_| Error::Invalid)
-        };
-        let mut flags: [MaybeUninit<[CoherentFlag<'a>; 3]>; MAX_LAYERS] =
-            [const { MaybeUninit::uninit() }; MAX_LAYERS];
-        let mut groups: [MaybeUninit<DeclaredGroups<'a, 'a>>; MAX_LAYERS] =
-            [const { MaybeUninit::uninit() }; MAX_LAYERS];
-        for l in 0..layers {
-            flags[l].write([
-                flag(roles.seq.va, l)?,
-                flag(roles.flag_a.va, l)?,
-                flag(roles.flag.va, l)?,
-            ]);
-            groups[l].write(
-                unsafe { DeclaredGroups::new(model, l as u32, r.rows, tables) }
-                    .map_err(|_| Error::Invalid)?,
-            );
-        }
-        // Every element below `layers` is initialized above; none needs Drop.
-        let flags = unsafe {
-            core::slice::from_raw_parts(flags.as_ptr().cast::<[CoherentFlag<'a>; 3]>(), layers)
-        };
-        let groups = unsafe {
-            core::slice::from_raw_parts(groups.as_ptr().cast::<DeclaredGroups<'a, 'a>>(), layers)
-        };
-        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; MAX_LAYERS] =
-            [const { MaybeUninit::uninit() }; MAX_LAYERS];
-        for (l, groups) in groups.iter().enumerate() {
-            // The groups write the routed rows into the walk's `ymiss`,
-            // beside the CPU share; the combine reads them both there.
-            let work = window.layer(l as u32)?.group_work(ymiss)?;
-            ops[l].write(ExpertOp::Native { groups, work });
-        }
-        let ops = unsafe {
-            core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), layers)
-        };
-        let mut plans: [MaybeUninit<GroupPlan<'_, 'a, 'a>>; MAX_LAYERS] =
-            [const { MaybeUninit::uninit() }; MAX_LAYERS];
-        for l in 0..layers {
-            let [h, tables, x_ready] = &flags[l];
-            plans[l].write(GroupPlan {
-                layer: l as u32,
-                device_plan: r.device_plan,
-                table: c.host(HostBuffer::GroupCounts)?,
-                routed: ymiss,
-                slots: c.host(HostBuffer::Slots)?,
-                ops: core::slice::from_ref(&ops[l]),
-                exchange: Some(CpuExchange {
-                    input: x,
-                    h,
-                    tables,
-                    x: x_ready,
-                }),
-                join: Some(unsafe { c.join_policy(l as u32) }?),
-            });
-        }
-        let plans = unsafe {
-            core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
-        };
         r.phase = Phase::Body;
         let mut stage = self.prompt_program(
             r,
@@ -357,7 +278,6 @@ impl<'a> FlashSlot<'a> {
                 | (1 << S::SHARED)
                 | (1 << S::GROUPS)
                 | (1 << S::EXPERTS),
-            plans,
             nodes,
         )?;
         // The walk's Op waits for layer 0's doorbell and its release is the

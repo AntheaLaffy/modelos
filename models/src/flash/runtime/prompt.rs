@@ -5,7 +5,11 @@
 use super::*;
 use crate::flash::{
     arch::segment as S,
+    expert::CpuExchange,
+    native_moe::{DeclaredGroups, GroupTables, GroupWork},
+    program::{flag_of, locate},
     vocabulary::{ExpertOp, GroupPlan, Part},
+    walk::MAX_LAYERS,
     walk::prompt::GROUP,
 };
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
@@ -326,7 +330,7 @@ impl<'a> FlashSlot<'a> {
                 r.mtp = batch.first;
                 r.mtp_end = batch.first + batch.rows;
                 r.phase = Phase::Mtp;
-                return self.prompt_program(r, 1 << S::MTP, &[], nodes);
+                return self.prompt_program(r, 1 << S::MTP, nodes);
             }
             r.phase = Phase::Done;
             return Ok(RoundStage::COMPLETE);
@@ -347,7 +351,6 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         round: &mut PromptRound<'a>,
         segments: u32,
-        plans: &[GroupPlan<'_, 'a, 'a>],
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         round.sequence += 1;
@@ -505,6 +508,96 @@ impl<'a> FlashSlot<'a> {
                 storage
             };
             let mut storage = Some(held);
+            // Group operands are recording metadata; replay only supplies table data.
+            let model = self.model();
+            let layers = if matches!(round.phase, Phase::Body | Phase::Prompt) {
+                model.experts().layers() as usize
+            } else { 0 };
+            let (roles, plan) = (model.live().roles, model.live().plan);
+            let operands = round.operands;
+            let port = |va, bytes| locate(operands, va, bytes).map_err(|_| Error::Invalid);
+            let table = |i: usize| port(plan.arrays[i], plan.sizes[i]);
+            let tables = if layers == 0 { None } else { Some(if round.window.is_some() {
+                GroupTables {
+                    counts: table(0)?, starts: table(1)?, destinations: table(2)?,
+                    tokens: table(3)?, pointers: table(4)?,
+                }
+            } else {
+                GroupTables {
+                    counts: c.host(HostBuffer::GroupCounts)?,
+                    starts: c.host(HostBuffer::GroupStarts)?,
+                    destinations: c.host(HostBuffer::Identity)?,
+                    tokens: c.host(HostBuffer::Source)?,
+                    pointers: c.host(HostBuffer::GroupPointers)?,
+                }
+            }) };
+            let flag = |va, layer: usize| {
+                flag_of(operands, va, layer as u32 + 1).map_err(|_| Error::Invalid)
+            };
+            let mut flags: [MaybeUninit<[CoherentFlag<'a>; 3]>; MAX_LAYERS] =
+                [const { MaybeUninit::uninit() }; MAX_LAYERS];
+            let mut declared: [MaybeUninit<DeclaredGroups<'a, 'a>>; MAX_LAYERS] =
+                [const { MaybeUninit::uninit() }; MAX_LAYERS];
+            for l in 0..layers {
+                flags[l].write([
+                    flag(roles.seq.va, l)?,
+                    flag(roles.flag_a.va, l)?,
+                    flag(roles.flag.va, l)?,
+                ]);
+                declared[l].write(
+                    unsafe { DeclaredGroups::new(model, l as u32, round.rows, tables.unwrap()) }
+                        .map_err(|_| Error::Invalid)?,
+                );
+            }
+            // Every element below `layers` is initialized above; none needs Drop.
+            let flags = unsafe {
+                core::slice::from_raw_parts(flags.as_ptr().cast::<[CoherentFlag<'a>; 3]>(), layers)
+            };
+            let declared = unsafe {
+                core::slice::from_raw_parts(declared.as_ptr().cast::<DeclaredGroups<'a, 'a>>(), layers)
+            };
+            let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; MAX_LAYERS] =
+                [const { MaybeUninit::uninit() }; MAX_LAYERS];
+            for (l, groups) in declared.iter().enumerate() {
+                // The groups write the routed rows into the walk's `ymiss`,
+                // beside the CPU share; the combine reads them both there.
+                let work = match round.window {
+                    Some(window) => window.layer(l as u32)?.group_work(port(roles.ymiss.va, roles.ymiss.bytes)?)?,
+                    None => GroupWork {
+                        mixed: c.buffer(crate::flash::arch::buffer::EXPERT_Q81, round.rows)?,
+                        hidden: c.device(DeviceBuffer::QuantizedHidden)?,
+                        output: c.host(HostBuffer::Routed)?,
+                        staged: false, sub16: true,
+                    },
+                };
+                ops[l].write(ExpertOp::Native { groups, work });
+            }
+            let ops = unsafe {
+                core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), layers)
+            };
+            let mut plans: [MaybeUninit<GroupPlan<'_, 'a, 'a>>; MAX_LAYERS] =
+                [const { MaybeUninit::uninit() }; MAX_LAYERS];
+            for l in 0..layers {
+                let [h, tables, x_ready] = &flags[l];
+                plans[l].write(GroupPlan {
+                    layer: l as u32,
+                    device_plan: round.device_plan,
+                    table: c.host(HostBuffer::GroupCounts)?,
+                    routed: if round.window.is_some() { port(roles.ymiss.va, roles.ymiss.bytes)? } else { c.host(HostBuffer::Routed)? },
+                    slots: c.host(HostBuffer::Slots)?,
+                    ops: core::slice::from_ref(&ops[l]),
+                    exchange: Some(CpuExchange {
+                        input: if round.window.is_some() { port(roles.x.va, roles.x.bytes)? } else { c.host(HostBuffer::Input)? },
+                        h,
+                        tables,
+                        x: x_ready,
+                    }),
+                    join: Some(unsafe { c.join_policy(l as u32) }?),
+                });
+            }
+            let plans = unsafe {
+                core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
+            };
             let compiled = if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
                 (|| {
                     let tail = round
@@ -800,7 +893,7 @@ impl<'a> FlashSlot<'a> {
                 Phase::NativeSave => self.native_saved(&mut r, nodes),
                 Phase::Body if r.banked.is_some() => {
                     r.phase = Phase::NativeCommit;
-                    self.prompt_program(&mut r, 1 << S::COMMIT, &[], nodes)
+                    self.prompt_program(&mut r, 1 << S::COMMIT, nodes)
                 }
                 Phase::Body if r.native_tail.is_some() => self.native_after_head(&mut r, nodes),
                 Phase::Body => {

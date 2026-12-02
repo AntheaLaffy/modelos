@@ -177,7 +177,7 @@ impl<'a> FlashSlot<'a> {
                 )
             }?;
             r.phase = Phase::NativeRestore;
-            return self.prompt_program(r, 0, &[], nodes);
+            return self.prompt_program(r, 0, nodes);
         }
         self.native_bank_state(r, nodes)
     }
@@ -214,7 +214,7 @@ impl<'a> FlashSlot<'a> {
         }
         r.reset_at += r.copied;
         r.phase = Phase::NativeReset;
-        self.prompt_program(r, 0, &[], nodes)
+        self.prompt_program(r, 0, nodes)
     }
     pub(in crate::flash::runtime) fn native_restored(
         &mut self,
@@ -251,7 +251,7 @@ impl<'a> FlashSlot<'a> {
             )
         }?;
         r.phase = Phase::NativeSave;
-        self.prompt_program(r, 0, &[], nodes)
+        self.prompt_program(r, 0, nodes)
     }
     pub(in crate::flash::runtime) fn native_saved(
         &mut self,

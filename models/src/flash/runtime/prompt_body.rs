@@ -10,9 +10,6 @@
 //! GU and down launch a layer, recorded once, which read only that table.
 use super::*;
 use crate::flash::{
-    expert::CpuExchange,
-    native_moe::{DeclaredGroups, GroupTables, GroupWork},
-    program::flag_of,
     walk::{prompt::GROUP, Share, Walk, MAX_LAYERS, MAX_MISSES, PROMPT},
 };
 use core::{
@@ -309,72 +306,6 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
-        let operands = r.operands;
-        let flag = |va, layer: usize| {
-            flag_of(operands, va, layer as u32 + 1).map_err(|_| Error::Invalid)
-        };
-        let tables = GroupTables {
-            counts: c.host(HostBuffer::GroupCounts)?,
-            starts: c.host(HostBuffer::GroupStarts)?,
-            destinations: c.host(HostBuffer::Identity)?,
-            tokens: c.host(HostBuffer::Source)?,
-            pointers: c.host(HostBuffer::GroupPointers)?,
-        };
-        let mut flags: [MaybeUninit<[CoherentFlag<'a>; 3]>; MAX_LAYERS] =
-            [const { MaybeUninit::uninit() }; MAX_LAYERS];
-        let mut groups: [MaybeUninit<DeclaredGroups<'a, 'a>>; MAX_LAYERS] =
-            [const { MaybeUninit::uninit() }; MAX_LAYERS];
-        for l in 0..layers {
-            flags[l].write([
-                flag(roles.seq.va, l)?,
-                flag(roles.flag_a.va, l)?,
-                flag(roles.flag.va, l)?,
-            ]);
-            groups[l].write(
-                unsafe { DeclaredGroups::new(model, l as u32, r.rows, tables) }
-                    .map_err(|_| Error::Invalid)?,
-            );
-        }
-        // Every element below `layers` is initialized above; none needs Drop.
-        let flags = unsafe {
-            core::slice::from_raw_parts(flags.as_ptr().cast::<[CoherentFlag<'a>; 3]>(), layers)
-        };
-        let groups = unsafe {
-            core::slice::from_raw_parts(groups.as_ptr().cast::<DeclaredGroups<'a, 'a>>(), layers)
-        };
-        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; MAX_LAYERS] =
-            [const { MaybeUninit::uninit() }; MAX_LAYERS];
-        for (l, groups) in groups.iter().enumerate() {
-            let work = GroupWork {
-                mixed: c.buffer(crate::flash::arch::buffer::EXPERT_Q81, r.rows)?,
-                hidden: c.device(DeviceBuffer::QuantizedHidden)?,
-                output: c.host(HostBuffer::Routed)?,
-                staged: false,
-                sub16: true,
-            };
-            ops[l].write(ExpertOp::Native { groups, work });
-        }
-        let ops = unsafe {
-            core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), layers)
-        };
-        let mut plans: [MaybeUninit<GroupPlan<'_, 'a, 'a>>; MAX_LAYERS] =
-            [const { MaybeUninit::uninit() }; MAX_LAYERS];
-        for l in 0..layers {
-            let [h, tables, x] = &flags[l];
-            plans[l].write(GroupPlan {
-                layer: l as u32,
-                device_plan: false,
-                table: c.host(HostBuffer::GroupCounts)?,
-                routed: c.host(HostBuffer::Routed)?,
-                slots: c.host(HostBuffer::Slots)?,
-                ops: core::slice::from_ref(&ops[l]),
-                exchange: Some(CpuExchange { input: c.host(HostBuffer::Input)?, h, tables, x }),
-                join: Some(unsafe { c.join_policy(l as u32) }?),
-            });
-        }
-        let plans = unsafe {
-            core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
-        };
         r.phase = Phase::Prompt;
         let mut stage = self.prompt_program(
             r,
@@ -384,7 +315,6 @@ impl<'a> FlashSlot<'a> {
                 | (1 << S::SHARED)
                 | (1 << S::GROUPS)
                 | (1 << S::EXPERTS),
-            plans,
             nodes,
         )?;
         // The worker waits for layer 0's doorbell and its release is the

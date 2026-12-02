@@ -266,7 +266,7 @@ impl<'a> FlashSlot<'a> {
             });
             r.banked = Some(plan);
             r.phase = Phase::NativeFront;
-            return self.prompt_program(r, u32::MAX, &[], nodes);
+            return self.prompt_program(r, u32::MAX, nodes);
         }
     }
     pub(super) fn publish_native_batch(&mut self, out: &mut [u32]) -> Result<()> {
