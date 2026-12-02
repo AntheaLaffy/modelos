@@ -82,7 +82,9 @@ fn owner_polls_fanout_backpressure_and_join() {
     step.complete(0, disk.poll().unwrap().unwrap()).unwrap();
     step.complete(2, net.poll().unwrap().unwrap()).unwrap();
     assert!(cpu.ticket.is_none());
+    assert_eq!(step.complete_prefix, 0, "later completions cannot open the prefix gate");
     step.complete(3, gpu.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.complete_prefix, 3);
     assert_eq!(
         step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
         Ok(0)
@@ -299,6 +301,7 @@ fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
     assert_eq!(step.post_ready(&mut [&mut a, &mut b]), Ok(0));
     step.complete(1, b.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Failed(Error::Engine));
+    assert_eq!(step.complete_prefix, 0, "failure cannot advance a successful prefix");
     assert!(step.is_drained());
 }
 
@@ -729,6 +732,7 @@ fn one_ticket_grows_drains_and_reuses_the_gpu_graph_storage() {
     let step = Step::open_in(20, &[], core::mem::take(&mut gpu.spare)).unwrap();
     assert_eq!((step.nodes.as_ptr(), step.states.as_ptr()), addresses);
     assert_eq!(step.node_count(), 0);
+    assert_eq!(step.complete_prefix, 0);
     let mut task = ProgramStep::new(step, None, None);
     task.step.append(gpu_node()).unwrap();
     task.step.seal();

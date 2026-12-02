@@ -79,6 +79,7 @@ pub struct Step<'a> {
     batch: &'a [Work],
     flight: usize,
     done: usize,
+    complete_prefix: usize,
     cancelled: bool,
     declared_peers: bool,
     failure: Option<Error>,
@@ -102,6 +103,7 @@ impl<'a> Step<'a> {
             batch,
             flight: 0,
             done: 0,
+            complete_prefix: 0,
             cancelled: false,
             declared_peers: false,
             failure: None,
@@ -265,12 +267,7 @@ impl<'a> Step<'a> {
         let mut posted = 0;
         for i in 0..self.nodes.len() {
             let node = &self.nodes[i];
-            let states = &self.states;
-            if states[i] != State::Pending
-                || states[..usize::from(node.after)]
-                    .iter()
-                    .any(|&state| state != State::Complete)
-            {
+            if self.states[i] != State::Pending || usize::from(node.after) > self.complete_prefix {
                 continue;
             }
             // A declared producer is checked here, by the owner, before the
@@ -326,6 +323,9 @@ impl<'a> Step<'a> {
                 State::Failed
             }
         };
+        while self.states.get(self.complete_prefix) == Some(&State::Complete) {
+            self.complete_prefix += 1;
+        }
         Ok(())
     }
 }
