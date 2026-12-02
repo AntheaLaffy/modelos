@@ -244,11 +244,13 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 native_mtp_head::PROBABILITY_KEY,
                 native_mtp_head::MAP_KEY,
                 native_mtp_head::SELECT_KEY,
+                flash::native_commit::COPY_KEY,
+                "27copy_i32_from_mapped_kernelE",
             ];
             let w = model.prompt().weights();
             let mut extra: Vec<_> = keys
                 .iter()
-                .map(|k| model.prompt().kernel_role(k).unwrap().unwrap())
+                .map(|k| model.prompt().kernel_role(k).unwrap().unwrap_or_else(|| panic!("missing original role {k}")))
                 .collect();
             for weight in [
                 W::KEY,
@@ -705,7 +707,118 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             }
             assert_eq!((&combined.1.descriptor_bytes[..combined.0.bytes]), recorded);
             assert_eq!((&combined.1.push_words[..combined.0.words]), commands);
-            drop(combined);
+            storage = combined.1;
+            // The original indexed copy consumes GPU keep-1 (injected below;
+            // the existing banked/window fixture covers the verifier), including
+            // the one-row self-commit path. Head, catch-up and every draft remain
+            // one submission; changing keep or position changes tables only.
+            use flash::runtime::{NativeWindowFrame, NativeWindowLayout, Stage};
+            let window_layout = NativeWindowLayout::new(&model, 8).unwrap();
+            let window_allocation = core::alloc::Layout::from_size_align(
+                window_layout.host.size().next_multiple_of(4096), 2 << 20).unwrap();
+            let window_cpu = unsafe { alloc(window_allocation) };
+            assert!(!window_cpu.is_null());
+            unsafe { window_layout.initialize_graphs(&model,
+                core::slice::from_raw_parts_mut(window_cpu, window_layout.host.size())) }.unwrap();
+            let physical = modelos_core::memory::Range { address: window_cpu as u64,
+                bytes: window_allocation.size() as u64 };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let object = owner.memory.import(modelos_core::memory::Kind::Program, Tier::Ram, physical).unwrap();
+            let window_host = owner.map_object(object, 0xe300000000);
+            let window_device = owner.map(0xe400000000, window_layout.device.size() as u64);
+            {
+            let mut tail_maps = maps.clone();
+            tail_maps.extend([&window_host, &window_device]);
+            let maps = &tail_maps;
+            let mut raw_head = [0; 1024];
+            let mut writer = modelos_core::model::graph::Writer::<0, 0, 1, 64>::new([]);
+            let live = |index| modelos_core::model::graph::Operand { kind: modelos_core::model::graph::Operand::LIVE, index };
+            writer.stage("mapped_i32", 0, 0, 0, 0, segment::HEAD,
+                &[live(V::NATIVE_WINDOW_TOKENS), live(V::NATIVE_TARGET_IDS)]).unwrap();
+            let used = writer.finish(&mut raw_head).unwrap();
+            let head = Graph::parse(&raw_head[..used]).unwrap();
+            for rows in [1, 3, 8] {
+                let mut original = None;
+                for position in [7, 30] {
+                    let tokens: Vec<u32> = (0..rows).map(|row| 17 + row).collect();
+                    let window = unsafe { NativeWindowFrame::initialize(window_layout, &model,
+                        &tokens, position, rows == 1,
+                        core::slice::from_raw_parts_mut(window_cpu, window_layout.host.size()),
+                        MappedRange::new(&window_host, 0, window_host.bytes()),
+                        MappedRange::new(&window_device, 0, window_device.bytes())) }.unwrap();
+                    let mut fronts = Vec::new();
+                    let mut seeds = [None; 8];
+                    for row in 0..rows - 1 {
+                        let frame = unsafe { NativeMtpFrame::bind(layout,
+                            Work { position: position + row, ..work }, row, 0,
+                            core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
+                            MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
+                            MappedRange::new(&mtp_device, 0, mtp_device.bytes())) }.unwrap();
+                        let residual = NativeMtpInput::from_target(&window, row).unwrap().1.residual;
+                        let input = frame.seed_input(residual).unwrap();
+                        seeds[row as usize] = Some((input.token, None));
+                        fronts.push((frame, input));
+                    }
+                    let mut drafts = [const { None }; 8];
+                    for draft in 0..4 {
+                        drafts[draft as usize] = Some(unsafe { NativeMtpFrame::bind(layout,
+                            Work { position: position + draft, ..work }, rows + draft, draft,
+                            core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
+                            MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
+                            MappedRange::new(&mtp_device, 0, mtp_device.bytes())) }.unwrap());
+                    }
+                    unsafe { window.prepare_acceptance(None, seeds); window.prepare_tail(&drafts) }.unwrap();
+                    let views: Vec<_> = fronts.iter().map(|(frame, input)| frame.places(&model, &maps, *input).unwrap()).collect();
+                    let draft_views: Vec<_> = drafts.iter().flatten().map(|frame| frame.places(&model, &maps, frame.chain_input().unwrap()).unwrap()).collect();
+                    let target_work = [Work { position, count: rows, ..work }];
+                    let mut parts = std::vec![flash::vocabulary::Part {
+                        banks: flash::vocabulary::StateBanks::One(&bank), rows, work: &target_work, graph: &head,
+                        layers: 0..1, segments: 1 << segment::HEAD, arena: 0,
+                        places: window.places(&Addresses, Stage::Head { acceptance: true }),
+                    }];
+                    parts.extend(fronts.iter().zip(&views).map(|((frame, _), places)| flash::vocabulary::Part {
+                        banks: flash::vocabulary::StateBanks::One(&bank), rows: 1, work: frame.work(),
+                        graph: frame.graph(), layers: 0..1, segments: (1 << segment::MTP_SETUP) | (1 << segment::MTP),
+                        arena: frame.arena().unwrap().address(), places: flash::vocabulary::PlanPlaces::new(places),
+                    }));
+                    parts.extend(drafts.iter().flatten().zip(&draft_views).map(|(frame, places)| flash::vocabulary::Part {
+                        banks: flash::vocabulary::StateBanks::One(&bank), rows: 1, work: frame.work(),
+                        graph: frame.graph(), layers: 0..1, segments: u32::MAX,
+                        arena: frame.arena().unwrap().address(), places: flash::vocabulary::PlanPlaces::new(places),
+                    }));
+                    let registry = Registry { entries: &entries, functions: &functions };
+                    let prefix = model.compile_graph(&parts[..1], &[], None, registry, &mut Some(storage), &maps, None).unwrap();
+                    let prefix_kernels = prefix.0.kernels;
+                    storage = prefix.1;
+                    let commit = window.places(&Addresses, Stage::Commit { banked: false }).live(0, V::NATIVE_COMMIT_HOST).unwrap().0;
+                    for keep in 1..=rows {
+                        // Codec sentinel for the original GPU producer, no
+                        // token arithmetic or model outputs are emulated.
+                        unsafe { window_cpu.add((commit - window_host.virtual_address()) as usize)
+                            .cast::<i32>().add(1).write(keep as i32 - 1); }
+                        let program = model.compile_graph(&parts, &[], None, registry, &mut Some(storage), &maps, None).unwrap();
+                        assert_eq!(program.0.kernels, prefix_kernels + (rows - 1) * (full_kernels + 1 - suffix) + 4 * (full_kernels + 1));
+                        assert_eq!(program.0.copies, 3 * (rows - 1 + 4));
+                        assert!(unsafe { support::submission(&program.1, program.0, &maps) }.is_ok());
+                        let source = unsafe { drafts[0].as_ref().unwrap().tail_records(position) }.unwrap();
+                        for (draft, frame) in drafts.iter().flatten().enumerate() {
+                            let record = frame.records().unwrap();
+                            let parameters = flash::native_commit::CopyIndexed { output: record.address(),
+                                input: source.address() + draft as u64 * record.bytes(), elements: record.bytes() / 4,
+                                index: commit + 4, stride: record.bytes() / 4 }.parameters();
+                            assert!(program.1.descriptor_bytes[..program.0.bytes].windows(parameters.bytes().len()).any(|bytes| bytes == parameters.bytes()));
+                        }
+                        let bytes = (program.1.descriptor_bytes[..program.0.bytes].to_vec(), program.1.push_words[..program.0.words].to_vec());
+                        if let Some(original) = &original { assert_eq!(original, &bytes); } else { original = Some(bytes); }
+                        storage = program.1;
+                    }
+                }
+            }
+            drop(storage);
+            }
+            // End the window Mapping loans before releasing their true owners.
+            owner.retire(window_device); owner.retire(window_host);
+            unsafe { dealloc(window_cpu, window_allocation) };
             // A retained graph view must survive selecting another output
             // slot and updating the chain's Work/row records.
             let original = *mtp.graph();

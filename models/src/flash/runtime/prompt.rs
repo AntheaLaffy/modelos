@@ -23,7 +23,6 @@ enum Phase {
     /// A window's prelude, every layer, PLE and head in one Program, beside
     /// the walk.
     Body,
-    NativeTail,
     NativeRestore,
     NativeSave,
     /// A prompt chunk and every E-9 batch in one Program beside its worker.
@@ -34,23 +33,12 @@ enum Phase {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct ProgramShape {
     pub(super) bank: usize,
-    pub(super) initialize: bool,
     pub(super) rows: u32,
     pub(super) self_commit: bool,
     pub(super) capacity: u32,
     pub(super) fronts: [bool; MAX_WINDOW],
     pub(super) draft_first: u32,
     pub(super) groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
-}
-impl Phase {
-    fn retained(self, device_plan: bool) -> Option<usize> {
-        match self {
-            Self::NativeTail => Some(0),
-            Self::Body => Some(if device_plan { 2 } else { 1 }),
-            Self::Prompt => Some(3),
-            _ => None,
-        }
-    }
 }
 pub(super) struct PromptRound<'a> {
     batch: &'a [Work],
@@ -227,12 +215,10 @@ impl<'a> FlashSlot<'a> {
             let inputs = inputs.as_ref().unwrap();
             (work.count, (inputs.ple_rows, inputs.ple_output))
         };
-        let native_tail = if solo && !prompt {
+        let mut native_tail = if solo && !prompt {
             Some(window::NativeTail {
-                frame: unsafe { frame.mtp(Work { count: 1, ..work }, 0, 0) }?,
-                parts: [const { None }; 2 * MAX_WINDOW],
-                drafts: plan.as_ref().unwrap().drafts,
-                keep: 0,
+                parts: [const { None }; MAX_WINDOW],
+                keep: rows,
                 generated: 0,
                 known: (work.position as usize) < retained.count,
                 lookup: plan.as_ref().unwrap().lookup,
@@ -270,9 +256,10 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let mut fronts = [const { None }; MAX_WINDOW];
-        if let (Some(plan), Some(window)) = (plan.as_ref().filter(|plan| !solo || plan.first().known), window) {
+        if let (Some(plan), Some(window)) = (plan.as_ref(), window) {
             for group in plan.groups[..plan.count].iter().flatten() {
                 for j in 0..group.rows {
+                    if solo && !group.known && plan.drafts != 0 && j + 1 == group.rows { break; }
                     let row = group.first + j;
                     let (position, input) = NativeMtpInput::from_target(&window, row)?;
                     let known = if group.known && j + 1 < group.rows {
@@ -286,6 +273,15 @@ impl<'a> FlashSlot<'a> {
                     let input = frame.seed_input(input.residual)?;
                     fronts[row as usize] = Some((frame, input, self.state_bank(group.bank).unwrap(), known));
                 }
+            }
+        }
+        if let Some(tail) = native_tail.as_mut().filter(|tail| !tail.known) {
+            for draft in 0..plan.as_ref().unwrap().drafts {
+                let Some(part) = (unsafe { frame.mtp(Work {
+                    position: work.position + draft, count: 1, ..work
+                }, rows + draft, draft) })? else { break };
+                tail.parts[draft as usize] = Some(part);
+                tail.generated += 1;
             }
         }
         let mut r = PromptRound {
@@ -345,13 +341,9 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<RoundStage> {
         round.sequence += 1;
         let counter;
-        let copies = if round.phase == Phase::NativeTail {
-            // Reset the counter once before the entire recorded draft chain.
-            let tail = round.native_tail.as_ref().ok_or(Error::State)?;
-            if tail.drafts != 0 {
-                counter = tail.frame.as_ref().ok_or(Error::State)?.counter_copy()?;
-                &counter[..]
-            } else { &[] }
+        let copies = if let Some(first) = round.native_tail.as_ref().filter(|_| round.phase == Phase::Body).and_then(|tail| tail.parts[0].as_ref()) {
+            counter = first.counter_copy()?;
+            &counter[..]
         } else if segments & (1 << S::PRELUDE) != 0
             || matches!(round.phase, Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset)
         {
@@ -363,18 +355,16 @@ impl<'a> FlashSlot<'a> {
             return node(nodes, 2, Op::Move { plan: unsafe { &*copy_plan } });
         }
         let copied = Some(&copied);
-        let pass = round.phase.retained(round.device_plan).ok_or(Error::State)?;
+        let pass = if round.phase == Phase::Prompt { 2 } else { usize::from(round.device_plan) };
         let context = self.storage.as_ref().ok_or(Error::State)?;
         let shape = ProgramShape {
             bank: round.bank,
-            initialize: context.initialize_context,
             rows: round.rows,
-            capacity: if round.phase == Phase::NativeTail { round.native_tail.as_ref().unwrap().keep } else { round.draft.as_ref().map_or(0, |draft| draft.capacity()) },
+            capacity: round.native_tail.as_ref().map_or_else(|| round.draft.as_ref().map_or(0, |draft| draft.capacity()), |tail| tail.generated),
             fronts: core::array::from_fn(|i| round.fronts[i].is_some()),
-            draft_first: if round.phase == Phase::NativeTail { round.native_tail.as_ref().unwrap().drafts } else { round.draft.as_ref().map_or(0, |draft| draft.first) },
-            self_commit: (pass >= 1)
-                && round.window.is_some_and(|window| window.self_commits()),
-            groups: core::array::from_fn(|i| round.banked.as_ref().filter(|_| pass >= 1).and_then(|plan| {
+            draft_first: round.draft.as_ref().map_or(0, |draft| draft.first),
+            self_commit: round.window.is_some_and(|window| window.self_commits()),
+            groups: core::array::from_fn(|i| round.banked.as_ref().and_then(|plan| {
                 plan.groups[i].map(|group| (group.bank, group.first, group.rows))
             })),
         };
@@ -499,22 +489,7 @@ impl<'a> FlashSlot<'a> {
             let plans = unsafe {
                 core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
             };
-            let compiled = if round.phase == Phase::NativeTail {
-                (|| {
-                    let tail = round.native_tail.as_ref().unwrap();
-                    let places = tail.parts.iter().flatten().map(|(frame, input, _)| {
-                        frame.places(self.model(), round.operands, *input)
-                    }).collect::<Result<Vec<_>>>().map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                    let parts: Vec<_> = tail.parts.iter().flatten().zip(&places).map(|((frame, _, complete), places)| Part {
-                        banks: crate::flash::vocabulary::StateBanks::One(bank),
-                        rows: 1, work: frame.work(), graph: frame.graph(), layers: 0..1,
-                        segments: if *complete { u32::MAX } else { (1 << S::MTP_SETUP) | (1 << S::MTP) },
-                        arena: frame.arena().unwrap().address(),
-                        places: crate::flash::vocabulary::PlanPlaces::new(places),
-                    }).collect();
-                    self.model().compile_graph(&parts, plans, None, registry, &mut storage, round.operands, copied)
-                })()
-            } else if let Some(window) = round.window {
+            let compiled = if let Some(window) = round.window {
                 let banks = match groups {
                     Some(groups) => crate::flash::vocabulary::StateBanks::Groups(groups),
                     None => crate::flash::vocabulary::StateBanks::One(bank),
@@ -532,8 +507,8 @@ impl<'a> FlashSlot<'a> {
                     let front_places = round.fronts.iter().flatten().map(|(frame, input, _, _)| {
                         frame.places(self.model(), round.operands, *input)
                     }).collect::<Result<Vec<_>>>().map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                    let mut parts: [Option<Part<'_, 'a>>; 4 + crate::flash::walk::MAX_LAYERS + MAX_WINDOW] =
-                        [const { None }; 4 + crate::flash::walk::MAX_LAYERS + MAX_WINDOW];
+                    let mut parts: [Option<Part<'_, 'a>>; 4 + crate::flash::walk::MAX_LAYERS + 2 * MAX_WINDOW] =
+                        [const { None }; 4 + crate::flash::walk::MAX_LAYERS + 2 * MAX_WINDOW];
                     parts[0] = Some(Part {
                         banks,
                         rows: round.rows, work: round.batch,
@@ -582,7 +557,7 @@ impl<'a> FlashSlot<'a> {
                         layers: 0..1,
                         segments: 1 << S::HEAD,
                         arena: window.head_arena().address(),
-                        places: window.places(c, Stage::Head { acceptance: !window.self_commits() || round.fronts.iter().any(Option::is_some) }),
+                        places: window.places(c, Stage::Head { acceptance: true }),
                     });
                     if !window.self_commits() {
                         parts[count + 3] = Some(Part {
@@ -601,6 +576,17 @@ impl<'a> FlashSlot<'a> {
                             rows: 1, work: frame.work(), graph: frame.graph(), layers: 0..1,
                             segments: (1 << S::MTP_SETUP) | (1 << S::MTP),
                             arena: frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
+                            places: crate::flash::vocabulary::PlanPlaces::new(places),
+                        });
+                    }
+                    let tail = round.native_tail.as_ref();
+                    let tail_places = tail.into_iter().flat_map(|tail| tail.parts.iter().flatten())
+                        .map(|frame| frame.places(self.model(), round.operands, frame.chain_input()?))
+                        .collect::<Result<Vec<_>>>().map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                    for (j, (frame, places)) in tail.into_iter().flat_map(|tail| tail.parts.iter().flatten()).zip(&tail_places).enumerate() {
+                        parts[count + 4 + round.rows as usize + j] = Some(Part {
+                            banks, rows: 1, work: frame.work(), graph: frame.graph(), layers: 0..1,
+                            segments: u32::MAX, arena: frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
                             places: crate::flash::vocabulary::PlanPlaces::new(places),
                         });
                     }
@@ -744,20 +730,7 @@ impl<'a> FlashSlot<'a> {
                 Phase::NativeRestore => self.native_restored(&mut r, nodes),
                 Phase::NativeReset => self.native_reset(&mut r, nodes),
                 Phase::NativeSave => self.native_saved(&mut r, nodes),
-                Phase::Body if r.banked.is_some() => Ok(RoundStage::COMPLETE),
-                Phase::Body => {
-                    let window = r.window.ok_or(Error::State)?;
-                    if !window.self_commits() {
-                        r.native_tail.as_mut().ok_or(Error::State)?.keep = window.accepted_keep()?;
-                    }
-                    self.native_next_mtp(&mut r, nodes)
-                }
-                Phase::NativeTail => {
-                    let tail = r.native_tail.as_mut().unwrap();
-                    tail.generated = tail.drafts;
-                    Ok(RoundStage::COMPLETE)
-                }
-                Phase::Prompt => Ok(RoundStage::COMPLETE),
+                Phase::Body | Phase::Prompt => Ok(RoundStage::COMPLETE),
             }
         })();
         if let Err(error) = result {
@@ -777,6 +750,11 @@ impl<'a> FlashSlot<'a> {
         let publish = proof.succeeded();
         self.reclaim_prompt_program()?;
         let r = self.native.as_mut().ok_or(Error::State)?;
+        if publish {
+            if let (Some(window), Some(tail)) = (r.window.filter(|window| !window.self_commits()), r.native_tail.as_mut()) {
+                tail.keep = window.accepted_keep()?;
+            }
+        }
         unsafe { self.filler.ok_or(Error::State)?.finish_prompt_inputs() }?;
         if r.device_plan {
             let model = self.model.ok_or(Error::State)?;

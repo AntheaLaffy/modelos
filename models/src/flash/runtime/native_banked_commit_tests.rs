@@ -591,7 +591,7 @@ pub(super) fn exercise(
                 let push = (&program.1.push_words[..program.0.words]).to_vec();
                 let slot = frame_slot;
                 let shape = crate::flash::runtime::prompt::ProgramShape {
-                    bank: 0, initialize: true, rows: 3, self_commit: true,
+                    bank: 0, rows: 3, self_commit: true,
                     capacity: 0, fronts: [false; crate::flash::runtime::MAX_WINDOW], draft_first: 0,
                     groups: [None; crate::flash::runtime::MAX_REQUESTS],
                 };

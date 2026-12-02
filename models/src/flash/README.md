@@ -67,10 +67,13 @@ Prompt bodies and all E-9 batches share one retained compute Program. Slots
 and known-input windows append their MTP fronts to the body recording, with
 separate Work, bounds, position and bank bindings for each row. The head
 publishes sampled IDs into the next-input token cells with GPU copies. Solo speculative
-windows determine their accepted prefix at the body's fence, then replay
-one retained tail containing every catch-up front and draft. Drafts chain on
-device and write separate proposal cells; only the first counter needs its
-COPY reset. These windows still use two compute submissions per Step.
+windows retain catch-up fronts and every draft in the same body Program.
+The original indexed-copy kernel reads GPU keep−1 to select the first draft's
+raw residual, token, step and rotary positions. Drafts chain on device into
+separate proposal cells, after one declared counter-reset Move. No CPU keep
+read or second compute submission separates the body and drafts. The fixed
+front slots cover the declared target rows; attention reads only positions
+below its selected step, and the draft chain overwrites its future KV slots.
 
 Window acceptance uses the same OS `speculation::Greedy` recorder as Qwen.
 The original SGLang kernel writes the accepted count, and Strata's unchanged
@@ -124,3 +127,5 @@ the prelude borrows each list directly before staging its declared Move.
 Tier observations precede placement. Returning kept inputs can change GPU
 source eligibility before the batch-specific Join publication, so Join reads
 the owner's current source view after planning.
+
+Flash retains the activation's actual runlist queue ID across its runtime binding.

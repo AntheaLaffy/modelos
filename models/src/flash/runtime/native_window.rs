@@ -201,6 +201,7 @@ struct Acceptance<'a> {
     known: Option<bool>,
     seeds: [Option<(MappedRange<'a>, Option<u32>)>; super::MAX_WINDOW],
     selectors: [i32; super::MAX_WINDOW],
+    tail: Option<(MappedRange<'a>, [Option<MappedRange<'a>>; super::MAX_WINDOW], super::NativeMtpInput<'a>)>,
 }
 impl<'a> NativeWindowFrame<'a> {
     /// # Safety
@@ -321,7 +322,7 @@ impl<'a> NativeWindowFrame<'a> {
                 } else { row as i32 };
             }
         }
-        self.acceptance.cast_mut().write(Acceptance { known, seeds, selectors });
+        self.acceptance.cast_mut().write(Acceptance { known, seeds, selectors, tail: None });
         if let Some(known) = known.filter(|_| !self.self_commit) {
             let rows = self.inputs.rows();
             let greedy = modelos_core::model::speculation::Greedy { batch: 1, width: self.layout.capacity as usize, wide: false };
@@ -343,6 +344,17 @@ impl<'a> NativeWindowFrame<'a> {
         let keep = unsafe { self.commit_cpu[0].get().read_volatile() };
         if keep <= 0 || keep as u32 > self.inputs.rows() { return Err(Error::Invalid); }
         Ok(keep as u32)
+    }
+    /// # Safety
+    /// The owner froze these draft records and their chain destinations before posting.
+    pub(in crate::flash) unsafe fn prepare_tail(&self, parts: &[Option<super::NativeMtpFrame<'a>>; super::MAX_WINDOW]) -> Result<()> {
+        let Some(first) = parts[0].as_ref() else { return Ok(()) };
+        let mut records = [None; super::MAX_WINDOW];
+        for (record, frame) in records.iter_mut().zip(parts) {
+            *record = frame.as_ref().map(super::NativeMtpFrame::records).transpose()?;
+        }
+        (*self.acceptance.cast_mut()).tail = Some((first.tail_records(self.inputs.position())?, records, first.chain_input()?));
+        Ok(())
     }
     pub(crate) fn record_acceptance(&self, model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
         sequence: &mut modelos_core::gpu::program::Sequence<'_>) -> modelos_core::gpu::Result<()> {
@@ -368,6 +380,23 @@ impl<'a> NativeWindowFrame<'a> {
                     stride: 1,
                 }.parameters();
                 model.record_call(registry, sequence, parameters.call_with(indexed()?,[1,1,1],[256,1,1],0))?;
+            }
+        }
+        if let Some((table, records, chain)) = &declaration.tail {
+            let index = self.commit_host.address() + 4;
+            for (draft, record) in records.iter().enumerate().filter_map(|(i, r)| r.map(|r| (i, r))) {
+                let elements = record.bytes() / 4;
+                let parameters = native_commit::CopyIndexed { output: record.address(),
+                    input: table.address() + draft as u64 * record.bytes(), elements, index, stride: elements }.parameters();
+                model.record_call(registry, sequence, parameters.call_with(indexed()?,[1,1,1],[256,1,1],0))?;
+            }
+            let residual = self.inputs.residual().map_err(|_| modelos_core::gpu::Error::Invalid)?;
+            let elements = residual.bytes() / u64::from(self.inputs.rows()) / 4;
+            for parameters in [
+                native_commit::CopyIndexed { output: chain.residual.address(), input: residual.address(), elements, index, stride: elements },
+                native_commit::CopyIndexed { output: chain.token.address(), input: self.target_host.address(), elements: 1, index, stride: 1 },
+            ] {
+                model.record_call(registry, sequence, parameters.parameters().call_with(indexed()?,[1,1,1],[256,1,1],0))?;
             }
         }
         Ok(())

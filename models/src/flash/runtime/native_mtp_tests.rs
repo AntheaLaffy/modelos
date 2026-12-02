@@ -149,6 +149,18 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     .iter()
                     .all(|&n| n == position as i32));
                 assert_eq!(read(frame.host.sub(l.bounds.offset, l.bounds.bytes).unwrap(), 4), &[0, 1, 0, 4]);
+                let table = unsafe { frame.tail_records(position) }.unwrap();
+                let stride = g.heads as usize + 5;
+                let candidates = read(table, 2 * super::super::MAX_WINDOW * stride);
+                for keep in 1..=super::super::MAX_WINDOW {
+                    for draft in 0..4 {
+                        let selected = &candidates[(keep - 1 + draft) * stride..][..stride];
+                        let cell = position as usize + keep - 1 + draft;
+                        assert_eq!(&selected[..5], &[0, cell as i32, cell as i32 + 1,
+                            (cell as i32 + 1) / 4, cell as i32 + 1]);
+                        assert!(selected[5..].iter().all(|&p| p == cell as i32));
+                    }
+                }
                 assert_eq!(
                     places.live(0, V::MTP_NEXT_TOKENS).unwrap(),
                     (input.token.address(), 4)

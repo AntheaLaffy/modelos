@@ -29,6 +29,7 @@ pub struct NativeMtpLayout {
     counter: Span,
     work: Span,
     records: Span,
+    tail_records: Span,
     bounds: Span,
     row: Span,
     zero: Span,
@@ -65,6 +66,7 @@ impl NativeMtpLayout {
         work.bytes /= (2 * super::MAX_WINDOW) as u64;
         let mut records = append(&mut host, array::<i32>((u64::from(g.heads) + 5) * (2 * super::MAX_WINDOW) as u64)?)?;
         records.bytes /= (2 * super::MAX_WINDOW) as u64;
+        let tail_records = append(&mut host, array::<i32>((u64::from(g.heads) + 5) * (2 * super::MAX_WINDOW) as u64)?)?;
         let mut bounds = append(&mut host, array::<[i32; 4]>((2 * super::MAX_WINDOW) as u64)?)?;
         bounds.bytes /= (2 * super::MAX_WINDOW) as u64;
         let row = append(&mut host, Layout::new::<i32>())?;
@@ -104,6 +106,7 @@ impl NativeMtpLayout {
             counter,
             work,
             records,
+            tail_records,
             bounds,
             row,
             zero,
@@ -285,6 +288,25 @@ impl<'a> NativeMtpFrame<'a> {
             residual: self.device.sub(self.layout.next_residual.offset, self.layout.next_residual.bytes)?,
             token: self.device.sub(self.layout.next_token.offset, self.layout.next_token.bytes)?,
         })
+    }
+    /// Stage all possible accepted-prefix positions, before the GPU chooses one.
+    /// The same row-major table supplies each draft's step and rotary positions.
+    /// # Safety
+    /// Previous readers drained; retain these records through the whole Program.
+    pub(in crate::flash) unsafe fn tail_records(&self, position: u32) -> Result<MappedRange<'a>> {
+        let span = self.layout.tail_records;
+        let cells = core::slice::from_raw_parts_mut(
+            self.cpu.as_ptr().cast::<u8>().cast_mut().add(span.offset as usize).cast::<i32>(),
+            span.bytes as usize / 4,
+        );
+        for (row, record) in cells.chunks_exact_mut(self.layout.heads as usize + 5).enumerate() {
+            V::write_mtp_records(record, &[0], position + row as u32, self.layout.heads)
+                .map_err(|_| Error::Invalid)?;
+        }
+        self.host.sub(span.offset, span.bytes).map_err(Error::from)
+    }
+    pub(in crate::flash) fn records(&self) -> Result<MappedRange<'a>> {
+        self.host.sub(self.layout.records.offset, self.layout.records.bytes).map_err(Error::from)
     }
     /// Use the admitted CPU token for a known-input row; the raw hidden
     /// source is still the actual target/previous-draft residual.

@@ -137,7 +137,7 @@ pub(super) fn publish(
     let targets = unsafe { window.target_tokens(vocab) }?;
     let mut drafts = [0; MAX_WINDOW];
     for (i, draft) in drafts.iter_mut().take(tail.generated as usize).enumerate() {
-        *draft = unsafe { tail.frame.as_ref().ok_or(Error::State)?.output(i as u32) }?.0;
+        *draft = unsafe { tail.parts[0].as_ref().ok_or(Error::State)?.output(i as u32) }?.0;
         if *draft >= vocab {
             return Err(Error::Invalid);
         }
