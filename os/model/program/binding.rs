@@ -135,7 +135,7 @@ impl InstalledProgram<'_> {
 
 /// Retain the recording in the owner's charged template storage.
 pub fn install<'a>(
-    key: TemplateKey,
+    _key: TemplateKey,
     recorded: &RecordedProgram<'_>,
     copies: &[CopySlot],
     storage: TemplateStorage<'a>,
@@ -146,7 +146,7 @@ pub fn install<'a>(
     };
     Ok(InstalledProgram {
         program,
-        template: ProgramTemplate::retain(key, recorded, copies, storage),
+        template: ProgramTemplate::retain(recorded, copies, storage),
     })
 }
 

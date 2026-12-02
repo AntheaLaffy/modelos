@@ -7,7 +7,6 @@ use super::{
 use crate::{
     gpu::Result,
     memory::state::transfer::MappedRange,
-    model::graph::TemplateKey,
 };
 
 /// The owner's separate CPU destinations for a retained Program.
@@ -21,7 +20,6 @@ pub struct TemplateStorage<'a> {
 /// A manifest records the embedded addresses that may move to another slot.
 /// The Step owner excludes live readers and retains the Mapping and producer leases.
 pub struct ProgramTemplate<'a> {
-    key: TemplateKey,
     original: RecordedProgram<'a>,
     patch_end: usize,
 }
@@ -30,7 +28,6 @@ impl<'a> ProgramTemplate<'a> {
     /// Retain sealed commands and their declared patch sites.
     /// Ordinary and worker COPY slots share the operand order given by copy_slots.
     pub fn retain(
-        key: TemplateKey,
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
         storage: TemplateStorage<'a>,
@@ -44,17 +41,12 @@ impl<'a> ProgramTemplate<'a> {
             relocations, recorded.relocations, recorded.worker_sites, copy_slots,
         );
         Self {
-            key,
             original: RecordedProgram {
                 descriptors, push_words, relocations,
                 ..*recorded
             },
             patch_end,
         }
-    }
-
-    pub fn key(&self) -> TemplateKey {
-        self.key
     }
 
     /// Copy immutable commands and relocate slot-local addresses before the

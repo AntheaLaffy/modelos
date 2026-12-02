@@ -705,7 +705,6 @@ struct Invocation {
         use crate::{
             gpu::program::{ProgramTemplate, Storage, TemplateStorage},
             memory::{state::transfer::MappedRange, Tier},
-            model::graph::{ShapeClassId, TemplateKey},
         };
         use core::cell::UnsafeCell;
         let mut owner = test_support::Owner::new();
@@ -747,11 +746,6 @@ struct Invocation {
         let mut saved_stage = [0; 8192];
         let mut saved_push = [0; 128];
         let mut relocations = [RelocationSlot::EMPTY; 16];
-        let key = TemplateKey {
-            image: target.object(),
-            shape: ShapeClassId(1),
-            pass: None, mask: 1,
-        };
         // The private descriptor upload also encodes a valid COPY packet.
         // It is not a patchable operand port, even when its slot and bytes match.
         let upload = super::super::relocation::sites(recorded.relocations)
@@ -768,7 +762,6 @@ struct Invocation {
                 recorded.push_words,
             );
         let template = ProgramTemplate::retain(
-            key,
             &recorded,
             &[copy],
             TemplateStorage {
@@ -805,7 +798,6 @@ struct Invocation {
         let done = template
             .prepare(&mut storage, (&[operands], &[]), false, false, &[], None)
             .unwrap();
-        assert_eq!(template.key(), key);
         assert_eq!(&storage.descriptor_bytes[..done.bytes], &before[..done.bytes]);
         assert_eq!(storage.push_words[23 + 4], operands.source as u32);
         assert_eq!(storage.push_words[23 + 8], operands.bytes);
@@ -830,7 +822,7 @@ struct Invocation {
     #[test]
     fn worker_binding_preserves_declared_identity_and_resolves_reconstructed_flags() {
         use crate::{gpu::program::{ProgramTemplate, Storage, TemplateStorage},
-            memory::{state::transfer::MappedRange, Tier}, model::graph::{ShapeClassId, TemplateKey}};
+            memory::{state::transfer::MappedRange, Tier}};
         use core::cell::UnsafeCell;
         let mut owner = test_support::Owner::new();
         let commands = owner.map_in(Tier::Ram, 0x600000000, 4096);
@@ -852,8 +844,7 @@ struct Invocation {
         let recorded = sequence.finish_template().unwrap();
         let mut saved_push = [0; 128];
         let mut saved_sites = [RelocationSlot::EMPTY; 16];
-        let template = ProgramTemplate::retain(TemplateKey { image: commands.object(),
-            shape: ShapeClassId(1), pass: None, mask: 1 }, &recorded, &[],
+        let template = ProgramTemplate::retain(&recorded, &[],
             TemplateStorage { descriptors: &mut [], push_words: &mut saved_push, relocations: &mut saved_sites });
         let new_first = unsafe { CoherentFlag::after_prepare(MappedRange::new(&commands, 1032, 4), 5) };
         let new_second = unsafe { CoherentFlag::after_prepare(MappedRange::new(&commands, 1036, 4), 7) };
@@ -883,7 +874,7 @@ struct Invocation {
                 },
             },
             memory::{state::transfer::MappedRange, Tier},
-            model::graph::{compose, Graph, Operand, Places, ShapeClassId, TemplateKey, Writer},
+            model::graph::{compose, Graph, Operand, Places, Writer},
         };
         use core::{cell::UnsafeCell, mem::MaybeUninit};
 
@@ -1135,18 +1126,12 @@ struct Invocation {
         let commands = &mut commands[..recording.push_words.len()];
         let mut retained = [MaybeUninit::uninit(); 64];
         let retained = RelocationSlot::initialize(&mut retained[..capacity]);
-        let key = TemplateKey {
-            image: input.object(),
-            shape: ShapeClassId(3),
-            pass: None, mask: 1,
-        };
         let storage = TemplateStorage {
             descriptors: source,
             push_words: commands,
             relocations: retained,
         };
         let template = ProgramTemplate::retain(
-            key,
             &recording,
             &ports[..2],
             storage,
@@ -1241,7 +1226,6 @@ struct Invocation {
         let mut worker_commands = [0; 256];
         let mut worker_sites = [RelocationSlot::EMPTY; 22];
         let worker_template = ProgramTemplate::retain(
-            key,
             &recording,
             &[ports[1], ports[2]],
             TemplateStorage {
