@@ -97,6 +97,55 @@ System NVMe and model virtio disks are file-backed QEMU devices.
 the missing BAR1 PDB/NVMe-domain route and owner-channel visibility handoff.
 The RAM queue is not a direct disk-to-VRAM runtime connection.
 
+The current host's IOMMU address width explains a concrete address mismatch in
+those logs. On 2026-12-02, the GPU is attached to `dmar1`; both
+`/sys/class/iommu/dmar*/intel-iommu/cap` read `e9de008cee690462` (MGAW 42,
+SAGAW 0x4). The rejected guest BAR range
+`0x380000000000..0x380800000000` exceeds the 42-bit DMA aperture
+`0..0x40000000000`; the host BAR1 itself is at `0xc000000000` and fits.
+QEMU 10.0.13's type1 backend passes the guest address to
+`VFIO_IOMMU_MAP_DMA`; its BAR warning is emitted after that ioctl fails,
+not by a guest page-table check. The retained Linux source's
+`drivers/vfio/vfio_iommu_type1.c::vaddr_get_pfns` does handle VM_PFNMAP,
+while `vfio_dma_do_map` rejects ranges outside the IOMMU aperture with EINVAL.
+This identifies an address-width mismatch; the retained log alone does not
+identify the precise running-kernel return site or establish that every
+lower-address BAR mapping would succeed. [QEMU's mapping path](https://github.com/qemu/qemu/blob/v10.0.0/hw/vfio/container.c#L164)
+and [BAR warning](https://github.com/qemu/qemu/blob/v10.0.0/hw/vfio/common.c#L517)
+are upstream references.
+
+The checked host runs `7.3.0-070300rc3-generic`, with command line
+`BOOT_IMAGE=/vmlinuz-7.3.0-070300rc3-generic root=/dev/mapper/ubuntu--vg-ubuntu--lv ro apparmor=0 crashkernel=2G-4G:320M,4G-32G:512M,32G-64G:1024M,64G-128G:2048M,128G-:4096M`.
+The type1 parameters are `allow_unsafe_interrupts=N`,
+`disable_hugepages=N`, `dma_entry_limit=65535`. No host kernel or firmware
+setting was changed. The local Linux source is not this running host kernel.
+The read-only host snapshot and original two-line BAR errors are retained at
+`/workspaces/.agent-state/coordinator/pod-agents/t-2129-bar1-route/evidence/`.
+
+Lowering the guest CPU's physical-address limit to 42 bits must be paired
+with rebuilding the named bootstrap's `bar2` parameter and publishing its
+single replacement Image. `eval/guest.py` currently exposes the host's
+46 physical bits; `kernels/capture/program.py::DEFAULTS` and the retained
+named bundle record `bar2=0x380000000000`. Changing only the launcher would
+violate `gpu/bootstrap/hardware.rs::Plan`'s actual-BAR/facts match. No launcher
+or Image change is included here. The current production RAM DMA mapper now
+rejects VRAM and disk locations, rather than posting their numeric offsets as
+RAM bus addresses. It does not grant a peer route.
+
+The GPU-side handoff remains missing as well: the live BAR1 instance block is
+named by `NV_VIRTUAL_FUNCTION_PRIV_FUNC_BAR1_BLOCK_LOW_ADDR/HIGH_ADDR`
+(`0xb80f60/0xb80f64`, Hopper `dev_vm.h`, inherited on Blackwell), not by the
+model's private channel PDB. NVIDIA's `kbusBar1InstBlkBind_GH100` binds those
+registers and waits for pending/outstanding to clear; `kbusPatchBar1Pdb_GSPCLIENT`
+uses GSP's `bar1PdeBase`. The retained domain metadata only carries the private
+VAS root, not exclusive BAR1 ownership or its walk format. Consequently the
+test Window cannot be promoted to a production Window by supplying that root.
+`Visibility` also still needs the GPU owner's ordered cache operation and
+completion; an NVMe CQ or CPU memory fence supplies neither. The host NVMe
+`01:00.0` is still the host-storage device bound to `nvme`; the launcher passes
+only GPU functions and uses file-backed disks. There is no passed-through
+NVMe domain to qualify or use for a hardware peer-DMA measurement in this setup.
+
 `PrpLists::storage_bytes(page, slots)` is the allocation/admission geometry:
 one controller page per live slot, not one page per queue. The platform reads
 CAP.MPSMIN for both queue alignment and this exact allocation. The last-slot

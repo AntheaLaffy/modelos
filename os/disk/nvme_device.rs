@@ -75,7 +75,10 @@ struct Ram;
 
 impl DmaAddress for Ram {
     fn bus(&self, location: Location, _bytes: u64, _device_writes: bool) -> Result<u64> {
-        Ok(location.address)
+        match location.tier {
+            Tier::Ram => Ok(location.address),
+            Tier::Vram | Tier::Disk => Err(Error::Invalid),
+        }
     }
 }
 
@@ -224,10 +227,18 @@ impl Disk {
         }
         let mmio = Mmio::bind(registers, length as usize).map_err(|_| Refusal::Invalid)?;
         let mut bar = Bar { mmio, bdf };
-        let cap = bar.mmio_capability().map_err(|code| {
-            report("capability", code);
-            code
-        })?;
+        let cap = bar
+            .mmio
+            .read32(0)
+            .and_then(|low| {
+                bar.mmio
+                    .read32(4)
+                    .map(|high| (high as u64) << 32 | low as u64)
+            })
+            .map_err(|_| {
+                report("capability", Refusal::Invalid);
+                Refusal::Invalid
+            })?;
         // CAP.MPSMIN is the same geometry Configure will admit. Queue/data
         // DMA must already obey it before any enable or command publication.
         let page_bytes = 1u64 << (12 + ((cap >> 48) & 15));
@@ -380,22 +391,6 @@ impl Disk {
     }
 }
 
-impl Bar {
-    /// The controller's capability register, read once before the queues are
-    /// bound because the doorbell stride comes from it.
-    fn mmio_capability(&mut self) -> core::result::Result<u64, Refusal> {
-        let low = self.mmio.read32(0).map_err(|_| {
-            unsafe { report("cap_low", Refusal::Invalid) };
-            Refusal::Invalid
-        })? as u64;
-        let high = self.mmio.read32(4).map_err(|_| {
-            unsafe { report("cap_high", Refusal::Invalid) };
-            Refusal::Invalid
-        })? as u64;
-        Ok(low | (high << 32))
-    }
-}
-
 impl Disk {
     /// The disk's length in bytes.
     pub(crate) fn capacity(&self) -> u64 {
@@ -427,5 +422,35 @@ impl BlockQueue for Disk {
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
         self.queue.poll()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ram_dma_never_turns_a_vram_offset_into_a_bus_address() {
+        for device_writes in [false, true] {
+            for address in [0, 0x1000, 0x1_0000_1000] {
+                assert_eq!(
+                    Ram.bus(
+                        Location {
+                            tier: Tier::Ram,
+                            address
+                        },
+                        4096,
+                        device_writes
+                    ),
+                    Ok(address)
+                );
+                for tier in [Tier::Vram, Tier::Disk] {
+                    assert_eq!(
+                        Ram.bus(Location { tier, address }, 4096, device_writes),
+                        Err(Error::Invalid)
+                    );
+                }
+            }
+        }
     }
 }
