@@ -1303,9 +1303,6 @@ impl<'c> Resources<'c> {
         for i in 0..SLOTS {
             self.slots.add(i).write(Allocation::new());
         }
-        for i in 0..self.depth {
-            self.flights.add(i).write(Flight::FREE);
-        }
         for i in 0..self.copy_capacity {
             self.copies.add(i).write(DmaCopy {
                 source: 0,

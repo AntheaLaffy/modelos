@@ -505,9 +505,6 @@ impl<'c> Upload<'c> {
         for i in 0..self.map_count {
             self.slots.add(i).write(Allocation::new());
         }
-        for i in 0..self.depth {
-            self.flights.add(i).write(Flight::FREE);
-        }
         self.command =
             Some(MemoryRegion::allocate(4, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
         // Distinct original RAM Objects and newly charged device Objects.
@@ -642,9 +639,6 @@ impl<'c> Upload<'c> {
         self.copies = base.add(copies).cast();
         self.flights = base.add(flights).cast();
         self.slots.write(Allocation::new());
-        for i in 0..self.depth {
-            self.flights.add(i).write(Flight::FREE);
-        }
         for (i, mapping) in external.iter().enumerate() {
             self.refs.add(1 + i).write(*mapping);
         }
@@ -778,9 +772,6 @@ impl Upload<'static> {
             Err(error) => return Err((error, Some(taken))),
         };
         self.id = id;
-        for i in 0..self.depth {
-            self.flights.add(i).write(Flight::FREE);
-        }
         self.taken = Some(taken);
         let live = match self.live() {
             Ok(live) => live,

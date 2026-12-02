@@ -235,9 +235,6 @@ impl Acceptance {
         for i in 0..MAPS {
             self.slots.add(i).write(Allocation::new());
         }
-        for i in 0..self.depth {
-            self.flights.add(i).write(Flight::FREE);
-        }
         let push = self
             .layout
             .push_words
