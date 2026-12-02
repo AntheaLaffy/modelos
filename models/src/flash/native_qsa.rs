@@ -483,31 +483,26 @@ impl super::Model<'_> {
             let blocks = u64::from(state.running.pooled_rows);
             let pooled = self.bank_operand(p.bank, state.running.pooled, blocks * u64::from(g.idx_dim) * 4)?;
             let dead = self.bank_operand(p.bank, state.running.dead, u64::from(g.idx_dim) * 4)?;
-            let rows = u64::from(p.rows);
             let capacity = u64::from(g.index_capacity().ok_or(Error::Bounds)?);
-            let query = p.query.head(rows * u64::from(g.idx_heads) * u64::from(g.idx_dim) * 4)?;
-            let steps = p.steps.head(rows * 16)?;
-            let scores = p.scores.head(rows * blocks * 4)?;
-            let ids = p.ids.head(rows * capacity * 4)?;
             let score = Scores {
                 pooled: pooled.address(),
                 dead: dead.address(),
-                query: query.address(),
-                steps: steps.address(),
+                query: p.query.address(),
+                steps: p.steps.address(),
                 rows: p.rows,
                 max_blocks: blocks,
-                output: scores.address(),
+                output: p.scores.address(),
                 early_exit: true,
                 slots: ScoreRows::default(),
             }
             .parameters();
             sink(score.call_with(roles[3], [256, 1, 1], [256, 1, 1], 0))?;
             let top = TopK {
-                scores: scores.address(),
-                steps: steps.address(),
+                scores: p.scores.address(),
+                steps: p.steps.address(),
                 max_blocks: blocks,
                 capacity,
-                output: ids.address(),
+                output: p.ids.address(),
             }
             .parameters();
             let mut call = top.call_with(roles[4], [8, p.rows, 1], [1024, 1, 1], 0);
@@ -533,7 +528,6 @@ impl super::Model<'_> {
         let state = super::state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| Error::Invalid)?;
         let r = state.running;
-        let rows = u64::from(p.rows);
         let width = u64::from(g.idx_dim);
         let blocks = u64::from(r.pooled_rows);
         let tail_bytes = u64::from(state.index_block - 1) * width * 4;
@@ -541,11 +535,6 @@ impl super::Model<'_> {
         let dead = self.bank_operand(p.bank, r.dead, width * 4)?;
         let pooled = self.bank_operand(p.bank, r.pooled, blocks * width * 4)?;
         let block_positions = self.bank_operand(p.bank, r.block_position, 4)?;
-        let key = p.key.head(rows * width * 4)?;
-        let query = p.query.head(rows * u64::from(g.idx_heads) * width * 4)?;
-        let steps = p.steps.head(rows * 4 * 4)?;
-        let positions = p.positions.head(rows * u64::from(g.idx_heads) * 4)?;
-        let snapshot = p.snapshot.head(tail_bytes)?;
         let gamma = |role| {
             let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;
             modelos_core::image::retained_range(operands, w.data, width * 4)
@@ -575,7 +564,7 @@ impl super::Model<'_> {
             max_pos: rot.max_pos,
         };
         let copy = Snapshot {
-            output: snapshot.address(),
+            output: p.snapshot.address(),
             input: tail.address(),
             vectors: tail_bytes / 16,
         }
@@ -587,8 +576,8 @@ impl super::Model<'_> {
             0,
         ))?;
         let append = IndexAppend {
-            input: key.address(),
-            positions: steps.address(),
+            input: p.key.address(),
+            positions: p.steps.address(),
             position_stride: 4,
             steps: p.rows,
             first: 0,
@@ -606,15 +595,15 @@ impl super::Model<'_> {
         .parameters();
         sink(append.call_with(roles[1], [1, 1, 1], [256, 1, 1], 0))?;
         let norm = NormRope {
-            input: query.address(),
+            input: p.query.address(),
             input_stride: g.idx_dim,
             gamma: query_gamma.address(),
-            output: query.address(),
+            output: p.query.address(),
             columns: g.idx_dim,
             rotated: g.rope_dims,
             epsilon: g.eps.to_bits(),
             scaling,
-            positions: positions.address(),
+            positions: p.positions.address(),
             mrope: 0,
             table,
         }
@@ -731,23 +720,17 @@ impl super::Model<'_> {
             pool.page_table_va,
             u64::from(pool.logical_pages) * 4,
         )?;
-        let key = p.key.head(u64::from(p.rows) * u64::from(width) * 4)?;
-        let value = p.value.head(key.bytes())?;
-        let positions = p
-            .positions
-            .head(u64::from(p.rows) * u64::from(g.kv_heads) * 4)?;
-        let steps = p.steps.head(u64::from(p.rows) * 16)?;
 
         let norm = NormRope {
-            input: key.address(),
+            input: p.key.address(),
             input_stride: g.head_dim,
             gamma: gamma.address(),
-            output: key.address(),
+            output: p.key.address(),
             columns: g.head_dim,
             rotated: g.rope_dims,
             epsilon: g.eps.to_bits(),
             scaling,
-            positions: positions.address(),
+            positions: p.positions.address(),
             mrope: 0,
             table,
         }
@@ -756,7 +739,7 @@ impl super::Model<'_> {
             norm
                 .call_with(roles[0], [p.rows * g.kv_heads, 1, 1], [256, 1, 1], 0),
         )?;
-        for r in [key, value] {
+        for r in [p.key, p.value] {
             let fwht = Fwht {
                 input: r.address(),
                 output: r.address(),
@@ -777,9 +760,9 @@ impl super::Model<'_> {
             key_scale: key_scale.address(),
             value_scale: value_scale.address(),
             page_table: pages.address(),
-            steps: steps.address(),
-            current_key: key.address(),
-            current_value: value.address(),
+            steps: p.steps.address(),
+            current_key: p.key.address(),
+            current_value: p.value.address(),
             heads: g.kv_heads,
             dimension: g.head_dim,
             page_size: pool.page_size,
@@ -905,28 +888,15 @@ impl super::Model<'_> {
             let key_scale = self.bank_operand(p.bank, s.key_scale, pool_bytes / 32)?;
             let value_scale = self.bank_operand(p.bank, s.value_scale, pool_bytes / 32)?;
             let pages = self.bank_operand(p.bank, s.page_table_va, u64::from(s.logical_pages) * 4)?;
-            let capacity = g.index_capacity().ok_or(Error::Bounds)?;
             let chunks = capacity.div_ceil(64);
-            let stride = attention_scratch_floats(g.heads, g.head_dim, capacity)?;
-            let n = u64::from(p.rows) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
-            let query = p.query.head(n)?;
-            let query_gate = p.query_gate.head(n * 2)?;
-            let steps = p.steps.head(u64::from(p.rows) * 16)?;
-            let ids = p.ids.head(u64::from(p.rows) * u64::from(capacity) * 4)?;
-            let scratch_bytes = stride
-                .checked_mul(u64::from(p.rows))
-                .and_then(|n| n.checked_mul(4))
-                .ok_or(Error::Bounds)?;
-            let scratch = p.scratch.head(scratch_bytes)?;
-            let attention = p.attention.head(n)?;
-            let output = p.output.head(n)?;
 
-            let accumulators = scratch.address();
+            let stride = scratch / 4;
+            let accumulators = p.scratch.address();
             let maxima =
                 accumulators + u64::from(chunks) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
             let sums = maxima + u64::from(chunks) * u64::from(g.heads) * 4;
             let part = Chunks {
-                query: query.address(),
+                query: p.query.address(),
                 pools: Pools {
                     storage: HostPools {
                         key_q8: key.address(),
@@ -937,8 +907,8 @@ impl super::Model<'_> {
                     },
                     page_table: pages.address(),
                 },
-                ids: ids.address(),
-                steps: steps.address(),
+                ids: p.ids.address(),
+                steps: p.steps.address(),
                 kv_heads: g.kv_heads,
                 page_size: s.page_size,
                 scale: 0x3d800000,
@@ -959,8 +929,8 @@ impl super::Model<'_> {
                 maxima,
                 sums,
                 chunks,
-                steps: steps.address(),
-                output: attention.address(),
+                steps: p.steps.address(),
+                output: p.attention.address(),
                 scratch_stride: stride,
             }
             .parameters();
@@ -970,8 +940,8 @@ impl super::Model<'_> {
             )?;
             let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
             let fwht = Fwht {
-                input: attention.address(),
-                output: attention.address(),
+                input: p.attention.address(),
+                output: p.attention.address(),
                 rows: u64::from(vectors),
                 scale: 0x3d800000,
             }
@@ -981,9 +951,9 @@ impl super::Model<'_> {
                     .call_with(roles[2], [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0),
             )?;
             let gate = Gate {
-                attention: attention.address(),
-                query_gate: query_gate.address(),
-                output: output.address(),
+                attention: p.attention.address(),
+                query_gate: p.query_gate.address(),
+                output: p.output.address(),
                 heads: vectors,
                 dimension: g.head_dim,
             }
