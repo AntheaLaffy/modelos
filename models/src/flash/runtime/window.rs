@@ -86,6 +86,7 @@ impl<'a> FlashSlot<'a> {
         let round = PromptRound {
             batch,
             banked,
+            device_plan: false,
             operands,
             request,
             bank,
@@ -256,7 +257,12 @@ impl<'a> FlashSlot<'a> {
         };
         let model = self.model();
         let layers = model.experts().layers() as usize;
-        let helpers = self.cpu.as_ref().map_or(0, CpuRings::helpers);
+        r.device_plan = self.resident.as_ref().is_some_and(|cache| cache.complete())
+            && (0..layers as u32).all(|layer| unsafe {
+                self.composition.unwrap().join_bank().layer(layer).strategy
+                    == modelos_core::model::join::Strategy::Resident
+            });
+        let helpers = if r.device_plan { 0 } else { self.cpu.as_ref().map_or(0, CpuRings::helpers) };
         if layers == 0 || layers > MAX_LAYERS {
             return Err(Error::Capacity);
         }
@@ -326,6 +332,7 @@ impl<'a> FlashSlot<'a> {
             let [h, tables, x_ready] = &flags[l];
             plans[l].write(GroupPlan {
                 layer: l as u32,
+                device_plan: r.device_plan,
                 table: c.host(HostBuffer::GroupCounts)?,
                 routed: ymiss,
                 slots: c.host(HostBuffer::Slots)?,
@@ -357,10 +364,14 @@ impl<'a> FlashSlot<'a> {
         // The walk's Op waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let rows = Rows { first: 0, count: r.rows };
-        let producer = unsafe { Producer::after_prepare(word(roles.seq.va)?, 1) }?;
-        let release = unsafe { Release::after_prepare(word(roles.flag.va)?, layers as u32) }?;
+        let producer = if r.device_plan { Producer::NONE } else {
+            unsafe { Producer::after_prepare(word(roles.seq.va)?, 1) }?
+        };
+        let release = unsafe {
+            Release::after_prepare(word(roles.flag.va)?, if r.device_plan { 1 } else { layers as u32 })
+        }?;
         self.walk_round = self.walk_round.wrapping_add(1);
-        let args = u64::from(self.walk_round) << 16 | layers as u64;
+        let args = u64::from(self.walk_round) << 16 | if r.device_plan { 0 } else { layers as u64 };
         nodes[1] = Node {
             device: 1,
             op: Op::Cpu { kernel: ROUND, args, rows, producer, release },

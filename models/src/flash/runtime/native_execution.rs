@@ -45,7 +45,7 @@ pub struct NativeExecutionLayout {
     window_device: Span,
     mtp_host: Span,
     mtp_device: Span,
-    commands: [[Span; 3]; 4],
+    commands: [[Span; 3]; 5],
     recovery_host: Span,
     versions: Span,
     history_host: Span,
@@ -98,7 +98,7 @@ impl NativeExecutionLayout {
         // Front and full MTP Programs outlive individual Steps. Their
         // coherent command storage is separate from mutable MTP row data and
         // the shared staging used by body, save and Commit passes.
-        let mut commands = [[Span::default(); 3]; 4];
+        let mut commands = [[Span::default(); 3]; 5];
         {
             for (pass, commands) in commands.iter_mut().enumerate() {
                 if pass < 2 && mtp.is_none() { continue; }

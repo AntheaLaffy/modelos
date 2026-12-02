@@ -222,6 +222,8 @@ pub struct Part<'p> {
 /// The plan and its membership arrays may be discarded after recording.
 /// Mappings and exchange flags retain their independent Program lifetime.
 pub struct GroupPlan<'plan, 'a, 'image> {
+    /// The whole dictionary is resident; only the device plans its groups.
+    pub device_plan: bool,
     pub layer: u32,
     /// The retained Live table this plan names, not a host pointer in the graph.
     pub table: MappedRange<'a>,
@@ -437,8 +439,13 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         let exchange = self
             .plans
             .iter()
-            .find(|p| p.layer == layer)
+            .find(|p| p.layer == layer && !p.device_plan)
             .and_then(|p| p.exchange);
+        if op == "native_ple" {
+            if let Some(plan) = self.plans.first().filter(|p| p.device_plan) {
+                sequence.wait_external(plan.exchange.as_ref().unwrap().x)?;
+            }
+        }
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut *sequence, call);
         match op {
             "native_mtp_hc" => {
@@ -773,6 +780,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
+            "resident_plan" if self.plans.iter().any(|p| p.layer == layer && !p.device_plan) => Ok(()),
             "resident_plan" => self.model.resident_plan_calls(
                 &super::native_moe::PlanInput {
                     layer,
@@ -1384,6 +1392,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 a.wide(u64::from(rows));
                 sink(a.call_with(ROUTE_KERNEL, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
             }
+            "route_readback" if self.plans.iter().any(|p| p.layer == layer && p.device_plan) => Ok(()),
             "route_readback" | "expert_input_readback" => {
                 copy_range(range(0)?, range(1)?, &mut *sequence).map(|_| ())
             }
@@ -1397,7 +1406,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
                 match p.ops {
                     [ExpertOp::Native { groups, work }] => {
-                        sequence.wait_external(cpu.tables)?;
+                        if !p.device_plan { sequence.wait_external(cpu.tables)?; }
                         self.model.native_grouped_calls(groups, work, &mut |call| {
                             self.model.record_call(self.registry, &mut *sequence, call)
                         })?

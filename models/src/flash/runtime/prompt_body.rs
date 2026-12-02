@@ -363,6 +363,7 @@ impl<'a> FlashSlot<'a> {
             let [h, tables, x] = &flags[l];
             plans[l].write(GroupPlan {
                 layer: l as u32,
+                device_plan: false,
                 table: c.host(HostBuffer::GroupCounts)?,
                 routed: c.host(HostBuffer::Routed)?,
                 slots: c.host(HostBuffer::Slots)?,

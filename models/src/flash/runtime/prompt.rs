@@ -40,11 +40,11 @@ pub(super) struct ProgramShape {
     groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
 }
 impl Phase {
-    fn retained(self) -> Option<usize> {
+    fn retained(self, device_plan: bool) -> Option<usize> {
         match self {
             Self::NativeFront => Some(0),
             Self::NativeDraft => Some(1),
-            Self::Body => Some(2),
+            Self::Body => Some(if device_plan { 4 } else { 2 }),
             Self::NativeCommit => Some(3),
             _ => None,
         }
@@ -53,6 +53,7 @@ impl Phase {
 pub(super) struct PromptRound<'a> {
     batch: &'a [Work],
     banked: Option<native_batch::NativeBatch>,
+    device_plan: bool,
     operands: &'a [&'a Mapping],
     request: usize,
     bank: usize,
@@ -254,6 +255,7 @@ impl<'a> FlashSlot<'a> {
         let round = PromptRound {
             batch,
             banked: None,
+            device_plan: false,
             operands,
             request,
             bank,
@@ -343,7 +345,7 @@ impl<'a> FlashSlot<'a> {
     pub(in crate::flash::runtime) fn reclaim_prompt_program(&mut self) -> Result<()> {
         if self.program.is_some() {
             self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
-            let pass = self.native.as_ref().and_then(|round| round.phase.retained());
+            let pass = self.native.as_ref().and_then(|round| round.phase.retained(round.device_plan));
             let program = self.program.take().unwrap();
             if let Some(pass) = pass {
                 self.retained_programs[pass] = Some(program);
@@ -386,7 +388,7 @@ impl<'a> FlashSlot<'a> {
             return node(nodes, 2, Op::Move { plan: unsafe { &*copy_plan } });
         }
         let copied = Some(&copied);
-        let pass = round.phase.retained();
+        let pass = round.phase.retained(round.device_plan);
         let shape = ProgramShape {
             rows: if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) { 1 } else { round.rows },
             self_commit: round.window.is_some_and(|window| window.self_commits()),
@@ -946,6 +948,13 @@ impl<'a> FlashSlot<'a> {
         self.reclaim_prompt_program()?;
         let r = self.native.as_mut().ok_or(Error::State)?;
         unsafe { self.filler.ok_or(Error::State)?.finish_prompt_inputs() }?;
+        if r.device_plan {
+            let model = self.model.ok_or(Error::State)?;
+            let error = ram_view(self.mappings, model.live().roles.plan_err.va, 4)?;
+            if unsafe { &*error.cast::<AtomicU32>() }.swap(0, core::sync::atomic::Ordering::AcqRel) != 0 {
+                return Err(Error::Engine);
+            }
+        }
         if publish && r.owned && r.banked.is_some() {
             self.publish_native_batch(out)?;
         } else if publish && r.owned {

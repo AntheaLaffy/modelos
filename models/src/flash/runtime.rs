@@ -170,9 +170,9 @@ pub(crate) struct FlashSlot<'a> {
     program: Option<Compiled<'a, 'a>>,
     /// Body, Commit and the two MTP passes retain charged command storage.
     /// A bank change replaces that pass after all earlier readers drained.
-    retained_programs: [Option<Compiled<'a, 'a>>; 4],
-    retained_shapes: [Option<prompt::ProgramShape>; 4],
-    retained_storage: [Option<Storage<'a>>; 4],
+    retained_programs: [Option<Compiled<'a, 'a>>; 5],
+    retained_shapes: [Option<prompt::ProgramShape>; 5],
+    retained_storage: [Option<Storage<'a>>; 5],
     /// The CPU rings the activation gave this slot, device 1 of the round's
     /// Step: the walk's, where each round's per-layer walks run
     /// (`flash::walk`), and the helpers', which compute the CPU share with
@@ -393,9 +393,9 @@ impl<'a> FlashSlot<'a> {
             mappings,
             pool_mappings: Some(pool_mappings),
             program: None,
-            retained_programs: [const { None }; 4],
-            retained_shapes: [None; 4],
-            retained_storage: [const { None }; 4],
+            retained_programs: [const { None }; 5],
+            retained_shapes: [None; 5],
+            retained_storage: [const { None }; 5],
             uploaded: core::cell::Cell::new(false),
             native: None,
             draft_outcome: None,

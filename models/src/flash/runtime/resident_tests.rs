@@ -52,6 +52,7 @@ fn a_slot_reads_the_current_table_and_only_a_filled_slot_is_resident() {
     }
     let sources =
         unsafe { ResidentSources::after_activation(&model, &cells, &offsets, 2, &[]) }.unwrap();
+    assert!(!sources.complete());
     assert_eq!(sources.slot(0, 0).unwrap(), Some(0));
     assert_eq!(sources.slot(0, experts - 1).unwrap(), Some(1));
     assert_eq!(sources.slot(0, 1).unwrap(), None);
@@ -64,6 +65,12 @@ fn a_slot_reads_the_current_table_and_only_a_filled_slot_is_resident() {
     assert_eq!(sources.slot(0, 0).unwrap(), None);
     assert_eq!(sources.slot(layers, 0).err(), Some(Error::Invalid));
     assert_eq!(sources.slot(0, experts).err(), Some(Error::Invalid));
+    for cell in &cells { unsafe { cell.get().write(0) }; }
+    assert!(sources.complete());
+    unsafe { cells[entries - 1].get().write(2) };
+    assert!(!sources.complete(), "an unfilled slot keeps the host planner");
+    unsafe { cells[entries - 1].get().write(1) };
+    assert!(sources.complete());
 }
 
 #[test]

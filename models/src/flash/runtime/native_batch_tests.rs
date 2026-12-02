@@ -13,6 +13,7 @@ fn round<'a>(
     PromptRound {
         batch,
         banked: Some(plan),
+        device_plan: false,
         operands,
         request: g.request,
         bank: g.bank,

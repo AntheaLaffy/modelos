@@ -32,7 +32,7 @@
 //! copies the table up; GPU group pointers use the
 //! immutable offset table, not the largest blob's stride.
 mod join;
-use modelos_core::model::join::{Bank, Strategy};
+use modelos_core::model::join::Bank;
 pub mod prompt;
 
 use core::{
@@ -1304,8 +1304,6 @@ pub(crate) struct Walk<'a> {
     flag: *const AtomicU32,
     flag_a: *const AtomicU32,
     flag_b: *const AtomicU32,
-    /// Set by the device plan when a routed Expert was not resident to it.
-    plan_err: *const AtomicU32,
     x: *const f32,
     ymiss: *mut f32,
     top_k: u32,
@@ -1438,7 +1436,6 @@ impl<'a> Walk<'a> {
             flag: view(roles.flag.va, 4)?.cast(),
             flag_a: view(roles.flag_a.va, 4)?.cast(),
             flag_b: view(roles.flag_b.va, 4)?.cast(),
-            plan_err: view(roles.plan_err.va, 4)?.cast(),
             x: view(roles.x.va, roles.x.bytes)?.cast(),
             ymiss: view(roles.ymiss.va, roles.ymiss.bytes)?.cast(),
             top_k: live.top_k,
@@ -1885,21 +1882,6 @@ impl Walk<'_> {
                 &priority[..priorities],
             )
         }?;
-        // A layer the policy leaves to the device is planned: the resident
-        // plan kernel wrote its groups before this doorbell, and a routed
-        // Expert it could not place (`plan_err`) sends the layer back to the
-        // host plan below, which overwrites the whole table. Every layer
-        // reads and clears the word, so the next layer's kernel finds it clean.
-        let failed = unsafe { &*self.plan_err }.swap(0, Ordering::AcqRel) != 0;
-        if policy.strategy == Strategy::Resident && !failed {
-            fence(Ordering::SeqCst);
-            unsafe {
-                (*self.flag_a).store(step + 1, Ordering::Release);
-                (*self.flag_b).store(step + 1, Ordering::Release);
-            }
-            self.mark(step, 5, 0);
-            return Ok(());
-        }
         let mut misses = [0u32; MAX_MISSES];
         let (groups, mut entries, mut missed) = unsafe {
             join::resident_rows(

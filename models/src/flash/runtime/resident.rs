@@ -46,6 +46,12 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
             mappings,
         })
     }
+    pub(super) fn complete(&self) -> bool {
+        self.table.iter().all(|slot| {
+            let slot = unsafe { slot.get().read_volatile() };
+            slot >= 0 && (slot as u32) < self.filled
+        })
+    }
     pub fn slot(&self, layer: u32, expert: u32) -> Result<Option<u32>> {
         if layer >= self.model.experts().layers() || expert >= self.model.experts().experts() {
             return Err(Error::Invalid);
