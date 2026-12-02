@@ -170,7 +170,7 @@ fn exercise(record: bool, whole: bool) {
     let mut slots = Vec::new();
     let mut banks = Vec::new();
     let sources: Vec<_> = if record {
-        model.programs().map(Result::unwrap).collect()
+        directory.programs().map(Result::unwrap).collect()
     } else {
         Vec::new()
     };

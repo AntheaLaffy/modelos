@@ -53,7 +53,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
     let mut templates = Vec::new();
     let mut max_local = 16;
     let sources: Vec<_> = if record {
-        model.programs().map(Result::unwrap).collect()
+        directory.programs().map(Result::unwrap).collect()
     } else {
         Vec::new()
     };

@@ -7,7 +7,7 @@ use core::fmt::Write;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{Error, Result},
-    image::{NativeBinding, Program},
+    image::NativeBinding,
 };
 
 /// A borrowed, checked tensor. Its GPU address is derived by the common
@@ -135,10 +135,6 @@ impl<'a> Model<'a> {
     pub fn facts(&self) -> modelos_core::image::Header {
         self.schema.facts()
     }
-    pub fn programs(&self) -> impl Iterator<Item = modelos_core::image::Result<Program<'a>>> + '_ {
-        self.binding.directory().programs()
-    }
-
     pub(crate) fn directory(&self) -> modelos_core::image::NativeDirectory<'a> {
         *self.binding.directory()
     }
@@ -152,9 +148,6 @@ impl<'a> Model<'a> {
     }
     pub fn final_norm(&self) -> Result<Tensor<'a>> {
         self.tensor(b"model.norm.weight")
-    }
-    fn fp4(&self, base: &str) -> Result<Nvfp4<'a>> {
-        self.fp4_with(&mut |n| self.tensor(n.as_bytes()), base)
     }
     fn fp4_with(
         &self,
@@ -189,7 +182,7 @@ impl<'a> Model<'a> {
         })
     }
     pub fn head(&self) -> Result<Nvfp4<'a>> {
-        self.fp4("lm_head")
+        self.fp4_with(&mut |n| self.tensor(n.as_bytes()), "lm_head")
     }
     pub fn layer(&self, index: u32) -> Result<Layer<'a>> {
         let kind = self.schema.layer(index)?;
