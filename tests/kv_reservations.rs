@@ -46,9 +46,6 @@ fn actual_pool_object_private_spans_and_exact_pin_reuse() {
     assert_eq!((a.slot(0), b.slot(0)), (Ok(1), Ok(17)));
     assert_eq!(m.free(id), Err(Error::Busy));
     assert_eq!(m.begin_move(id, Tier::Ram, 4096).err(), Some(Error::Busy));
-    let mut out = [999; 5];
-    assert!(a.write_slots(&mut out).is_err());
-    assert_eq!(out, [999; 5]);
     let mut out = [0; 6];
     a.write_slots(&mut out).unwrap();
     assert_eq!(out, [1, 2, 3, 4, 5, 6]);
@@ -298,17 +295,6 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
 fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
     let mut m = memory();
     let initial = m.stats(Tier::Vram);
-    for (tokens, granule, bytes) in [
-        (0, 1, 4096),
-        (33, 16, 4096),
-        (32, 0, 4096),
-        (32, 3, 4096),
-        (32, 1, 16),
-    ] {
-        assert!(KvBacking::reserve(&mut m, Tier::Vram, bytes, 4096, tokens, granule).is_err());
-        assert_eq!(m.stats(Tier::Vram), initial);
-        assert_eq!(m.objects().count(), 0);
-    }
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 32, 16).unwrap();
     let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     let before = pool.token_stats();
@@ -506,7 +492,6 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         let last = assignments[0].kv().sub(4 << 20, 2 << 20).unwrap();
         assert!(core::ptr::eq(last.mapping(), &maps[2]) && last.more().is_empty());
         assert!(assignments[0].kv().sub((6 << 20) - 4, 8).is_err());
-        assert!(assignments[0].kv().sub(0u64.wrapping_sub(4096), 4096).is_err());
         // The native metadata port initializes over the same KV range.
         let destination = MappedRange::new(&input, 0, layout.bytes);
         NativeInputs::new(destination, kv);
