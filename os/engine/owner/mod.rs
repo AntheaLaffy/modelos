@@ -86,7 +86,7 @@ impl Gpu<'_> {
     pub fn submit_batch(
         &mut self,
         instance: u64,
-        live: u32,
+        _live: u32,
         phase: Phase,
         work: &mut [Work],
         _output: &mut [u32],
@@ -96,66 +96,40 @@ impl Gpu<'_> {
         let Some(native) = self.native.as_ref() else {
             return Err(Error::Engine);
         };
-        let passes = native.program_pass_count();
-        if passes != 0 {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            if self.program_demands.is_empty() {
-                crate::log::note(
-                    b"ROLE_PROGRAM_PLANNING instance=",
-                    &[
-                        (b"", instance),
-                        (b" requests=", work.len() as u64),
-                    ],
-                );
-            }
-            self.resize_program_facts(passes)?;
-            // Planning borrows both slices only while it copies the selected
-            // facts to the owner's Planner. Return their storage on every path.
-            let mut demands = core::mem::take(&mut self.program_demands);
-            let mut limits = core::mem::take(&mut self.program_limits);
-            let planned: Result<_> = (|| {
-                let (demand_count, budget) = self
-                    .native
-                    .as_ref()
-                    .ok_or(Error::State)?
-                    .program_facts(phase, work, ready, &mut demands, &mut limits)?;
-                let snapshot = ReadySnapshot {
-                    ready_requests: ready,
-                    pass_demands: demands.get(..demand_count).ok_or(Error::Capacity)?,
-                };
-                self.plan_program_batch(&snapshot, budget)?;
-                Ok(())
-            })();
-            self.program_demands = demands;
-            self.program_limits = limits;
-            planned?;
-            let selected = self.program_planner.as_ref().unwrap().intent()?.select(work, ready);
-            return self.post_gpu(phase, &work[..selected]).map(|done| (selected, done));
+        let passes = native.program_pass_count().max(1);
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if self.program_demands.is_empty() {
+            crate::log::note(
+                b"ROLE_PROGRAM_PLANNING instance=",
+                &[
+                    (b"", instance),
+                    (b" requests=", work.len() as u64),
+                ],
+            );
         }
-        let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
-        let decodes = work.len() as u32 - prompts;
-        let left = work
-            .iter()
-            .filter(|w| w.position < w.count)
-            .map(|w| w.count - w.position)
-            .max()
-            .unwrap_or(0);
-        let native = self.native.as_mut().ok_or(Error::State)?;
-        let shape = native.shape();
-        let round = if live > 1 && shape.slots > 0 {
-            crate::engine::policy::StepRound::Slots
-        } else {
-            crate::engine::policy::prompt_round(
-                self.table,
-                shape.window,
-                shape.prefill,
-                prompts,
-                decodes,
-                left,
-            )
-        };
-        native.plan_round(round);
-        self.post_gpu(phase, work).map(|done| (work.len(), done))
+        self.resize_program_facts(passes)?;
+        // Planning borrows both slices only while it copies the selected
+        // facts to the owner's Planner. Return their storage on every path.
+        let mut demands = core::mem::take(&mut self.program_demands);
+        let mut limits = core::mem::take(&mut self.program_limits);
+        let planned: Result<_> = (|| {
+            let (demand_count, budget) = self
+                .native
+                .as_ref()
+                .ok_or(Error::State)?
+                .program_facts(phase, work, ready, &mut demands, &mut limits)?;
+            let snapshot = ReadySnapshot {
+                ready_requests: ready,
+                pass_demands: demands.get(..demand_count).ok_or(Error::Capacity)?,
+            };
+            self.plan_program_batch(&snapshot, budget)?;
+            Ok(())
+        })();
+        self.program_demands = demands;
+        self.program_limits = limits;
+        planned?;
+        let selected = self.program_planner.as_ref().unwrap().intent()?.select(work, ready);
+        self.post_gpu(phase, &work[..selected]).map(|done| (selected, done))
     }
     pub fn release(&mut self, w: Work) -> Result<()> {
         self.native.as_mut().ok_or(Error::State)?.release(w)

@@ -133,23 +133,6 @@ impl<'a> FlashSlot<'a> {
         };
         Ok((flag, unsafe { core::ptr::addr_of!((*at).declared) }))
     }
-    /// Capability only; the owner's policy still chooses this Step's round.
-    pub(super) fn composed_rows(&self) -> u32 {
-        let Some(request) = self.requests.iter().flatten().next() else {
-            return 0;
-        };
-        let mut work = request.work;
-        work.position = request.frontier;
-        work.count = 1;
-        if self
-            .composed_for(&[work], modelos_core::engine::policy::StepRound::Prefill, self.single_request(&[work]))
-            .unwrap_or(false)
-        {
-            self.composition.unwrap().layout().rows
-        } else {
-            0
-        }
-    }
     /// Compose initial or resumed prompt prefixes with known next tokens.
     /// A window supplies the final input's sampling.
     pub(super) fn composed_for(

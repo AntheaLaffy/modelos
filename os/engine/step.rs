@@ -590,8 +590,8 @@ impl<'a> Gpu<'a> {
         budget: TokenBudget<'_>,
     ) -> Result<()> {
         let native = self.native.as_ref().ok_or(Error::State)?;
-        let slots = native.program_slots().ok_or(Error::State)?;
-        let slot = slots.reserve().ok_or(Error::State)?;
+        let slot = native.program_slots().map(|slots| slots.reserve().ok_or(Error::State))
+            .transpose()?;
         let entries = self.capacity;
         let passes = entries
             .checked_mul(budget.passes.len())
@@ -603,7 +603,7 @@ impl<'a> Gpu<'a> {
             _ => self.program_planner.insert(Planner::new(entries, passes)?),
         };
         planner.plan_next(ready, budget)?;
-        self.planned_slot = Some(slot);
+        self.planned_slot = slot;
         Ok(())
     }
 
@@ -616,17 +616,10 @@ impl<'a> Gpu<'a> {
         let native = self.native.as_mut().ok_or(Error::State)?;
         let previous_serial = self.serial;
         self.serial += 1;
-        let plan = match reserved {
-            Some(slot) => {
-                let planner = self.program_planner.as_ref().ok_or(Error::State)?;
-                let intent = planner.intent()?;
-                native.plan_round(intent.round);
-                Some((intent, slot))
-            }
-            None => None,
-        };
+        let plan = self.program_planner.as_ref().map(|planner| planner.intent()).transpose()?;
+        if let Some(intent) = plan { native.plan_round(intent.round); }
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
-        if let Some((intent, _)) = &plan {
+        if let Some(intent) = &plan {
             for ((row, source), entry) in rows.iter_mut().zip(work).zip(intent.entries) {
                 *row = Work { count: entry.useful_tokens, ..*source };
             }
@@ -635,7 +628,7 @@ impl<'a> Gpu<'a> {
             native.normalize(rows, self.quantum)?;
         }
         let batch: &'a [Work] = rows;
-        if let Some((intent, slot)) = plan {
+        if let (Some(intent), Some(slot)) = (plan, reserved) {
             let id = StepId::reserve_after(previous_serial)?;
             let serial = id.get();
             let mut pool = self.copy_pool;

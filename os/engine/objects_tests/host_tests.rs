@@ -191,6 +191,27 @@ impl Runtime<'static> for Host {
         }
         Ok(())
     }
+    fn program_facts<'p>(
+        &self, phase: Phase, work: &[Work],
+        ready: &mut [crate::engine::policy::batch::ReadyRequest],
+        demands: &mut [crate::engine::policy::batch::PassDemand],
+        limits: &'p mut [crate::engine::policy::batch::PassLimit],
+    ) -> Result<(usize, crate::engine::policy::batch::TokenBudget<'p>)> {
+        use crate::engine::policy::{batch::*, StepRound};
+        let cap = match self.knobs.cap.get() { 0 => u32::MAX, cap => cap };
+        let mut rows = 0;
+        for (ready, demand) in ready.iter_mut().zip(demands) {
+            ready.ready_tokens = ready.ready_tokens.min(cap);
+            rows += ready.ready_tokens;
+            *demand = PassDemand { request: ready.key, pass: 0,
+                target_rows: ready.ready_tokens, target_query_work: u64::from(ready.ready_tokens) };
+        }
+        limits[0] = PassLimit { pass: 0, physical_rows: rows,
+            query_work: u64::from(rows), per_request_rows: rows };
+        Ok((work.len(), TokenBudget { round: if work.len() > 1 { StepRound::Slots }
+            else if phase == Phase::Prefill { StepRound::Prefill } else { StepRound::Window },
+            useful_tokens: u64::from(rows), passes: &limits[..1], batch_slots: work.len() as u32 }))
+    }
     fn mixed(&self) -> bool {
         self.mixed
     }

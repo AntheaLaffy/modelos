@@ -148,6 +148,7 @@ pub(crate) struct FlashSlot<'a> {
     lookup: Option<Lookup>,
     /// The round the `batch` hook planned for the Step being built.
     planned: modelos_core::engine::policy::StepRound,
+    prefill: bool,
     /// One-Request windows retired, over which the placement policy's
     /// `PcieAuto` reads the CPU pool's rate.
     alone_windows: u64,
@@ -344,6 +345,7 @@ impl<'a> FlashSlot<'a> {
             draft_outcome: None,
             lookup: None,
             planned: modelos_core::engine::policy::StepRound::Window,
+            prefill: false,
             alone_windows: 0,
             cpu,
             copy: None,
@@ -736,32 +738,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.sequences[index] = Some(self.requests[index].take().ok_or(Error::State)?.prompt);
         Ok(())
     }
-    /// What Flash's rounds hold (`policy::Shape`): one Request's window
-    /// round, as wide as its widest window template inside the Live port's
-    /// own token count; a bound prompt graph or prefill template, offered
-    /// inside its charged arena (`Policy::any_prefill`); and the slot window, a row of each
-    /// of the live Requests in its own state slot, as at `4ca8f338`. The
-    /// the ready-batch policy picks among them for each Step.
-    fn shape(&self) -> modelos_core::engine::policy::Shape {
-        let window = self.window_rows();
-        modelos_core::engine::policy::Shape {
-            window,
-            each: window,
-            prefill: if modelos_core::engine::Policy::any_prefill() {
-                self.window_rows().max(self.composed_rows())
-            } else {
-                0
-            },
-            slots: self
-                .native_execution
-                .map_or(MAX_REQUESTS as u32, |f| f.layout().banks),
-        }
-    }
     /// The round the `batch` hook planned for the next Step.
     fn plan_round(&mut self, round: modelos_core::engine::policy::StepRound) {
         self.planned = round;
     }
     fn set_placement(&mut self, table: modelos_core::engine::policy::abi::Placement) {
+        self.prefill = table.prefill != 0;
         if let Some(filler) = self.filler {
             filler.set_placement(table);
             // The Instance writes a table between Steps on the owner core,
@@ -863,76 +845,73 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn write_swaps(&self, swaps: &modelos_core::engine::policy::abi::Swaps) {
         if let Some(filler) = self.filler { filler.write_swaps(swaps); }
     }
-    fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
-        // Positions run to the Image's context, not the window's rows.
-        let limit = u32::try_from(self.model().image().description().context).unwrap_or(u32::MAX);
-        // A prompt round takes up to the largest window's rows: the 6- and
-        // Decode selects one input token; prompt chunks use their declared
-        // logical budget while a native window uses its charged capacity.
-        let mut row_capacity = PREFILL_ROWS;
-        let window = match self.planned {
-            modelos_core::engine::policy::StepRound::Prefill => {
-                let graph = if batch.len() == 1 {
-                    let mut candidate = batch[0];
-                    candidate.count = 1;
-                    if self.composed_for(&[candidate], self.planned, self.single_request(&[candidate]))? {
-                        self.composed_rows()
-                    } else {
-                        0
-                    }
-                } else {
-                    0
-                };
-                if graph != 0 {
-                    row_capacity = graph;
-                }
-                self.window_rows().max(graph)
-            }
-            modelos_core::engine::policy::StepRound::Window
-            | modelos_core::engine::policy::StepRound::Slots => self.window_rows(),
-        };
-        let rows = |work: &Work| -> Result<u32> {
-            let request = self.request(*work)?;
-            let prompt = request.count as u32;
-            // What is left to run is the Request's own frontier, not the
-            // Work's position: the engine hands the same position every
-            // round (the prompt's length), while the frontier is how far the
-            // template rounds have got. Reading the position made a 158-token
-            // prompt run one row a round after its first eight.
-            let left = prompt.saturating_sub(request.frontier);
-            if self.model().native_state().is_some()
-                && self.planned == modelos_core::engine::policy::StepRound::Slots
+    fn program_pass_count(&self) -> usize { 2 }
+    fn program_facts<'p>(
+        &self, _phase: Phase, work: &[Work],
+        ready: &mut [modelos_core::engine::policy::batch::ReadyRequest],
+        demands: &mut [modelos_core::engine::policy::batch::PassDemand],
+        limits: &'p mut [modelos_core::engine::policy::batch::PassLimit],
+    ) -> Result<(usize, modelos_core::engine::policy::batch::TokenBudget<'p>)> {
+        use modelos_core::engine::policy::{batch::*, StepRound};
+        let single = self.single_request(work);
+        let window = self.window_rows();
+        let mut round = if single { StepRound::Window } else { StepRound::Slots };
+        let mut capacity = window;
+        if single && self.prefill {
+            let request = self.request(work[0])?;
+            let candidate = Work { count: 1, ..work[0] };
+            if (request.count as u32).saturating_sub(request.frontier) > window
+                && self.composed_for(&[candidate], StepRound::Prefill, true)?
             {
-                return Ok(1);
-            }
-            Ok(if left > 0 {
-                // `quantum` is the engine's per-round token budget (the
-                // Image's own prefill width); a round is also no wider than
-                // the widest window it runs on.
-                quantum
-                    .min(window)
-                    .min(left)
-                    .min(limit.saturating_sub(request.frontier))
-                    .min(row_capacity)
-            } else {
-                1
-            })
-        };
-        for work in batch.iter_mut() {
-            work.count = rows(work)?;
-        }
-        if batch.len() == 1 {
-            let mut candidate = batch[0];
-            let request = self.request(candidate)?;
-            let known = (request.count as u32)
-                .saturating_sub(request.frontier)
-                .saturating_sub(1);
-            candidate.count = candidate.count.min(known);
-            if self.composed_for(&[candidate], self.planned, self.single_request(&[candidate]))? {
-                batch[0] = candidate;
+                round = StepRound::Prefill;
+                capacity = self.composition.unwrap().layout().rows;
             }
         }
-        Ok(())
+        let mtp = self.native_execution.is_some_and(|frame| frame.layout().mtp.is_some());
+        let passes = 1 + usize::from(mtp);
+        let context = self.model().image().description().context;
+        let mut used = 0;
+        for (item, ready) in work.iter().zip(ready.iter_mut()) {
+            let request = self.request(*item)?;
+            let left = (request.count as u32).saturating_sub(request.frontier);
+            let useful = if left == 0 { 1 } else {
+                ready.ready_tokens.min(left).min(capacity)
+                    .min(if single { u32::MAX } else { 1 })
+                    .min(if round == StepRound::Prefill { left - 1 } else { left })
+            };
+            ready.ready_tokens = useful;
+            let candidate = Work { count: useful, ..*item };
+            let rows = if single && round != StepRound::Prefill && self.native_execution.is_some() {
+                self.native_row_plan(&[candidate], true)?.ok_or(Error::Capacity)?.rows
+            } else { useful };
+            demands[used] = PassDemand {
+                request: ready.key, pass: 0, target_rows: rows,
+                target_query_work: u64::from(rows) * (u64::from(item.position) + u64::from(rows)),
+            };
+            used += 1;
+            if mtp {
+                let rows = if single && left == 0 {
+                    rows + self.model().live().draft.max_drafts
+                } else { rows };
+                demands[used] = PassDemand {
+                    request: ready.key, pass: 1, target_rows: rows,
+                    target_query_work: u64::from(rows) * context,
+                };
+                used += 1;
+            }
+        }
+        for (pass, limit) in limits[..passes].iter_mut().enumerate() {
+            let rows = if pass == 0 || round == StepRound::Prefill { capacity } else { 2 * MAX_WINDOW as u32 };
+            *limit = PassLimit {
+                pass: pass as u16, physical_rows: rows,
+                query_work: u64::from(rows) * context,
+                per_request_rows: if round == StepRound::Slots && pass == 0 { 1 } else { rows },
+            };
+        }
+        Ok((used, TokenBudget {
+            round, useful_tokens: u64::from(capacity), passes: &limits[..passes],
+            batch_slots: self.request_capacity as u32,
+        }))
     }
     /// Flash's Expert walks run on worker cores after their layer's device
     /// program, so a round may carry both. Until the runtime binds a device

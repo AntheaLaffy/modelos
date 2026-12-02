@@ -19,7 +19,7 @@ pub(super) struct Group {
 pub(in crate::flash::runtime) struct NativeBatch {
     pub(super) groups: [Option<Group>; MAX_REQUESTS],
     pub(super) count: usize,
-    pub(super) rows: u32,
+    pub(in crate::flash::runtime) rows: u32,
     pub(super) tokens: [u32; MAX_WINDOW],
     pub(super) positions: [u32; MAX_WINDOW],
     pub(super) previous: [[i32; 2]; MAX_WINDOW],

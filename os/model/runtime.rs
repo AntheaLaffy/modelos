@@ -143,7 +143,7 @@ pub trait Runtime<'a> {
     /// Retire a drained request's original prompt and KV ownership.
     fn release(&mut self, work: Work) -> Result<()>;
     /// Bound current Work to actual input phase, causal prefix and quantum.
-    fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()>;
+    fn normalize(&self, _batch: &mut [Work], _quantum: u32) -> Result<()> { Ok(()) }
     /// What this model's rounds hold, as data the `batch` hook plans each
     /// Step from (`policy::Shape` and the selected ready batch).
     fn shape(&self) -> crate::engine::policy::Shape {
@@ -209,8 +209,7 @@ pub trait Runtime<'a> {
     }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
-    /// Maximum pass count declared by this binding's retained Program shapes.
-    /// Zero means this binding has no retained Program planner.
+    /// Maximum physical pass count this binding supplies to the common planner.
     fn program_pass_count(&self) -> usize {
         0
     }

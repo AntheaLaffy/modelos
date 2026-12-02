@@ -197,6 +197,25 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!((slots.rows, slots.drafts, slots.lookup), (1, 0, None));
     assert_eq!(slots.tokens[0], 105);
     assert_eq!(frame.version(0).unwrap().position, 2);
+    // The public C4 planner charges lookup rows independently of one useful token.
+    let mut sibling = slot.requests[1].take();
+    for (sibling_present, target_rows) in [(false, 2), (true, 1)] {
+        if sibling_present { slot.requests[1] = sibling.take(); }
+        use modelos_core::engine::policy::batch::*;
+        let mut ready = [ReadyRequest { key: RequestKey {
+            session: 1, request: next[0].request, handle: next[0].handle,
+        }, ready_tokens: 1 }];
+        let mut demands = [PassDemand::default(); 2];
+        let mut limits = [PassLimit::default(); 2];
+        let (count, budget) = slot.program_facts(modelos_core::Phase::Decode,
+            &next, &mut ready, &mut demands, &mut limits).unwrap();
+        let mut planner = Planner::new(1, 2).unwrap();
+        let intent = planner.plan_next(&ReadySnapshot {
+            ready_requests: &ready, pass_demands: &demands[..count],
+        }, budget).unwrap();
+        assert_eq!(intent.entries[0].useful_tokens, 1);
+        assert_eq!(intent.target_rows(next[0].handle, next[0].request).unwrap(), target_rows);
+    }
     let request = slot.requests[0].as_mut().unwrap();
     assert_eq!(request.frontier, 2);
     (request.count, request.prompt[2]) = (count, token);
