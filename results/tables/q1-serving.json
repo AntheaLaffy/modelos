@@ -14997,7 +14997,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -15208,7 +15208,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -15419,7 +15419,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -15630,7 +15630,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -15841,7 +15841,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -16052,7 +16052,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -16263,7 +16263,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -16474,7 +16474,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -16685,7 +16685,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -16896,7 +16896,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -17107,7 +17107,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -17318,7 +17318,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -17529,7 +17529,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -17740,7 +17740,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
       "configuration": {
         "diagnostic": true,
         "quiet_host": false,
@@ -17951,7 +17951,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "Highest tested offered rate meeting>=99% SLO in all three20s traces, mismatch report-only; before inherited-FD-limit repair, later recovery traces contaminated. Not monotonic capacity or pure device saturation.",
+      "boundary": "Highest tested offered rate meeting>=99% SLO in all three20s traces, mismatch report-only; before inherited-FD-limit repair. Not monotonic capacity or pure device saturation.",
       "configuration": {
         "engine": "trtllm",
         "shape": "128/128",
@@ -17986,7 +17986,7 @@
       "table": "q1-serving",
       "date": "2026-11-08T13:59:12.242672+00:00",
       "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
-      "boundary": "Highest tested offered rate meeting>=99% SLO in all three20s traces, mismatch report-only; before inherited-FD-limit repair, later recovery traces contaminated. Not monotonic capacity or pure device saturation.",
+      "boundary": "Highest tested offered rate meeting>=99% SLO in all three20s traces, mismatch report-only; before inherited-FD-limit repair. Not monotonic capacity or pure device saturation.",
       "configuration": {
         "engine": "trtllm",
         "shape": "mixed",
