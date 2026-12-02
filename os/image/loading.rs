@@ -6,7 +6,7 @@ use super::{
     NativePart, Part, Sources, Tensors,
 };
 use super::{Error as ImageError, Result as ImageResult};
-use crate::{Error, Result};
+use crate::{gpu::page_tables::Mapping, Error, Result};
 
 /// Walk the catalogue's models in order, each exactly once. Every source the
 /// catalogue produces is an Image the activation reads.
@@ -107,32 +107,38 @@ pub enum LoadSource {
         range: FileRange,
     },
 }
-/// Bank bases in a class arena are 2 MiB aligned, so a bank maps at its own
-/// alias VA with 2 MiB leaves.
+/// A tensor or control bank has a RAM Object of its own and starts `BANK_ALIGN`
+/// into it, so it maps at its alias VA with 2 MiB leaves and a sector-rounded
+/// read has room before its first span. Program banks sit one after another in
+/// the program arena, each at the next `BANK_ALIGN` boundary.
 pub const BANK_ALIGN: u64 = 2 << 20;
 /// Bytes kept free after each bank. A disk read covers whole sectors, so up
 /// to 511 bytes past a span's end, and up to 504 before the next span's start,
 /// receive the source's neighbouring bytes.
 pub const BANK_GAP: u64 = 1024;
-/// Where bank `bank` of `tensors` starts in its class arena.
-///
-/// A bank's span offsets are relative to the bank itself (every bank of the
-/// shipped Image starts at 0), so banks sit one after another in index order:
-/// the first after one `BANK_ALIGN` of front room, each later one at the next
-/// `BANK_ALIGN` boundary at least `BANK_GAP` past the previous bank's end.
-pub fn bank_base(tensors: &Tensors<'_>, bank: u32) -> ImageResult<u64> {
-    if bank >= tensors.banks() {
-        return Err(ImageError::Invalid);
-    }
-    let mut base = BANK_ALIGN;
-    for i in 0..bank {
-        base = base
-            .checked_add(tensors.bank(i)?.bytes)
-            .and_then(|n| n.checked_add(BANK_GAP + BANK_ALIGN - 1))
-            .map(|n| n & !(BANK_ALIGN - 1))
-            .ok_or(ImageError::Invalid)?;
-    }
-    Ok(base)
+/// The banks whose RAM copy the residency maps as staging (tier 1 with an
+/// alias: their initial content goes up to VRAM), in directory order,
+/// tensors then controls, as `(control, bank)`.
+pub fn staged_banks<'a>(directory: &'a Directory<'_>) -> impl Iterator<Item = (bool, u32)> + 'a {
+    [(false, &directory.tensors), (true, directory.controls())]
+        .into_iter()
+        .flat_map(|(control, tensors)| {
+            (0..tensors.banks())
+                .filter(move |&b| tensors.bank(b).is_ok_and(|bank| bank.tier == 1 && bank.aliases != 0))
+                .map(move |b| (control, b))
+        })
+}
+/// A staged bank's whole-Object mapping: the residency lists them last, in
+/// `staged_banks` order.
+pub fn staging<'m>(
+    directory: &Directory<'_>,
+    mappings: &[&'m Mapping],
+    control: bool,
+    bank: u32,
+) -> Option<&'m Mapping> {
+    let at = staged_banks(directory).position(|staged| staged == (control, bank))?;
+    let first = mappings.len().checked_sub(staged_banks(directory).count())?;
+    mappings.get(first + at).copied()
 }
 /// Where program bank `bank` starts in the program class arena, by the same
 /// rule as `bank_base`. A template's QMDs address code inside these banks at
@@ -150,17 +156,6 @@ pub fn program_base(directory: &Directory<'_>, bank: u32) -> ImageResult<u64> {
             .ok_or(ImageError::Invalid)?;
     }
     Ok(base)
-}
-/// The class arena's extent: the last bank's end and its gap.
-pub fn class_extent(tensors: &Tensors<'_>) -> ImageResult<u64> {
-    let banks = tensors.banks();
-    if banks == 0 {
-        return Ok(0);
-    }
-    bank_base(tensors, banks - 1)?
-        .checked_add(tensors.bank(banks - 1)?.bytes)
-        .and_then(|n| n.checked_add(BANK_GAP))
-        .ok_or(ImageError::Invalid)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageLoad {
@@ -289,7 +284,7 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
                 LoadBank::Tensor(bank)
             },
             // The span's offset is inside its own bank.
-            destination_offset: bank_base(tensors, bank)?
+            destination_offset: BANK_ALIGN
                 .checked_add(span.offset)
                 .ok_or(ImageError::Invalid)?,
             bytes: span.bytes,
@@ -369,46 +364,6 @@ mod tests {
         for bad in [range(999, 10), range(1200, 301), range(1200, 0), range(u64::MAX, 2)] {
             assert!(StagingRanges::destination(whole, bad).is_err());
         }
-    }
-
-    /// A directory of banks of the given sizes, each without spans or aliases.
-    fn tensors(banks: &[u64]) -> Vec<u8> {
-        let mut v = Vec::new();
-        for n in [0u64, 0, 0] {
-            v.extend_from_slice(&n.to_le_bytes());
-        }
-        for n in [banks.len() as u32, 0, 0, 0, 0, 0] {
-            v.extend_from_slice(&n.to_le_bytes());
-        }
-        for bytes in banks {
-            v.extend_from_slice(&bytes.to_le_bytes());
-            for n in [0u32; 6] {
-                v.extend_from_slice(&n.to_le_bytes());
-            }
-        }
-        v
-    }
-
-    #[test]
-    fn banks_sit_in_index_order_on_aligned_bases_with_a_gap_after_each() {
-        let d = tensors(&[4096, BANK_ALIGN, 1]);
-        let t = Tensors::parse(&d, 0).unwrap();
-        assert_eq!(bank_base(&t, 0).unwrap(), BANK_ALIGN);
-        assert_eq!(bank_base(&t, 1).unwrap(), 2 * BANK_ALIGN);
-        // A bank that fills its alignment unit still leaves the gap, so the
-        // next base moves to the following unit.
-        assert_eq!(bank_base(&t, 2).unwrap(), 4 * BANK_ALIGN);
-        assert!(bank_base(&t, 3).is_err());
-        assert_eq!(class_extent(&t).unwrap(), 4 * BANK_ALIGN + 1 + BANK_GAP);
-    }
-
-    #[test]
-    fn an_arena_with_no_banks_has_no_extent_and_overflow_is_refused() {
-        let d = tensors(&[]);
-        assert_eq!(class_extent(&Tensors::parse(&d, 0).unwrap()).unwrap(), 0);
-        let d = tensors(&[u64::MAX, 1]);
-        let t = Tensors::parse(&d, 0).unwrap();
-        assert!(bank_base(&t, 1).is_err());
     }
 
     /// A one-sector catalogue holding one native model segment on device 1.

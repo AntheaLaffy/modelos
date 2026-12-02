@@ -350,35 +350,6 @@ pub(super) fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mu
     Ok(unsafe { base.add(offset as usize) })
 }
 
-/// One class's whole staging mapping (`flash_residency`), holding its
-/// VRAM-tier banks' initial content in RAM. A RAM-tier alias identifies that
-/// class's Object; the whole mapping starts at Object offset zero. The other
-/// class need not have RAM-tier aliases for this lookup to succeed.
-fn staging<'m>(
-    class: &modelos_core::image::Tensors<'_>,
-    mappings: &[&'m Mapping],
-) -> Option<&'m Mapping> {
-    let mut arena = None;
-    for b in 0..class.banks() {
-        let bank = class.bank(b).ok()?;
-        if bank.tier != 0 {
-            continue;
-        }
-        let va = class.alias(bank.alias).ok()?.va;
-        if let Some(m) = mappings.iter().find(|m| m.virtual_address() == va) {
-            arena = Some(m.object());
-            break;
-        }
-    }
-    let arena = arena?;
-    let last = class.banks().checked_sub(1)?;
-    let end = modelos_core::image::bank_base(class, last).ok()? + class.bank(last).ok()?.bytes;
-    mappings
-        .iter()
-        .copied()
-        .find(|m| m.object() == arena && m.object_offset() == 0 && m.bytes() >= end)
-}
-
 /// For `bytes` at `va` inside a VRAM-tier bank (`tier` 1), the GPU address of
 /// that bank's initial content in its staging arena; `None` for any other VA.
 fn staging_address(
@@ -388,7 +359,7 @@ fn staging_address(
     bytes: u64,
 ) -> Option<u64> {
     let image = model.image();
-    for tensors in [&image.tensors, image.controls()] {
+    for (control, tensors) in [(false, &image.tensors), (true, image.controls())] {
         for b in 0..tensors.banks() {
             let bank = tensors.bank(b).ok()?;
             if bank.tier != 1 {
@@ -397,9 +368,9 @@ fn staging_address(
             for a in 0..bank.aliases {
                 let alias = tensors.alias(bank.alias + a).ok()?;
                 if va >= alias.va && bytes <= bank.bytes && va - alias.va <= bank.bytes - bytes {
-                    let base = modelos_core::image::bank_base(tensors, b).ok()?;
+                    let staged = modelos_core::image::staging(image, mappings, control, b)?;
                     return Some(
-                        staging(tensors, mappings)?.virtual_address() + base + (va - alias.va),
+                        staged.virtual_address() + modelos_core::image::BANK_ALIGN + (va - alias.va),
                     );
                 }
             }

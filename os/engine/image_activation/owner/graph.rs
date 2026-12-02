@@ -208,21 +208,19 @@ impl Owner {
             None => {
                 // Every tensor and control bank, at each alias VA the Image
                 // declares for it; part `i` is the `i`-th alias in class
-                // order. A bank sits at its own base in its class arena.
+                // order. A bank sits `BANK_ALIGN` into its own RAM Object.
                 let directory = body.directory();
                 let classes = [(1usize, &directory.tensors), (2usize, directory.controls())];
-                let arenas = [body.arena(1), body.arena(2)];
-                // Native declarations need no captured controls arena. Map
-                // only class Objects that actually exist; each nonempty bank
-                // below still requires its own original class backing.
-                let staging = [body.arena_bytes(1), body.arena_bytes(2)];
-                let stages = staging.iter().flatten().count();
+                // A RAM staging copy is mapped whole for each bank placed in
+                // VRAM-tier (`image::staged_banks`): the activation's Upload
+                // copies it up.
+                let stages = image::staged_banks(&directory).count();
                 // Program banks first: a template's QMDs address code in them
                 // at their alias VAs, so each is mapped there in place.
                 let programs = directory.program_aliases() as usize;
                 let program_arena = body.arena(0);
                 // The model's in-place cache, chunk by chunk from the VA its
-                // code reads; then the two class arenas whole, as staging.
+                // code reads; then each staged bank's Object whole, as staging.
                 let mut count = programs + stages;
                 for (_, tensors) in classes.iter() {
                     for b in 0..tensors.banks() {
@@ -234,9 +232,9 @@ impl Owner {
                 // goes while it still holds what this Instance asks for next
                 // (its Code and its Resources' local memory, which its own
                 // launches size). A group that does not fit stays in the
-                // arena, mapped in place, like the RAM-tier banks (tier 0, the
+                // bank's own RAM Object, mapped in place, like the RAM-tier banks (tier 0, the
                 // capture's host-mapped memory such as the Live ports). The
-                // arenas stay whole as the VRAM banks' initial content: the
+                // Objects stay whole as the VRAM banks' initial content: the
                 // activation's Upload copies it up, and the model puts its
                 // session state back from it at each Request's start.
                 let layout = GraphProgramLayout::new(self.graph.bindings)
@@ -377,15 +375,12 @@ impl Owner {
                 self.graph.residency = Some(prepared.and_then(|_| {
                     image::activation::residency::Residency::new(count, |index| {
                         if index + stages >= count {
-                            let class = staging
-                                .iter()
-                                .enumerate()
-                                .filter(|(_, bytes)| bytes.is_some())
+                            let (control, bank) = image::staged_banks(&directory)
                                 .nth(index + stages - count)
-                                .map(|(class, _)| class)
                                 .ok_or(crate::Error::State)?;
-                            let (object, _) = arenas[class]?;
-                            let bytes = body.arena_bytes(class + 1).ok_or(crate::Error::State)?;
+                            let slot = body.bank_slot(control, bank);
+                            let (object, _) = body.arena(slot)?;
+                            let bytes = body.arena_bytes(slot).ok_or(crate::Error::State)?;
                             return Ok(image::activation::residency::Part {
                                 object,
                                 offset: 0,
@@ -449,11 +444,10 @@ impl Owner {
                                             });
                                         }
                                     }
-                                    let (object, _) = arenas[n]?;
+                                    let (object, _) = body.arena(body.bank_slot(n == 1, b))?;
                                     return Ok(image::activation::residency::Part {
                                         object,
-                                        offset: image::bank_base(tensors, b)
-                                            .map_err(|_| crate::Error::Invalid)?,
+                                        offset: image::BANK_ALIGN,
                                         bytes: bank.bytes,
                                         va: alias.va,
                                     });

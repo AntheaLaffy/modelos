@@ -7,7 +7,7 @@ use super::Parts;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
     image::{
-        loading::{ImageLoads, LoadBank, LoadSource, StagingRanges},
+        loading::{ImageLoads, LoadBank, LoadSource, StagingRanges, BANK_ALIGN, BANK_GAP},
         FileRange, ModelSource, NativeDirectory, NativeHeader, NativePart, ProgramPayload,
     },
     memory::{CoherentRam, MemoryRegion, Move, ObjectId, Tier},
@@ -46,12 +46,14 @@ pub type Placed = Body;
 /// source pin, current accepted Move, RAM or failed partial allocations.
 #[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
 
-/// One arena's retained backing, its extent, and its Step bookkeeping.
+/// One arena's retained backing, its extent, and its Step bookkeeping. A
+/// graph body has the program arena, then one arena per tensor bank, then one
+/// per control bank (`slot`).
+#[derive(Default)]
 struct Arena {
     pub(super) buffer: Option<MemoryRegion<CoherentRam>>,
     /// Bytes the plan's destinations reach, which is what the arena holds.
     pub(super) bytes: u64,
-    loads: u32,
     zeroed: u32,
 }
 
@@ -298,8 +300,8 @@ impl Body {
         if !self.is_native() {
             let requests = self.graph_ram_asks()?;
             let mut asks = alloc::vec::Vec::new();
-            asks.try_reserve(4).map_err(|_| Error::Capacity)?;
-            for index in graph_arena_order(&requests).into_iter().chain(core::iter::once(3)) {
+            asks.try_reserve(requests.len()).map_err(|_| Error::Capacity)?;
+            for index in graph_arena_order(&requests)? {
                 asks.push((Tier::Ram, requests[index].into()));
             }
             return Ok(asks);
@@ -321,21 +323,16 @@ impl Body {
         Ok(asks)
     }
     /// Mandatory graph arenas and the read table, before any target or I/O.
-    fn graph_ram_asks(&self) -> Result<[(u64, u64); 4]> {
-        graph_ram_requests(self.arenas.each_ref().map(|a| a.bytes), self.count)
+    fn graph_ram_asks(&self) -> Result<alloc::vec::Vec<(u64, u64)>> {
+        graph_ram_requests(self.arenas.iter().map(|a| a.bytes), self.count)
     }
     /// Same ordered preflight the constructor uses, without accepting I/O.
     pub(crate) fn graph_ram_needs_room(&self) -> Result<bool> {
         let asks = self.graph_ram_asks()?;
+        let order = graph_arena_order(&asks)?;
         unsafe {
             objects::with_memory(|memory| {
-                memory.needs_room_for_asks(
-                    Tier::Ram,
-                    graph_arena_order(&asks)
-                        .into_iter()
-                        .chain(core::iter::once(3))
-                        .map(|i| Ok(asks[i].into())),
-                )
+                memory.needs_room_for_asks(Tier::Ram, order.into_iter().map(|i| Ok(asks[i].into())))
             })
         }
         .map_err(|_| Error::Capacity)
@@ -747,7 +744,7 @@ pub struct Body {
     disk_object: ObjectId,
     /// The initializer part, which bounds a payload read.
     part: FileRange,
-    arenas: [Arena; 3],
+    arenas: alloc::vec::Vec<Arena>,
     /// The resident Experts (`memory::tier::resident`): the model's in-place
     /// cache, a VRAM prefix and a RAM suffix.
     pub(crate) resident: crate::memory::tier::resident::Resident,
@@ -864,8 +861,6 @@ pub use crate::disk::weights::{
 const ZERO_CHUNK: u64 = 4 << 20;
 
 const PROGRAM: usize = 0;
-const TENSOR: usize = 1;
-const CONTROL: usize = 2;
 use crate::model::MAX_CACHE_CHUNKS;
 /// RAM the cache leaves free for the activation's later stages.
 const CACHE_RESERVE: u64 = 4 << 30;
@@ -885,30 +880,35 @@ fn graph_cache_layout(
     Ok(())
 }
 
-fn graph_ram_requests(arenas: [u64; 3], reads: usize) -> Result<[(u64, u64); 4]> {
+/// The RAM asks of the mandatory arenas, in arena order, then the read table's.
+fn graph_ram_requests(arenas: impl Iterator<Item = u64>, reads: usize) -> Result<alloc::vec::Vec<(u64, u64)>> {
     const LARGE: u64 = 2 << 20;
-    let mut requests = [(0, LARGE); 4];
-    for (request, bytes) in requests.iter_mut().zip(arenas) {
-        request.0 = (bytes + LARGE - 1) & !(LARGE - 1);
-    }
-    requests[3] = (
+    let mut requests = alloc::vec::Vec::new();
+    requests.try_reserve(arenas.size_hint().0 + 1).map_err(|_| Error::Capacity)?;
+    requests.extend(arenas.map(|bytes| ((bytes + LARGE - 1) & !(LARGE - 1), LARGE)));
+    requests.push((
         reads
             .checked_mul(size_of::<Read>())
             .and_then(|bytes| u64::try_from(bytes).ok())
             .filter(|bytes| *bytes > 0 && *bytes <= isize::MAX as u64)
             .ok_or(Error::Capacity)?,
         align_of::<Read>() as u64,
-    );
+    ));
     Ok(requests)
 }
 
-// Class identity is independent of allocation order. Admit the largest
-// mandatory arena first, so a small program/control arena cannot consume the
-// only gap that can hold the tensor arena while smaller gaps remain unused.
-fn graph_arena_order(requests: &[(u64, u64); 4]) -> [usize; 3] {
-    let mut order = [0, 1, 2];
+// Arena identity is independent of allocation order. Admit the largest
+// mandatory arena first, so a small one cannot consume the only gap that can
+// hold a larger arena while smaller gaps remain unused. The read table is the
+// last ask, after every arena.
+fn graph_arena_order(requests: &[(u64, u64)]) -> Result<alloc::vec::Vec<usize>> {
+    let arenas = requests.len() - 1;
+    let mut order = alloc::vec::Vec::new();
+    order.try_reserve_exact(requests.len()).map_err(|_| Error::Capacity)?;
+    order.extend(0..arenas);
     order.sort_unstable_by(|a, b| requests[*b].0.cmp(&requests[*a].0).then(a.cmp(b)));
-    order
+    order.push(arenas);
+    Ok(order)
 }
 
 impl Body {
@@ -985,12 +985,6 @@ impl Body {
         instance: u64,
         now: u64,
     ) -> Self {
-        const ARENA: Arena = Arena {
-            buffer: None,
-            bytes: 0,
-            loads: 0,
-            zeroed: 0,
-        };
         Self {
             disk,
             source,
@@ -1014,7 +1008,7 @@ impl Body {
                 offset: 0,
                 bytes: 0,
             },
-            arenas: [ARENA, ARENA, ARENA],
+            arenas: alloc::vec::Vec::new(),
             resident: crate::memory::tier::resident::Resident::new(),
             weight_disk: None,
             retained: None,
@@ -1074,11 +1068,12 @@ impl Body {
         // Recompute this original plan after another idle body releases RAM;
         // never accumulate load counts or weight reads across those retries.
         self.weight = 0;
-        for arena in &mut self.arenas {
-            debug_assert!(arena.buffer.is_none());
-            arena.bytes = 0;
-            arena.loads = 0;
-        }
+        debug_assert!(self.arenas.iter().all(|arena| arena.buffer.is_none()));
+        let tensor_banks = directory.tensors.banks();
+        let arenas = 1 + tensor_banks as usize + directory.controls().banks() as usize;
+        self.arenas.clear();
+        self.arenas.try_reserve_exact(arenas).map_err(|_| Error::Capacity)?;
+        self.arenas.resize_with(arenas, Arena::default);
         // Each arena's size is the furthest destination its class reaches.
         // The plan's destinations are the Image's own layout, so this is a
         // measurement of that layout, never a guessed capacity.
@@ -1087,7 +1082,7 @@ impl Body {
             if let LoadSource::LogicalDisk { .. } = load.source {
                 self.weight += 1;
             }
-            let class = class(load.bank);
+            let arena = slot(load.bank, tensor_banks);
             // A disk read's transfer is the span plus its leading offset
             // rounded out to a sector, so the arena must hold exactly what
             // the plan below is going to admit — computed the same way here,
@@ -1098,18 +1093,18 @@ impl Body {
             };
             let transfer = crate::disk::weights::Plan::of(FileRange { offset, bytes: load.bytes }).transfer;
             let end = load.destination_offset + transfer;
-            self.arenas[class].bytes = self.arenas[class].bytes.max(end);
-            self.arenas[class].loads += 1;
+            self.arenas[arena].bytes = self.arenas[arena].bytes.max(end);
         }
         // Each tensor and control bank is mapped whole at its alias VA, so its
-        // class arena covers every bank to its end, not only the bytes the
-        // loads write.
-        for (class, tensors) in [
-            (TENSOR, &directory.tensors),
-            (CONTROL, directory.controls()),
-        ] {
-            let extent = crate::image::loading::class_extent(tensors).map_err(|_| Error::Invalid)?;
-            self.arenas[class].bytes = self.arenas[class].bytes.max(extent);
+        // arena covers the bank to its end, not only the bytes the loads write.
+        for (first, tensors) in [(1, &directory.tensors), (1 + tensor_banks as usize, directory.controls())] {
+            for b in 0..tensors.banks() {
+                let bytes = tensors.bank(b).map_err(|_| Error::Invalid)?.bytes;
+                if bytes != 0 {
+                    let arena = &mut self.arenas[first + b as usize];
+                    arena.bytes = arena.bytes.max(BANK_ALIGN + bytes + BANK_GAP);
+                }
+            }
         }
         // Cache backing is placed AFTER dense/program VRAM allocations. Its
         // immutable disk payload is streamed through one reused RAM chunk,
@@ -1127,17 +1122,10 @@ impl Body {
         // allocator about their actual ordered extents before opening the
         // weight port or creating a partial body. Cache chunks already leave
         // CACHE_RESERVE for descriptors and later activation stages.
-        let requests =
-            graph_ram_requests(self.arenas.each_ref().map(|a| a.bytes), planned as usize)?;
-        let order = graph_arena_order(&requests);
+        let requests = graph_ram_requests(self.arenas.iter().map(|a| a.bytes), planned as usize)?;
+        let order = graph_arena_order(&requests)?;
         let room = objects::with_memory(|m| {
-            m.needs_room_for_asks(
-                Tier::Ram,
-                order
-                    .into_iter()
-                    .chain(core::iter::once(3))
-                    .map(|index| Ok(requests[index].into())),
-            )
+            m.needs_room_for_asks(Tier::Ram, order.iter().map(|&index| Ok(requests[index].into())))
         })
         .map_err(|_| Error::Capacity)?;
         if room {
@@ -1152,7 +1140,7 @@ impl Body {
             return Ok(());
         }
         self.waiting_ram = None;
-        for index in order {
+        for &index in &order[..self.arenas.len()] {
             let arena = &mut self.arenas[index];
             let (bytes, alignment) = requests[index];
             if arena.bytes == 0 {
@@ -1214,13 +1202,13 @@ impl Body {
                 // preserved by that device's own ExtentQueue.
                 LoadSource::LogicalDisk { range, .. } => (range, false, true),
             };
-            let class = class(load.bank);
+            let arena = slot(load.bank, tensor_banks);
             self.reads.add(count).write(Read {
                 bank: load.bank,
                 kind: None,
                 buffer: None,
                 bytes: load.bytes,
-                arena: class,
+                arena,
                 destination: load.destination_offset,
                 source,
                 plan: MaybeUninit::uninit(),
@@ -1835,21 +1823,27 @@ impl Body {
     pub fn failed(&self) -> Option<Error> {
         self.failed
     }
-    /// One arena's extent, for a caller that maps it. Class 0 is the program
+    /// One arena's extent, for a caller that maps it. Slot 0 is the program
     /// arena: a graph Image's banks ARE its modules, so a registry maps it.
-    pub fn arena(&self, class: usize) -> Result<(ObjectId, u64)> {
-        let arena = self.arenas.get(class).ok_or(Error::Invalid)?;
+    /// A tensor or control bank's slot is `bank_slot`.
+    pub fn arena(&self, slot: usize) -> Result<(ObjectId, u64)> {
+        let arena = self.arenas.get(slot).ok_or(Error::Invalid)?;
         Ok((
             arena.buffer.as_ref().ok_or(Error::State)?.object(),
             arena.bytes,
         ))
     }
-    /// One class arena's **actual** extent, which is the RAM object's own
+    /// The arena slot of a tensor or control bank.
+    pub fn bank_slot(&self, control: bool, bank: u32) -> usize {
+        let bank = if control { LoadBank::Control(bank) } else { LoadBank::Tensor(bank) };
+        slot(bank, self.directory().tensors.banks())
+    }
+    /// One arena's **actual** extent, which is the RAM object's own
     /// length. `Space::map` refuses when the reservation's range and the
     /// object disagree, and an object may hold more than the plan asked for,
     /// so a caller maps this number rather than the plan's high water mark.
-    pub fn arena_bytes(&self, class: usize) -> Option<u64> {
-        let arena = self.arenas.get(class)?;
+    pub fn arena_bytes(&self, slot: usize) -> Option<u64> {
+        let arena = self.arenas.get(slot)?;
         Some(arena.buffer.as_ref()?.bytes())
     }
     /// The model this body's Image was admitted for, which is what names the
@@ -1968,11 +1962,13 @@ fn touches(a: (usize, u64, u64), b: (usize, u64, u64)) -> bool {
     a.0 == b.0 && b.1 < a.2 && a.1 < b.2
 }
 
-fn class(bank: LoadBank) -> usize {
+/// The arena a bank's bytes land in: every program bank shares the program
+/// arena, and each tensor or control bank has its own.
+fn slot(bank: LoadBank, tensor_banks: u32) -> usize {
     match bank {
         LoadBank::Program(_) => PROGRAM,
-        LoadBank::Tensor(_) => TENSOR,
-        LoadBank::Control(_) => CONTROL,
+        LoadBank::Tensor(b) => 1 + b as usize,
+        LoadBank::Control(b) => 1 + (tensor_banks + b) as usize,
     }
 }
 
@@ -2230,7 +2226,7 @@ mod tests {
                 },
             )
             .unwrap();
-        let requests = super::graph_ram_requests([0, 0x149c00000, 0], 1083).unwrap();
+        let requests = super::graph_ram_requests([0, 0x149c00000, 0].into_iter(), 1083).unwrap();
         assert_eq!(
             requests.iter().map(|(bytes, _)| *bytes).sum::<u64>(),
             0x149c00000 + 1083 * core::mem::size_of::<super::Read>() as u64
@@ -2253,15 +2249,9 @@ mod tests {
             super::graph_cache_layout(&mut resident, chunk)
                 .expect("a RAM retry keeps the original admitted cache layout");
             assert_eq!(resident.wanted_chunks(), 50);
-            let order = super::graph_arena_order(&requests);
+            let order = super::graph_arena_order(&requests).unwrap();
             assert!(memory
-                .needs_room_for_asks(
-                    Tier::Ram,
-                    order
-                        .into_iter()
-                        .chain(core::iter::once(3))
-                        .map(|i| Ok(requests[i].into()))
-                )
+                .needs_room_for_asks(Tier::Ram, order.into_iter().map(|i| Ok(requests[i].into())))
                 .unwrap());
             assert_eq!(
                 memory.stats(Tier::Ram),
@@ -2275,18 +2265,12 @@ mod tests {
         // Reclaim the original neighbour: coalescing creates the arena's extent.
         memory.free(barrier).unwrap();
         super::graph_cache_layout(&mut resident, chunk).unwrap();
-        let order = super::graph_arena_order(&requests);
+        let order = super::graph_arena_order(&requests).unwrap();
         assert!(!memory
-            .needs_room_for_asks(
-                Tier::Ram,
-                order
-                    .into_iter()
-                    .chain(core::iter::once(3))
-                    .map(|i| Ok(requests[i].into()))
-            )
+            .needs_room_for_asks(Tier::Ram, order.iter().map(|&i| Ok(requests[i].into())))
             .unwrap());
         let mut targets = alloc::vec::Vec::new();
-        for i in order.into_iter().chain(core::iter::once(3)) {
+        for i in order {
             let (bytes, alignment) = requests[i];
             if bytes != 0 {
                 targets.push(
@@ -2381,7 +2365,8 @@ mod tests {
     /// answers matter as much as its one success.
     #[test]
     fn a_module_body_resolves_to_the_arena_offset_that_holds_it() {
-        use super::{Read, TENSOR};
+        use super::Read;
+        const TENSOR: usize = 1;
         use core::mem::MaybeUninit;
         // One drained read: file [1000, 1000 + 4096) went to arena offset
         // 2 MiB + 512, class TENSOR - the shape the plan produces for a

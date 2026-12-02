@@ -112,8 +112,8 @@ unsafe fn bank_copy(
                     .is_ok_and(|object| object.location.tier == Tier::Vram)
             })
     };
-    let staging = |class: usize| -> Result<u64> {
-        let (object, bytes) = body.arena(class)?;
+    let program_staging = || -> Result<u64> {
+        let (object, bytes) = body.arena(0)?;
         mappings
             .iter()
             .find(|m| m.object() == object && m.object_offset() == 0 && m.bytes() >= bytes)
@@ -137,7 +137,7 @@ unsafe fn bank_copy(
                 .map_err(|_| Error::Invalid)?
                 .bytes;
             return Ok(Some((
-                staging(0)?.checked_add(base).ok_or(Error::Capacity)?,
+                program_staging()?.checked_add(base).ok_or(Error::Capacity)?,
                 alias.va,
                 bytes,
             )));
@@ -150,7 +150,7 @@ unsafe fn bank_copy(
     // and the dense groups residency placed in VRAM were never filled from
     // their staging: layer 0 read zero weights and its QKV went NaN.
     let mut at = first_tensor_part(body, mappings);
-    for (class, tensors) in [(1usize, &directory.tensors), (2usize, directory.controls())] {
+    for (control, tensors) in [(false, &directory.tensors), (true, directory.controls())] {
         for b in 0..tensors.banks() {
             let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
             let first = at;
@@ -167,9 +167,13 @@ unsafe fn bank_copy(
                 continue;
             }
             if seen == index {
-                let base = crate::image::bank_base(tensors, b).map_err(|_| Error::Invalid)?;
+                let staging = crate::image::staging(&directory, mappings, control, b)
+                    .ok_or(Error::State)?;
                 return Ok(Some((
-                    staging(class)?.checked_add(base).ok_or(Error::Capacity)?,
+                    staging
+                        .virtual_address()
+                        .checked_add(crate::image::BANK_ALIGN)
+                        .ok_or(Error::Capacity)?,
                     m.virtual_address(),
                     bank.bytes,
                 )));
