@@ -273,13 +273,7 @@ impl<'a> Inputs<'a> {
                     .add(i * self.layout.sequence),
                 r.capacity() as usize,
             );
-            let a = match KvAssignment::from_memory(r, ids, kv) {
-                Ok(a) => a,
-                Err(_) => {
-                    self.clear_assignments();
-                    return Err(Error::Invalid);
-                }
-            };
+            let a = KvAssignment::from_memory(r, ids, kv);
             self.cpu
                 .add(self.layout.assignments)
                 .cast::<KvAssignment<'a>>()

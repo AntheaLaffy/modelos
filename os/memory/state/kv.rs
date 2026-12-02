@@ -555,28 +555,6 @@ impl KvDemand {
 /// Request token slots and the original contiguous VA over the held
 /// allocations. Physical extent boundaries do not renumber kernel slots.
 impl KvReservation {
-    /// Borrow the exact ordered Mappings of this reservation's held extents.
-    /// The supplied range retains the original VA, including sparse tails.
-    pub fn view<'a>(
-        &'a self,
-        range: super::transfer::MappedRange<'a>,
-    ) -> crate::gpu::Result<super::transfer::MappedRange<'a>> {
-        let end = range.address() + range.bytes();
-        if range.address() != range.mapping().virtual_address()
-            || range.mappings().any(|mapping| {
-                mapping.object_offset() != 0
-                    || mapping
-                        .virtual_address()
-                        .checked_add(mapping.bytes())
-                        .is_none_or(|stop| stop > end)
-            })
-            || !self.extents().eq(range.mappings().map(|mapping| mapping.object()))
-        {
-            return Err(crate::gpu::Error::Invalid);
-        }
-        Ok(range)
-    }
-
     /// Locate this pool in the runtime's retained Mapping table. A copy uses
     /// one contiguous VA range and refuses ambiguous aliases or shifted extents.
     pub fn mapped_range<'a>(

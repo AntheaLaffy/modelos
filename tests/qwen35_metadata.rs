@@ -93,7 +93,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     let assignments: Vec<_> = reservations
         .iter()
         .zip(&slots)
-        .map(|(r, s)| KvAssignment::from_memory(r, s, whole(&map)).unwrap())
+        .map(|(r, s)| KvAssignment::from_memory(r, s, whole(&map)))
         .collect();
     let destination = owner.map(0x800000000, layout.bytes());
     let mut out = vec![0xa5; layout.bytes() as usize];
@@ -251,7 +251,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
     let assignments: Vec<_> = reservations
         .iter()
         .zip(&slots)
-        .map(|(r, p)| KvAssignment::from_memory(r, p, whole(&map)).unwrap())
+        .map(|(r, p)| KvAssignment::from_memory(r, p, whole(&map)))
         .collect();
     let mut prompts = vec![0; 16 * schema.facts().sequence as usize];
     for (i, w) in work.iter().enumerate() {
@@ -493,7 +493,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         let assignments: Vec<_> = reservations
             .iter()
             .zip(&slots)
-            .map(|(r, p)| KvAssignment::from_memory(r, p, whole(&map)).unwrap())
+            .map(|(r, p)| KvAssignment::from_memory(r, p, whole(&map)))
             .collect();
         let destination = owner.map(0x800000000, layout.bytes());
         let dest = MappedRange::new(&destination, 0, layout.bytes());
@@ -656,7 +656,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         }
         let mut slots = vec![0; reservation.capacity() as usize];
         reservation.write_slots(&mut slots).unwrap();
-        let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map)).unwrap()];
+        let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map))];
         let work = [Work {
             handle,
             request: 17,
@@ -780,7 +780,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     let assignments: Vec<_> = reservations
         .iter()
         .zip(&slots)
-        .map(|(r, s)| KvAssignment::from_memory(r, s, whole(&map)).unwrap())
+        .map(|(r, s)| KvAssignment::from_memory(r, s, whole(&map)))
         .collect();
     let destination = owner.map(0x800000000, layout.bytes());
     let dest = MappedRange::new(&destination, 0, layout.bytes());
@@ -936,7 +936,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     unsafe { reservation.initialize_after_fence() }.unwrap();
     let mut slots = vec![0; reservation.capacity() as usize];
     reservation.write_slots(&mut slots).unwrap();
-    let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map)).unwrap()];
+    let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map))];
     reservation.begin_write(77, 0, 3);
     let destination = owner.map(0x800000000, layout.bytes());
     let dest = MappedRange::new(&destination, 0, layout.bytes());
@@ -1081,7 +1081,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     support::publish_kv(&reservation, 0, &prefix, 262141);
     let mut slots = vec![0; reservation.capacity() as usize];
     reservation.write_slots(&mut slots).unwrap();
-    let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map)).unwrap()];
+    let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map))];
     let work = [Work {
         handle,
         request: 1,

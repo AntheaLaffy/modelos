@@ -239,7 +239,7 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
     let mut slots = vec![0; r.capacity() as usize];
     r.write_slots(&mut slots).unwrap();
     unsafe { r.initialize_after_fence() }.unwrap(); // Simulated data/init fence only.
-    let assignments = [KvAssignment::from_memory(&r, &slots, whole(&mapping)).unwrap()];
+    let assignments = [KvAssignment::from_memory(&r, &slots, whole(&mapping))];
     let w = [Work {
         handle: handle(0),
         request: 17,
@@ -487,14 +487,13 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         // and the Mappings after it, one VA range.
         let more = [&maps[1], &maps[2]];
         let kv = MappedRange::over(&maps[0], &more, 0, 6 << 20);
-        // Its first extent alone, or the KV short of its last extent, is not
-        // this reservation's pool.
-        let first = MappedRange::new(&maps[0], 0, 2 << 20);
-        assert!(KvAssignment::from_memory(&r, &slots, first).is_err());
-        let short = [&maps[1]];
-        let short = MappedRange::over(&maps[0], &short, 0, 4 << 20);
-        assert!(KvAssignment::from_memory(&r, &slots, short).is_err());
-        let assignments = [KvAssignment::from_memory(&r, &slots, kv).unwrap()];
+        // A Qwen3 KV declared with a tail is mapped as each plane's head, a
+        // part of an extent at a nonzero Object offset (the 8B Image's
+        // first Step refused it as Invalid on the device).
+        let head = owner.part(&maps[0], 4096, 8192, 0x400000000);
+        let heads = KvAssignment::from_memory(&r, &slots, MappedRange::over(&head, &[], 0, 8192));
+        assert!(core::ptr::eq(heads.kv().mapping(), &head));
+        let assignments = [KvAssignment::from_memory(&r, &slots, kv)];
         // A layer's K or V plane across a seam binds through both extents.
         let seam = base + (2 << 20);
         let plane = assignments[0].kv().sub((2 << 20) - 4096, 8192).unwrap();

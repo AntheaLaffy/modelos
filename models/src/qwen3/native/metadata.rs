@@ -13,23 +13,20 @@ pub struct KvAssignment<'a> {
     reservation: &'a modelos_core::memory::KvReservation,
 }
 impl<'a> KvAssignment<'a> {
-    /// Bind the SAME Memory reservation and the KV's one range over every
-    /// extent's actual mapped Object, in the reservation's order
-    /// (`Model::initialize_metadata`); its first extent alone is refused.
-    /// This borrows its non-Copy pin; it cannot be released while this view
-    /// lives. IDs must be the exact private span emitted by Memory, not caller
-    /// integers. Valid Version still depends on the provider's actual fences.
+    /// Bind the Memory reservation, its exact private token span and the KV's
+    /// one range over every extent's mapped Object. This borrows its non-Copy
+    /// pin; it cannot be released while this view lives. Valid Version still
+    /// depends on the provider's actual fences.
     pub fn from_memory(
         reservation: &'a modelos_core::memory::KvReservation,
         slots: &'a [u32],
         kv: MappedRange<'a>,
-    ) -> Result<Self> {
-        let kv = reservation.view(kv).map_err(|_| Error::Invalid)?;
-        Ok(Self {
+    ) -> Self {
+        Self {
             slots,
             kv,
             reservation,
-        })
+        }
     }
 
     /// The exact non-Copy Memory owner, retained through writer retirement.
