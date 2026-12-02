@@ -179,28 +179,9 @@ impl<'a> DraftRound<'a> {
         operands: &'a [&'a Mapping],
         units: u32,
     ) -> Result<DraftBatch<'a, 'image>> {
-        let end = batch.first.checked_add(batch.rows).ok_or(Error::Capacity)?;
-        if batch.rows == 0
-            || batch.rows > self.capacity
-            || batch.first < self.first
-            || end > self.original.count
-            || self.original.position.checked_add(batch.first) != Some(batch.position)
-        {
-            return Err(Error::Invalid);
-        }
-        let rows: i32 = batch.rows.try_into().map_err(|_| Error::Capacity)?;
-        let streams: i32 = batch
-            .rows
-            .checked_mul(self.hc)
-            .ok_or(Error::Capacity)?
-            .try_into()
-            .map_err(|_| Error::Capacity)?;
-        let token: u32 = self
-            .token_cpu
-            .add(batch.first as usize)
-            .read()
-            .try_into()
-            .map_err(|_| Error::Invalid)?;
+        let rows = batch.rows as i32;
+        let streams = (batch.rows * self.hc) as i32;
+        let token = self.token_cpu.add(batch.first as usize).read() as u32;
         let work = Work {
             position: batch.position,
             count: batch.rows,

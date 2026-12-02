@@ -182,18 +182,23 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(unsafe { modelos_core::memory::state::initialize(second_record) },0);
         native.published(1);
         let second=unsafe { second_record.read() };
+        native.history().append(0,&expected);
+        native.history().append(0,&[45,46]);
+        native.history().append(1,&[77]);
         native.remember(0,first);native.remember(1,second);
         assert!(native.version(0).is_none() && native.version(1).is_none());
         assert_eq!(native.saved_for(0).unwrap().version,first);
         assert_eq!(native.saved_for(1).unwrap().version,second);
         unsafe { native.restore_version_after_fence(0) }.unwrap();
         assert_eq!(native.version(0),Some(first));
+        assert_eq!(native.history().tokens(0),expected);
         assert!(native.version(1).is_none());
         assert_eq!(native.saved().unwrap().bank,1);
         assert!(unsafe { native.restore_version_after_fence(2) }.is_err());
         unsafe { second_record.write(Version::default()); }
         unsafe { native.restore_version_after_fence(1) }.unwrap();
         assert_eq!(native.version(1),Some(second));
+        assert!(native.history().tokens(1).is_empty());
         assert!(native.saved().is_none());
         banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);
         crate::flash::runtime::prompt::native_batch::tests::exercise(&model,&native,&banks,&maps,cpu,full(&host),full(&device));

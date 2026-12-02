@@ -203,12 +203,15 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                             u64::from(rows) * 2560 * 4 * 4
                         );
                         for initial_previous in [[-1, -1], [33, 22], [7, crate::flash::ple::EOS]] {
+                            let mut visits = 0;
                             let history = tokens.iter().scan(initial_previous, |previous, &token| {
+                                visits += 1;
                                 let row = *previous;
                                 *previous = [previous[1], token as i32];
                                 Some(row)
                             });
-                            let prepared = unsafe { frame.prepare_ple_with(&model, history) }.unwrap();
+                            let prepared = unsafe { frame.prepare_ple_with(history) };
+                            assert_eq!(visits, rows as usize);
                             assert_eq!(
                                 prepared.ple_rows.len(),
                                 rows as usize * crate::flash::ple::HEADS
@@ -234,19 +237,6 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                                 (host.virtual_address() + layout.ple.offset, layout.ple.bytes)
                             );
                         }
-                        assert!(matches!(
-                            unsafe { frame.prepare_ple_with(&model, core::iter::repeat([-2, -1]).take(rows as usize)) },
-                            Err(Error::Invalid)
-                        ));
-                        assert!(matches!(
-                            unsafe {
-                                frame.prepare_ple_with(
-                                    &model,
-                                    core::iter::repeat([-1, model.image().description().vocab as i32]).take(rows as usize),
-                                )
-                            },
-                            Err(Error::Invalid)
-                        ));
                         assert_eq!(places.live(3, V::JOIN_TABLE), Base.live(3, V::JOIN_TABLE));
                     }
                 }

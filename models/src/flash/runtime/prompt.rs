@@ -162,23 +162,16 @@ impl<'a> FlashSlot<'a> {
             Some(self.native_row_plan(batch, solo, self.planned_rows)?.ok_or(Error::Capacity)?)
         };
         let started = now_ns();
-        let work = plan.as_ref().map_or(batch[0], |p| p.first().work);
+        let work = plan.as_ref().map_or(batch[0], |p| p.groups[0].unwrap().work);
         let request = self.slot(work)?;
         let retained = self.requests[request].as_ref().ok_or(Error::State)?;
         let reset = retained.bank.is_none();
         let bank = plan
             .as_ref()
-            .map_or_else(|| prompt_bank.unwrap(), |p| p.first().bank);
+            .map_or_else(|| prompt_bank.unwrap(), |p| p.groups[0].unwrap().bank);
         let frame = self.native_execution.ok_or(Error::State)?;
         let c = self.composition.ok_or(Error::State)?;
         let operands = c.operand_mappings();
-        if let Some(plan) = plan.as_ref() {
-            for group in plan.groups[..plan.count].iter().flatten() {
-                self.history_inputs(group.request, group.bank, group.work.position)?;
-            }
-        } else {
-            self.history_inputs(request, bank, work.position)?;
-        }
         let inputs = if prompt {
             Some(unsafe {
                 c.prompt_inputs(
@@ -206,10 +199,9 @@ impl<'a> FlashSlot<'a> {
             let plan = plan.as_ref().unwrap();
             let inputs = unsafe {
                 window.inputs().prepare_ple_with(
-                    self.model(),
                     plan.previous[..plan.rows as usize].iter().copied(),
                 )
-            }?;
+            };
             (plan.rows, (inputs.ple_rows, inputs.ple_output))
         } else {
             let inputs = inputs.as_ref().unwrap();
@@ -250,11 +242,6 @@ impl<'a> FlashSlot<'a> {
             let first_needed = if window > 0 { (retained.count as u64).saturating_sub(window.saturating_add(64)) } else { 0 };
             unsafe { c.draft_round(self.model(), work, first_needed, self.model().prompt().weights().draft_options().unwrap(), None) }?
         } else { None };
-        if let Some(draft) = &draft {
-            for batch in draft.clone() {
-                unsafe { draft.prepare(batch, self.model(), operands, c.layout().units) }?;
-            }
-        }
         let mut fronts = [const { None }; MAX_WINDOW];
         if let (Some(plan), Some(window)) = (plan.as_ref(), window) {
             for group in plan.groups[..plan.count].iter().flatten() {
@@ -392,6 +379,13 @@ impl<'a> FlashSlot<'a> {
         commands.initialize_context = context.initialize_context;
         let mut storage = Some(commands);
         let cached = unsafe { preparation.cached((pass, shape)) };
+        let mut batches = Vec::new();
+        if let Some(draft) = &round.draft {
+            for batch in draft.clone() {
+                let prepared = unsafe { draft.prepare(batch, self.model(), round.operands, self.composition.unwrap().layout().units) }?;
+                if cached.is_none() { batches.push(prepared); }
+            }
+        }
         let installed = if let Some(installed) = cached {
             installed
         } else {
@@ -611,13 +605,6 @@ impl<'a> FlashSlot<'a> {
                             arena: c.arena.address(),
                             places: crate::flash::vocabulary::PlanPlaces::new(c),
                         });
-                    }
-                    let mut batches = Vec::new();
-                    if let Some(draft) = &round.draft {
-                        for batch in draft.clone() {
-                            batches.push(unsafe { draft.prepare(batch, self.model(), round.operands, c.layout().units) }
-                                .map_err(|_| modelos_core::gpu::Error::Invalid)?);
-                        }
                     }
                     let graph = batches.first().map(|batch| batch.record_graph())
                         .transpose().map_err(|_| modelos_core::gpu::Error::Invalid)?;

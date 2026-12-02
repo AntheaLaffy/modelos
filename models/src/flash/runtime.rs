@@ -999,6 +999,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let bank = self.snapshot_bank(work, StateCopy::Restore(*version))?;
         let native = self.native_execution.ok_or(Error::State)?;
         modelos_core::memory::state::copy_version(native.version_record(bank), version);
+        native.history().truncate(bank, version.position as u32);
         native.release_saved(bank);
         native.published(bank);
         let index = self.slot(work)?;

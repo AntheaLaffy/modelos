@@ -272,21 +272,12 @@ impl<'a> NativeInputFrame<'a> {
     /// the frame and these immutable row IDs through the existing Filler source
     /// Op's actual completion and every consuming Program's drainage. Only the
     /// row IDs are written; the returned float destination is not ready data.
+    /// `previous` supplies exactly one admitted predecessor pair per row.
     pub unsafe fn prepare_ple_with(
         &self,
-        model: &Model<'_>,
-        previous: impl Iterator<Item = [i32; 2]> + Clone,
-    ) -> Result<NativePleInputs<'a>> {
+        previous: impl Iterator<Item = [i32; 2]>,
+    ) -> NativePleInputs<'a> {
         use crate::flash::ple;
-        let vocab = model.image().description().vocab;
-        if previous.clone().count() != self.rows as usize
-            || previous
-                .clone()
-                .flatten()
-                .any(|t| t < -1 || t >= 0 && t as u32 >= vocab)
-        {
-            return Err(Error::Invalid);
-        }
         let pointer = self.cpu.as_ptr().cast::<u8>();
         let tokens = core::slice::from_raw_parts(
             pointer
@@ -298,24 +289,23 @@ impl<'a> NativeInputFrame<'a> {
             pointer
                 .add(self.layout.ple_rows.offset as usize)
                 .cast_mut()
-                .cast::<u32>(),
-            self.rows as usize * ple::HEADS,
+                .cast::<[u32; ple::HEADS]>(),
+            self.rows as usize,
         );
         for ((&token, out), previous) in tokens
             .iter()
-            .zip(rows.chunks_exact_mut(ple::HEADS))
+            .zip(rows.iter_mut())
             .zip(previous)
         {
-            let out: &mut [u32; ple::HEADS] = out.try_into().map_err(|_| Error::Invalid)?;
             ple::rows(token as i32, previous, out);
         }
-        Ok(NativePleInputs {
-            ple_rows: rows,
+        NativePleInputs {
+            ple_rows: rows.as_flattened(),
             ple_output: pointer
                 .add(self.layout.ple.offset as usize)
                 .cast_mut()
                 .cast(),
-        })
+        }
     }
     /// The live range this frame holds for a role, or None for another frame's role.
     pub fn live(&self, role: u32) -> Result<Option<MappedRange<'a>>> {

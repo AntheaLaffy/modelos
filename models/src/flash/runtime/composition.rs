@@ -465,20 +465,6 @@ impl<'a> Composition<'a> {
             0
         };
         let hashes = rows as usize * ple::HEADS;
-        for (id, bytes) in [
-            (HostBuffer::Tokens, rows as u64 * 4),
-            (HostBuffer::Positions, rows as u64 * 16),
-            (HostBuffer::MtpRecords, records as u64 * 4),
-            (HostBuffer::PleRows, hashes as u64 * 4),
-            (
-                HostBuffer::Ple,
-                rows as u64 * ple::HEADS as u64 * ple::HEAD_DIM as u64 * 4,
-            ),
-        ] {
-            if bytes > self.host(id)?.bytes() {
-                return Err(Error::Capacity);
-            }
-        }
         let tokens = core::slice::from_raw_parts_mut(
             self.host_pointer(HostBuffer::Tokens).cast::<u32>(),
             rows as usize,

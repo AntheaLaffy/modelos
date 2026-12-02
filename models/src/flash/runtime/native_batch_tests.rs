@@ -9,7 +9,7 @@ fn round<'a>(
     plan: NativeBatch,
     window: NativeWindowFrame<'a>,
 ) -> PromptRound<'a> {
-    let g = plan.first();
+    let g = plan.groups[0].unwrap();
     PromptRound {
         batch,
         banked: Some(plan),
@@ -109,9 +109,9 @@ pub(in crate::flash::runtime) fn exercise(
         .iter()
         .flatten()
         .all(|r| r.bank.is_none() && r.frontier == 0));
-    slot.history_inputs(0, 0, 0).unwrap();
-    slot.history_inputs(1, 1, 0).unwrap();
     let frame = slot.native_execution.unwrap();
+    frame.resetting(0);
+    frame.resetting(1);
     let window =
         unsafe { frame.window_rows(model, &plan.tokens[..3], &plan.positions[..3], false) }
             .unwrap();
@@ -283,7 +283,6 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!((plan.count, plan.rows), (1, 1));
     assert_eq!(plan.groups[0].unwrap().bank, 1);
     assert_eq!(plan.groups[0].unwrap().index, 1);
-    slot.history_inputs(1, 1, 1).unwrap();
     let frame = slot.native_execution.unwrap();
     let unchanged = frame.version(0).unwrap();
     let window =

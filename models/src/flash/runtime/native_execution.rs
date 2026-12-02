@@ -511,6 +511,7 @@ impl<'a> NativeExecutionFrame<'a> {
     pub(super) unsafe fn restore_version_after_fence(&self, bank: u32) -> Result<()> {
         let saved = self.saved_for(bank).ok_or(Error::State)?;
         modelos_core::memory::state::copy_version(self.version_record(bank), &saved.version);
+        self.history.truncate(bank, saved.version.position as u32);
         self.release_saved(bank);
         Ok(())
     }
@@ -520,6 +521,7 @@ impl<'a> NativeExecutionFrame<'a> {
         self.published.set(banks);
     }
     pub(super) fn resetting(&self, bank: u32) {
+        self.history.truncate(bank, 0);
         let mut banks = self.published.get();
         banks[bank as usize] = false;
         self.published.set(banks);

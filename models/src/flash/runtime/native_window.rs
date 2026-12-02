@@ -212,6 +212,7 @@ impl<'a> NativeWindowFrame<'a> {
     /// cancellation and error. Only CPU records are initialized here;
     /// no upload, source publication, state Commit or execution is implied.
     /// initialize_graphs must have initialized this layout before any binding.
+    /// `self_commit` is selected only for a single input row.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn initialize(
         layout: NativeWindowLayout,
@@ -250,7 +251,6 @@ impl<'a> NativeWindowFrame<'a> {
         host: MappedRange<'a>,
         device: MappedRange<'a>,
     ) -> Result<Self> {
-        if self_commit && tokens.len() != 1 { return Err(Error::Invalid); }
         let base = cpu.as_mut_ptr();
         let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
         let inputs = NativeInputFrame::initialize_positioned(

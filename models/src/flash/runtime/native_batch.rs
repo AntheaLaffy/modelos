@@ -29,9 +29,6 @@ pub(in crate::flash::runtime) struct NativeBatch {
     pub(super) lookup: Option<usize>,
 }
 impl NativeBatch {
-    pub(super) fn first(&self) -> Group {
-        self.groups[0].unwrap()
-    }
     pub(super) fn select(&self, r: &mut PromptRound<'_>, index: usize) {
         let g = self.groups[index].unwrap();
         r.request = g.request;

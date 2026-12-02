@@ -129,3 +129,9 @@ source eligibility before the batch-specific Join publication, so Join reads
 the owner's current source view after planning.
 
 Flash retains the activation's actual runlist queue ID across its runtime binding.
+
+Bank token histories keep their committed prefix in place. Preparing a round
+leaves that prefix untouched; bank reset and fenced restore set its recorded
+length, and successful publication appends the new inputs. Native PLE preparation
+consumes each predecessor pair once. Prompt E-9 metadata is prepared once before either
+replay or recording, and a cold recording reuses those prepared batch views.

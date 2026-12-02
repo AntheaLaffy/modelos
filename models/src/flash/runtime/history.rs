@@ -60,11 +60,11 @@ impl<'a> History<'a> {
         let span = self.layout.tokens[bank as usize];
         unsafe { self.cpu.as_ptr().add(span.offset as usize).cast::<u32>().cast_mut() }
     }
-    /// The bank's cells hold `tokens`, written before its next positional write.
-    pub fn stage(&self, bank: u32, tokens: &[u32]) {
+    /// Keep the committed prefix before the bank's next positional write.
+    /// Its tokens already live here; publication appends only the new inputs.
+    pub fn truncate(&self, bank: u32, position: u32) {
         if bank < self.layout.banks {
-            unsafe { *self.count(bank) = 0 };
-            self.append(bank, tokens);
+            unsafe { *self.count(bank) = (*self.count(bank)).min(u64::from(position)) };
         }
     }
     /// The bank's committed rows grew by `inputs`; past capacity it holds none.
@@ -97,16 +97,6 @@ impl<'a> History<'a> {
 }
 
 impl super::FlashSlot<'_> {
-    /// Before a Request's positional writes from `position`, its bank's
-    /// cells keep only the prompt before it.
-    pub(super) fn history_inputs(&self, request: usize, bank: usize, position: u32) -> Result<()> {
-        let r = self.requests[request].as_ref().ok_or(Error::State)?;
-        let prefix = r.prompt.get(..position as usize).ok_or(Error::State)?;
-        if let Some(frame) = self.native_execution {
-            frame.history().stage(bank as u32, prefix);
-        }
-        Ok(())
-    }
     /// The bank a Store copy of this Work uses: for a SAVE, its own bank at
     /// its committed Version; for a RESTORE, a bank no other Request holds
     /// whose cells begin with the saved tokens.
@@ -166,18 +156,23 @@ mod tests {
     }
 
     #[test]
-    fn each_bank_keeps_its_own_tokens_across_stage_and_append() {
+    fn each_bank_keeps_its_committed_prefix_and_appends_only_new_inputs() {
         with_history(2, |h, _| {
             assert!(h.tokens(0).is_empty() && h.tokens(1).is_empty());
-            h.stage(0, &[1, 2, 3]);
+            h.append(0, &[1, 2, 3]);
             h.append(0, &[4]);
-            h.stage(1, &[9]);
+            h.append(1, &[9]);
             assert_eq!((h.tokens(0), h.tokens(1)), (&[1, 2, 3, 4][..], &[9][..]));
-            // Staging replaces what the bank held; an empty stage forgets it.
-            h.stage(0, &[7, 8]);
-            assert_eq!(h.tokens(0), &[7, 8]);
-            h.stage(0, &[]);
+            h.truncate(0, 2);
+            assert_eq!(h.tokens(0), &[1, 2]);
+            h.append(0, &[7, 8]);
+            assert_eq!(h.tokens(0), &[1, 2, 7, 8]);
+            h.truncate(0, 8);
+            assert_eq!(h.tokens(0), &[1, 2, 7, 8]);
+            h.truncate(0, 0);
             assert!(h.tokens(0).is_empty());
+            h.append(0, &[6]);
+            assert_eq!(h.tokens(0), &[6]);
             assert_eq!(h.tokens(1), &[9]);
         });
     }
@@ -185,12 +180,12 @@ mod tests {
     #[test]
     fn a_bank_past_the_context_holds_nothing_and_an_unknown_bank_is_ignored() {
         with_history(2, |h, capacity| {
-            h.stage(0, &[5, 6]);
+            h.append(0, &[5, 6]);
             h.append(0, &std::vec![1; capacity as usize]);
             assert!(h.tokens(0).is_empty(), "rows past the context leave no known cells");
-            h.stage(1, &std::vec![3; capacity as usize]);
+            h.append(1, &std::vec![3; capacity as usize]);
             assert_eq!(h.tokens(1).len(), capacity as usize);
-            h.stage(2, &[1]);
+            h.truncate(2, 0);
             h.append(2, &[1]);
             assert!(h.tokens(2).is_empty());
             assert_eq!(h.tokens(1).len(), capacity as usize);
