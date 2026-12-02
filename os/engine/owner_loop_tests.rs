@@ -177,16 +177,16 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
 fn an_instance_is_blocked_only_by_another_in_flight_step_on_its_channel() {
     let mine = candidate(1, 0, 1);
     // Its own in-flight Step does not block it.
-    assert!(mine.channel_free(&[mine]));
+    assert!(mine.blockers(&[mine]).next().is_none());
     // Another Instance's in-flight Step on the same channel does.
-    assert!(!mine.channel_free(&[mine, candidate(2, 0, 1)]));
+    assert!(mine.blockers(&[mine, candidate(2, 0, 1)]).next().is_some());
     // Another channel, or nothing in flight, does not.
-    assert!(mine.channel_free(&[mine, candidate(2, 1, 1)]));
-    assert!(mine.channel_free(&[mine, candidate(2, 0, 0)]));
+    assert!(mine.blockers(&[mine, candidate(2, 1, 1)]).next().is_none());
+    assert!(mine.blockers(&[mine, candidate(2, 0, 0)]).next().is_none());
     // The captured path (-1) reaches every channel, from either side.
-    assert!(!mine.channel_free(&[mine, candidate(2, -1, 1)]));
+    assert!(mine.blockers(&[mine, candidate(2, -1, 1)]).next().is_some());
     let captured = candidate(3, -1, 0);
-    assert!(!captured.channel_free(&[captured, candidate(2, 5, 1)]));
+    assert!(captured.blockers(&[captured, candidate(2, 5, 1)]).next().is_some());
 }
 
 #[test]

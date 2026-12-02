@@ -66,16 +66,13 @@ impl Copies {
     }
     /// Install before this pass can dispatch an Instance's first Step.
     /// Repeating the SAME binding leaves accepted work intact.
-    pub(super) unsafe fn bind_instances(&self) -> Result<()> {
+    pub(super) unsafe fn bind_instances(&self) {
         let pool = self.pool();
-        let mut after = 0;
-        while let Some(info) = crate::engine::owner::registry::next(after)? {
-            crate::engine::owner::registry::get(info.id)?
-                .engine
-                .bind_copy_pool(pool);
-            after = info.id;
+        for (_, _, instance) in crate::engine::owner::registry::entries() {
+            if let Some(instance) = instance {
+                instance.engine.bind_copy_pool(pool);
+            }
         }
-        Ok(())
     }
     unsafe fn give_back(
         lease: &mut Option<Lease<'static>>,

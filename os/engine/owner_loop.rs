@@ -371,11 +371,11 @@ pub struct Candidate {
 pub const POSTABLE: [u8; 2] = [1, 2];
 
 impl Candidate {
-    /// Whether this Instance's channel is clear of every *other* Step in
-    /// flight. This Instance's own in-flight Step does not block it; its
+    /// The *other* Steps in flight on a channel this Instance's Step would
+    /// collide with. This Instance's own in-flight Step does not block it; its
     /// engine refuses the post, because one Step per Step is its rule.
-    pub fn channel_free(&self, all: &[Self]) -> bool {
-        !all.iter().any(|other| {
+    pub fn blockers<'a>(&'a self, all: &'a [Self]) -> impl Iterator<Item = &'a Self> {
+        all.iter().filter(move |other| {
             other.id != self.id
                 && other.in_flight > 0
                 // Either side on -1 reaches every path, so they collide.
@@ -476,24 +476,12 @@ pub fn post_ranked(
         if !POSTABLE.contains(&all[index].state) {
             continue;
         }
-        let postable = all[index].channel_free(all) || {
-            rank(&all[index])
-                .map(|mine| {
-                    all.iter()
-                        .filter(|other| {
-                            other.id != all[index].id
-                                && other.in_flight > 0
-                                && (all[index].channel < 0
-                                    || other.channel < 0
-                                    || all[index].channel == other.channel)
-                        })
-                        .all(|other| {
-                            rank(other)
-                                .map(|theirs| preempts(mine, theirs))
-                                .unwrap_or(false)
-                        })
+        let postable = {
+            let mut blockers = all[index].blockers(all).peekable();
+            blockers.peek().is_none()
+                || rank(&all[index]).is_some_and(|mine| {
+                    blockers.all(|other| rank(other).is_some_and(|theirs| preempts(mine, theirs)))
                 })
-                .unwrap_or(false)
         };
         if !postable {
             continue;

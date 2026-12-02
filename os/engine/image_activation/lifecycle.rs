@@ -1666,10 +1666,8 @@ impl Retained {
         use crate::engine::owner::registry;
         let mut held = 0u64;
         let mut bound = 0u64;
-        let mut after = 0;
-        while let Ok(Some(info)) = registry::next(after) {
-            after = info.id;
-            let Ok(instance) = registry::get(info.id) else {
+        for (info, _, instance) in registry::entries() {
+            let Some(instance) = instance else {
                 continue;
             };
             if matches!(

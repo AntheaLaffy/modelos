@@ -358,9 +358,7 @@ impl Owner {
         {
             self.copies.collect(channels, space);
         }
-        if let Err(code) = self.copies.bind_instances() {
-            crate::log::note(b"ROLE_COPY_POOL bind_refused code=", &[(b"", code as u64)]);
-        }
+        self.copies.bind_instances();
         self.service_counter_clear();
         // The GPU's fault ring and access counters, every pass: a fault is
         // reported as it lands, not only by the Step deadline it stalls.

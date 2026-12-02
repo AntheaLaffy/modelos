@@ -296,10 +296,8 @@ pub unsafe fn stop_for(instance: u64) -> Result<()> {
 /// Instance that is not `Ready` has nothing cached to hide and is skipped;
 /// any other refusal is the caller's error.
 pub unsafe fn flush_all_prefixes() -> Result<()> {
-    let mut after = 0u64;
-    while let Some(info) = registry::next(after)? {
-        after = info.id;
-        match registry::get(info.id)?.flush_prefix() {
+    for (_, _, instance) in registry::entries() {
+        match instance.map_or(Ok(()), |instance| instance.flush_prefix()) {
             Ok(()) | Err(Error::State) => {}
             Err(error) => return Err(error),
         }
