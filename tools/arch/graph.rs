@@ -179,6 +179,7 @@ pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
             ],
             ("sample", _) => &[
                 V(Hidden),
+                V(HeadHidden),
                 V(Logits),
                 V(LogitsFloat),
                 V(SamplePartial),

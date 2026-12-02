@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original TMA frame and driver-header metadata, never kernel arithmetic.
-use modelos_core::gpu::Error;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_models::qwen3_5::nvjet::Template;
+#[path = "support/original_recipe.rs"]
+mod original_recipe;
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -54,17 +54,16 @@ fn five_original_nvjet_projections_rebind_all_live_tensors() {
     let maps = views::captured_maps(&mut owner, &all);
     let mut bytes = 0;
     for c in cases {
-        let t = Template::parse(&c.frame).unwrap();
         let operands = views::capture_views(&maps, &c.views);
-        let call = t.build(operands.try_into().ok().unwrap()).unwrap();
+        let call = original_recipe::launch(3, &c.frame, &operands.iter().map(|v| v.address()).collect::<Vec<_>>()).unwrap();
         let mut expected = c.parameters;
         expected[512..560].fill(0);
         expected[576..584].fill(0);
         expected[600..].fill(0);
-        assert_eq!(call.parameters(), expected);
-        assert_eq!(call.grid, t.grid);
+        assert_eq!(&call.parameters[..call.bytes], expected);
+        assert_eq!(call.grid, core::array::from_fn(|i| u32::from_le_bytes(c.frame[32+4*i..36+4*i].try_into().unwrap())));
         assert_eq!(call.block, [64, 2, 1]);
-        bytes += call.parameters().len();
+        bytes += call.bytes;
     }
     println!("original_nvjet_projections=5 parameter_bytes={bytes} live_ABI_differences=0; dead workspace/padding zeroed, actual Mapping/EMULATED data, no native GPU");
     for m in maps {
@@ -74,13 +73,12 @@ fn five_original_nvjet_projections_rebind_all_live_tensors() {
 #[test]
 fn exact_shape_templates_bind_new_views_and_reject_pointer_bearing_prototypes() {
     let c = cases().remove(0);
-    let t = Template::parse(&c.frame).unwrap();
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 1 << 30);
     let views: [MappedRange<'_>; 5] = core::array::from_fn(|i| {
         MappedRange::new(&map, i as u64 * (128 << 20), 128 << 20)
     });
-    let call = t.build(views).unwrap();
+    let call = original_recipe::launch(3, &c.frame, &views.map(|v| v.address())).unwrap();
     for (role, at) in [
         (0, 72),
         (0, 192),
@@ -92,11 +90,11 @@ fn exact_shape_templates_bind_new_views_and_reject_pointer_bearing_prototypes() 
         (4, 592),
     ] {
         assert_eq!(
-            &call.parameters()[at..at + 8],
+            &call.parameters[at..at + 8],
             views[role].address().to_le_bytes()
         );
     }
-    assert_eq!(&call.parameters()[512..560], &[0; 48]);
+    assert_eq!(&call.parameters[512..560], &[0; 48]);
     owner.retire(map);
 }
 #[test]
@@ -191,11 +189,8 @@ fn original_nvjet_calls_encode_through_the_common_sequence_with_fresh_cb0_bases(
         }
         .unwrap();
         let operands = views::capture_views(&maps, &c.views);
-        let call = Template::parse(&c.frame)
-            .unwrap()
-            .build(operands.try_into().ok().unwrap())
-            .unwrap();
-        call.record(&binding, &mut sequence).unwrap();
+        let call = original_recipe::launch(3, &c.frame, &operands.iter().map(|v| v.address()).collect::<Vec<_>>()).unwrap();
+        binding.launch(&mut sequence, &call.parameters[..call.bytes], call.grid, call.block, call.shared, None).unwrap();
     }
     let recording = sequence.finish().unwrap();
     assert_eq!(

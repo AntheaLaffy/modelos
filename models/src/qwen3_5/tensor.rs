@@ -11,10 +11,8 @@ pub fn silu(
     input: MappedRange<'_>,
     output: MappedRange<'_>,
 ) -> Result<Invocation<96, Op>> {
-    let l = recipe.launch(recipe.entry(b"silu")?, &[rows.into(), columns.into()], &[input.address(), output.address()])?;
-    let mut data = [0; 96];
-    data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
-    Ok(Invocation { op: Op::SiluMul, data, used: l.bytes, grid: l.grid, block: l.block, shared: l.shared })
+    let l = recipe.launch_frame::<96>(recipe.entry(b"silu")?, &[rows.into(), columns.into()], &[input.address(), output.address()])?;
+    Ok(Invocation { op: Op::SiluMul, data: l.parameters, used: l.bytes, grid: l.grid, block: l.block, shared: l.shared })
 }
 /// Original indexSelectSmallIndex<int64,uint32,2,2,-2>. Its inner grid
 /// policy is supplied by the original source/Image, while row count is live.

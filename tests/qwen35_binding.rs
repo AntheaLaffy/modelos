@@ -5,7 +5,7 @@ use modelos_models::qwen::binding::Model;
 use modelos_core::image::{MappedPart, NativeBinding, NativeHeader};
 use modelos_models::qwen3_5::{
     binding::Mixing,
-    image::{Schema, Template},
+    image::{Schema},
 };
 #[path = "support/gpu_program.rs"]
 mod support;
@@ -123,21 +123,6 @@ fn bind_all() {
         assert_eq!((gdn, full), (48, 16));
         assert!(model.layer(64).is_err());
         assert!(model.tensor(b"missing").is_err());
-        for rows in [1, 16] {
-            for (n, k) in [(34816, 5120), (5120, 17408), (248320, 5120)] {
-                let (program, t) = model.matrix(true, rows, n, k).unwrap();
-                assert!(matches!(t, Template::Fp4(_)));
-                assert!(!d.program(program).unwrap().function_only);
-            }
-        }
-        for (n, k) in [(16384, 5120), (5120, 6144), (14336, 5120)] {
-            assert!(matches!(
-                model.matrix(false, 16, n, k).unwrap().1,
-                Template::Fp8(_)
-            ));
-        }
-        assert!(model.matrix(true, 2, 34816, 5120).is_err());
-        assert!(model.matrix(false, 1, 16384, 5120).is_err());
         println!("weights_va={weight_va:#x} rotary_va={rotary_va:#x} layers=64 original_templates={}; actual Mapping geometry, EMULATED MMU fences, no data upload/GPU",model.schema().templates().unwrap());
         drop(model);
         owner.retire(weights);
@@ -260,30 +245,6 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
     );
     for id in programs.into_iter().chain([qkv]) {
         assert!(!d.program(id).unwrap().function_only);
-    }
-    for (rows, n, k) in [
-        (128, 16384, 5120),
-        (128, 5120, 6144),
-        (2048, 16384, 5120),
-        (2048, 5120, 6144),
-        (2048, 14336, 5120),
-    ] {
-        assert!(matches!(
-            model.matrix(false, rows, n, k).unwrap().1,
-            Template::Nvjet(_)
-        ));
-    }
-    assert!(matches!(
-        model.matrix(false, 128, 14336, 5120).unwrap().1,
-        Template::Fp8(_)
-    ));
-    for rows in [128, 2048] {
-        for (n, k) in [(34816, 5120), (5120, 17408)] {
-            assert!(matches!(
-                model.matrix(true, rows, n, k).unwrap().1,
-                Template::Fp4(_)
-            ));
-        }
     }
     for layer in 0..64 {
         model.layer(layer).unwrap();

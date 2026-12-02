@@ -241,7 +241,6 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             requests: if verify { &spec_requests } else { &[] },
             verification: if verify {
                 Some(modelos_models::qwen3_5::forward::Verification {
-                    requests: &spec_requests,
                     state_indices: at(16384, state_layout.mtp_columns() as u64 * 4),
                     cu_seqlens: at(17408, 8),
                     accepted: at(17664, 4),
@@ -273,6 +272,27 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             initialize_slots: if cold { &fresh } else { &[] },
             round: Round::Decode,
         };
+        if !record && !verify && rows == 1 {
+            let mut checked = std::collections::BTreeSet::new();
+            let mask = modelos_models::qwen::arch::mask(false, state_layout.has_mtp(), true);
+            hybrid_input::walk_mask(&wave, mask, |op, layer, operands| {
+                if matches!(op, "gated_delta" | "attention" | "feed_forward") && checked.insert(op.to_owned()) {
+                    let mut rebound = operands.to_vec();
+                    let input = usize::from(op == "feed_forward");
+                    rebound[input].value += 16;
+                    let mut first = None;
+                    wave.lower(op, layer, &rebound, &mut |step| {
+                        if let Step::Kernel { parameters, .. } = step {
+                            first.get_or_insert(u64::from_le_bytes(parameters[..8].try_into().unwrap()));
+                        }
+                        Ok(())
+                    })?;
+                    assert_eq!(first, Some(rebound[input].value), "{op} must read its graph operand");
+                }
+                Ok(())
+            }).unwrap();
+            assert_eq!(checked.len(), 3);
+        }
         let staging = if record {
             Some(
                 modelos_core::gpu::program::StagingLayout::for_launches(

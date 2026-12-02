@@ -8,6 +8,8 @@ use modelos_models::qwen3_5::{gdn::{Buffers, Specialization}, Invocation, Op};
 #[allow(dead_code)]
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
 #[path = "support/gpu_program.rs"]
 mod support;
 
@@ -279,10 +281,16 @@ fn original_mtp_verification_uses_fresh_parameters_and_owned_temporal_state() {
 fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overwrite() {
     use modelos_models::qwen3_5::{
         forward::Request,
-        gdn::{ConvolutionBuffers, Mtp, MtpBias, MtpBuffers, MtpVerification},
+        gdn::{ConvolutionBuffers, MtpBuffers, MtpVerification},
     };
     let f = fixture();
-    let bytes = recipe::matrix();
+    let (page,directory,data) = hybrid_input::input();
+    let header = modelos_core::image::NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+    let schema = modelos_models::qwen3_5::image::Schema::parse(&data,header.bind(&directory).unwrap()).unwrap();
+    let table = schema.compiled().unwrap();
+    let conv_program = table.unique(Op::Convolution).unwrap().program;
+    let mtp_program = schema.mtp().unwrap().unwrap().gdn(&schema).unwrap().0;
+    let recipe = schema.recipe().unwrap();
     let s = f.spec;
     assert_eq!((s.key_dim, s.value_dim), (128, 128));
     let mut owner = support::Owner::new();
@@ -331,17 +339,6 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         },
     ];
     let verification = MtpVerification {
-        convolution: s,
-        recurrence: Mtp {
-            key_heads: s.key_heads,
-            value_heads: s.value_heads,
-            state_columns: 3,
-            bias: MtpBias::Bfloat16,
-            norm_bfloat16: true,
-            scale_bits: s.scale_bits,
-            epsilon_bits: s.epsilon_bits,
-        },
-        programs: [17, 29],
         requests: &requests,
         conv: ConvolutionBuffers {
             projected_qkvz: packed,
@@ -377,7 +374,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     }
     let mut events = Vec::new();
     verification
-        .build(&Recipe::parse(&bytes).unwrap(), |c| {
+        .build(&recipe, |c| {
             events.push(match c {
                 Step::Copy {
                     source,
@@ -411,7 +408,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
                 Event::Kernel(program, grid, p) => {
                     assert_eq!(
                         (*program, *grid),
-                        (17, [1, channels.div_ceil(s.conv_tile as u64) as u32, 1])
+                        (conv_program, [1, channels.div_ceil(s.conv_tile as u64) as u32, 1])
                     );
                     assert_eq!(
                         pointer(p, 32),
@@ -451,7 +448,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     }
     match events.last().unwrap() {
         Event::Kernel(program, grid, p) => {
-            assert_eq!((*program, *grid, p.len()), (29, [2, s.value_heads, 1], 168));
+            assert_eq!((*program, *grid, p.len()), (mtp_program, [2, s.value_heads, 1], 168));
             assert_eq!(
                 (pointer(p, 0), pointer(p, 8), pointer(p, 16), pointer(p, 72)),
                 (qkv.address(), a.address(), b.address(), z.address())
@@ -472,7 +469,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     fresh[1].previous = 0;
     let mut fresh_events = Vec::new();
     MtpVerification { requests: &fresh, ..verification }
-        .build(&Recipe::parse(&bytes).unwrap(), |c| {
+        .build(&recipe, |c| {
             fresh_events.push(match c {
                 Step::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),
                 Step::Kernel { role: (program, _), parameters, grid, .. } => Event::Kernel(program, grid, parameters.to_vec()),

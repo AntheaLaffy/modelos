@@ -53,8 +53,11 @@ pub(super) fn frame_at<const N: usize>(
     addresses: &[u64],
     (grid, block, shared): ([u32; 3], [u32; 3], u32),
 ) -> Result<super::Invocation<N, Op>> {
-    let l = recipe.launch_frame::<N>(recipe.entry(entry)?, args, addresses)?;
-    Ok(super::Invocation { op, data: l.parameters, used: l.bytes, grid, block, shared })
+    let mut values = [0; 39];
+    for (at, value) in values.iter_mut().zip(grid.into_iter().chain(block).chain([shared])) { *at = i64::from(value); }
+    values[7..7+args.len()].copy_from_slice(args);
+    let l = recipe.launch_frame::<N>(recipe.entry(entry)?, &values[..7+args.len()], addresses)?;
+    Ok(super::Invocation { op, data: l.parameters, used: l.bytes, grid: l.grid, block: l.block, shared: l.shared })
 }
 impl Projection {
     fn launch(&self, recipe: &Recipe<'_>, entry: &[u8], rows: u32, splits: u32, last: u64, addresses: &[u64]) -> Result<Launch> {

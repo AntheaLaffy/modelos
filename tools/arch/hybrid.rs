@@ -5,6 +5,51 @@ use modelos_models::qwen3_5::{image::Schema, norm, Op};
 
 fn word(b: &[u8], at: usize) -> u32 { u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) }
 fn wide(b: &[u8], at: usize) -> u64 { u64::from_le_bytes(b[at..at + 8].try_into().unwrap()) }
+/// Original source-bank metadata is consumed only while publishing Recipe frames.
+pub struct Original {
+    pub frame: super::Frame,
+    pub shape: [u32; 3],
+    pub patches: Vec<(usize, u64)>,
+    pub reset: Option<(u64, u32)>,
+}
+pub fn original(kind: u32, raw: &[u8]) -> modelos_core::gpu::Result<Original> {
+    let (magic, bytes): (&[u8], _) = match kind {
+        1 => (b"MOSFP4P1", 2488), 2 => (b"MOSF8P01", 1044),
+        3 => (b"MOSNVJ01", 704), 4 => (b"MOSTMQ01", 320),
+        _ => return Err(modelos_core::gpu::Error::Unsupported),
+    };
+    if raw.len() != bytes || &raw[..8] != magic || word(raw, 8) != 1 {
+        return Err(modelos_core::gpu::Error::Invalid);
+    }
+    let (shape, geometry, parameters, patches, reset) = match kind {
+        1 => {
+            let patches = (0..6).map(|i| {
+                let p = 88 + i * 16; (word(raw, p) as usize, word(raw, p + 4), 0)
+            }).collect::<Vec<_>>();
+            ([word(raw, 32), word(raw, 36), word(raw, 40)], 60, 184, patches, None)
+        }
+        2 => {
+            let patches = (0..9).map(|i| {
+                let p = 92 + i * 24; (word(raw, p) as usize, word(raw, p + 4), wide(raw, p + 16))
+            }).collect();
+            ([word(raw, 32), word(raw, 36), word(raw, 40)], 44, 308, patches, Some((wide(raw, 84), word(raw, 72))))
+        }
+        3 => ([word(raw, 16), word(raw, 20), word(raw, 24)], 32, 64,
+            [(0,72),(0,192),(1,64),(1,128),(2,80),(2,88),(3,584),(4,592)].map(|(a,b)| (a,b,0)).to_vec(), None),
+        4 => ([word(raw, 16), word(raw, 20), word(raw, 24)], 32, 64,
+            [(0,16),(1,24),(2,32),(3,40),(0,128)].map(|(a,b)| (a,b,0)).to_vec(), None),
+        _ => unreachable!(),
+    };
+    let mut p = Prog::new(patches.len() as u32, 0, 0);
+    let grid = [0,4,8].map(|i| p.k(word(raw, geometry + i).into()));
+    let block = [12,16,20].map(|i| p.k(word(raw, geometry + i).into()));
+    let shared = p.k(word(raw, if kind == 1 {84} else if kind == 2 {68} else {28}).into());
+    let mut f = frame((raw.len() - parameters) as u32, p, grid, block, shared);
+    f.seed = raw[parameters..].to_vec();
+    f.fields = patches.iter().enumerate().map(|(i, (_, offset, _))| (*offset, 8, false, R::A(i as u32))).collect();
+    if kind == 2 { f.workspace = Some(f.prog.k(wide(raw, 76) as i64)); }
+    Ok(Original { frame: f, shape, patches: patches.into_iter().map(|(operand, _, addend)| (operand, addend)).collect(), reset })
+}
 struct Template {
     kind: u32, program: u32, entry: u32, shape: [u32; 3],
     patches: Vec<(usize, u64)>, reset: Option<(u64, u32)>,
@@ -14,6 +59,7 @@ struct Builder<'a, 'b> {
 }
 impl Stage {
     fn input(&mut self, name: &'static str) -> R {
+        if let Some(i) = self.ports.iter().position(|n| *n == name) { return self.o(i as u32); }
         if let Some(i) = self.inputs.iter().position(|n| *n == name) { return R::A(i as u32); }
         let r = R::A(self.inputs.len() as u32);
         self.inputs.push(name); self.prog.args += 1; r
@@ -24,41 +70,39 @@ impl Stage {
         self.launch(mark, 6, when, R::K(0), &[bytes, size], &[zero, destination], "");
     }
 }
+fn stage(name: &'static str, rows: u32) -> Stage {
+    let ports: &[&str] = match name {
+        "embedding" => &["", "ids", "Zeros", "Residual"],
+        "input_norm" | "final_norm" => &["Residual", "Hidden"],
+        "gated_delta" | "gdn_projections" | "gdn_output" => &["Hidden", "Packed", "GateBa", "Qkv", "Value", "Normalized", "", "Zeros", "gdn_indices"],
+        "gdn_prompt" => &["Hidden", "Packed", "GateBa", "Qkv", "Value", "Normalized", "", "Zeros", "prompt.indices", "prompt.has_initial", "prompt.indptr", "prompt.chunk_indices", "prompt.chunk_offsets"],
+        "attention" => &["Hidden", "Packed", "Query", "Key", "Gate", "KeyFp8", "ValueFp8", "Attention", "Normalized", "", "Zeros", "positions", "store_indices", "table.indices"],
+        "feed_forward" => &["Residual", "Hidden", "GateUp", "Activation", "QuantFp4", "ScaleFp4", "Zeros", "expert_mask"],
+        "draft" => &["", "draft_ids", "draft_hidden"],
+        "sample" => &["Hidden", "HeadHidden", "Logits", "LogitsFloat", "SamplePartial", "Semaphores", "Zeros", "Tokens"],
+        _ => unreachable!(),
+    };
+    let mut s = Stage::new(name, &[], ports.len() as u32);
+    s.ports = ports;
+    s.name.extend(rows.to_le_bytes());
+    s
+}
 impl<'a, 'b> Builder<'a, 'b> {
     fn new(schema: &'b Schema<'a>, frames: &mut Vec<Frame>, entries: &'b mut Vec<Entry>) -> Self {
+        for (op, name, base) in [(Op::RmsNorm,"hybrid_rms_norm","rms_norm"), (Op::ResidualNorm,"hybrid_add_rms_norm","add_rms_norm")] {
+            let spec = schema.compiled().unwrap().unique(op).unwrap();
+            let (_,block,shared) = spec.launch_witness();
+            let frame = entries.iter().find(|e| e.name == base).unwrap().frame;
+            entries.push(Entry {name,frame,consts:vec![spec.constants()[1].into(),block[0].into(),shared.into()]});
+        }
         let mut templates = vec![];
         for i in 0..schema.templates().unwrap() {
             let (program, kind, raw) = schema.template_record(i).unwrap();
-            let (shape, geometry, parameters, patches, reset) = match kind {
-                1 => {
-                    let patches = (0..6).map(|i| {
-                        let p = 88 + i * 16; (word(raw, p) as usize, word(raw, p + 4), 0)
-                    }).collect::<Vec<_>>();
-                    ([word(raw, 32), word(raw, 36), word(raw, 40)], 60, 184, patches, None)
-                }
-                2 => {
-                    let patches = (0..9).map(|i| {
-                        let p = 92 + i * 24; (word(raw, p) as usize, word(raw, p + 4), wide(raw, p + 16))
-                    }).collect();
-                    ([word(raw, 32), word(raw, 36), word(raw, 40)], 44, 308, patches, Some((wide(raw, 84), word(raw, 72))))
-                }
-                3 => ([word(raw, 16), word(raw, 20), word(raw, 24)], 32, 64,
-                    [(0,72),(0,192),(1,64),(1,128),(2,80),(2,88),(3,584),(4,592)].map(|(a,b)| (a,b,0)).to_vec(), None),
-                4 => ([word(raw, 16), word(raw, 20), word(raw, 24)], 32, 64,
-                    [(0,16),(1,24),(2,32),(3,40),(0,128)].map(|(a,b)| (a,b,0)).to_vec(), None),
-                _ => unreachable!(),
-            };
-            let mut p = Prog::new(patches.len() as u32, 0, 0);
-            let grid = [0,4,8].map(|i| p.k(word(raw, geometry + i).into()));
-            let block = [12,16,20].map(|i| p.k(word(raw, geometry + i).into()));
-            let shared = p.k(word(raw, if kind == 1 {84} else if kind == 2 {68} else {28}).into());
-            let mut f = frame((raw.len() - parameters) as u32, p, grid, block, shared);
-            f.seed = raw[parameters..].to_vec();
-            f.fields = patches.iter().enumerate().map(|(i, (_, offset, _))| (*offset, 8, false, R::A(i as u32))).collect();
+            let Original { frame, shape, patches, reset } = original(kind, raw).unwrap();
             let entry = entries.len() as u32;
             entries.push(Entry { name: Box::leak(format!("template/{i}").into_boxed_str()), frame: frames.len() as u32, consts: vec![] });
-            frames.push(f);
-            templates.push(Template { kind, program, entry, shape, patches: patches.into_iter().map(|(operand, _, addend)| (operand, addend)).collect(), reset });
+            frames.push(frame);
+            templates.push(Template { kind, program, entry, shape, patches, reset });
         }
         Self { schema, entries, templates }
     }
@@ -68,7 +112,7 @@ impl<'a, 'b> Builder<'a, 'b> {
     fn call(&self, s: &mut Stage, when: R, entry: R, args: &[R], addresses: &[R], shape: Option<[R; 7]>, program: u32, op: Op) {
         let mut all = shape.map(Vec::from).unwrap_or_default(); all.extend(args);
         let mark = s.mark();
-        let l = s.launch(mark, if shape.is_some() {4} else {0}, when, entry, &all, addresses, "");
+        let l = s.launch(mark, 0, when, entry, &all, addresses, "");
         l.role = program.to_le_bytes().into_iter().chain((op as u32).to_le_bytes()).collect();
     }
     fn leaf(&self, s: &mut Stage, when: R, entry: &str, args: &[R], addresses: &[R], shape: Option<[R; 7]>, program: u32, op: Op) {
@@ -85,27 +129,29 @@ impl<'a, 'b> Builder<'a, 'b> {
         self.call(s, when, entry, &args, &[], None, t.program, if t.kind == 3 {Op::Fp8Nvjet} else {op});
     }
     fn norm(&self, s: &mut Stage, rows: u32, kind: norm::Kind, addresses: [R; 3]) {
-        let (program, n) = self.schema.compiled().unwrap().norm(kind).unwrap();
-        let args = [rows, n.columns, n.epsilon_bits].map(|x| s.prog.k(x.into()));
-        let shape = [rows.div_ceil(n.rows_per_cta),1,1,n.threads,1,1,n.shared].map(|x| s.prog.k(x.into()));
-        let (entry, op) = match kind {norm::Kind::Rms => ("rms_norm", Op::RmsNorm), norm::Kind::Residual => ("add_rms_norm", Op::ResidualNorm)};
+        let op = match kind { norm::Kind::Rms => Op::RmsNorm, norm::Kind::Residual => Op::ResidualNorm };
+        let spec = self.schema.compiled().unwrap().unique(op).unwrap();
+        let c = spec.constants();
+        let args = [rows, c[0], c[2]].map(|x| s.prog.k(x.into()));
+        let entry = match kind {norm::Kind::Rms => "hybrid_rms_norm", norm::Kind::Residual => "hybrid_add_rms_norm"};
         let when = s.prog.k(1);
-        self.leaf(s, when, entry, &args, &addresses, Some(shape), program, op);
+        self.leaf(s, when, entry, &args, &addresses, None, spec.program, op);
     }
+
     fn fp8(&self, s: &mut Stage, rows: u32, columns: u32, inner: u32, names: [&'static str;4], input: R, output: R) {
         let table = self.schema.compiled().unwrap();
-        let (qp, q) = table.fp8_quant(inner, inner).unwrap();
+        let q = table.unique(Op::Fp8Quant).unwrap();
+        let (qc, (_, qb, _)) = (q.constants(), q.launch_witness());
         let [weight, scale, alpha, weight_scale] = names.map(|n| s.input(n));
         let quant = s.input("QuantFp8");
-        let (when, zero, one) = (s.prog.k(1), s.prog.k(0), s.prog.k(1));
-        let args = [inner, inner, q.minimum_bits, q.maximum_bits].map(|x| s.prog.k(x.into()));
-        let shape = [s.prog.k(rows.into()),one,one,s.prog.k(q.threads.into()),one,one,zero];
-        self.leaf(s, when, "fp8_quant", &args, &[input, quant, scale], Some(shape), qp, Op::Fp8Quant);
+        let when = s.prog.k(1);
+        let args = [inner, inner, qc[1], qc[2], rows, qb[0]].map(|x| s.prog.k(x.into()));
+        self.leaf(s, when, "fp8_quant", &args, &[input, quant, scale], None, q.program, Op::Fp8Quant);
         if rows == 1 {
             let spec = table.select(Op::Fp8Gemv, |c| c[..2] == [columns, inner]).unwrap();
             let (_, block, shared) = spec.launch_witness();
-            let shape = [columns.div_ceil(spec.constants()[2]),1,1,block[0],1,1,shared].map(|x| s.prog.k(x.into()));
-            self.leaf(s, when, "fp8_gemv", &[], &[output,quant,weight,alpha], Some(shape), spec.program, Op::Fp8Gemv);
+            let args = [columns,spec.constants()[2],block[0],shared].map(|x| s.prog.k(x.into()));
+            self.leaf(s, when, "fp8_gemv", &args, &[output,quant,weight,alpha], None, spec.program, Op::Fp8Gemv);
         } else {
             let workspace = s.input("Fp8Workspace");
             // Nvjet consumes weight scale before input scale, XMMA the reverse.
@@ -158,7 +204,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         }
     }
     fn gdn_projections(&self, rows: u32) -> Stage {
-        let mut s = Stage::new("gdn_projections", &[], 0); s.name.extend(rows.to_le_bytes());
+        let mut s = stage("gdn_projections", rows);
         let f = self.schema.facts(); let [kh,vh,kd,vd,_] = self.schema.linear_geometry().unwrap();
         let (hidden,packed) = (s.input("Hidden"),s.input("Packed"));
         self.fp8(&mut s,rows,2*kh*kd+2*vh*vd,f.hidden,MIX,hidden,packed);
@@ -166,14 +212,14 @@ impl<'a, 'b> Builder<'a, 'b> {
         s
     }
     fn gdn_output(&self, rows: u32) -> Stage {
-        let mut s = Stage::new("gdn_output", &[], 0); s.name.extend(rows.to_le_bytes());
+        let mut s = stage("gdn_output", rows);
         let f = self.schema.facts(); let [_,vh,_,vd,_] = self.schema.linear_geometry().unwrap();
         let (input,output) = (s.input("Normalized"),s.input("Hidden"));
         self.fp8(&mut s,rows,f.hidden,vh*vd,OUT,input,output);
         s
     }
     fn gdn(&self, rows: u32) -> Stage {
-        let mut s = Stage::new("gated_delta", &[], 0); s.name.extend(rows.to_le_bytes());
+        let mut s = stage("gated_delta", rows);
         let f = self.schema.facts();
         let [kh,vh,kd,vd,_] = self.schema.linear_geometry().unwrap();
         let channels = 2*kh*kd+vh*vd;
@@ -236,18 +282,19 @@ impl<'a, 'b> Builder<'a, 'b> {
         let (indptr,total) = (s.input("table.merge_indptr"),s.input("table.total_rows"));
         let args = [tokens,s.prog.k(f.query_heads.into())];
         self.leaf(s, partition, "attention_merge", &args, &[partial,lse,indptr,attention,zero,total], Some(shape), spec.program, Op::AttentionMerge);
-        let (program,g) = table.sigmoid_gate().unwrap();
-        let shape = [tokens,s.prog.k(g.hidden.div_ceil(g.tile).into()),one,s.prog.k(g.threads.into()),one,one,zero];
+        let spec = table.unique(Op::SigmoidGate).unwrap();
+        let (c,(_,b,_)) = (spec.constants(),spec.launch_witness());
+        let shape = [tokens,s.prog.k(c[0].div_ceil(c[2]).into()),one,s.prog.k(b[0].into()),one,one,zero];
         let args = [q,q].map(|x| s.prog.k(x.into()));
         let (gate,normalized) = (s.input("Gate"),s.input("Normalized"));
-        self.leaf(s, always, "sigmoid_gate", &args, &[normalized,attention,gate], Some(shape), program, Op::SigmoidGate);
+        self.leaf(s, always, "sigmoid_gate", &args, &[normalized,attention,gate], Some(shape), spec.program, Op::SigmoidGate);
         let row_bytes = i64::from(q)*2; let skip = s.prog.mulk(tokens,row_bytes);
         let tail = s.prog.add(normalized,skip); let padded = s.prog.k(rows.into());
         let left = s.prog.sub(padded,tokens); let bytes = s.prog.mulk(left,row_bytes);
         s.clear(always,tail,bytes);
     }
     fn attention(&self, rows: u32) -> Stage {
-        let mut s = Stage::new("attention", &[], 0); s.name.extend(rows.to_le_bytes());
+        let mut s = stage("attention", rows);
         let f = self.schema.facts(); let (q,k) = (f.query_heads*f.head_dim,f.kv_heads*f.head_dim); let packed = 2*q+2*k;
         let (hidden,projection) = (s.input("Hidden"),s.input("Packed"));
         self.fp8(&mut s, rows, packed, f.hidden, MIX, hidden, projection);
@@ -294,7 +341,7 @@ impl<'a, 'b> Builder<'a, 'b> {
     }
     fn draft(&self, rows: u32) -> Stage {
         use modelos_models::qwen3_5::mtp::Weight;
-        let mut s = Stage::new("draft", &[], 0); s.name.extend(rows.to_le_bytes());
+        let mut s = stage("draft", rows);
         let f = self.schema.facts(); let d = self.schema.mtp().unwrap().unwrap();
         let (program, input) = d.input(self.schema).unwrap();
         let a = ["draft_ids","embedding","mtp.embedding_norm","draft_hidden","mtp.hidden_norm","MtpConcat"].map(|n| s.input(n));
@@ -327,7 +374,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         s
     }
     fn gdn_prompt(&self, rows: u32) -> Stage {
-        let mut s = Stage::new("gdn_prompt", &[], 0); s.name.extend(rows.to_le_bytes());
+        let mut s = stage("gdn_prompt", rows);
         let f = self.schema.facts(); let table = self.schema.compiled().unwrap();
         let (programs,spec) = table.prefill(self.schema).unwrap();
         let (qkv_program,materializer) = table.prefill_qkv(self.schema).unwrap();
@@ -392,8 +439,60 @@ impl<'a, 'b> Builder<'a, 'b> {
         let shape = [grid[0],grid[1],grid[2],s.prog.k(r.threads.into()),one,one,s.prog.k(r.shared.into())];
         self.leaf(s,always,names[stage],args,addresses,Some(shape),programs[stage],ops[stage]);
     }
+    fn outer(&self, rows: u32, name: &'static str) -> Stage {
+        let mut s = stage(name, rows);
+        let (residual, hidden) = (s.input("Residual"), s.input("Hidden"));
+        if name == "input_norm" {
+            let first = s.input("first_layer");
+            let weight = s.input("input_norm");
+            // The first layer reads the embedding; later layers add the residual.
+            let before = s.launches.len();
+            self.norm(&mut s, rows, norm::Kind::Rms, [residual, weight, hidden]);
+            s.launches[before].when = first;
+            let later = s.prog.eqk(first, 0);
+            let before = s.launches.len();
+            self.norm(&mut s, rows, norm::Kind::Residual, [hidden, residual, weight]);
+            s.launches[before].when = later;
+        } else if name == "final_norm" {
+            let weight = s.input("final_norm");
+            self.norm(&mut s, rows, norm::Kind::Residual, [hidden, residual, weight]);
+        } else {
+            let f = self.schema.facts();
+            let spec = self.schema.compiled().unwrap().unique(Op::Embedding).unwrap();
+            let blocks = spec.launch_witness().0[0];
+            let args = [rows,f.hidden,f.vocab,blocks].map(|x| s.prog.k(x.into()));
+            let (ids, weight, always) = (s.input("ids"), s.input("embedding"), s.prog.k(1));
+            self.leaf(&mut s, always, "embedding", &args, &[residual,weight,ids], None, spec.program, Op::Embedding);
+        }
+        s
+    }
+    fn sample(&self, rows: u32) -> Stage {
+        let mut s = stage("sample", rows);
+        let f = self.schema.facts();
+        let (hidden, gathered, head) = (s.input("Hidden"),s.input("gathered"),s.input("HeadHidden"));
+        let input = s.prog.sel(gathered,head,hidden);
+        let (logits, always) = (s.input("Logits"),s.prog.k(1));
+        self.fp4(&mut s,always,rows,f.vocab,f.hidden,HEAD,input,logits);
+        let spec = self.schema.compiled().unwrap().unique(Op::LogitsFloat32).unwrap();
+        let (_,block,shared) = spec.launch_witness();
+        let args = [rows,f.vocab,f.vocab,f.vocab,spec.constants()[0],block[0],shared].map(|x| s.prog.k(x.into()));
+        let fp32 = s.input("LogitsFloat");
+        self.leaf(&mut s,always,"logits_cast",&args,&[logits,fp32],None,spec.program,Op::LogitsFloat32);
+        let args = [s.prog.k(rows.into()),s.prog.k(f.vocab.into()),s.input("cores"),s.input("max_threads_per_sm")];
+        let addresses = [fp32,s.input("Tokens"),s.input("SamplePartial"),s.input("Semaphores")];
+        let entry = self.entry(&mut s,"argmax");
+        let sizes = s.pair();
+        s.launch(s.mark(),3,always,entry,&args,&addresses,"").out = sizes.0;
+        let zero = s.input("Zeros");
+        let mark = s.mark();
+        let needed = s.prog.ltk(0,sizes.1);
+        s.launch(mark,2,needed,R::K(0),&[sizes.1],&[zero,addresses[3]],"");
+        let program = self.schema.compiled().unwrap().unique(Op::ArgMax).unwrap().program;
+        self.call(&mut s,always,entry,&args,&addresses,None,program,Op::ArgMax);
+        s
+    }
     fn feed_forward(&self, rows: u32) -> Stage {
-        let mut s = Stage::new("feed_forward", &[], 0); s.name.extend(rows.to_le_bytes());
+        let mut s = stage("feed_forward", rows);
         let f = self.schema.facts();
         let (hidden, residual, weight) = (s.input("Hidden"),s.input("Residual"),s.input("output_norm"));
         self.norm(&mut s, rows, norm::Kind::Residual, [hidden,residual,weight]);
@@ -417,22 +516,26 @@ impl<'a, 'b> Builder<'a, 'b> {
 const MIX: [&str;4] = ["mix.weight","mix.scale","mix.alpha","mix.weight_scale"];
 const OUT: [&str;4] = ["out.weight","out.scale","out.alpha","out.weight_scale"];
 const GU: [&str;4] = ["gate_up.weight","gate_up.scale","gate_up.alpha","gate_up.weight_scale"];
+const HEAD: [&str;4] = ["head.weight","head.scale","head.alpha","head.weight_scale"];
 const DOWN: [&str;4] = ["down.weight","down.scale","down.alpha","down.weight_scale"];
 pub(super) fn stages(schema: &Schema<'_>, frames: &mut Vec<Frame>, entries: &mut Vec<Entry>) -> Vec<Stage> {
     let b = Builder::new(schema, frames, entries);
     let mut out = vec![];
-    for rows in [1,16,128,2048] { out.push(b.gdn_projections(rows)); out.push(b.gdn_output(rows)); out.push(b.feed_forward(rows)); out.push(b.gdn(rows)); out.push(b.attention(rows)); if schema.mtp().unwrap().is_some() {out.push(b.draft(rows));} if rows > 16 {out.push(b.gdn_prompt(rows));} }
+    for rows in [1,16,128,2048] { for name in ["embedding","input_norm","final_norm"] { out.push(b.outer(rows,name)); } if rows <= 16 {out.push(b.sample(rows));} out.push(b.gdn_projections(rows)); out.push(b.gdn_output(rows)); out.push(b.feed_forward(rows)); out.push(b.gdn(rows)); out.push(b.attention(rows)); if schema.mtp().unwrap().is_some() {out.push(b.draft(rows));} if rows > 16 {out.push(b.gdn_prompt(rows));} }
     out
 }
 
 /// Variable-length verification visits these data stages for each Request and
 /// temporal row. The Rust caller supplies row identities, never launch arguments.
-pub(super) fn verification(entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
+pub(super) fn verification(schema: &Schema<'_>, entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
+    let (programs, conv) = schema.compiled().unwrap().gdn(schema).unwrap();
+    let (mtp_program, recurrence) = schema.mtp().unwrap().unwrap().gdn(schema).unwrap();
     let mut out = vec![];
     for name in ["gdn_verify_begin","gdn_verify_row","gdn_verify_end","gdn_verify_finish"] {
         let mut s = Stage::new(name,&[],0);
         let always = s.prog.k(1);
-        let [kh,vh,cw,cols,slot] = ["key_heads","value_heads","conv_width","state_columns","slot"].map(|n| s.input(n));
+        let [kh,vh,cw,cols] = [conv.key_heads,conv.value_heads,conv.conv_width,recurrence.state_columns].map(|v| s.prog.k(v.into()));
+        let slot = s.input("slot");
         let values = s.prog.mulk(vh,128); let keys = s.prog.mulk(kh,256); let channels = s.prog.add(keys,values);
         let history_width = s.prog.addk(cw,-1); let cell = s.prog.mul(channels,history_width); let cell = s.prog.mulk(cell,2);
         let state = s.input("conv_state"); let histories = s.input("histories");
@@ -455,21 +558,21 @@ pub(super) fn verification(entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
                 }
                 let indices = s.input("indices"); let request = s.input("request"); let offset = s.prog.mulk(request,4); let indices = s.prog.add(indices,offset);
                 let weight = s.input("conv_weight");
-                let tile = s.input("conv_tile"); let grid_y = s.prog.divc(channels,tile); let threads = s.input("conv_threads"); let one = s.prog.k(1); let zero = s.prog.k(0);
+                let tile = s.prog.k(conv.conv_tile.into()); let grid_y = s.prog.divc(channels,tile); let threads = s.prog.k(conv.conv_threads.into()); let one = s.prog.k(1); let zero = s.prog.k(0);
                 let args = [one,grid_y,one,threads,one,one,zero];
                 let e = s.prog.k(entry("gdn_convolution"));
-                s.launch(s.mark(),4,always,e,&args,&[views[2],views[3],views[4],views[5],views[0],views[1],state,weight,indices],"conv");
+                s.launch(s.mark(),0,always,e,&args,&[views[2],views[3],views[4],views[5],views[0],views[1],state,weight,indices],"").role = programs[0].to_le_bytes().into_iter().chain((Op::Convolution as u32).to_le_bytes()).collect();
                 let column = s.input("column"); let offset = s.prog.mul(column,cell); let destination = s.prog.add(first,offset);
                 s.launch(s.mark(),2,always,R::K(0),&[cell],&[canonical,destination],"");
             }
             _ => {
                 let requests = s.input("requests"); let one = s.prog.k(1); let zero = s.prog.k(0); let threads = s.prog.k(256);
                 let mut args = vec![requests,vh,one,threads,one,one,zero,kh,vh,cols];
-                args.extend(["bias","norm_bfloat16","scale_bits","epsilon_bits"].map(|n| s.input(n)));
+                args.extend([recurrence.bias as u32,u32::from(recurrence.norm_bfloat16),recurrence.scale_bits,recurrence.epsilon_bits].map(|v| s.prog.k(v.into())));
                 let state_slot = s.prog.mulk(values,128); args.extend([channels,vh,vh,values,state_slot]);
                 let addresses = ["qkv","a","b","a_log","dt_bias","state_indices","cu_seqlens","accepted","recurrent_state","z","norm_weight","normalized"].map(|n| s.input(n));
                 let e = s.prog.k(entry("gdn_mtp"));
-                s.launch(s.mark(),4,always,e,&args,&addresses,"mtp");
+                s.launch(s.mark(),0,always,e,&args,&addresses,"").role = mtp_program.to_le_bytes().into_iter().chain((Op::Recurrence as u32).to_le_bytes()).collect();
             }
         }
         out.push(s);

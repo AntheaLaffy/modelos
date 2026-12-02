@@ -2,7 +2,7 @@
 //! Address-free original compiled facts; the common Image selects Programs.
 //! Launch geometry is a source witness. Runtime shapes still use the model's
 //! checked leaf builders and the sole owner's admitted buffers/resources.
-use super::{gdn, image::{word, Schema}, linear, norm, prefill, prefill_qkv, transform, Op};
+use super::{gdn, image::{word, Schema}, prefill, prefill_qkv, Op};
 use modelos_core::gpu::{Error, Result};
 const HEADER: usize = 16;
 const RECORD: usize = 72;
@@ -104,25 +104,6 @@ impl<'a> Table<'a> {
             },
         ))
     }
-    pub fn fp8_quant(
-        &self,
-        columns: u32,
-        input_stride: u32,
-    ) -> Result<(u32, linear::Quantization)> {
-        let s = self.unique(Op::Fp8Quant)?;
-        let c = s.constants();
-        Ok((
-            s.program,
-            linear::Quantization {
-                columns,
-                input_stride,
-                block_columns: c[0],
-                threads: s.facts[3],
-                minimum_bits: c[1],
-                maximum_bits: c[2],
-            },
-        ))
-    }
     /// Bind the nine unchanged original prefill entry variants. These are leaf
     /// ABIs only; the owner still provides dense QKV, actual varlen tables and
     /// its complete layer/MLP/attention recipe before any executable Step.
@@ -189,43 +170,13 @@ impl<'a> Table<'a> {
             },
         ))
     }
-    pub fn norm(&self, kind: norm::Kind) -> Result<(u32, norm::Norm)> {
-        let s = self.unique(match kind {
-            norm::Kind::Rms => Op::RmsNorm,
-            norm::Kind::Residual => Op::ResidualNorm,
-        })?;
-        let c = s.constants();
-        Ok((
-            s.program,
-            norm::Norm {
-                columns: c[0],
-                rows_per_cta: c[1],
-                threads: s.facts[3],
-                shared: s.facts[6],
-                epsilon_bits: c[2],
-            },
-        ))
-    }
-    pub fn sigmoid_gate(&self) -> Result<(u32, transform::SigmoidGate)> {
-        let s = self.unique(Op::SigmoidGate)?;
-        let c = s.constants();
-        Ok((
-            s.program,
-            transform::SigmoidGate {
-                hidden: c[0],
-                head_dim: c[1],
-                tile: c[2],
-                threads: s.facts[3],
-            },
-        ))
-    }
+
 }
 #[cfg(test)]
 mod tests {
     use super::{Op, Table};
     extern crate std;
     use std::{vec, vec::Vec};
-    use crate::qwen3_5::norm::Kind;
     use modelos_core::gpu::Error;
 
     /// One record: op, program, then grid, block, shared and nine constants.
@@ -311,22 +262,4 @@ mod tests {
         assert_eq!((prefill.program, tile), (4, 64));
     }
 
-    #[test]
-    fn leaf_builders_read_their_constants_and_resources() {
-        let data = table(&[
-            simple(Op::RmsNorm, 5, [1024, 2, 77, 0, 0, 0, 0, 0, 0]),
-            simple(Op::SigmoidGate, 8, [5, 6, 7, 0, 0, 0, 0, 0, 0]),
-        ]);
-        let t = Table::parse(&data).unwrap();
-        let (program, norm) = t.norm(Kind::Rms).unwrap();
-        assert_eq!(program, 5);
-        assert_eq!(
-            (norm.columns, norm.rows_per_cta, norm.threads, norm.shared, norm.epsilon_bits),
-            (1024, 2, 4, 7, 77)
-        );
-        assert!(matches!(t.norm(Kind::Residual), Err(Error::Unsupported)));
-        let (program, gate) = t.sigmoid_gate().unwrap();
-        assert_eq!(program, 8);
-        assert_eq!((gate.hidden, gate.head_dim, gate.tile, gate.threads), (5, 6, 7, 4));
-    }
 }

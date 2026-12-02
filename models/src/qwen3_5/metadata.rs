@@ -444,7 +444,6 @@ impl Written {
             summary: self.summary,
             verification: if self.verification {
                 Some(forward::Verification {
-                    requests,
                     state_indices: view(Field::SpecIndices)?,
                     cu_seqlens: view(Field::GdnIndptr)?,
                     accepted: view(Field::Accepted)?,

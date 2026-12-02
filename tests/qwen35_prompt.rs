@@ -475,7 +475,7 @@ fn exercise(record: bool, whole: bool) {
             println!("tokens={tokens} requests={requests} original_GDN_parallel_common_sequence_bytes={} push_words={} roots={}; EMULATED upload/data/MMU/fences",r.bytes,r.words,r.roots);
         }
         let mut gathered = Vec::new();
-        prompt::gather_head(&model, &scratch, (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
+        prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden).unwrap(), scratch.get(B::HeadHidden).unwrap()], (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
             if let Step::Copy {
                 source,
                 destination,
@@ -667,7 +667,7 @@ fn exercise(record: bool, whole: bool) {
             );
             assert_eq!(
                 tma_quantizers,
-                if model.fp4_tma(rows, model.schema().facts().hidden).unwrap().is_some() {
+                if (0..model.schema().templates().unwrap()).any(|i| { let (_,kind,raw) = model.schema().template_record(i).unwrap(); kind == 4 && u32::from_le_bytes(raw[16..20].try_into().unwrap()) == rows }) {
                     128
                 } else {
                     0
@@ -743,7 +743,7 @@ fn exercise(record: bool, whole: bool) {
     let head = scratch.sample().unwrap();
     assert_eq!(head.rows(), 16);
     let mut copies = Vec::new();
-    prompt::gather_head(&model, &scratch, (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
+    prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden).unwrap(), scratch.get(B::HeadHidden).unwrap()], (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
         let Step::Copy {
             source,
             destination,

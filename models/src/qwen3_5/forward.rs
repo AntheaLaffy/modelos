@@ -7,10 +7,8 @@ use modelos_core::gpu::program::Step;
 use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::{Layer, Mixing},
-    commands::emit,
-    gate::record,
-    layers::{self, Scratch},
-    norm, plan, prompt, prompt_tables, sampling, state, tensor,
+    layers::Scratch,
+    plan, prompt, prompt_tables, sampling, state,
     workspace::Buffer as B,
     Op,
 };
@@ -51,7 +49,6 @@ pub struct Inputs<'a> {
 /// CPU Request identities and device tables staged together by metadata.
 #[derive(Clone, Copy)]
 pub struct Verification<'a> {
-    pub requests: &'a [Request],
     pub state_indices: MappedRange<'a>,
     pub cu_seqlens: MappedRange<'a>,
     pub accepted: MappedRange<'a>,
@@ -84,159 +81,51 @@ pub struct Wave<'m, 'a> {
     pub round: Round<'a>,
 }
 impl Wave<'_, '_> {
-    pub(super) fn sample_hidden(
-        &self,
-        s: &Scratch<'_>,
-        hidden: MappedRange<'_>,
-        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
-    ) -> Result<()> {
-        let m = self.model;
-        let f = m.schema().facts();
-        let table = m.compiled()?;
-        let rows = s.rows();
-        layers::fp4(m, s, &m.head()?, hidden, s.get(B::Logits)?, sink)?;
-        let spec = table.unique(Op::LogitsFloat32)?;
-        let (_, block, shared) = spec.launch_witness();
-        let recipe = m.schema().recipe()?;
-        let args = [rows, f.vocab, f.vocab, f.vocab, spec.constants()[0], block[0], shared].map(i64::from);
-        let addresses = [s.get(B::Logits)?.address(), s.get(B::LogitsFloat)?.address()];
-        record(spec.program, Op::LogitsFloat32, &recipe.launch(recipe.entry(b"logits_cast")?, &args, &addresses)?, sink)?;
-        sampling::build(
-            &m.schema().recipe()?,
-            table.unique(Op::ArgMax)?.program,
-            rows,
-            f.vocab,
-            self.device,
-            s.get(B::LogitsFloat)?,
-            s.get(B::SamplePartial)?,
-            s.get(B::Semaphores)?,
-            s.get(B::Tokens)?,
-            s.get(B::Zeros)?,
-            sink,
-        )
-    }
     /// Requests in this round: the prompt plan's sequences, the verified
     /// Requests, or one per row.
     fn requests(&self, prompt: Option<&super::prompt_tables::Plan>) -> u32 {
         match (prompt, self.inputs.verification) {
             (Some(plan), _) => plan.shape().sequences,
-            (None, Some(v)) => v.requests.len() as u32,
+            (None, Some(_)) => self.inputs.requests.len() as u32,
             (None, None) => self.scratch.rows(),
         }
     }
-    fn prelude(
-        &self,
-        residual: MappedRange<'_>,
-        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
-    ) -> Result<()> {
+    fn verify_gdn(&self, i: u32, o: &[Resolved], sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
-        let rows = s.rows();
-        let table = m.compiled()?;
-        let f = m.schema().facts();
-        self.state_layout.initialize_rows(
-            m.schema(),
-            self.initialize_slots,
-            self.state,
-            s.get(B::Zeros)?,
-            &mut *sink,
-        )?;
-        let spec = table.unique(Op::Embedding)?;
-        let (grid, _, _) = spec.launch_witness();
-        tensor::embedding(
-            &m.schema().recipe()?,
-            spec.program,
-            rows,
-            f.hidden,
-            f.vocab,
-            grid[0],
-            f.hidden,
-            self.inputs.ids,
-            m.tensor(b"model.embed_tokens.weight")?.range(),
-            residual,
-            sink,
-        )
-    }
-    fn input_norm(
-        &self,
-        i: u32,
-        [residual, hidden]: [MappedRange<'_>; 2],
-        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
-    ) -> Result<()> {
-        let m = self.model;
-        let s = &self.scratch;
-        let rows = s.rows();
-        let table = m.compiled()?;
-        let layer = &self.layers[i as usize];
-        let kind = if i == 0 {
-            norm::Kind::Rms
-        } else {
-            norm::Kind::Residual
-        };
-        let (program, n) = table.norm(kind)?;
-        let views = if i == 0 {
-            [residual, layer.input_norm.range(), hidden]
-        } else {
-            [hidden, residual, layer.input_norm.range()]
-        };
-        emit(program, &n.build(&m.schema().recipe()?, rows, kind, views)?, &mut *sink)?;
+        let Mixing::GatedDelta(w) = &self.layers[i as usize].mixing else { return Err(Error::Invalid); };
+        let v = self.inputs.verification.unwrap();
+        let state = self.stage_state(o)?;
+        let (conv, recurrent) = self.state_layout.gdn(m.schema(), i, state)?;
+        self.recipe_stage(b"gdn_projections", i, s, o, sink)?;
+        super::gdn::MtpVerification {
+            requests: self.inputs.requests,
+            conv: super::gdn::ConvolutionBuffers {
+                projected_qkvz: s.at(&o[1])?, projected_ba: s.at(&o[2])?,
+                state: conv, weight: w.convolution.range(), indices: modelos_core::memory::state::transfer::MappedRange::new(self.inputs.gdn_indices.mapping(), o[8].value - self.inputs.gdn_indices.mapping().virtual_address(), o[8].bytes),
+                qkv: s.at(&o[3])?, z: s.get(B::Z)?, b: s.get(B::B)?, a: s.get(B::A)?,
+            },
+            histories: self.state_layout.convolution_histories(m.schema(), i, state)?,
+            gdn: super::gdn::MtpBuffers {
+                mixed_qkv: s.at(&o[3])?, a: s.get(B::A)?, b: s.get(B::B)?,
+                a_log: w.a_log.range(), dt_bias: w.dt_bias.range(),
+                state_indices: v.state_indices, cu_seqlens: v.cu_seqlens, accepted: v.accepted,
+                state: recurrent, gate: s.get(B::Z)?, norm_weight: w.norm.range(), output: s.at(&o[5])?,
+            },
+        }.build(&m.schema().recipe()?, &mut *sink)?;
+        self.recipe_stage(b"gdn_output", i, s, o, sink)?;
         Ok(())
     }
-    fn mixing(
-        &self,
-        i: u32,
-        prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
-        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
-    ) -> Result<()> {
-        let m = self.model;
-        let s = &self.scratch;
-        let layer = &self.layers[i as usize];
-        match &layer.mixing {
-            Mixing::GatedDelta(w) => {
-                let (conv, recurrent) = self.state_layout.gdn(m.schema(), i, self.state)?;
-                if let Some((plan, tables)) = prompt {
-                    super::prompt::Gdn {
-                        model: m,
-                        scratch: s,
-                        weights: w,
-                        state: [conv, recurrent],
-                        tables,
-                        shape: plan.shape(),
-                    }
-                    .build(&mut *sink)?;
-                } else if let Some(v) = self.inputs.verification {
-                    self.recipe_stage(b"gdn_projections", i, sink)?;
-                    let (programs, convolution) = m.compiled()?.gdn(m.schema())?;
-                    let (program, recurrence) = m.schema().mtp()?.ok_or(Error::Missing)?.gdn(m.schema())?;
-                    super::gdn::MtpVerification {
-                        convolution, recurrence, programs: [programs[0], program], requests: v.requests,
-                        conv: super::gdn::ConvolutionBuffers {
-                            projected_qkvz: s.get(B::Packed)?, projected_ba: s.get(B::GateBa)?,
-                            state: conv, weight: w.convolution.range(), indices: self.inputs.gdn_indices,
-                            qkv: s.get(B::Qkv)?, z: s.get(B::Z)?, b: s.get(B::B)?, a: s.get(B::A)?,
-                        },
-                        histories: self.state_layout.convolution_histories(m.schema(), i, self.state)?,
-                        gdn: super::gdn::MtpBuffers {
-                            mixed_qkv: s.get(B::Qkv)?, a: s.get(B::A)?, b: s.get(B::B)?,
-                            a_log: w.a_log.range(), dt_bias: w.dt_bias.range(),
-                            state_indices: v.state_indices, cu_seqlens: v.cu_seqlens, accepted: v.accepted,
-                            state: recurrent, gate: s.get(B::Z)?, norm_weight: w.norm.range(), output: s.get(B::Normalized)?,
-                        },
-                    }.build(&m.schema().recipe()?, &mut *sink)?;
-                    self.recipe_stage(b"gdn_output", i, sink)?;
-                } else {
-                    self.recipe_stage(b"gated_delta", i, sink)?;
-                }
-            }
-            Mixing::Attention(_) => self.recipe_stage(b"attention", i, sink)?,
-        }
-        Ok(())
+    fn stage_state(&self, o: &[Resolved]) -> Result<MappedRange<'_>> {
+        let state = o.iter().find(|r| r.kind == modelos_core::model::graph::Operand::STATE);
+        state.map_or(Ok(self.state), |r| self.state.sub(r.value - self.state.address(), r.bytes))
     }
-    fn recipe_stage(&self, name: &[u8], layer: u32, sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
+    fn recipe_stage(&self, name: &[u8], layer: u32, scratch: &Scratch<'_>, o: &[Resolved], sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
         let l = &self.layers[layer as usize];
+        let state = self.stage_state(o)?;
         let input = |name: &[u8]| -> Result<i64> {
             if let Some(b) = B::ALL.into_iter().find(|b| b.name().as_bytes() == name) {
-                return Ok(self.scratch.get(b)?.address() as i64);
+                return Ok(scratch.get(b)?.address() as i64);
             }
             let name = core::str::from_utf8(name).map_err(|_| Error::Invalid)?;
             if let Some(field) = name.strip_prefix("table.") {
@@ -249,6 +138,11 @@ impl Wave<'_, '_> {
                 };
                 return Ok(v.address() as i64);
             }
+            if let Some(field) = name.strip_prefix("prompt.") {
+                let Round::Prompt(plan, _) = &self.round else { return Err(Error::Invalid); };
+                let shape = plan.shape();
+                return Ok(match field { "tokens" => shape.tokens.into(), "sequences" => shape.sequences.into(), "chunks" => shape.chunks.into(), "maximum" => shape.maximum.into(), _ => return Err(Error::Invalid) });
+            }
             if let Some((group, field)) = name.split_once('.') {
                 if group == "mtp" {
                     let w = self.model.mtp()?.ok_or(Error::Missing)?;
@@ -260,8 +154,9 @@ impl Wave<'_, '_> {
                     return Ok(v.range().address() as i64);
                 }
                 let v = match group {
-                    "gate_up" | "down" => {
-                        let w = if group == "gate_up" { &l.gate_up } else { &l.down };
+                    "gate_up" | "down" | "head" => {
+                        let head;
+                        let w = match group { "gate_up" => &l.gate_up, "down" => &l.down, _ => { head = self.model.head()?; &head } };
                         match field { "weight" => w.weight, "scale" => w.input_scale_inv, "alpha" => w.alpha, "weight_scale" => w.weight_scale, _ => return Err(Error::Invalid) }
                     }
                     "mix" | "out" => {
@@ -274,6 +169,12 @@ impl Wave<'_, '_> {
                 return Ok(v.range().address() as i64);
             }
             Ok(match name {
+                "gathered" => i64::from(self.scratch.layout().is_prompt()),
+                "first_layer" => i64::from(layer == 0),
+                "input_norm" => l.input_norm.range().address() as i64,
+                "final_norm" => self.model.tensor(b"model.norm.weight")?.range().address() as i64,
+                "ids" => self.inputs.ids.address() as i64,
+                "max_threads_per_sm" => self.device.max_threads_per_sm.into(),
                 "tokens" => self.inputs.summary.rows.into(),
                 "requests" => match &self.round {
                     Round::Draft { .. } if !self.inputs.requests.is_empty() => self.inputs.requests.len() as i64,
@@ -288,8 +189,8 @@ impl Wave<'_, '_> {
                 "store_indices" => self.inputs.store_indices.address() as i64,
                 "key_cache" | "value_cache" => {
                     let (k,v) = if matches!(self.round,Round::Draft {..}) {
-                        self.state_layout.mtp_kv(self.state)?
-                    } else { self.state_layout.kv(self.model.schema(), layer, self.state)? };
+                        self.state_layout.mtp_kv(state)?
+                    } else { self.state_layout.kv(self.model.schema(), layer, state)? };
                     if name == "key_cache" {k.address() as i64} else {v.address() as i64}
                 }
                 "query_norm" | "key_norm" | "rotary" | "axis_map" | "key_scale" | "value_scale" => {
@@ -310,11 +211,11 @@ impl Wave<'_, '_> {
                     let Round::Draft {ids,hidden} = self.round else { return Err(Error::Invalid); };
                     if name == "draft_ids" {ids.address() as i64} else {hidden.address() as i64}
                 }
-                "semaphore_bytes" => self.scratch.get(B::Semaphores)?.bytes() as i64,
-                "zero_bytes" => self.scratch.get(B::Zeros)?.bytes() as i64,
+                "semaphore_bytes" => scratch.get(B::Semaphores)?.bytes() as i64,
+                "zero_bytes" => scratch.get(B::Zeros)?.bytes() as i64,
                 "gdn_indices" => self.inputs.gdn_indices.address() as i64,
                 "conv_state" | "recurrent_state" => {
-                    let (conv, recurrent) = self.state_layout.gdn(self.model.schema(), layer, self.state)?;
+                    let (conv, recurrent) = self.state_layout.gdn(self.model.schema(), layer, state)?;
                     if name == "conv_state" { conv.address() as i64 } else { recurrent.address() as i64 }
                 }
                 "ba" | "conv_weight" | "a_log" | "dt_bias" | "gdn_norm" => {
@@ -324,30 +225,21 @@ impl Wave<'_, '_> {
                 _ => return Err(Error::Invalid),
             })
         };
-        super::commands::stage(&self.model.schema().recipe()?, name, self.scratch.rows(), self.device.compute_units, input, sink)
+        let mut addresses = [0; modelos_core::model::graph::OPERANDS];
+        for (at, r) in addresses.iter_mut().zip(o) { *at = r.value; }
+        super::commands::stage(&self.model.schema().recipe()?, name, scratch.rows(), self.device.compute_units, input, &addresses[..o.len()], sink)
     }
 
     fn final_norm(
         &self,
-        [residual, hidden]: [MappedRange<'_>; 2],
+        o: &[Resolved],
         target: Option<MappedRange<'_>>,
         sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
-        let rows = s.rows();
-        let table = m.compiled()?;
-        let (program, n) = table.norm(norm::Kind::Residual)?;
-        emit(
-            program,
-            &n.build(
-                &m.schema().recipe()?,
-                rows,
-                norm::Kind::Residual,
-                [hidden, residual, m.tensor(b"model.norm.weight")?.range()],
-            )?,
-            &mut *sink,
-        )?;
+        let hidden = s.at(&o[1])?;
+        self.recipe_stage(b"final_norm", 0, s, &o[..2], sink)?;
         if let Some(target_rows) = target {
             // vLLM passes the target's final normalized hidden rows to its
             // MTP proposer. Keep every live row before the shared scratch is
@@ -402,23 +294,27 @@ impl Wave<'_, '_> {
             _ => None,
         };
         match op {
-            "embedding" => self.prelude(v(3)?, sink),
-            "input_norm" => self.input_norm(layer, [v(0)?, v(1)?], sink),
-            "gated_delta" | "attention" => {
-                self.mixing(layer, prompt, sink)
-            }
-            "feed_forward" => self.recipe_stage(b"feed_forward", layer, sink),
-            "final_norm" => self.final_norm([v(0)?, v(1)?], o.get(2).map(|_| v(2)).transpose()?, sink),
-            "draft" => self.recipe_stage(b"draft", 0, sink),
+            "embedding" => {
+                self.state_layout.initialize_rows(self.model.schema(), self.initialize_slots,
+                    self.stage_state(o)?, s.get(B::Zeros)?, &mut *sink)?;
+                self.recipe_stage(b"embedding", 0, s, o, sink)
+            },
+            "input_norm" => self.recipe_stage(b"input_norm", layer, s, o, sink),
+            "gated_delta" if prompt.is_some() => self.recipe_stage(b"gdn_prompt", layer, s, o, sink),
+            "gated_delta" if self.inputs.verification.is_some() => self.verify_gdn(layer, o, sink),
+            "gated_delta" | "attention" => self.recipe_stage(op.as_bytes(), layer, s, o, sink),
+            "feed_forward" => self.recipe_stage(b"feed_forward", layer, s, o, sink),
+            "final_norm" => self.final_norm(o, o.get(2).map(|_| v(2)).transpose()?, sink),
+            "draft" => self.recipe_stage(b"draft", 0, s, o, sink),
             "sample" if s.layout().is_prompt() => {
                 let sequences = prompt.map_or(1, |(plan, _)| plan.shape().sequences);
                 let tails = (0..sequences).map(|i| {
-                    prompt.map_or_else(|| self.inputs.requests[0].tokens - 1, |(plan, _)| plan.last_row(i))
+                    prompt.map_or_else(|| self.inputs.summary.rows - 1, |(plan, _)| plan.last_row(i))
                 });
-                prompt::gather_head(self.model, s, tails, &mut *sink)?;
-                self.sample_hidden(&s.sample()?, s.get(B::HeadHidden)?, sink)
+                prompt::gather_head(self.model, s, [v(0)?, v(1)?], tails, &mut *sink)?;
+                self.recipe_stage(b"sample", 0, &s.sample()?, &o[..8], sink)
             }
-            "sample" => self.sample_hidden(s, v(0)?, sink),
+            "sample" => self.recipe_stage(b"sample", 0, s, o, sink),
             _ => Err(Error::Invalid),
         }
     }

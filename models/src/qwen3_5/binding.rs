@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid tensor semantics over the one Image and its retained mappings.
 //! No allocation, upload, state ownership or device submission lives here.
-use super::image::{Layer as Kind, Schema, Template, View};
+use super::image::{Layer as Kind, Schema, View};
 use crate::qwen::binding::{layer_name, Hybrid, Model};
 use core::fmt::Write;
 use modelos_core::memory::state::transfer::MappedRange;
@@ -182,52 +182,5 @@ impl<'a> Model<'a, Hybrid<'a>> {
             down,
             mixing,
         })
-    }
-    /// Exact original shape selection; callers choose their admitted row count.
-    /// Padding, workspace and any sink rows remain the one owner's obligation.
-    pub fn matrix(
-        &self,
-        fp4: bool,
-        rows: u32,
-        columns: u32,
-        inner: u32,
-    ) -> Result<(u32, Template<'a>)> {
-        for i in 0..self.family.schema.templates()? {
-            let (program, t) = self.family.schema.template(i)?;
-            let matches = match &t {
-                Template::Fp4(t) => {
-                    let s = t.shape();
-                    fp4 && [s.rows, s.columns, s.inner] == [rows, columns, inner]
-                }
-                Template::Fp8(t) => {
-                    let s = t.shape();
-                    !fp4 && [s.rows, s.columns, s.inner] == [rows, columns, inner]
-                }
-                Template::Nvjet(t) => {
-                    !fp4 && [t.rows, t.columns, t.inner] == [rows, columns, inner]
-                }
-                Template::Fp4QuantTma(_) => false,
-            };
-            if matches {
-                return Ok((program, t));
-            }
-        }
-        Err(Error::Unsupported)
-    }
-    /// Original exact-shape quantizers are optional in older native Images.
-    pub fn fp4_tma(
-        &self,
-        rows: u32,
-        columns: u32,
-    ) -> Result<Option<(u32, super::quantization::TmaTemplate<'a>)>> {
-        let mut selected = None;
-        for i in 0..self.family.schema.templates()? {
-            if let (program, Template::Fp4QuantTma(t)) = self.family.schema.template(i)? {
-                if (t.rows, t.columns, t.padded_columns) == (rows, columns, columns) {
-                    selected = Some((program, t));
-                }
-            }
-        }
-        Ok(selected)
     }
 }

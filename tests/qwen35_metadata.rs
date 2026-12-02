@@ -827,9 +827,9 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
         }
     }
     let verify = bound.inputs.verification.unwrap();
-    assert_eq!((verify.requests[0].slot, verify.requests[1].slot), (3, 1));
+    assert_eq!((bound.inputs.requests[0].slot, bound.inputs.requests[1].slot), (3, 1));
     assert_eq!(
-        (verify.requests[0].previous, verify.requests[1].previous),
+        (bound.inputs.requests[0].previous, bound.inputs.requests[1].previous),
         (2, 0)
     );
     assert_eq!(

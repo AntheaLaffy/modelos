@@ -2,7 +2,6 @@
 //! Original FP8 byte banks and owned Mapping extents, without GPU arithmetic.
 use modelos_core::gpu::Cubin;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_models::qwen3_5::linear::{Gemv, Quantization};
 #[allow(dead_code)]
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
@@ -18,8 +17,8 @@ mod hybrid_input;
 mod views;
 struct Fixture {
     rows: u32,
-    quant: Quantization,
-    gemv: Gemv,
+    quant: [u32; 6],
+    gemv: [u32; 5],
     views: Vec<(u64, u64)>,
     launches: Vec<([u32; 3], [u32; 3], u32, Vec<u8>)>,
 }
@@ -40,21 +39,8 @@ fn read_fixture(mut data: &[u8]) -> Fixture {
         v
     }
     let rows = word(&mut data);
-    let quant = Quantization {
-        columns: word(&mut data),
-        input_stride: word(&mut data),
-        block_columns: word(&mut data),
-        threads: word(&mut data),
-        minimum_bits: word(&mut data),
-        maximum_bits: word(&mut data),
-    };
-    let gemv = Gemv {
-        inner: word(&mut data),
-        columns: word(&mut data),
-        output_tile: word(&mut data),
-        threads: word(&mut data),
-        shared: word(&mut data),
-    };
+    let quant = core::array::from_fn(|_| word(&mut data));
+    let gemv = core::array::from_fn(|_| word(&mut data));
     let views = (0..6).map(|_| (wide(&mut data), wide(&mut data))).collect();
     let launches = (0..2)
         .map(|_| {
@@ -83,28 +69,28 @@ fn original_b1_quant_and_gemv_match_every_parameter_byte_and_launch_dimension() 
     let maps = views::captured_maps(&mut owner, &f.views);
     let v = views::capture_views(&maps, &f.views);
     let calls = [
-        f.quant.build(&matrix(), f.rows, v[0], v[1], v[2]).unwrap(),
-        f.gemv.build(&matrix(), v[1], v[3], v[4], v[5]).unwrap(),
+        matrix().launch(matrix().entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],f.rows,f.quant[3]].map(i64::from), &[v[0].address(),v[1].address(),v[2].address()]).unwrap(),
+        matrix().launch(matrix().entry(b"fp8_gemv").unwrap(), &f.gemv[1..].iter().copied().map(i64::from).collect::<Vec<_>>(), &[v[5].address(),v[1].address(),v[3].address(),v[4].address()]).unwrap(),
     ];
     for (call, (grid, block, shared, data)) in calls.iter().zip(&f.launches) {
         assert_eq!(
             (&call.grid, &call.block, call.shared),
             (grid, block, *shared)
         );
-        assert_eq!(call.parameters(), data);
+        assert_eq!(&call.parameters[..call.bytes], data);
     }
 }
 #[test]
 fn b16_quantization_uses_source_stride_for_both_input_and_output_extents() {
     let mut f = fixture();
-    f.quant.input_stride = f.quant.columns + 16;
-    let n = (15 * f.quant.input_stride as u64) + f.quant.columns as u64;
+    f.quant[1] = f.quant[0] + 16;
+    let n = (15 * f.quant[1] as u64) + f.quant[0] as u64;
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 4 << 20);
     let input = MappedRange::new(&map, 0, n * 2);
     let out = MappedRange::new(&map, 1 << 20, n);
     let scale = MappedRange::new(&map, 2 << 20, 4);
-    let call = f.quant.build(&matrix(), 16, input, out, scale).unwrap();
+    let call = matrix().launch(matrix().entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],16,f.quant[3]].map(i64::from), &[input.address(),out.address(),scale.address()]).unwrap();
     assert_eq!(call.grid, [16, 1, 1]);
 
 }
@@ -149,15 +135,15 @@ fn every_original_b1_fp8_projection_reconstructs_its_argument_banks() {
         let maps = views::captured_maps(&mut owner, &f.views);
         let v = views::capture_views(&maps, &f.views);
         let calls = [
-            f.quant.build(&matrix(), f.rows, v[0], v[1], v[2]).unwrap(),
-            f.gemv.build(&matrix(), v[1], v[3], v[4], v[5]).unwrap(),
+            matrix().launch(matrix().entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],f.rows,f.quant[3]].map(i64::from), &[v[0].address(),v[1].address(),v[2].address()]).unwrap(),
+            matrix().launch(matrix().entry(b"fp8_gemv").unwrap(), &f.gemv[1..].iter().copied().map(i64::from).collect::<Vec<_>>(), &[v[5].address(),v[1].address(),v[3].address(),v[4].address()]).unwrap(),
         ];
         for (call, (grid, block, shared, reference)) in calls.iter().zip(&f.launches) {
             assert_eq!(
                 (&call.grid, &call.block, call.shared),
                 (grid, block, *shared)
             );
-            assert_eq!(call.parameters(), reference);
+            assert_eq!(&call.parameters[..call.bytes], reference);
         }
     }
     assert!(raw.is_empty());
@@ -173,24 +159,23 @@ fn the_published_27b_image_recipe_is_the_compilers_record_and_reproduces_the_cap
         u64::from_le_bytes(page[16..24].try_into().unwrap()),
     )
     .unwrap();
-    let carried = header
-        .bind(&directory)
-        .unwrap()
+    let directory = header.bind(&directory).unwrap();
+    let carried = directory
         .tensor_inline_named(b"modelos.recipe")
         .unwrap()
         .expect("the Image carries modelos.recipe");
-    assert!(carried == &recipe::matrix()[..], "the Image's recipe differs from the compiler's record");
+    assert_eq!(carried, &recipe::hybrid(directory));
     let image = modelos_core::gpu::program::Recipe::parse(carried).unwrap();
     let f = fixture();
     let mut owner = support::Owner::new();
     let maps = views::captured_maps(&mut owner, &f.views);
     let v = views::capture_views(&maps, &f.views);
     let calls = [
-        f.quant.build(&image, f.rows, v[0], v[1], v[2]).unwrap(),
-        f.gemv.build(&image, v[1], v[3], v[4], v[5]).unwrap(),
+        image.launch(image.entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],f.rows,f.quant[3]].map(i64::from), &[v[0].address(),v[1].address(),v[2].address()]).unwrap(),
+        image.launch(image.entry(b"fp8_gemv").unwrap(), &f.gemv[1..].iter().copied().map(i64::from).collect::<Vec<_>>(), &[v[5].address(),v[1].address(),v[3].address(),v[4].address()]).unwrap(),
     ];
     for (call, (grid, block, shared, data)) in calls.iter().zip(&f.launches) {
         assert_eq!((&call.grid, &call.block, call.shared), (grid, block, *shared));
-        assert_eq!(call.parameters(), data);
+        assert_eq!(&call.parameters[..call.bytes], data);
     }
 }

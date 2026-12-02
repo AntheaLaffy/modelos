@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Facts decoded from actual source entries, without any GPU execution.
 use modelos_core::image::NativeHeader;
-use modelos_models::qwen3_5::{image::Schema, norm::Kind, specialization::Table, Op};
+use modelos_models::qwen3_5::{image::Schema, specialization::Table, Op};
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
     let p = std::path::PathBuf::from(
         std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original Image preview"),
@@ -83,33 +83,13 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
         let v = t.select(Op::Fp8Gemv, |c| c[..2] == [n, k]).unwrap();
         assert_eq!((v.constants()[2], v.launch_witness().1[0]), (tile, 256));
     }
-    let (program, q) = t.fp8_quant(6144, 6144).unwrap();
-    assert_eq!(program, 0);
-    assert_eq!(
-        (q.block_columns, q.threads, q.minimum_bits, q.maximum_bits),
-        (8192, 256, (-448f32).to_bits(), 448f32.to_bits())
-    );
-    for (kind, shared) in [(Kind::Rms, 20496), (Kind::Residual, 40976)] {
-        let (_, n) = t.norm(kind).unwrap();
-        assert_eq!(
-            (
-                n.columns,
-                n.rows_per_cta,
-                n.threads,
-                n.shared,
-                n.epsilon_bits
-            ),
-            (5120, 2, 128, shared, 1e-6f32.to_bits())
-        );
-    }
+    let q = t.unique(Op::Fp8Quant).unwrap();
+    assert_eq!(q.program,0);
+    assert_eq!(&q.constants()[..3], &[8192,(-448f32).to_bits(),448f32.to_bits()]);
     let qk = t.unique(Op::QkRopeGate).unwrap();
     assert_eq!(&qk.constants()[..4], &[24, 4, 256, 64]);
     assert_eq!((qk.launch_witness().1[0], qk.launch_witness().2), (128, 16));
-    let (_, sigmoid) = t.sigmoid_gate().unwrap();
-    assert_eq!(
-        (sigmoid.hidden, sigmoid.head_dim, sigmoid.tile),
-        (6144, 6144, 1024)
-    );
+    assert_eq!(&t.unique(Op::SigmoidGate).unwrap().constants()[..3], &[6144,6144,1024]);
     // Policy and sampling remain explicit identities, neither silently dropped.
     assert_eq!(t.unique(Op::ReferenceCacheTrack).unwrap().program, 23);
     assert_eq!(t.unique(Op::ArgMax).unwrap().program, 31);

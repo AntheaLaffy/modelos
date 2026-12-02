@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Geometry of one owner-charged decode/prompt scratch Mapping. No allocator.
-use super::image::{Schema, Template};
+use super::image::Schema;
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::model::graph::place;
@@ -252,9 +252,8 @@ impl Layout {
         let max_inner = h.max(q).max(v);
         let mut workspace = 0;
         for n in 0..schema.templates()? {
-            if let (_, Template::Fp8(t)) = schema.template(n)? {
-                workspace = workspace.max(t.workspace_bytes());
-            }
+            let (_, kind, raw) = schema.template_record(n)?;
+            if kind == 2 { workspace = workspace.max(super::image::wide(raw, 76)?); }
         }
         // Original PyTorch setReduceConfig's maximum vector4 CTA split count.
         // Actual SM/thread geometry still selects the live call's split count.

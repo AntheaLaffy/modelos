@@ -425,7 +425,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
             )
         }
         .unwrap();
-        call.record(&binding, &mut sequence).unwrap();
+        binding.launch(&mut sequence, call.parameters(), call.grid, call.block, call.shared, None).unwrap();
     }
     let result = sequence.finish().unwrap();
     assert_eq!((result.kernels, result.roots, result.copies), (2, 1, 0));
@@ -448,11 +448,11 @@ fn fp4_frames_place_their_words_and_pointers() {
     let recipe = matrix();
     let word = |p: &[u8], at: usize| u32::from_le_bytes(p[at..at + 4].try_into().unwrap());
     let wide = |p: &[u8], at: usize| u64::from_le_bytes(p[at..at + 8].try_into().unwrap());
-    let l = recipe.launch(recipe.entry(b"fp4_quant").unwrap(), &[1, 16, 5120, 5136, 2], &[0x1000, 0, 0x3000, 0x4000]).unwrap();
+    let l = recipe.launch(recipe.entry(b"fp4_quant").unwrap(), &[32,1,1,256,1,1,0,1,16,5120,5136,2], &[0x1000, 0, 0x3000, 0x4000]).unwrap();
     assert_eq!(l.bytes, 52);
     assert_eq!([0, 4, 8, 12, 48].map(|at| word(&l.parameters, at)), [1, 16, 5120, 5136, 2]);
     assert_eq!([16, 24, 32, 40].map(|at| wide(&l.parameters, at)), [0x1000, 0, 0x3000, 0x4000]);
-    let l = recipe.launch(recipe.entry(b"fp4_silu_quant").unwrap(), &[32, 17408, 1, 2], &[0x1000, 0x2000, 0x3000, 0x4000, 0x5000]).unwrap();
+    let l = recipe.launch(recipe.entry(b"fp4_silu_quant").unwrap(), &[64,1,1,256,1,1,0,32,17408,1,2], &[0x1000, 0x2000, 0x3000, 0x4000, 0x5000]).unwrap();
     assert_eq!(l.bytes, 56);
     assert_eq!([0, 4, 52].map(|at| word(&l.parameters, at)), [32, 17408, 2]);
     assert_eq!([8, 16, 24, 32, 40].map(|at| wide(&l.parameters, at)), [0x1000, 0x2000, 0x3000, 0x4000, 0x5000]);

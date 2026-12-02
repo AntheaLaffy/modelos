@@ -62,14 +62,13 @@ pub(super) fn clear(
 pub fn gather_head(
     model: &Model<'_, Hybrid<'_>>,
     scratch: &Scratch<'_>,
+    [source, target]: [MappedRange<'_>; 2],
     tails: impl ExactSizeIterator<Item = u32>,
     sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
 ) -> Result<()> {
     let layout = scratch.layout();
     let sequences = tails.len() as u64;
     let row = (model.schema().facts().hidden as u64) * 2;
-    let source = scratch.get(B::Hidden)?;
-    let target = scratch.get(B::HeadHidden)?;
     for (i, tail) in tails.enumerate() {
         sink(Step::Copy {
             source: source.address() + u64::from(tail) * row,
@@ -123,6 +122,10 @@ impl Gdn<'_, '_> {
                 _ => return Err(Error::Invalid),
             })
         };
-        super::commands::stage(&self.model.schema().recipe()?, b"gdn_prompt", self.scratch.rows(), 0, input, sink)
+        let mut operands = [0; 13];
+        for (at, b) in operands.iter_mut().zip([B::Hidden,B::Packed,B::GateBa,B::Qkv,B::Value,B::Normalized]) { *at = self.scratch.get(b)?.address(); }
+        operands[7] = self.scratch.get(B::Zeros)?.address();
+        for (at, v) in operands[8..].iter_mut().zip([self.tables.indices,self.tables.has_initial,self.tables.indptr,self.tables.chunk_indices,self.tables.chunk_offsets]) { *at = v.address(); }
+        super::commands::stage(&self.model.schema().recipe()?, b"gdn_prompt", self.scratch.rows(), 0, input, &operands, sink)
     }
 }

@@ -1,10 +1,10 @@
 # Qwen3.5 native architecture
 
 The Image's `modelos.recipe` carries the ordered launches and copies for
-mixing, feed-forward, draft and prompt GDN stages. `tools/arch/hybrid.rs`
+embedding, norm, mixing, feed-forward, draft, head and prompt GDN stages. `tools/arch/hybrid.rs`
 lowers the specialization and exact matrix templates when the Image is
 published. At runtime the OS composer walks `modelos.arch`; `Wave` supplies
-retained addresses and round facts to `Recipe::stage`. Variable-length GDN
+graph-resolved operands, retained weight addresses and round facts to `Recipe::stage`. Variable-length GDN
 verification visits the same data stages for every Request and candidate,
 restoring all prior selections before replacing histories. Leaf frame
 serializers also use `Recipe::launch` through `gate::frame`.
@@ -18,7 +18,7 @@ against the model facts, and operand sizes are not re-checked at build time.
 Image. Its decode tail takes owner-retained mappings for the projections,
 state, slot indices, weights and scratch. It emits convolution/unpack,
 recurrence and gated RMSNorm into the common `gpu::program::Sequence` through
-`Invocation::record`. Triton's specialization and the checkpoint supply all
+`commands::record`. Triton's specialization and the checkpoint supply all
 dimensions; no allocation, scheduling, state commit or device arithmetic lives
 here. Input and output recurrence Version banks may differ. The final norm
 may reuse dead projection scratch, as the original worker does.
@@ -41,15 +41,11 @@ the ignored original-ELF case to inspect the retained binaries. All cases are
 CPU checks of parameter construction and actual Mapping bounds. They do not
 establish GPU execution, state initialization, numeric agreement or B16 serving.
 
-`linear::Quantization` constructs the original static FP8 call over real
-Mapping views, including the same row stride on input and output and null
-Triton scratch arguments. `linear::Gemv` builds the source single-row SM120
-entry using the original post-load alpha tensor. Batched linears require their
-own selected original GEMM; this interface does not loop GEMV over requests.
-Both emit the architecture's same `Invocation` into the common recorder.
-`qwen35_linear` checks all original B1 parameter bytes and launch dimensions,
-strided B16 quantization bounds and the actual captured CUBIN layouts.
-These are CPU argument checks, not serving results.
+The FP8 quantizer and GEMV launch frames live in the common Recipe. The
+publisher selects their original static scale, row stride and tile constants;
+runtime stages supply the retained tensors. `qwen35_linear` compares original
+B1 parameter bytes and geometry, strided B16 quantization and captured CUBIN
+layouts through the same Recipe evaluator. These are CPU argument checks.
 
 `--kind fp8-bank` on the source decoder emits every FP8 projection in the
 production-replayed B1 template, with named source weight/input-scale/alpha
@@ -58,14 +54,13 @@ template specialization. Set `MODELOS_FP8_BINDINGS` to this binary when
 including the complete-bank case in `qwen35_linear`; set `MODELOS_FP8_CAPTURE`
 to its raw module directory for the original-CUBIN case.
 
-`blockscaled::Template` consumes the original CUTLASS specialization's live
-parameter bytes and six declared input/weight/input-SF/weight-SF/alpha/output
-patches. `bind` replaces them with borrowed Mapping views and uses the same
-Program recorder as the other calls. The producer reads actual SDK types for
-each tile and operand stride, omits host padding and unused workspace/source-C
-fields, and joins weight operands to the original transformed tensors. It
-does not copy captured VAs into a runtime template. Geometry stays with the
-selected specialization; a different batch needs its own original entry.
+`tools/arch/hybrid.rs` converts original CUTLASS, FP8 XMMA and nvjet source
+records into common Recipe frames and stage address expressions at publication.
+The runtime has no separate template parsers or Mapping binders for these
+formats. Parameter seeds, operand offsets, launch geometry and required XMMA
+workspace resets are carried by the Recipe. The retained source banks and
+fixtures are unchanged; their byte comparisons use this same publisher and
+production evaluator.
 
 `python3 -m models.qwen3_5.blockscaled INVENTORY --layouts LAYOUTS --output BANK`
 reads metadata from the host-only original SDK layout observer. Set
@@ -74,8 +69,8 @@ reads metadata from the host-only original SDK layout observer. Set
 all three tile/stride variants, owned-view relocation and metadata bounds;
 they establish no GPU inference or B16 serving result.
 `--linear-variants` on both FP4 source decoders selects the post-load
-representative graphs and their current tensor identities. The same runtime
-template binder handles those row geometries; no serving process is added.
+representative graphs and their current tensor identities. The publisher selects those row geometries into the same Recipe; no serving
+process is added.
 
 `quantization` emits the original BF16/E4M3 plain and fused SiLU/mul NVFP4
 ABIs. Quantized bytes cover actual rows, scale bytes include the source's
@@ -300,7 +295,7 @@ recipe. The source observer follows both actual L2 pointer flows and exact
 module-loaded identities at 128/2,048 rows. Original-library sample comparisons
 and native host ABI comparisons remain distinct from native GPU validation.
 
-`nvjet::Template` binds the exact original large-row FP8 TMA shapes. The source
+The publisher lowers the exact original large-row nvjet FP8 TMA shapes. The source
 observer decodes explicit quantizer/model/output roles and original SASS, then
 removes captured addresses, unused workspace and suffix padding. Each template
 retains the original two hardware descriptors and lane layout tables. The
@@ -449,5 +444,10 @@ Hybrid lowering uses the common recipe `Step` for kernels and COPYs. Its role
 carries the program index and operation tag to the registry lookup; there is
 no model-private command container. Leaf serializers evaluate directly into
 their ABI-sized parameter arrays, which move into the existing Invocation.
+Norm and head launches use stage frames directly, with no second runtime
+geometry record or parameter-frame copy. Specialized shapes are inputs to the
+same frame that emits parameters and geometry; stage evaluation never replaces
+a launch's grid, block or shared size after evaluating that frame. Only the current version-three hybrid
+schema is accepted; earlier metadata-preview versions are no longer runtime inputs.
 Image-time specialization selection reads the table records directly instead
 of constructing unused runtime query objects.

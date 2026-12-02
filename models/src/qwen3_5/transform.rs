@@ -10,9 +10,3 @@ pub struct QkRope {
     pub threads: u32,
     pub shared: u32,
 }
-pub struct SigmoidGate {
-    pub hidden: u32,
-    pub head_dim: u32,
-    pub tile: u32,
-    pub threads: u32,
-}

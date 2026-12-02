@@ -209,9 +209,6 @@ impl Mtp {
 /// rather than allocating the vLLM convolution's large fixed slot strides.
 /// It builds commands only: no lease, writer, queue, fence or Commit is added.
 pub struct MtpVerification<'a, 'r> {
-    pub convolution: Specialization,
-    pub recurrence: Mtp,
-    pub programs: [u32; 2],
     pub requests: &'r [super::forward::Request],
     pub conv: ConvolutionBuffers<'a>,
     /// [source convolution slot, temporal column, original history cell].
@@ -230,8 +227,6 @@ impl MtpVerification<'_, '_> {
         recipe: &Recipe<'_>,
         mut sink: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, super::Op)>) -> Result<()>,
     ) -> Result<()> {
-        let s = &self.convolution;
-        let r = &self.recurrence;
         let b = self.conv;
         let g = &self.gdn;
         let pointers = [
@@ -247,23 +242,12 @@ impl MtpVerification<'_, '_> {
             let input = |name: &[u8]| -> Result<i64> {
                 if let Some((_,v)) = pointers.iter().find(|(n,_)| *n == name) { return Ok(v.address() as i64); }
                 Ok(match name {
-                    b"key_heads" => s.key_heads.into(), b"value_heads" => s.value_heads.into(),
-                    b"conv_width" => s.conv_width.into(), b"state_columns" => r.state_columns.into(),
                     b"slot" => q.slot.into(), b"previous" => q.previous.into(), b"column" => column.into(),
                     b"token" => token.into(), b"request" => request as i64, b"requests" => self.requests.len() as i64,
-                    b"conv_tile" => s.conv_tile.into(), b"conv_threads" => s.conv_threads.into(),
-                    b"bias" => r.bias.code().into(), b"norm_bfloat16" => r.norm_bfloat16.into(),
-                    b"scale_bits" => r.scale_bits.into(), b"epsilon_bits" => r.epsilon_bits.into(),
                     _ => return Err(modelos_core::gpu::Error::Invalid),
                 })
             };
-            recipe.stage(name, 0, input, &[], &mut |step| match step {
-                modelos_core::gpu::program::Step::Copy { source, destination, bytes } => sink(Step::Copy { source, destination, bytes }),
-                Step::Kernel { role, parameters, grid, block, shared } => {
-                    let (program,op) = if role == b"conv" { (self.programs[0],Op::Convolution) } else { (self.programs[1],Op::Recurrence) };
-                    sink(Step::Kernel { role: (program, op), parameters, grid, block, shared })
-                }
-            })
+            recipe.stage(name, 0, input, &[], &mut |step| super::commands::emit_recipe(step, &mut sink))
         };
         // Restore every prior selection before replacing any history bank.
         for (i, q) in self.requests.iter().enumerate() {

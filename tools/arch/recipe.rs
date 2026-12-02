@@ -121,7 +121,7 @@ impl Prog {
     }
 }
 
-struct Frame {
+pub struct Frame {
     bytes: u32,
     prog: Prog,
     fields: Vec<(u32, u32, bool, R)>,
@@ -135,7 +135,7 @@ struct Frame {
     seed: Vec<u8>,
 }
 impl Frame {
-    fn words(&self) -> Vec<u32> {
+    pub fn words(&self) -> Vec<u32> {
         let p = &self.prog;
         let r = |x: R| p.reg(Prog::code(x));
         let mut w = vec![0, self.bytes, p.args, p.own, p.consts.len() as u32, p.ops.len() as u32,
@@ -375,16 +375,31 @@ fn gemv() -> Frame {
 fn put(f: &mut Frame, at: u32, width: u32, v: R) {
     f.fields.push((at, width, false, v));
 }
+/// Frames whose original specialization chooses the launch use seven shape
+/// arguments. Geometry is evaluated in the same frame as the kernel parameters.
+fn shaped(mut f: Frame) -> Frame {
+    f.prog.args += 7;
+    for op in &mut f.prog.ops {
+        for r in &mut op[1..] { if *r >> 24 == 0 { *r += 7; } }
+    }
+    for (_,_,_,r) in &mut f.fields { if let R::A(i) = r { *i += 7; } }
+    for r in &mut f.requires { if let R::A(i) = r { *i += 7; } }
+    (f.grid,f.block,f.shared) = ([R::A(0),R::A(1),R::A(2)],[R::A(3),R::A(4),R::A(5)],R::A(6));
+    f
+}
 /// The FlashInfer CuTe norm, 52 bytes. Arguments: rows hidden epsilon_bits.
 /// Operands: input, weight, output; or hidden, residual, weight when fused.
 fn norm_cute(fused: bool) -> Frame {
-    let mut p = Prog::new(3, 0, 0);
+    let mut p = Prog::new(3, 0, 3);
     let (rows, hidden, eps) = (R::A(0), R::A(1), R::A(2));
-    let (one, threads) = (p.k(1), p.k(128));
+    let (one, threads) = (p.k(1), R::P(1));
     let per = p.k(if fused { 16 } else { 8 });
     let bytes = p.mul(hidden, per);
-    let shared = p.addk(bytes, 16);
-    let mut f = frame(52, p, [rows, one, one], [threads, one, one], shared);
+    let computed = p.addk(bytes, 16);
+    let override_shared = p.ltk(0, R::P(2));
+    let shared = p.sel(override_shared, R::P(2), computed);
+    let ctas = p.divc(rows, R::P(0));
+    let mut f = frame(52, p, [ctas, one, one], [threads, one, one], shared);
     for at in [8, if fused { 24 } else { 32 }, 40] {
         put(&mut f, at, 8, rows);
     }
@@ -578,11 +593,18 @@ fn kv_store_fp8() -> Frame {
 /// The static FP8 quantization, 56 bytes. Arguments: input_stride columns
 /// minimum_bits maximum_bits. Operands: input, output, scale.
 fn fp8_quant() -> Frame {
-    pointers(56, 4, 3, &[(24, 4, 0), (28, 4, 1), (32, 4, 2), (36, 4, 3)])
+    let mut f = pointers(56, 6, 3, &[(24, 4, 0), (28, 4, 1), (32, 4, 2), (36, 4, 3)]);
+    let (zero, one) = (f.prog.k(0), f.prog.k(1));
+    (f.grid, f.block, f.shared) = ([R::A(4),one,one], [R::A(5),one,one],zero);
+    f
 }
 /// The single-row FP8 GEMV, 32 bytes. Operands: output, input, weight, alpha.
 fn fp8_gemv() -> Frame {
-    pointers(32, 0, 4, &[])
+    let mut f = pointers(32, 4, 4, &[]);
+    let one = f.prog.k(1);
+    let ctas = f.prog.divc(R::A(0),R::A(1));
+    (f.grid, f.block, f.shared) = ([ctas,one,one], [R::A(2),one,one],R::A(3));
+    f
 }
 /// FlashInfer's `uint_fastdiv` of `d`: the divisor, multiplier, add and shift,
 /// then the divisor again.
@@ -1079,6 +1101,7 @@ struct Stage {
     name: Vec<u8>,
     inputs: Vec<&'static str>,
     operands: u32,
+    ports: &'static [&'static str],
     prog: Prog,
     launches: Vec<StageLaunch>,
 }
@@ -1098,13 +1121,13 @@ struct StageLaunch {
 }
 impl Stage {
     fn new(name: &'static str, inputs: &[&'static str], operands: u32) -> Self {
-        Self { name: name.as_bytes().to_vec(), inputs: inputs.to_vec(), operands, prog: Prog::new(inputs.len() as u32 + operands, 0, 0), launches: vec![] }
+        Self { name: name.as_bytes().to_vec(), inputs: inputs.to_vec(), operands, ports: &[], prog: Prog::new(inputs.len() as u32, operands, 0), launches: vec![] }
     }
     fn i(&self, name: &str) -> R {
         R::A(self.inputs.iter().position(|i| *i == name).unwrap() as u32)
     }
     fn o(&self, n: u32) -> R {
-        R::A(self.inputs.len() as u32 + n)
+        R::E(n)
     }
     /// Two registers a launch leaves its results in.
     fn pair(&mut self) -> (R, R) {
@@ -1331,7 +1354,7 @@ fn stages(entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
 /// The record for the BF16 matrix family.
 pub fn matrix() -> Vec<u8> { record(None) }
 #[path = "hybrid.rs"]
-mod hybrid;
+pub mod hybrid;
 pub fn hybrid(directory: modelos_core::image::NativeDirectory<'_>) -> Vec<u8> {
     let bytes = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(bytes, directory).unwrap();
@@ -1341,12 +1364,12 @@ fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>) -> Vec<u8
     let mut frames = [
         wmma(), tensor(), splitk(), gemv(), norm_cute(false), norm_cute(true), norm_upstream(false), norm_upstream(true),
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
-        embedding(), cast(), argmax(), gdn_convolution(), gdn_recurrence(), gdn_norm(), gdn_mtp(),
-        rope_mtp(), rope_packed(), sigmoid_gate(), kv_store_fp8(), fp8_quant(), fp8_gemv(),
-        paged_attention(), attention_merge(), float8(), logits_cast(), kv_divide(), fp4_quant(), fp4_silu_quant(), mtp_input(),
+        embedding(), cast(), argmax(), shaped(gdn_convolution()), shaped(gdn_recurrence()), shaped(gdn_norm()), shaped(gdn_mtp()),
+        shaped(rope_mtp()), shaped(rope_packed()), shaped(sigmoid_gate()), kv_store_fp8(), fp8_quant(), fp8_gemv(),
+        shaped(paged_attention()), shaped(attention_merge()), float8(), logits_cast(), kv_divide(), shaped(fp4_quant()), shaped(fp4_silu_quant()), shaped(mtp_input()),
     ]
     .into_iter()
-    .chain((0..PREFILL.len()).map(prefill))
+    .chain((0..PREFILL.len()).map(|i| shaped(prefill(i))))
     .collect::<Vec<_>>();
     let mut entries: Vec<Entry> = vec![];
     for (name, [tm, tn, tk, delta, steps], epi, threads, shared, _, _) in WMMA {
@@ -1370,7 +1393,7 @@ fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>) -> Vec<u8
         "gdn_recurrence", "gdn_norm", "gdn_mtp", "rope_mtp", "rope_packed", "sigmoid_gate", "kv_store_fp8",
         "fp8_quant", "fp8_gemv", "paged_attention", "attention_merge", "float8", "logits_cast", "kv_divide", "fp4_quant", "fp4_silu_quant", "mtp_input",
     ].into_iter().chain(PREFILL.map(|p| p.0)).enumerate() {
-        entries.push(Entry { name, frame: 4 + frame as u32, consts: vec![] });
+        entries.push(Entry { name, frame: 4 + frame as u32, consts: if frame < 2 {vec![1,128,0]} else {vec![]} });
     }
     let hybrid_stages = schema.map(|s| hybrid::stages(s, &mut frames, &mut entries)).unwrap_or_default();
     // The library's candidate table: every WMMA entry and the ten candidate tensor entries.
@@ -1414,7 +1437,7 @@ fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>) -> Vec<u8
     let index = |name: &str| entries.iter().position(|e| e.name == name).unwrap() as i64;
     let mut stages = stages(&index);
     stages.extend(hybrid_stages);
-    stages.extend(hybrid::verification(&index));
+    if let Some(s) = schema { if s.mtp().unwrap().is_some() { stages.extend(hybrid::verification(s, &index)); } }
     out.push(stages.len() as u32);
     stages.iter().for_each(|s| out.extend(s.words()));
     out.iter().flat_map(|w| w.to_le_bytes()).collect()

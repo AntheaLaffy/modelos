@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Model-owned dtype/strides/aliases, layer kinds and original shape templates.
 //! The common Image owns byte ranges and the one owner retains every Mapping.
-use super::{blockscaled, fp8_matrix, nvjet, quantization};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{Error, Result},
@@ -37,12 +36,6 @@ pub struct View {
     pub shape: [u64; 4],
     pub stride: [u64; 4],
 }
-pub enum Template<'a> {
-    Fp4(blockscaled::Template<'a>),
-    Fp8(fp8_matrix::Template<'a>),
-    Nvjet(nvjet::Template<'a>),
-    Fp4QuantTma(quantization::TmaTemplate<'a>),
-}
 pub struct Schema<'a> {
     data: &'a [u8],
     directory: NativeDirectory<'a>,
@@ -50,7 +43,7 @@ pub struct Schema<'a> {
 impl<'a> Schema<'a> {
     pub fn parse(data: &'a [u8], directory: NativeDirectory<'a>) -> Result<Self> {
         if data.get(..8) != Some(&b"MOSHYB01"[..])
-            || ![1, 2, 3].contains(&word(data, 8)?)
+            || word(data, 8)? != 3
             || word(data, 12)? as usize != HEADER
             || wide(data, 16)? != data.len() as u64
         {
@@ -145,16 +138,11 @@ impl<'a> Schema<'a> {
     pub fn templates(&self) -> Result<u32> {
         self.field(14)
     }
-    /// Version two appends only address-free compiled facts after the original
-    /// shape frames. Version one inputs stay readable as metadata previews.
+    /// Address-free compiled facts follow the original shape frames.
     pub fn compiled(&self) -> Result<super::specialization::Table<'a>> {
         Ok(self.compiled_parts()?.0)
     }
     fn compiled_parts(&self) -> Result<(super::specialization::Table<'a>, usize)> {
-        let version = word(self.data, 8)?;
-        if version != 2 && version != 3 {
-            return Err(Error::Unsupported);
-        }
         let mut end = self.field(15)? as usize + self.templates()? as usize * 28;
         for i in 0..self.templates()? {
             let at = self.field(15)? as usize + i as usize * 28;
@@ -170,9 +158,6 @@ impl<'a> Schema<'a> {
             .and_then(|n| n.checked_add(16))
             .ok_or(Error::Bounds)?;
         let last = end.checked_add(bytes).ok_or(Error::Bounds)?;
-        if version == 2 && last != self.data.len() {
-            return Err(Error::Bounds);
-        }
         Ok((
             super::specialization::Table::parse(self.data.get(end..last).ok_or(Error::Bounds)?)?,
             last,
@@ -181,9 +166,6 @@ impl<'a> Schema<'a> {
     /// Version three appends the original MTP's address-free Program recipes.
     /// The same checked directory retains every head tensor and container.
     pub fn mtp(&self) -> Result<Option<super::mtp::Descriptor<'a>>> {
-        if word(self.data, 8)? != 3 {
-            return Ok(None);
-        }
         let end = self.compiled_parts()?.1;
         super::mtp::Descriptor::parse(self.data.get(end..).ok_or(Error::Bounds)?).map(Some)
     }
@@ -201,29 +183,6 @@ impl<'a> Schema<'a> {
             .get(offset..offset.checked_add(bytes).ok_or(Error::Bounds)?)
             .ok_or(Error::Bounds)?;
         Ok((program, word(self.data, at)?, frame))
-    }
-    pub fn template(&self, index: u32) -> Result<(u32, Template<'a>)> {
-        let (program, kind, frame) = self.template_record(index)?;
-        let template = match kind {
-            1 => {
-                let t = blockscaled::Template::parse(frame)?;
-                Template::Fp4(t)
-            }
-            2 => {
-                let t = fp8_matrix::Template::parse(frame)?;
-                Template::Fp8(t)
-            }
-            3 => {
-                let t = nvjet::Template::parse(frame)?;
-                Template::Nvjet(t)
-            }
-            4 => {
-                let t = quantization::TmaTemplate::parse(frame)?;
-                Template::Fp4QuantTma(t)
-            }
-            _ => return Err(Error::Unsupported),
-        };
-        Ok((program, template))
     }
     /// Exact Image tensor over the existing non-Copy Mapping owner. Nothing
     /// allocates, changes placement, reads device memory or publishes a Version.

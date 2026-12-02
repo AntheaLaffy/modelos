@@ -292,21 +292,9 @@ impl<'a> Recipe<'a> {
             let (args, addresses) = (&args[..n_args], &addresses[..n_addresses]);
             match kind {
                 // A kernel of the entry in register `a`, run as the launch's role or the entry's name.
-                0 | 3 | 4 => {
+                0 | 3 => {
                     let entry = u32::try_from(register(&regs, a)?).map_err(|_| Error::Bounds)?;
-                    let (shape, args) = if kind == 4 {
-                        (Some(args.get(..7).ok_or(Error::Invalid)?), args.get(7..).ok_or(Error::Invalid)?)
-                    } else { (None, args) };
-                    let mut launch = self.launch(entry, args, addresses)?;
-                    if let Some(shape) = shape {
-                        let mut values = [0; 7];
-                        for (out, value) in values.iter_mut().zip(shape) {
-                            *out = u32::try_from(*value).map_err(|_| Error::Bounds)?;
-                        }
-                        launch.grid.copy_from_slice(&values[..3]);
-                        launch.block.copy_from_slice(&values[3..6]);
-                        launch.shared = values[6];
-                    }
+                    let launch = self.launch(entry, args, addresses)?;
                     if kind == 3 {
                         // A probe records nothing: it leaves the sizes the launch asks for in registers b and b + 1.
                         regs.get_mut(b as usize..b as usize + 2).ok_or(Error::Invalid)?.copy_from_slice(&[i128::from(launch.workspace_bytes), i128::from(launch.semaphore_bytes)]);
