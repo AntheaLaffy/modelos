@@ -2,6 +2,7 @@
 //! Disk-to-upload continuation with real mappings and a CPU-emulated CE fence.
 extern crate std;
 use super::*;
+use core::ptr;
 use crate::{
     gpu::{
         channel::{Aliases, Channel, Pending},
@@ -120,7 +121,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             release: 0,
             bytes: 0,
             value: 0,
-        }];
+        }; 4];
         let mut mover = Mover::new(
             device,
             &live,
@@ -129,12 +130,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             signal,
             maps[2].virtual_address() + 1024,
             &mut copies,
-            Key {
-                program: 7,
-                segment: 0,
-                bindings: 7,
-            },
-            4096,
+            1024,
         );
         let node = step
             .append(Node {
@@ -151,25 +147,17 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         );
         // Execute only addresses that the actual CE packet maps. Before the
         // fix the destination aliases the first mapping's unmapped VA gap.
-        let copy = mover.copies[0];
-        let from = mmu
-            .translate(root, copy.source)
-            .expect("source VA must be mapped");
-        let to = mmu
-            .translate(root, copy.destination)
-            .expect("upload target VA must be mapped");
-        assert_eq!(
-            (from.address, to.address),
-            (source.address(), target.address())
-        );
         assert!(core::ptr::eq(mover.push.mapping(), &maps[2]));
-        ptr::copy_nonoverlapping(
-            from.address as *const u8,
-            to.address as *mut u8,
-            copy.bytes as usize,
-        );
-        let release = mmu.translate(root, copy.release).unwrap();
-        (release.address as *mut u32).write_volatile(copy.value);
+        for copy in &mover.copies[..4] {
+            let from = mmu.translate(root, copy.source).expect("source VA must be mapped");
+            let to = mmu.translate(root, copy.destination).expect("target VA must be mapped");
+            assert_eq!(from.address - source.address(), to.address - target.address());
+            ptr::copy_nonoverlapping(from.address as *const u8, to.address as *mut u8, copy.bytes as usize);
+        }
+        assert!(mover.poll().unwrap().is_none(), "all transfers still owe their final SYS release");
+        let release = mmu.translate(root, mover.copies[3].release).unwrap();
+        (release.address as *mut u32).write_volatile(1);
+        mover = mover.into_device().err().unwrap();
         step.complete(1, mover.poll().unwrap().unwrap()).unwrap();
         assert!(step.completed_node(node).is_ok());
         assert_eq!(step.status(), Status::Complete);
@@ -177,6 +165,32 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             core::slice::from_raw_parts(target.pointer(), 4096),
             core::slice::from_raw_parts(disk_bytes.pointer(), 4096)
         );
+        // A stage Program retains its reports and final fence between Moves.
+        let key = crate::gpu::execution::Key { program: 7, segment: 1, bindings: 7 };
+        let reports = &*command.pointer().add(2048).cast::<[UnsafeCell<u64>; 4]>();
+        reports[1].get().write_volatile(100);
+        reports[3].get().write_volatile(180);
+        let timing = crate::gpu::program::Timing::after_mapping(
+            MappedRange::new(&maps[2], 2048, 32), reports,
+        );
+        mover.prepare_gpu(Submission::copy(
+            key, MemoryRegion::mapped(&maps[2], 0, 16), signal, 1, &live,
+        ).with_timing(timing));
+        let program = Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings };
+        let ticket = Ticket { step: 8, op: 0 };
+        assert_eq!(mover.post(ticket, &program, &[]), Ok(Posted::Accepted));
+        assert!(mover.poll().unwrap().is_none(), "reports do not complete the Program");
+        assert_eq!(mover.post(ticket, &Op::Move { plan: &upload }, &[]), Ok(Posted::Busy));
+        signal.get().write_volatile(1);
+        let done = mover.poll().unwrap().unwrap();
+        assert_eq!((done.ticket, done.busy_ns), (ticket, 80));
+        assert!(mover.poll().unwrap().is_none());
+        let ticket = Ticket { step: 9, op: 0 };
+        assert_eq!(mover.post(ticket, &Op::Move { plan: &upload }, &[]), Ok(Posted::Accepted));
+        assert!(mover.poll().unwrap().is_none(), "the previous release was reset");
+        signal.get().write_volatile(1);
+        let done = mover.poll().unwrap().unwrap();
+        assert_eq!((done.ticket, done.busy_ns), (ticket, 0));
         drop(
             mover
                 .into_device()

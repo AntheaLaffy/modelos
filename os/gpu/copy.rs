@@ -151,8 +151,8 @@ impl<'a> Lease<'a> {
     /// # Safety
     /// This is the SAME context taken from this lease, with its original
     /// backing and private space.
-    pub unsafe fn restore(&mut self, taken: Taken<'a>) {
-        self.taken = Some(taken);
+    pub unsafe fn restore(&mut self, channel: Channel<'a>) {
+        self.taken = Some(self.returned(channel));
     }
     /// # Safety
     /// The same serialized pool owner; every accepted user has returned its

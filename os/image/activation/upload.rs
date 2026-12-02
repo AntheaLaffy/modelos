@@ -9,7 +9,7 @@ use crate::{
     resources::SlotBatch,
     gpu::{
         dma::DmaCopy,
-        execution::{GpuDevice, Key},
+        execution::GpuDevice,
         page_tables::Mapping,
     },
     image::{MappedPart, NativePart},
@@ -872,11 +872,6 @@ impl Upload<'static> {
     ) -> Result<crate::gpu::device::mover::Mover<'static, 'static>> {
         let command = self.command.as_ref().ok_or(Error::State)?;
         let push = live.get(push_at).ok_or(Error::State)?.virtual_address();
-        let key = Key {
-            program: self.id,
-            segment: 0,
-            bindings: self.id,
-        };
         let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
         Ok(crate::gpu::device::mover::Mover::over_command(
             command,
@@ -884,7 +879,6 @@ impl Upload<'static> {
             live,
             core::slice::from_raw_parts_mut(self.copies, self.copy_count),
             push,
-            key,
             u32::MAX as u64,
         ))
     }

@@ -213,9 +213,10 @@ impl<'a> FlashSlot<'a> {
     /// Return the original channel only after every accepted COPY completed.
     pub(in crate::flash::runtime) fn release_copy(&mut self) -> Result<()> {
         if let Some(copy) = self.copy.take() {
-            match copy.into_parts() {
-                Ok((taken, _)) => unsafe {
-                    self.copy_lease.as_mut().ok_or(Error::State)?.restore(taken)
+            match copy.into_device() {
+                Ok(device) => unsafe {
+                    self.copy_lease.as_mut().ok_or(Error::State)?
+                        .restore(device.into_channel().ok().ok_or(Error::State)?)
                 },
                 Err(copy) => {
                     self.copy = Some(copy);

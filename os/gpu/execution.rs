@@ -112,7 +112,7 @@ impl<'a> Submission<'a> {
 /// Operation metadata ('a) and the original Channel resources ('c) have
 /// independent borrows. Admission failure and hand-back preserve 'c exactly.
 pub struct GpuDevice<'a, 'c> {
-    channel: Channel<'c>,
+    pub(super) channel: Channel<'c>,
     prepared: Option<Submission<'a>>,
 }
 impl<'a, 'c> GpuDevice<'a, 'c> {

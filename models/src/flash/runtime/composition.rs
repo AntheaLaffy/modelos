@@ -397,12 +397,12 @@ impl<'a> Composition<'a> {
     /// The prompt worker's COPY over this frame's charged commands and
     /// release word, on the idle channel `taken`.
     /// # Safety
-    /// As `WorkerCopy::bind`; no other user of these commands until the
+    /// As `Mover::bind`; no other user of these commands until the
     /// Step drains and the channel is given back.
     pub(crate) unsafe fn worker_copy(
         &self,
         taken: modelos_core::gpu::copy::Taken<'a>,
-    ) -> Result<modelos_core::gpu::program::WorkerCopy<'a, 'a>> {
+    ) -> Result<modelos_core::gpu::device::mover::Mover<'a, 'a>> {
         let frame = self.host(HostBuffer::CopyCommands)?;
         let command_bytes = frame.bytes() - 4;
         let pointer = self.host_pointer(HostBuffer::CopyCommands);
@@ -413,8 +413,8 @@ impl<'a> Composition<'a> {
         let commands = frame.sub(0, command_bytes).map_err(|_| Error::Invalid)?;
         let release = frame.sub(command_bytes, 4).map_err(|_| Error::Invalid)?;
         let completion = &*pointer.add(command_bytes as usize).cast::<UnsafeCell<u32>>();
-        Ok(modelos_core::gpu::program::WorkerCopy::bind(
-            taken,
+        Ok(modelos_core::gpu::device::mover::Mover::bind(
+            taken.channel,
             (commands, words),
             (release, completion),
         ))

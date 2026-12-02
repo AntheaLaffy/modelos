@@ -11,7 +11,6 @@ mod sequence;
 mod storage;
 mod template;
 mod timing;
-mod worker_copy;
 
 pub use flag::CoherentFlag;
 pub use kernel::Invocation;
@@ -23,4 +22,3 @@ pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence}
 pub use storage::Storage;
 pub use template::{ProgramTemplate, TemplateStorage};
 pub use timing::Timing;
-pub use worker_copy::WorkerCopy;

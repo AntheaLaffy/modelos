@@ -241,11 +241,6 @@ impl<'c> Resources<'c> {
             let retained = self.state_moves(Direction::Save)?;
             let maps = &retained[..self.own() + MAPS];
             let command = self.command.as_ref().ok_or(Error::State)?;
-            let key = Key {
-                program: self.model.facts().key,
-                segment: 0,
-                bindings: self.id,
-            };
             let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
             self.mover = Some(crate::gpu::device::mover::Mover::over_command(
                 command,
@@ -253,7 +248,6 @@ impl<'c> Resources<'c> {
                 retained,
                 core::slice::from_raw_parts_mut(self.copies, self.copy_capacity),
                 maps[self.own() + 3].virtual_address(),
-                key,
                 ZERO_BYTES,
             ));
             let moves = ptr::addr_of!(self.moves);

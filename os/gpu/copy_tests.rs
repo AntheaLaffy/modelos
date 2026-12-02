@@ -167,7 +167,7 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
     let taken = control.take().unwrap();
     assert_eq!(taken.channel.put(), 1);
     control = unsafe { control.release() }.err().unwrap();
-    unsafe { control.restore(taken) };
+    unsafe { control.restore(taken.channel) };
     unsafe { control.release() }.ok().unwrap();
     // With the ablation disabled, a fresh transfer really posts on the
     // original compute FIFO rather than waiting for a copy loan.
@@ -241,7 +241,7 @@ fn an_idle_control_borrow_returns_only_after_its_native_ticket_is_collected() {
     let mut taken = lease.take().unwrap();
     let ticket = crate::resources::Ticket { step: 1, op: 0 };
     unsafe { taken.channel.post(ticket, 0x10000, 8, signal.get(), 19) }.unwrap();
-    unsafe { lease.restore(taken) };
+    unsafe { lease.restore(taken.channel) };
     let lease = unsafe { lease.release() }.err().unwrap();
     let other = unsafe { pool.take(true) }.unwrap();
     assert_ne!(other.id(), id);
@@ -255,7 +255,7 @@ fn an_idle_control_borrow_returns_only_after_its_native_ticket_is_collected() {
     let mut lease = unsafe { lease.release() }.err().unwrap();
     let mut taken = lease.take().unwrap();
     assert_eq!(taken.channel.poll(), Some(ticket));
-    unsafe { lease.restore(taken) };
+    unsafe { lease.restore(taken.channel) };
     unsafe { lease.release() }.ok().unwrap();
     unsafe { other.release() }.ok().unwrap();
     owner.retire(map);
@@ -296,7 +296,7 @@ fn control_capability_can_skip_the_hint_without_hiding_the_other_copy_context() 
 #[test]
 fn a_declared_move_runs_the_list_its_worker_wrote_and_completes_its_ticket() {
     use crate::{
-        gpu::program::{CopyOperands, WorkerCopy},
+        gpu::{device::mover::Mover, program::CopyOperands},
         memory::{state::transfer::MappedRange, Tier},
         resources::{Device as Step, Move},
     };
@@ -311,28 +311,46 @@ fn a_declared_move_runs_the_list_its_worker_wrote_and_completes_its_ticket() {
     let mut words = [u32::MAX; 48];
     let pool = pool();
     let mut lease = unsafe { pool.take(false) }.unwrap();
-    let taken = lease.take().unwrap();
+    let mut taken = lease.take().unwrap();
+    let mut share = crate::gpu::channel::Share { outstanding: 3, views: 2 };
+    unsafe { taken.channel.attach(&mut share) };
     let end = CopyOperands { source: 0, destination: 0, bytes: 0 };
     let list = [
         CopyOperands { source: data.address() + 256, destination: data.address() + 768, bytes: 128 },
+        CopyOperands { source: data.address() + 768, destination: data.address() + 1024, bytes: 128 },
         end,
     ];
-    let plan = Move::EMPTY.listed(list.as_ptr() as u64, 2);
-    let nothing = Move::EMPTY.listed(list[1..].as_ptr() as u64, 1);
-    let mut peer = unsafe { WorkerCopy::bind(taken, (push, &mut words), (signal, &done)) };
+    let plan = Move::EMPTY.listed(list.as_ptr() as u64, 3);
+    let nothing = Move::EMPTY.listed(list[2..].as_ptr() as u64, 1);
+    let mut peer = unsafe { Mover::bind(taken.channel, (push, &mut words), (signal, &done)) };
     let ticket = Ticket { step: 7, op: 3 };
     assert!(Step::poll(&mut peer).unwrap().is_none());
+    assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Busy));
+    assert_eq!(unsafe { done.get().read_volatile() }, 0, "a refused post does not reset the release");
+    share.outstanding = 0;
     assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Accepted));
     assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Busy));
     assert!(Step::poll(&mut peer).unwrap().is_none(), "the copy has not retired");
+    peer = peer.into_device().err().unwrap();
     let retired = !unsafe { done.get().read_volatile() };
     unsafe { done.get().write_volatile(retired) };
+    peer = peer.into_device().err().unwrap();
     assert_eq!(Step::poll(&mut peer).unwrap().unwrap().ticket, ticket);
+    assert!(Step::poll(&mut peer).unwrap().is_none());
+    assert_eq!(share.outstanding, 0);
     // A layer with nothing to copy completes without a hardware post.
     assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &nothing }, &[]), Ok(Posted::Accepted));
+    peer = peer.into_device().err().unwrap();
+    assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Busy));
     assert_eq!(Step::poll(&mut peer).unwrap().unwrap().ticket, ticket);
-    let (taken, _) = peer.into_parts().ok().unwrap();
-    assert_eq!(taken.channel.put(), 1);
-    unsafe { lease.restore(taken) };
+    assert!(Step::poll(&mut peer).unwrap().is_none());
+    let channel = peer.into_device().ok().unwrap().into_channel().ok().unwrap();
+    assert_eq!(channel.put(), 1);
+    let mut expected = [0; 48];
+    let used = crate::gpu::dma::encode_batch(
+        list[..2].iter().map(|copy| copy.with_release(signal.address(), 1)), false, &mut expected,
+    ).unwrap();
+    assert_eq!(&words[..used], &expected[..used]);
+    unsafe { lease.restore(channel) };
     unsafe { lease.release() }.ok().unwrap();
 }

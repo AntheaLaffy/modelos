@@ -146,3 +146,9 @@ once that fence completes. PTE writes alone release nothing. The CPU `gpu_mmu`
 case exercises actual Memory/PageTables/MMIO adapters with an emulated fence;
 it is not a physical GPU retirement receipt. `frame_layout` returns typed GPU errors and
 is called by the snapshot's composition owner, never from Memory.
+
+`device::mover::Mover` executes both mapped-object Moves and producer-written
+COPY operand lists through one batch encoder, channel post and ticket collector.
+The Step retains the producer, independent channel lease, command storage and
+release alias until drainage; an empty list still produces exactly one completion.
+Stage Programs retain their existing Submission and device timing.

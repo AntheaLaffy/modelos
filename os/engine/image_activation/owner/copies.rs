@@ -73,7 +73,7 @@ impl Copies {
             *refused = Some(taken);
             return Err(Error::State);
         };
-        held.restore(taken);
+        held.restore(taken.channel);
         if let Err(held) = held.release() {
             *lease = Some(held);
             return Err(Error::State);

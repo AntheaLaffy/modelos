@@ -226,7 +226,6 @@ pub(crate) unsafe fn accept(
             release: 0,
             value: 0,
         }])),
-        key,
         4096,
     );
     let mut body = Body::joined_acceptance_fixture(parts, mover, submission, key, signal, 1);

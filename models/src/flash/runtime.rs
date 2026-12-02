@@ -114,7 +114,7 @@ pub(crate) struct FlashSlot<'a> {
     cpu: Option<CpuRings<'a>>,
     /// The current Step's COPY checkout, retained through its final fence.
     /// Device 2 executes the declared Moves on that original channel.
-    copy: Option<modelos_core::gpu::program::WorkerCopy<'a, 'a>>,
+    copy: Option<modelos_core::gpu::device::mover::Mover<'a, 'a>>,
     copy_lease: Option<modelos_core::gpu::copy::Lease<'a>>,
     workers: &'a crate::activation::FlashContext<'a>,
     /// Rounds with walks this slot has prepared: each round's walk and
