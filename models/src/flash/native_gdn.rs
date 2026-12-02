@@ -186,7 +186,6 @@ pub(in crate::flash) struct Read<'a, 'b> {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::flash) enum Phase {
-    All,
     Convolution,
     Gates,
     Recurrence,
@@ -210,36 +209,24 @@ impl super::Model<'_> {
             .ok_or(Error::Bounds)?;
         // Same per-slot slices as Verifier::record_window's batch_rec_ path.
         // Gates share the whole row matrix; state/history never crosses slots.
-        for part in [Phase::Convolution, Phase::Gates, Phase::Recurrence] {
-            if phase != Phase::All && phase != part {
-                continue;
-            }
-            if part == Phase::Gates {
-                self.native_gdn_phase_calls(
-                    &Read { keep: None, ..*p },
-                    roles,
-                    part,
-                    operands,
-                    sink,
-                )?;
-            } else {
-                for group in groups.groups() {
-                    let input = Read {
-                        layer: p.layer,
-                        rows: group.rows,
-                        bank: group.bank,
-                        mixed: group.slice(p.mixed, u64::from(geometry.n) * 4)?,
-                        qkv: group.slice(p.qkv, u64::from(channels) * 4)?,
-                        z: group.slice(p.z, u64::from(geometry.zv) * 4)?,
-                        keep: p.keep,
-                        convolved: group.slice(p.convolved, u64::from(channels) * 4)?,
-                        gate: group.slice(p.gate, u64::from(geometry.hv) * 4)?,
-                        beta: group.slice(p.beta, u64::from(geometry.hv) * 4)?,
-                        output: group.slice(p.output, u64::from(geometry.zv) * 4)?,
-                    };
-                    self.native_gdn_phase_calls(&input, roles, part, operands, sink)?;
-                }
-            }
+        if phase == Phase::Gates {
+            return self.native_gdn_phase_calls(p, roles, phase, operands, sink);
+        }
+        for group in groups.groups() {
+            let input = Read {
+                layer: p.layer,
+                rows: group.rows,
+                bank: group.bank,
+                mixed: group.slice(p.mixed, u64::from(geometry.n) * 4)?,
+                qkv: group.slice(p.qkv, u64::from(channels) * 4)?,
+                z: group.slice(p.z, u64::from(geometry.zv) * 4)?,
+                keep: p.keep,
+                convolved: group.slice(p.convolved, u64::from(channels) * 4)?,
+                gate: group.slice(p.gate, u64::from(geometry.hv) * 4)?,
+                beta: group.slice(p.beta, u64::from(geometry.hv) * 4)?,
+                output: group.slice(p.output, u64::from(geometry.zv) * 4)?,
+            };
+            self.native_gdn_phase_calls(&input, roles, phase, operands, sink)?;
         }
         Ok(())
     }
@@ -297,7 +284,7 @@ impl super::Model<'_> {
             rows: p.rows,
         }
         .parameters();
-        if matches!(phase, Phase::All | Phase::Gates) {
+        if phase == Phase::Gates {
             sink(ab.call_with(roles[0], [g.hv, 1, 1], [64, 1, 1], 0))?;
         }
         let conv = Conv {
@@ -312,7 +299,7 @@ impl super::Model<'_> {
             commit: keep.is_some(),
         }
         .parameters();
-        if matches!(phase, Phase::All | Phase::Convolution) {
+        if phase == Phase::Convolution {
             sink(
                 conv
                     .call_with(roles[1], [channels / 128, p.rows, 1], [128, 1, 1], 0),
@@ -335,7 +322,7 @@ impl super::Model<'_> {
             ..Step::default()
         }
         .parameters();
-        if matches!(phase, Phase::All | Phase::Recurrence) {
+        if phase == Phase::Recurrence {
             sink(step.call_with(roles[2], [g.hv, 1, 1], [128, 4, 1], 0))?;
         }
         Ok(())

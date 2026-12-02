@@ -125,8 +125,9 @@ ready long prompt can retain its wider prefill shape while other Requests own
 separate state banks; a new prompt selects an unoccupied bank.
 
 The recorder returns the OS Recording and Storage directly. Flash retains no
-private Program wrapper or separate submission port. Recording parts carry
-shape and operand views; runtime Work stays with the owner. E-9 and native
+private Program wrapper or separate submission port. Recording parts use one
+bank-group slice, including a single bank at row zero, and carry shape and
+operand views; runtime Work stays with the owner. E-9 and native
 MTP stage only kernel row records, without a second retained Work copy.
 The prelude flag starts at zero. Programs without prelude copies acquire zero;
 nonempty preludes acquire one after their COPY Move completes.

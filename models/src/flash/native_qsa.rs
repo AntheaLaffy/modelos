@@ -461,27 +461,61 @@ impl super::Model<'_> {
         let (block, width, pooled) = self.index_shape(ordinal).map_err(|_| Error::Invalid)?;
         let tail = u64::from(block.checked_sub(1).ok_or(Error::Bounds)?) * u64::from(width) * 4;
         for group in groups.groups() {
-            self.native_qsa_index_calls(
-                &IndexInput {
-                    layer: p.layer,
-                    rows: group.rows,
-                    bank: group.bank,
-                    key: group.slice(p.key, u64::from(g.idx_dim) * 4)?,
-                    query: group
-                        .slice(p.query, u64::from(g.idx_heads) * u64::from(g.idx_dim) * 4)?,
-                    steps: group.slice(p.steps, 16)?,
-                    positions: group.slice(p.positions, u64::from(g.idx_heads) * 4)?,
-                    snapshot: group.slice(p.snapshot, tail)?,
-                    scores: group.slice(p.scores, u64::from(pooled) * 4)?,
-                    ids: group.slice(
-                        p.ids,
-                        u64::from(g.index_capacity().ok_or(Error::Bounds)?) * 4,
-                    )?,
-                },
-                roles,
-                operands,
-                sink,
-            )?;
+            let p = IndexInput {
+                layer: p.layer,
+                rows: group.rows,
+                bank: group.bank,
+                key: group.slice(p.key, u64::from(g.idx_dim) * 4)?,
+                query: group
+                    .slice(p.query, u64::from(g.idx_heads) * u64::from(g.idx_dim) * 4)?,
+                steps: group.slice(p.steps, 16)?,
+                positions: group.slice(p.positions, u64::from(g.idx_heads) * 4)?,
+                snapshot: group.slice(p.snapshot, tail)?,
+                scores: group.slice(p.scores, u64::from(pooled) * 4)?,
+                ids: group.slice(
+                    p.ids,
+                    u64::from(g.index_capacity().ok_or(Error::Bounds)?) * 4,
+                )?,
+            };
+            self.native_qsa_index_prefix(&p, [roles[0], roles[1], roles[2]], operands, sink)?;
+            let raw = self.state().map_err(|_| Error::Invalid)?;
+            let state = super::state::qsa_layer(raw, p.layer / g.attention_interval).map_err(|_| Error::Invalid)?;
+            let blocks = u64::from(state.running.pooled_rows);
+            let pooled = self.bank_operand(p.bank, state.running.pooled, blocks * u64::from(g.idx_dim) * 4)?;
+            let dead = self.bank_operand(p.bank, state.running.dead, u64::from(g.idx_dim) * 4)?;
+            let rows = u64::from(p.rows);
+            let capacity = u64::from(g.index_capacity().ok_or(Error::Bounds)?);
+            let query = p.query.head(rows * u64::from(g.idx_heads) * u64::from(g.idx_dim) * 4)?;
+            let steps = p.steps.head(rows * 16)?;
+            let scores = p.scores.head(rows * blocks * 4)?;
+            let ids = p.ids.head(rows * capacity * 4)?;
+            let score = Scores {
+                pooled: pooled.address(),
+                dead: dead.address(),
+                query: query.address(),
+                steps: steps.address(),
+                rows: p.rows,
+                max_blocks: blocks,
+                output: scores.address(),
+                early_exit: true,
+                slots: ScoreRows::default(),
+            }
+            .parameters();
+            sink(score.call_with(roles[3], [256, 1, 1], [256, 1, 1], 0))?;
+            let top = TopK {
+                scores: scores.address(),
+                steps: steps.address(),
+                max_blocks: blocks,
+                capacity,
+                output: ids.address(),
+            }
+            .parameters();
+            let mut call = top.call_with(roles[4], [8, p.rows, 1], [1024, 1, 1], 0);
+            call.shared = u32::try_from(blocks.div_ceil(8) * 4).map_err(|_| Error::Bounds)?;
+            call.cluster = Some(modelos_core::gpu::launch::Cluster {
+                dimensions: [8, 1, 1],
+            });
+            sink(call)?;
         }
         Ok(())
     }
@@ -591,52 +625,7 @@ impl super::Model<'_> {
         )?;
         Ok(())
     }
-    pub(in crate::flash) fn native_qsa_index_calls(
-        &self, p: &IndexInput<'_, '_>, roles: [u32; 5],
-        operands: &[&modelos_core::gpu::page_tables::Mapping],
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.native_qsa_index_prefix(p, [roles[0], roles[1], roles[2]], operands, sink)?;
-        let g = self.geometry();
-        let raw = self.state().map_err(|_| Error::Invalid)?;
-        let state = super::state::qsa_layer(raw, p.layer / g.attention_interval).map_err(|_| Error::Invalid)?;
-        let blocks = u64::from(state.running.pooled_rows);
-        let pooled = self.bank_operand(p.bank, state.running.pooled, blocks * u64::from(g.idx_dim) * 4)?;
-        let dead = self.bank_operand(p.bank, state.running.dead, u64::from(g.idx_dim) * 4)?;
-        let rows = u64::from(p.rows);
-        let capacity = u64::from(g.index_capacity().ok_or(Error::Bounds)?);
-        let query = p.query.head(rows * u64::from(g.idx_heads) * u64::from(g.idx_dim) * 4)?;
-        let steps = p.steps.head(rows * 16)?;
-        let scores = p.scores.head(rows * blocks * 4)?;
-        let ids = p.ids.head(rows * capacity * 4)?;
-        let score = Scores {
-            pooled: pooled.address(),
-            dead: dead.address(),
-            query: query.address(),
-            steps: steps.address(),
-            rows: p.rows,
-            max_blocks: blocks,
-            output: scores.address(),
-            early_exit: true,
-            slots: ScoreRows::default(),
-        }
-        .parameters();
-        sink(score.call_with(roles[3], [256, 1, 1], [256, 1, 1], 0))?;
-        let top = TopK {
-            scores: scores.address(),
-            steps: steps.address(),
-            max_blocks: blocks,
-            capacity,
-            output: ids.address(),
-        }
-        .parameters();
-        let mut call = top.call_with(roles[4], [8, p.rows, 1], [1024, 1, 1], 0);
-        call.shared = u32::try_from(blocks.div_ceil(8) * 4).map_err(|_| Error::Bounds)?;
-        call.cluster = Some(modelos_core::gpu::launch::Cluster {
-            dimensions: [8, 1, 1],
-        });
-        sink(call)
-    }
+
 }
 
 pub(in crate::flash) struct KvInput<'a, 'b> {
@@ -890,131 +879,120 @@ impl super::Model<'_> {
             .checked_mul(4)
             .ok_or(Error::Bounds)?;
         for group in groups.groups() {
-            self.native_qsa_attention_calls(
-                &AttentionInput {
-                    layer: p.layer,
-                    rows: group.rows,
-                    bank: group.bank,
-                    query: group.slice(p.query, width)?,
-                    query_gate: group.slice(p.query_gate, width * 2)?,
-                    steps: group.slice(p.steps, 16)?,
-                    ids: group.slice(p.ids, u64::from(capacity) * 4)?,
-                    scratch: group.slice(p.scratch, scratch)?,
-                    attention: group.slice(p.attention, width)?,
-                    output: group.slice(p.output, width)?,
+            let p = AttentionInput {
+                layer: p.layer,
+                rows: group.rows,
+                bank: group.bank,
+                query: group.slice(p.query, width)?,
+                query_gate: group.slice(p.query_gate, width * 2)?,
+                steps: group.slice(p.steps, 16)?,
+                ids: group.slice(p.ids, u64::from(capacity) * 4)?,
+                scratch: group.slice(p.scratch, scratch)?,
+                attention: group.slice(p.attention, width)?,
+                output: group.slice(p.output, width)?,
+            };
+            // The original attention entry is compiled for HD256/G12.
+            let raw = self.state().map_err(|_| Error::Invalid)?;
+            let s = super::state::qsa_layer(raw, p.layer / g.attention_interval)
+                .map_err(|_| Error::Invalid)?
+                .pool;
+            let pool_bytes = u64::from(s.physical_slots)
+                * u64::from(s.page_size)
+                * u64::from(s.kv_heads)
+                * u64::from(s.head_dim);
+            let key = self.bank_operand(p.bank, s.key, pool_bytes)?;
+            let value = self.bank_operand(p.bank, s.value, pool_bytes)?;
+            let key_scale = self.bank_operand(p.bank, s.key_scale, pool_bytes / 32)?;
+            let value_scale = self.bank_operand(p.bank, s.value_scale, pool_bytes / 32)?;
+            let pages = self.bank_operand(p.bank, s.page_table_va, u64::from(s.logical_pages) * 4)?;
+            let capacity = g.index_capacity().ok_or(Error::Bounds)?;
+            let chunks = capacity.div_ceil(64);
+            let stride = attention_scratch_floats(g.heads, g.head_dim, capacity)?;
+            let n = u64::from(p.rows) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
+            let query = p.query.head(n)?;
+            let query_gate = p.query_gate.head(n * 2)?;
+            let steps = p.steps.head(u64::from(p.rows) * 16)?;
+            let ids = p.ids.head(u64::from(p.rows) * u64::from(capacity) * 4)?;
+            let scratch_bytes = stride
+                .checked_mul(u64::from(p.rows))
+                .and_then(|n| n.checked_mul(4))
+                .ok_or(Error::Bounds)?;
+            let scratch = p.scratch.head(scratch_bytes)?;
+            let attention = p.attention.head(n)?;
+            let output = p.output.head(n)?;
+
+            let accumulators = scratch.address();
+            let maxima =
+                accumulators + u64::from(chunks) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
+            let sums = maxima + u64::from(chunks) * u64::from(g.heads) * 4;
+            let part = Chunks {
+                query: query.address(),
+                pools: Pools {
+                    storage: HostPools {
+                        key_q8: key.address(),
+                        value_q8: value.address(),
+                        key_scale: key_scale.address(),
+                        value_scale: value_scale.address(),
+                        ..HostPools::default()
+                    },
+                    page_table: pages.address(),
                 },
-                roles,
-                sink,
+                ids: ids.address(),
+                steps: steps.address(),
+                kv_heads: g.kv_heads,
+                page_size: s.page_size,
+                scale: 0x3d800000,
+                accumulators,
+                maxima,
+                sums,
+                chunks,
+                capacity,
+                scratch_stride: stride,
+            }
+            .parameters();
+            sink(
+                part
+                    .call_with(roles[0], [chunks, g.kv_heads, p.rows], [256, 1, 1], 0),
             )?;
+            let merge = Merge {
+                accumulators,
+                maxima,
+                sums,
+                chunks,
+                steps: steps.address(),
+                output: attention.address(),
+                scratch_stride: stride,
+            }
+            .parameters();
+            sink(
+                merge
+                    .call_with(roles[1], [g.heads, p.rows, 1], [256, 1, 1], 0),
+            )?;
+            let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
+            let fwht = Fwht {
+                input: attention.address(),
+                output: attention.address(),
+                rows: u64::from(vectors),
+                scale: 0x3d800000,
+            }
+            .parameters();
+            sink(
+                fwht
+                    .call_with(roles[2], [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0),
+            )?;
+            let gate = Gate {
+                attention: attention.address(),
+                query_gate: query_gate.address(),
+                output: output.address(),
+                heads: vectors,
+                dimension: g.head_dim,
+            }
+            .parameters();
+            sink(gate.call_with(roles[3], [vectors, 1, 1], [256, 1, 1], 0))?;
         }
         Ok(())
     }
-    pub(in crate::flash) fn native_qsa_attention_calls(
-        &self,
-        p: &AttentionInput<'_, '_>,
-        roles: [u32; 4],
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.geometry();
-        // The original attention entry is compiled for HD256/G12.
-        let raw = self.state().map_err(|_| Error::Invalid)?;
-        let s = super::state::qsa_layer(raw, p.layer / g.attention_interval)
-            .map_err(|_| Error::Invalid)?
-            .pool;
-        let pool_bytes = u64::from(s.physical_slots)
-            * u64::from(s.page_size)
-            * u64::from(s.kv_heads)
-            * u64::from(s.head_dim);
-        let key = self.bank_operand(p.bank, s.key, pool_bytes)?;
-        let value = self.bank_operand(p.bank, s.value, pool_bytes)?;
-        let key_scale = self.bank_operand(p.bank, s.key_scale, pool_bytes / 32)?;
-        let value_scale = self.bank_operand(p.bank, s.value_scale, pool_bytes / 32)?;
-        let pages = self.bank_operand(p.bank, s.page_table_va, u64::from(s.logical_pages) * 4)?;
-        let capacity = g.index_capacity().ok_or(Error::Bounds)?;
-        let chunks = capacity.div_ceil(64);
-        let stride = attention_scratch_floats(g.heads, g.head_dim, capacity)?;
-        let n = u64::from(p.rows) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
-        let query = p.query.head(n)?;
-        let query_gate = p.query_gate.head(n * 2)?;
-        let steps = p.steps.head(u64::from(p.rows) * 16)?;
-        let ids = p.ids.head(u64::from(p.rows) * u64::from(capacity) * 4)?;
-        let scratch_bytes = stride
-            .checked_mul(u64::from(p.rows))
-            .and_then(|n| n.checked_mul(4))
-            .ok_or(Error::Bounds)?;
-        let scratch = p.scratch.head(scratch_bytes)?;
-        let attention = p.attention.head(n)?;
-        let output = p.output.head(n)?;
 
-        let accumulators = scratch.address();
-        let maxima =
-            accumulators + u64::from(chunks) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
-        let sums = maxima + u64::from(chunks) * u64::from(g.heads) * 4;
-        let part = Chunks {
-            query: query.address(),
-            pools: Pools {
-                storage: HostPools {
-                    key_q8: key.address(),
-                    value_q8: value.address(),
-                    key_scale: key_scale.address(),
-                    value_scale: value_scale.address(),
-                    ..HostPools::default()
-                },
-                page_table: pages.address(),
-            },
-            ids: ids.address(),
-            steps: steps.address(),
-            kv_heads: g.kv_heads,
-            page_size: s.page_size,
-            scale: 0x3d800000,
-            accumulators,
-            maxima,
-            sums,
-            chunks,
-            capacity,
-            scratch_stride: stride,
-        }
-        .parameters();
-        sink(
-            part
-                .call_with(roles[0], [chunks, g.kv_heads, p.rows], [256, 1, 1], 0),
-        )?;
-        let merge = Merge {
-            accumulators,
-            maxima,
-            sums,
-            chunks,
-            steps: steps.address(),
-            output: attention.address(),
-            scratch_stride: stride,
-        }
-        .parameters();
-        sink(
-            merge
-                .call_with(roles[1], [g.heads, p.rows, 1], [256, 1, 1], 0),
-        )?;
-        let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
-        let fwht = Fwht {
-            input: attention.address(),
-            output: attention.address(),
-            rows: u64::from(vectors),
-            scale: 0x3d800000,
-        }
-        .parameters();
-        sink(
-            fwht
-                .call_with(roles[2], [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0),
-        )?;
-        let gate = Gate {
-            attention: attention.address(),
-            query_gate: query_gate.address(),
-            output: output.address(),
-            heads: vectors,
-            dimension: g.head_dim,
-        }
-        .parameters();
-        sink(gate.call_with(roles[3], [vectors, 1, 1], [256, 1, 1], 0))
-    }
 }
 
 pub(in crate::flash) struct IndexProjectionInput<'a> {

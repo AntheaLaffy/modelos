@@ -7,7 +7,7 @@ use crate::flash::{
     arch::segment as S,
     expert::CpuExchange,
     native_moe::{DeclaredGroups, GroupTables, GroupWork},
-    vocabulary::{GroupPlan, Part},
+    vocabulary::{BankGroup, BankGroups, GroupPlan, Part},
     walk::MAX_LAYERS,
 };
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
@@ -346,20 +346,21 @@ impl<'a> FlashSlot<'a> {
             })),
         };
         let bank = self.state_bank(round.bank).ok_or(Error::State)?;
-        let mut group_table = [crate::flash::vocabulary::BankGroup { bank, first: 0, rows: 0 }; MAX_REQUESTS];
-        let groups = round.banked.as_ref().map(|plan| {
+        let mut group_table = [BankGroup { bank, first: 0, rows: round.rows }; MAX_REQUESTS];
+        if let Some(plan) = &round.banked {
             for (slot, group) in group_table.iter_mut().zip(plan.groups[..plan.count].iter().flatten()) {
-                *slot = crate::flash::vocabulary::BankGroup {
+                *slot = BankGroup {
                     bank: self.state_bank(group.bank).unwrap(), first: group.first, rows: group.rows,
                 };
             }
-            crate::flash::vocabulary::BankGroups::new(&group_table[..plan.count], round.rows)
-        });
+        }
+        let banks = BankGroups::new(&group_table[..round.banked.as_ref().map_or(1, |p| p.count)], round.rows);
+        let front_groups = round.fronts.each_ref().map(|front| front.as_ref().map(|(_, _, bank, _)| BankGroup { bank, first: 0, rows: 1 }));
         // Slots consume their full rows; solo GPU acceptance precedes the
         // same Program's Commit suffix.
-        if let (Some(window), Some(plan), Some(groups)) = (round.window, round.banked.as_ref().filter(|_| round.phase == Phase::Body), groups) {
+        if let (Some(window), Some(plan)) = (round.window, round.banked.as_ref().filter(|_| round.phase == Phase::Body)) {
             let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| plan.groups[i].map_or(0, |g| g.rows));
-            unsafe { window.prepare_banked_commit(groups, &keeps[..plan.count], self.composition.unwrap()) }?;
+            unsafe { window.prepare_banked_commit(banks, &keeps[..plan.count], self.composition.unwrap()) }?;
         }
         let frame = self.native_execution.ok_or(Error::State)?;
         let preparation = frame.preparation();
@@ -475,10 +476,6 @@ impl<'a> FlashSlot<'a> {
                 core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
             };
             let compiled = if let Some(window) = round.window {
-                let banks = match groups {
-                    Some(groups) => crate::flash::vocabulary::StateBanks::Groups(groups),
-                    None => crate::flash::vocabulary::StateBanks::One(bank),
-                };
                 (|| {
                     let roles = self.model().live().roles;
                     let body = window.places(
@@ -489,9 +486,9 @@ impl<'a> FlashSlot<'a> {
                     );
                     let head = window.places(c, Stage::Head { acceptance: false });
                     let prelude = window.places(c, Stage::Inputs);
-                    let mtp = round.fronts.iter().flatten()
-                        .map(|(frame, input, bank, _)| (frame, Ok(*input),
-                            crate::flash::vocabulary::StateBanks::One(*bank), (1 << S::MTP_SETUP) | (1 << S::MTP)))
+                    let mtp = round.fronts.iter().zip(&front_groups).filter_map(|(front, group)| Some((front.as_ref()?, group.as_ref()?)))
+                        .map(|((frame, input, _, _), group)| (frame, Ok(*input),
+                            BankGroups::new(core::slice::from_ref(group), 1), (1 << S::MTP_SETUP) | (1 << S::MTP)))
                         .chain(round.native_tail.iter().flat_map(|tail| tail.parts.iter().flatten())
                             .map(|frame| (frame, frame.chain_input(), banks, u32::MAX)));
                     let mtp_places = mtp.clone().map(|(frame, input, _, _)| {
@@ -557,7 +554,7 @@ impl<'a> FlashSlot<'a> {
                             layers: 0..count as u32,
                             segments: 1 << S::COMMIT,
                             arena: window.inputs().arena().address(),
-                            places: window.places(c, Stage::Commit { banked: groups.is_some() }),
+                            places: window.places(c, Stage::Commit { banked: round.banked.is_some() }),
                         });
                     }
                     for (j, ((frame, _, banks, segments), places)) in mtp.zip(&mtp_places).enumerate() {
@@ -581,7 +578,7 @@ impl<'a> FlashSlot<'a> {
                     let mut parts = Vec::new();
                     for layer in 0..self.model().experts().layers() {
                         parts.push(Part {
-                            banks: crate::flash::vocabulary::StateBanks::One(bank),
+                            banks,
                             rows: round.rows,
                             graph: &c.graph, layers: layer..layer + 1,
                             segments: if layer == 0 { segments } else { segments & !(1 << S::PRELUDE) },
@@ -593,7 +590,7 @@ impl<'a> FlashSlot<'a> {
                         .transpose().map_err(|_| modelos_core::gpu::Error::Invalid)?;
                     for batch in &batches {
                         parts.push(Part {
-                            banks: crate::flash::vocabulary::StateBanks::One(bank),
+                            banks,
                             rows: batch.rows,
                             graph: graph.as_ref().unwrap(), layers: 0..1, segments: batch.segments,
                             arena: batch.arena.address(),

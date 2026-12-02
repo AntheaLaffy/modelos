@@ -158,7 +158,7 @@ pub fn write_mtp_records(
 /// its `segments` (a bit a segment), its buffers in the arena at `arena` and
 /// the places its operands resolve through.
 pub struct Part<'p, 'a> {
-    pub banks: StateBanks<'p, 'a>,
+    pub banks: BankGroups<'p, 'a>,
     pub rows: u32,
     pub graph: &'p Graph<'p>,
     pub layers: core::ops::Range<u32>,
@@ -305,6 +305,15 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
             commit_stride: None,
         }
     }
+    fn primary(self) -> &'a BankBinding<'a> {
+        self.groups[0].bank
+    }
+    fn one(self) -> gpu::Result<&'a BankBinding<'a>> {
+        match self.groups {
+            [group] => Ok(group.bank),
+            _ => Err(gpu::Error::Unsupported),
+        }
+    }
     pub fn groups(&self) -> &'plan [BankGroup<'a>] {
         self.groups
     }
@@ -320,7 +329,11 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
         group: &BankGroup<'_>,
         records: MappedRange<'m>,
     ) -> gpu::Result<MappedRange<'m>> {
-        let stride = u64::from(self.commit_stride.ok_or(gpu::Error::Missing)?) * 4;
+        let Some(stride) = self.commit_stride else {
+            self.one()?;
+            return Ok(records);
+        };
+        let stride = u64::from(stride) * 4;
         let offset = u64::from(group.bank.selected())
             .checked_mul(stride)
             .ok_or(gpu::Error::Bounds)?;
@@ -328,30 +341,10 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
         records.sub(offset, bytes)
     }
 }
-#[derive(Clone, Copy)]
-pub enum StateBanks<'plan, 'a> {
-    One(&'a BankBinding<'a>),
-    Groups(BankGroups<'plan, 'a>),
-}
-impl<'plan, 'a> StateBanks<'plan, 'a> {
-    fn primary(self) -> &'a BankBinding<'a> {
-        match self {
-            Self::One(bank) => bank,
-            Self::Groups(g) => g.groups[0].bank,
-        }
-    }
-    fn one(self) -> gpu::Result<&'a BankBinding<'a>> {
-        match self {
-            Self::One(bank) => Ok(bank),
-            Self::Groups(g) if g.groups.len() == 1 => Ok(g.groups[0].bank),
-            Self::Groups(_) => Err(gpu::Error::Unsupported),
-        }
-    }
-}
 
 pub(super) struct Vocabulary<'plan, 'a, 'image> {
     pub(super) model: &'a Model<'image>,
-    pub(super) banks: StateBanks<'plan, 'a>,
+    pub(super) banks: BankGroups<'plan, 'a>,
     pub(super) operands: &'a [&'a Mapping],
     pub(super) registry: Registry<'a>,
     pub(super) plans: &'plan [GroupPlan<'plan, 'a, 'image>],
@@ -767,14 +760,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     role(qsa::FWHT_KEY)?,
                     role(qsa::GATE_KEY)?,
                 ];
-                match self.banks {
-                    StateBanks::One(_) => self
-                        .model
-                        .native_qsa_attention_calls(&input, roles, &mut sink),
-                    StateBanks::Groups(groups) => self
-                        .model
-                        .native_qsa_banked_attention_calls(&input, groups, roles, &mut sink),
-                }
+                self.model
+                    .native_qsa_banked_attention_calls(&input, self.banks, roles, &mut sink)
             }
             "native_qsa_kv" => {
                 use super::native_qsa as qsa;
@@ -792,19 +779,13 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     role(qsa::FWHT_KEY)?,
                     role(qsa::kv_append_key(true))?,
                 ];
-                match self.banks {
-                    StateBanks::One(_) => {
-                        self.model
-                            .native_qsa_kv_calls(&input, roles, self.operands, &mut sink)
-                    }
-                    StateBanks::Groups(groups) => self.model.native_qsa_banked_kv_calls(
-                        &input,
-                        groups,
-                        roles,
-                        self.operands,
-                        &mut sink,
-                    ),
-                }
+                self.model.native_qsa_banked_kv_calls(
+                    &input,
+                    self.banks,
+                    roles,
+                    self.operands,
+                    &mut sink,
+                )
             }
             "native_qsa_query" => {
                 use super::native_qsa as qsa;
@@ -842,19 +823,13 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     role(qsa::SCORES_KEY)?,
                     role(qsa::TOPK_KEY)?,
                 ];
-                match self.banks {
-                    StateBanks::One(_) => {
-                        self.model
-                            .native_qsa_index_calls(&input, roles, self.operands, &mut sink)
-                    }
-                    StateBanks::Groups(groups) => self.model.native_qsa_banked_index_calls(
-                        &input,
-                        groups,
-                        roles,
-                        self.operands,
-                        &mut sink,
-                    ),
-                }
+                self.model.native_qsa_banked_index_calls(
+                    &input,
+                    self.banks,
+                    roles,
+                    self.operands,
+                    &mut sink,
+                )
             }
             "native_gdn_commit" => {
                 use super::native_commit as c;
@@ -869,14 +844,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     beta: range(4)?,
                 };
                 let roles = [role(c::CONV_KEY)?, role(c::STEP_KEY)?];
-                match self.banks {
-                    StateBanks::One(_) => {
-                        self.model.native_gdn_commit_calls(&input, roles, &mut sink)
-                    }
-                    StateBanks::Groups(groups) => self
-                        .model
-                        .native_gdn_banked_commit_calls(&input, groups, roles, &mut sink),
-                }
+                self.model
+                    .native_gdn_banked_commit_calls(&input, self.banks, roles, &mut sink)
             }
             "native_qsa_commit" => {
                 use super::native_commit as c;
@@ -889,19 +858,13 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     snapshot: range(2)?,
                 };
                 let roles = role(c::index_key(true))?;
-                match self.banks {
-                    StateBanks::One(_) => {
-                        self.model
-                            .native_qsa_commit_calls(&input, roles, self.operands, &mut sink)
-                    }
-                    StateBanks::Groups(groups) => self.model.native_qsa_banked_commit_calls(
-                        &input,
-                        groups,
-                        roles,
-                        self.operands,
-                        &mut sink,
-                    ),
-                }
+                self.model.native_qsa_banked_commit_calls(
+                    &input,
+                    self.banks,
+                    roles,
+                    self.operands,
+                    &mut sink,
+                )
             }
             "native_ple_commit" => {
                 use super::native_commit as c;
@@ -912,16 +875,10 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     snapshots: range(1)?,
                 };
                 let roles = role(c::COPY_KEY)?;
-                match self.banks {
-                    StateBanks::One(_) => {
-                        self.model.native_ple_commit_calls(&input, roles, &mut sink)
-                    }
-                    StateBanks::Groups(groups) => self
-                        .model
-                        .native_ple_banked_commit_calls(&input, groups, roles, &mut sink),
-                }
+                self.model
+                    .native_ple_banked_commit_calls(&input, self.banks, roles, &mut sink)
             }
-            "native_gdn" | "native_gdn_phase" => {
+            "native_gdn_phase" => {
                 let keep = if o.get(3).ok_or(gpu::Error::Invalid)?.bytes == 0 {
                     None
                 } else {
@@ -945,34 +902,21 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     beta: range(6)?,
                     output: range(7)?,
                 };
-                let phase = if op == "native_gdn" {
-                    super::native_gdn::Phase::All
-                } else {
-                    use super::native_gdn::Phase;
-                    match scalar(8)? {
-                        0 => Phase::Convolution,
-                        1 => Phase::Gates,
-                        2 => Phase::Recurrence,
-                        _ => return Err(gpu::Error::Invalid),
-                    }
+                use super::native_gdn::Phase;
+                let phase = match scalar(8)? {
+                    0 => Phase::Convolution,
+                    1 => Phase::Gates,
+                    2 => Phase::Recurrence,
+                    _ => return Err(gpu::Error::Invalid),
                 };
-                match self.banks {
-                    StateBanks::One(_) => self.model.native_gdn_phase_calls(
-                        &input,
-                        roles,
-                        phase,
-                        self.operands,
-                        &mut sink,
-                    ),
-                    StateBanks::Groups(groups) => self.model.native_gdn_banked_phase_calls(
-                        &input,
-                        groups,
-                        roles,
-                        phase,
-                        self.operands,
-                        &mut sink,
-                    ),
-                }
+                self.model.native_gdn_banked_phase_calls(
+                    &input,
+                    self.banks,
+                    roles,
+                    phase,
+                    self.operands,
+                    &mut sink,
+                )
             }
             "mtp_projection" => {
                 let g = self.model.geometry();
@@ -1151,16 +1095,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     conv: range(8)?,
                     snapshots: range(9)?,
                 };
-                match self.banks {
-                    StateBanks::One(_) => {
-                        self.model
-                            .native_ple_calls(&input, self.operands, &mut sink)
-                    }
-                    StateBanks::Groups(groups) => {
-                        self.model
-                            .native_ple_banked_calls(&input, groups, self.operands, &mut sink)
-                    }
-                }
+                self.model
+                    .native_ple_banked_calls(&input, self.banks, self.operands, &mut sink)
             }
             "ple" => {
                 let p = Ple {
@@ -1482,10 +1418,8 @@ impl<'image> Model<'image> {
         }
         for part in parts {
             let mut banks = part.banks;
-            if let Some((window, super::runtime::Stage::Commit { .. })) = part.places.window {
-                if let StateBanks::Groups(groups) = banks {
-                    banks = StateBanks::Groups(groups.for_commit(window.layout().capacity));
-                }
+            if let Some((window, super::runtime::Stage::Commit { banked: true })) = part.places.window {
+                banks = banks.for_commit(window.layout().capacity);
             }
             let vocabulary = Vocabulary {
                 model: self, banks, operands,

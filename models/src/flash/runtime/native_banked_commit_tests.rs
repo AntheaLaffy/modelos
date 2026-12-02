@@ -509,7 +509,7 @@ pub(super) fn exercise(
             let program = model
                 .compile_graph(
                     &[crate::flash::vocabulary::Part {
-                        banks: crate::flash::vocabulary::StateBanks::Groups(groups),
+                        banks: groups,
                         rows: 3,
                         graph: graph,
                         layers: 0..g.layers,
@@ -540,6 +540,8 @@ pub(super) fn exercise(
                 let used = writer.finish(&mut raw).unwrap();
                 let head = modelos_core::model::graph::Graph::parse(&raw[..used]).unwrap();
                 for banked in [false, true] {
+                  let single = [v::BankGroup { bank: &banks[0], first: 0, rows: 3 }];
+                  let selected = if banked { groups } else { v::BankGroups::new(&single, 3) };
                   let mut original = None;
                   for known_seed in [None, Some(41)] {
                     let next = unsafe { native.window_rows(model, &[17, 19, 23], &[30, 31, 32], false) }.unwrap();
@@ -548,13 +550,13 @@ pub(super) fn exercise(
                     unsafe { next.prepare_acceptance(if banked { None } else { Some(false) }, seeds) };
                     let parts = [
                         v::Part {
-                            banks: if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) },
+                            banks: selected,
                             rows: 3,
                             graph: &head, layers: 0..1, segments: 1 << arch::segment::HEAD,
                             arena: 0, places: next.places(&Base, crate::flash::runtime::Stage::Head { acceptance: true }),
                         },
                         v::Part {
-                            banks: if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) },
+                            banks: selected,
                             rows: 3,
                             graph: next.commit(), layers: 0..g.layers, segments: 1 << arch::segment::COMMIT,
                             arena: next.inputs().arena().address(),
@@ -608,7 +610,7 @@ pub(super) fn exercise(
                 assert_eq!(&records[stride..stride + 3], &[1, 0, 50]);
                 let second = model.compile_graph(
                     &[crate::flash::vocabulary::Part {
-                        banks: crate::flash::vocabulary::StateBanks::Groups(groups),
+                        banks: groups,
                         rows: 3,
                         graph, layers: 0..g.layers, segments, arena,
                         places,
@@ -654,7 +656,7 @@ pub(super) fn exercise(
                 commands.initialize_context = template.initialize_context;
                 let mut commands = Some(commands);
                 let short = model.compile_graph(&[v::Part {
-                    banks: v::StateBanks::Groups(short_groups), rows: 2,
+                    banks: short_groups, rows: 2,
                     graph, layers: 0..g.layers, segments, arena,
                     places,
                 }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },
