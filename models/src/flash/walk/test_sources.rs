@@ -84,6 +84,68 @@ impl Filler {
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
 
+#[test]
+fn pending_expert_reads_keep_their_assignments_between_owner_passes() {
+    use modelos_core::memory::tier::resident::SlotReads;
+    struct Reader {
+        pending: std::vec::Vec<u32>,
+        posted: std::vec::Vec<FileRange>,
+        ready: bool,
+    }
+    impl SlotReads for Reader {
+        unsafe fn landed(&mut self) -> Result<Option<u32>> {
+            Ok(if self.ready { self.pending.pop() } else { None })
+        }
+        fn free(&self) -> bool { self.pending.len() < 2 }
+        fn busy(&self) -> bool { !self.pending.is_empty() }
+        unsafe fn read(&mut self, source: FileRange, _: *mut u8, tag: u32) -> Result<bool> {
+            assert!(self.free());
+            self.posted.push(source);
+            self.pending.push(tag);
+            Ok(true)
+        }
+    }
+    let data = crate::flash::runtime::tests::physical_parts().unwrap();
+    let model = super::super::Model::parse(&data).unwrap();
+    let filler = Filler::new();
+    let _pool = unsafe { filler.test_source_pool(model.experts().format(0).unwrap().bytes,
+        1, model.experts().experts()) };
+    let mut reader = Reader { pending: std::vec::Vec::new(),
+        posted: std::vec::Vec::new(), ready: false };
+    let request = filler.fills.begin(0, &[2, 1]).unwrap();
+    unsafe {
+        filler.land(&mut reader).unwrap();
+        assert!(!filler.serve_request(&model, &mut reader).unwrap());
+        let slots = [2, 1].map(|expert| filler.tier.slot_of(0, expert).unwrap());
+        assert_eq!(reader.posted.len(), 2);
+        assert!(!filler.fills.complete(request).unwrap());
+        // The disk has completed nothing: return with the same writers,
+        // source cursor and request fence, without reposting any part.
+        filler.land(&mut reader).unwrap();
+        assert!(!filler.serve_request(&model, &mut reader).unwrap());
+        assert_eq!(reader.posted.len(), 2);
+        assert_eq!(filler.cursor.get(), 2);
+        assert_eq!(filler.serving.get(), request.fence);
+        assert_eq!([2, 1].map(|expert| filler.tier.slot_of(0, expert).unwrap()), slots);
+        reader.ready = true;
+        for _ in 0..3 {
+            filler.land(&mut reader).unwrap();
+            filler.serve_request(&model, &mut reader).unwrap();
+        }
+        assert!(filler.fills.complete(request).unwrap());
+        assert!(!reader.busy());
+        let expected: std::vec::Vec<_> = [2, 1].into_iter().flat_map(|expert|
+            model.expert_parts(0, expert).unwrap().map(|part| (part.logical, part.bytes))).collect();
+        assert_eq!(reader.posted.iter().map(|r| (r.offset, r.bytes)).collect::<std::vec::Vec<_>>(), expected);
+        filler.finish_source_pass(Ok(()), reader.busy());
+        assert_eq!(filler.fills.quiet.load(Ordering::Acquire), request.fence);
+        let next = filler.fills.begin(0, &[2, 1]).unwrap();
+        assert!(filler.serve_request(&model, &mut reader).unwrap());
+        assert!(filler.fills.complete(next).unwrap());
+        assert_eq!(reader.posted.len(), 6, "completed sources stay available to the next request");
+    }
+}
+
 /// Device check 27: a prompt chunk's planner put a blob an earlier chunk's
 /// fill had read (held, not kept) on the PCIe share; after the layer's fill
 /// the worker found no GPU address for it, failed, and left the layer's

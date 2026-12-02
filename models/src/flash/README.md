@@ -230,6 +230,9 @@ without rescanning tokens or repeating prompt limits.
 
 PLE source service reads only a Step's selected rows. IQ4_NL decoding
 and ngram hashing remain covered by host tests.
+Each owner poll lands available completions and posts on free lanes once;
+pending Expert reads retain their assignments until a later poll completes them.
+Prompt workers use the scratch size and alignment charged by the composition layout.
 
 Coherent seq/flag CPU aliases are bound once with Live ports and retained
 in the native execution frame; prompt and window preparation reset those

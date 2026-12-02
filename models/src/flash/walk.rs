@@ -1064,29 +1064,6 @@ impl Filler {
         self.serving.set(0);
         Ok(true)
     }
-    /// Progress the accepted Expert source through the original reader's
-    /// posts and completions within one bounded owner service quantum.
-    /// A yielded request retains every accepted writer and assignment.
-    unsafe fn pump_request(
-        &self,
-        model: &super::Model<'_>,
-        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
-        mut clock: impl FnMut() -> u64,
-    ) -> Result<bool> {
-        const SERVICE_NS: u64 = 1_000_000;
-        let start = clock();
-        loop {
-            self.land(reader)?;
-            let published = self.serve_request(model, reader)?;
-            if published
-                || self.serving.get() == 0
-                || clock().saturating_sub(start) >= SERVICE_NS
-            {
-                return Ok(published);
-            }
-            core::hint::spin_loop();
-        }
-    }
     /// # Safety
     /// Owner core.
     pub(crate) unsafe fn serve(&self, model: &super::Model<'_>) {
@@ -1113,7 +1090,7 @@ impl Filler {
                 return Ok(());
             }
             // The Expert request: its blobs together on every free lane.
-            unsafe { self.pump_request(model, &mut *reader, super::runtime::now_ns) }?;
+            unsafe { self.serve_request(model, &mut *reader) }?;
             Ok(())
         })();
         if let Err(error) = result {

@@ -252,13 +252,7 @@ impl<'a> FlashSlot<'a> {
         for word in [seq, flag, flag_a, flag_b] {
             word.store(0, Ordering::Release);
         }
-        let scratch = c.host(HostBuffer::MtpBatch)?;
         let pointer = unsafe { c.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>() };
-        if scratch.bytes() < core::mem::size_of::<PromptBody<'a>>() as u64
-            || pointer.align_offset(core::mem::align_of::<PromptBody<'a>>()) != 0
-        {
-            return Err(Error::Capacity);
-        }
         let filler = self.filler.ok_or(Error::State)?;
         let pcie = filler.prompt_pcie();
         // The previous GPU Op fenced; E-9 does not use this scratch until
