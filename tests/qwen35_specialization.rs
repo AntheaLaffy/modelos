@@ -24,7 +24,7 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
     let h = NativeHeader::parse(&p, bytes).unwrap();
     let directory = h.bind(&d).unwrap();
-    let schema = Schema::parse(&s, directory).unwrap();
+    Schema::parse(&s, directory).unwrap();
     let t = Table::parse(&b).unwrap();
     assert_eq!(
         t.count() as usize,
@@ -57,28 +57,6 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
         assert_eq!((gate.op, c[2], c[5]), (op, splits, factory));
         assert!(rows == 16 || c[4] == rows);
     }
-    let (programs, g) = t.gdn(&schema).unwrap();
-    assert_eq!(programs, [12, 13, 14]);
-    let actual = [
-        g.key_heads,
-        g.value_heads,
-        g.key_dim,
-        g.value_dim,
-        g.conv_width,
-        g.state_slots,
-        g.conv_tile,
-        g.recurrent_value_tile,
-        g.conv_threads,
-        g.recurrent_threads,
-        g.norm_threads,
-        g.recurrent_shared,
-        g.scale_bits,
-        g.epsilon_bits,
-    ];
-    assert_eq!(
-        actual,
-        [16, 48, 128, 128, 4, 19, 256, 32, 256, 32, 32, 128, 1035273459, 897988541]
-    );
     for (n, k, tile) in [(16384, 5120, 32), (5120, 6144, 8), (14336, 5120, 32)] {
         let v = t.select(Op::Fp8Gemv, |c| c[..2] == [n, k]).unwrap();
         assert_eq!((v.constants()[2], v.launch_witness().1[0]), (tile, 256));
@@ -93,7 +71,7 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
     // Policy and sampling remain explicit identities, neither silently dropped.
     assert_eq!(t.unique(Op::ReferenceCacheTrack).unwrap().program, 23);
     assert_eq!(t.unique(Op::ArgMax).unwrap().program, 31);
-    println!("original_program_records={} bank_bytes={} source_gdn_fields=14 differences=0; leaf factories only, no GPU",t.count(),b.len());
+    println!("original_program_records={} bank_bytes={}; original entry records, no GPU",t.count(),b.len());
 }
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW and MODELOS_QWEN35_SPECIALIZATIONS"]

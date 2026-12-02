@@ -48,12 +48,13 @@ pub struct Layout {
     bytes: u64,
     spans: [Span; FIELDS],
     rows: u32,
-    gdn_chunk: u32,
+    pub(crate) gdn_chunk: u32,
+    pub(crate) conv_tokens: u32,
     slot_bias: u32,
     heads: u32,
     kv_heads: u32,
     splits: u32,
-    attention_tiles: [u32; 2],
+    pub(crate) attention_tiles: [u32; 2],
     state: state::Layout,
 }
 impl Layout {
@@ -61,10 +62,11 @@ impl Layout {
         let f = schema.facts();
         let rows = f.rows.min(workspace::PROMPT_WAVE_ROWS);
         let state = state::Layout::for_tokens(schema, tokens)?;
-        let prefill = schema.compiled()?.prefill(schema)?.1;
+        let chunk = schema.compiled().unique(super::Op::PrefillKkt)?.constants()[3];
+        let conv_tokens = schema.compiled().unique(super::Op::PrefillConvolution)?.constants()[0];
         let attention_tiles = [
-            schema.compiled()?.attention(false)?.1,
-            schema.compiled()?.attention(true)?.1,
+            schema.compiled().attention(false)?.1,
+            schema.compiled().attention(true)?.1,
         ];
         if f.batch == 0
             || f.batch > 16
@@ -83,12 +85,13 @@ impl Layout {
             + f.batch as u64
             - 1;
         let blocks = decode_blocks.max(prompt_blocks);
-        let chunks = rows.div_ceil(prefill.chunk) + f.batch - 1;
+        let chunks = rows.div_ceil(chunk) + f.batch - 1;
         let mut result = Self {
             bytes: 0,
             spans: [Span::default(); FIELDS],
             rows: f.batch,
-            gdn_chunk: prefill.chunk,
+            gdn_chunk: chunk,
+            conv_tokens,
             slot_bias: u32::from(state.has_mtp()),
             heads: f.query_heads,
             kv_heads: f.kv_heads,

@@ -824,15 +824,14 @@ unsafe fn bind_context<'a>(
         );
         let (model, facts, contract, architecture, shapes, eager) = if hybrid {
             let m = common::binding::Model::bind_hybrid_inline(binding).map_err(|_| Error::Invalid)?;
-            let mtp = m.schema().mtp().map_err(|_| Error::Invalid)?.is_some();
             let architecture = m.architecture();
             let facts = m.schema().facts();
             (
                 Live::Hybrid(m),
                 facts,
-                state_contract(true, mtp),
+                state_contract(true, true),
                 architecture,
-                common::arch::hybrid_shapes(mtp),
+                common::arch::hybrid_shapes(true),
                 common::arch::HYBRID_DECODE_CLASS,
             )
         } else {

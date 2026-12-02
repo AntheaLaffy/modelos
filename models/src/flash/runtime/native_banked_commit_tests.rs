@@ -653,7 +653,7 @@ pub(super) fn exercise(
                     let (shape, id, descriptors, push) = if step % 2 == 0 {
                         (shape, original_id, &descriptors, &push)
                     } else { (short_shape, short_id, &short_descriptors, &short_push) };
-                    let installed = unsafe { preparation.cached((2, shape)) }.unwrap();
+                    let installed = unsafe { preparation.cached(&(2, shape)) }.unwrap();
                     let slot = preparation.slots().reserve().unwrap();
                     let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                     commands.value = template.value;

@@ -119,6 +119,7 @@ impl<'a> MtpRound<'a> {
         output: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
         shape_rows: u32,
+        scratch_layout: impl FnOnce(u32, Option<(u32, u32)>) -> gpu::Result<qwen3_5::workspace::Layout>,
     ) -> Result<(Wave<'a, 'a>, Work)> {
         let w = self.work[i];
         let count = if prime { self.keep[i] } else { 1 };
@@ -152,6 +153,7 @@ impl<'a> MtpRound<'a> {
             None,
             Some((&ids[..count as usize], shape_rows)),
             cpu,
+            scratch_layout,
         ).map_err(invalid)?;
         Ok((draft, input))
     }
@@ -333,6 +335,8 @@ impl<'a> Binding<'a> {
                 }
             }
             let (source, cpu) = preparation.slot_rows(&slot)?;
+            let mut layouts = heapless::Vec::new();
+            let mut scratch_layout = |rows, prompt| preparation.hybrid_layout(rounds.model.schema(), &mut layouts, rows, prompt);
             let target = rounds
                 .prepare(
                     &round.work[..batch.len()],
@@ -346,6 +350,7 @@ impl<'a> Binding<'a> {
                     }),
                     None,
                     cpu,
+                    &mut scratch_layout,
                 )
                 .map_err(invalid)?;
             let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget).map_err(invalid)?) } else { None };
@@ -464,7 +469,7 @@ impl<'a> Binding<'a> {
             let signature = round.signature(&prime_rows);
             let prompt_shape = match &target.round {
                 qwen3_5::forward::Round::Prompt(p, _) => Some((p.shape().chunks,
-                    p.shape().maximum.div_ceil(rounds.model.compiled().map_err(invalid)?.prefill(rounds.model.schema()).map_err(invalid)?.1.conv_tokens))),
+                    p.shape().maximum.div_ceil(rounds.metadata.layout.conv_tokens))),
                 _ => None,
             };
             if mtp {
@@ -474,7 +479,7 @@ impl<'a> Binding<'a> {
                         .begin_write(step.id(), w.position, w.count);
                 }
             }
-            let cached = preparation.cached(Geometry::Hybrid(signature.0, signature.1, prompt_shape));
+            let cached = preparation.cached(&Geometry::Hybrid(signature.0, signature.1, prompt_shape, Default::default()));
             let mut recording = if cached.is_none() {
                 slot.begin_recording();
                 Some(preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)?)
@@ -508,7 +513,7 @@ impl<'a> Binding<'a> {
                     }
                 }
                 if let Some(sequence) = sequence.as_mut() {
-                    let spec = rounds.model.compiled().map_err(invalid)?.unique(qwen3_5::Op::Embedding).map_err(invalid)?;
+                    let spec = rounds.model.compiled().unique(qwen3_5::Op::Embedding).map_err(invalid)?;
                     let recipe = rounds.model.schema().recipe().map_err(invalid)?;
                     let mut row = 0;
                     for i in 0..batch.len() {
@@ -568,7 +573,7 @@ impl<'a> Binding<'a> {
                         round.keep[i] = if round.verify { variant + 1 } else { round.work[i].count };
                         let offset = METADATA * 8 + snapshots * stride;
                         let cells = core::slice::from_raw_parts(output.as_ptr().cast::<UnsafeCell<u8>>().add(offset), stride);
-                        prepared = Some(round.draft(rounds, i, prime, readback, cells, shape_rows)?);
+                        prepared = Some(round.draft(rounds, i, prime, readback, cells, shape_rows, &mut scratch_layout)?);
                         snapshots += 1;
                     }
                     let (draft, input) = prepared.unwrap();
@@ -592,7 +597,7 @@ impl<'a> Binding<'a> {
                     if let Some(sequence) = sequence.as_mut() {
                         let column = readback.sub(((COLUMN_BANK * ROWS + i) * 8) as u64, 8).map_err(invalid)?;
                         let recurrent = readback.sub(((RECURRENT_BANK * ROWS + i) * 8) as u64, 8).map_err(invalid)?;
-                        let spec = rounds.model.compiled().map_err(invalid)?.unique(qwen3_5::Op::Embedding).map_err(invalid)?;
+                        let spec = rounds.model.compiled().unique(qwen3_5::Op::Embedding).map_err(invalid)?;
                         let recipe = rounds.model.schema().recipe().map_err(invalid)?;
                         let emit = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, slot_source: bool| -> gpu::Result<()> {
                             qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
@@ -667,7 +672,7 @@ impl<'a> Binding<'a> {
                 let recorded = sequence.finish_template().map_err(invalid)?;
                 let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
                 preparation.retain_and_install(&recorded, ports,
-                    Geometry::Hybrid(signature.0, signature.1, prompt_shape))?
+                    Geometry::Hybrid(signature.0, signature.1, prompt_shape, layouts.into_iter().collect()))?
             } else { cached.unwrap() };
             if !mtp {
                 return self.bind_target_step(program, slot, &port_operands[..count], step, output, round.sampled);

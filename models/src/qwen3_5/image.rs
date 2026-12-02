@@ -158,13 +158,13 @@ impl<'a> Schema<'a> {
         self.field(14)
     }
     /// Address-free compiled facts follow the original shape frames.
-    pub fn compiled(&self) -> Result<&super::specialization::Table<'a>> {
-        Ok(&self.compiled)
+    pub fn compiled(&self) -> &super::specialization::Table<'a> {
+        &self.compiled
     }
     /// Version three appends the original MTP's address-free Program recipes.
     /// The same checked directory retains every head tensor and container.
-    pub fn mtp(&self) -> Result<Option<super::mtp::Descriptor<'a>>> {
-        Ok(Some(self.mtp))
+    pub fn mtp(&self) -> super::mtp::Descriptor<'a> {
+        self.mtp
     }
     /// Original address-free template record, also consumed by the Image publisher.
     pub fn template_record(&self, index: u32) -> Result<(u32, u32, &'a [u8])> {

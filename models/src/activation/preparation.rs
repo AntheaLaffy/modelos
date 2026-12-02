@@ -30,14 +30,14 @@ use modelos_core::{
 /// The activation Context owns this value outside the movable compiler.
 /// A bound Program borrows the installed entry and the leased slot here
 /// through its device fence.
-pub struct Preparation<'a, G: Copy + Eq> {
+pub struct Preparation<'a, G: Eq> {
     template: UnsafeCell<Option<TemplateStorage<'a>>>,
     template_memory: (*mut [u8], *mut [u32], *mut [RelocationSlot]),
     slots: BindingSlots<'a>,
     aliases: [UnsafeCell<Option<PreparationSlot<'a>>>; PREPARATION_SLOTS],
     // Entries consume disjoint prefixes of the one charged arena. Its byte
     // capacity bounds retention; no geometry allocates another command arena.
-    cache: UnsafeCell<Vec<(G, InstalledProgram<'a>)>>,
+    pub(crate) cache: UnsafeCell<Vec<(G, InstalledProgram<'a>)>>,
 }
 
 /// Regions owned by a prepared Program.
@@ -67,7 +67,7 @@ impl StepStorage {
         }
     }
 }
-impl<'a, G: Copy + Eq> Preparation<'a, G> {
+impl<'a, G: Eq> Preparation<'a, G> {
     pub fn new(preparation: PreparationHandoff<'a>) -> Result<Self> {
         let PreparationHandoff { template, slots: supplied_slots } = preparation;
         let TemplateStorage { descriptors, push_words: push, relocations } = template;
@@ -104,9 +104,9 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
 
     /// # Safety
     /// The owner keeps the installed recording until its last ticket retires.
-    pub(crate) unsafe fn cached(&self, geometry: G) -> Option<&InstalledProgram<'a>> {
+    pub(crate) unsafe fn cached(&self, geometry: &G) -> Option<&InstalledProgram<'a>> {
         (&*self.cache.get()).iter()
-            .find_map(|(shape, installed)| (*shape == geometry).then_some(installed))
+            .find_map(|(shape, installed)| (shape == geometry).then_some(installed))
     }
 
     /// Borrow one slot's stable CPU aliases while its matching lease is held.

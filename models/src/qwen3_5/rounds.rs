@@ -8,7 +8,7 @@ use super::{
 use crate::qwen3::native::metadata::{KvAssignment, Metadata};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::{Error, Result},
+    gpu::Result,
     Work,
 };
 #[derive(Clone, Copy)]
@@ -64,6 +64,7 @@ impl<'a> Rounds<'a> {
         verification: Option<super::metadata::Verification<'_>>,
         draft: Option<(&[u32], u32)>,
         cpu: &'a [core::cell::UnsafeCell<u8>],
+        scratch_layout: impl FnOnce(u32, Option<(u32, u32)>) -> Result<workspace::Layout>,
     ) -> Result<Wave<'a, 'a>> {
         let f = self.model.schema().facts();
         let common = Metadata {
@@ -83,7 +84,7 @@ impl<'a> Rounds<'a> {
         let chunk = if draft.is_some() || (decode_rows as usize) < work.len() {
             None
         } else {
-            let tile = self.model.compiled()?.attention(verification.is_some())?.1;
+            let tile = self.metadata.layout.attention_tiles[usize::from(verification.is_some())];
             let requests = work.len() as u32;
             let rows = if verification.is_some() {
                 // Multi-query verification has one query table per live
@@ -116,11 +117,8 @@ impl<'a> Rounds<'a> {
         } else {
             (b.physical_rows, b.prompt.as_ref().map(|p| (p.plan.shape().sequences, p.plan.shape().chunks)))
         };
-        let scratch = match prompt {
-            Some((sequences, chunks)) => Scratch::bind_prompt(self.model, rows, sequences, chunks, self.workspace)?,
-            None => Scratch::bind(self.model, rows, self.workspace)?,
-        }
-        .with_auxiliary(b.zeros, output);
+        let scratch = Scratch::bind(scratch_layout(rows, prompt)?, self.workspace)
+            .with_auxiliary(b.zeros, output);
         let round = match (draft, b.prompt) {
             (Some(_), _) => Round::Draft { ids: b.draft_ids, hidden: scratch.get(workspace::Buffer::Hidden)? },
             (_, Some(p)) => Round::Prompt(p.plan, p.tables),
@@ -140,18 +138,14 @@ impl<'a> Rounds<'a> {
         // One retained launch bound; the original valid/total_rows and chunk
         // tables select this Step's live split-K work without patching QMDs.
         if draft.is_some() {
-            let tile = self.model.compiled()?.attention(true)?.1;
+            let tile = self.metadata.layout.attention_tiles[1];
             // The retained draft shape is padded once. Query tables and
             // sink StoreKV indices still contain only the accepted live rows.
             wave.inputs.summary.rows = wave.scratch.rows();
             wave.inputs.summary.blocks =
                 (wave.scratch.rows() * (f.query_heads / f.kv_heads)).div_ceil(tile);
         } else if wave.inputs.summary.partition {
-            let tile = self
-                .model
-                .compiled()?
-                .attention(wave.inputs.verification.is_some())?
-                .1;
+            let tile = self.metadata.layout.attention_tiles[usize::from(wave.inputs.verification.is_some())];
             let partials = wave.scratch.rows() * f.attention_maximum;
             let blocks = partials * (f.query_heads / f.kv_heads).div_ceil(tile);
 

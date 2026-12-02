@@ -112,7 +112,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
                     LocalStorage { address: 0x900000000, bytes: 1 << 30,
                         bytes_per_thread: modules.max_local, tpc_slots: 512 }) }.unwrap();
                 let (installed, storage) = if replay {
-                    (unsafe { preparation.cached((0, shape)) }.unwrap(), storage)
+                    (unsafe { preparation.cached(&(0, shape)) }.unwrap(), storage)
                 } else {
                     let mut sequence = storage.record(Some(relocations), workers);
                     model.compile_graph(&[], &[], None, registry, &mut sequence,

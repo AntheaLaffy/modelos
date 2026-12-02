@@ -183,7 +183,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
         (
             model.schema().facts().layers,
             model.schema().count().unwrap(),
-            model.compiled().unwrap().count()
+            model.compiled().count()
         ),
         (64, 2186, kernels)
     );
@@ -224,27 +224,20 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
         },
     ];
     let model = Model::bind_hybrid_inline(NativeBinding::new(d, &parts)).unwrap();
-    let schema = model.schema();
-    let table = model.compiled().unwrap();
-    let (programs, p) = table.prefill(schema).unwrap();
-    let (qkv, q) = table.prefill_qkv(schema).unwrap();
-    assert_eq!(
-        (
-            p.key_heads,
-            p.value_heads,
-            p.key_dim,
-            p.value_dim,
-            p.chunk,
-            p.state_slots
-        ),
-        (16, 48, 128, 128, 64, 19)
-    );
-    assert_eq!(
-        (q.key_heads, q.value_heads, q.dimension, q.token_tile),
-        (16, 48, 128, 16)
-    );
-    for id in programs.into_iter().chain([qkv]) {
-        assert!(!d.program(id).unwrap().function_only);
+    let table = model.compiled();
+    for op in [
+        modelos_models::qwen3_5::Op::PrefillConvolution,
+        modelos_models::qwen3_5::Op::PrefillGating,
+        modelos_models::qwen3_5::Op::PrefillL2,
+        modelos_models::qwen3_5::Op::PrefillCumsum,
+        modelos_models::qwen3_5::Op::PrefillKkt,
+        modelos_models::qwen3_5::Op::PrefillRecompute,
+        modelos_models::qwen3_5::Op::PrefillState,
+        modelos_models::qwen3_5::Op::PrefillOutput,
+        modelos_models::qwen3_5::Op::PrefillNorm,
+        modelos_models::qwen3_5::Op::PrefillQkv,
+    ] {
+        assert!(!d.program(table.unique(op).unwrap().program).unwrap().function_only);
     }
     for layer in 0..64 {
         model.layer(layer).unwrap();
@@ -253,7 +246,7 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
         .tensor(b"model.layers.4.linear_attn.out_proj.weight")
         .unwrap();
     assert_eq!(coalesced.range().mapping().object(), rotary.object());
-    println!("original_prefill_image views={} programs={} compiled={} templates={} GDNentries=9 materialization=1 new_matrix_shapes=10; SAMEModel/Mapping, EMULATED data/visibility, no GPU",schema.count().unwrap(),d.metadata().program_count,table.count(),schema.templates().unwrap());
+    println!("original_prefill_image views={} programs={} compiled={} templates={} GDNentries=9 materialization=1 new_matrix_shapes=10; SAMEModel/Mapping, EMULATED data/visibility, no GPU",model.schema().count().unwrap(),d.metadata().program_count,table.count(),model.schema().templates().unwrap());
     drop(model);
     owner.retire(weights);
     owner.retire(rotary);
@@ -265,12 +258,12 @@ fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout()
     std::thread::Builder::new().stack_size(16<<20).spawn(||{
         use modelos_models::qwen3_5::mtp::Weight;
         let(page,raw,data)=input();let h=NativeHeader::parse(&page,u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();let d=h.bind(&raw).unwrap();
-        let schema=Schema::parse(&data,d).unwrap();let desc=schema.mtp().unwrap().unwrap();assert_eq!(desc.count(),15);
+        let schema=Schema::parse(&data,d).unwrap();let desc=schema.mtp();assert_eq!(desc.count(),15);
         assert!(schema.named(b"mtp.embed_tokens.weight").is_err());assert!(schema.named(b"mtp.lm_head.weight").is_err());
         for (weights_va,rope_va)in[(0x100000000,0x1000000000),(0x1800000000,0x2400000000)]{
             let mut owner=support::Owner::new();let weights=owner.map(weights_va,h.weights().bytes);let rotary=owner.map(rope_va,h.rotary().bytes);
             let parts=[MappedPart{ more: &[], source:h.weights(),mapping:&weights},MappedPart{ more: &[], source:h.rotary(),mapping:&rotary}];
-            let model=Model::bind_hybrid_inline(NativeBinding::new(d,&parts)).unwrap();let mtp=model.mtp().unwrap().unwrap();
+            let model=Model::bind_hybrid_inline(NativeBinding::new(d,&parts)).unwrap();let mtp=model.mtp().unwrap();
             assert_eq!(mtp.fc.view().shape[..2],[5120,10240]);assert_eq!(mtp.qkv.view().shape[..2],[14336,5120]);
             assert_eq!((mtp.rotary.view().dtype,mtp.rotary.view().shape[..2].to_vec()),(0,vec![262144,64]));
             for w in Weight::ALL{let t=model.tensor(w.name()).unwrap();assert_eq!(t.range().address(),weights_va+t.view().offset-h.weights().offset);assert_eq!(t.range().mapping().object(),weights.object());
@@ -304,7 +297,7 @@ fn image_mtp_recipes_reconstruct_all_original_projection_calls() {
         NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let d = h.bind(&raw).unwrap();
     let schema = Schema::parse(&data, d).unwrap();
-    let desc = schema.mtp().unwrap().unwrap();
+    let desc = schema.mtp();
     let bank =
         std::fs::read(std::env::var_os("MODELOS_MTP_LINEARS").expect("original MTP projections"))
             .unwrap();

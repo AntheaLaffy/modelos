@@ -212,32 +212,14 @@ impl Layout {
     /// particular drained round never create another Mapping or allocation.
     pub fn maximum(schema: &Schema<'_>) -> Result<Self> {
         let f = schema.facts();
-        let chunk = schema.compiled()?.prefill(schema)?.1.chunk;
-        Self::for_prompt(
-            schema,
-            f.rows.min(PROMPT_WAVE_ROWS),
-            f.batch,
-            f.rows.min(PROMPT_WAVE_ROWS).div_ceil(chunk) + f.batch - 1,
-        )
+        let chunk = schema.compiled().unique(super::Op::PrefillKkt)?.constants()[3];
+        Self::for_shape(schema, f.rows.min(PROMPT_WAVE_ROWS),
+            Some((f.batch, f.rows.min(PROMPT_WAVE_ROWS).div_ceil(chunk) + f.batch - 1)))
     }
-    /// These are the original available matrix shapes, not Request admission
-    /// or padding policy. Prefill may compose waves; parallel prefill needs
-    /// its own original specializations before selecting larger row counts.
-    pub fn for_rows(schema: &Schema<'_>, rows: u32) -> Result<Self> {
-        Self::build(schema, rows, rows, 0, false)
-    }
-    /// Physical token rows use exact original matrix shapes. Only live
-    /// Requests own state rows; head buffers use their padded1/16-row shape.
-    pub fn for_prompt(schema: &Schema<'_>, rows: u32, requests: u32, chunks: u32) -> Result<Self> {
-        Self::build(schema, rows, requests, chunks, true)
-    }
-    fn build(
-        schema: &Schema<'_>,
-        rows: u32,
-        requests: u32,
-        chunks: u32,
-        prompt: bool,
-    ) -> Result<Self> {
+    /// Original matrix rows, with a prompt's live Requests and chunk count.
+    pub fn for_shape(schema: &Schema<'_>, rows: u32, prompt: Option<(u32, u32)>) -> Result<Self> {
+        let (requests, chunks) = prompt.unwrap_or((rows, 0));
+        let prompt = prompt.is_some();
         let f = schema.facts();
         let sample_rows = if prompt { padded_rows(requests)? } else { rows };
         let r = rows as u64;
@@ -270,16 +252,14 @@ impl Layout {
             sizes[b as usize] = elements * width;
             Ok(())
         };
-        if schema.mtp()?.is_some() {
-            // A drafter follows the target after its fence. Its 1/16-row
-            // scratch reuses this arena, so the true target rows come first
-            // and keep one offset across decode/prompt/draft shape changes.
-            take(
-                Buffer::MtpTarget,
-                f.rows.min(PROMPT_WAVE_ROWS) as u64 * h,
-                2,
-            )?;
-        }
+        // A drafter follows the target after its fence. Its 1/16-row
+        // scratch reuses this arena, so the true target rows come first
+        // and keep one offset across decode/prompt/draft shape changes.
+        take(
+            Buffer::MtpTarget,
+            f.rows.min(PROMPT_WAVE_ROWS) as u64 * h,
+            2,
+        )?;
         for (b, columns, width) in [
             (Buffer::Residual, h, 2),
             (Buffer::Hidden, h, 2),
@@ -333,12 +313,11 @@ impl Layout {
         take(Buffer::SamplePartial, sampled * max_sample_splits, 16)?;
         let mut semaphore_bytes = sampled * 4;
         if prompt {
-            if let Some(mtp) = schema.mtp()? {
-                let recipe = schema.recipe()?;
-                for weight in super::mtp::Weight::ALL {
-                    semaphore_bytes = semaphore_bytes
-                        .max(mtp.projection(weight, rows)?.semaphore_bytes(&recipe, rows)?);
-                }
+            let mtp = schema.mtp();
+            let recipe = schema.recipe()?;
+            for weight in super::mtp::Weight::ALL {
+                semaphore_bytes = semaphore_bytes
+                    .max(mtp.projection(weight, rows)?.semaphore_bytes(&recipe, rows)?);
             }
         }
         take(Buffer::Semaphores, semaphore_bytes, 1)?;
@@ -347,7 +326,7 @@ impl Layout {
         // any accepted Step: original XMMA resets and sampler semaphores.
         take(Buffer::Zeros, 4096, 1)?;
         if prompt {
-            let chunk = schema.compiled()?.prefill(schema)?.1.chunk as u64;
+            let chunk = schema.compiled().unique(super::Op::PrefillKkt)?.constants()[3] as u64;
             for (b, columns, width) in [
                 (Buffer::PromptQ, (kh * kd), 2),
                 (Buffer::PromptK, (kh * kd), 2),
@@ -367,28 +346,30 @@ impl Layout {
             take(Buffer::PromptH, ((chunks as u64 * vh) * vd) * kd, 2)?;
             take(Buffer::HeadHidden, sampled * h, 2)?;
         }
-        if let Some(mtp) = schema.mtp()? {
-            take(Buffer::MtpConcat, r * 2 * h, 2)?;
-            let mut bytes = 1;
-            for weight in super::mtp::Weight::ALL {
-                bytes = bytes.max(
-                    mtp.projection(weight, sample_rows)?
-                        .workspace_bytes(sample_rows)?,
-                );
-            }
-            if prompt {
-                for weight in super::mtp::Weight::ALL {
-                    bytes = bytes.max(mtp.projection(weight, rows)?.workspace_bytes(rows)?);
-                }
-            }
-            take(Buffer::MtpWorkspace, bytes, 1)?;
+        let mtp = schema.mtp();
+        take(Buffer::MtpConcat, r * 2 * h, 2)?;
+        let mut bytes = 1;
+        for weight in super::mtp::Weight::ALL {
+            bytes = bytes.max(
+                mtp.projection(weight, sample_rows)?
+                    .workspace_bytes(sample_rows)?,
+            );
         }
+        if prompt {
+            for weight in super::mtp::Weight::ALL {
+                bytes = bytes.max(mtp.projection(weight, rows)?.workspace_bytes(rows)?);
+            }
+        }
+        take(Buffer::MtpWorkspace, bytes, 1)?;
         let end = place(&sizes, |b, span| {
             result.spans[b] = Span { offset: span.start, bytes: span.end - span.start }
         })
         .map_err(|_| Error::Bounds)?;
         result.bytes = (end + 255) & !255;
         Ok(result)
+    }
+    pub fn shape(&self) -> (u32, Option<(u32, u32)>) {
+        (self.rows, self.prompt.then_some((self.requests, self.chunks)))
     }
     pub fn buffer_bytes(&self, buffer: Buffer) -> u64 {
         self.spans[buffer as usize].bytes

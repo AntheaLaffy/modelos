@@ -93,7 +93,7 @@ impl Layout {
         let channels = (2 * (heads as u64 * key_dim as u64)) + (values as u64 * value_dim as u64);
         let conv_cell = (channels * (conv_width as u64 - 1)) * 2;
         let recurrent_cell = ((values as u64 * key_dim as u64) * value_dim as u64) * 4;
-        let columns = schema.mtp()?.map(|d| d.columns()).transpose()?.unwrap_or(0);
+        let columns = schema.mtp().columns()?;
         let recurrent_slots = if columns == 0 {
             slots
         } else {
@@ -274,7 +274,7 @@ impl Model<'_, Hybrid<'_>> {
         indices: [MappedRange<'_>; 2],
         mut sink: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, super::Op)>) -> Result<()>,
     ) -> Result<()> {
-        let spec = self.compiled()?.unique(super::Op::Embedding)?;
+        let spec = self.compiled().unique(super::Op::Embedding)?;
         let recipe = self.schema().recipe()?;
         let mut select = |source: MappedRange<'_>, destination: MappedRange<'_>, rows, index| {
             let columns = (destination.bytes() / 2) as u32;

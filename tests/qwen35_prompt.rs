@@ -27,16 +27,11 @@ mod support;
 /// model arithmetic is emulated. Its consumer must see zero in every block
 /// that that original producer deliberately leaves unwritten.
 fn verify_kkt_reset(recipe: &prompt::Gdn<'_, '_>, requests: &[Request]) {
-    let spec = recipe
-        .model
-        .compiled()
-        .unwrap()
-        .prefill(recipe.model.schema())
-        .unwrap()
-        .1;
+    let chunk = recipe.model.compiled().unique(Op::PrefillKkt).unwrap().constants()[3] as usize;
+    let heads = recipe.model.schema().linear_geometry().unwrap()[1] as usize;
     let a = recipe.scratch.get(B::PromptA).unwrap();
     let zeros = recipe.scratch.get(B::Zeros).unwrap();
-    let row_bytes = spec.value_heads as usize * spec.chunk as usize * 2;
+    let row_bytes = heads * chunk * 2;
     let live = recipe.shape.tokens as usize * row_bytes;
     let mut data = vec![0xa5; a.bytes() as usize];
     for poison in [0xa5, 0x5b] {
@@ -53,17 +48,17 @@ fn verify_kkt_reset(recipe: &prompt::Gdn<'_, '_>, requests: &[Request]) {
                 assert!(data[..live].iter().all(|&b|b==0),"KKT reuses a matrix with unwritten upper tiles: each invocation needs the original wrapper's zero initialization");
                 assert!(data[live..].iter().all(|&b|b==poison),"only the live logical tensor is initialized");producer+=1;
                 let mut bos=0;
-                for request in requests{for row in 0..request.tokens as usize{for head in 0..spec.value_heads as usize{for column in 0..spec.chunk as usize{
-                    if column/16<=(row%spec.chunk as usize)/16{
-                        let at=((bos+row)*spec.value_heads as usize+head)*spec.chunk as usize*2+column*2;data[at..at+2].copy_from_slice(&0x3f80u16.to_le_bytes());
+                for request in requests{for row in 0..request.tokens as usize{for head in 0..heads{for column in 0..chunk{
+                    if column/16<=(row%chunk)/16{
+                        let at=((bos+row)*heads+head)*chunk*2+column*2;data[at..at+2].copy_from_slice(&0x3f80u16.to_le_bytes());
                     }
                 }}}bos+=request.tokens as usize;}
             },
             Step::Kernel { role: (_, op), .. }if op==Op::PrefillRecompute=>{
                 assert_eq!(producer,1);let mut bos=0;
-                for request in requests{for row in 0..request.tokens as usize{for head in 0..spec.value_heads as usize{for column in 0..spec.chunk as usize{
-                    let at=((bos+row)*spec.value_heads as usize+head)*spec.chunk as usize*2+column*2;
-                    let expected=if column/16<=(row%spec.chunk as usize)/16{0x3f80u16}else{0};assert_eq!(&data[at..at+2],&expected.to_le_bytes());
+                for request in requests{for row in 0..request.tokens as usize{for head in 0..heads{for column in 0..chunk{
+                    let at=((bos+row)*heads+head)*chunk*2+column*2;
+                    let expected=if column/16<=(row%chunk)/16{0x3f80u16}else{0};assert_eq!(&data[at..at+2],&expected.to_le_bytes());
                 }}}bos+=request.tokens as usize;}consumer+=1;
             },_=>{},}Ok(())}).unwrap();
         assert_eq!((producer, consumer), (1, 1));
@@ -162,7 +157,7 @@ fn exercise(record: bool, whole: bool) {
     let at = |offset, bytes| MappedRange::new(&metadata, offset, bytes);
     // One owner reserves its maximum arena once. Replacing a smaller mapping
     // at this VA would leave its retired small-directory tail in the fixture.
-    let maximum = Layout::for_prompt(model.schema(), 2048, 16, 47).unwrap();
+    let maximum = Layout::for_shape(model.schema(), 2048, Some((16, 47))).unwrap();
     let workspace = owner.map(0x4000000000, maximum.bytes());
     let layers: Vec<_> = (0..model.schema().facts().layers)
         .map(|i| model.layer(i).unwrap())
@@ -298,16 +293,9 @@ fn exercise(record: bool, whole: bool) {
             chunk_offsets: &mut offsets,
         });
         let rows = prompt_rows(tokens).unwrap();
-        let layout = Layout::for_prompt(model.schema(), rows, requests, shape.chunks).unwrap();
-        let scratch = Scratch::bind_prompt(
-            &model,
-            rows,
-            requests,
-            shape.chunks,
-            MappedRange::new(&workspace, 0, layout.bytes()),
-        )
-        .unwrap();
-        let head = scratch.sample().unwrap();
+        let layout = Layout::for_shape(model.schema(), rows, Some((requests, shape.chunks))).unwrap();
+        let scratch = Scratch::bind(layout, MappedRange::new(&workspace, 0, layout.bytes()));
+        let head = scratch.sample();
         assert_eq!(head.rows(), if requests == 1 { 1 } else { 16 });
         assert_eq!(
             head.get(B::Logits).unwrap().bytes(),
@@ -353,14 +341,7 @@ fn exercise(record: bool, whole: bool) {
                 })
                 .collect();
             let plan = Plan::new(&mixed, 64);
-            let mixed_scratch = Scratch::bind_prompt(
-                &model,
-                2048,
-                16,
-                plan.shape().chunks,
-                MappedRange::new(&workspace, 0, maximum.bytes()),
-            )
-            .unwrap();
+            let mixed_scratch = Scratch::bind(Layout::for_shape(model.schema(), 2048, Some((16, plan.shape().chunks))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()));
             verify_kkt_reset(
                 &prompt::Gdn {
                     model: &model,
@@ -544,7 +525,7 @@ fn exercise(record: bool, whole: bool) {
             let summary = attention_plan::Configuration {
                 query_heads: model.schema().facts().query_heads,
                 kv_heads: model.schema().facts().kv_heads,
-                query_tile: model.compiled().unwrap().attention(true).unwrap().1,
+                query_tile: model.compiled().attention(true).unwrap().1,
                 page_size: 1,
                 kv_chunk: None,
             }
@@ -607,14 +588,7 @@ fn exercise(record: bool, whole: bool) {
             let full = forward::Wave {
                 model: &model,
                 layers: &layers,
-                scratch: Scratch::bind_prompt(
-                    &model,
-                    rows,
-                    requests,
-                    shape.chunks,
-                    MappedRange::new(&workspace, 0, layout.bytes()),
-                )
-                .unwrap(),
+                scratch: Scratch::bind(layout, MappedRange::new(&workspace, 0, layout.bytes())),
                 state_layout,
                 state: MappedRange::new(&state, 0, state_layout.bytes()),
                 inputs,
@@ -677,10 +651,7 @@ fn exercise(record: bool, whole: bool) {
             // MTP priming samples the last live hidden row, even when its
             // matrix has padded rows. It uses the same one-row head storage.
             let draft = forward::Wave {
-                scratch: Scratch::bind_prompt(
-                    &model, rows, 1, 1,
-                    MappedRange::new(&workspace, 0, maximum.bytes()),
-                ).unwrap(),
+                scratch: Scratch::bind(Layout::for_shape(model.schema(), rows, Some((1, 1))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes())),
                 round: forward::Round::Draft {
                     ids: inputs.ids,
                     hidden: full.scratch.get(B::MtpTarget).unwrap(),
@@ -709,7 +680,7 @@ fn exercise(record: bool, whole: bool) {
                 }),
             ).unwrap();
             assert_eq!(gathers, [(hidden.address() + u64::from(tokens - 1) * 10240, head.address(), 10240)]);
-            assert_eq!((draft.scratch.sample().unwrap().rows(), picks), (1, 1));
+            assert_eq!((draft.scratch.sample().rows(), picks), (1, 1));
         }
     }
     // Ragged live rows gather actual sequence tails and clear the thirteen
@@ -732,15 +703,8 @@ fn exercise(record: bool, whole: bool) {
         },
     ];
     let plan = Plan::new(&req, 64);
-    let scratch = Scratch::bind_prompt(
-        &model,
-        2048,
-        3,
-        5,
-        MappedRange::new(&workspace, 0, maximum.bytes()),
-    )
-    .unwrap();
-    let head = scratch.sample().unwrap();
+    let scratch = Scratch::bind(Layout::for_shape(model.schema(), 2048, Some((3, 5))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()));
+    let head = scratch.sample();
     assert_eq!(head.rows(), 16);
     let mut copies = Vec::new();
     prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden).unwrap(), scratch.get(B::HeadHidden).unwrap()], (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {

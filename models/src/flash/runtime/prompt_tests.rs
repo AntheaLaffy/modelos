@@ -164,7 +164,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert!(native.preparation().slots().reserve().is_some());
             let shape = ProgramShape { bank: 0, captured: None, rows, draft: (generated, 0),
                 self_commit: rows == 1, groups: round.groups.map(|g| g.map(|g| (g.bank, g.first, g.rows))) };
-            let installed = unsafe { native.preparation().cached((0, shape)) }.unwrap() as *const _;
+            let installed = unsafe { native.preparation().cached(&(0, shape)) }.unwrap() as *const _;
             if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
             previous = Some(installed);
         }
@@ -202,7 +202,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let shape = ProgramShape { bank: 0, captured: None, rows, draft: draft_shape,
                 self_commit: false, groups: round.groups.map(|g| g.map(|g| (g.bank, g.first, g.rows))) };
-            let installed = unsafe { native.preparation().cached((2, shape)) }.unwrap() as *const _;
+            let installed = unsafe { native.preparation().cached(&(2, shape)) }.unwrap() as *const _;
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
             prompt_installed = Some(installed);
         }

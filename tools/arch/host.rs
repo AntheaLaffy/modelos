@@ -61,18 +61,11 @@ fn dump(kind: &str, output: &Path, rows: u32) {
             qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), &s).unwrap();
         let layout = if kind == "q27-prompt" {
             {
-                let chunk = model
-                    .schema()
-                    .compiled()
-                    .unwrap()
-                    .prefill(model.schema())
-                    .unwrap()
-                    .1
-                    .chunk;
-                Layout::for_prompt(model.schema(), rows, 1, rows.div_ceil(chunk)).unwrap()
+                let chunk = model.schema().compiled().unique(modelos_models::qwen3_5::Op::PrefillKkt).unwrap().constants()[3];
+                Layout::for_shape(model.schema(), rows, Some((1, rows.div_ceil(chunk)))).unwrap()
             }
         } else {
-            Layout::for_rows(model.schema(), rows).unwrap()
+            Layout::for_shape(model.schema(), rows, None).unwrap()
         };
         let built = graph::hybrid(&model, &layout);
         bytes[..built.len()].copy_from_slice(&built);

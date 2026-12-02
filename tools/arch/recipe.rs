@@ -1437,7 +1437,7 @@ fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>) -> Vec<u8
     let index = |name: &str| entries.iter().position(|e| e.name == name).unwrap() as i64;
     let mut stages = stages(&index);
     stages.extend(hybrid_stages);
-    if let Some(s) = schema { if s.mtp().unwrap().is_some() { stages.extend(hybrid::verification(s, &index)); } }
+    if let Some(s) = schema { stages.extend(hybrid::verification(s, &index)); }
     out.push(stages.len() as u32);
     stages.iter().for_each(|s| out.extend(s.words()));
     out.iter().flat_map(|w| w.to_le_bytes()).collect()

@@ -36,7 +36,7 @@ impl Model<'_, Hybrid<'_>> {
         let clears = (((clear_copies(conv)? + clear_copies(recurrent)?) * counts[0] as usize)
             * f.batch as usize);
         let [_, vh, _, vd, _] = self.schema().linear_geometry()?;
-        let chunk = self.compiled()?.prefill(self.schema())?.1.chunk;
+        let chunk = self.compiled().unique(super::Op::PrefillKkt)?.constants()[3];
         let matrix = (((u64::from(f.rows.min(super::workspace::PROMPT_WAVE_ROWS))
             * u64::from(vh))
             * u64::from(chunk))
@@ -60,7 +60,7 @@ impl Model<'_, Hybrid<'_>> {
     /// retained Program. Charge their actual source-derived launch bounds.
     pub(crate) fn mtp_program_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
         let target = self.staging_layout_for_bank(bank)?;
-        let descriptor = self.schema().mtp()?.ok_or(Error::Missing)?;
+        let descriptor = self.schema().mtp();
         let mut projections = 0;
         for weight in super::mtp::Weight::ALL {
             let mut maximum = 0;
@@ -175,7 +175,7 @@ impl<'image> Model<'image, Hybrid<'image>> {
         };
         let mask = match wave.round {
             Round::Draft { .. } => arch::draft_mask(sample),
-            _ => arch::mask(wave.scratch.layout().is_prompt(), wave.model.schema().mtp()?.is_some(), sample),
+            _ => arch::mask(wave.scratch.layout().is_prompt(), true, sample),
         };
         let layout = wave.scratch.layout();
         let facts = arch::hybrid_facts(&layout);

@@ -281,8 +281,8 @@ supply original captured state-tracking support.
 including variable token/sequence/chunk grids and the original in-place state
 stride. `models.qwen3_5.prefill` decodes witnessed production tensor views,
 ELF parameter layouts and explicit constexpr/scalar facts on the host.
-`specialization::Table::prefill` can bind these distinct compiled entries when
-the Image contains them; existing decode operation IDs stay unchanged. The
+The Image publisher consumes the specialization records directly when
+lowering those entries to Recipe stages; existing decode operation IDs stay unchanged. The
 prefill norm is a separate original variant with three-dimensional Z and four
 rows per block. Dense Q/K/V inputs and live variable-length tables must come
 from the same model owner. These leaves do not themselves replace single-token
@@ -318,7 +318,7 @@ indices, initial-state flags, per-sequence chunk pairs and 64-bit chunk offsets
 from retained Requests. It validates all output capacities before writing.
 These bytes grant no row lease, state visibility or Version publication.
 
-`workspace::Layout::for_prompt` separates physical matrix rows (128/2,048),
+`workspace::Layout::for_shape` separates physical matrix rows (128/2,048),
 live Requests and padded head rows (1/16). FP32 gating/cumulative values, dense
 Q/K/V, chunk intermediates and BF16 history blocks share the owner's one
 scratch Mapping. Logits and sampler storage scale with head rows. The current
@@ -454,3 +454,10 @@ a launch's grid, block or shared size after evaluating that frame. Only the curr
 schema is accepted; earlier metadata-preview versions are no longer runtime inputs.
 Image-time specialization selection reads the table records directly instead
 of constructing unused runtime query objects.
+
+Hybrid preparation retains each used scratch layout beside its installed
+Program. Target and draft passes reuse those layouts before binding the
+current Mapping and output cells. Clearing the existing Program cache releases
+the layouts too. Attention tiles and GDN chunk/convolution sizes are selected
+once into the existing metadata layout at activation. Successfully parsed
+version-three schemas expose their compiled table and MTP descriptor directly.

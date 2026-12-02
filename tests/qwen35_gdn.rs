@@ -287,9 +287,9 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     let (page,directory,data) = hybrid_input::input();
     let header = modelos_core::image::NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
     let schema = modelos_models::qwen3_5::image::Schema::parse(&data,header.bind(&directory).unwrap()).unwrap();
-    let table = schema.compiled().unwrap();
+    let table = schema.compiled();
     let conv_program = table.unique(Op::Convolution).unwrap().program;
-    let mtp_program = schema.mtp().unwrap().unwrap().gdn(&schema).unwrap().0;
+    let mtp_program = schema.mtp().gdn(&schema).unwrap().0;
     let recipe = schema.recipe().unwrap();
     let s = f.spec;
     assert_eq!((s.key_dim, s.value_dim), (128, 128));

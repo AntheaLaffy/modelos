@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Address-free original compiled facts; the common Image selects Programs.
-//! Launch geometry is a source witness. Runtime shapes still use the model's
-//! checked leaf builders and the sole owner's admitted buffers/resources.
-use super::{gdn, image::{word, Schema}, prefill, prefill_qkv, Op};
+//! Runtime stages consume the Image recipe; these records supply fixed facts.
+use super::{image::word, Op};
 use modelos_core::gpu::{Error, Result};
 const HEADER: usize = 16;
 const RECORD: usize = 72;
@@ -78,99 +77,6 @@ impl<'a> Table<'a> {
         };
         Ok((self.unique(op)?, tile))
     }
-    pub fn gdn(&self, schema: &Schema<'_>) -> Result<([u32; 3], gdn::Specialization)> {
-        let c = self.unique(Op::Convolution)?;
-        let r = self.unique(Op::Recurrence)?;
-        let n = self.unique(Op::GatedNorm)?;
-        let (cc, rc, nc) = (c.constants(), r.constants(), n.constants());
-        let [kh, vh, kd, vd, cw] = schema.linear_geometry()?;
-        Ok((
-            [c.program, r.program, n.program],
-            gdn::Specialization {
-                key_heads: kh,
-                value_heads: vh,
-                key_dim: kd,
-                value_dim: vd,
-                conv_width: cw,
-                state_slots: schema.state_slots()?,
-                conv_tile: cc[0],
-                recurrent_value_tile: rc[0],
-                conv_threads: c.facts[3],
-                recurrent_threads: r.facts[3],
-                norm_threads: n.facts[3],
-                recurrent_shared: r.facts[6],
-                scale_bits: rc[2],
-                epsilon_bits: nc[2],
-            },
-        ))
-    }
-    /// Bind the nine unchanged original prefill entry variants. These are leaf
-    /// ABIs only; the owner still provides dense QKV, actual varlen tables and
-    /// its complete layer/MLP/attention recipe before any executable Step.
-    pub fn prefill(&self, schema: &Schema<'_>) -> Result<([u32; 9], prefill::Specialization)> {
-        let ops = [
-            Op::PrefillConvolution,
-            Op::PrefillGating,
-            Op::PrefillL2,
-            Op::PrefillCumsum,
-            Op::PrefillKkt,
-            Op::PrefillRecompute,
-            Op::PrefillState,
-            Op::PrefillOutput,
-            Op::PrefillNorm,
-        ];
-        let mut specs = [self.unique(ops[0])?; 9];
-        for (i, op) in ops.into_iter().enumerate() {
-            specs[i] = self.unique(op)?;
-        }
-        let [kh, vh, kd, vd, cw] = schema.linear_geometry()?;
-        let c = specs[0].constants();
-        let g = specs[1].constants();
-        let l = specs[2].constants();
-        let chunk = specs[4].constants()[3];
-        let o = specs[7].constants();
-        let n = specs[8].constants();
-        Ok((
-            specs.map(|s| s.program),
-            prefill::Specialization {
-                key_heads: kh,
-                value_heads: vh,
-                key_dim: kd,
-                value_dim: vd,
-                conv_width: cw,
-                state_slots: schema.state_slots()?,
-                conv_tokens: c[0],
-                conv_features: c[1],
-                gating_heads: g[1],
-                l2_rows: l[1],
-                chunk,
-                norm_rows: n[1],
-                epsilon_bits: l[3],
-                scale_bits: o[7],
-                resources: specs.map(|s| prefill::Resources {
-                    threads: s.facts[3],
-                    shared: s.facts[6],
-                }),
-            },
-        ))
-    }
-    pub fn prefill_qkv(&self, schema: &Schema<'_>) -> Result<(u32, prefill_qkv::Materialization)> {
-        let s = self.unique(Op::PrefillQkv)?;
-        let c = s.constants();
-        let [kh, vh, kd, _, _] = schema.linear_geometry()?;
-        Ok((
-            s.program,
-            prefill_qkv::Materialization {
-                key_heads: kh,
-                value_heads: vh,
-                dimension: kd,
-                token_tile: c[3],
-                threads: s.facts[3],
-                shared: s.facts[6],
-            },
-        ))
-    }
-
 }
 #[cfg(test)]
 mod tests {

@@ -105,7 +105,7 @@ pub fn walk(
     mut sink: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, modelos_models::qwen3_5::Op)>) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
     let layout = wave.scratch.layout();
-    let mask = modelos_models::qwen::arch::mask(layout.is_prompt(), wave.model.schema().mtp().unwrap().is_some(), sample);
+    let mask = modelos_models::qwen::arch::mask(layout.is_prompt(), true, sample);
     let mut bytes = Vec::new();
     let result = walk_mask(wave, mask, |op, layer, o| wave.lower(op, layer, o, &mut |command| {
         match &command {

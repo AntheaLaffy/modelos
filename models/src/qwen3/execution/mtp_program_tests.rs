@@ -255,6 +255,23 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         drop(held);
     }
 
+    // Recorded target/draft layouts retain every original span across slots.
+    let saved: Vec<_> = unsafe { &*preparation.cache.get() }.iter().flat_map(|(g, _)| match g {
+        Geometry::Hybrid(_, _, _, layouts) => layouts.as_slice(),
+        _ => &[],
+    }).copied().collect();
+    assert!(saved.iter().any(|l| l.is_prompt()));
+    assert!(saved.iter().any(|l| !l.is_prompt()));
+    for expected in saved {
+        let mut pass_layouts = heapless::Vec::new();
+        let (rows, prompt) = expected.shape();
+        for _ in 0..2 {
+            let reused = unsafe { preparation.hybrid_layout(model.schema(), &mut pass_layouts, rows, prompt) }.unwrap();
+            assert_eq!(reused, expected);
+        }
+        assert_eq!(pass_layouts.len(), 1);
+    }
+
     // A target-only C4 allocation omits drafts even with room and known input.
     let batch = &batches[0];
     let ready = ready(batch);

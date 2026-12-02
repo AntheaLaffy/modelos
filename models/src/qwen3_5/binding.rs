@@ -99,7 +99,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
     pub fn schema(&self) -> &Schema<'a> {
         &self.family.schema
     }
-    pub fn compiled(&self) -> Result<&super::specialization::Table<'a>> {
+    pub fn compiled(&self) -> &super::specialization::Table<'a> {
         self.family.schema.compiled()
     }
     pub fn tensor(&self, name: &[u8]) -> Result<Tensor<'a>> {

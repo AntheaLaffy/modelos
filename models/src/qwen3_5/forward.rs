@@ -145,7 +145,7 @@ impl Wave<'_, '_> {
             }
             if let Some((group, field)) = name.split_once('.') {
                 if group == "mtp" {
-                    let w = self.model.mtp()?.ok_or(Error::Missing)?;
+                    let w = self.model.mtp()?;
                     let v = match field {
                         "fc" => w.fc, "qkv" => w.qkv, "output" => w.output, "gate_up" => w.gate_up, "down" => w.down,
                         "input_norm" => w.input_norm, "output_norm" => w.output_norm, "norm" => w.norm,
@@ -195,7 +195,7 @@ impl Wave<'_, '_> {
                 }
                 "query_norm" | "key_norm" | "rotary" | "axis_map" | "key_scale" | "value_scale" => {
                     let v = if matches!(self.round,Round::Draft {..}) {
-                        let w = self.model.mtp()?.ok_or(Error::Missing)?;
+                        let w = self.model.mtp()?;
                         match name { "query_norm" => w.query_norm, "key_norm" => w.key_norm, "rotary" => w.rotary, "key_scale" => w.key_scale, "value_scale" => w.value_scale, _ => return Err(Error::Invalid) }
                     } else {
                         let Mixing::Attention(w) = &l.mixing else { return Err(Error::Invalid); };
@@ -312,7 +312,7 @@ impl Wave<'_, '_> {
                     prompt.map_or_else(|| self.inputs.summary.rows - 1, |(plan, _)| plan.last_row(i))
                 });
                 prompt::gather_head(self.model, s, [v(0)?, v(1)?], tails, &mut *sink)?;
-                self.recipe_stage(b"sample", 0, &s.sample()?, &o[..8], sink)
+                self.recipe_stage(b"sample", 0, &s.sample(), &o[..8], sink)
             }
             "sample" => self.recipe_stage(b"sample", 0, s, o, sink),
             _ => Err(Error::Invalid),

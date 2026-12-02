@@ -84,8 +84,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
         state: port::StateLayout,
         bank: usize,
     ) -> Result<Option<port::PreparationLayout>> {
-        let mtp = self.schema().mtp().map_err(invalid)?.is_some();
-        if !crate::qwen::arch::hybrid_shapes(mtp)
+        if !crate::qwen::arch::hybrid_shapes(true)
             .iter()
             .any(|class| class.id == shape)
         {
@@ -94,18 +93,13 @@ impl<'a> Model<'a, Hybrid<'a>> {
         let batch = self.schema().facts().batch;
         let geometry = state::Layout::for_tokens(self.schema(), state.kv_tokens).map_err(invalid)?;
         let ports = crate::qwen3::execution::mtp::Flight::copy_ports(&geometry, batch as usize);
-        let extra = crate::qwen3::execution::mtp::Flight::layout(mtp).bytes
+        let extra = crate::qwen3::execution::mtp::Flight::layout(true).bytes
             + ports * (size_of::<modelos_core::gpu::program::CopyOperands>() + size_of::<modelos_core::gpu::program::CopySlot>())
             + (crate::qwen3::execution::mtp::ARGUMENTS * batch as usize + crate::qwen::arch::MTP_TARGET_ROWS as usize) * size_of::<u64>();
         let layout = crate::qwen3::execution::activation::preparation_layout(
-            if mtp {
-                self.mtp_program_staging_layout_for_bank(bank)
-            } else {
-                self.staging_layout_for_bank(bank)
-            }
-            .map_err(invalid)?,
+            self.mtp_program_staging_layout_for_bank(bank).map_err(invalid)?,
             state.metadata_bytes,
-            if mtp { crate::qwen3::execution::mtp::Flight::readback_cells(state.metadata_bytes)? } else { batch },
+            crate::qwen3::execution::mtp::Flight::readback_cells(state.metadata_bytes)?,
             extra as u64,
         )?;
         Ok(Some(layout))

@@ -399,7 +399,7 @@ impl<'a> FlashSlot<'a> {
             frame.program_workers(3 * layers, core::iter::once(Ok(copied)).chain(captured_flags))
         }?;
         let copied = Some(workers[3 * layers]);
-        let cached = unsafe { preparation.cached((pass, shape)) };
+        let cached = unsafe { preparation.cached(&(pass, shape)) };
         let mut batches = Vec::new();
         let copies = unsafe { core::slice::from_raw_parts_mut(
             self.composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(),

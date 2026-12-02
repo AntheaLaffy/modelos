@@ -64,11 +64,7 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
         directory,
     )
     .unwrap();
-    let tokens = if schema.mtp().unwrap().is_some() {
-        f.sequence.min(f.rows)
-    } else {
-        f.kv_slots - 1
-    };
+    let tokens = f.sequence.min(f.rows);
     let expected_state =
         modelos_models::qwen3_5::state::Layout::for_tokens(&schema, tokens).unwrap();
     let state = model.state_layout().unwrap();

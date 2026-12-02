@@ -253,12 +253,10 @@ pub struct Weights<'a> {
     pub value_scale: Tensor<'a>,
 }
 impl Model<'_, Hybrid<'_>> {
-    pub fn mtp(&self) -> Result<Option<Weights<'_>>> {
-        let Some(descriptor) = self.schema().mtp()? else {
-            return Ok(None);
-        };
+    pub fn mtp(&self) -> Result<Weights<'_>> {
+        let descriptor = self.schema().mtp();
         let get = |n: &[u8]| self.tensor(n);
-        Ok(Some(Weights {
+        Ok(Weights {
             descriptor,
             fc: get(Weight::Fc.name())?,
             qkv: get(Weight::Qkv.name())?,
@@ -275,7 +273,7 @@ impl Model<'_, Hybrid<'_>> {
             rotary: get(b"mtp.layers.0.self_attn.rotary_emb.cos_sin_cache")?,
             key_scale: get(b"mtp.layers.0.self_attn.attn._k_scale")?,
             value_scale: get(b"mtp.layers.0.self_attn.attn._v_scale")?,
-        }))
+        })
     }
 }
 

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Native hybrid projection/GDN/MLP recipes over original entry serializers.
 //! Every mutable operand borrows caller-owned scratch/state through its fence.
-use crate::qwen::binding::{Model, Hybrid};
 use super::workspace::{Buffer as B, Layout};
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -12,31 +11,8 @@ pub struct Scratch<'a> {
     tokens: Option<MappedRange<'a>>,
 }
 impl<'a> Scratch<'a> {
-    pub fn bind(model: &Model<'_, Hybrid<'_>>, rows: u32, range: MappedRange<'a>) -> Result<Self> {
-        let layout = Layout::for_rows(model.schema(), rows)?;
-        layout.view(range, B::Zeros)?;
-        Ok(Self {
-            layout,
-            range,
-            zeros: None,
-            tokens: None,
-        })
-    }
-    pub fn bind_prompt(
-        model: &Model<'_, Hybrid<'_>>,
-        rows: u32,
-        requests: u32,
-        chunks: u32,
-        range: MappedRange<'a>,
-    ) -> Result<Self> {
-        let layout = Layout::for_prompt(model.schema(), rows, requests, chunks)?;
-        layout.view(range, B::Zeros)?;
-        Ok(Self {
-            layout,
-            range,
-            zeros: None,
-            tokens: None,
-        })
+    pub fn bind(layout: Layout, range: MappedRange<'a>) -> Self {
+        Self { layout, range, zeros: None, tokens: None }
     }
     pub fn rows(&self) -> u32 {
         self.layout.rows()
@@ -72,13 +48,12 @@ impl<'a> Scratch<'a> {
     pub fn layout(&self) -> Layout {
         self.layout
     }
-    pub fn sample(&self) -> Result<Self> {
-        Ok(Self {
+    pub fn sample(&self) -> Self {
+        Self {
             layout: self.layout.sample_layout(),
             range: self.range,
             zeros: self.zeros,
             tokens: self.tokens,
-        })
+        }
     }
-
 }

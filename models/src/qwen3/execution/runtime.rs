@@ -65,13 +65,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
     }
     fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
         if let Some(rounds) = self.compiler.hybrid.as_ref() {
-            let chunk = rounds
-                .model
-                .compiled()
-                .and_then(|table| table.prefill(rounds.model.schema()))
-                .map_err(|_| Error::Invalid)?
-                .1
-                .chunk;
+            let chunk = rounds.metadata.layout.gdn_chunk;
             crate::qwen3_5::prefill::preferred_prefix_tokens(position, maximum, chunk)
                 .map_err(|_| Error::Invalid)
         } else {

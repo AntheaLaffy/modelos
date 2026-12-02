@@ -540,7 +540,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         for (i, w) in work.iter().enumerate() {
             assert_eq!(
                 word(prompt.tables.indices, i),
-                w.handle.slot + u32::from(schema.mtp().unwrap().is_some())
+                w.handle.slot + 1
             );
             let at = (prompt.tables.has_initial.address() - dest.address()) as usize + i;
             assert_eq!(out[at], u8::from(w.position != 0));
@@ -1095,7 +1095,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
                 core::iter::once(262144),
                 f.query_heads,
                 f.kv_heads,
-                schema.compiled().unwrap().attention(true).unwrap().1,
+                schema.compiled().attention(true).unwrap().1,
                 170,
             )
         ),
@@ -1149,7 +1149,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         core::iter::once(262142),
         f.query_heads,
         f.kv_heads,
-        schema.compiled().unwrap().attention(false).unwrap().1,
+        schema.compiled().attention(false).unwrap().1,
         170,
     );
     let ordinary = Round {

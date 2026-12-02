@@ -35,7 +35,6 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     ];
     let schema = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
     let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), schema).unwrap();
-    assert!(model.schema().mtp().unwrap().is_some());
     let layers: Vec<_> = (0..model.schema().facts().layers).map(|i| model.layer(i).unwrap()).collect();
     let state_layout = qwen3_5::state::Layout::for_tokens(model.schema(), 512).unwrap();
     let backing = KvBacking::reserve(&mut owner.memory, Tier::Vram, state_layout.bytes(), 4096, 512, 1).unwrap();
@@ -60,6 +59,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         &model, &layers, whole(&workspace), whole(&state), &metadata, 513,
         qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 },
     ) }.unwrap();
+    let mut scratch_layout = |rows, prompt| qwen3_5::workspace::Layout::for_shape(model.schema(), rows, prompt);
     let work = Work { handle: lease.handle(), request: 1, position: 4, count: 3, token: 100 };
     let batch = [work];
     let known: Vec<_> = (100..228).map(UnsafeCell::new).collect();
@@ -84,7 +84,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         u64::from_le_bytes(value)
     };
     // Record the full shape before any target sample is available.
-    let (recorded, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, r.work[0].count) }.unwrap();
+    let (recorded, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, r.work[0].count, &mut scratch_layout) }.unwrap();
     assert_eq!((input.position, input.count, input.token), (4, 3, 101));
     assert_eq!(recorded.scratch.rows(), 16);
     let retained_hidden = recorded.scratch.get(Buffer::Hidden).unwrap().address();
@@ -95,7 +95,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         target[..3].copy_from_slice(&samples);
         r.keep[0] = keep;
         r.accept(&target);
-        let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, r.work[0].count) }.unwrap();
+        let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, r.work[0].count, &mut scratch_layout) }.unwrap();
         assert_eq!((input.position, input.count), (4, keep));
         assert_eq!(draft.scratch.rows(), 16);
         assert_eq!(draft.inputs.summary.rows, 16);
@@ -122,11 +122,11 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         // page and page list stay byte-identical for every accepted length.
         let full: Vec<_> = cpu.iter().map(|cell| unsafe { cell.get().read() }).collect();
         let (sparse, _) = unsafe { r.draft(rounds, 0, true, whole(&output),
-            &cpu[..metadata_layout.draft_bytes()], r.work[0].count) }.unwrap();
+            &cpu[..metadata_layout.draft_bytes()], r.work[0].count, &mut scratch_layout) }.unwrap();
         drop(sparse);
         assert!(cpu.iter().zip(&full).all(|(cell, value)| unsafe { cell.get().read() == *value }));
         r.first_draft = 777;
-        let (second, input) = unsafe { r.draft(rounds, 0, false, whole(&output), &cpu, 1) }.unwrap();
+        let (second, input) = unsafe { r.draft(rounds, 0, false, whole(&output), &cpu, 1, &mut scratch_layout) }.unwrap();
         assert_eq!((input.position, input.count, input.token), (4 + keep, 1, 777));
         let Round::Draft { ids, .. } = second.round else { panic!("draft") };
         assert_eq!(word(ids, 0, 4), 777);
@@ -136,7 +136,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     r.work[0] = Work { position: 0, count: 128, ..work };
     r.keep[0] = 125;
     r.next[0] = 555;
-    let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, r.work[0].count) }.unwrap();
+    let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, r.work[0].count, &mut scratch_layout) }.unwrap();
     assert_eq!((input.count, draft.scratch.rows(), draft.scratch.layout().sample_rows()), (125, 128, 1));
     let Round::Draft { ids, .. } = draft.round else { panic!("draft") };
     assert_eq!(word(ids, 0, 4), 101);
@@ -145,10 +145,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     drop(draft);
     // Drive the actual Step payload's metadata/index selection. No device
     // completion is synthesized.
-    let target = unsafe { rounds.prepare(&batch, &[], &assignments, 1,
-        whole(&output).head((ROWS * 8) as u64).unwrap(),
-        Some(qwen3_5::metadata::Verification { tokens: &[100, 101, 102], previous: &[None] }), None, &cpu,
-    ) }.unwrap();
+    let target = unsafe { rounds.prepare(&batch, &[], &assignments, 1, whole(&output).head((ROWS * 8) as u64).unwrap(), Some(qwen3_5::metadata::Verification { tokens: &[100, 101, 102], previous: &[None] }), None, &cpu, &mut scratch_layout) }.unwrap();
     assert_ne!(target.scratch.get(Buffer::MtpTarget).unwrap().address(), target.scratch.get(Buffer::Hidden).unwrap().address());
     drop(target);
     let output_cells: Vec<_> = (0..Flight::readback_cells(metadata_layout.bytes()).unwrap()).map(|_| UnsafeCell::new(0i64)).collect();
