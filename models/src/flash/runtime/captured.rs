@@ -27,11 +27,7 @@ impl Model<'_> {
         // prefix leaves the raw residual at MtpDrafter::window_R_ (field 15),
         // distinct from the drafter's input allocation (field 16).
         let mut committed = window.self_commits();
-        for rank in 0..template.qmds() {
-            let Some(q) = (rank..template.qmds()).chain(0..rank)
-                .find(|&q| template.rank(q).is_ok_and(|r| r == rank)) else { continue };
-            let words = template.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
-            if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 { continue; }
+        sequence.import_captured(template, |sequence, words| {
             if !committed {
                 let cb0 = (u64::from(words[42]) | (u64::from(words[43] & 0x7ffff) << 32)) << 6;
                 let bytes = u64::from(words[43] >> 19) << 4;
@@ -64,17 +60,8 @@ impl Model<'_> {
                     committed = true;
                 }
             }
-            let wait = (0..template.waits()).find_map(|i|
-                template.wait(i).ok().filter(|w| w.consumer == q));
-            if let Some(wait) = wait {
-                let flag = unsafe { gpu::program::CoherentFlag::after_prepare(
-                    modelos_core::image::retained_range(operands, wait.flag, 4)
-                        .map_err(|_| gpu::Error::Invalid)?, wait.value) };
-                sequence.wait_external(&flag)?;
-            } else {
-                sequence.captured(&words, None, None)?;
-            }
-        }
+            Ok(())
+        })?;
         if window.self_commits() {
             window.captured_outputs(self, registry, operands, sequence)?;
         } else if !committed {

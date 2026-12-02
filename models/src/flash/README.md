@@ -138,6 +138,9 @@ composition. Both producers feed the same Preparation slot, Program binding,
 Step and Join. Captured head IDs enter the existing readback and GPU acceptance;
 the declared window residual feeds native MTP, and the GPU-selected Commit
 record feeds the original captured suffix in that same Program.
+The captured adapter passes the parsed template to `Sequence::import_captured`;
+the shared recorder owns rank ordering and worker waits. Flash retains only
+its input/output and Commit binding, without a private QMD replay loop.
 
 Both producers reset through Image initialization descriptors and the same
 bounded COPY Step. Captured table payloads come from the immutable Image into

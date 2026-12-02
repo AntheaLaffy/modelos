@@ -14,6 +14,13 @@ Mapping owners. Model adapters own argument semantics and source admission.
 Recorder construction and storage, relocation, timing and descriptor-upload
 setup return values directly. Encoding and sealing retain their real errors.
 
+`Sequence::import_captured` consumes a parsed Image template, records its QMDs
+in rank order and resolves declared waits through the same worker ports.
+The model callback binds head/Commit operands before the relevant launch.
+Original code, geometry and constant banks remain Image-owned; retained slot
+relocation and final release use the same recorder as composition. The former
+fixed-slot raw-packet encoder is removed.
+
 Use the existing `qwen_module_activation`, `qwen_native_program` and
 `flash_program` Cargo targets through `models/Cargo.toml`, with the canonical Cargo
 target. Their physical aliases, uploads and fences are CPU-emulated. Retained

@@ -71,7 +71,6 @@ pub struct Recording {
     pub kernels: u32,
     pub roots: u32,
     pub copies: u32,
-    pub packets: u32,
 }
 
 /// The private host bytes and relocation sites of a finished recording. Address operands still
@@ -162,7 +161,6 @@ pub struct Sequence<'a> {
     kernels: u32,
     roots: u32,
     copies: u32,
-    packets: u32,
     failed: bool,
     workers: &'a [&'a CoherentFlag<'a>],
     descriptor_upload: Option<(u64, u32)>,
@@ -206,7 +204,6 @@ impl<'a> Sequence<'a> {
             kernels: 0,
             roots: 0,
             copies: 0,
-            packets: 0,
             failed: false,
             workers: &[],
             descriptor_upload: None,
@@ -403,7 +400,7 @@ impl<'a> Sequence<'a> {
     /// its callback edits only that copy. Other captured operands stay intact.
     /// Retained programs use declared worker flags for secondary releases.
     /// A raw progress probe has an absolute destination and cannot be retained.
-    pub fn captured(
+    fn captured(
         &mut self,
         words: &[u32; 96],
         progress: Option<(u64, u32)>,
@@ -437,138 +434,37 @@ impl<'a> Sequence<'a> {
             Ok(())
         })
     }
-    /// Import one original capture packet into the shared Program recorder.
-    /// The caller supplies the packet's admitted operand edits. Endianness
-    /// and scratch extent are checked before applying them. The same packet
-    /// recorder roots its QMD and leaves capture-specific control untouched.
+    /// Import an Image capture into the same retained Program as composition.
+    /// Original descriptors run in capture rank order; declared worker waits
+    /// use the Program's ports. The caller binds model outputs/Commit before
+    /// a launch and may edit this private QMD, never the Image's bytes.
     pub fn import_captured(
         &mut self,
-        bytes: &[u8],
-        scratch: &mut [u32],
-        adapt: impl FnOnce(&mut [u32]) -> Result<()>,
+        template: crate::image::GraphTemplate<'_>,
+        mut before: impl FnMut(&mut Self, &mut [u32; 96]) -> Result<()>,
     ) -> Result<()> {
         self.append(|sequence| {
-            let (source, []) = bytes.as_chunks::<4>() else {
-                return Err(Error::Bounds);
-            };
-            let words = scratch.get_mut(..source.len()).ok_or(Error::Bounds)?;
-            for (out, raw) in words.iter_mut().zip(source) {
-                *out = u32::from_le_bytes(*raw);
+            for rank in 0..template.qmds() {
+                let Some(q) = (rank..template.qmds()).chain(0..rank)
+                    .find(|&q| template.rank(q).is_ok_and(|r| r == rank)) else { continue };
+                let mut words = template.qmd(q).map_err(|_| Error::Invalid)?.words;
+                if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 { continue; }
+                before(sequence, &mut words)?;
+                let wait = (0..template.waits()).find_map(|i|
+                    template.wait(i).ok().filter(|w| w.consumer == q));
+                if let Some(wait) = wait {
+                    let flag = sequence.workers.iter().copied().find(|flag|
+                        flag.range().address() == wait.flag && flag.value() == wait.value)
+                        .ok_or(Error::Missing)?;
+                    sequence.wait_external(flag)?;
+                } else {
+                    sequence.captured(&words, None, None)?;
+                }
             }
-            adapt(words)?;
-            sequence.fixed_only();
-            sequence.packet(words)
+            Ok(())
         })
     }
 
-    fn packet(&mut self, words: &mut [u32]) -> Result<()> {
-        let (root_argument, inline_qmd) = Self::packet_layout(words)?;
-        self.flush(true)?;
-        // A packet names its own launches (`0x2b4`) but, as captured, no
-        // root: the capture's driver appended it to a stream whose root
-        // it had already published. Replaying it needs one *before* its
-        // words, or nothing rings the channel's doorbell — a round posts
-        // and never fences. The run is rooted here, at the first packet.
-        // The packet's root names the capture's own descriptor
-        // staging (`0x600`, `0x3a00`, `0x1f000`, … — a per-publication
-        // slide of a buffer this boot does not map), while the
-        // descriptor itself travels inline in the packet. Place that
-        // descriptor in this recorder's staging and point the root at
-        // it, as `captured` does for a window launch.
-        let root = self.stage_packet_qmd(words, root_argument, inline_qmd)?;
-        // Every packet names a root of its own, and its words follow
-        // that root's descriptor entry in the same push buffer. Rooting
-        // only the first packet left packets 1..n published with no root
-        // entry at all: `flush` resets the list, nothing re-added to it,
-        // so the run rang the doorbell once and the device never advanced
-        // a later publication (`roots=1`, `completed=0` over 65,536
-        // passes, `reads = written`).
-        self.list.root = Some(root);
-        if self.packets == 0 {
-            self.run_value = self.value();
-            self.start_timing()?;
-        }
-        // The first packet's run waits on the Program's own signal; a
-        // later one must not, or it waits for the value `finish` writes
-        // after the whole stream (`semaphore(self.signal, final_value)`),
-        // which no packet's release reaches: a deadlock that leaves
-        // `flight=1`, `seq=0` for 65,536 passes. A packet's own `0x2c0`
-        // join orders it against the publication before it, as the
-        // capture's driver had it.
-        self.flush(self.packets == 0)?;
-        self.words(words);
-        self.packets = self.packets + 1;
-        self.kernels += 1;
-        Ok(())
-    }
-    /// Stage the inline descriptor when the capture supplies one before its payload.
-    fn stage_packet_qmd(
-        &mut self,
-        words: &mut [u32],
-        root_argument: usize,
-        body: Option<usize>,
-    ) -> Result<u64> {
-        let Some(start) = body else {
-            return Ok(u64::from(words[root_argument]) << 8);
-        };
-        let (_, qmd, end) = captured_offsets(self.list.used, 0);
-        let address = self.base + qmd as u64;
-        let body = words.get(start..).and_then(|tail| tail.first_chunk()).ok_or(Error::Bounds)?;
-        let output = self.stage.get_mut(qmd..end).ok_or(Error::Bounds)?;
-        write_qmd(output, body);
-        // Release at system scope so the Channel can observe completion.
-        output[9 * 4] |= 0x8;
-        // Drop the captured dependency controls and keep the QMD layout bits.
-        output[10 * 4..11 * 4].copy_from_slice(&(body[10] & (0x7f << 23)).to_le_bytes());
-        self.list.used = end;
-        words[root_argument] = (address >> 8) as u32;
-        Ok(address)
-    }
-
-    /// Locate the first PCAS address and the last releasing inline QMD
-    /// before the capture's payload marker.
-    fn packet_layout(words: &[u32]) -> Result<(usize, Option<usize>)> {
-        let mut at = 0;
-        let mut root = None;
-        let mut body = None;
-        let mut inline = true;
-        while let Some(&header) = words.get(at) {
-            if header == 0 {
-                at += 1;
-                continue;
-            }
-            let count = ((header >> 16) & 0x1fff) as usize;
-            if header >> 29 != 1 || count == 0 || count > words.len() - at - 1 {
-                // The capture may truncate a trailing wait after the first launch.
-                if root.is_none() {
-                    return Err(Error::Invalid);
-                }
-                break;
-            }
-            match ((header & 8191) * 4, count) {
-                (0x2b4, 1) if root.is_none() => {
-                    if words[at + 1] == 0 {
-                        return Err(Error::Invalid);
-                    }
-                    root = Some(at + 1);
-                }
-                (0x1b0, 1) => inline = false,
-                (0x318, 98) if inline => {
-                    // The two address words precede the 96-word QMD.
-                    let qmd = at + 3;
-                    if (words[qmd + 14] >> 20) & 15 == 5 && words[qmd + 9] & 1 != 0 {
-                        body = Some(qmd);
-                    }
-                }
-                _ => {}
-            }
-            if root.is_some() && !inline {
-                break;
-            }
-            at += count + 1;
-        }
-        Ok((root.ok_or(Error::Missing)?, body))
-    }
     /// Record an acquired CE copy and return its unpublished command slot.
     /// An external flag, when supplied, receives the copy's SYS completion.
     /// The caller retains the mappings and excludes physical aliases.
@@ -731,7 +627,6 @@ impl<'a> Sequence<'a> {
             kernels: self.kernels,
             roots: self.roots,
             copies: self.copies,
-            packets: self.packets,
         }
     }
 }
@@ -1370,54 +1265,91 @@ struct Invocation {
         assert_written(&ports[1].bind(worker_target.signal.address(), None), new_copies[1], push);
     }
 
-    #[test]
-    fn captured_packets_import_private_words_and_poison_failed_recordings() {
-        let op = op();
-        let mut stage = Stage([0; 8192]);
-        let mut push = [0; 128];
-        let mut scratch = [0; 8];
-        let packet = [0x200100adu32, 0x123, 0x2001006c, 0];
-        let bytes: std::vec::Vec<_> = packet.iter().flat_map(|word| word.to_le_bytes()).collect();
-        let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
-            &op.windows, &op.local, op.release_address, 91, false);
-        sequence.import_captured(&bytes, &mut scratch, |words| {
-            words[1] = 0x456;
-            Ok(())
-        }).unwrap();
-        let done = sequence.finish().unwrap();
-        assert_eq!((done.packets, done.kernels, done.roots), (1, 1, 1));
-        assert_eq!(packet[1], 0x123);
-        assert_eq!(done.first_root, 0x45600);
-        assert_eq!(&push[16..20], &[packet[0], 0x456, packet[2], packet[3]]);
-        for malformed in [&bytes[..3], &bytes[..]] {
-            let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
-                &op.windows, &op.local, op.release_address, 91, false);
-            let result = sequence.import_captured(malformed, &mut scratch, |_| Err(Error::Unsupported));
-            assert!(result.is_err());
-            assert_eq!(sequence.finish(), Err(Error::Invalid));
+    // A real Image directory fixture: three QMD records, their rank table,
+    // and an optional worker dependency. The production parser admits it.
+    fn capture_image(wait: bool) -> std::vec::Vec<u8> {
+        let mut data = std::vec![0; 1376];
+        let mut put = |at: usize, words: &[u32]| {
+            for (raw, word) in data[at..].chunks_exact_mut(4).zip(words) {
+                raw.copy_from_slice(&word.to_le_bytes());
+            }
+        };
+        put(0, &[1, 88, 16, 1]);
+        put(88, &[crate::image::TEMPLATE_WINDOW, 1, 0, 0, 152, 3,
+            0, 0, 0, 0, 0, 1344, u32::from(wait), 1328, 0, 0]);
+        for index in 0..3 {
+            let mut qmd = [0; 96];
+            qmd[14] = 5 << 20;
+            qmd[32] = index;
+            qmd[39] = u32::from(index != 1);
+            qmd[40] = 1;
+            qmd[41] = 1;
+            qmd[42] = 0x123;
+            put(152 + index as usize * 392 + 8, &qmd);
         }
+        put(1328, &[2, 1, 0]);
+        // QMD 2 is replaced by a wait on a declared Program worker.
+        put(1344, &[0, 2, 0, 0, 0x1000, 6, 7, 0]);
+        data
     }
 
     #[test]
-    fn an_imported_inline_descriptor_keeps_opaque_payloads_in_the_fixed_slot() {
+    fn captured_templates_import_private_words_in_rank_order_and_poison_failures() {
         let op = op();
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
-        let mut packet = [0u32; 103];
-        packet[0] = 0x206200c6; // 0x318, two address words and QMDv5.
-        packet[3 + 9] = 1;
-        packet[3 + 14] = 5 << 20;
-        packet[99..].copy_from_slice(&[0x200100ad, 0x123, 0x2001006c, 0]);
-        let bytes: std::vec::Vec<_> = packet.iter().flat_map(|word| word.to_le_bytes()).collect();
-        let mut scratch = [0; 103];
+        let data = capture_image(false);
+        let template = crate::image::Graphs::parse(&data, 0).unwrap().get(0).unwrap();
+        let original = template.qmd(2).unwrap().words;
+        let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
+            &op.windows, &op.local, op.release_address, 91, false);
+        let mut order = std::vec::Vec::new();
+        sequence.import_captured(template, |_, words| {
+            order.push(words[32]);
+            words[42] = 0x456;
+            Ok(())
+        }).unwrap();
+        let done = sequence.finish().unwrap();
+        assert_eq!(order, [2, 0]);
+        assert_eq!((done.kernels, done.roots), (2, 1));
+        assert_eq!(done.first_root, 0x500000000);
+        assert_eq!(read_qmd(&stage.0[..384])[42], 0x456);
+        assert_eq!(read_qmd(&stage.0[512..896])[32], 0);
+        assert_eq!(template.qmd(2).unwrap().words, original);
+        let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
+            &op.windows, &op.local, op.release_address, 91, false);
+        assert_eq!(sequence.import_captured(template, |_, _| Err(Error::Unsupported)),
+            Err(Error::Unsupported));
+        assert_eq!(sequence.finish(), Err(Error::Invalid));
+    }
+
+    #[test]
+    fn an_imported_capture_retains_opaque_constants_and_declared_worker_waits() {
+        use crate::memory::state::transfer::MappedRange;
+        let op = op();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0; 128];
         let mut sites = [RelocationSlot::EMPTY; 16];
+        let mut owner = test_support::Owner::new();
+        let mapping = owner.map(0x600001000, 4096);
+        let flag = unsafe { CoherentFlag::after_prepare(MappedRange::new(&mapping, 0, 4), 7) };
+        let workers = [&flag];
+        let data = capture_image(true);
+        let template = crate::image::Graphs::parse(&data, 0).unwrap().get(0).unwrap();
+        let original = template.qmd(0).unwrap().words;
         let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false)
-            .with_relocations(&mut sites, &[]);
-        sequence.import_captured(&bytes, &mut scratch, |_| Ok(())).unwrap();
-        assert!(matches!(sequence.finish_template(), Err(Error::Unsupported)));
-        assert_eq!(scratch[100], 0x5000000);
-        assert_eq!(read_qmd(&stage.0[..384])[9], 9);
+            .with_relocations(&mut sites, &workers);
+        sequence.import_captured(template, |_, _| Ok(())).unwrap();
+        let compiled = sequence.finish_template().unwrap();
+        assert_eq!(compiled.recording.kernels, 1);
+        assert_eq!(&read_qmd(compiled.descriptors)[32..62], &original[32..62]);
+        let wait = launch::acquire_words(flag.range().address(), 7, true);
+        assert!(compiled.push_words.windows(wait.len()).any(|words| words == wait));
+        assert!(super::super::relocation::sites(compiled.relocations).any(|site|
+            matches!(site, RelocationSite::WorkerAcquire { port: 0, .. })));
+        drop(compiled);
+        owner.retire(mapping);
     }
 
     #[test]
