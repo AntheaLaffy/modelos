@@ -647,18 +647,10 @@ impl Filler {
     /// Step drains, including cancel/error. Retain this Filler too.
     pub unsafe fn start_prompt_inputs(
         &self,
-        model: &super::Model<'_>,
         rows: &[u32],
         out: *mut f32,
     ) -> Result<()> {
         self.check_prompt_sources()?;
-        if rows.is_empty()
-            || rows.len() % super::ple::HEADS != 0
-            || rows.len() / super::ple::HEADS > model.execution_rows() as usize
-            || out.is_null()
-        {
-            return Err(Error::Invalid);
-        }
         // The independent startup probe writes probe_out, not this Step's
         // destination. The existing reader serializes PLE behind that probe.
         if self.inflight.get() != 3

@@ -179,8 +179,7 @@ impl<'a> NativeInputFrame<'a> {
                 .cast::<i32>(),
             rows as usize * 4,
         );
-        PositionRows::write_iter(words, positions, layout.top_k, layout.block)
-            .map_err(|_| Error::Invalid)?;
+        PositionRows::write_iter(words, positions, layout.top_k, layout.block);
         let ids = core::slice::from_raw_parts_mut(
             cpu.as_mut_ptr()
                 .add(layout.tokens.offset as usize)
@@ -292,8 +291,7 @@ impl<'a> NativeInputFrame<'a> {
                 .cast::<i32>(),
             self.rows as usize * 4,
         );
-        PositionRows::after_upload(words, self.buffer(arch::window_input::STEPS)?)
-            .map_err(|_| Error::Invalid)
+        Ok(PositionRows::after_upload(words, self.buffer(arch::window_input::STEPS)?))
     }
     /// Prepare the original lookup rows from these tokens and the two
     /// preceding Request tokens, oldest first (-1 when absent).

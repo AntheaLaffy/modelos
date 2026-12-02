@@ -278,7 +278,7 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
         let filler = self.filler.ok_or(Error::State)?;
-        unsafe { filler.start_prompt_inputs(self.model(), rows, out) }?;
+        unsafe { filler.start_prompt_inputs(rows, out) }?;
         let stage = if r.owned {
             self.native_begin_state(&mut r, nodes)
         } else if r.window.is_some() {

@@ -569,8 +569,7 @@ impl<'a> Composition<'a> {
             self.host_pointer(HostBuffer::Positions).cast::<i32>(),
             rows as usize * 4,
         );
-        PositionRows::write_iter(positions, position..position + rows, g.idx_top_k, block)
-            .map_err(|_| Error::Invalid)?;
+        PositionRows::write_iter(positions, position..position + rows, g.idx_top_k, block);
         if records != 0 {
             let mtp = core::slice::from_raw_parts_mut(
                 self.host_pointer(HostBuffer::MtpRecords).cast::<i32>(),
@@ -594,8 +593,7 @@ impl<'a> Composition<'a> {
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok(PromptInputs {
             tokens,
-            positions: PositionRows::after_upload(positions, self.host(HostBuffer::Positions)?)
-                .map_err(|_| Error::Invalid)?,
+            positions: PositionRows::after_upload(positions, self.host(HostBuffer::Positions)?),
             ple_rows,
             ple_output: self.host_pointer(HostBuffer::Ple).cast::<f32>(),
         })
