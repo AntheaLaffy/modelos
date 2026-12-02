@@ -1,0 +1,77 @@
+{
+  "device_check": 42,
+  "device_commit": "fb4f8a6f2",
+  "job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796212831028933476",
+  "observation": {
+    "marker": "ROLE_EXCEPTION",
+    "rip": "0xffffffff81098400",
+    "cr2": "0x28",
+    "phase": "First Program planning after request admission"
+  },
+  "function": {
+    "name": "modelos_models::flash::walk::Filler::prompt_gpu_source",
+    "job_start": "0xffffffff81098370",
+    "fault_offset": "0x90",
+    "inlined_function": "models/src/flash/program.rs::locate",
+    "source_at_device_commit": "models/src/flash/program.rs:90",
+    "instruction": "sub 0x28(%rsi), %rdi",
+    "meaning": "Read Mapping::virtual_address through a null Mapping reference in the retained operand list"
+  },
+  "attribution": {
+    "method": "Disassemble the retained job bzImage in memory; compare the caller and four callees against the sole symbolized canonical vmlinux. The retained ELF has no symbol table, so this is a function attribution from matching code and call order rather than addr2line output.",
+    "canonical_commit": "925ff9e6f",
+    "canonical_function": "0xffffffff81092d40",
+    "matching_callees": [
+      "RamTier::slot_of",
+      "RamTier::kept",
+      "RamTier::gpu",
+      "RamTier::slot_bytes"
+    ],
+    "evidence": "coordinator/pod-agents/fix-flash-arena/verification/delivery-1403/check42-fault-function.txt; check42-callee-correspondence.txt"
+  },
+  "named_bug": {
+    "description": "OperandMappings capacity counted ELF modules, while activation retains a Mapping reference for each admitted kernel entry and three callable imports. Unsafe publication wrote beyond that capacity.",
+    "repair_commit": "6086a9fe4",
+    "host_regression": "Installed zero-bank Image: baseline capacity 269 references versus 632 published regression references; baseline assertion failed in both ordinary and kernel configurations, repaired regression passed in both. Maximum pool growth also passed.",
+    "scope": "This establishes the storage bug and repairs its host regression; the subsequent device result remains a separate observation."
+  },
+  "separate_failures": {
+    "checks_40_41": "Empty COPY prelude bound an already complete release; repaired by e75cc7bf0.",
+    "check_43": "925ff9e6f stopped in Body layout before operand publication: installed architecture had 151 records, while native HC/FFN/PLE/Commit layouts require 249. Rebuilding the same recipe and replacing the disk in place restores those records.",
+    "programs_zero": "The native graph Image declares zero captured Program banks. arena(0) returns State (2); check42 continued through module upload, Resources, Inputs and Acceptance afterward."
+  },
+  "raw_data": "Existing jobs, logs and measurements preserved under their original commits.",
+  "device_execution": "Queue the failed Flash single-client scenario after 2026-12-02 15:08 UTC with both fixes and the republished Image; this task starts no guest.",
+  "host_validation": {
+    "comparison_baseline": "ddf98371c",
+    "candidate_image_publication": "475bf8d29",
+    "ordinary_runtime": {
+      "baseline_passed": 20,
+      "candidate_passed": 20,
+      "same_failures": 2
+    },
+    "kernel_runtime": {
+      "baseline_passed": 20,
+      "candidate_passed": 20,
+      "same_failures": 2
+    },
+    "existing_failures": [
+      "charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail: Invalid at composition_draft_tests.rs:198",
+      "native_context_sized_requests_keep_disjoint_tokens_past_16k_and_reuse_storage: fixture regeneration reports Tokenizer extent exceeds immutable model input"
+    ],
+    "image": "MODELOS_FLASH_PARTS=/local-nvme/model-disks/flash-parts.raw",
+    "new_focused_failures": 0,
+    "operand_capacity_and_copy_prelude_regressions": "Passed in ordinary and kernel configurations; retained job data was not rerun."
+  },
+  "final_validation": {
+    "source_commit": "2d913b7d328e6ae19a15609808335d149cead09f",
+    "baseline_commit": "381cd79be9c7f02e78a4bd7e04720235803ad83e",
+    "os_models_no_run": "ordinary and kernel passed",
+    "focused_tests": "ordinary/kernel composition 6, empty COPY prelude 1, installed Image activation 1 each passed",
+    "role_target": "x86_64-unknown-none release passed",
+    "production_before": 90913,
+    "production_after": 90913,
+    "production_net": 0,
+    "logs": "coordinator/pod-agents/fix-flash-arena/verification/delivery-1403/final/"
+  }
+}
