@@ -360,6 +360,39 @@ fn ranked_posting_rotates_from_the_last_poster_and_puts_the_higher_priority_firs
 }
 
 #[test]
+fn ranked_posting_reads_each_priority_once_and_rotates_ties_after_priority_changes() {
+    use core::cell::Cell;
+    let reads = Cell::new(0usize);
+    let mut all: [Candidate; MAX_INSTANCES] =
+        core::array::from_fn(|i| candidate(i as u64 + 1, i as i32, 0));
+    let mut cursor = MAX_INSTANCES as u64 - 2;
+    for high in [0, 1] {
+        let start = cursor as usize % MAX_INSTANCES;
+        reads.set(0);
+        let mut seen = std::vec::Vec::new();
+        let posted = post_ranked(
+            &mut all,
+            &mut cursor,
+            |candidate| Some(candidate.channel as usize),
+            |rank| {
+                reads.set(reads.get() + 1);
+                u8::from(rank % 2 != high)
+            },
+            |_, _| false,
+            |index, _| { seen.push(index); Ok(1) },
+        ).unwrap();
+        assert_eq!((posted, reads.get()), (MAX_INSTANCES, MAX_INSTANCES));
+        let rotated: std::vec::Vec<_> = (0..MAX_INSTANCES)
+            .map(|i| (start + i) % MAX_INSTANCES).collect();
+        let expected: std::vec::Vec<_> = rotated.iter().copied()
+            .filter(|i| i % 2 == high)
+            .chain(rotated.iter().copied().filter(|i| i % 2 != high)).collect();
+        assert_eq!(seen, expected);
+        assert_eq!(cursor, *seen.last().unwrap() as u64 + 1);
+    }
+}
+
+#[test]
 fn ranked_posting_skips_unpostable_states_and_blocked_channels() {
     let mut all = [candidate(1, 0, 1), candidate(2, 0, 0), candidate(3, 1, 0)];
     all[2].state = 3;

@@ -437,27 +437,17 @@ pub fn post_ranked(
         .unwrap_or(0);
     // Highest priority first, the rotation order within one priority. A
     // candidate with no rank sorts last: it needs every channel clear.
-    let mut order: [usize; MAX_INSTANCES] = [0; MAX_INSTANCES];
+    let mut order = [(u8::MAX, 0usize); MAX_INSTANCES];
     let count = all.len().min(MAX_INSTANCES);
     for at in 0..count {
-        order[at] = (start + at) % all.len();
+        let index = (start + at) % all.len();
+        order[at] = (rank(&all[index]).map(&rank_priority).unwrap_or(u8::MAX), at);
     }
-    let priority =
-        |index: usize| -> u8 { rank(&all[index]).map(&rank_priority).unwrap_or(u8::MAX) };
-    // Insertion sort over at most `MAX_INSTANCES`: no allocation, stable, and
-    // the rotation order inside one priority is preserved.
-    for at in 1..count {
-        let held = order[at];
-        let mut cursor_at = at;
-        while cursor_at > 0 && priority(order[cursor_at - 1]) > priority(held) {
-            order[cursor_at] = order[cursor_at - 1];
-            cursor_at -= 1;
-        }
-        order[cursor_at] = held;
-    }
+    // The relative rotation index preserves ties without a stable-sort buffer.
+    order[..count].sort_unstable();
     let mut posted = 0;
     for step in 0..count {
-        let index = order[step];
+        let index = (start + order[step].1) % all.len();
         // A Step may post into a channel another Step holds only when its
         // runlist preempts the holder's, which is the one way compute work
         // interrupts compute work.
