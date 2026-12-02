@@ -11,6 +11,7 @@ use modelos_core::{
         launch::LocalStorage},
     image::{MappedPart, NativeBinding, ProgramPayload, modules::{Entry, Registry}},
     memory::{self, state::kv::{KvBacking, KvPool}, Tier},
+    model::program::StepId,
 };
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
@@ -119,7 +120,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 1, passes: &limits, batch_slots: 16 }).unwrap();
-        let mut step = native.prepare_hybrid_program(Phase::Decode, &batch, StepId::reserve_after(9001).unwrap(), (intent, slot)).unwrap();
+        let mut step = native.prepare_hybrid_program(Phase::Decode, modelos_core::step::Step::open(StepId::reserve_after(9001).unwrap().get(), &batch).unwrap(), (intent, slot)).unwrap();
         let extra = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8 };
         let nodes = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).nodes).cast::<Node<'_>>(), 1) };
         assert!(matches!(nodes[0].op, Op::Gpu { .. }));
@@ -150,8 +151,9 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
             assert!(push.windows(4).any(|w| w == [(source>>32) as u32, source as u32, (destination>>32) as u32, destination as u32]));
         }
         step.cancel();
-        assert_eq!(native.retire_mtp(unsafe { step.poll(&mut []) }.unwrap().unwrap(), &mut [0]), Err(Error::State));
-        let (bound, ()) = step.retire().ok().unwrap();
+        unsafe { step.poll(&mut []) }.unwrap();
+        assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
+        let bound = step.retire().ok().unwrap().unwrap();
         assert_eq!(bound.key().bindings, requested_slot as u64);
         if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == target_rows) {
             assert_eq!(*program,bound.key().program,"MTP shape {target_rows} was re-recorded");
@@ -176,7 +178,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Prefill, useful_tokens: 4, passes: &limits, batch_slots: 16 }).unwrap();
-        let mut step = native.prepare_hybrid_program(Phase::Prefill, &batch, StepId::reserve_after(9001).unwrap(), (intent, slot)).unwrap();
+        let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(StepId::reserve_after(9001).unwrap().get(), &batch).unwrap(), (intent, slot)).unwrap();
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
         assert!(!flight.round.sampled);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
@@ -186,8 +188,9 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
             assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "hidden-only slot {requested_slot} address {address:x}");
         }
         step.cancel();
-        assert_eq!(native.retire_mtp(unsafe { step.poll(&mut []) }.unwrap().unwrap(), &mut [0]), Err(Error::State));
-        let (bound, ()) = step.retire().ok().unwrap();
+        unsafe { step.poll(&mut []) }.unwrap();
+        assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
+        let bound = step.retire().ok().unwrap().unwrap();
         assert_eq!(*program_id.get_or_insert(bound.key().program), bound.key().program);
         drop(bound);
         drop(held);

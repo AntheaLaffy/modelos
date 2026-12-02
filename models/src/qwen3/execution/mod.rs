@@ -212,17 +212,17 @@ impl<'a> Binding<'a> {
     pub(crate) fn prepare_program_step(
         &mut self,
         phase: Phase,
-        batch: &'a [Work],
-        id: modelos_core::model::program::StepId,
+        step: modelos_core::step::Step<'a>,
         plan: (
             modelos_core::engine::policy::batch::BatchIntent<'_>,
             modelos_core::model::program::SlotLease<'a, 'a>,
         ),
     ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
+        let batch = step.batch();
         let preparation = self.compiler.stable_preparation;
         let (intent, slot) = plan;
         if self.compiler.model.hybrid() {
-            return self.prepare_hybrid_program(phase, batch, id, (intent, slot));
+            return self.prepare_hybrid_program(phase, step, (intent, slot));
         }
         let rounds = self.compiler.automatic.ok_or(Error::State)?;
         let output_range = slot.storage().readback;
@@ -262,7 +262,7 @@ impl<'a> Binding<'a> {
             Ok((program, &*copies, output))
         })();
         let step = prepared.and_then(|(program, copies, output)| {
-            self.bind_target_step(program, slot, copies, batch, id, output, sampled)
+            self.bind_target_step(program, slot, copies, step, output, sampled)
         });
         if step.is_err() {
             unsafe { self.compiler.inputs.clear_assignments() };
@@ -277,11 +277,11 @@ impl<'a> Binding<'a> {
         program: &'a modelos_core::model::program::InstalledProgram<'a>,
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
         copies: &[modelos_core::gpu::program::CopyOperands],
-        batch: &'a [Work],
-        id: modelos_core::model::program::StepId,
+        step: modelos_core::step::Step<'a>,
         output: &'a [UnsafeCell<i64>],
         sampled: bool,
     ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
+        let batch = step.batch();
         let preparation = self.compiler.stable_preparation;
         let step_layout = crate::activation::preparation::StepStorage::new::<()>(1);
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
@@ -293,7 +293,7 @@ impl<'a> Binding<'a> {
         let output = &output[..batch.len()];
         let assignments = self.compiler.inputs.assignments();
         let submission = unsafe { bound.submission(self.compiler.mappings) }.map_err(stage(8))?;
-        let serial = id.get();
+        let serial = step.id();
         let key = bound.key();
 
         let compute = modelos_core::step::Node {
@@ -325,15 +325,13 @@ impl<'a> Binding<'a> {
         let nodes = unsafe { core::slice::from_raw_parts(destination, 1) };
         let prepared_step: modelos_core::model::program::ProgramStep<'a> = match unsafe {
             bound.prepare_step(
-                id,
+                step,
                 nodes,
-                batch,
-                (),
                 sampled.then_some(output),
             )
         } {
             Ok(step) => step,
-            Err((error, _, bound, _)) => {
+            Err((error, bound)) => {
                 self.device.as_mut().unwrap().clear_prepared()?;
                 for assignment in assignments {
                     unsafe { assignment.reservation().release_writer_after_fence() };

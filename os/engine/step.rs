@@ -63,7 +63,7 @@ pub(crate) enum State {
 
 /// The node and state Vecs of a Step, kept by the `Gpu` between rounds.
 #[derive(Default)]
-struct Storage<'a> {
+pub(crate) struct Storage<'a> {
     nodes: Vec<Node<'a>>,
     states: Vec<State>,
 }
@@ -119,7 +119,7 @@ impl<'a> Step<'a> {
         Ok(step)
     }
     /// The emptied node and state Vecs, capacity kept, for the next round.
-    fn into_storage(self) -> Storage<'a> {
+    pub(crate) fn into_storage(self) -> Storage<'a> {
         let Self { mut nodes, mut states, .. } = self;
         nodes.clear();
         states.clear();
@@ -130,7 +130,7 @@ impl<'a> Step<'a> {
         self.nodes.len()
     }
     /// Borrow the same immutable Work for owner-side fenced state publication.
-    pub fn batch(&self) -> &[Work] {
+    pub fn batch(&self) -> &'a [Work] {
         self.batch
     }
     /// One node once its own Op fenced, while the rest of the Step may still
@@ -343,22 +343,6 @@ struct Placement {
     error: Option<Error>,
 }
 
-/// A round owns the GPU task slot from preparation through drainage.
-enum ActiveStep<'a> {
-    Incremental(Step<'a>),
-    Program(ProgramStep<'a>),
-}
-
-#[cfg(test)]
-impl<'a> ActiveStep<'a> {
-    fn incremental(&self) -> &Step<'a> {
-        match self {
-            Self::Incremental(step) => step,
-            Self::Program(_) => panic!("expected an incremental Step"),
-        }
-    }
-}
-
 /// An idle COPY channel for a CPU peer's worker-selected transfers, once a
 /// Step. The pool keeps this exclusive view checked out until the
 /// serialized owner gets it back after drainage.
@@ -423,7 +407,7 @@ pub struct Gpu<'a> {
     pub(crate) identity: Option<crate::Identity>,
     pub(crate) name: [u8; 256],
     pub(crate) image_key: u64,
-    task: Option<ActiveStep<'a>>,
+    task: Option<ProgramStep<'a>>,
     spare: Storage<'a>,
     pub(crate) program_demands: Vec<PassDemand>,
     pub(crate) program_limits: Vec<PassLimit>,
@@ -525,9 +509,9 @@ impl<'a> Gpu<'a> {
         self.planned_slot = None;
         self.placement = None;
     }
-    /// Drop the current Step, keeping an incremental one's storage.
+    /// Drop the current Step, keeping its node and state storage.
     fn end_task(&mut self) {
-        if let Some(ActiveStep::Incremental(step)) = self.task.take() {
+        if let Some(step) = self.task.take() {
             self.spare = step.into_storage();
         }
     }
@@ -581,139 +565,84 @@ impl<'a> Gpu<'a> {
         }
         let batch: &'a [Work] = rows;
         policy.join(&**native, batch, self.table, inputs)?;
-        if let (Some(intent), Some(slot)) = (plan, reserved) {
-            let id = StepId::reserve_after(previous_serial)?;
-            let serial = id.get();
-            let mut pool = self.copy_pool;
-            let mut checkout_worker_copy = || worker_copy(&mut pool);
-            let mut step = native.prepare_program_step(
-                phase,
-                batch,
-                id,
-                (intent, slot),
-                &mut checkout_worker_copy,
-            )?;
-            self.serial = serial;
-            self.count = batch.len();
-            (self.busy, self.wait_ns, self.wait_since, self.fill_base) =
-                (Busy::default(), 0, 0, native.fill());
-            let result = with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
-                unsafe { step.post(devices) }
-            });
-            self.task = Some(ActiveStep::Program(step));
-            return result.map(|_| false);
-        }
-        // A native round fills one node; a graph round fills every Op its
-        // stages emit. The buffer is at the model-visible bound, and only
-        // the filled prefix is read.
-        let mut buffer: [MaybeUninit<Node<'static>>; ROUND_NODES] =
-            [const { MaybeUninit::uninit() }; ROUND_NODES];
-        let filled = {
-            // Safety: `prepare` writes initialized Nodes into the prefix and
-            // reports how many; only that prefix is read below.
-            let nodes: &mut [Node<'static>] = unsafe {
-                core::slice::from_raw_parts_mut(
-                    buffer.as_mut_ptr().cast::<Node<'static>>(),
-                    ROUND_NODES,
-                )
+        let serial = if plan.is_some() && reserved.is_some() {
+            StepId::reserve_after(previous_serial)?.get()
+        } else { self.serial };
+        self.serial = serial;
+        let mut step = Step::open_in(serial, batch, core::mem::take(&mut self.spare))?;
+        let mut pool = self.copy_pool;
+        let task = if let (Some(intent), Some(slot)) = (plan, reserved) {
+            native.prepare_program_step(
+                phase, step, (intent, slot), &mut || worker_copy(&mut pool),
+            )?
+        } else {
+            // A native round fills one node; a graph round fills every Op its
+            // stages emit. The buffer is at the model-visible bound, and only
+            // the filled prefix is read.
+            let mut buffer: [MaybeUninit<Node<'static>>; ROUND_NODES] =
+                [const { MaybeUninit::uninit() }; ROUND_NODES];
+            let filled = {
+                // Safety: `prepare` writes initialized Nodes into the prefix and
+                // reports how many; only that prefix is read below.
+                let nodes: &mut [Node<'static>] = unsafe {
+                    core::slice::from_raw_parts_mut(
+                        buffer.as_mut_ptr().cast::<Node<'static>>(),
+                        ROUND_NODES,
+                    )
+                };
+                native.prepare(phase, batch, serial, nodes, &mut || worker_copy(&mut pool))?
             };
-            let mut pool = self.copy_pool;
-            native.prepare(phase, batch, self.serial, nodes, &mut || worker_copy(&mut pool))?
+            // A model can answer already verified output without device work.
+            // The ordinary empty Step still owns this batch through retirement.
+            let nodes: &[Node<'static>] =
+                unsafe { core::slice::from_raw_parts(buffer.as_ptr().cast::<Node<'static>>(), filled) };
+            for node in nodes { step.append(*node)?; }
+            if !native.round_open() { step.seal(); }
+            ProgramStep::new(step, None, None)
         };
-        // A model can answer already verified output without device work.
-        // The ordinary empty Step still owns this batch through retirement.
-        let nodes: &[Node<'static>] =
-            unsafe { core::slice::from_raw_parts(buffer.as_ptr().cast::<Node<'static>>(), filled) };
         self.count = batch.len();
-        // This Step's occupancy, not the previous one's: every node that
-        // completes below adds its own device's report.
         (self.busy, self.wait_ns, self.wait_since, self.fill_base) =
             (Busy::default(), 0, 0, native.fill());
-        let mut task = Step::open_in(self.serial, batch, core::mem::take(&mut self.spare))?;
-        for node in nodes {
-            task.append(*node)?;
-        }
-        if !native.round_open() {
-            task.seal();
-        }
-        let active = self.task.insert(ActiveStep::Incremental(task));
-        let ActiveStep::Incremental(task) = active else {
-            unreachable!("stored the incremental Step")
-        };
-        let result = with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
-            task.post_ready(devices)
-        });
-        result?;
+        let task = self.task.insert(task);
+        with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
+            unsafe { task.post(devices) }
+        })?;
         Ok(false)
     }
     /// Drain the current Step into `output`. Returns whether it completed; a
     /// device whose poll failed leaves the `Gpu` unusable until it is released.
     pub fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {
         let native = self.native.as_mut().ok_or(Error::State)?;
-        let task = match self.task.as_mut() {
-            Some(ActiveStep::Incremental(task)) => task,
-            Some(ActiveStep::Program(ticket)) => {
-                let Some(proof) = with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
-                    unsafe { ticket.poll(devices) }
-                })? else {
-                    return Ok(false);
-                };
-                let refusal = match proof.status() {
-                    Status::Failed(error) if !proof.was_accepted() => Some(error),
-                    _ => None,
-                };
-                let retired = native.retire(proof, output);
-                self.busy = ticket.busy();
-                self.task = None;
-                return refusal.map_or_else(|| retired.map(|()| true), Err);
-            }
-            None => return Err(Error::State),
-        };
+        let task = self.task.as_mut().ok_or(Error::State)?;
         with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
-            task.post_ready(devices)?;
-            if task.is_drained() {
-                return Ok(());
-            }
-            for (index, device) in devices.iter_mut().enumerate() {
-                match device.poll() {
-                    Ok(Some(completion)) => {
-                        task.complete(index, completion)?;
-                    }
-                    Ok(None) => {}
-                    Err(_) => {
-                        task.refuse(Error::Engine);
-                        return Err(Error::Engine);
-                    }
-                }
-            }
-            Ok(())
+            unsafe { task.poll(devices) }
         })?;
         self.busy = task.busy();
         // A route fence finishes its current nodes, not the round. The
         // runtime builds the next part after devices have returned the exact
         // completions, and the next owner pass posts those new nodes.
         let mut pool = self.copy_pool;
-        let continued = task.continue_round(|serial, completed, nodes| {
+        let continued = task.step.continue_round(|serial, completed, nodes| {
             native.continue_round(serial, completed, nodes, &mut || worker_copy(&mut pool))
         });
         // The Instance owns the exact original task and immutable batch.
         let Some(proof) = (unsafe { task.retirement() }) else {
             return Ok(false);
         };
+        let refusal = match proof.status() {
+            Status::Failed(error) if !proof.was_accepted() => Some(error),
+            _ => None,
+        };
         let result = native.retire(proof, output).and(continued);
         self.end_task();
-        result?;
+        refusal.map_or(result, Err)?;
         Ok(true)
     }
 
     /// Add the time since the last call to `wait_ns` while a CPU Op of the
     /// current Step is held back by its producer's flag.
     pub(crate) fn note_wait(&mut self, now: u64) {
-        let blocked = match &self.task {
-            Some(ActiveStep::Incremental(task)) => task.flag_blocked(),
-            Some(ActiveStep::Program(ticket)) => ticket.flag_blocked(),
-            None => false,
-        };
+        let blocked = self.task.as_ref().is_some_and(|task| task.flag_blocked());
         if blocked {
             if self.wait_since == 0 {
                 self.wait_since = now;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Model-independent compiler/device ports. Bindings borrow retained model
 //! storage; the engine owns scheduling, its Step and completion publication.
-use super::program::{BindingSlots, CompletedStep, ProgramStep, SlotLease, StepId};
+use super::program::{BindingSlots, CompletedStep, ProgramStep, SlotLease};
 use crate::{
     engine::policy::batch::{
         BatchIntent, PassDemand, PassLimit, ReadyRequest, TokenBudget,
@@ -237,7 +237,7 @@ pub trait Runtime<'a> {
         None
     }
 
-    /// Prepare one retained Program and its declared peers with the owner's StepId.
+    /// Prepare one retained Program and its peers in the owner's reusable Step.
     /// Recheck the selected committed inputs before claiming the model's
     /// state writers.
     /// On success the Step owns the Program, dependencies and charged slot.
@@ -250,8 +250,7 @@ pub trait Runtime<'a> {
     fn prepare_program_step(
         &mut self,
         _phase: Phase,
-        _batch: &'a [Work],
-        _id: StepId,
+        _step: crate::step::Step<'a>,
         _plan: (BatchIntent<'_>, SlotLease<'a, 'a>),
         _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
     ) -> Result<ProgramStep<'a>> {

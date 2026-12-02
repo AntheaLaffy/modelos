@@ -20,7 +20,7 @@ use modelos_core::{
         program::{CopyOperands, CopySlot},
     },
     memory::state::transfer::MappedRange,
-    model::program::{ProgramStep, CompletedStep, SlotLease, StepId},
+    model::program::{ProgramStep, CompletedStep, SlotLease},
     step::{Node, Op},
     Error, Phase, Result, Work,
 };
@@ -246,15 +246,14 @@ impl<'a> Binding<'a> {
     pub(super) fn prepare_hybrid_program(
         &mut self,
         phase: Phase,
-        batch: &'a [Work],
-        id: StepId,
+        step: modelos_core::step::Step<'a>,
         plan: (
             modelos_core::engine::policy::batch::BatchIntent<'_>,
             SlotLease<'a, 'a>,
         ),
     ) -> Result<ProgramStep<'a>> {
-        let serial = id.get();
-        let result = unsafe { self.prepare_hybrid_program_inner(phase, batch, id, plan) };
+        let serial = step.id();
+        let result = unsafe { self.prepare_hybrid_program_inner(phase, step, plan) };
         if result.is_err() && self.retained.is_none() && self.device.as_ref().unwrap().in_flight() == 0 {
             self.device.as_mut().unwrap().clear_prepared()?;
             for a in self.compiler.inputs.assignments() {
@@ -269,13 +268,13 @@ impl<'a> Binding<'a> {
     unsafe fn prepare_hybrid_program_inner(
         &mut self,
         phase: Phase,
-        batch: &'a [Work],
-        id: StepId,
+        step: modelos_core::step::Step<'a>,
         (intent, slot): (
             modelos_core::engine::policy::batch::BatchIntent<'_>,
             SlotLease<'a, 'a>,
         ),
     ) -> Result<ProgramStep<'a>> {
+        let batch = step.batch();
         let mtp = self.uses_mtp();
         let preparation = self.compiler.stable_preparation;
         let rounds = self.compiler.hybrid.ok_or(Error::State)?;
@@ -445,7 +444,7 @@ impl<'a> Binding<'a> {
             // Claim all target writers before preparing any declared draft data.
             for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
                 a.reservation()
-                    .begin_write(id.get(), w.position, w.count);
+                    .begin_write(step.id(), w.position, w.count);
             }
         }
         let cached = preparation.cached(Geometry::Hybrid(signature.0, signature.1));
@@ -596,7 +595,7 @@ impl<'a> Binding<'a> {
                 &recorded, ports, &slot, Geometry::Hybrid(signature.0, signature.1))?
         } else { cached.unwrap() };
         if !mtp {
-            return self.bind_target_step(program, slot, &port_operands[..count], batch, id, output, round.sampled);
+            return self.bind_target_step(program, slot, &port_operands[..count], step, output, round.sampled);
         }
         let receipt = &output[NEXT_BANK * ROWS..NEXT_BANK * ROWS + batch.len()];
         for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
@@ -626,13 +625,11 @@ impl<'a> Binding<'a> {
         let sampled = (*frame).round.sampled;
         let step = bound
             .prepare_step(
-                id,
+                step,
                 nodes,
-                batch,
-                (),
                 sampled.then_some(receipt),
             )
-            .map_err(|(e, _, _, _)| e)?;
+            .map_err(|(e, _)| e)?;
         self.retained = Some(RetainedRound::Mtp(&mut *frame));
         Ok(step)
     }

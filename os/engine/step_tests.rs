@@ -160,15 +160,17 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
         let mut queue = CpuQueue::<1>::new();
         let (mut device, mut worker) = queue.split().unwrap();
         let id = StepId::reserve_after(0).unwrap();
-        let mut ticket = unsafe { StepTicket::new(id, &nodes, &[], (), None) }.unwrap();
+        let mut ticket = StepTicket::new(Step::new(id.get(), &nodes, &[]).unwrap(), (), None);
         assert_eq!(unsafe { ticket.post(&mut [&mut device]) }, Ok(1));
         let mut kernel = Kernel { called: false, result };
         assert!(!worker.run_one(&mut kernel));
         assert_eq!(release.load(Ordering::Acquire), 0);
-        assert!(matches!(unsafe { ticket.poll(&mut [&mut device]) }, Ok(None)));
+        unsafe { ticket.poll(&mut [&mut device]) }.unwrap();
+        assert!(unsafe { ticket.retirement() }.is_none());
         assert!(worker.run_one(&mut kernel));
         assert_eq!(release.load(Ordering::Acquire), 0, "the owner publishes at completion");
-        let Some(done) = (unsafe { ticket.poll(&mut [&mut device]) }).unwrap() else {
+        unsafe { ticket.poll(&mut [&mut device]) }.unwrap();
+        let Some(done) = (unsafe { ticket.retirement() }) else {
             panic!("the same CPU ticket must retire");
         };
         let expected = if result.is_ok() { 11 } else { 0 };
@@ -704,4 +706,40 @@ fn a_round_continues_only_at_a_successful_frontier_and_a_failed_continuation_fai
     };
     assert_eq!(large.continue_round(too_many), Err(Error::Capacity));
     assert_eq!(large.status(), Status::Failed(Error::Capacity));
+}
+
+#[test]
+fn one_ticket_grows_drains_and_reuses_the_gpu_graph_storage() {
+    let mut gpu = Gpu::new();
+    let mut task = ProgramStep::new(Step::open(19, &[]).unwrap(), None, None);
+    task.step.append(gpu_node()).unwrap();
+    let mut queue = Queue::default();
+    unsafe { task.poll(&mut [&mut queue]) }.unwrap();
+    assert!(unsafe { task.retirement() }.is_none(), "the open round has more stages");
+    task.step.continue_round(|id, completed, nodes| {
+        assert_eq!((id, completed), (19, 1));
+        nodes[0] = Node { after: 1, ..gpu_node() };
+        Ok(RoundStage { nodes: 1, sealed: true })
+    }).unwrap();
+    let addresses = (task.step.nodes.as_ptr(), task.step.states.as_ptr());
+    unsafe { task.poll(&mut [&mut queue]) }.unwrap();
+    assert!(unsafe { task.retirement() }.unwrap().succeeded());
+    gpu.task = Some(task);
+    gpu.end_task();
+    let step = Step::open_in(20, &[], core::mem::take(&mut gpu.spare)).unwrap();
+    assert_eq!((step.nodes.as_ptr(), step.states.as_ptr()), addresses);
+    assert_eq!(step.node_count(), 0);
+    let mut task = ProgramStep::new(step, None, None);
+    task.step.append(gpu_node()).unwrap();
+    task.step.seal();
+    unsafe { task.post(&mut [&mut queue]) }.unwrap();
+    task.cancel();
+    assert!(unsafe { task.retirement() }.is_none(), "the accepted Op must fence");
+    unsafe { task.poll(&mut [&mut queue]) }.unwrap();
+    let done = unsafe { task.retirement() }.unwrap();
+    assert_eq!(done.status(), Status::Cancelled);
+    assert!(done.was_accepted());
+    gpu.task = Some(task);
+    gpu.end_task();
+    assert_eq!((gpu.spare.nodes.as_ptr(), gpu.spare.states.as_ptr()), addresses);
 }

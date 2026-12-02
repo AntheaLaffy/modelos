@@ -17,9 +17,9 @@ impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// # Safety
     /// Device 1 is the CPU port when a CPU peer or RAM Move uses it.
     /// The borrowed nodes and their predecessor slices stay live through drain.
-    /// The binder retains the exact initialized operands and outputs in
-    /// `resources`, including allocations named by borrowed or raw
-    /// node metadata. Those owners must pin their storage independently of
+    /// The caller retains the exact initialized operands and outputs,
+    /// including allocations named by borrowed or raw node metadata.
+    /// Those owners must pin their storage independently of
     /// this value's lifetime when ownership is uncertain. `output` may read
     /// only this Step's actual completed readback, in batch order. State writes
     /// must use the same Work and consumed tokens, affect only the reserved
@@ -27,28 +27,27 @@ impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// For workers with recorded Producer/Release flags, all peers belong to
     /// the same rendezvous and are safe to post while accepted work drains.
     /// Worker failures release consumers and fail the Step.
-    pub unsafe fn prepare_step<R>(
+    pub unsafe fn prepare_step(
         self,
-        id: StepId,
-        nodes: &'d [Node<'d>],
-        batch: &'d [Work],
-        resources: R,
+        mut step: Step<'d>,
+        nodes: &[Node<'d>],
         output: Option<&'d [UnsafeCell<i64>]>,
-    ) -> core::result::Result<StepTicket<'d, (Self, R)>, (Error, StepId, Self, R)> {
-        match Step::new(id.0, nodes, batch) {
-            Ok(step) => Ok(StepTicket {
-                step,
-                image: Some((&self.slot.slot.bound, self.record.program)),
-                resources: ManuallyDrop::new((self, resources)),
-                output,
-            }),
-            Err(error) => Err((error, id, self, resources)),
+    ) -> core::result::Result<StepTicket<'d, Option<Self>>, (Error, Self)> {
+        for &node in nodes {
+            if let Err(error) = step.append(node) { return Err((error, self)); }
         }
+        step.seal();
+        Ok(StepTicket {
+            step,
+            image: Some((&self.slot.slot.bound, self.record.program)),
+            resources: ManuallyDrop::new(Some(self)),
+            output,
+        })
     }
 }
 
 /// One bound compute Program and its declared worker or copy peers.
-pub type ProgramStep<'a> = StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ())>;
+pub type ProgramStep<'a> = StepTicket<'a, Option<BoundProgram<'a, 'a, 'a>>>;
 
 pub(super) fn next_id(floor: u64) -> Result<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -76,11 +75,11 @@ impl StepId {
     }
 }
 
-/// Holds the sealed dependency graph and its resources from preparation
+/// Holds the dependency graph and its resources from preparation
 /// until the exact accepted device work drains.
 #[must_use]
 pub struct StepTicket<'a, R> {
-    step: Step<'a>,
+    pub(crate) step: Step<'a>,
     /// The slot's device image record, set after the whole Step succeeds.
     image: Option<(&'a Cell<u64>, u64)>,
     resources: ManuallyDrop<R>,
@@ -88,32 +87,33 @@ pub struct StepTicket<'a, R> {
 }
 
 impl<'a, R> StepTicket<'a, R> {
-    /// # Safety
-    /// The nodes and their device users observe the same fence contract as
-    /// a Step built by `BoundProgram::prepare_step`.
-    #[cfg(test)]
-    pub(crate) unsafe fn new(
-        id: StepId,
-        nodes: &[Node<'a>],
-        batch: &'a [Work],
+    pub(crate) fn new(
+        step: Step<'a>,
         resources: R,
         output: Option<&'a [UnsafeCell<i64>]>,
-    ) -> Result<Self> {
-        if nodes.is_empty() {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
-            step: Step::new(id.0, nodes, batch)?,
+    ) -> Self {
+        Self {
+            step,
             image: None,
             resources: ManuallyDrop::new(resources),
             output,
-        })
+        }
+    }
+
+    /// Reuse the graph storage while preserving the same uncertain-owner
+    /// retention rule as Drop when the device has not drained.
+    pub(crate) fn into_storage(self) -> crate::engine::step::Storage<'a> {
+        let mut ticket = ManuallyDrop::new(self);
+        if ticket.step.is_drained() || !ticket.step.has_posted_work() {
+            unsafe { ManuallyDrop::drop(&mut ticket.resources) };
+        }
+        unsafe { core::ptr::read(&ticket.step) }.into_storage()
     }
 
     /// # Safety
     /// These are the Step's exclusive device adapters in device-index order.
     pub(crate) unsafe fn post(&mut self, devices: &mut [&mut dyn Device]) -> Result<usize> {
-        let result = match self.step.post_ready(devices) {
+        match self.step.post_ready(devices) {
             Err(error) => {
                 self.step.refuse(error);
                 if self.step.has_posted_work() {
@@ -123,8 +123,7 @@ impl<'a, R> StepTicket<'a, R> {
                 }
             }
             result => result,
-        };
-        result
+        }
     }
 
     /// The busy time this Step's collected completions reported, by Op kind.
@@ -148,7 +147,7 @@ impl<'a, R> StepTicket<'a, R> {
     pub unsafe fn poll(
         &mut self,
         devices: &mut [&mut dyn Device],
-    ) -> Result<Option<CompletedStep<'_>>> {
+    ) -> Result<()> {
         if !self.step.is_drained() {
             self.post(devices)?;
         }
@@ -166,13 +165,19 @@ impl<'a, R> StepTicket<'a, R> {
                 }
             }
         }
-        // This flight retains the original Step and every bound output cell.
+        Ok(())
+    }
+
+    /// Collect the exact Step after its devices and continuation have drained.
+    /// # Safety
+    /// The owner retains all original operands until this proof is consumed.
+    pub unsafe fn retirement(&self) -> Option<CompletedStep<'_>> {
         let mut proof = unsafe { self.step.retirement() };
         if let Some(done) = proof.as_mut().filter(|done| done.succeeded()) {
             if let Some((slot, program)) = self.image { slot.set(program); }
             done.output = self.output;
         }
-        Ok(proof)
+        proof
     }
 
     /// Return the retained owners after collection proves no accepted users
@@ -182,6 +187,7 @@ impl<'a, R> StepTicket<'a, R> {
             return Err(self);
         }
         let mut ticket = ManuallyDrop::new(self);
+        unsafe { core::ptr::drop_in_place(&mut ticket.step) };
         Ok(unsafe { ManuallyDrop::take(&mut ticket.resources) })
     }
 }
@@ -291,12 +297,13 @@ mod tests {
             let mut gpu = Queue { accepts: gpu_accepts, result: if fails { Err(Error::Engine) } else { Ok(()) }, ticket: None };
             let mut cpu = Queue { accepts: true, result: Ok(()), ticket: None };
             let mut devices: [&mut dyn Device; 2] = [&mut gpu, &mut cpu];
-            let mut step = unsafe { StepTicket::new(StepId::reserve_after(0).unwrap(), &nodes, &[], (), None) }.unwrap();
+            let mut step = StepTicket::new(Step::new(StepId::reserve_after(0).unwrap().get(), &nodes, &[]).unwrap(), (), None);
             step.image = Some((&image, 42));
             assert_eq!(unsafe { step.post(&mut devices) }, Ok(1 + usize::from(gpu_accepts)));
             assert_eq!(image.get(), 0, "a peer acceptance does not complete the Program upload");
             if cancel { step.cancel(); }
-            let done = unsafe { step.poll(&mut devices) }.unwrap().unwrap();
+            unsafe { step.poll(&mut devices) }.unwrap();
+            let done = unsafe { step.retirement() }.unwrap();
             assert_eq!(done.succeeded(), !cancel && !fails);
             assert_eq!(image.get(), if done.succeeded() { 42 } else { 0 });
         }

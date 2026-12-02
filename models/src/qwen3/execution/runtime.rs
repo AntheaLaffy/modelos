@@ -245,15 +245,14 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn prepare_program_step(
         &mut self,
         phase: Phase,
-        batch: &'a [Work],
-        id: os_model::program::StepId,
+        step: modelos_core::step::Step<'a>,
         plan: (
             modelos_core::engine::policy::batch::BatchIntent<'_>,
             os_model::program::SlotLease<'a, 'a>,
         ),
         _checkout_worker_copy: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
-        self.prepare_program_step(phase, batch, id, plan)
+        self.prepare_program_step(phase, step, plan)
     }
     fn prepare(
         &mut self,

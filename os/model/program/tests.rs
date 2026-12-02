@@ -51,16 +51,7 @@ fn prepare<R>(id: StepId, resources: R) -> StepTicket<'static, R> {
         },
         after: 0,
     };
-    unsafe {
-        StepTicket::new(
-            id,
-            &[node],
-            &[],
-            resources,
-            None,
-        )
-        .unwrap()
-    }
+    StepTicket::new(crate::step::Step::new(id.get(), &[node], &[]).unwrap(), resources, None)
 }
 
 #[test]
@@ -93,20 +84,23 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     assert_eq!(unsafe { flight.post(&mut devices) }, Ok(0));
     assert!(slots.reserve().is_none());
     assert_eq!(unsafe { flight.post(&mut devices) }, Ok(1));
+    unsafe { flight.poll(&mut devices) }.unwrap();
     assert!(matches!(
-        unsafe { flight.poll(&mut devices) }.unwrap(),
+        unsafe { flight.retirement() },
         None
     ));
     assert_eq!(flight.busy().total(), 0);
     flight.cancel();
+    unsafe { flight.poll(&mut devices) }.unwrap();
     assert!(matches!(
-        unsafe { flight.poll(&mut devices) }.unwrap(),
+        unsafe { flight.retirement() },
         None
     ));
     assert_eq!(Rc::strong_count(&held), 2);
     ready.set(true);
     let mut devices: [&mut dyn Device; 1] = [&mut queue];
-    match unsafe { flight.poll(&mut devices) }.unwrap() {
+    unsafe { flight.poll(&mut devices) }.unwrap();
+    match unsafe { flight.retirement() } {
         Some(proof) if !proof.succeeded() => {
             assert_eq!(proof.id(), id);
             assert_eq!(proof.status(), Status::Cancelled);
@@ -116,8 +110,9 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     }
     assert!(slots.reserve().is_none());
     assert_eq!(flight.busy().total(), 41);
+    unsafe { flight.poll(&mut devices) }.unwrap();
     assert!(matches!(
-        unsafe { flight.poll(&mut devices) }.unwrap(),
+        unsafe { flight.retirement() },
         Some(proof) if !proof.succeeded()
     ));
     assert_eq!(flight.busy().total(), 41);
@@ -293,17 +288,19 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
         let serial = id.get();
         let step = unsafe {
             bound.prepare_step(
-                id, &nodes, &[], (), None,
+                crate::step::Step::open(id.get(), &[]).unwrap(), &nodes, None,
             )
         }.ok().unwrap();
         let mut flight = step;
         assert_eq!(unsafe { flight.post(&mut [&mut gpu]) }, Ok(1));
-        assert!(unsafe { flight.poll(&mut [&mut gpu]) }.unwrap().is_none());
+        unsafe { flight.poll(&mut [&mut gpu]) }.unwrap();
+        assert!(unsafe { flight.retirement() }.is_none());
         if index == 0 {
             assert!(slots.reserve().is_none());
         }
         unsafe { signal.get().write_volatile(91) };
-        let done = unsafe { flight.poll(&mut [&mut gpu]) }.unwrap().unwrap();
+        unsafe { flight.poll(&mut [&mut gpu]) }.unwrap();
+        let done = unsafe { flight.retirement() }.unwrap();
         assert_eq!(done.id(), serial);
         assert!(done.succeeded());
         gpu.clear_prepared().unwrap();
