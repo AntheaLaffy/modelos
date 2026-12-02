@@ -365,19 +365,10 @@ impl<'a> Expert<'a> {
     }
 }
 
-/// A worker owns its registered table exclusively through the last completion.
-pub struct ProductionKernels<'a, 'buffers> {
-    experts: &'a mut [Expert<'buffers>],
-}
-impl<'a, 'buffers> ProductionKernels<'a, 'buffers> {
-    pub fn new(experts: &'a mut [Expert<'buffers>]) -> Self {
-        Self { experts }
-    }
-}
-impl CpuKernels for ProductionKernels<'_, '_> {
+/// A worker borrows its Expert table through the last completion.
+impl<const N: usize> CpuKernels for [Expert<'_>; N] {
     fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         let job = self
-            .experts
             .get_mut(usize::try_from(args).map_err(|_| Error::Invalid)?)
             .ok_or(Error::Invalid)?;
         let first = rows.first as usize;

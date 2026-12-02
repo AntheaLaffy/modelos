@@ -9,10 +9,11 @@ extracts Q2 scratch capacity and layout from the unchanged production headers;
 no vendor geometry is repeated in Rust.
 
 `dispatch.rs` is the per-AP side: one `Assignment` per online worker core,
-holding that core's `CpuQueue<1>` device half and its `Expert` table, plus
+holding that core's `CpuQueue<1>` worker and a borrowed `CpuKernels` body, plus
 `poll(core)` for the AP loop and `online_workers()` for the owner's sizing.
 
-A worker owns a `ProductionKernels` table until its last completion. `Op::Cpu`
+Expert arrays implement `CpuKernels` directly; every AP uses the same borrowed
+kernel body and registration path until its last completion. `Op::Cpu`
 uses `Kernel` as its kernel ID and the table index as `args`. `Expert` operates
 on token rows; `GateUp` and `Down` operate on projection row ranges, with
 `QuantizeInput` and `QuantizeHidden` between phases. Every phase calls the same
@@ -49,7 +50,7 @@ limits; every-layer and full-model execution remain unqualified.
 `Kernel` (the six quantize/projection Ops), `Format`/`Layout` (byte spans and
 alignment from the admitted dimensions and the vendor ABI), `Expert` (one
 packed weight blob, input rows, exclusive scratch and output),
-`ProductionKernels` (the table `Op::Cpu` indexes through `args`), and
+the Expert array (the table `Op::Cpu` indexes through `args`), and
 `available()`. `dispatch::{Assignment, online_workers, poll}` is the AP side.
 
 ## Depends on

@@ -371,7 +371,7 @@ pub(crate) struct MtpWorker<'a> {
     /// and held until detach.
     lease: UnsafeCell<Option<gpu::copy::Lease<'a>>>,
     kernel: UnsafeCell<Option<MtpKernel<'a>>>,
-    assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>,
+    assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a>>>,
     stopping: Cell<bool>,
     published: Cell<bool>,
 }

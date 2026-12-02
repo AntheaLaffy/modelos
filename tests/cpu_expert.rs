@@ -2,7 +2,7 @@
 //! Host control using the role's exact Rust backend and vendor object.
 use modelos_core::{
     engine::{
-        cpu::{Expert, Format, Kernel, ProductionKernels},
+        cpu::{Expert, Format, Kernel},
         worker::{CpuKernels, CpuQueue},
     },
     step::{Device, Op, Posted, Producer, Release, Rows, Ticket},
@@ -91,12 +91,10 @@ fn main() {
     };
     let ticket = Ticket { step: 1, op: 0 };
     assert_eq!(owner.post(ticket, &op, &[]).unwrap(), Posted::Accepted);
-    let mut kernels = ProductionKernels::new(&mut jobs);
-    assert!(worker.run_one(&mut kernels));
+    assert!(worker.run_one(&mut jobs));
     let done = owner.poll().unwrap().unwrap();
     assert_eq!(done.ticket, ticket);
     done.result.unwrap();
-    drop(kernels);
     drop(jobs);
     let observed = raw(&output);
     let out = PathBuf::from(&args[7]);
@@ -135,7 +133,6 @@ fn main() {
         &mut hidden,
     )
     .unwrap()];
-    let mut kernels = ProductionKernels::new(&mut jobs);
     let mut partitions = 0u16;
     let mut submit = |kernel: Kernel, rows: Rows| {
         let ticket = Ticket {
@@ -150,7 +147,7 @@ fn main() {
             release: Release::NONE,
         };
         assert_eq!(owner.post(ticket, &op, &[]).unwrap(), Posted::Accepted);
-        assert!(worker.run_one(&mut kernels));
+        assert!(worker.run_one(&mut jobs));
         let done = owner.poll().unwrap().unwrap();
         assert_eq!(done.ticket, ticket);
         done.result.unwrap();
@@ -181,9 +178,9 @@ fn main() {
     }
     drop(submit);
     assert_eq!(partitions, 6);
-    let refused = kernels.run(Kernel::Down as u64, 1, Rows { first: 0, count: 1 });
+    let refused = jobs.run(Kernel::Down as u64, 1, Rows { first: 0, count: 1 });
     assert!(matches!(refused, core::task::Poll::Ready(Err(_))));
-    let refused = kernels.run(
+    let refused = jobs.run(
         Kernel::Down as u64,
         0,
         Rows {
@@ -192,7 +189,6 @@ fn main() {
         },
     );
     assert!(matches!(refused, core::task::Poll::Ready(Err(_))));
-    drop(kernels);
     drop(jobs);
     assert_eq!(raw(&hidden), full_hidden, "gate/up row partition");
     assert_eq!(raw(&output), expected, "down row partition");

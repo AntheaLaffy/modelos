@@ -5,7 +5,7 @@
 //! routed tokens in consecutive rows, one kernel call for all of them.
 //!
 //! Original IDs and weights retain token/rank order; the owner registers
-//! exclusive per-Expert output/scratch with ProductionKernels and retains all
+//! exclusive per-Expert output/scratch and retains all
 //! original Object leases through exact completion. This module neither
 //! recomputes routing nor combines arithmetic.
 #[cfg(all(feature = "kernel", target_os = "none"))]
@@ -109,7 +109,7 @@ pub(crate) unsafe fn gathered(
 ) -> Result<()> {
     use super::walk::MAX_ROWS;
     use modelos_core::engine::{
-        cpu::{Expert, ProductionKernels},
+        cpu::Expert,
         CpuKernels,
     };
     if window.width > 4096 || window.width != format.input || window.top_k == 0 {
@@ -147,7 +147,7 @@ pub(crate) unsafe fn gathered(
             job.set_routed_tokens(1);
         }
         let mut jobs = [job];
-        let core::task::Poll::Ready(result) = ProductionKernels::new(&mut jobs).run(
+        let core::task::Poll::Ready(result) = jobs.run(
             Kernel::Expert as u64,
             0,
             Rows {

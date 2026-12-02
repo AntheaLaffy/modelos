@@ -122,7 +122,7 @@ pub struct FlashContext<'a> {
     queues: [UnsafeCell<modelos_core::engine::CpuQueue<1>>; 1 + flash::walk::MAX_HELPERS],
     walks: [UnsafeCell<Option<flash::walk::Walk<'a>>>; 1 + flash::walk::MAX_HELPERS],
     assignments: [
-        UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>;
+        UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a>>>;
         1 + flash::walk::MAX_HELPERS
     ],
     helper_scratch: UnsafeCell<Option<modelos_core::memory::MemoryRegion<modelos_core::memory::CoherentRam>>>,

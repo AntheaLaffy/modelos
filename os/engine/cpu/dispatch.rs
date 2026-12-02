@@ -2,8 +2,7 @@
 //! Typed production CPU ownership on the boot's existing APs.
 //!
 //! One owner CPU port aggregates the existing per-AP SPSC rings. Registry
-//! entries name only this concrete production backend, never arbitrary code.
-use super::{Expert, ProductionKernels};
+//! entries borrow the same kernel interface through their stop acknowledgement.
 use crate::platform::processor::{CPUS, MAX_CPUS};
 use crate::{
     engine::{CpuDevice, CpuKernels, CpuQueue, Worker},
@@ -20,57 +19,28 @@ const LIVE: u32 = 1;
 const STOPPING: u32 = 2;
 const STOPPED: u32 = 3;
 
-/// What an AP's ring runs: the production Expert kernels over a registered
-/// table, or a model's own CPU kernels in storage the owner retains exactly as
-/// it retains the queue (Flash's per-layer walk).
-enum Backend<'queue, 'buffers> {
-    Production(ProductionKernels<'queue, 'buffers>),
-    Model(&'queue mut dyn CpuKernels),
-}
-
 /// Storage provisioned by the owner and exclusively consumed by one AP.
 /// Several Instances may register disjoint rings on that same AP.
 /// Queue, registered Experts and their buffers remain borrowed until the AP
 /// acknowledges stop. The owner reads only atomic state/receipt fields.
-pub struct Assignment<'queue, 'buffers> {
-    context: UnsafeCell<(Worker<'queue, 1>, Backend<'queue, 'buffers>)>,
+pub struct Assignment<'queue> {
+    context: UnsafeCell<(Worker<'queue, 1>, &'queue mut dyn CpuKernels)>,
     state: AtomicU32,
     observed_core: AtomicU32,
     completed: AtomicUsize,
     // Intrusive membership needs no separate allocation. The owner initializes
     // this link before publishing; only the assigned AP unlinks registrations.
-    next: AtomicPtr<Assignment<'static, 'static>>,
+    next: AtomicPtr<Assignment<'static>>,
 }
 // Safety: only the uniquely registered AP accesses context. Publication and
 // stop acknowledgement bound its lifetime; all owner-visible fields are atomic.
-unsafe impl Sync for Assignment<'_, '_> {}
+unsafe impl Sync for Assignment<'_> {}
 
-static ASSIGNED: [AtomicPtr<Assignment<'static, 'static>>; MAX_CPUS] =
+static ASSIGNED: [AtomicPtr<Assignment<'static>>; MAX_CPUS] =
     [const { AtomicPtr::new(ptr::null_mut()) }; MAX_CPUS];
 
-impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
-    /// Split the same existing queue into an owner port and a typed AP body.
-    /// Each AP's table must borrow its own disjoint mutable scratch/output.
-    pub fn new(
-        queue: &'queue mut CpuQueue<1>,
-        experts: &'queue mut [Expert<'buffers>],
-    ) -> Result<(CpuDevice<'queue, 1>, Self)> {
-        let (device, worker) = queue.split()?;
-        Ok((
-            device,
-            Self {
-                context: UnsafeCell::new((
-                    worker,
-                    Backend::Production(ProductionKernels::new(experts)),
-                )),
-                state: AtomicU32::new(NEW),
-                observed_core: AtomicU32::new(u32::MAX),
-                completed: AtomicUsize::new(0),
-                next: AtomicPtr::new(ptr::null_mut()),
-            },
-        ))
-    }
-    /// The same split for a model's own CPU kernels (`Backend::Model`).
+impl<'queue> Assignment<'queue> {
+    /// Split a ring into the owner port and its borrowed AP kernel body.
     pub fn with_kernels(
         queue: &'queue mut CpuQueue<1>,
         kernels: &'queue mut dyn CpuKernels,
@@ -79,7 +49,7 @@ impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
         Ok((
             device,
             Self {
-                context: UnsafeCell::new((worker, Backend::Model(kernels))),
+                context: UnsafeCell::new((worker, kernels)),
                 state: AtomicU32::new(NEW),
                 observed_core: AtomicU32::new(u32::MAX),
                 completed: AtomicUsize::new(0),
@@ -103,7 +73,7 @@ impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
         self.state
             .compare_exchange(NEW, LIVE, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Error::State)?;
-        let pointer = self as *const Self as *mut Assignment<'static, 'static>;
+        let pointer = self as *const Self as *mut Assignment<'static>;
         // The serialized owner prepends; the AP may concurrently remove a
         // stopped head. Retry that race without touching any other ring.
         let mut head = ASSIGNED[slot].load(Ordering::Acquire);
@@ -165,7 +135,7 @@ pub unsafe fn poll(core: u32) -> bool {
     if pointer.is_null() {
         return false;
     }
-    let mut previous: *mut Assignment<'static, 'static> = ptr::null_mut();
+    let mut previous: *mut Assignment<'static> = ptr::null_mut();
     while !pointer.is_null() {
         let assignment = &*pointer;
         let next = assignment.next.load(Ordering::Acquire);
@@ -190,10 +160,7 @@ pub unsafe fn poll(core: u32) -> bool {
             assignment.state.store(STOPPED, Ordering::Release);
         } else {
             let (worker, kernels) = &mut *assignment.context.get();
-            let ran = match kernels {
-                Backend::Production(kernels) => worker.run_one(kernels),
-                Backend::Model(kernels) => worker.run_one(&mut **kernels),
-            };
+            let ran = worker.run_one(&mut **kernels);
             if ran {
                 assignment.observed_core.store(core, Ordering::Release);
                 assignment.completed.fetch_add(1, Ordering::Release);
@@ -208,7 +175,7 @@ pub unsafe fn poll(core: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::Rows;
+    use crate::engine::{cpu::Expert, Rows};
 
     #[test]
     fn a_published_assignment_holds_its_ring_until_the_stop_is_acknowledged() {
@@ -220,7 +187,7 @@ mod tests {
         let core = 1;
         let mut queue = CpuQueue::<1>::new();
         let mut experts: [Expert<'_>; 0] = [];
-        let (_device, assignment) = Assignment::new(&mut queue, &mut experts).unwrap();
+        let (_device, assignment) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
         assert!(!unsafe { poll(core) }, "no Assignment published yet");
         unsafe { assignment.publish(core).unwrap() };
         assert!(unsafe { poll(core) }, "a live Assignment keeps the AP here");
@@ -318,9 +285,9 @@ mod tests {
         let mut ea: [Expert<'_>; 0] = [];
         let mut eb: [Expert<'_>; 0] = [];
         let mut ec: [Expert<'_>; 0] = [];
-        let (_, a) = Assignment::new(&mut qa, &mut ea).unwrap();
-        let (_, b) = Assignment::new(&mut qb, &mut eb).unwrap();
-        let (_, c) = Assignment::new(&mut qc, &mut ec).unwrap();
+        let (_, a) = Assignment::with_kernels(&mut qa, &mut ea).unwrap();
+        let (_, b) = Assignment::with_kernels(&mut qb, &mut eb).unwrap();
+        let (_, c) = Assignment::with_kernels(&mut qc, &mut ec).unwrap();
         unsafe {
             a.publish(core).unwrap();
             b.publish(core).unwrap();
@@ -355,7 +322,7 @@ mod tests {
         let core = 4;
         let mut base_queue = CpuQueue::<1>::new();
         let mut base_experts: [Expert<'_>; 0] = [];
-        let (_, base) = Assignment::new(&mut base_queue, &mut base_experts).unwrap();
+        let (_, base) = Assignment::with_kernels(&mut base_queue, &mut base_experts).unwrap();
         unsafe {
             base.publish(core).unwrap();
         }
@@ -372,7 +339,7 @@ mod tests {
             for _ in 0..256 {
                 let mut queue = CpuQueue::<1>::new();
                 let mut experts: [Expert<'_>; 0] = [];
-                let (_, registration) = Assignment::new(&mut queue, &mut experts).unwrap();
+                let (_, registration) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
                 if unsafe { registration.publish(core) }.is_err() {
                     break;
                 }
