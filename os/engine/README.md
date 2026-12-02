@@ -5,6 +5,8 @@ selects a catalogue source token, and `load` without a registered Instance
 selects the published Image by name or key. The one activation owner forks
 that retained source into its existing stages, creates a fresh registry
 Instance and publishes the operation Ready only at the actual binding fence.
+Image outcome handling calls that same queue's methods directly, with each
+access serialized by the existing engine owner.
 The growable retained-owner table moves handles whose referents remain in
 their original pinned frames; it does not clone resources or limit runtime
 activations to the number of catalogue entries. The first physical agent

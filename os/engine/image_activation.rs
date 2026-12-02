@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Engine consumes Image outcomes; registry and text publication stay here.
 use crate::{Error, Policy, Result};
+use super::owner::loading::{self, QUEUE};
 /// Retained stage owners, park/wake and exact fenced binding publication:
 /// the Instance placement lifecycle over an Image's stages.
 mod lifecycle;
@@ -19,7 +20,7 @@ pub(super) use owner::PrefixCache;
 /// The returned identity is still Activating until its real binding fences.
 pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
     let key = registration.description.key;
-    super::owner::loading::publish(registration.source, key, registration.name)?;
+    (&mut *core::ptr::addr_of_mut!(QUEUE)).publish(registration.source, key, registration.name)?;
     if let Some(instance) = registration.instance {
         return Ok(instance);
     }
@@ -30,7 +31,7 @@ pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
         }
     }
     match registration.operation {
-        Some(operation) => super::owner::loading::register(
+        Some(operation) => (&mut *core::ptr::addr_of_mut!(QUEUE)).register(
             operation,
             &registration.description,
             registration.native,
@@ -74,7 +75,6 @@ unsafe fn fail_placement(instance: u64, error: Error) {
 /// Engine alone selects/starts queued creation. Image only accepts that one
 /// source/operation input; a failed owner continues holding accepted device work.
 pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
-    use super::owner::loading;
     use crate::image::activation::registration::CreationState;
     match images.creation_state() {
         CreationState::Catalogue => return false,
@@ -85,8 +85,8 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
             if current.is_some_and(|id| {
                 loading::load_operation(id).is_ok_and(|op| op.state == loading::State::Failed)
             }) {
-                if let Some(next) = loading::next() {
-                    loading::fail(next.operation, Error::Engine);
+                if let Some(next) = (&*core::ptr::addr_of!(QUEUE)).next() {
+                    let _ = (&mut *core::ptr::addr_of_mut!(QUEUE)).fail(next.operation, Error::Engine);
                     return true;
                 }
             }
@@ -151,14 +151,14 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
         }
         return true;
     }
-    let Some(operation) = loading::next() else {
+    let Some(operation) = (&*core::ptr::addr_of!(QUEUE)).next() else {
         return false;
     };
-    if loading::begin(operation.operation).is_err() {
+    if (&mut *core::ptr::addr_of_mut!(QUEUE)).begin(operation.operation).is_err() {
         return false;
     }
     if let Err(error) = images.create(operation.source, operation.operation) {
-        loading::fail(operation.operation, error);
+        let _ = (&mut *core::ptr::addr_of_mut!(QUEUE)).fail(operation.operation, error);
     }
     true
 }
@@ -183,16 +183,16 @@ pub(crate) unsafe fn consume(images: &mut owner::Owner) -> bool {
         changed = true;
     }
     if let Some(operation) = images.completed_creation() {
-        let result = super::owner::loading::complete(operation);
+        let result = (&mut *core::ptr::addr_of_mut!(QUEUE)).complete(operation);
         if let Err(error) = result {
-            super::owner::loading::fail(operation, error);
+            let _ = (&mut *core::ptr::addr_of_mut!(QUEUE)).fail(operation, error);
         }
         images.creation_completed(result);
         changed = true;
     }
     if let Some(failure) = images.creation_failure() {
         if let Some(operation) = failure.operation {
-            super::owner::loading::fail(operation, failure.error);
+            let _ = (&mut *core::ptr::addr_of_mut!(QUEUE)).fail(operation, failure.error);
         } else if let Some(instance) = failure.instance {
             if let Ok(owner) = super::owner::registry::get(instance) {
                 owner.fail_model_placement(failure.error);

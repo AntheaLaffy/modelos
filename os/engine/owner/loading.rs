@@ -193,11 +193,8 @@ impl Queue {
     }
 }
 
-static mut QUEUE: Queue = Queue::new();
-/// All ports below are serialized by the same owner core as the registry.
-pub(crate) unsafe fn publish(source: u64, key: u64, name: &'static [u8]) -> Result<()> {
-    (&mut *core::ptr::addr_of_mut!(QUEUE)).publish(source, key, name)
-}
+/// Access is serialized by the same owner core as the registry.
+pub(in crate::engine) static mut QUEUE: Queue = Queue::new();
 pub fn post_image_copy(
     source: Option<u64>,
     class: Option<crate::engine::policy::schedule::Class>,
@@ -216,26 +213,4 @@ pub fn load_image(select: Select<'_>) -> Result<Operation> {
 }
 pub fn load_operation(id: u64) -> Result<Operation> {
     unsafe { (&*core::ptr::addr_of!(QUEUE)).get(id) }
-}
-pub(crate) unsafe fn next() -> Option<Operation> {
-    (&*core::ptr::addr_of!(QUEUE)).next()
-}
-pub(crate) unsafe fn begin(id: u64) -> Result<()> {
-    (&mut *core::ptr::addr_of_mut!(QUEUE)).begin(id)
-}
-pub(crate) unsafe fn register(
-    id: u64,
-    envelope: &crate::image::Envelope,
-    publishes_prefix: bool,
-    name: &[u8],
-    weights: u64,
-    policy: Policy,
-) -> Result<u64> {
-    (&mut *core::ptr::addr_of_mut!(QUEUE)).register(id, envelope, publishes_prefix, name, weights, policy)
-}
-pub(crate) unsafe fn complete(id: u64) -> Result<()> {
-    (&mut *core::ptr::addr_of_mut!(QUEUE)).complete(id)
-}
-pub(crate) unsafe fn fail(id: u64, error: Error) {
-    let _ = (&mut *core::ptr::addr_of_mut!(QUEUE)).fail(id, error);
 }

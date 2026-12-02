@@ -17,6 +17,9 @@ yet; the boot advertises it (root `README.md`) and nothing hides it.
 `registry.rs` is the Instance table: `Info` (id, Image, state, live) and the
 state codes `admit` and the boot report.
 
+`loading::QUEUE` holds the activation operations. Image outcome handling calls
+its original methods directly; all access stays on the serialized owner core.
+
 ## Public interface
 
 `owner::Gpu`, the re-exported `Gpu` Step engine, and its
