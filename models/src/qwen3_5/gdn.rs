@@ -202,16 +202,6 @@ impl Mtp {
     }
 }
 
-/// One real Request in a verification window. `previous` is the number of
-/// already published inputs in its prior window (1-based), or None after
-/// ordinary prefill/restore. The owner stages matching convolution indices,
-/// GDN temporal indices, accepted counts and query offsets from the same lease.
-#[derive(Clone, Copy)]
-pub struct MtpRequest {
-    pub slot: u32,
-    pub tokens: u32,
-    pub previous: Option<u32>,
-}
 /// Original SG convolution plus original fused MTP GDN recurrence. The SG
 /// convolution runs serially for each Request's candidate tokens; each compact
 /// history is saved by an ordered copy. This retains the original SG layout
@@ -221,11 +211,10 @@ pub struct MtpVerification<'a, 'r> {
     pub convolution: Specialization,
     pub recurrence: Mtp,
     pub programs: [u32; 2],
-    pub requests: &'r [MtpRequest],
+    pub requests: &'r [super::forward::Request],
     pub conv: ConvolutionBuffers<'a>,
     /// [source convolution slot, temporal column, original history cell].
     pub histories: MappedRange<'a>,
-    pub recurrent_slots: u32,
     pub gdn: MtpBuffers<'a>,
 }
 impl MtpVerification<'_, '_> {
@@ -309,9 +298,9 @@ impl MtpVerification<'_, '_> {
         };
         // Restore all old selections before replacing any history bank.
         for q in self.requests {
-            if let Some(n) = q.previous {
+            if q.previous != 0 {
                 sink(Command::Copy {
-                    source: history(q.slot, n - 1)?,
+                    source: history(q.slot, q.previous - 1)?,
                     destination: b.state.address() + q.slot as u64 * cell,
                     bytes: cell as u32,
                 })?;

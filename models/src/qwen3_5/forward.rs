@@ -446,22 +446,6 @@ impl Wave<'_, '_> {
                     }
                     .build(&mut *sink)?;
                 } else if let Some(v) = self.inputs.verification {
-                    let mut requests = [super::gdn::MtpRequest {
-                        slot: 0,
-                        tokens: 0,
-                        previous: None,
-                    }; 16];
-                    for (r, input) in requests.iter_mut().zip(v.requests) {
-                        *r = super::gdn::MtpRequest {
-                            slot: input.slot,
-                            tokens: input.tokens,
-                            previous: if input.previous == 0 {
-                                None
-                            } else {
-                                Some(input.previous)
-                            },
-                        };
-                    }
                     layers::gated_delta_verification(
                         m,
                         s,
@@ -469,10 +453,8 @@ impl Wave<'_, '_> {
                         [conv, recurrent],
                         self.inputs.gdn_indices,
                         v,
-                        &requests[..v.requests.len()],
                         self.state_layout
                             .convolution_histories(m.schema(), i, self.state)?,
-                        self.state_layout.recurrent_slots(),
                         &mut *sink,
                     )?;
                 } else {
@@ -624,14 +606,15 @@ impl Wave<'_, '_> {
             "feed_forward" => self.feed_forward(layer, [v(0)?, v(1)?], prompt.is_some(), sink),
             "final_norm" => self.final_norm([v(0)?, v(1)?], o.get(2).map(|_| v(2)).transpose()?, sink),
             "draft" => self.draft_block(sink),
-            "sample" => match (&self.round, prompt) {
-                (Round::Draft { .. }, _) => self.draft_sample(sink),
-                (_, Some((plan, _))) => {
-                    prompt::gather_head(self.model, s, plan, &mut *sink)?;
-                    self.sample_hidden(&s.sample()?, v(1)?, sink)
-                }
-                _ => self.sample_hidden(s, v(0)?, sink),
-            },
+            "sample" if s.layout().is_prompt() => {
+                let sequences = prompt.map_or(1, |(plan, _)| plan.shape().sequences);
+                let tails = (0..sequences).map(|i| {
+                    prompt.map_or(self.inputs.summary.rows - 1, |(plan, _)| plan.last_row(i))
+                });
+                prompt::gather_head(self.model, s, tails, &mut *sink)?;
+                self.sample_hidden(&s.sample()?, s.get(B::HeadHidden)?, sink)
+            }
+            "sample" => self.sample_hidden(s, v(0)?, sink),
             _ => Err(Error::Invalid),
         }
     }

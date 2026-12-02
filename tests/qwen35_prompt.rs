@@ -475,7 +475,7 @@ fn exercise(record: bool, whole: bool) {
             println!("tokens={tokens} requests={requests} original_GDN_parallel_common_sequence_bytes={} push_words={} roots={}; EMULATED upload/data/MMU/fences",r.bytes,r.words,r.roots);
         }
         let mut gathered = Vec::new();
-        prompt::gather_head(&model, &scratch, &plan, &mut |c| {
+        prompt::gather_head(&model, &scratch, (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
             if let Command::Copy {
                 source,
                 destination,
@@ -674,6 +674,42 @@ fn exercise(record: bool, whole: bool) {
                 }
             );
             println!("whole_prompt tokens={tokens} physical_rows={rows} requests={requests} kernels={kernels} copies={copies} attention_blocks={} original_parallel_layers={prefill_layers} original_TMA_quantizers={tma_quantizers}; metadata/math EMULATED",summary.blocks);
+            // MTP priming samples the last live hidden row, even when its
+            // matrix has padded rows. It uses the same one-row head storage.
+            let draft = forward::Wave {
+                scratch: Scratch::bind_prompt(
+                    &model, rows, 1, 1,
+                    MappedRange::new(&workspace, 0, maximum.bytes()),
+                ).unwrap(),
+                round: forward::Round::Draft {
+                    ids: inputs.ids,
+                    hidden: full.scratch.get(B::MtpTarget).unwrap(),
+                },
+                initialize_slots: &[],
+                ..full
+            };
+            let hidden = draft.scratch.get(B::Hidden).unwrap();
+            let head = draft.scratch.get(B::HeadHidden).unwrap();
+            let mut gathers = Vec::new();
+            let mut picks = 0;
+            hybrid_input::walk_mask(
+                &draft, 1 << modelos_models::qwen3_5::arch::segment::DECODE_SAMPLE,
+                |op, layer, operands| draft.lower(op, layer, operands, &mut |command| {
+                    match command {
+                        Command::Copy { source, destination, bytes }
+                            if hidden.address() <= source
+                                && source < hidden.address() + hidden.bytes()
+                                && destination == head.address() => {
+                            gathers.push((source, destination, bytes));
+                        }
+                        Command::Kernel(k) if k.op == Op::ArgMax => picks += 1,
+                        _ => {}
+                    }
+                    Ok(())
+                }),
+            ).unwrap();
+            assert_eq!(gathers, [(hidden.address() + u64::from(tokens - 1) * 10240, head.address(), 10240)]);
+            assert_eq!((draft.scratch.sample().unwrap().rows(), picks), (1, 1));
         }
     }
     // Ragged live rows gather actual sequence tails and clear the thirteen
@@ -707,7 +743,7 @@ fn exercise(record: bool, whole: bool) {
     let head = scratch.sample().unwrap();
     assert_eq!(head.rows(), 16);
     let mut copies = Vec::new();
-    prompt::gather_head(&model, &scratch, &plan, &mut |c| {
+    prompt::gather_head(&model, &scratch, (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
         let Command::Copy {
             source,
             destination,

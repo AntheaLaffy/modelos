@@ -416,9 +416,7 @@ pub(super) fn gated_delta_verification<'a>(
     state: [MappedRange<'a>; 2],
     indices: MappedRange<'a>,
     tables: super::forward::Verification<'a>,
-    requests: &[gdn::MtpRequest],
     histories: MappedRange<'a>,
-    recurrent_slots: u32,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
     gated_delta_projections(model, s, w, true, sink)?;
@@ -432,7 +430,7 @@ pub(super) fn gated_delta_verification<'a>(
         convolution,
         recurrence,
         programs: [programs[0], program],
-        requests,
+        requests: tables.requests,
         conv: gdn::ConvolutionBuffers {
             projected_qkvz: s.get(B::Packed)?,
             projected_ba: s.get(B::GateBa)?,
@@ -445,7 +443,6 @@ pub(super) fn gated_delta_verification<'a>(
             a: s.get(B::A)?,
         },
         histories,
-        recurrent_slots,
         gdn: gdn::MtpBuffers {
             mixed_qkv: s.get(B::Qkv)?,
             a: s.get(B::A)?,

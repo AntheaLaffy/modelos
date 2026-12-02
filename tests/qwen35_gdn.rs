@@ -278,7 +278,8 @@ fn original_mtp_verification_uses_fresh_parameters_and_owned_temporal_state() {
 fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overwrite() {
     use modelos_models::qwen3_5::{
         commands::Command,
-        gdn::{ConvolutionBuffers, Mtp, MtpBias, MtpBuffers, MtpRequest, MtpVerification},
+        forward::Request,
+        gdn::{ConvolutionBuffers, Mtp, MtpBias, MtpBuffers, MtpVerification},
     };
     let f = fixture();
     let bytes = recipe::matrix();
@@ -318,15 +319,15 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     // Row order deliberately differs from lease order; a previous short
     // accepted prefix must not be replaced by a later rejected candidate.
     let requests = [
-        MtpRequest {
+        Request {
             slot: 1,
             tokens: 3,
-            previous: Some(2),
+            previous: 2,
         },
-        MtpRequest {
+        Request {
             slot: 0,
             tokens: 2,
-            previous: Some(1),
+            previous: 1,
         },
     ];
     let verification = MtpVerification {
@@ -354,7 +355,6 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
             a,
         },
         histories,
-        recurrent_slots: 7,
         gdn: MtpBuffers {
             mixed_qkv: qkv,
             a,
@@ -370,7 +370,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
             output,
         },
     };
-    #[derive(Debug)]
+    #[derive(Debug, PartialEq)]
     enum Event {
         Copy(u64, u64, u32),
         Kernel(u32, [u32; 3], Vec<u8>),
@@ -465,4 +465,21 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         }
         _ => panic!("one fused recurrence follows all candidate histories"),
     }
+
+    // A freshly prefetched/restored Request uses the same record with no
+    // previous window. Only that Request's initial restore disappears.
+    let mut fresh = requests;
+    fresh[1].previous = 0;
+    let mut fresh_events = Vec::new();
+    MtpVerification { requests: &fresh, ..verification }
+        .build(&Recipe::parse(&bytes).unwrap(), |c| {
+            fresh_events.push(match c {
+                Command::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),
+                Command::Kernel(k) => Event::Kernel(k.program, k.grid, k.parameters.to_vec()),
+            });
+            Ok(())
+        })
+        .unwrap();
+    events.remove(1);
+    assert_eq!(fresh_events, events);
 }

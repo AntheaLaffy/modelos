@@ -461,26 +461,6 @@ impl Wave<'_, '_> {
         )?;
         Ok(())
     }
-    pub(super) fn draft_sample(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
-        use super::workspace::Buffer as B;
-        let wave = self;
-        let f = wave.model.facts();
-        let s = &wave.scratch;
-        if s.layout().is_prompt() {
-            // Only the last known-input row proposes a token. Keep all of
-            // its causal KV writes, then gather that row into the original
-            // one-request head scratch rather than sample every prompt row.
-            let row = u64::from(f.hidden) * 2;
-            sink(Command::Copy {
-                source: s.get(B::Hidden)?.address() + u64::from(wave.inputs.summary.rows - 1) * row,
-                destination: s.get(B::HeadHidden)?.address(),
-                bytes: row as u32,
-            })?;
-            wave.sample_hidden(&s.sample()?, s.get(B::HeadHidden)?, sink)
-        } else {
-            wave.sample_hidden(s, s.get(B::Hidden)?, sink)
-        }
-    }
 }
 #[cfg(test)]
 mod descriptor_tests {

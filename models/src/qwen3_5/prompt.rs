@@ -65,31 +65,31 @@ pub(super) fn clear(
     }
     Ok(())
 }
-/// Gather each actual prompt tail after final normalization. These are
+/// Gather each live sequence tail after final normalization. These are
 /// ordinary ordered CE copies before the existing1/16-row head, not a new
 /// kernel or Request. The owner keeps source/target/zero views through that
 /// same Step; argument construction alone grants no data visibility.
 pub fn gather_head(
     model: &Model<'_>,
     scratch: &Scratch<'_>,
-    plan: &super::prompt_tables::Plan,
+    tails: impl ExactSizeIterator<Item = u32>,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
     let layout = scratch.layout();
-    let shape = plan.shape();
+    let sequences = tails.len() as u64;
     let row = (model.facts().hidden as u64) * 2;
     let source = scratch.get(B::Hidden)?;
     let target = scratch.get(B::HeadHidden)?;
-    for i in 0..shape.sequences {
+    for (i, tail) in tails.enumerate() {
         sink(Command::Copy {
-            source: source.address() + plan.last_row(i) as u64 * row,
+            source: source.address() + u64::from(tail) * row,
             destination: target.address() + i as u64 * row,
             bytes: row as u32,
         })?;
     }
     clear(
-        target.address() + shape.sequences as u64 * row,
-        (layout.sample_rows() - shape.sequences) as u64 * row,
+        target.address() + sequences * row,
+        (u64::from(layout.sample_rows()) - sequences) * row,
         scratch.get(B::Zeros)?,
         sink,
     )
