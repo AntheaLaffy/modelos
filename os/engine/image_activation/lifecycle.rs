@@ -50,47 +50,52 @@ fn native_vram_claim(
 /// about two Images' code, one record per module.
 const RECORD_RESERVE: usize = 64;
 
-#[must_use = "Retain all source, payload, mapping and compiler pins through final users or reset"]
-pub struct Completed {
-    image: Activation,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Down {
+    Draining,
+    Pressure,
+    Evicting,
+    Retiring,
+}
+#[must_use = "Retain every original stage owner through its final users or reset"]
+pub struct Resident {
+    pub(crate) suspended: Option<super::owner::suspended::Suspension>,
+    pub(crate) request: crate::step::PlacementRequest,
+    pub(crate) image: Activation,
     pub(crate) source: u64,
-    body: Option<Body>,
-    upload: Option<Upload<'static>>,
-    code: Option<Code<'static>>,
-    graph: Option<Graph>,
-    resources: Option<Resources<'static>>,
-    acceptance: Option<Acceptance>,
-    channel: Option<crate::gpu::device::channels::Taken<'static>>,
-    evicting_ram: bool,
+    pub(crate) body: Option<Body>,
+    pub(crate) upload: Option<Upload<'static>>,
+    pub(crate) code: Option<Code<'static>>,
+    pub(crate) graph: Option<Graph>,
+    pub(crate) resources: Option<Resources<'static>>,
+    pub(super) acceptance: Option<Acceptance>,
+    pub(crate) channel: Option<crate::gpu::device::channels::Taken<'static>>,
+    pub(super) down: Option<Down>,
     /// RAM the stages held when pressure evicted them: what this Image's
     /// wake needs back, held for it only once its wake starts
     /// (`Retained::write_holds`). Zero while resident.
-    wake_ram: u64,
+    pub(crate) wake_ram: u64,
     /// A live pool giving chunks back (`shrink_pool`): the chunks it keeps,
     /// and whether the tier has stopped naming the rest.
-    shrinking: Option<(usize, bool)>,
-    pressure: bool,
-    /// A failed owner pass reset the Instance: it parks once drained.
-    draining: bool,
-    retiring: bool,
+    pub(super) shrinking: Option<(usize, bool)>,
     /// Channel metadata the retired stages held, for the rebuild after an
     /// `unload`, whose detached channel is bare (`Gpu::released`).
-    released_meta: Option<(u32, u32, Option<crate::gpu::bootstrap::topology::Compute>)>,
+    pub(super) released_meta: Option<(u32, u32, Option<crate::gpu::bootstrap::topology::Compute>)>,
     /// A first activation the RAM budget deferred (`Retained::keep`): no
     /// stage ever ran and no channel was taken; its wake takes a fresh one,
     /// as a first activation does.
-    unbound: bool,
-    growth: Option<ReservedState>,
-    growing: bool,
-    state_tokens: u32,
-    growth_attempt: Option<(u64, u64, u64, u64, u64)>,
+    pub(super) unbound: bool,
+    pub(crate) growth: Option<ReservedState>,
+    pub(super) growing: bool,
+    pub(crate) state_tokens: u32,
+    pub(super) growth_attempt: Option<(u64, u64, u64, u64, u64)>,
     /// A growth whose KV found no backing: the tokens and bytes it asks
     /// the one reclaim path for (`Retained::grow_room`) until a retry,
     /// once the free memory or the demand changed, reserves it.
-    growth_wait: Option<(u32, u64)>,
-    operation: Option<crate::step::PlacementRequest>,
-    next: u64,
-    instance: u64,
+    pub(super) growth_wait: Option<(u32, u64)>,
+    pub(super) operation: Option<crate::step::PlacementRequest>,
+    pub(crate) next: u64,
+    pub(crate) instance: u64,
 }
 /// A graph Image's loaded parts: its body, its arenas mapped for the GPU in
 /// place, and the program list its Code reads. They stand where a native
@@ -178,15 +183,14 @@ impl Graph {
         Ok(true)
     }
 }
-impl Completed {
+impl Resident {
     /// Parked or fully evicted with nothing in flight: the one activation
     /// pipeline wakes it over whatever its park retained (`take_wake`).
-    fn wakeable(&self) -> bool {
-        !self.draining
-            && self.shrinking.is_none()
-            && !self.evicting_ram
-            && !self.pressure
-            && !self.retiring
+    pub(crate) fn wakeable(&self) -> bool {
+        if let Some(pause) = &self.suspended {
+            return pause.ready(self);
+        }
+        self.down.is_none() && self.shrinking.is_none()
             && self.operation.is_none()
             // A growth that keeps the weights mapped wakes over them
             // (`growth_keeps_weights`, `Upload::rejoin`).
@@ -209,14 +213,6 @@ impl Completed {
         engine: &crate::engine::Gpu<'_>,
     ) -> bool {
         engine.native.is_none() && acceptance.is_prepared() && !acceptance.has_binding()
-    }
-    /// End model-private borrows once before the original asynchronous stage
-    /// retirement. Later passes can run after Code has already been retired.
-    pub(crate) fn begin_retirement(retiring: &mut bool, retire_views: impl FnOnce()) {
-        if !*retiring {
-            retire_views();
-            *retiring = true;
-        }
     }
     /// Retain the same original owners, without copying or reconstructing
     /// them. A native Image retains its tensor Upload; a graph Image retains
@@ -248,7 +244,7 @@ impl Completed {
     /// evicted Image is: its Image with the reader returned, no stage, no
     /// channel (`unbound`), and `need`, the RAM its body reads into, held
     /// back for its wake (`Retained::write_holds`).
-    fn deferred(image: Activation, source: u64, instance: u64, need: u64, next: u64) -> Self {
+    pub(crate) fn deferred(image: Activation, source: u64, instance: u64, need: u64, next: u64) -> Self {
         Self {
             image,
             source,
@@ -259,12 +255,11 @@ impl Completed {
             resources: None,
             acceptance: None,
             channel: None,
-            evicting_ram: false,
+            suspended: None,
+            request: crate::step::PlacementRequest { ticket: 0, resident: true },
+            down: None,
             wake_ram: need,
             shrinking: None,
-            pressure: false,
-            draining: false,
-            retiring: false,
             released_meta: None,
             unbound: true,
             growth: None,
@@ -278,7 +273,7 @@ impl Completed {
         }
     }
     fn park_needs_ram(&self) -> bool {
-        if self.pressure
+        if matches!(self.down, Some(Down::Pressure | Down::Evicting))
             || self.growing
             || self.acceptance.is_some()
             || !self.operation.is_some_and(|request| !request.resident)
@@ -319,28 +314,27 @@ impl Completed {
         let prefix_progress = instance.engine.service_prefix(
             space,
             maps,
-            self.pressure || instance.state() == crate::InstanceState::Retired,
+            matches!(self.down, Some(Down::Pressure | Down::Evicting)) || instance.state() == crate::InstanceState::Retired,
         )?;
-        if self.draining {
+        if self.down == Some(Down::Draining) {
             if instance.state() == crate::InstanceState::Drained
                 && !instance.holds_requests()
                 && !instance.step_in_flight()
             {
                 instance.park()?;
-                self.pressure = true;
-                self.draining = false;
+                self.down = Some(Down::Pressure);
             } else if instance.state() == crate::InstanceState::Retired {
-                self.draining = false;
+                self.down = None;
             }
         }
-        if !self.evicting_ram && !self.pressure && !self.retiring {
+        if matches!(self.down, None | Some(Down::Draining)) {
             self.map_pool(space);
             if self.operation.is_none() && !self.growing {
                 let boundary = at_step_boundary(instance.step_in_flight(), instance.state());
                 self.shrink_pool(space, boundary, instance.engine.serial)?;
             }
         }
-        if self.evicting_ram {
+        if self.down == Some(Down::Evicting) {
             if instance.engine.prefix.enabled() {
                 return Ok(true);
             }
@@ -435,7 +429,7 @@ impl Completed {
         // -> `State`), which is `code=3 phase=resources` /
         // `code=3 phase=acceptance` in the activation runs. Latch the actual
         // admission, so an admitted retirement runs to completion.
-        if self.retiring
+        if self.down == Some(Down::Retiring)
             || (self.operation.is_none()
                 && (self
                     .acceptance
@@ -449,13 +443,14 @@ impl Completed {
             // own, and this pass runs before the scene's `load`. Build on
             // the engine's own last serial, which every earlier activation
             // used, so no retirement step reuses a submitted id.
-            Self::begin_retirement(&mut self.retiring, || {
+            if self.down != Some(Down::Retiring) {
                 // Parked Code already ended these views. A live Code must
                 // release them before Resources unmaps their actual backing.
                 if let Some(model) = self.code.as_ref().and_then(|code| code.model().ok()) {
                     model.retire();
                 }
-            });
+                self.down = Some(Down::Retiring);
+            }
             // The four stages know this Instance's queue id, RM handle and
             // compute geometry; the engine's own detached channel does not.
             // Capture them here, while the stages are still whole, for the
@@ -470,7 +465,7 @@ impl Completed {
             if !self.retire_stages(space, false)? {
                 return Ok(true);
             }
-            self.retiring = false;
+            self.down = None;
             // An unloaded Image holds no RAM back for a wake.
             self.wake_ram = 0;
         }
@@ -496,7 +491,7 @@ impl Completed {
             });
             self.code.as_ref().ok_or(Error::State)?.model()?.retire();
         }
-        if !self.retire_stages(space, !self.pressure)? {
+        if !self.retire_stages(space, !matches!(self.down, Some(Down::Pressure | Down::Evicting)))? {
             return Ok(true);
         }
         // These immutable backings are already charged and pinned in
@@ -504,7 +499,7 @@ impl Completed {
         // again, and sheds it only after actual allocation pressure.
         instance.complete_model_park(request.ticket)?;
         self.operation = None;
-        self.evicting_ram = self.pressure;
+        if self.down == Some(Down::Pressure) { self.down = Some(Down::Evicting); }
         self.log(b"ROLE_IMAGE parked instance=");
         Ok(true)
     }
@@ -560,9 +555,7 @@ impl Completed {
     /// (`RamTier::surplus`), once its maps settled; true when one began.
     fn start_shrink(&mut self) -> bool {
         if self.shrinking.is_some()
-            || self.pressure
-            || self.evicting_ram
-            || self.retiring
+            || matches!(self.down, Some(Down::Pressure | Down::Evicting | Down::Retiring))
             || self.growing
             || self.operation.is_some()
         {
@@ -716,8 +709,7 @@ impl Completed {
             self.image.retire_graph_context()?;
         }
         crate::engine::owner::registry::get(self.instance)?.release_prefix_ram()?;
-        self.evicting_ram = false;
-        self.pressure = false;
+        self.down = None;
         self.log(b"ROLE_IMAGE ram_evicted instance=");
         Ok(true)
     }
@@ -772,7 +764,7 @@ impl Completed {
             }
             self.upload = None;
         }
-        if self.pressure || self.evicting_ram {
+        if matches!(self.down, Some(Down::Pressure | Down::Evicting)) {
             self.take_pool_addresses();
             if let Some(graph) = self.graph.as_mut() {
                 if !graph.retire(space)? {
@@ -793,7 +785,7 @@ impl Completed {
                 (b"", self.instance),
                 (b" next_step=", self.next),
                 (b" state_tokens=", u64::from(self.state_tokens)),
-                (b" pressure=", u64::from(self.pressure)),
+                (b" pressure=", u64::from(matches!(self.down, Some(Down::Pressure | Down::Evicting)))),
                 (b" reserved_state_bytes=", self.growth.as_ref().map_or(0, |growth| growth.bytes())),
                 (b" vram_free=", free(crate::memory::Tier::Vram)),
                 (b" ram_free=", free(crate::memory::Tier::Ram)),
@@ -801,38 +793,11 @@ impl Completed {
         );
     }
 }
-/// Exclusive handoff of a parked or fully evicted Instance to the one
-/// activation pipeline. Owns its original Image, channel and any already
-/// reserved state, and whatever its park retained: the body, a parked
-/// native Code and state, a graph Image's residency. No new queue, registry
-/// identity, model selection or device completion is manufactured.
-pub(crate) struct Wake {
-    pub(crate) suspended: Option<super::owner::suspended::Suspension>,
-    pub image: Activation,
-    pub source: u64,
-    /// Its channel; none for a deferred first activation, whose wake takes
-    /// a fresh one at Upload as a first activation does.
-    pub channel: Option<crate::gpu::device::channels::Taken<'static>>,
-    pub request: crate::step::PlacementRequest,
-    pub next: u64,
-    pub state_tokens: u32,
-    pub growth: Option<ReservedState>,
-    /// Weights a growth kept mapped (`Upload::rejoin`, `growth_keeps_weights`):
-    /// its body dropped their copy, or it extended its KV in place; None on
-    /// every other wake, whose Upload copies.
-    pub upload: Option<Upload<'static>>,
-    pub body: Option<Body>,
-    pub code: Option<Code<'static>>,
-    pub resources: Option<Resources<'static>>,
-    pub graph: Option<Graph>,
-}
-
 /// One exact charged table keeps the original completed stage owners alive.
 /// No second object registry, allocation policy, model cache or device loop.
 #[must_use = "Keep completed activations until all original users drain or actual reset"]
 pub struct Retained {
-    pub(crate) suspended: Vec<Wake>,
-    slots: Vec<Completed>,
+    pub(crate) slots: Vec<Resident>,
     /// Evicted Images taken for a wake, with the RAM they need back: held
     /// out of the RAM caches until the woken Image returns here (`push`).
     pub(crate) waking: Vec<(u64, u64)>,
@@ -850,13 +815,12 @@ impl Retained {
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             slots,
-            suspended: Vec::new(),
             waking: Vec::new(),
             refused: None,
         })
     }
     /// Admit table growth before transferring any original stage owner.
-    pub fn push(&mut self, completed: Completed) -> core::result::Result<(), (Error, Completed)> {
+    pub fn push(&mut self, completed: Resident) -> core::result::Result<(), (Error, Resident)> {
         if let Err(error) = self.slots.try_reserve(1).map_err(|_| Error::Capacity)
         {
             return Err((error, completed));
@@ -900,7 +864,7 @@ impl Retained {
     /// placement decided before then sees a part of what it frees.
     pub fn settling(&self, exclude: u64) -> bool {
         self.slots.iter().any(|owner| {
-            owner.instance != exclude && (owner.pressure || owner.draining || owner.evicting_ram)
+            owner.instance != exclude && matches!(owner.down, Some(Down::Pressure | Down::Evicting | Down::Draining))
         })
     }
     /// Source tokens follow catalogue slots, never the registry list head.
@@ -925,6 +889,7 @@ impl Retained {
     ) -> bool {
         let mut moved = false;
         for i in 0..self.slots.len() {
+            if self.slots[i].suspended.is_some() { continue; }
             let exclude = (*self.slots.as_ptr().add(i)).instance;
             // What this owner's stages allocate is its Instance's (the ledger).
             let previous = crate::platform::objects::act_for(exclude);
@@ -936,16 +901,14 @@ impl Retained {
                         if let Ok(instance) = crate::engine::owner::registry::get(owner.instance) {
                             instance.reset(b"ROLE_INSTANCE_FAILED step=owner image_layout=", error);
                         }
-                        owner.draining = true;
+                        owner.down = Some(Down::Draining);
                     }
                 }
                 // A Ready Instance's growth that found no backing waits for RAM.
                 let growth_wait = owner.growth_wait.is_some()
                     && !owner.growing
                     && owner.operation.is_none()
-                    && !owner.pressure
-                    && !owner.evicting_ram
-                    && !owner.retiring;
+                    && matches!(owner.down, None | Some(Down::Draining));
                 (owner.park_needs_ram(), growth_wait)
             };
             crate::platform::objects::act_for(previous);
@@ -994,11 +957,11 @@ impl Retained {
         }; 32];
         let mut found = 0usize;
         let mut owned = 0u64;
-        for owner in &self.slots {
+        for owner in self.slots.iter().filter(|o| o.suspended.is_none()) {
             if found == claims.len() {
                 break;
             }
-            if owner.retiring {
+            if owner.down == Some(Down::Retiring) {
                 continue;
             }
             let Ok(instance) = registry::get(owner.instance) else {
@@ -1070,9 +1033,9 @@ impl Retained {
         growth: Option<ReservedState>,
         tokens: u32,
     ) {
-        let mut owner = Completed::deferred(image, source, instance, need, next);
+        let mut owner = Resident::deferred(image, source, instance, need, next);
         let (body, upload, code) = stages;
-        owner.evicting_ram = body.is_some() || upload.is_some() || code.is_some();
+        owner.down = (body.is_some() || upload.is_some() || code.is_some()).then_some(Down::Evicting);
         owner.body = body;
         owner.upload = upload;
         owner.code = code;
@@ -1081,18 +1044,6 @@ impl Retained {
         owner.state_tokens = tokens;
         self.waking.retain(|&(id, _)| id != instance);
         self.slots.push(owner);
-    }
-    /// The RAM a parked Instance's wake needs back now: what its stages
-    /// held when pressure evicted them (its hold); 0 while its park kept
-    /// them in RAM. `None`: no wakeable owner of that Instance here.
-    pub(crate) fn wake_need(&self, instance: u64) -> Option<u64> {
-        if self.suspended_wake(instance).is_some() {
-            return Some(0);
-        }
-        self.slots
-            .iter()
-            .find(|owner| owner.instance == instance && owner.wakeable())
-            .map(|owner| owner.wake_ram)
     }
     /// A wake the RAM budget refused (`policy::budget::admit_ram`: its need
     /// is past the free RAM and nothing is reclaimable): its resident
@@ -1172,11 +1123,11 @@ impl Retained {
             fixed: None,
         }; 32];
         let mut found = 0usize;
-        for owner in &self.slots {
+        for owner in self.slots.iter().filter(|o| o.suspended.is_none()) {
             if found == claims.len() {
                 break;
             }
-            if owner.retiring {
+            if owner.down == Some(Down::Retiring) {
                 continue;
             }
             let Some(resources) = owner.resources.as_ref().filter(|r| !r.parked_state()) else {
@@ -1229,7 +1180,7 @@ impl Retained {
         faults: &[Option<(crate::gpu::fault::Fault, crate::gpu::fault::Binding)>],
     ) {
         for (fault, binding) in faults.iter().flatten() {
-            for owner in &mut self.slots {
+            for owner in self.slots.iter_mut().filter(|o| o.suspended.is_none()) {
                 let Some(resources) = owner.resources.as_mut() else {
                     continue;
                 };
@@ -1252,7 +1203,7 @@ impl Retained {
                 }
             }
         }
-        for owner in &mut self.slots {
+        for owner in self.slots.iter_mut().filter(|o| o.suspended.is_none()) {
             let Some(resources) = owner.resources.as_mut() else {
                 continue;
             };
@@ -1269,7 +1220,7 @@ impl Retained {
         binding: &crate::gpu::fault::Binding,
         configuration: crate::gpu::access::Configuration,
     ) {
-        for owner in &mut self.slots {
+        for owner in self.slots.iter_mut().filter(|o| o.suspended.is_none()) {
             let Some(resources) = owner.resources.as_mut() else {
                 continue;
             };
@@ -1363,7 +1314,7 @@ impl Retained {
     }
     /// `Reclaim::PoolSurplus`: a live neighbour's pool past its share gives
     /// chunks back while its Instance keeps running
-    /// (`Completed::shrink_pool`), so the asker need not wait for that
+    /// (`Resident::shrink_pool`), so the asker need not wait for that
     /// neighbour to idle. True while one gives chunks back; a shrink still
     /// waiting for its Step boundary leaves the later rows open.
     fn shrink_surplus(&mut self, exclude: u64) -> bool {
@@ -1379,7 +1330,7 @@ impl Retained {
             && self
                 .slots
                 .iter_mut()
-                .any(|owner| owner.instance != exclude && owner.start_shrink())
+                .any(|owner| owner.suspended.is_none() && owner.instance != exclude && owner.start_shrink())
     }
     /// `Reclaim::IdleNeighbour`: one idle Image yields its original VRAM
     /// and RAM, the one whose VRAM is worth least per byte and whose KV is
@@ -1413,10 +1364,10 @@ impl Retained {
         let mut found = 0usize;
         for index in 0..self.slots.len() {
             let owner = &mut *self.slots.as_mut_ptr().add(index);
-            if owner.instance == exclude
+            if owner.suspended.is_some() || owner.instance == exclude
                 || owner.operation.is_some()
                 || owner.growing
-                || owner.retiring
+                || (owner.down == Some(Down::Retiring))
                 || owner.body.is_none()
             {
                 continue;
@@ -1443,8 +1394,7 @@ impl Retained {
                 && owner.acceptance.is_none()
                 && owner.stages_parked()
             {
-                owner.pressure = true;
-                owner.evicting_ram = true;
+                owner.down = Some(Down::Evicting);
                 return true;
             }
             if let Some(c) = idle.get_mut(found) {
@@ -1482,7 +1432,7 @@ impl Retained {
                 continue;
             };
             if instance.park_idle().unwrap_or(false) {
-                owner.pressure = true;
+                owner.down = Some(Down::Pressure);
                 return true;
             }
         }
@@ -1515,7 +1465,7 @@ impl Retained {
                     ))
                 && instance.quiesce().is_ok()
             {
-                owner.draining = true;
+                owner.down = Some(Down::Draining);
                 return true;
             }
         }
@@ -1540,7 +1490,7 @@ impl Retained {
         }; 32];
         let mut found = 0usize;
         for (index, owner) in self.slots.iter().enumerate() {
-            if owner.instance == exclude || found == order.len() {
+            if owner.suspended.is_some() || owner.instance == exclude || found == order.len() {
                 continue;
             }
             let Ok(instance) = registry::get(owner.instance) else {
@@ -1579,20 +1529,8 @@ impl Retained {
         }
         false
     }
-    /// Original fully evicted owners only. Engine chooses which registered
-    /// Instance has an actual resident placement request; no registry is read
-    /// or duplicated here.
-    pub(crate) fn parked_instances(&self) -> impl Iterator<Item = u64> + '_ {
-        self.slots
-            .iter()
-            .filter(|owner| owner.wakeable())
-            .map(|owner| owner.instance)
-            .chain(
-                self.suspended
-                    .iter()
-                    .filter(|wake| wake.suspended.as_ref().is_some_and(|p| p.ready(wake)))
-                    .filter_map(|wake| wake.image.instance()),
-            )
+    pub(crate) fn parked(&self) -> impl Iterator<Item = &Resident> {
+        self.slots.iter().filter(|owner| owner.wakeable())
     }
     /// A yielded pipeline still requests the original reclaim paths. A
     /// neighbour that becomes idle can park even while no activation fits.
@@ -1614,7 +1552,7 @@ impl Retained {
                 deadline: i.waiting_deadline(),
             })
         };
-        let cold = self.slots.iter().filter(|o| o.wakeable()).filter_map(|o| {
+        let cold = self.slots.iter().filter(|o| o.suspended.is_none() && o.wakeable()).filter_map(|o| {
             crate::engine::owner::registry::get(o.instance)
                 .ok()?
                 .placement_request()
@@ -1622,9 +1560,10 @@ impl Retained {
             waiting(o.instance)
         });
         let pending = self
-            .suspended
+            .slots
             .iter()
-            .filter_map(|w| waiting(w.image.instance()?));
+            .filter(|w| w.suspended.is_some())
+            .filter_map(|w| waiting(w.instance));
         // In-share wakes first (`budget::wake_next_within`): a wake over
         // its equal share must not hold the floor's wakes behind it.
         let share = self.equal_share(crate::memory::Tier::Vram);
@@ -1695,10 +1634,8 @@ impl Retained {
                 r.fixed_vram_bytes().saturating_add(r.kv_vram_bytes())
             })
     }
-    pub(crate) fn suspended_wake(&self, instance: u64) -> Option<&Wake> {
-        self.suspended
-            .iter()
-            .find(|w| w.image.instance() == Some(instance))
+    pub(crate) fn suspended_wake(&self, instance: u64) -> Option<&Resident> {
+        self.slots.iter().find(|w| w.instance == instance && w.suspended.is_some())
     }
     /// Move the same selected owner into the vacant common pipeline. Refusing
     /// an input leaves its Frame/channel in this original retained table.
@@ -1706,27 +1643,23 @@ impl Retained {
         &mut self,
         instance: u64,
         request: crate::step::PlacementRequest,
-    ) -> Result<Wake> {
+    ) -> Result<Resident> {
         if !request.resident {
             return Err(Error::State);
-        }
-        if let Some(index) = self.suspended.iter().position(|w| {
-            w.image.instance() == Some(instance) && w.suspended.as_ref().is_some_and(|p| p.ready(w))
-        }) {
-            let initial = self.suspended[index].suspended.as_ref().unwrap().initial;
-            unsafe { crate::engine::owner::registry::get(instance)? }.state = if initial {
-                crate::InstanceState::Activating
-            } else {
-                crate::InstanceState::Restoring
-            };
-            let wake = self.suspended.remove(index);
-            return Ok(wake);
         }
         let index = self
             .slots
             .iter()
             .position(|owner| owner.instance == instance && owner.wakeable())
             .ok_or(Error::Invalid)?;
+        if let Some(pause) = self.slots[index].suspended.as_ref() {
+            unsafe { crate::engine::owner::registry::get(instance)? }.state = if pause.initial {
+                crate::InstanceState::Activating
+            } else {
+                crate::InstanceState::Restoring
+            };
+            return Ok(self.slots.remove(index));
+        }
         if self.slots[index].graph.as_ref().is_some_and(|graph| {
             graph.residency.is_none()
                 || graph.programs.is_none()
@@ -1771,21 +1704,9 @@ impl Retained {
         if self.refused.is_some_and(|(refused, _)| refused == instance) {
             self.refused = None;
         }
-        Ok(Wake {
-            suspended: None,
-            image: owner.image,
-            source: owner.source,
-            channel,
-            request,
-            next: owner.next,
-            state_tokens: owner.state_tokens,
-            growth: owner.growth.take(),
-            upload: owner.upload.take(),
-            body: owner.body.take(),
-            code: owner.code.take(),
-            resources: owner.resources.take(),
-            graph: owner.graph.take(),
-        })
+        owner.channel = channel;
+        owner.request = request;
+        Ok(owner)
     }
     /// A new graph's capture addresses must not alias a Ready neighbour.
     /// Retire its actual conflicting mappings and body through the same
@@ -1795,19 +1716,19 @@ impl Retained {
         exclude: u64,
         directory: &crate::image::Directory<'_>,
     ) -> bool {
-        for owner in &self.slots {
+        for owner in self.slots.iter().filter(|o| o.suspended.is_none()) {
             if owner.instance != exclude
                 && owner.image.graph().is_some()
-                && (owner.pressure || owner.evicting_ram)
+                && matches!(owner.down, Some(Down::Pressure | Down::Evicting))
             {
                 return true;
             }
         }
-        for owner in &mut self.slots {
-            if owner.instance == exclude
+        for owner in self.slots.iter_mut().filter(|o| o.suspended.is_none()) {
+            if owner.suspended.is_some() || owner.instance == exclude
                 || owner.operation.is_some()
                 || owner.growing
-                || owner.retiring
+                || (owner.down == Some(Down::Retiring))
             {
                 continue;
             }
@@ -1826,7 +1747,7 @@ impl Retained {
                 continue;
             }
             if instance.park_idle().unwrap_or(false) {
-                owner.pressure = true;
+                owner.down = Some(Down::Pressure);
             }
             // A live neighbour must drain before its captured VAs can move;
             // continue serving it instead of failing a new reservation.
@@ -1835,7 +1756,7 @@ impl Retained {
         false
     }
     pub fn len(&self) -> usize {
-        self.slots.len() + self.suspended.len()
+        self.slots.len()
     }
 }
 

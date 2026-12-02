@@ -76,9 +76,9 @@ pub(crate) struct Owner {
     restore_tokens: u32,
     restore_growth: Option<crate::image::activation::resources::ReservedState>,
     next_activation_step: u64,
-    retained_activations: Option<crate::engine::image_activation::Retained>,
+    pub(super) retained_activations: Option<crate::engine::image_activation::Retained>,
     cache_probed: bool,
-    refused_activation: Option<crate::engine::image_activation::Completed>,
+    refused_activation: Option<crate::engine::image_activation::Resident>,
     native_catalogue_done: bool,
     native_image: Slot<image::activation::Activation>,
     native_tokenizer: Option<&'static [u8]>,
@@ -435,11 +435,6 @@ impl Owner {
         }
     }
 
-    pub(crate) fn parked_instances(&self) -> impl Iterator<Item = u64> + '_ {
-        self.retained_activations
-            .iter()
-            .flat_map(|retained| retained.parked_instances())
-    }
     /// Accept Engine's actual Instance/ticket, preserving wake priority
     /// and every original Image/channel/grown-capacity owner.
     pub(crate) fn wake(
@@ -460,35 +455,6 @@ impl Owner {
             .take_wake(instance, request)?;
         self.resume_wake(wake);
         Ok(())
-    }
-    pub(crate) fn wake_need(&self, instance: u64) -> u64 {
-        self.retained_activations
-            .as_ref()
-            .and_then(|images| images.wake_need(instance))
-            .unwrap_or(0)
-    }
-    /// Ask the other Instances for RAM on `asker`'s behalf
-    /// (`Retained::request_room`); false: nothing is reclaimable.
-    /// # Safety
-    /// The serialized owner, as `request_room`.
-    pub(crate) unsafe fn request_room_ram(&mut self, asker: u64) -> bool {
-        self.retained_activations
-            .as_mut()
-            .is_some_and(|images| images.request_room(crate::memory::Tier::Ram, asker))
-    }
-    /// Refuse `instance`'s wake for RAM (`Retained::refuse_wake`).
-    /// # Safety
-    /// The serialized owner and registry.
-    pub(crate) unsafe fn refuse_wake(
-        &mut self,
-        instance: u64,
-        need: u64,
-        free: u64,
-    ) -> crate::Result<()> {
-        self.retained_activations
-            .as_mut()
-            .ok_or(crate::Error::State)?
-            .refuse_wake(instance, need, free)
     }
     pub(crate) fn creation_state(&self) -> crate::image::activation::registration::CreationState {
         use crate::image::activation::registration::CreationState;
@@ -554,33 +520,43 @@ impl Owner {
         }
     }
 
-    /// The wake's Image, channel and reserved state, in the pipeline's fields.
-    fn take_wake_owners(&mut self, wake: &mut super::lifecycle::Wake) {
+    /// Move the original retained owners into the already vacant pipeline:
+    /// a fully evicted Image starts from its reader, a parked one from what
+    /// its park retained (its body, its parked Code and state, a graph
+    /// Image's residency). The same stages run either way, as on first
+    /// activation. wake checks that vacancy before taking another wake.
+    fn resume_wake(&mut self, mut wake: super::lifecycle::Resident) {
+        let pause = wake.suspended.take();
+        let now = unsafe { envelope::role_now_ns() };
+        self.restoring = pause.as_ref().is_none_or(|p| !p.initial).then_some(wake.request);
+        // A deferred first activation has no channel: Upload takes a fresh
+        // one for it, as for a first activation.
         self.current_source = Some(wake.source);
         self.restore_failed = false;
         self.restore_channel = wake.channel.take();
         self.restore_tokens = wake.state_tokens;
         self.restore_growth = wake.growth.take();
         self.next_activation_step = self.next_activation_step.max(wake.next);
-    }
-    /// Move the original retained owners into the already vacant pipeline:
-    /// a fully evicted Image starts from its reader, a parked one from what
-    /// its park retained (its body, its parked Code and state, a graph
-    /// Image's residency). The same stages run either way, as on first
-    /// activation. wake checks that vacancy before taking another wake.
-    fn resume_wake(&mut self, mut wake: super::lifecycle::Wake) {
-        if wake.suspended.is_some() {
-            self.resume_suspended(wake);
-            return;
+        if pause.is_none() {
+            self.next_activation_step = self.next_activation_step.max(wake.request.ticket);
         }
-        let now = unsafe { envelope::role_now_ns() };
-        self.restoring = Some(wake.request);
-        // A deferred first activation has no channel: Upload takes a fresh
-        // one for it, as for a first activation.
-        self.take_wake_owners(&mut wake);
-        self.next_activation_step = self.next_activation_step.max(wake.request.ticket);
         self.native_image = Some(Ok(wake.image));
         self.reset_image_stages();
+        if let Some(pause) = pause {
+            self.runtime_operation = pause.operation;
+            self.body = wake.body.map(Ok);
+            if let Some(upload) = wake.upload.as_mut() { upload.resume_admission(now); }
+            if let Some(resources) = wake.resources.as_mut() { resources.resume_admission(now); }
+            self.native_upload = wake.upload.map(Ok);
+            self.native_code = wake.code.map(Ok);
+            self.native_resources = wake.resources.map(Ok);
+            self.resident_graph = pause.resident_graph;
+            self.stages = pause.stages;
+            self.body_admitted = pause.site != suspended::Site::BodyRam;
+            if let Some(graph) = wake.graph { self.graph = graph; }
+            self.began = pause.began;
+            return;
+        }
         self.began = Some(now);
         if let Some(mut body) = wake.body {
             // Admitted at first activation: its parts are the body's.
@@ -965,7 +941,7 @@ impl Owner {
                 .ok_or(crate::Error::State)?;
             (Some(upload), None)
         };
-        let mut held = crate::engine::image_activation::Completed::new(
+        let mut held = crate::engine::image_activation::Resident::new(
             image, body, upload, code, resources, acceptance, graph,
         );
         held.source = self.current_source.ok_or(crate::Error::State)?;
@@ -1172,7 +1148,7 @@ impl Owner {
             return false;
         }
         let instance = body.instance();
-        if !self.request_room_ram(instance) {
+        if !self.retained_activations.as_mut().is_some_and(|r| r.request_room(crate::memory::Tier::Ram, instance)) {
             self.pending_room = Some((suspended::Site::BodyRam, crate::memory::Tier::Ram));
         }
         true
@@ -1216,7 +1192,7 @@ impl Owner {
                     if let Some(images) = self.retained_activations.as_mut() {
                         images.hold_activation(instance, need);
                     }
-                    match admit_ram(need, free, || self.request_room_ram(instance)) {
+                    match admit_ram(need, free, || self.retained_activations.as_mut().is_some_and(|r| r.request_room(crate::memory::Tier::Ram, instance))) {
                         RamAdmission::Start => {}
                         RamAdmission::Wait => return,
                         RamAdmission::Refuse => {
@@ -1254,7 +1230,7 @@ impl Owner {
                         self.body_admitted = true;
                     }
                     Ok(false) => {
-                        if !self.request_room_ram(instance) {
+                        if !self.retained_activations.as_mut().is_some_and(|r| r.request_room(crate::memory::Tier::Ram, instance)) {
                             let free = crate::platform::objects::free_bytes();
                             if let Some(images) = self.retained_activations.as_mut() {
                                 images.refusal(b"ROLE_RAM_REFUSED native_staging instance=", instance, need, free);
@@ -2105,7 +2081,7 @@ mod cold_tests {
     extern crate std;
     use super::*;
     use crate::{
-        engine::image_activation::lifecycle::Wake,
+        engine::image_activation::lifecycle::Resident,
         engine::objects::Image,
         gpu::{
             channel::{Aliases, Channel, Pending, Table},
@@ -2140,7 +2116,7 @@ mod cold_tests {
             }
         }
     }
-    unsafe fn wake(source: u64, tokens: u32, entries: &mut Entries) -> Wake {
+    unsafe fn wake(source: u64, tokens: u32, entries: &mut Entries) -> Resident {
         fixture(source, tokens, entries, Stage::Waking)
     }
     /// How far a fixture's Instance gets: registered only (`Activating`),
@@ -2153,7 +2129,7 @@ mod cold_tests {
     }
     /// A registered Instance of Image `source` and the retained owner a
     /// table holds for it: its charged Image frame and a fenced channel.
-    unsafe fn fixture(source: u64, tokens: u32, entries: &mut Entries, stage: Stage) -> Wake {
+    unsafe fn fixture(source: u64, tokens: u32, entries: &mut Entries, stage: Stage) -> Resident {
         use crate::engine::owner::registry;
         let id = registry::prepare(source, crate::Policy::Deadline, false, |engine| {
             let identity = crate::Identity {
@@ -2224,10 +2200,8 @@ mod cold_tests {
             Table::from_raw_parts(pending.as_mut_ptr(), 7),
         )
         .unwrap();
-        Wake {
-            suspended: None,
-            image,
-            source,
+        Resident {
+            instance: id,
             channel: Some(Taken {
                 id: source as u32,
                 rm_handle: 77,
@@ -2243,6 +2217,7 @@ mod cold_tests {
             code: None,
             resources: None,
             graph: None,
+            ..Resident::deferred(image, source, id, 0, 2000 + source)
         }
     }
 
@@ -2337,6 +2312,7 @@ mod cold_tests {
                     ),
                     "a deferred copy must return the common pipeline"
                 );
+                assert_eq!(owner.retained_activations.as_ref().unwrap().len(), 2);
                 assert_eq!(owner.runtime_operation, None);
                 assert_eq!(queue.get(op.operation).unwrap().state, State::Loading);
                 assert_eq!(queue.get(op.operation).unwrap().instance, id);
@@ -2482,7 +2458,7 @@ mod cold_tests {
             "there is no idle neighbour or reclaim operation yet"
         );
         assert!(
-            !owner.parked_instances().any(|id| id == big_id),
+            !owner.retained_activations.as_ref().unwrap().parked().any(|r| r.instance == big_id),
             "unchanged shortage cannot monopolize wake_next"
         );
         assert!(crate::engine::image_activation::service_creation(
@@ -2510,7 +2486,7 @@ mod cold_tests {
             )
             .unwrap());
         crate::platform::objects::with_memory(|m| m.free(neighbour).unwrap());
-        assert!(owner.parked_instances().any(|id| id == big_id));
+        assert!(owner.retained_activations.as_ref().unwrap().parked().any(|r| r.instance == big_id));
         assert!(crate::engine::image_activation::service_creation(
             &mut owner
         ));

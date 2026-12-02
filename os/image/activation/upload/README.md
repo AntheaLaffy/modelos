@@ -23,7 +23,7 @@ allow staging reuse. RAM suffix chunks need their disk fences only.
 
 Ready cache slots are published after the complete stream. The first model
 round copies program/dense banks as before, without a duplicate expert upload.
-The inherited channel continues into graph Code. Completed retains Upload's
+The inherited channel continues into graph Code. Resident retains Upload's
 command/MMU ownership alongside Residency; park/unload/pressure retire it in
 the existing reverse-stage order. Partial or unknown disk/CE work remains
 owned on failure. The single staging backing remains with Body until its

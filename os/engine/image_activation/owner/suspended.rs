@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Quiet activation owners awaiting physical room, within the one Retained owner.
 use super::{Owner, Stage};
-use crate::engine::image_activation::lifecycle::Wake;
+use crate::engine::image_activation::lifecycle::Resident;
 use crate::image::activation::{
     acceptance::Acceptance, code::Code, resources::Resources, upload::Upload,
 };
@@ -82,7 +82,7 @@ impl Room {
         };
         Upload::admission(instance, asks.iter().copied())
     }
-    fn ready(&self, wake: &Wake) -> Result<bool> {
+    fn ready(&self, wake: &Resident) -> Result<bool> {
         match self {
             Self::Allocations { records, asks } => {
                 Ok(short_tier(*records, asks.iter().copied())?.is_none())
@@ -102,25 +102,19 @@ pub(crate) struct Suspension {
     pub(crate) tier: Tier,
     pub(crate) initial: bool,
     pub(crate) operation: Option<u64>,
-    stages: super::Stages,
-    resident_graph: bool,
+    pub(super) stages: super::Stages,
+    pub(super) resident_graph: bool,
     pub(crate) began: Option<u64>,
     pub(crate) room: Room,
 }
 impl Suspension {
-    pub(crate) fn ready(&self, wake: &Wake) -> bool {
+    pub(crate) fn ready(&self, wake: &Resident) -> bool {
         // Invalid geometry must reach the original stage and its real failure
         // receipt; it must not be hidden forever as a capacity wait.
         self.room.ready(wake).unwrap_or(true)
     }
 }
 impl Owner {
-    pub(crate) fn suspended_request(&self, instance: u64) -> Option<crate::step::PlacementRequest> {
-        self.retained_activations
-            .as_ref()?
-            .suspended_wake(instance)
-            .map(|w| w.request)
-    }
     fn resources_ref(&self) -> Result<&Resources<'static>> {
         self.native_resources
             .as_ref()
@@ -211,7 +205,7 @@ impl Owner {
         let instance = image.instance().ok_or(Error::State)?;
         let source = self.current_source.ok_or(Error::State)?;
         let retained = self.retained_activations.as_mut().ok_or(Error::State)?;
-        retained.suspended.try_reserve(1).map_err(|_| crate::Error::Capacity)?;
+        retained.reserve()?;
         let initial = self.restoring.is_none();
         if !initial {
             crate::engine::owner::registry::get(instance)?.state = crate::InstanceState::Retained;
@@ -230,9 +224,7 @@ impl Owner {
             unreachable!()
         };
         let body = self.body.take().and_then(|r| r.ok());
-        let wake = Wake {
-            image,
-            source,
+        let wake = Resident {
             channel: self.restore_channel.take(),
             request: self.restoring.unwrap_or(crate::step::PlacementRequest {
                 ticket: 0,
@@ -251,10 +243,11 @@ impl Owner {
                 None
             },
             suspended: Some(pause),
+            ..Resident::deferred(image, source, instance, 0, self.next_activation_step)
         };
         let retained = self.retained_activations.as_mut().unwrap();
         retained.waking.retain(|&(id, _)| id != instance);
-        retained.suspended.push(wake);
+        retained.slots.push(wake);
         self.restoring = None;
         self.current_source = None;
         self.restore_failed = false;
@@ -264,32 +257,7 @@ impl Owner {
         }
         Ok(true)
     }
-    pub(super) fn resume_suspended(&mut self, mut wake: Wake) {
-        let pause = wake.suspended.take().unwrap();
-        let now = unsafe { crate::platform::envelope::role_now_ns() };
-        self.runtime_operation = pause.operation;
-        self.restoring = (!pause.initial).then_some(wake.request);
-        self.take_wake_owners(&mut wake);
-        self.native_image = Some(Ok(wake.image));
-        self.body = wake.body.map(Ok);
-        if let Some(upload) = wake.upload.as_mut() {
-            upload.resume_admission(now);
-        }
-        if let Some(resources) = wake.resources.as_mut() {
-            resources.resume_admission(now);
-        }
-        self.native_upload = wake.upload.map(Ok);
-        self.native_code = wake.code.map(Ok);
-        self.native_resources = wake.resources.map(Ok);
-        self.reset_image_stages();
-        self.resident_graph = pause.resident_graph;
-        self.stages = pause.stages;
-        self.body_admitted = pause.site != Site::BodyRam;
-        if let Some(graph) = wake.graph {
-            self.graph = graph;
-        }
-        self.began = pause.began;
-    }
+
 }
 #[cfg(test)]
 mod tests {

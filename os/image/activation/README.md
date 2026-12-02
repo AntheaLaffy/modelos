@@ -5,9 +5,10 @@ Code, Resources and Acceptance retain that Image and Instance through the
 original DiskDevice/Move, MMU and GPU Steps. Failures retain their exact owners;
 no timeout grants release or reset.
 
-`Completed` and `Retained` own those same stages after binding, together with
-park/wake, capacity restoration and final retirement. They live in this Image
-activation module. The serialized owner pass advances them; `bind_image` hands
+`Resident` holds the same stages after binding and while their pipeline waits
+for room. `Retained` keeps these owners in one table; wake transfers the Resident
+itself back to the pipeline. One Down state selects draining, pressure park,
+RAM eviction or retirement. These types live in `engine::image_activation`. The serialized owner pass advances them; `bind_image` hands
 only the original fenced Binding to the registered Engine. Moving handles does
 not transfer or release their resource pins.
 

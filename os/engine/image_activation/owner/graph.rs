@@ -126,7 +126,7 @@ impl Owner {
         self.graph.bindings = count;
         Ok(())
     }
-    /// The charged table's backing stays pinned through Completed retirement.
+    /// The charged table's backing stays pinned through Resident retirement.
     unsafe fn graph_program_list(&self) -> crate::Result<&'static [image::Program<'static>]> {
         if self.graph.bindings == 0 {
             return Err(crate::Error::State);

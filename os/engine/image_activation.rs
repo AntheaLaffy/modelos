@@ -11,7 +11,7 @@ mod lifecycle;
 pub(crate) mod owner;
 /// Two Instances over one ObjectMemory, the shared scene without a GPU.
 use crate::image::activation::registration::Registration;
-pub use lifecycle::{Completed, Retained};
+pub use lifecycle::{Resident, Retained};
 pub(super) use owner::PrefixCache;
 
 /// # Safety
@@ -55,7 +55,7 @@ unsafe fn request(images: &owner::Owner, id: u64) -> Option<crate::step::Placeme
     super::owner::registry::get(id)
         .ok()?
         .placement_request()
-        .or_else(|| images.suspended_request(id))
+        .or_else(|| images.retained_activations.as_ref()?.suspended_wake(id).map(|r| r.request))
 }
 /// A parked Instance with a resident request, as the wake order sees it.
 unsafe fn waiting(images: &owner::Owner, id: u64) -> Option<crate::engine::policy::budget::Waiting> {
@@ -100,30 +100,31 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     // first, then the oldest request across models
     // (`policy::budget::wake_next`), not the first retained slot.
     let mut next = crate::engine::policy::budget::wake_next(
-        images.parked_instances().filter_map(|id| waiting(images, id)),
+        images.retained_activations.iter().flat_map(|r| r.parked()).filter_map(|r| waiting(images, r.instance)),
     );
     // A pre-Body RAM wait must not monopolize the vacant pipeline either.
     // Keep reclaiming for the deadline head, then let a wake whose retained
     // Body needs no additional RAM (notably a growth park) use this turn.
     if let Some(head) = next {
-        let need = images.wake_need(head.instance);
+        let need = images.retained_activations.as_ref().unwrap().parked()
+            .find(|r| r.instance == head.instance).unwrap().wake_ram;
         let free = crate::platform::objects::free_bytes();
         if need > free {
             use crate::engine::policy::budget::{admit_ram, RamAdmission};
-            let admission = admit_ram(need, free, || images.request_room_ram(head.instance));
+            let admission = admit_ram(need, free, || images.retained_activations.as_mut().unwrap().request_room(crate::memory::Tier::Ram, head.instance));
             if admission == RamAdmission::Refuse
                 && super::owner::registry::get(head.instance)
                     .is_ok_and(|i| i.placement_request().is_some())
             {
-                if let Err(error) = images.refuse_wake(head.instance, need, free) {
+                if let Err(error) = images.retained_activations.as_mut().unwrap().refuse_wake(head.instance, need, free) {
                     fail_placement(head.instance, error);
                 }
             }
             let free = crate::platform::objects::free_bytes();
-            next = crate::engine::policy::budget::wake_next(images.parked_instances().filter_map(
-                |id| {
-                    (id != head.instance && images.wake_need(id) <= free)
-                        .then(|| waiting(images, id))
+            next = crate::engine::policy::budget::wake_next(images.retained_activations.iter().flat_map(|r| r.parked()).filter_map(
+                |r| {
+                    (r.instance != head.instance && r.wake_ram <= free)
+                        .then(|| waiting(images, r.instance))
                         .flatten()
                 },
             ));
@@ -138,12 +139,12 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
         // only when nothing is reclaimable is it refused, the Instance
         // staying Retained and wakeable (`policy::budget::admit_ram`).
         use crate::engine::policy::budget::{admit_ram, RamAdmission};
-        let need = images.wake_need(instance);
+        let need = images.retained_activations.as_ref().unwrap().parked().find(|r| r.instance == instance).unwrap().wake_ram;
         let free = crate::platform::objects::free_bytes();
-        let result = match admit_ram(need, free, || images.request_room_ram(instance)) {
+        let result = match admit_ram(need, free, || images.retained_activations.as_mut().unwrap().request_room(crate::memory::Tier::Ram, instance)) {
             RamAdmission::Start => images.wake(instance, request),
             RamAdmission::Wait => Ok(()),
-            RamAdmission::Refuse => images.refuse_wake(instance, need, free),
+            RamAdmission::Refuse => images.retained_activations.as_mut().unwrap().refuse_wake(instance, need, free),
         };
         if let Err(error) = result {
             fail_placement(instance, error);
