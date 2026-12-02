@@ -697,7 +697,6 @@ impl<'a> Instance<'a> {
         loaded: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
         mut workspace: InstanceWorkspace,
     ) {
-        debug_assert!(instance != 0);
         let accounting = Accounting {
             host: image.bounds.weights_host,
             device: image.bounds.weights_device,

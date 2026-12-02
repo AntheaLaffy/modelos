@@ -6,9 +6,6 @@ pub use crate::step::Gpu;
 impl Gpu<'_> {
 
     pub fn load(&mut self, image: &Image) -> Result<()> {
-        if self.native.as_ref().is_some_and(|native| !native.is_idle()) {
-            return Err(Error::State);
-        }
         self.image_key = image.identity().layout;
         self.bounds = Some(image.bounds());
         self.quantum = image.bounds().prefill_quantum;

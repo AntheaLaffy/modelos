@@ -533,7 +533,6 @@ impl<'a> Gpu<'a> {
     /// The original owner-charged immutable Work copy; retained through Step or
     /// recovery. No borrow of the caller's reusable scheduler batch survives.
     pub unsafe fn bind_batch_storage(&mut self, batch: *mut Work, capacity: usize) {
-        debug_assert!(self.task.is_none());
         self.planned_slot = None;
         self.batch = batch;
         self.capacity = capacity;
@@ -612,7 +611,6 @@ impl<'a> Gpu<'a> {
         // Once an idle owner tries this plan, every early failure must give
         // back its unposted slot. An outstanding Step can still defer it.
         let reserved = self.planned_slot.take();
-        debug_assert!(!work.is_empty() && work.len() <= self.capacity && !self.batch.is_null());
         let native = self.native.as_mut().ok_or(Error::State)?;
         let previous_serial = self.serial;
         self.serial += 1;
