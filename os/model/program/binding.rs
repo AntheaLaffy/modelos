@@ -123,7 +123,7 @@ pub fn install<'a>(
     };
     Ok(InstalledProgram {
         program,
-        template: ProgramTemplate::retain(key, recorded, copies, storage)?,
+        template: ProgramTemplate::retain(key, recorded, copies, storage),
         readback: slot.storage().readback,
     })
 }

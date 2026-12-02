@@ -284,7 +284,7 @@ impl<'a> Native<'a> {
             ).map_err(stage(4))?;
             let (_, output) = preparation.slot_readback(&slot).map_err(stage(5))?;
             let (_, cpu) = preparation.step_storage(&slot)?;
-            let cpu = cpu.add(crate::activation::preparation::StepStorage::new::<()>(1)?.bytes);
+            let cpu = cpu.add(crate::activation::preparation::StepStorage::new::<()>(1).bytes);
             let count = 1 + if sampled && forward.phase == 0 && batch.len() > 1 { batch.len() } else { 0 };
             let ports = core::slice::from_raw_parts_mut(cpu.cast(), count);
             let program = preparation.record_dense(
@@ -326,7 +326,7 @@ impl<'a> Native<'a> {
         sampled: bool,
     ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
         let preparation = self.compiler.stable_preparation;
-        let step_layout = crate::activation::preparation::StepStorage::new::<()>(1)?;
+        let step_layout = crate::activation::preparation::StepStorage::new::<()>(1);
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
         let bound = unsafe {
             preparation.bind_program(program, slot, copies, self.compiler.windows, self.compiler.local, &[])

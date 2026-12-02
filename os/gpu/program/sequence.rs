@@ -697,9 +697,7 @@ struct Invocation {
                 push_words: &mut saved_push,
                 relocations: &mut relocations,
             },
-        )
-        .ok()
-        .unwrap();
+        );
         let before = stage.0;
         let original_push = push;
 
@@ -988,15 +986,12 @@ struct Invocation {
             push_words: commands,
             relocations: retained,
         };
-        let template = match ProgramTemplate::retain(
+        let template = ProgramTemplate::retain(
             key,
             &recording,
             &ports[..2],
             storage,
-        ) {
-            Ok(template) => template,
-            Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
-        };
+        );
 
         let mut reused = Slot::new();
         let mut original_slot = reused.storage(&from, initialize);
@@ -1094,9 +1089,7 @@ struct Invocation {
                 push_words: &mut worker_commands,
                 relocations: &mut worker_sites[..capacity],
             },
-        )
-        .ok()
-        .unwrap();
+        );
         let worker_data = CopyOperands {
             source: fixed_copy.source + 32,
             bytes: fixed_copy.bytes - 32,

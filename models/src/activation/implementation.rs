@@ -956,7 +956,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                     .map_err(|_| Error::Invalid)?,
                 state.metadata_bytes,
                 self.facts.batch,
-                (crate::activation::preparation::StepStorage::new::<()>(1)?.bytes
+                (crate::activation::preparation::StepStorage::new::<()>(1).bytes
                     + (self.facts.batch as usize + 1) * core::mem::size_of::<modelos_core::gpu::program::CopyOperands>()
                         .max(core::mem::size_of::<modelos_core::gpu::program::CopySlot>())) as u64,
             )

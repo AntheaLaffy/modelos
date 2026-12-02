@@ -5,7 +5,7 @@ use super::{
     Recording, RelocationSlot, Storage,
 };
 use crate::{
-    gpu::{Error, Result},
+    gpu::Result,
     memory::state::transfer::MappedRange,
     model::graph::TemplateKey,
 };
@@ -41,7 +41,7 @@ impl<'a> ProgramTemplate<'a> {
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
         storage: TemplateStorage<'a>,
-    ) -> core::result::Result<Self, (Error, TemplateStorage<'a>)> {
+    ) -> Self {
         let descriptors = &mut storage.descriptors[..recorded.descriptors.len()];
         descriptors.copy_from_slice(recorded.descriptors);
         let push_words = &mut storage.push_words[..recorded.push_words.len()];
@@ -50,15 +50,14 @@ impl<'a> ProgramTemplate<'a> {
         let patch_end = relocation::retain_sites(
             relocations, recorded.relocations, recorded.worker_sites, copy_slots,
         );
-        let original = RecordedProgram {
-            descriptors, push_words, relocations,
-            ..*recorded
-        };
-        Ok(Self {
+        Self {
             key,
-            original,
+            original: RecordedProgram {
+                descriptors, push_words, relocations,
+                ..*recorded
+            },
             patch_end,
-        })
+        }
     }
 
     pub fn key(&self) -> TemplateKey {

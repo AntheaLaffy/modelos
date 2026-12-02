@@ -261,7 +261,7 @@ impl Flight<'_> {
         u32::try_from(METADATA as u64 + 2 * ROWS as u64 * metadata_bytes.div_ceil(8))
             .map_err(|_| Error::Capacity)
     }
-    pub(crate) fn layout(mtp: bool) -> Result<StepStorage> {
+    pub(crate) fn layout(mtp: bool) -> StepStorage {
         if mtp { StepStorage::new::<Self>(1) }
         else { StepStorage::new::<()>(1) }
     }
@@ -407,7 +407,7 @@ impl<'a> Native<'a> {
                 }
             }
         }
-        let layout = Flight::layout(mtp)?;
+        let layout = Flight::layout(mtp);
         let (_, extra_cpu) = preparation.step_storage(&slot)?;
         let frame = extra_cpu.add(layout.frame).cast::<Flight<'a>>();
         let capacity = 1 + if mtp { if round.verify { rows } else { batch.len() } } else { 0 }

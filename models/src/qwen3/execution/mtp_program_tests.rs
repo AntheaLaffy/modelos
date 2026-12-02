@@ -122,7 +122,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
             TokenBudget { round: StepRound::Slots, useful_tokens: 1, passes: &limits, batch_slots: 16 }).unwrap();
         let mut step = native.prepare_hybrid_program(Phase::Decode, &batch, StepId::reserve_after(9001).unwrap(), (intent, slot)).unwrap();
         let extra = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8 };
-        let nodes = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).unwrap().nodes).cast::<Node<'_>>(), 1) };
+        let nodes = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).nodes).cast::<Node<'_>>(), 1) };
         assert!(matches!(nodes[0].op, Op::Gpu { .. }));
         assert_eq!(nodes.len(), 1);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
