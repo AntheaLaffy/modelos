@@ -7,17 +7,11 @@ use crate::gpu::{
 };
 
 /// The (bank, qmd, end) offsets of a launch within the descriptor staging
-/// already admitted by Sequence. A native launch puts CB0 first; a captured
-/// one puts its QMD first.
+/// already admitted by Sequence. A launch puts CB0 before its QMD.
 pub(super) fn native_offsets(used: usize, constant0_bytes: usize) -> (usize, usize, usize) {
     let at = used.next_multiple_of(256);
     let qmd = (at + constant0_bytes).next_multiple_of(256);
     (at, qmd, qmd + 384)
-}
-
-pub(super) fn captured_offsets(used: usize, constant0_bytes: usize) -> (usize, usize, usize) {
-    let at = used.next_multiple_of(256);
-    (at + 384, at, at + 384 + constant0_bytes)
 }
 
 pub(super) const CONTEXT_ROOT_WORDS: usize = 23;

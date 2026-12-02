@@ -49,8 +49,7 @@ fn actual_pool_object_private_spans_and_exact_pin_reuse() {
     let mut out = [0; 6];
     a.write_slots(&mut out).unwrap();
     assert_eq!(out, [1, 2, 3, 4, 5, 6]);
-    assert_eq!(pool.token_stats().allocated_bytes, 32);
-    assert_eq!(pool.token_stats().allocations, 2);
+    assert_eq!((a.slot(5), b.slot(1)), (Ok(6), Ok(18)));
     pool.release(&mut m, a).ok().unwrap();
     let c = pool
         .reserve(
@@ -64,7 +63,9 @@ fn actual_pool_object_private_spans_and_exact_pin_reuse() {
     assert_eq!(c.slot(0), Ok(1));
     pool.release(&mut m, c).ok().unwrap();
     pool.release(&mut m, b).ok().unwrap();
-    assert_eq!(pool.token_stats().allocated_bytes, 0);
+    let whole = pool.reserve(&mut m, handle(0), KvDemand::new(14, 32, 32).unwrap()).unwrap();
+    assert_eq!(whole.slot(63), Ok(64));
+    pool.release(&mut m, whole).ok().unwrap();
     pool.retire(&mut m).ok().unwrap();
     assert!(m.get(id).is_err());
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 64, 16).unwrap();
@@ -186,7 +187,6 @@ fn independent_owners_and_capacity_failure_retain_their_reservations() {
     assert_ne!(r.object(), other.object());
     b.release(&mut m, other).ok().unwrap();
     assert!(a.reserve(&mut m, handle(1), KvDemand::new(2, 1, 1).unwrap()).is_err());
-    assert_eq!(a.token_stats().allocations, 1);
     let (error, a) = a.retire(&mut m).err().unwrap();
     assert_eq!(error, Error::Busy);
     let mut a = a;
@@ -202,9 +202,9 @@ fn dynamic_257_real_request_pins_use_the_existing_broker_capacity() {
     let requests: Vec<_> = (0..257)
         .map(|i| pool.reserve(&mut m, handle(i), KvDemand::new(i + 1, 1, 1).unwrap()).unwrap())
         .collect();
-    assert_eq!(pool.token_stats().allocations, 257);
+    assert_eq!(requests.len(), 257);
     assert_eq!(m.objects().count(), 1); // One physical KV Object, not 257 allocators/Objects.
-    assert_eq!(pool.token_stats().allocated_bytes, 514);
+    assert!(requests.windows(2).all(|pair| pair[1].slot(0).unwrap() - pair[0].slot(0).unwrap() == 2));
     assert_eq!(requests[256].slot(0), Ok(513));
     assert!(pool.reserve(&mut m, handle(257), KvDemand::new(258, 1, 1).unwrap()).is_err());
     for r in requests {
@@ -297,7 +297,6 @@ fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
     let initial = m.stats(Tier::Vram);
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 32, 16).unwrap();
     let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
-    let before = pool.token_stats();
     for (h, prompt, output) in [
         (handle(0), u32::MAX, 1),
         (handle(0), 32, 1),
@@ -305,10 +304,12 @@ fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
         let reservation = KvDemand::new(1, prompt, output)
             .and_then(|demand| pool.reserve(&mut m, h, demand));
         assert!(reservation.is_err());
-        assert_eq!(pool.token_stats(), before);
+        let all = pool.reserve(&mut m, h, KvDemand::new(2, 16, 16).unwrap()).unwrap();
+        assert_eq!(all.slot(31), Ok(32));
+        pool.release(&mut m, all).ok().unwrap();
     }
     let r = pool.reserve(&mut m, handle(0), KvDemand::new(1, 1, 1).unwrap()).unwrap();
-    assert_eq!(pool.token_stats().allocations, 1);
+    assert_eq!(r.slot(0), Ok(1));
     assert_eq!(m.free(pool.object()), Err(Error::Busy));
     pool.release(&mut m, r).ok().unwrap();
     pool.retire(&mut m).ok().unwrap();
@@ -335,7 +336,6 @@ fn growth_backing_is_charged_before_old_users_drain_and_becomes_the_same_pool() 
     let charge = m.stats(Tier::Vram).allocated_bytes;
     let mut grown = KvPool::<8>::from_backing(backing).ok().unwrap();
     assert_eq!(grown.object(), new_id);
-    assert_eq!(grown.token_stats().total_bytes, 128);
     assert_eq!(
         m.stats(Tier::Vram).allocated_bytes,
         charge,
@@ -380,7 +380,6 @@ fn failed_backing_handoff_returns_its_exact_owner_and_no_initialization_claim() 
     m.try_unpin(pin).ok().unwrap();
     let pool = KvPool::<8>::from_backing(backing).ok().unwrap();
     assert_eq!(pool.object(), id);
-    assert_eq!(pool.token_stats().allocations, 0);
     pool.retire(&mut m).ok().unwrap();
 }
 

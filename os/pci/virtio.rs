@@ -197,11 +197,6 @@ impl Queue {
             core::ptr::write_volatile(self.notify.add(at), self.queue_index);
         }
     }
-    /// The used ring's first byte, for a caller that plays the device. The
-    /// owner reads completions through `used` and `completion`.
-    pub fn used_ring(&self) -> *mut u8 {
-        self.used
-    }
     /// The device's used-ring index, which is how many descriptors it has
     /// returned since the queue was bound.
     ///

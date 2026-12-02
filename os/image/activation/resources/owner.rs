@@ -602,7 +602,7 @@ mod kv_layout_tests {
             Pool::from_backing(backing).ok().unwrap()
         };
         let mut pool = reserve(&mut memory);
-        assert_eq!((pool.bytes(), pool.token_stats().total_bytes), (2 * MIB, 4095));
+        assert_eq!(pool.bytes(), 2 * MIB);
         let mut tail = declare(pool.extents().len());
         let map = |tail: &mut Tail<TAIL_WORDS>,
                    pool: &Pool,
@@ -2557,10 +2557,8 @@ mod mapping_pressure_tests {
                 ram_bytes: u64::MAX,
                 vram_bytes: u64::MAX,
             };
-            let mut progress = resource_plan(&asks, &memory, &budget)
-                .unwrap()
-                .begin_activation()
-                .unwrap();
+            assert_eq!(resource_plan(&asks, &memory, &budget).unwrap().state(), PlanState::Ready);
+            let mut progress = asks;
             Self {
                 metadata: None,
                 templates: None,

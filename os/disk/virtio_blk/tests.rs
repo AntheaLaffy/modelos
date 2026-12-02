@@ -69,7 +69,7 @@ fn disk(wire: &mut Wire, num: u16, block: u32) -> VirtioBlockQueue {
 
 /// The device's half: publish a used entry for `head` with `status`.
 unsafe fn complete(queue: &virtio::Queue, head: u32, status: u8, staging: Staging) {
-    let used = queue.used_ring();
+    let used = staging.cpu.sub(8192).add(virtio::Queue::used_offset(queue.num));
     let index = core::ptr::read_volatile(used.add(2).cast::<u16>());
     let at = index as usize % queue.num as usize;
     core::ptr::write_unaligned(used.add(4 + at * 8).cast::<u32>(), head);

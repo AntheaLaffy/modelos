@@ -246,7 +246,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     assert_eq!(step.complete(0, completion), Err(Error::Invalid));
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     assert_eq!(registers.userd(35), 0);
-    assert_eq!(device.channel().release_word(), (words[1].get(), 7));
+    assert_eq!(device.poll(), Ok(None));
     for (i, word) in words.iter().enumerate().skip(1) {
         unsafe { release(word, 7) };
         let done = device.poll().unwrap().unwrap();
@@ -297,7 +297,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     assert_eq!(
         (
             plan.copy_count(),
-            plan.word_count(),
+            modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap(),
             plan.payload_bytes()
         ),
         (2, 28, 4096)
@@ -391,7 +391,7 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets() {
         Direction::Save,
     )
     .unwrap();
-    assert_eq!((plan.copy_count(), plan.word_count()), (5, 61));
+    assert_eq!((plan.copy_count(), modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()), (5, 61));
     assert_eq!(plan.payload_bytes(), bytes);
     let mut copies: Vec<_> = (0..5)
         .map(|_| DmaCopy {

@@ -139,7 +139,7 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
         let mut commands = vec![0; layout.command_capacity as usize];
         let words = plan.encode(&mut copies, &mut commands, signal, 7).unwrap();
         assert_eq!(plan.payload_bytes(), destination.bytes());
-        assert_eq!(words, plan.word_count());
+        assert_eq!(words, crate::gpu::dma::batch_words(plan.copy_count()).unwrap());
         assert_eq!(commands[10] & 3, 2);
         assert!(commands[11..words - 6]
             .chunks_exact(11)
@@ -254,7 +254,7 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
             plan.descriptors(&mut copies, MappedRange::new(&signal, 0, 4), 1),
             Ok(3)
         );
-        let mut commands = vec![0; plan.word_count()];
+        let mut commands = vec![0; crate::gpu::dma::batch_words(plan.copy_count()).unwrap()];
         assert_eq!(dma::encode_batch(copies.iter().copied(), false, &mut commands).unwrap(), 39);
         let ready = Cell::new(false);
         let mut device = CopyFence {
@@ -354,7 +354,7 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
         copies.iter().map(|c| c.bytes).collect::<Vec<_>>(),
         vec![COPY_CHUNK_BYTES as u32, 4096, 2 << 20]
     );
-    let mut commands = vec![0; plan.word_count()];
+    let mut commands = vec![0; crate::gpu::dma::batch_words(plan.copy_count()).unwrap()];
     assert!(plan.encode(&mut copies, &mut commands, release, 1).is_ok());
 }
 #[test]

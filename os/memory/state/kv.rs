@@ -10,7 +10,7 @@
 use super::{initialize, Commit, Version};
 use crate::memory::{
     AddressLease, AddressReservations, Error, Kind, Lease, Object, ObjectId, ObjectMemory, Range,
-    Result, Stats, Tier,
+    Result, Tier,
 };
 use crate::{model::program::CompletedStep, resources::Handle};
 use core::cell::{Cell, UnsafeCell};
@@ -446,10 +446,6 @@ impl<const R: usize> KvPool<R> {
     pub fn bytes(&self) -> u64 {
         self.extents.bytes()
     }
-    /// Logical token accounting; this is NOT physical byte accounting.
-    pub fn token_stats(&self) -> Stats {
-        self.ranges.stats()
-    }
     /// Reserve a private Request span for known prompt plus output budget.
     /// Its pins on every extent prevent their reuse/move while the span is live.
     pub fn reserve<const O: usize, const A: usize>(
@@ -787,7 +783,7 @@ mod extent_tests {
         // It is the one pool the wake builds from.
         let pool = KvPool::<32>::from_backing(grown).ok().unwrap();
         assert_eq!(
-            (pool.bytes(), pool.token_stats().total_bytes, pool.extents().len()),
+            (pool.bytes(), pool.ranges.stats().total_bytes, pool.extents().len()),
             (16 * MIB, 16384, 2)
         );
         pool.retire(&mut memory).ok().unwrap();
@@ -950,7 +946,7 @@ mod reservation_wait_tests {
                 .ok()
                 .unwrap();
         }
-        let logical = pool.token_stats();
+        let logical = pool.ranges.stats();
         assert_eq!((logical.free_bytes, logical.largest_free), (16, 8));
         let version = leases[1].as_ref().unwrap().version();
         for _ in 0..7 {
@@ -958,7 +954,7 @@ mod reservation_wait_tests {
                 pool.reserve(&mut m, handle(4), KvDemand::new(5, 6, 6).unwrap()).err(),
                 Some(Error::NoSpace)
             );
-            assert_eq!(pool.token_stats(), logical);
+            assert_eq!(pool.ranges.stats(), logical);
             assert_eq!((m.stats(Tier::Ram), m.occupancy()), physical);
         }
         assert_eq!(leases[1].as_ref().unwrap().version(), version);

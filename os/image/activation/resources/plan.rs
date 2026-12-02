@@ -351,23 +351,12 @@ pub(super) enum PlanState {
 /// table. The serialized owner consumes it before allocating the actual backing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResourcePlan {
-    requirements: Requirements,
     state: PlanState,
 }
 
 impl ResourcePlan {
     pub(super) const fn state(&self) -> PlanState {
         self.state
-    }
-
-    /// Consume the admission decision in the same serialized owner turn.
-    /// Actual allocations still return their own refusal and retain partial
-    /// owners for drainage; a plan is never an allocation or a fence.
-    pub fn begin_activation(self) -> Result<Requirements> {
-        match self.state {
-            PlanState::Ready => Ok(self.requirements),
-            PlanState::NeedsRoom(_) | PlanState::DeferredByBudget => Err(Error::Capacity),
-        }
     }
 }
 
@@ -393,7 +382,7 @@ pub fn resource_plan<const O: usize, const R: usize>(
             None => PlanState::Ready,
         }
     };
-    Ok(ResourcePlan { requirements: *asks, state })
+    Ok(ResourcePlan { state })
 }
 
 impl Requirements {
@@ -542,7 +531,6 @@ mod tests {
         };
         let plan = resource_plan(&asks, &memory, &budget).unwrap();
         assert_eq!(plan.state(), PlanState::Ready);
-        plan.begin_activation().unwrap();
         assert_eq!(
             resource_plan(
                 &asks,
@@ -706,18 +694,14 @@ mod tests {
             vram_bytes: u64::MAX,
         };
 
-        let mut owner_progress = resource_plan(&requested, &memory, &table)
-            .unwrap()
-            .begin_activation()
-            .unwrap();
+        assert_eq!(resource_plan(&requested, &memory, &table).unwrap().state(), PlanState::Ready);
+        let mut owner_progress = requested;
         let tight = BudgetTable {
             ram_bytes: 12 * 1024,
             vram_bytes: u64::MAX,
         };
-        let mut tight_progress = resource_plan(&requested, &memory, &tight)
-            .unwrap()
-            .begin_activation()
-            .unwrap();
+        assert_eq!(resource_plan(&requested, &memory, &tight).unwrap().state(), PlanState::Ready);
+        let mut tight_progress = requested;
         let object_id = memory
             .allocate(Kind::Program, Tier::Ram, 16 * 1024, 4096)
             .unwrap();

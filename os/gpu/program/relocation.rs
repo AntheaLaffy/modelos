@@ -21,7 +21,6 @@ pub(super) struct KernelSite {
 pub(super) enum RelocationSite {
     Kernel(KernelSite),
     Readback { parameter: usize, offset: u64 },
-    Captured { qmd: usize, external_bank: Option<u64>, next: Option<NonZeroUsize> },
     Root { words: usize, descriptor: usize, initialize: bool },
     Copy {
         slot: CopySlot,
@@ -166,7 +165,6 @@ impl<'a> Trace<'a> {
         if chained && self.error.is_none() {
             let next = self.slots[..self.used].iter_mut().rev().find_map(|slot| match &mut slot.0 {
                 Some(RelocationSite::Kernel(site)) => Some(&mut site.next),
-                Some(RelocationSite::Captured { next, .. }) => Some(next),
                 _ => None,
             }).expect("the linked predecessor was recorded in this run");
             *next = NonZeroUsize::new(qmd);
@@ -298,10 +296,6 @@ pub(super) fn apply(
                     .copy_from_slice(&address.to_le_bytes());
             }
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes),
-            RelocationSite::Captured { qmd, external_bank, next } => {
-                let bank = external_bank.is_none().then(|| new.descriptor(qmd + 384));
-                patch_qmd(target.descriptor_bytes, qmd, new, bank, next);
-            }
             RelocationSite::DescriptorUpload(slot) => {
                 let mut copy = new.descriptor_upload(source.recording.bytes);
                 if current {

@@ -311,7 +311,6 @@ fn registry_finds_one_entry_and_refuses_missing_or_differently_bound_aliases() {
         let found = registry.find(|_| true).ok().unwrap();
         assert!(core::ptr::eq(found.code(), &code_a));
         assert_eq!(registry.find(|_| false).err(), Some(gpu::Error::Missing));
-        assert_eq!(registry.code_mappings().count(), 2);
         assert_eq!(registry.largest_constant_bank(), Some(found.resources().constant0_bytes));
 
         let registry = Registry { entries: &entries[1..], functions: &[] };

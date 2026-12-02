@@ -530,14 +530,6 @@ impl<'a> Gpu<'a> {
             self.spare = step.into_storage();
         }
     }
-    /// Cancel the WHOLE current Step logically; accepted device work still drains.
-    pub fn cancel_step(&mut self) -> Result<()> {
-        match self.task.as_mut().ok_or(Error::State)? {
-            ActiveStep::Incremental(step) => step.cancel(),
-            ActiveStep::Program(step) => step.cancel(),
-        }
-        Ok(())
-    }
     /// The original owner-charged immutable Work copy; retained through Step or
     /// recovery. No borrow of the caller's reusable scheduler batch survives.
     pub unsafe fn bind_batch_storage(&mut self, batch: *mut Work, capacity: usize) {

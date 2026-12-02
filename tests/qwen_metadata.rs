@@ -201,7 +201,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     let slots = ids(&reservation);
     let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&mapped))];
     let prompt: Vec<_> = (0..256).map(|i| i % 50).collect();
-    let bytes = Layout::capacity(128, 1, broker.token_stats().total_bytes as u32).unwrap() as usize;
+    let bytes = Layout::capacity(128, 1, 1024).unwrap() as usize;
     let mut output = vec![0xa5; bytes + 16];
     let metadata = Metadata {
         work: &prefill,

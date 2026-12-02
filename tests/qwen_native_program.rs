@@ -934,7 +934,6 @@ fn actual_image_projection(
     }), "the retained compute must program the Activation's local and shared windows");
     if !automatic {
         drop(kv_source);
-        assert_eq!(kv_pool.token_stats().allocated_bytes, 0);
         owner.unmap(kv_map);
         kv_pool.retire(&mut owner.memory).ok().unwrap();
         owner.retire(metadata_map);

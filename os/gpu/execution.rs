@@ -2,19 +2,16 @@
 //! One Engine GPU Op posts one already linked Program on an exclusive Channel.
 //! This adapter routes exact Step tickets. It does not build model graphs,
 //! publish Versions, wait, allocate, or turn several host posts into one post.
-use super::program::{CoherentFlag, Timing};
+use super::program::Timing;
 use super::{
     channel::{Channel, Engine},
     page_tables::Mapping,
 };
 use crate::resources::{
     execution::{Error, Result},
-    Completion, Device, Op, Posted, Producer, Release, Rows, Ticket, Work,
+    Completion, Device, Op, Posted, Ticket, Work,
 };
-use crate::{
-    memory::MemoryRegion,
-    model::experts::ReadyDependency,
-};
+use crate::memory::MemoryRegion;
 use core::cell::UnsafeCell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,28 +89,6 @@ impl<'a> Submission<'a> {
             value,
             _mappings: mappings,
         }
-    }
-
-    /// Declare a worker's peers using the actual flags consumed by this
-    /// already recorded Program. Flag values order access; the Step still
-    /// collects the worker result independently.
-    /// # Safety
-    /// The flags are the Program's declared producer and consumer operands.
-    /// Keep their owners and the worker's data/source leases through the
-    /// enclosing Step. The worker is the only producer of `release`.
-    pub unsafe fn worker_dependency(
-        &self,
-        producer: Option<&CoherentFlag<'_>>,
-        release: Option<&CoherentFlag<'_>>,
-        rows: Rows,
-    ) -> Result<ReadyDependency> {
-        let producer = producer.map_or(Ok(Producer::NONE), |flag| flag.cpu_producer())?;
-        let release = release.map_or(Ok(Release::NONE), |flag| flag.cpu_release())?;
-        Ok(ReadyDependency {
-            producer,
-            release,
-            rows,
-        })
     }
 
     /// Attach the original Program's two reports, never a timer-based fence.

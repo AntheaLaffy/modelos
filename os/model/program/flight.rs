@@ -2,7 +2,7 @@
 //! Device submission, ticket ownership and completion proofs.
 use super::binding::BoundProgram;
 use crate::{
-    step::{Node, Op, Producer, Release, Rows, Status, Step},
+    step::{Node, Status, Step},
     Device, Error, Result, Work,
 };
 use core::{
@@ -12,47 +12,6 @@ use core::{
 };
 
 impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
-    /// Declare a CPU kernel on the Runtime's worker port. The flag indices
-    /// are the recorder's ports rebound to this exact charged slot. The owner
-    /// posts the CPU Op once its producer published and publishes its release
-    /// when it completes, without waiting for the entire GPU Op to finish.
-    /// # Safety
-    /// The accepted Step retains the actual kernel argument storage through
-    /// drainage. The recording must publish the producer before waiting for
-    /// the release, and must not consume output from a failed CPU kernel.
-    pub unsafe fn cpu_peer(
-        &self,
-        kernel: u64,
-        args: u64,
-        rows: Rows,
-        producer: Option<usize>,
-        release: Option<usize>,
-    ) -> Result<Node<'d>> {
-        if producer.is_some() && producer == release {
-            return Err(Error::Invalid);
-        }
-        let flag = |index| self.workers.get(index).copied().ok_or(Error::Invalid);
-        let producer = match producer {
-            Some(index) => flag(index)?.cpu_producer()?,
-            None => Producer::NONE,
-        };
-        let release = match release {
-            Some(index) => self.cpu_release(index)?,
-            None => Release::NONE,
-        };
-        Ok(Node {
-            device: CPU_PORT,
-            op: Op::Cpu {
-                kernel,
-                args,
-                rows,
-                producer,
-                release,
-            },
-            after: 0,
-        })
-    }
-
     /// Seal the binder's recorded node list, which holds exactly one
     /// compute submission.
     /// # Safety
@@ -87,8 +46,6 @@ impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         }
     }
 }
-
-const CPU_PORT: usize = 1;
 
 /// One bound compute Program and its declared worker or copy peers.
 pub type ProgramStep<'a> = StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ())>;
@@ -299,7 +256,7 @@ impl<'a> CompletedStep<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::step::{Completion, Posted, Ticket};
+    use crate::step::{Completion, Op, Posted, Producer, Release, Rows, Ticket};
 
     struct Queue {
         accepts: bool,

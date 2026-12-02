@@ -253,7 +253,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                 value: 0,
             })
             .collect::<Vec<_>>();
-        let mut commands = vec![0; save_plan.word_count()];
+        let mut commands = vec![0; modelos_core::gpu::dma::batch_words(save_plan.copy_count()).unwrap()];
         let words = save_plan
             .encode(&mut copies, &mut commands, release, 99)
             .unwrap();
@@ -317,7 +317,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                 value: 0,
             })
             .collect::<Vec<_>>();
-        let mut commands = vec![0; plan.word_count()];
+        let mut commands = vec![0; modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()];
         plan.encode(&mut copies, &mut commands, release, 100)
             .unwrap();
         let mut restored = BTreeMap::new();

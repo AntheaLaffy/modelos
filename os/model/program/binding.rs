@@ -200,7 +200,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// `Submission::new` for this binding. Keep the whole BoundProgram
     /// until the matching Step is drained and its submission cleared.
     pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Result<Submission<'d>> {
-        if self.recording.kernels == 0 && self.recording.packets == 0 {
+        if self.recording.kernels == 0 {
             return Err(Error::Invalid);
         }
         let mut submission = Submission::new(

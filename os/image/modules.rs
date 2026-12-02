@@ -153,14 +153,6 @@ impl<'a> Registry<'a> {
         Ok(first)
     }
 
-    /// The exact uploaded mappings for entries and their callable dependencies.
-    pub fn code_mappings(self) -> impl Iterator<Item = &'a Mapping> + 'a {
-        self.entries
-            .iter()
-            .map(Entry::code)
-            .chain(self.functions.iter().map(Function::code))
-    }
-
     /// Largest constant bank among the dispatchable entries.
     pub fn largest_constant_bank(&self) -> Option<usize> {
         self.entries
@@ -173,13 +165,12 @@ impl<'a> Registry<'a> {
 mod tests {
     use super::*;
     #[test]
-    fn an_empty_registry_finds_nothing_and_has_no_mappings_or_constant_bank() {
+    fn an_empty_registry_finds_nothing_and_has_no_constant_bank() {
         let registry = Registry {
             entries: &[],
             functions: &[],
         };
         assert!(matches!(registry.find(|_| true), Err(gpu::Error::Missing)));
-        assert_eq!(registry.code_mappings().count(), 0);
         assert_eq!(registry.largest_constant_bank(), None);
     }
 }

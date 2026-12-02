@@ -458,31 +458,6 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
 }
 
 #[test]
-fn a_failed_capture_import_cannot_leave_a_partial_timed_recording() {
-    let mut stage = Stage([0; 8192]);
-    let mut push = [0u32; 256];
-    let (w, l, e) = (windows(), local(), entry());
-    let mut seq = Sequence::new(
-        &mut stage.0,
-        0x500000000,
-        &mut push,
-        &w,
-        &l,
-        0x60000a000,
-        91,
-        false,
-    )
-    .unwrap();
-    seq.time_interval(0x600010000).unwrap();
-    assert_eq!(seq.import_captured(&[0; 4], &mut [0], |_| Err(Error::Unsupported)), Err(Error::Unsupported));
-    assert_eq!(
-        seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None).map(|_| ()),
-        Err(Error::Invalid)
-    );
-    assert!(seq.finish().is_err());
-}
-
-#[test]
 #[ignore = "retained original CUTLASS CUBIN; host descriptor construction only"]
 fn original_cutlass_entry_keeps_all_eight_named_barriers_in_the_sequence() {
     use modelos_core::gpu::{entry, Cubin};

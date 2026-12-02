@@ -99,7 +99,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
             value: 0,
         })
         .collect::<Vec<_>>();
-    let mut commands = vec![0; plan.word_count()];
+    let mut commands = vec![0; modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()];
     let words = plan
         .encode(&mut copies, &mut commands, release, 99)
         .unwrap();
@@ -166,7 +166,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
             value: 0,
         })
         .collect::<Vec<_>>();
-    let mut commands = vec![0; plan.word_count()];
+    let mut commands = vec![0; modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()];
     plan.encode(&mut copies, &mut commands, release, 100)
         .unwrap();
     let mut restored = vec![0u8; mapped.bytes() as usize];

@@ -106,16 +106,6 @@ impl<'a> MappedRange<'a> {
     pub fn mappings(self) -> impl Iterator<Item = &'a Mapping> + Clone + 'a {
         core::iter::once(self.mapping).chain(self.more.iter().copied())
     }
-    /// Check actual Mapping owners as well as the VA range, including Mapping
-    /// order for sparse ranges.
-    pub fn same_bytes(self, other: MappedRange<'_>) -> bool {
-        let (Ok(a), Ok(b)) = (self.head(self.bytes), other.head(other.bytes)) else {
-            return false;
-        };
-        a.address() == b.address()
-            && a.bytes == b.bytes
-            && a.mappings().map(core::ptr::from_ref).eq(b.mappings().map(core::ptr::from_ref))
-    }
 }
 fn contains(m: &Mapping, address: u64) -> bool {
     address >= m.virtual_address() && address - m.virtual_address() < m.bytes()
@@ -133,7 +123,6 @@ pub struct CopyPlan<'a> {
     direction: Direction,
     payload: u64,
     copies: usize,
-    words: usize,
 }
 impl<'a> CopyPlan<'a> {
     /// The owner supplies regions projected from its live state schema and
@@ -151,21 +140,17 @@ impl<'a> CopyPlan<'a> {
             copies += (parts * mult) as usize;
             payload += r.bytes;
         }
-        let words = dma::batch_words(copies)?;
+        dma::batch_words(copies)?;
         Ok(Self {
             regions,
             snapshot,
             direction,
             payload,
             copies,
-            words,
         })
     }
     pub fn copy_count(&self) -> usize {
         self.copies
-    }
-    pub fn word_count(&self) -> usize {
-        self.words
     }
     pub fn payload_bytes(&self) -> u64 {
         self.payload

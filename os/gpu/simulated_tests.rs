@@ -63,6 +63,10 @@ impl Mmu {
     /// directory levels, a PD0 of 16-byte slots holding a 2 MiB PTE or the
     /// 4 KiB leaf table's pointer, then the 4 KiB PTE.
     pub fn translate(&self, root: Location, va: u64) -> Option<Location> {
+        self.translation(root, va).map(|(location, _)| location)
+    }
+    /// The device walk also reports the leaf size for geometry assertions.
+    pub fn translation(&self, root: Location, va: u64) -> Option<(Location, u64)> {
         let child = |entry: u64| {
             let tier = match (entry >> 1) & 3 {
                 1 => Tier::Vram,
@@ -75,14 +79,14 @@ impl Mmu {
             })
         };
         let leaf = |entry: u64, page: u64| {
-            (entry & 1 != 0).then(|| Location {
+            (entry & 1 != 0).then(|| (Location {
                 tier: if (entry >> 1) & 3 == 0 {
                     Tier::Vram
                 } else {
                     Tier::Ram
                 },
                 address: (entry & ADDRESS & !(page - 1)) + (va & (page - 1)),
-            })
+            }, page))
         };
         let mut table = root;
         for (depth, shift) in [56u32, 47, 38, 29].into_iter().enumerate() {

@@ -142,9 +142,9 @@ fn drive_observe<'a>(
         .iter()
         .map(|w| gpu.model().unwrap().version(*w).unwrap())
         .collect();
-    // Cancelled whole Step, malformed final result, then a successful retry.
+    // A malformed final result followed by a successful retry.
     // Every rejected attempt retains the same consumed prefix until drain.
-    for pass in 0..if sampled { 3 } else { 2 } {
+    for pass in 1..if sampled { 3 } else { 2 } {
         let mut ready = ready_batch(&scheduled, quantum);
         assert_eq!(
             gpu.submit_batch(
@@ -157,13 +157,12 @@ fn drive_observe<'a>(
             ),
             Ok((scheduled.len(), false))
         );
-        if pass == 0 {
+        if pass == 1 {
             // A transport can retire an unrelated finished Request while the
             // next batch is running. The retained Step keeps its own Request pins borrowed.
             if let Some(w) = unrelated {
                 gpu.release(w).unwrap();
             }
-            gpu.cancel_step().unwrap();
         }
         assert_eq!(gpu.poll_batch(&mut out), Ok(false));
         assert!(out.iter().all(|&t| t == u32::MAX));
@@ -184,14 +183,10 @@ fn drive_observe<'a>(
             };
         }
         unsafe { std::ptr::write_volatile(signal.get(), 1) };
-        if pass == 0 || pass == 1 && sampled {
+        if pass == 1 && sampled {
             assert_eq!(
                 gpu.poll_batch(&mut out),
-                Err(if pass == 0 {
-                    Error::State
-                } else {
-                    Error::Engine
-                })
+                Err(Error::Engine)
             );
             assert!(out.iter().all(|&t| t == u32::MAX));
             for (w, v) in round.work.iter().zip(&initial) {

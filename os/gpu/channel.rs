@@ -231,23 +231,6 @@ impl<'a> Channel<'a> {
         }
         Ok(ticket)
     }
-    /// The word the GPU writes when this channel's `ticket` release completes,
-    /// and the value it writes. An owner waiting for completion can then wait
-    /// ON THE ADDRESS (UMWAIT) instead of polling this Channel, which is the
-    /// mechanism `story.md` 3.4 lists in place of busy waits. The earliest
-    /// outstanding Op is the one a caller should wait on. Null when nothing is
-    /// pending, because there is nothing to wait on yet.
-    pub fn release_word(&self) -> (*mut u32, u32) {
-        match self
-            .pending
-            .iter()
-            .filter(|p| p.ticket != 0)
-            .min_by_key(|p| p.ticket)
-        {
-            Some(p) => (p.release, p.value),
-            None => (core::ptr::null_mut(), 0),
-        }
-    }
     /// Return the release decision and the exact value read from the retained word.
     pub fn poll(&mut self, ticket: u64) -> Result<(bool, u32)> {
         let at = self.slot(ticket).ok_or(Error::Invalid)?;
@@ -395,29 +378,5 @@ mod overlap_tests {
         words[0] = 1;
         assert!(channel.poll(tickets[0]).unwrap().0);
         assert!(unsafe { channel.post(0x9100, 4, &mut words[0], 1) }.is_ok());
-    }
-    #[test]
-    fn the_earliest_outstanding_op_is_the_one_to_wait_on() {
-        let mut device = Device::new();
-        let mut channel = unsafe { device.channel() };
-        let mut a = 0u32;
-        let mut b = 0u32;
-        unsafe { channel.post(0x1000, 4, &mut a, 5) }.unwrap();
-        unsafe { channel.post(0x2000, 4, &mut b, 9) }.unwrap();
-        let (word, value) = channel.release_word();
-        assert_eq!((word, value), (&mut a as *mut u32, 5));
-    }
-    #[test]
-    fn recycled_slot_does_not_hide_an_older_outstanding_release() {
-        let mut device = Device::new();
-        let mut c = unsafe { device.channel() };
-        let (mut a, mut b, mut d) = (0, 0, 0);
-        let first = unsafe { c.post(0x1000, 4, &mut a, 1) }.unwrap();
-        unsafe { c.post(0x2000, 4, &mut b, 2) }.unwrap();
-        a = 1;
-        std::hint::black_box(&mut a);
-        assert!(c.poll(first).unwrap().0);
-        unsafe { c.post(0x3000, 4, &mut d, 3) }.unwrap();
-        assert_eq!(c.release_word(), (&mut b as *mut u32, 2));
     }
 }

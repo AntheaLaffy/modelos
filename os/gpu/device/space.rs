@@ -275,7 +275,7 @@ mod tests {
                 .finish(&mut tables, &mut hw)
                 .ok()
                 .unwrap();
-            assert_eq!(mapped.granule_bytes(), 2 << 20);
+            assert_eq!(hw.translation(tables.root(), mapped.virtual_address()).map(|(_, page)| page), Some(2 << 20));
             assert_eq!(mapped.bytes(), bytes, "the payload tail is not rounded");
         }
         assert!(memory.objects().count() < 24);
@@ -443,7 +443,7 @@ mod tests {
             .finish(&mut tables, &mut hw)
             .ok()
             .unwrap();
-        assert_eq!(mapping.granule_bytes(), 2 << 20);
+        assert_eq!(hw.translation(tables.root(), mapping.virtual_address()).map(|(_, page)| page), Some(2 << 20));
         assert_eq!(
             mapping.bytes(),
             bytes,
@@ -581,7 +581,7 @@ mod tests {
             .finish(&mut tables, &mut hw)
             .ok()
             .unwrap();
-        assert_eq!(mapping.granule_bytes(), 2 << 20);
+        assert_eq!(hw.translation(tables.root(), mapping.virtual_address()).map(|(_, page)| page), Some(2 << 20));
         assert!(
             memory
                 .objects()

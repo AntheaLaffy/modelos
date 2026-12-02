@@ -102,7 +102,15 @@ fn actual_mmu_publication_requires_map_and_unmap_fences() {
     }
     let mapping = pending.finish(&mut pt, &mut hw).ok().unwrap();
     assert_eq!(mapping.object(), id);
-    assert_eq!(mapping.granule_bytes(), 2 << 20);
+    // Read the actual PDE0 leaf through the production MMU adapter.
+    let va = mapping.virtual_address();
+    let mut table = root;
+    for shift in [56, 47, 38, 29] {
+        let entry = hw.read(Location { address: table.address + ((va >> shift) & 511) * 8, ..table }).unwrap();
+        table.address = entry & 0x000f_ffff_ffff_f000;
+    }
+    let leaf = hw.read(Location { address: table.address + ((va >> 21) & 255) * 16, ..table }).unwrap();
+    assert_eq!(leaf, m.get(id).unwrap().location.address | 1);
     // Retirement clears the PTEs and keeps the pin until the MMU fence.
     let quiet = unsafe { Quiescent::after_work_fence() };
     let pending = pt.unmap(&mut m, &mut hw, mapping, &quiet).ok().unwrap();

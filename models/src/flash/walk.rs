@@ -314,11 +314,7 @@ pub struct Filler {
     /// The PLE table's logical offset on the weight source disk (0: none),
     /// the round's rows, how many are decoded, and where they go.
     ple_base: Cell<u64>,
-    /// Retained copies for window rounds and captured prefill. Composed prompts
-    /// borrow their activation's row-sized metadata instead.
-    ple_rows: UnsafeCell<[u32; super::runtime::MAX_PREFILL * super::ple::HEADS]>,
-    /// Composed prompts borrow the activation's charged row metadata until
-    /// their Step drains. Window rounds use ple_rows above.
+    /// Borrowed charged row metadata retained until the Step drains.
     ple_selected: Cell<*const u32>,
     ple_count: Cell<u32>,
     ple_cursor: Cell<u32>,
@@ -394,7 +390,6 @@ impl Filler {
             cursor: Cell::new(0),
             landed: Cell::new(0),
             ple_base: Cell::new(0),
-            ple_rows: UnsafeCell::new([0; super::runtime::MAX_PREFILL * super::ple::HEADS]),
             ple_selected: Cell::new(core::ptr::null()),
             ple_count: Cell::new(0),
             ple_cursor: Cell::new(0),
@@ -407,17 +402,6 @@ impl Filler {
             probe_pending: Cell::new(false),
             inflight: Cell::new(0),
         }
-    }
-    /// Stage a round's PLE rows (`rows`, token-major, 16 a token) for the
-    /// owner to read and decode into `out`, the `ple` port.
-    pub(crate) fn begin_ple(&self, rows: &[u32], out: *mut f32) -> Result<()> {
-        let staged = unsafe { &mut *self.ple_rows.get() };
-        if rows.len() > staged.len() {
-            return Err(Error::Capacity);
-        }
-        staged[..rows.len()].copy_from_slice(rows);
-        // Null selects the owned array without storing a pointer into self.
-        unsafe { self.start_ple(core::ptr::null(), rows.len(), out) }
     }
     /// Keep the selected metadata and destination pinned through the Step's
     /// drainage, including failure and cancellation.
@@ -1036,13 +1020,7 @@ impl Filler {
                 break;
             };
             let at = self.ple_next.get();
-            let selected = self.ple_selected.get();
-            let rows = if selected.is_null() {
-                (*self.ple_rows.get()).as_ptr()
-            } else {
-                selected
-            };
-            let row = rows.add(at as usize).read();
+            let row = self.ple_selected.get().add(at as usize).read();
             if !reader.read(
                 FileRange {
                     offset: table + u64::from(row) * ple::ROW_BYTES,

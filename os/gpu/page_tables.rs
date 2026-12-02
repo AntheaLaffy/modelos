@@ -573,11 +573,6 @@ impl Mapping {
     pub fn virtual_address(&self) -> u64 {
         self.va
     }
-    /// Largest hardware leaf of this mapping. With
-    /// 2 MiB leaves, a tail below 2 MiB still uses 4 KiB leaves.
-    pub fn granule_bytes(&self) -> u64 {
-        self.granule
-    }
     pub fn bytes(&self) -> u64 {
         self.bytes
     }
@@ -1007,7 +1002,7 @@ mod tests {
                 (
                     mapping.virtual_address(),
                     mapping.bytes(),
-                    mapping.granule_bytes()
+                    mapping.granule
                 ),
                 (VA + 0x17000, 0x4000, PAGE)
             );
