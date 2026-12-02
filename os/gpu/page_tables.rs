@@ -352,15 +352,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
     ) -> Result<ObjectId, Error> {
         memory.allocate(kind, Tier::Vram, bytes, alignment)
     }
-    fn large_slots_available<const O: usize, const R: usize, H: Hardware>(
-        &mut self,
-        memory: &mut ObjectMemory<O, R>,
-        hw: &mut H,
-        va: u64,
-        bytes: u64,
-    ) -> Result<bool, Error> {
-        Ok(self.large_slot_conflict(memory, hw, va, bytes)?.is_none())
-    }
     /// First retained small-page directory in the proposed large-leaf body.
     /// Read-only topology; an empty small directory remains owned and cannot
     /// be replaced by a large PTE. Other failures retain their original error.
@@ -430,7 +421,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
         let mut granule = PAGE;
         let body = bytes & !(LARGE - 1);
         if body != 0 && (va | location.address) & (LARGE - 1) == 0 {
-            if self.large_slots_available(memory, hw, va, body)? {
+            if self.large_slot_conflict(memory, hw, va, body)?.is_none() {
                 granule = LARGE;
             }
         }
