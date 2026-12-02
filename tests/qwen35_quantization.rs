@@ -316,7 +316,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
     use modelos_core::gpu::{
         entry,
         launch::LocalStorage,
-        program::{KernelBinding, Sequence, StagingLayout},
+        program::{Sequence, StagingLayout},
         Cubin,
     };
     let cases = tma_cases();
@@ -403,15 +403,26 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
             .build(operands.try_into().ok().unwrap())
             .unwrap();
         let binding = unsafe {
-            KernelBinding::after_module_upload(
-                &blobs[i],
-                programs[i].1,
+            let source = modelos_core::image::Program {
+                role: programs[i].1.as_bytes(),
+                entry: programs[i].1.as_bytes(),
+                offset: 0,
+                bytes: blobs[i].len() as u64,
+                max_sequences: 0,
+                dynamic_shared: 0,
+                function_only: false,
+                origin: None,
+            };
+            let payload = modelos_core::image::ProgramPayload::new(
+                modelos_core::image::FileRange { offset: 0, bytes: source.bytes }, &blobs[i],
+            ).unwrap();
+            modelos_core::image::modules::Entry::after_module_upload(
+                source,
+                payload,
                 &code[i],
-                0,
                 &mut bank,
                 constants.virtual_address() + i as u64 * 4096,
                 &windows,
-                entry::template,
             )
         }
         .unwrap();

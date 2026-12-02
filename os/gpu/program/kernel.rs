@@ -1,68 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! One original kernel binding shared by model-specific source registries.
-//! The owner supplies upload-fenced code and private charged template storage;
-//! this module neither uploads nor submits work or establishes a new fence.
-use crate::gpu::{
-    entry::{DriverWindows, Prepared},
-    page_tables::Mapping,
-    Cubin, Result,
-};
-
-/// An original full module, entry resources and its retained constant template.
-/// Models retain their own source identity around this common device binding.
-pub struct KernelBinding<'a> {
-    code: &'a Mapping,
-    resources: Prepared,
-    template: &'a [u8],
-}
-impl<'a> KernelBinding<'a> {
-    /// Bind an uploaded module at its offset using the entry's upload layout.
-    ///
-    /// # Safety
-    /// The owner observed the upload and MMU fences for this complete module
-    /// at this offset. The entry description must match the uploaded layout.
-    /// The owner retains the code Mapping and constant windows through every
-    /// accepted reader, and no device reader may race the template write.
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn after_module_upload(
-        module: &[u8],
-        name: &str,
-        code: &'a Mapping,
-        offset: u64,
-        template: &'a mut [u8],
-        template_va: u64,
-        windows: &DriverWindows,
-        describe: fn(
-            crate::gpu::Cubin<'_>,
-            &str,
-            u64,
-            u64,
-            &mut [u8],
-            &DriverWindows,
-        ) -> Result<Prepared>,
-    ) -> Result<Self> {
-        let cubin = Cubin::parse(module)?;
-        let base = code.virtual_address() + offset;
-        let resources = describe(cubin, name, base, template_va, template, windows)?;
-        Ok(Self {
-            code,
-            resources,
-            template: &template[..resources.constant0_bytes],
-        })
-    }
-    /// Exact uploaded code owner, including its Object and MMU pin.
-    pub fn code(&self) -> &'a Mapping {
-        self.code
-    }
-    /// The original entry's admitted launch and parameter requirements.
-    pub fn resources(&self) -> &Prepared {
-        &self.resources
-    }
-    /// The retained initial constant bytes for this original entry.
-    pub fn template(&self) -> &'a [u8] {
-        self.template
-    }
-}
+//! Original Image argument recipes and launch geometry for uploaded entries.
+use crate::gpu::Result;
 
 /// An Image-provided address relocation within an original kernel argument frame.
 #[derive(Clone, Copy)]
@@ -141,19 +79,16 @@ impl<const N: usize, O> Invocation<N, O> {
     /// Record into the existing Sequence using the original uploaded entry.
     pub fn record(
         &self,
-        entry: &KernelBinding<'_>,
+        entry: &crate::image::modules::Entry<'_>,
         sequence: &mut super::Sequence<'_>,
     ) -> Result<()> {
-        sequence
-            .kernel(
-                entry.resources(),
-                entry.template(),
-                self.parameters(),
-                self.grid,
-                self.block,
-                self.shared,
-                None,
-            )
-            .map(|_| ())
+        entry.launch(
+            sequence,
+            self.parameters(),
+            self.grid,
+            self.block,
+            self.shared,
+            None,
+        )
     }
 }

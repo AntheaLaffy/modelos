@@ -14,7 +14,7 @@ mod timing;
 mod worker_copy;
 
 pub use flag::CoherentFlag;
-pub use kernel::{Invocation, KernelBinding, KernelRecipe, ParameterPatch};
+pub use kernel::{Invocation, KernelRecipe, ParameterPatch};
 pub use layout::StagingLayout;
 pub use recipe::{Launch, Recipe, Step, MAX_PARAMETERS};
 use relocation::{KernelSite, RelocationSite};

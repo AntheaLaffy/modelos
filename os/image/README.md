@@ -19,7 +19,8 @@ channels and partial frames until actual drainage or reset.
 
 `modules::upload` owns the common original module relocation/upload capability;
 its `Entry`, `Function` and `Registry` retain exact Image source/code identity.
-The module path no longer names a model.
+`Entry` directly retains the uploaded code Mapping, entry resources and constant
+template; argument recording uses that same entry and the shared Sequence.
 
 The metadata side depends on shared resources and immutable Image bytes. Runtime
 activation depends on original Memory, disk/GPU ports and model builders. Its

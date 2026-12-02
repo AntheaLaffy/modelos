@@ -26,7 +26,7 @@ may reuse dead projection scratch, as the original worker does.
 The full tensor binding, attention, NVFP4 MLP/head and Runtime integration are
 still being implemented. This module alone is not a servable model.
 Flash's Strata-specific GDN ABI remains separate; both use the common cubin
-loader, KernelBinding, Mapping and Program recorder.
+loader, `image::modules::Entry`, Mapping and Program recorder.
 
 `python3 -m models.qwen3_5.capture INVENTORY --output OUTPUT` reconstructs the
 source specialization and operand fixture from a retained inventory. It joins
@@ -119,7 +119,7 @@ padded matrix rows add no Request or KV sink to that plan.
 ## Model Image inputs
 
 The module composes original SGLang, PyTorch, FlashInfer and cuBLAS entries
-through the common `KernelBinding`/`Sequence`. Leaf builders borrow actual
+through the common `image::modules::Entry`/`Sequence`. Leaf builders borrow actual
 `MappedRange`s; callers retain their owners, exclude conflicting aliases and
 publish state at the common completion fence. GPU arithmetic stays in the
 original binaries.

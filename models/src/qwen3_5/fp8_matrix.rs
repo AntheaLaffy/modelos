@@ -4,9 +4,10 @@
 //! provenance belongs to the Image's original SASS/ELF producer.
 use super::{image::{wide, word}, Invocation, Op};
 use modelos_core::gpu::{
-    program::{KernelBinding, KernelRecipe, ParameterPatch, Sequence},
+    program::{KernelRecipe, ParameterPatch, Sequence},
     Error, Result,
 };
+use modelos_core::image::modules::Entry;
 use modelos_core::memory::state::transfer::MappedRange;
 const HEADER: usize = 92;
 const PATCH_BYTES: usize = 24;
@@ -114,7 +115,7 @@ impl<'a> Template<'a> {
 impl Call {
     /// Match the original zero-fill footprint before the XMMA entry, using
     /// the existing ordered copy path. No GPU kernel, queue or owner is added.
-    pub fn record(&self, entry: &KernelBinding<'_>, sequence: &mut Sequence<'_>) -> Result<()> {
+    pub fn record(&self, entry: &Entry<'_>, sequence: &mut Sequence<'_>) -> Result<()> {
         sequence.copy(self.reset.source, self.reset.destination, self.reset.bytes, None)?;
         self.invocation.record(entry, sequence)
     }

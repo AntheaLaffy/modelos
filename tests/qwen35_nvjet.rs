@@ -105,7 +105,7 @@ fn original_nvjet_calls_encode_through_the_common_sequence_with_fresh_cb0_bases(
     use modelos_core::gpu::{
         entry,
         launch::LocalStorage,
-        program::{KernelBinding, Sequence, StagingLayout},
+        program::{Sequence, StagingLayout},
         Cubin,
     };
     let cases = cases();
@@ -168,15 +168,26 @@ fn original_nvjet_calls_encode_through_the_common_sequence_with_fresh_cb0_bases(
         // Only the fixture's upload, data and MMU visibility are EMULATED.
         // Original CUBIN loading, argument binding and common encoding are real.
         let binding = unsafe {
-            KernelBinding::after_module_upload(
-                &blobs[i],
-                programs[i].1,
+            let source = modelos_core::image::Program {
+                role: programs[i].1.as_bytes(),
+                entry: programs[i].1.as_bytes(),
+                offset: 0,
+                bytes: blobs[i].len() as u64,
+                max_sequences: 0,
+                dynamic_shared: 0,
+                function_only: false,
+                origin: None,
+            };
+            let payload = modelos_core::image::ProgramPayload::new(
+                modelos_core::image::FileRange { offset: 0, bytes: source.bytes }, &blobs[i],
+            ).unwrap();
+            modelos_core::image::modules::Entry::after_module_upload(
+                source,
+                payload,
                 &code[i],
-                0,
                 &mut bank,
                 constants.virtual_address() + i as u64 * 2048,
                 &windows,
-                entry::template,
             )
         }
         .unwrap();

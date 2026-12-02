@@ -7,7 +7,7 @@ use crate::{
         self,
         entry::{DriverWindows, Prepared},
         page_tables::Mapping,
-        program::{KernelBinding, Sequence},
+        program::Sequence,
         Result,
     },
     image::{Program, ProgramPayload},
@@ -20,7 +20,9 @@ pub mod upload;
 /// lookup can silently choose a different module with the same name.
 pub struct Entry<'a> {
     source: Program<'a>,
-    kernel: KernelBinding<'a>,
+    code: &'a Mapping,
+    resources: Prepared,
+    template: &'a [u8],
 }
 impl<'a> Entry<'a> {
     /// # Safety
@@ -41,18 +43,20 @@ impl<'a> Entry<'a> {
         }
         let bytes = payload.module(source).map_err(|_| gpu::Error::Invalid)?;
         let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
-        let kernel = KernelBinding::after_module_upload(
-            bytes,
+        let resources = gpu::entry::template(
+            gpu::Cubin::parse(bytes)?,
             name,
-            code,
-            0,
-            template,
+            code.virtual_address(),
             template_va,
+            template,
             windows,
-            crate::gpu::entry::template,
-        )
-        ?;
-        Ok(Self { source, kernel })
+        )?;
+        Ok(Self {
+            source,
+            code,
+            resources,
+            template: &template[..resources.constant0_bytes],
+        })
     }
     /// Exact source record from the selected Image.
     pub fn source(&self) -> Program<'a> {
@@ -60,15 +64,15 @@ impl<'a> Entry<'a> {
     }
     /// The exact retained uploaded Mapping, not a reconstructed virtual range.
     pub fn code(&self) -> &'a Mapping {
-        self.kernel.code()
+        self.code
     }
     /// Original entry requirements checked against the unchanged CUBIN.
     pub fn resources(&self) -> &Prepared {
-        self.kernel.resources()
+        &self.resources
     }
     /// The same retained original constant template used by all model builders.
     pub fn template(&self) -> &'a [u8] {
-        self.kernel.template()
+        self.template
     }
     /// Append this entry's launch to `sequence`.
     pub fn launch(
