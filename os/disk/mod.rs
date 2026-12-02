@@ -143,7 +143,7 @@ struct Transfer {
     posted_ns: u64,
 }
 pub struct DiskDevice<Q> {
-    queue: Q,
+    pub(crate) queue: Q,
     active: Option<Transfer>,
     flight: usize,
     flushing: bool,

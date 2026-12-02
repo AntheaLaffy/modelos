@@ -198,3 +198,11 @@ can accept another read while its peers run. Only fenced successful reads copy
 from the retained bounce to the destination. Once every tag is collected, the
 reader seals the Step and keeps its node/state storage for the next reads.
 ReadTiming retains summed device busy time, payload-copy time and logical bytes.
+
+System GPT and catalogue reads also use DiskDevice and StepTicket, advanced
+once per startup owner pass. DMA writes the retained metadata allocations
+directly; the two small prefix reads reuse one block beside the stable Move
+cell. Timeouts and uncertain completions keep the original namespace pin,
+queue, Step and destination buffers. Payload handoff uses that same queue.
+Each ReadLanes allocation contains its original 2 MiB-aligned 8 MiB bounce
+followed by its Move cell; allocation and retirement happen once per lane.

@@ -332,11 +332,10 @@ impl Plan {
     }
 }
 
-/// One lane's bounce, the live `Move` at an address a Step can borrow, and
+/// One allocation holds the bounce then the live `Move` a Step borrows, and
 /// where the read in flight lands: its payload bytes and the caller's tag.
 struct ReaderLane {
     bounce: Option<MemoryRegion<CoherentRam>>,
-    plan: Option<MemoryRegion<CoherentRam>>,
     pending: Option<(*mut u8, u64, u32)>,
 }
 /// The reader's bounce: a sector of room, the largest read, and its tail.
@@ -361,16 +360,11 @@ impl ReadLanes {
     pub unsafe fn new(count: usize, first: usize) -> Result<Self> {
         let mut slots = [const { None }; LANES];
         for slot in slots.iter_mut().take(count) {
-            let bounce =
-                MemoryRegion::allocate(4, READER_BOUNCE, 2 << 20)?;
-            let plan = MemoryRegion::allocate(
-                4,
-                size_of::<Move>() as u64,
-                align_of::<Move>().max(16) as u64,
+            let bounce = MemoryRegion::allocate(
+                4, READER_BOUNCE + size_of::<Move>() as u64, (2 << 20).max(align_of::<Move>() as u64),
             )?;
             *slot = Some(ReaderLane {
                 bounce: Some(bounce),
-                plan: Some(plan),
                 pending: None,
             });
         }
@@ -415,7 +409,7 @@ impl ReadLanes {
         let plan = objects::with_memory(|m| {
             m.copy_range(&m.region(from, source.offset & !511, target.bytes()), &mut target)
         })?;
-        let cell = slot.plan.as_ref().unwrap().pointer().cast::<Move>();
+        let cell = slot.bounce.as_ref().unwrap().pointer().add(READER_BOUNCE as usize).cast::<Move>();
         cell.write(plan);
         slot.pending = Some((to, source.bytes, tag));
         self.nodes[lane] = step.append(Node {
@@ -454,7 +448,6 @@ impl ReadLanes {
         if let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_some()) {
             let lane = slot.as_mut().unwrap();
             MemoryRegion::retire_slot(&mut lane.bounce)?;
-            MemoryRegion::retire_slot(&mut lane.plan)?;
             *slot = None;
             return Ok(false);
         }
@@ -510,7 +503,15 @@ mod tests {
                 objects::with_memory(|m| m.allocate(Kind::Tensor, Tier::Ram, 1 << 20, 4096)).unwrap();
             let mut disk = SourceDisk::without_io_fixture(1 << 20);
             disk._pin = Some(objects::with_memory(|m| m.pin(object)).unwrap());
+            let before = objects::with_memory(|m| m.objects().count());
             let mut reader = WeightReader::new(disk, 1, 3).unwrap();
+            assert_eq!(objects::with_memory(|m| m.objects().count()), before + 3);
+            for lane in reader.lanes.slots.iter().flatten() {
+                let region = lane.bounce.as_ref().unwrap();
+                assert_eq!(region.address() % (2 << 20), 0);
+                assert!(region.bytes() >= READER_BOUNCE + size_of::<Move>() as u64);
+                assert_eq!((region.pointer() as usize + READER_BOUNCE as usize) % align_of::<Move>(), 0);
+            }
             let mut to = [0u8; 3 * 512];
             for tag in 0..3u32 {
                 let source = FileRange { offset: u64::from(tag) * 8192 + 100, bytes: 512 };

@@ -29,8 +29,7 @@ const CLASS: u16 = 0x0108;
 const DEPTH: usize = 4;
 /// The one namespace an Image disk exposes.
 const NAMESPACE: u32 = 1;
-/// Existing boot I/O cancellation policy, shared by controller startup and
-/// bounded metadata reads. Expiry never proves completion or DMA drainage.
+/// Boot controller deadline. Expiry never proves completion or DMA drainage.
 const BOOT_IO_TIMEOUT_NS: u64 = 5_000_000_000;
 
 /// BAR0 as the controller's registers.
@@ -96,7 +95,6 @@ pub struct Disk {
     queue: NvmeBlockQueue<'static, Bar, Ram>,
     /// Original CPU-only queue/transfer metadata borrowed by the queue.
     _held: [MemoryRegion<CoherentRam>; 3],
-    staging: Option<MemoryRegion<CoherentRam>>,
     namespace_bytes: u64,
     block_bytes: u32,
 }
@@ -156,7 +154,6 @@ impl Startup {
         Ok(Some(Disk {
             queue,
             _held: self.held.take().unwrap(),
-            staging: None,
             namespace_bytes,
             block_bytes,
         }))
@@ -318,93 +315,9 @@ impl Disk {
         self.block_bytes
     }
 
-    /// One read of `out.len()` bytes at `offset`, completed before it returns.
-    ///
-    /// Small metadata reads use the existing boot I/O elapsed-time policy.
-    /// Poll count is not device latency: preemption and emulation may delay
-    /// completion. Expiry retains the accepted queue and staging owner, so no
-    /// later read or consumer can mistake cancellation for a DMA fence.
-    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> core::result::Result<(), Refusal> {
-        let bytes = out.len() as u64;
-        if offset % 512 != 0 || bytes % 512 != 0 {
-            return Err(Refusal::Invalid);
-        }
-        if self.staging.is_some() {
-            return Err(Refusal::Busy);
-        }
-        let staging =
-            unsafe { MemoryRegion::allocate_ram(4, bytes, 4096) }.map_err(|_| Refusal::Capacity)?;
-        self.staging = Some(staging);
-        let location = Location {
-            tier: Tier::Ram,
-            address: self.staging.as_ref().unwrap().address(),
-        };
-        match self.queue.post(offset, location, bytes as u32) {
-            Ok(Posted::Accepted) => {}
-            Ok(Posted::Busy) => {
-                self.release_staging();
-                return Err(Refusal::Busy);
-            }
-            Err(_) => return Err(Refusal::Io), // original staging owner retained after possible publication.
-        }
-        let started = unsafe { crate::platform::envelope::role_now_ns() };
-        loop {
-            match self.queue.poll() {
-                Ok(Some(Ok(()))) => break,
-                Ok(Some(Err(_))) => {
-                    self.release_staging();
-                    return Err(Refusal::Io);
-                }
-                Ok(None) => {}
-                Err(_) => return Err(Refusal::Io),
-            }
-            let elapsed =
-                unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started);
-            if elapsed >= BOOT_IO_TIMEOUT_NS {
-                // Accepted DMA and its original buffer remain owned on this
-                // error. Diagnostics describe the failed command, not a retry.
-                crate::log::note(
-                    b"ROLE_METADATA_READ_ERROR code=",
-                    &[(b"", (-110i64) as u64), (b" offset=", offset), (b" bytes=", bytes), (b" elapsed_ns=", elapsed)],
-                );
-                return Err(Refusal::Timeout);
-            }
-            core::hint::spin_loop();
-        }
-        unsafe {
-            let staging = self.staging.as_ref().unwrap();
-            core::ptr::copy_nonoverlapping(staging.pointer(), out.as_mut_ptr(), bytes as usize);
-        }
-        self.release_staging();
-        if self.staging.is_some() {
-            return Err(Refusal::Io);
-        }
-        Ok(())
-    }
-    /// Retire the read's staging buffer; a buffer that cannot retire stays owned.
-    fn release_staging(&mut self) {
-        if let Some(buffer) = self.staging.take() {
-            if let Err((_, buffer)) = unsafe { buffer.retire() } {
-                self.staging = Some(buffer);
-            }
-        }
-    }
-}
-
-impl Disk {
     /// The disk's length in bytes.
     pub(crate) fn capacity(&self) -> u64 {
         self.namespace_bytes
-    }
-    /// Fill `out` with the bytes at `offset`.
-    pub(crate) fn read(&mut self, offset: u64, out: &mut [u8]) -> crate::Result<()> {
-        // The stage only needs to know a read failed, and this keeps the
-        // device's own class rather than folding every one into `Engine`.
-        self.read_at(offset, out).map_err(|code| match code {
-            Refusal::Invalid => crate::Error::Invalid,
-            Refusal::Capacity => crate::Error::Capacity,
-            _ => crate::Error::Engine,
-        })
     }
 }
 
@@ -412,7 +325,7 @@ impl Disk {
 /// directory that follows it.
 pub const HEADER: usize = PAGE_BYTES;
 
-// The Step path reads through the same controller queue as the boot reads.
+// All reads use this controller queue through the disk Step adapter.
 impl BlockQueue for Disk {
     fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
         self.queue.max_bytes(source, destination, bytes)

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! The actual boot System Image: the same NVMe owner, checked GPT partition,
-//! charged immutable catalogue and original Scope/Object pins. Only small
-//! metadata reads are synchronous. Payload initialization uses the existing
-//! ExtentQueue -> DiskDevice -> Step path, with no second transport or loop.
-use crate::memory::{CoherentRam, MemoryRegion};
+//! charged immutable catalogue and original Scope/Object pins. All
+//! metadata and payload reads use DiskDevice -> Step, advanced by the same
+//! startup owner passes without a second transport or polling loop.
+use crate::memory::{CoherentRam, MemoryRegion, Move};
+use crate::{engine::{Node, Op, Step}, model::program::StepTicket, Error};
 use super::objects;
 use crate::{
     disk::{nvme_device::Disk, BlockQueue, DiskDevice, ExtentQueue},
@@ -13,7 +14,7 @@ use crate::{
         BootCatalogue,
     },
     memory::{Kind, Lease, Tier},
-    resources::{ObjectId, Range, SourceExtent},
+    resources::{Range, SourceExtent},
 };
 use core::{
     mem::{align_of, size_of},
@@ -29,93 +30,165 @@ fn partition_error(_: crate::image::Error) -> crate::Error {
 /// All original owners survive partial construction or possible DMA failure.
 /// No destructor drops pins, frees memory, resets a controller or grants Ready.
 #[must_use = "Retain the same original source and imported Scope through all users"]
-pub struct System {
-    source: Option<Disk>,
+pub struct System<S: BlockQueue = Disk> {
+    source: Option<DiskDevice<S>>,
+    capacity: u64,
+    block_bytes: u32,
+    block: Option<MemoryRegion<CoherentRam>>,
+    gpt: Option<Header>,
+    step: Option<StepTicket<'static, ()>>,
+    phase: u64,
+    started: u64,
+    failed: Option<Error>,
     partition: Option<Partition>,
     arrays: Option<MemoryRegion<CoherentRam>>,
     header: Option<MemoryRegion<CoherentRam>>,
     metadata: Option<MemoryRegion<CoherentRam>>,
     scope: Option<Scope<'static, 'static>>,
-    source_object: Option<ObjectId>,
     source_pin: Option<Lease>,
     extent: *mut SourceExtent,
 }
-impl System {
-    /// Read and validate the actual firmware namespace, then import original
+impl<S: BlockQueue> System<S> {
+    /// Begin reading the actual firmware namespace, then import original
     /// RAM extents/pins in the SAME platform ObjectMemory table. A failure
     /// returns every accepted owner; no raw-disk/model-header fallback exists.
     /// # Safety
     /// Boot/serialized owner only after actual RAM/direct-map/cache setup. The
     /// source is the actual retained, exclusively owned read-only system
-    /// namespace; its reads return only after DMA drainage/CPU visibility. No
+    /// namespace; poll publishes metadata only after the Step fence. No
     /// consumer writes this catalogue or metadata, or original boot placements,
     /// while their retained owners are live. Failure is not a reset/fence.
     pub unsafe fn open(
-        source: Disk,
+        source: S,
+        capacity: u64,
         block_bytes: u32,
+        now: u64,
     ) -> core::result::Result<Self, (crate::Error, Self)> {
         let mut system = Self {
-            source: Some(source),
+            source: Some(DiskDevice::new(source, u32::MAX)),
+            capacity, block_bytes, block: None, gpt: None, step: None,
+            phase: 0, started: now, failed: None,
             partition: None,
             arrays: None,
             header: None,
             metadata: None,
             scope: None,
-            source_object: None,
             source_pin: None,
             extent: ptr::null_mut(),
         };
-        match system.prepare(block_bytes) {
+        match system.begin() {
             Ok(()) => Ok(system),
-            Err(e) => Err((e, system)),
+            Err(e) => { system.failed = Some(e); Err((e, system)) },
         }
     }
-    unsafe fn prepare(&mut self, block_bytes: u32) -> Result<()> {
-        // Namespace::new supports 512 through 4096-byte logical blocks. This
-        // stack block is that wire geometry, not a catalogue-size bound.
-        if !block_bytes.is_power_of_two() || !(512..=4096).contains(&block_bytes) {
-            return Err(crate::Error::Invalid);
+    unsafe fn begin(&mut self) -> Result<()> {
+        if !self.block_bytes.is_power_of_two() || !(512..=4096).contains(&self.block_bytes) {
+            return Err(Error::Invalid);
         }
-        let mut block = [0u8; 4096];
-        let block = &mut block[..block_bytes as usize];
-        let source = self.source.as_mut().ok_or(crate::Error::State)?;
-        let capacity = source.capacity();
-        source.read(block_bytes as u64, block)?;
-        let header = Header::parse(block, capacity, block_bytes).map_err(crate::Error::from)?;
-        let array = header.entry_read();
-        let owned =
-            MemoryRegion::allocate(4, array.bytes, 4096).map_err(|_| crate::Error::Capacity)?;
-        self.arrays = Some(owned);
-        let target = core::slice::from_raw_parts_mut(
-            self.arrays.as_ref().unwrap().pointer(),
-            array.bytes as usize,
+        let object = objects::with_memory(|memory| {
+            let range = Range { address: 0, bytes: self.capacity };
+            memory.add_range(Tier::Disk, range)?;
+            memory.import(Kind::Program, Tier::Disk, range)
+        }).map_err(|_| Error::Invalid)?;
+        self.source_pin = Some(objects::with_memory(|m| m.pin(object))?);
+        // One stable Move cell followed by a block reused for the two small headers.
+        self.block = Some(MemoryRegion::allocate(4, 8192, 4096)?);
+        self.read(self.block_bytes as u64, self.block_bytes as u64)
+    }
+    unsafe fn read(&mut self, offset: u64, bytes: u64) -> Result<()> {
+        let cell = self.block.as_ref().unwrap().pointer().cast::<Move>();
+        let (target, at) = match self.phase {
+            0 | 2 => (self.block.as_mut().unwrap(), 4096),
+            1 => (self.arrays.as_mut().unwrap(), 0),
+            _ => (self.header.as_mut().unwrap(), 0),
+        };
+        let mut target = target.slice_mut(at, bytes);
+        cell.write(objects::with_memory(|m| {
+            m.copy_range(&m.region(self.source_pin.as_ref().unwrap(), offset, bytes), &mut target)
+        })?);
+        self.step = Some(StepTicket::new(Step::new(self.phase, &[Node {
+            device: 0, op: Op::Move { plan: &*cell }, after: 0,
+        }], &[])?, (), None));
+        Ok(())
+    }
+    /// Advance the same metadata Step once; errors retain all accepted DMA owners.
+    /// # Safety
+    /// Same serialized boot owner and original RAM mappings as open.
+    pub unsafe fn poll(&mut self, now: u64) -> Result<bool> {
+        if let Some(error) = self.failed { return Err(error); }
+        let result = self.advance(now);
+        if let Err(error) = result {
+            self.failed = Some(error);
+            if let Some(step) = self.step.as_mut() { step.cancel(); }
+        }
+        result
+    }
+    unsafe fn advance(&mut self, now: u64) -> Result<bool> {
+        let Some(step) = self.step.as_mut() else { return Ok(true) };
+        step.poll(&mut [self.source.as_mut().unwrap()])?;
+        let Some(done) = step.retirement() else {
+            if now.saturating_sub(self.started) >= 5_000_000_000 {
+                let read = (&*self.block.as_ref().unwrap().pointer().cast::<Move>()).object();
+                crate::log::note(b"ROLE_METADATA_READ_ERROR code=", &[
+                    (b"", (-110i64) as u64), (b" offset=", read.location.address),
+                    (b" bytes=", read.bytes), (b" elapsed_ns=", now.saturating_sub(self.started)),
+                ]);
+                return Err(Error::Engine);
+            }
+            return Ok(false);
+        };
+        if !done.succeeded() { return Err(step.step.failure().unwrap_or(Error::Engine)); }
+        self.step = None;
+        self.started = now;
+        let block_bytes = self.block_bytes as u64;
+        let block = core::slice::from_raw_parts(
+            self.block.as_ref().unwrap().pointer().add(4096), block_bytes as usize,
         );
-        source.read(array.address, target)?;
-        let partition = header
-            .image(&target[..header.entry_bytes()])
-            .map_err(crate::Error::from)?;
-        self.partition = Some(partition);
-        source.read(
-            partition
-                .translate(0, block_bytes as u64)
-                .map_err(partition_error)?,
-            block,
-        )?;
-        let n = BootCatalogue::header_bytes(&block[..32], partition.range().bytes)
-            .map_err(crate::Error::from)?;
-        let retained = (n as u64)
-            .checked_add(block_bytes as u64 - 1)
-            .ok_or(crate::Error::Capacity)?
-            & !(block_bytes as u64 - 1);
-        if retained > partition.range().bytes || retained > isize::MAX as u64 {
-            return Err(crate::Error::Capacity);
+        match self.phase {
+            0 => {
+                let header = Header::parse(block, self.capacity, self.block_bytes)?;
+                let array = header.entry_read();
+                self.arrays = Some(MemoryRegion::allocate(4, array.bytes, 4096)?);
+                self.gpt = Some(header);
+                self.phase = 1;
+                self.read(array.address, array.bytes)?;
+            }
+            1 => {
+                let header = self.gpt.take().unwrap();
+                let entries = core::slice::from_raw_parts(
+                    self.arrays.as_ref().unwrap().pointer(), header.entry_bytes(),
+                );
+                let partition = header.image(entries)?;
+                self.partition = Some(partition);
+                self.phase = 2;
+                self.read(partition.translate(0, block_bytes).map_err(partition_error)?, block_bytes)?;
+            }
+            2 => {
+                let partition = self.partition.unwrap();
+                let n = BootCatalogue::header_bytes(&block[..32], partition.range().bytes)?;
+                let retained = (n as u64).checked_add(block_bytes - 1)
+                    .ok_or(Error::Capacity)? & !(block_bytes - 1);
+                if retained > partition.range().bytes || retained > isize::MAX as u64 {
+                    return Err(Error::Capacity);
+                }
+                self.header = Some(MemoryRegion::allocate(4, retained, 4096)?);
+                self.phase = 3;
+                self.read(partition.translate(0, retained).map_err(partition_error)?, retained)?;
+            }
+            _ => {
+                self.prepare()?;
+                MemoryRegion::retire_slot(&mut self.arrays)?;
+                MemoryRegion::retire_slot(&mut self.block)?;
+                return Ok(true);
+            }
         }
-        self.header =
-            Some(MemoryRegion::allocate(4, retained, 4096).map_err(|_| crate::Error::Capacity)?);
+        Ok(false)
+    }
+    unsafe fn prepare(&mut self) -> Result<()> {
+        let partition = self.partition.unwrap();
         let cpu = self.header.as_ref().unwrap().pointer();
-        source.read(
-            partition.translate(0, retained).map_err(partition_error)?,
-            core::slice::from_raw_parts_mut(cpu, retained as usize),
+        let n = BootCatalogue::header_bytes(
+            core::slice::from_raw_parts(cpu, 32), partition.range().bytes,
         )?;
         // Both aliases refer to the SAME original pinned allocation, retained
         // by System for boot lifetime. No public API exports this static slice.
@@ -159,25 +232,6 @@ impl System {
                 return Err(crate::Error::Invalid);
             }
         }
-        let object = objects::with_memory(|memory| {
-            let range = Range {
-                address: 0,
-                bytes: partition.range().bytes,
-            };
-            memory.add_range(Tier::Disk, range)?;
-            memory.import(Kind::Program, Tier::Disk, range)
-        })
-        .map_err(|_| crate::Error::Invalid)?;
-        self.source_object = Some(object);
-        self.source_pin =
-            Some(objects::with_memory(|m| m.pin(object)).map_err(|_| crate::Error::Invalid)?);
-        // This metadata transfer fenced before reads returned. Only that exact
-        // temporary array allocation is retired; catalogue and Scope remain.
-        let arrays = self.arrays.take().unwrap();
-        if let Err((_, arrays)) = arrays.retire() {
-            self.arrays = Some(arrays);
-            return Err(crate::Error::State);
-        }
         Ok(())
     }
     /// Parsed catalogue is metadata only, never loaded bootstrap/model bytes.
@@ -199,23 +253,24 @@ pub struct Parts<'a, S: BlockQueue> {
     /// Existing device over the original partition's same immutable extent.
     pub disk: DiskDevice<ExtentQueue<'a, S>>,
 }
-impl System {
+impl<S: BlockQueue> System<S> {
     /// Transfer the SAME live transport into the existing disk Step adapter.
     /// Metadata error preserves it in this System; repeated takes are refused.
-    pub fn take_parts(&mut self, max_bytes: u32) -> Result<Parts<'_, Disk>> {
+    pub fn take_parts(&mut self, max_bytes: u32) -> Result<Parts<'_, S>> {
+        let scope = self.scope.as_ref().ok_or(crate::Error::State)?;
         let source = self.source.take().ok_or(crate::Error::State)?;
-        let capacity = source.capacity();
+        let capacity = self.capacity;
         let extents = unsafe { core::slice::from_raw_parts(self.extent, 1) };
-        let queue = match ExtentQueue::try_new(source, extents, capacity) {
+        let queue = match ExtentQueue::try_new(source.queue, extents, capacity) {
             Ok(q) => q,
             Err((_, source)) => {
-                self.source = Some(source);
+                self.source = Some(DiskDevice::new(source, max_bytes));
                 return Err(crate::Error::Invalid);
             }
         };
         let disk = DiskDevice::new(queue, max_bytes);
         Ok(Parts {
-            scope: self.scope.as_ref().unwrap(),
+            scope,
             source: self.source_pin.as_ref().unwrap(),
             disk,
         })
@@ -225,3 +280,6 @@ impl System {
 mod initialize;
 /// Same original disk activation, advanced by the existing owner passes.
 pub use initialize::{Initialize, Initialized};
+
+#[cfg(test)]
+mod tests;

@@ -2,10 +2,11 @@
 
 ## What it is
 
-`System::open` admits GPT and the MOSGPU01 catalogue from the actual retained
-system namespace. Array/header/Slot/extent storage is charged and pinned by
+`System::open` begins GPT and MOSGPU01 catalogue reads from the retained
+system namespace; `System::poll` advances their DiskDevice/StepTicket once
+per existing startup owner pass and admits metadata after the same Step fence. Array/header/Slot/extent storage is charged and pinned by
 the same global ObjectMemory; original boot RAM uses original Scope pins.
-Failures return the same partial disk, metadata and imported owners.
+Failures retain the same partial disk, metadata, Step and imported owners.
 
 `take_parts` hands the original queue to existing ExtentQueue/DiskDevice.
 Entry advances `Initialize::poll` once per existing owner pass: original Move
@@ -18,7 +19,7 @@ Drop reset/free exists. Header parse alone never publishes model Ready.
 
 ## Public interface
 
-`System::open`, `take_parts`, `Initialize::{poll, finish}`, `Initialized::tokenizer`.
+`System::{open, poll}`, `take_parts`, `Initialize::{poll, finish}`, `Initialized::tokenizer`.
 
 ## Depends on
 
@@ -36,6 +37,8 @@ passed to the selected default Native Image, without another disk read.
 
 Small GPT/catalogue metadata reads share controller startup's existing
 five-second elapsed-time cancellation policy. There is no poll-count limit.
-An accepted command that expires retains its queue and staging Object; failure
-records offset, bytes and elapsed time and cannot grant initialized data.
-Payload reads still use the original asynchronous Step path.
+An accepted command that expires retains its queue, Step, namespace pin and
+original destination; failure records offset, bytes and elapsed time and cannot
+grant initialized data. DMA writes directly to the retained array/catalogue
+buffers; the small prefix reads reuse one block beside the Move cell. Payload
+handoff takes the same queue only after metadata fencing and admission.

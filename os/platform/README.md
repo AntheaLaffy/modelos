@@ -13,7 +13,8 @@ remains in this module.
 
 `entry::start_kernel` is the assembly handoff. It initializes the CPU envelope
 and runs the existing engine boot and serving owners. `boot::Boot` records
-stage state; `Disk::read` is the System Image's bounded byte reader.
+stage state; `system::System::poll` advances metadata reads through the same
+DiskDevice and Step completion path as payload initialization.
 The other platform ports supply serial/clock, core rendezvous, RAM Objects,
 firmware tables and MMIO mappings to those owners.
 `objects::RamBuffer::into_lease` consumes the old CPU owner without freeing its
@@ -21,7 +22,10 @@ Object. `from_lease` recovers a refused RAM transfer using that same pin; it
 neither allocates nor pins twice. Old mappings and users must fence first.
 
 The System disk is `disk::nvme_device::Disk`, created by its asynchronous
-`begin`/`Startup::poll` mechanism. Model Images use `disk::virtio_blk::ModelDisk`.
+`begin`/`Startup::poll` mechanism. System retains the namespace pin, Move cell
+and final metadata destinations through the actual Step fence, including
+timeout or uncertain completion. There is no per-read staging copy or private
+polling loop. Model Images use `disk::virtio_blk::ModelDisk`.
 The physical GPU claim, restore, spaces and channels live in `gpu::device`.
 Moving these modules does not prove device completion or model readiness.
 

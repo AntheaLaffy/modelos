@@ -129,63 +129,70 @@ impl Owner {
             | (self.images.progress() << STAGES.len())
     }
 
-    /// Poll the disk; open the System over it once it is ready.
+    /// Advance controller and metadata Steps once per existing owner pass.
     unsafe fn disk(&mut self) {
-        if !self.disk_done {
-            let polled = match self.disk_startup.as_mut().unwrap() {
+        if self.disk_done { return; }
+        if let Some(startup) = self.disk_startup.as_mut() {
+            let polled = match startup {
                 Ok(startup) => startup.poll(envelope::role_now_ns()),
                 Err(code) => Err(*code),
             };
             match polled {
-                Ok(None) => {}
+                Ok(None) => return,
                 Err(code) => {
                     self.disk_done = true;
                     self.payloads_done = true;
                     self.images.startup().fail();
-                    crate::log::note(b"ROLE_DISK_ERROR code=", &[(b"", code.code() as u64)]);
+                    crate::log::note(b"ROLE_DISK_ERROR code=", &[(b"", code.code())]);
+                    return;
                 }
                 Ok(Some(disk)) => {
-                    self.disk_done = true;
+                    self.disk_startup = None;
                     crate::log::note(b"ROLE_STARTUP phase=image_metadata", &[]);
+                    let capacity = disk.capacity();
                     let block_bytes = disk.block_bytes();
-                    match crate::platform::system::System::open(disk, block_bytes) {
-                        Ok(opened) => {
-                            let catalogue = opened.catalogue();
-                            crate::log::note(b"ROLE_SYSTEM_IMAGE segments=", &[(b"", catalogue.segment_count() as u64), (b" arenas=", catalogue.arena_count() as u64), (b" bytes=", catalogue.capacity() as u64)]);
-                            // The model disk the header selects, before
-                            // any device is claimed: the ordinal is the
-                            // reader's, and the bytes are the capacity a
-                            // bring-up must agree with.
-                            match catalogue.model(0) {
-                                Ok(image::ModelSource::Native { image }) => {
-                                    crate::log::note(b"ROLE_MODEL_SOURCE device=", &[(b"", image.device as u64), (b" bytes=", image.bytes as u64)]);
-                                }
-                                Ok(_) => crate::log::note(b"ROLE_MODEL_SOURCE graph", &[]),
-                                Err(code) => {
-                                    crate::log::note(b"ROLE_MODEL_SOURCE none code=", &[(b"", code as u64)]);
-                                }
-                            }
-                            self.system_ptr.write(opened);
-                            match (&mut *self.system_ptr).take_parts(u32::MAX) {
-                                Ok(parts) => {
-                                    self.initialization =
-                                        Some(crate::platform::system::Initialize::new(parts, 1))
-                                }
-                                Err(code) => {
-                                    self.payloads_done = true;
-                                    self.images.startup().fail();
-                                    crate::log::note(b"ROLE_BOOT_PAYLOADS handoff_error=", &[(b"", code as u64)]);
-                                }
-                            }
-                        }
-                        Err((code, failed)) => {
-                            self.system_ptr.write(failed);
-                            self.payloads_done = true;
-                            self.images.startup().fail();
-                            crate::log::note(b"ROLE_SYSTEM_IMAGE_ERROR code=", &[(b"", code.code() as u64)]);
-                        }
+                    self.system_ptr.write(crate::platform::system::System::open(
+                        disk, capacity, block_bytes, envelope::role_now_ns(),
+                    ).unwrap_or_else(|(_, failed)| failed));
+                }
+            }
+        }
+        match (&mut *self.system_ptr).poll(envelope::role_now_ns()) {
+            Ok(false) => {}
+            Ok(true) => {
+                self.disk_done = true;
+                let catalogue = (&*self.system_ptr).catalogue();
+                crate::log::note(b"ROLE_SYSTEM_IMAGE segments=", &[(b"", catalogue.segment_count() as u64), (b" arenas=", catalogue.arena_count() as u64), (b" bytes=", catalogue.capacity() as u64)]);
+                // The model disk the header selects, before
+                // any device is claimed: the ordinal is the
+                // reader's, and the bytes are the capacity a
+                // bring-up must agree with.
+                match catalogue.model(0) {
+                    Ok(image::ModelSource::Native { image }) => {
+                        crate::log::note(b"ROLE_MODEL_SOURCE device=", &[(b"", image.device as u64), (b" bytes=", image.bytes as u64)]);
+                    }
+                    Ok(_) => crate::log::note(b"ROLE_MODEL_SOURCE graph", &[]),
+                    Err(code) => {
+                        crate::log::note(b"ROLE_MODEL_SOURCE none code=", &[(b"", code as u64)]);
                     }
                 }
+                match (&mut *self.system_ptr).take_parts(u32::MAX) {
+                    Ok(parts) => {
+                        self.initialization =
+                            Some(crate::platform::system::Initialize::new(parts, 4))
+                    }
+                    Err(code) => {
+                        self.payloads_done = true;
+                        self.images.startup().fail();
+                        crate::log::note(b"ROLE_BOOT_PAYLOADS handoff_error=", &[(b"", code as u64)]);
+                    }
+                }
+            }
+            Err(code) => {
+                self.disk_done = true;
+                self.payloads_done = true;
+                self.images.startup().fail();
+                crate::log::note(b"ROLE_SYSTEM_IMAGE_ERROR code=", &[(b"", code.code() as u64)]);
             }
         }
     }
