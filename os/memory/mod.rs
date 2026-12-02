@@ -933,14 +933,14 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         &self,
         source: &MemoryRegion<S>,
         target: &mut MemoryRegion<D>,
-    ) -> Result<Move> {
+    ) -> Move {
         let mut object = self.entries[source.object.unwrap().slot as usize].object.unwrap();
         object.location.address += source.offset;
         object.bytes = source.bytes();
-        Ok(Move::reserved(object, Location {
+        Move::reserved(object, Location {
             tier: self.entries[target.object.unwrap().slot as usize].object.unwrap().location.tier,
             address: self.entries[target.object.unwrap().slot as usize].object.unwrap().location.address + target.offset,
-        }))
+        })
     }
     fn reserve_move(
         &mut self,
@@ -1127,7 +1127,7 @@ mod tests {
         let a = m.pin(source).unwrap();
         let b = m.pin(target).unwrap();
         let free = m.stats(Tier::Ram).free_bytes;
-        let plan = unsafe { m.copy_range(&m.region(&a, 17, 1024), &mut m.region(&b, 29, 1024)) }.unwrap();
+        let plan = unsafe { m.copy_range(&m.region(&a, 17, 1024), &mut m.region(&b, 29, 1024)) };
         assert_eq!(
             (
                 plan.object().location.address,

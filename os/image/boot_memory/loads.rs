@@ -49,7 +49,7 @@ impl<'image, 'storage> Scope<'image, 'storage> {
         let target = self.lease(slot)?;
         self.object(memory, slot)?;
         let offset = segment.sector.checked_mul(512).ok_or(Error::Invalid)?;
-        let plan = memory.copy_range(&memory.region(source, offset, descriptor.range.bytes), &mut memory.region(target, 0, descriptor.range.bytes))?;
+        let plan = memory.copy_range(&memory.region(source, offset, descriptor.range.bytes), &mut memory.region(target, 0, descriptor.range.bytes));
         Ok(Load {
             plan,
             source,

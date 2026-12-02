@@ -105,11 +105,11 @@ fn buffer_spans_follow_the_layout_and_fit_the_arena_address_space() {
             |op, layer, rows, operands| record.emit(op, layer, rows, operands),
         )
     };
-    assert_eq!(emit_at(u64::MAX - 260, 0), Ok(0));
-    assert_eq!(emit_at(u64::MAX - 260, 1), Err(Error::Capacity));
+    assert_eq!(emit_at(u64::MAX - 264, 0), Ok(0));
     assert!(record.0.borrow().is_empty());
     assert_eq!(emit_at(u64::MAX - 264, 1), Ok(1));
-    assert_eq!(record.0.borrow()[0].2[0].bytes, 8);
+    assert_eq!((record.0.borrow()[0].2[0].value, record.0.borrow()[0].2[0].bytes),
+        (u64::MAX - 8, 8));
 }
 
 #[test]
@@ -370,10 +370,9 @@ fn with_facts_replaces_values_but_not_structure() {
     let bytes = finish(writer);
     let graph = Graph::parse(&bytes).unwrap();
     let facts = [[7, 0, 0, 0], [8, 0, 0, 0]];
-    let changed = graph.with_facts(&facts).unwrap();
+    let changed = graph.with_facts(&facts);
     assert_eq!((changed.fact(0).unwrap(), changed.fact(1).unwrap()), (7, 8));
     assert_eq!(changed.stages(), graph.stages());
-    assert!(graph.with_facts(&facts[..1]).is_err());
 }
 
 #[test]

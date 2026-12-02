@@ -93,7 +93,7 @@ impl<const P: usize> Job<P> {
         if self.active != 0 || self.failed || id <= self.last_step {
             return Err(Error::State);
         }
-        let step = Step::open(id, &[])?;
+        let step = Step::open(id, &[]);
         let mut gradients = [None; P];
         let mut leases: [[Option<Lease>; 4]; P] =
             core::array::from_fn(|_| core::array::from_fn(|_| None));

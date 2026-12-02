@@ -105,7 +105,7 @@ impl<S: BlockQueue> System<S> {
         let mut target = target.slice_mut(at, bytes);
         cell.write(objects::with_memory(|m| {
             m.copy_range(&m.region(self.source_pin.as_ref().unwrap(), offset, bytes), &mut target)
-        })?);
+        }));
         self.step = Some(StepTicket::new(Step::new(self.phase, &[Node {
             device: 0, op: Op::Move { plan: &*cell }, after: 0,
         }], &[])?, (), None));

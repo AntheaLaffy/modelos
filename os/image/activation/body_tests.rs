@@ -201,7 +201,7 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             body.reads = &mut read;
             body.count = 1;
             body.prepared = 1;
-            body.step = Some(Step::open(29, &[]).unwrap());
+            body.step = Some(Step::open(29, &[]));
             body.append_ready().unwrap();
             let mut disk = Disk { ticket: None };
             body.step.as_mut().unwrap().post_ready(&mut [&mut disk]).unwrap();

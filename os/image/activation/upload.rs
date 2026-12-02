@@ -54,7 +54,7 @@ fn target_moves<const O: usize, const R: usize>(
             moves.push((unsafe { memory.copy_range(
                 &source.slice(start - destination, stop - start),
                 &mut target.slice_mut(start - base, stop - start),
-            )? }, CopyOperands::chunks(source.address() + start - destination, target.address() + start - base, stop - start, u32::MAX as u64)));
+            ) }, CopyOperands::chunks(source.address() + start - destination, target.address() + start - base, stop - start, u32::MAX as u64)));
         }
         base = target_end;
     }
@@ -86,21 +86,21 @@ unsafe fn bank_move(body: &Body, mappings: &[&Mapping], index: usize) -> Result<
     let mut seen = 0;
     let mut programs = [false; MAX_PROGRAM_BANKS];
     let mut copy = |source: Option<&Mapping>, offset: u64, target: &Mapping, bytes: u64| {
-        if !objects::with_memory(|m| m.get(target.object())).is_ok_and(|o| o.location.tier == Tier::Vram) { return Ok(None); }
+        if !objects::with_memory(|m| m.get(target.object())).is_ok_and(|o| o.location.tier == Tier::Vram) { return None; }
         let next = seen;
         seen += 1;
-        if next != index { return Ok(None); }
+        if next != index { return None; }
         let source = MemoryRegion::mapped(source.unwrap(), offset, bytes);
         let mut target = MemoryRegion::mapped(target, 0, bytes);
-        objects::with_memory(|m| m.copy_range(&source, &mut target))
-            .map(|movement| Some((movement, CopyOperands::chunks(source.address(), target.address(), bytes, u32::MAX as u64)))).map_err(|_| Error::Invalid)
+        Some((objects::with_memory(|m| m.copy_range(&source, &mut target)),
+            CopyOperands::chunks(source.address(), target.address(), bytes, u32::MAX as u64)))
     };
     for a in 0..directory.program_aliases() {
         let alias = directory.alias(a)?;
         let copied = programs.get_mut(alias.bank as usize).ok_or(Error::Capacity)?;
         if *copied { continue; }
         *copied = true;
-        if let Some(movement) = copy(mappings.get(directory.program_aliases() as usize).copied(), crate::image::program_base(&directory, alias.bank)?, mappings[a as usize], directory.bank(alias.bank)?.bytes)? { return Ok(Some(movement)); }
+        if let Some(movement) = copy(mappings.get(directory.program_aliases() as usize).copied(), crate::image::program_base(&directory, alias.bank)?, mappings[a as usize], directory.bank(alias.bank)?.bytes) { return Ok(Some(movement)); }
     }
     for (control, tensors) in [(false, &directory.tensors), (true, directory.controls())] {
         for b in 0..tensors.banks() {
@@ -108,7 +108,7 @@ unsafe fn bank_move(body: &Body, mappings: &[&Mapping], index: usize) -> Result<
             if bank.tier != 1 || bank.aliases == 0 || bank.keep_staging == 0 { continue; }
             let slot = body.bank_slot(control, b);
             let target = super::residency::bank_mapping(body, mappings, slot);
-            if let Some(movement) = copy(crate::image::staging(&directory, mappings, control, b), crate::image::BANK_ALIGN, target, bank.bytes)? { return Ok(Some(movement)); }
+            if let Some(movement) = copy(crate::image::staging(&directory, mappings, control, b), crate::image::BANK_ALIGN, target, bank.bytes) { return Ok(Some(movement)); }
         }
     }
     Ok(None)
@@ -652,7 +652,7 @@ impl Upload<'static> {
                     None => {
                         let movement = body.resident.movement(
                             chunk, body.model().cache().ok_or(Error::State)?.va, self.cache_mappings()?,
-                        )?;
+                        );
                         let node = self.append_move(body, movement)?;
                         self.cache.as_mut().ok_or(Error::State)?.node = Some(node);
                         body.step_pass()?;

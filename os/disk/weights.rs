@@ -266,7 +266,7 @@ impl WeightReader {
         if !self.free() { return Ok(false); }
         if self.step.is_none() {
             self.step = Some(StepTicket::new(
-                Step::open_in(self.next, &[], core::mem::take(&mut self.spare))?, (), None,
+                Step::open_in(self.next, &[], core::mem::take(&mut self.spare)), (), None,
             ));
             self.next += 1;
         }
@@ -454,7 +454,7 @@ impl ReadLanes {
             .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer);
         let plan = objects::with_memory(|m| {
             m.copy_range(&m.region(from, source.offset & !511, target.bytes()), &mut target)
-        })?;
+        });
         cell.write(plan);
         let node = step.append(Node {
             device: self.first + lane,

@@ -179,7 +179,7 @@ impl<'image> Model<'image, Hybrid<'image>> {
         };
         let layout = wave.scratch.layout();
         let facts = arch::hybrid_facts(&layout);
-        let graph = wave.model.architecture().with_facts(&facts).map_err(|_| Error::Invalid)?;
+        let graph = wave.model.architecture().with_facts(&facts);
         let layers = 0..wave.model.schema().facts().layers;
         sequence.append(|sequence| {
             compose(&graph, wave, layers, mask, layout.rows(), wave.scratch.arena(), Error::from, |op, layer, _, o| {

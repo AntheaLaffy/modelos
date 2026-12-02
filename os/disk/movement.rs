@@ -76,7 +76,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         step_id: u64,
     ) -> Result<()> {
         let j = self.get_unchecked_mut();
-        let mut step = Step::open(step_id, &[])?;
+        let mut step = Step::open(step_id, &[]);
         let plan = match (source.take(), within) {
             (Some(lease), _) => memory
                 .begin_move_from_lease(lease, tier, alignment, within)

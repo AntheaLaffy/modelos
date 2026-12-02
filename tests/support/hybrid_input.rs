@@ -86,7 +86,7 @@ pub fn walk_mask(
     use modelos_core::{gpu::Error, model::graph::compose};
     let layout = wave.scratch.layout();
     let facts = modelos_models::qwen::arch::hybrid_facts(&layout);
-    let graph = wave.model.architecture().with_facts(&facts).unwrap();
+    let graph = wave.model.architecture().with_facts(&facts);
     compose(
         &graph,
         wave,

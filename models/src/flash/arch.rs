@@ -194,7 +194,7 @@ pub fn draft_graph<'a>(
     facts: &'a [[u8; 4]; 9],
 ) -> Result<modelos_core::model::graph::Graph<'a>> {
     let index = 1 + u32::from(options.hidden_per_stream) * 2 + u32::from(include_cache);
-    model.draft_graphs[index as usize - 1]?.with_facts(facts)
+    Ok(model.draft_graphs[index as usize - 1]?.with_facts(facts))
 }
 
 /// Per-layer native QSA frame. Raw index keys and the tail snapshot remain

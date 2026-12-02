@@ -440,12 +440,9 @@ impl<'a> Graph<'a> {
 
     /// Replace the Image's fact values with the round's own; the graph's
     /// structure stays the Image's.
-    pub fn with_facts(mut self, facts: &'a [[u8; size_of::<u32>()]]) -> Result<Self> {
-        if facts.len() != self.facts.len() {
-            return Err(Error::Invalid);
-        }
+    pub fn with_facts(mut self, facts: &'a [[u8; size_of::<u32>()]]) -> Self {
         self.facts = facts;
-        Ok(self)
+        self
     }
 
     pub fn shape_class(&self, id: ShapeClassId) -> Result<ShapeClass<'a>> {

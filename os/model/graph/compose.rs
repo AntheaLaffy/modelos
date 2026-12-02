@@ -43,12 +43,10 @@ pub fn compose<E>(
     if rows == 0 || layers.is_empty() {
         return Err(graph_error(Error::Invalid));
     }
-    let mut buffers = [None; MAX_BUFFERS];
+    let mut buffers = [(0, 0); MAX_BUFFERS];
     graph
         .visit_layout(rows, |index, span| {
-            buffers[index] = arena
-                .checked_add(span.end)
-                .map(|_| (arena + span.start, span.end - span.start));
+            buffers[index] = (arena + span.start, span.end - span.start);
         })
         .map_err(&graph_error)?;
     let mut resolved = [Resolved::default(); OPERANDS];
@@ -56,9 +54,7 @@ pub fn compose<E>(
         let resolved = &mut resolved[..s.count as usize];
         for (r, o) in resolved.iter_mut().zip(&s.operands) {
             let (value, bytes) = match o.kind {
-                Operand::BUFFER => {
-                    buffers[o.index as usize].ok_or_else(|| graph_error(Error::Capacity))?
-                }
+                Operand::BUFFER => buffers[o.index as usize],
                 Operand::WEIGHT => places.weight(layer, o.index).map_err(&graph_error)?,
                 Operand::STATE => places.state(o.index).map_err(&graph_error)?,
                 Operand::LIVE => places.live(layer, o.index).map_err(&graph_error)?,

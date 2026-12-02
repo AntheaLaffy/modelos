@@ -544,7 +544,7 @@ fn gpu_node() -> Node<'static> {
 
 #[test]
 fn an_open_step_grows_until_sealed_and_an_empty_sealed_step_is_complete() {
-    let mut step = Step::open(3, &[]).unwrap();
+    let mut step = Step::open(3, &[]);
     assert_eq!(step.status(), Status::Ready);
     assert_eq!(step.append(gpu_node()), Ok(0));
     assert_eq!(step.append(gpu_node()), Ok(1));
@@ -558,7 +558,7 @@ fn an_open_step_grows_until_sealed_and_an_empty_sealed_step_is_complete() {
 
 #[test]
 fn a_step_holds_at_most_a_u16_worth_of_nodes() {
-    let mut step = Step::open(1, &[]).unwrap();
+    let mut step = Step::open(1, &[]);
     for at in 0..=u16::MAX {
         assert_eq!(step.append(gpu_node()), Ok(at));
     }
@@ -569,7 +569,7 @@ fn a_step_holds_at_most_a_u16_worth_of_nodes() {
 
 #[test]
 fn a_cancelled_or_refused_step_takes_no_more_nodes_and_posts_nothing() {
-    let mut cancelled = Step::open(1, &[]).unwrap();
+    let mut cancelled = Step::open(1, &[]);
     cancelled.append(gpu_node()).unwrap();
     cancelled.cancel();
     let mut q = Queue::default();
@@ -578,7 +578,7 @@ fn a_cancelled_or_refused_step_takes_no_more_nodes_and_posts_nothing() {
     // Nothing was in flight, so it drains at once as Cancelled.
     assert_eq!(cancelled.status(), Status::Cancelled);
 
-    let mut refused = Step::open(2, &[]).unwrap();
+    let mut refused = Step::open(2, &[]);
     refused.refuse(Error::Capacity);
     refused.refuse(Error::Engine);
     assert_eq!(refused.failure(), Some(Error::Capacity));
@@ -651,7 +651,7 @@ fn a_node_is_inspectable_only_after_its_own_op_fenced() {
 
 #[test]
 fn an_open_step_accepts_prepared_nodes_and_a_device_failure_fails_the_step() {
-    let mut step = Step::open(6, &[]).unwrap();
+    let mut step = Step::open(6, &[]);
     step.append(gpu_node()).unwrap();
     step.append(gpu_node()).unwrap();
     assert_eq!((step.status(), step.completed_node(0).err()), (Status::Ready, Some(Error::State)));
@@ -680,7 +680,7 @@ fn an_open_step_accepts_prepared_nodes_and_a_device_failure_fails_the_step() {
 #[test]
 fn one_ticket_grows_drains_and_reuses_the_gpu_graph_storage() {
     let mut gpu = Gpu::new();
-    let mut step = Step::open(19, &[]).unwrap();
+    let mut step = Step::open(19, &[]);
     step.append(gpu_node()).unwrap();
     step.append(Node { after: 1, ..gpu_node() }).unwrap();
     step.seal();
@@ -693,7 +693,7 @@ fn one_ticket_grows_drains_and_reuses_the_gpu_graph_storage() {
     assert!(unsafe { task.retirement() }.unwrap().succeeded());
     gpu.task = Some(task);
     gpu.end_task();
-    let step = Step::open_in(20, &[], core::mem::take(&mut gpu.spare)).unwrap();
+    let step = Step::open_in(20, &[], core::mem::take(&mut gpu.spare));
     assert_eq!((step.nodes.as_ptr(), step.states.as_ptr()), addresses);
     assert_eq!(step.node_count(), 0);
     assert_eq!(step.complete_prefix, 0);

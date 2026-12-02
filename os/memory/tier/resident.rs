@@ -248,7 +248,7 @@ mod tier {
             index: usize,
             cache_va: u64,
             mappings: &[&crate::gpu::page_tables::Mapping],
-        ) -> Result<(crate::memory::Move, impl Iterator<Item = CopyOperands>)> {
+        ) -> (crate::memory::Move, impl Iterator<Item = CopyOperands>) {
             let chunk = self.layout[index];
             let stage = self.staging().unwrap();
             let source = mappings.iter().find(|m| m.object() == stage).unwrap();
@@ -256,12 +256,12 @@ mod tier {
                 .iter()
                 .find(|m| m.virtual_address() == cache_va + chunk.offset)
                 .unwrap();
-            Ok((objects::with_memory(|memory| {
+            (objects::with_memory(|memory| {
                 memory.copy_range(
                     &MemoryRegion::mapped(source, 0, chunk.bytes),
                     &mut MemoryRegion::mapped(target, 0, chunk.bytes),
                 )
-            })?, CopyOperands::chunks(source.virtual_address(), target.virtual_address(), chunk.bytes, u32::MAX as u64)))
+            }), CopyOperands::chunks(source.virtual_address(), target.virtual_address(), chunk.bytes, u32::MAX as u64))
         }
         /// The chunks placed: the VRAM ones and the RAM ones that fit.
         pub fn active(&self) -> usize {
@@ -515,7 +515,7 @@ mod tier {
                             }
                         }
                         if index < vram {
-                            let (movement, mut copies) = tier.movement(index, base, &refs).unwrap();
+                            let (movement, mut copies) = tier.movement(index, base, &refs);
                             let copy = copies.next().unwrap();
                             assert_eq!(copy.bytes as u64, chunk.bytes);
                             assert!(copies.next().is_none());

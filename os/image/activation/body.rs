@@ -1182,7 +1182,7 @@ impl Body {
         }
         if self.step.is_none() {
             let id = self.next;
-            let step = Step::open(id, &[])?;
+            let step = Step::open(id, &[]);
             self.next += 1;
             self.step = Some(step);
             self.appended = self.appended.max(self.current);
@@ -1256,7 +1256,7 @@ impl Body {
             let mut write = target.slice_mut(destination, read.transfer);
             read.plan.write(objects::with_memory(|m| {
                 m.copy_range(&m.region(source, read.source.offset & !511, read.transfer), &mut write)
-            }).map_err(|_| Error::Invalid)?);
+            }));
             let plan: &'static Move = &*read.plan.as_ptr();
             let node = self
                 .step
@@ -1339,9 +1339,7 @@ impl Body {
         }
         if self.step.is_none() {
             let id = self.next;
-            let Ok(step) = Step::open(id, &[]) else {
-                return Err(gpu);
-            };
+            let step = Step::open(id, &[]);
             self.next += 1;
             self.step = Some(step);
             self.sealed = false;

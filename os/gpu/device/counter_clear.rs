@@ -200,7 +200,7 @@ impl Clear {
             );
         }
         self.sequence += 1;
-        let mut step = Step::open(self.sequence, &[])?;
+        let mut step = Step::open(self.sequence, &[]);
         step.append(Node {
             device: 0,
             op: Op::Map {

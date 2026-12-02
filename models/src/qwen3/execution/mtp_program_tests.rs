@@ -157,7 +157,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 1, passes: &limits, batch_slots: 16 }).unwrap();
-        let mut step = native.prepare_hybrid_program(Phase::Decode, modelos_core::step::Step::open(next_id(9001).unwrap(), batch).unwrap(), (intent, slot)).unwrap();
+        let mut step = native.prepare_hybrid_program(Phase::Decode, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
         let extra = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8 };
         let nodes = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).nodes).cast::<Node<'_>>(), 1) };
         assert!(matches!(nodes[0].op, Op::Gpu));
@@ -259,7 +259,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
-        let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(next_id(9001).unwrap(), batch).unwrap(), (intent, slot)).unwrap();
+        let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
         assert!(!flight.round.sampled);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
@@ -304,7 +304,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         modelos_core::model::Runtime::prepare_program_step(&native, &slot).unwrap();
     let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: target_only },
         TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
-    let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(next_id(9001).unwrap(), batch).unwrap(), (intent, slot)).unwrap();
+    let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
     let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
     assert_eq!(flight.round.passes, 0);
     step.cancel();
@@ -528,7 +528,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
         assert_eq!(intent.target_rows(work.handle, work.request), Ok(counts[0]));
         assert_eq!(intent.target_rows(sibling.handle, sibling.request), Ok(counts[1]));
         let mut step = native.prepare_hybrid_program(phase,
-            modelos_core::step::Step::open(next_id(9001).unwrap(), batch).unwrap(), (intent, slot)).unwrap();
+            modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
         let descriptors = unsafe { core::slice::from_raw_parts(
             (base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) }.to_vec();

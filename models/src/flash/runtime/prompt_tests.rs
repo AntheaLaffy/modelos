@@ -253,7 +253,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             pcie_num: 1, ..modelos_core::engine::policy::abi::Placement::NONE });
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
             TokenBudget { round: StepRound::Prefill, useful_tokens: 157, passes: &limits, batch_slots: 1 }).unwrap();
-        let mut step = Step::open(99, &prefill).unwrap();
+        let mut step = Step::open(99, &prefill);
         let bound = slot.prepare_round(&mut step, intent,
             native.preparation().slots().reserve().unwrap()).unwrap();
         let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
@@ -283,7 +283,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         // layer Moves immediately after compute, without a phantom prelude.
         let mut round = slot.native.take().unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
-        let mut step = Step::open(100, &prefill).unwrap();
+        let mut step = Step::open(100, &prefill);
         slot.prompt_body(&mut round, &mut step).unwrap();
         unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
         body.asked.store(layers as u32, core::sync::atomic::Ordering::Release);
@@ -307,7 +307,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let limits = [PassLimit { pass: 0, physical_rows: rows, query_work: 0, per_request_rows: rows }];
             let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
                 TokenBudget { round: StepRound::Window, useful_tokens: 1, passes: &limits, batch_slots: 1 }).unwrap();
-            let step = Step::open(100 + i as u64, batch).unwrap();
+            let step = Step::open(100 + i as u64, batch);
             let lease = native.preparation().slots().reserve();
             let prepared = slot.seal_program_step(modelos_core::Phase::Decode, step,
                 (intent, lease),
@@ -459,7 +459,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let lease = slots.reserve().unwrap();
             slot.prepare_program_step(&lease).unwrap();
             let refused = slot.seal_program_step(modelos_core::Phase::Decode,
-                Step::open(93, &[]).unwrap(), (intent, Some(lease)),
+                Step::open(93, &[]), (intent, Some(lease)),
                 &mut || panic!("a refusal must not borrow COPY"));
             assert_eq!(refused.err(), Some(Error::State));
             let lease = slots.reserve().unwrap();
@@ -519,7 +519,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 sequence: 0, draft: None,
                 fronts: [const { None }; MAX_WINDOW],
             };
-            let mut step = Step::open(94, &[]).unwrap();
+            let mut step = Step::open(94, &[]);
             composition.prelude_copies(|out| { out[0] = copies[0]; Ok(1) }).unwrap();
             slot.prompt_program(&mut round, &mut step).unwrap();
             let nodes = completed_nodes(&mut step);
@@ -528,7 +528,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { .. }, .. }));
             assert_eq!(bound.program(), program);
             composition.prelude_copies(|_| Ok(0)).unwrap();
-            let mut step = Step::open(95, &[]).unwrap();
+            let mut step = Step::open(95, &[]);
             slot.prompt_program(&mut round, &mut step).unwrap();
             let nodes = completed_nodes(&mut step);
             assert_eq!(nodes.len(), 1);

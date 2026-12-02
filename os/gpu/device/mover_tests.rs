@@ -81,15 +81,15 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             .collect::<std::vec::Vec<_>>();
         let live = maps.iter().collect::<std::vec::Vec<_>>();
         let disk_move =
-            objects::with_memory(|memory| memory.copy_range(&disk_bytes, &mut source)).unwrap();
+            objects::with_memory(|memory| memory.copy_range(&disk_bytes, &mut source));
         let upload =
-            objects::with_memory(|memory| memory.copy_range(&source, &mut target)).unwrap();
+            objects::with_memory(|memory| memory.copy_range(&source, &mut target));
         let copies: std::vec::Vec<_> = CopyOperands::chunks(
             maps[0].virtual_address(), maps[1].virtual_address(), upload.object().bytes, 1024,
         ).collect();
         assert_eq!(copies.len(), 4);
         let upload = upload.listed(copies.as_ptr() as u64, copies.len() as u32);
-        let mut step = Step::open(7, &[]).unwrap();
+        let mut step = Step::open(7, &[]);
         step.append(Node {
             device: 0,
             op: Op::Move { plan: &disk_move },

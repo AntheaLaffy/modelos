@@ -119,7 +119,7 @@ fn metadata_steps_dma_directly_to_retained_buffers_then_handoff_the_same_queue()
             let mut target = MemoryRegion::allocate(4, block as u64, 4096).unwrap();
             let plan = objects::with_memory(|m| m.copy_range(
                 &m.region(parts.source, 0, block as u64), &mut target,
-            )).unwrap();
+            ));
             let mut step = StepTicket::new(Step::new(4, &[Node {
                 device: 0, op: Op::Move { plan: &plan }, after: 0,
             }], &[]).unwrap(), (), None);

@@ -98,8 +98,8 @@ impl Layout {
             let mut state = owner.slice_mut(0, span.bytes);
             let mut backup = backup.slice_mut(span.offset, span.bytes);
             let (movement, source, destination) = match direction {
-                Direction::Save => (memory.copy_range(&state, &mut backup)?, state.address(), backup.address()),
-                Direction::Restore => (memory.copy_range(&backup, &mut state)?, backup.address(), state.address()),
+                Direction::Save => (memory.copy_range(&state, &mut backup), state.address(), backup.address()),
+                Direction::Restore => (memory.copy_range(&backup, &mut state), backup.address(), state.address()),
             };
             let start = next;
             for copy in CopyOperands::chunks(source, destination, span.bytes, ZERO_BYTES) {
@@ -217,7 +217,7 @@ impl<'c> Resources<'c> {
             }
             self.id = (*next).max(self.id).checked_add(1).ok_or(Error::Capacity)?;
             *next = self.id.checked_add(1).ok_or(Error::Capacity)?;
-            let mut step = Step::open(self.id, &[])?;
+            let mut step = Step::open(self.id, &[]);
             step.append(Node {
                 device: 0,
                 op: Op::Map { batch: SlotBatch::new(self.slots, MAPS, MAPS + 1) },

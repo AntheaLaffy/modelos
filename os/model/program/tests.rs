@@ -211,7 +211,7 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node { device: 0, op: Op::Gpu, after: 0 }];
         let serial = next_id(0).unwrap();
-        let mut open = crate::step::Step::open(serial, &[]).unwrap();
+        let mut open = crate::step::Step::open(serial, &[]);
         open.append(nodes[0]).unwrap();
         let mut step = unsafe { bound.prepare_step(open, None) };
         assert_eq!(unsafe { step.post(&mut [&mut gpu]) }, Ok(1));
@@ -402,7 +402,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             after: 0,
         }];
         let serial = next_id(0).unwrap();
-        let mut open = crate::step::Step::open(serial, &[]).unwrap();
+        let mut open = crate::step::Step::open(serial, &[]);
         open.append(nodes[0]).unwrap();
         let step = unsafe { bound.prepare_step(open, None) };
         let mut flight = step;

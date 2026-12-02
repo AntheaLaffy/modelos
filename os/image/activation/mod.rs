@@ -331,7 +331,7 @@ impl Activation {
         let mut target = state.pending.as_mut().unwrap().slice_mut(0, total);
         let plan = objects::with_memory(|m| {
             m.copy_range(&m.region(state.source_pin.as_ref().unwrap(), first, total), &mut target)
-        }).map_err(|_| Error::Invalid)?;
+        });
         self.read.write(plan);
         let plan: &'static Move = &*self.read;
         self.step = Some(Step::new(
