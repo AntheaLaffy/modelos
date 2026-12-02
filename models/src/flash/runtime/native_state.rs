@@ -16,15 +16,9 @@ impl<'a> FlashSlot<'a> {
     pub(in crate::flash::runtime) fn native_window_plan(
         &self,
         batch: &[Work],
+        single: bool,
     ) -> Result<Option<NativeWindowPlan>> {
-        if batch.len() != 1
-            || self.requests.iter().flatten().count() != 1
-            || self.planned == modelos_core::engine::policy::StepRound::Slots
-            || self.composition.is_none()
-            || self.resident.is_none()
-            || self.cpu.is_none()
-            || self.filler.is_none()
-        {
+        if !single || self.planned == modelos_core::engine::policy::StepRound::Slots {
             return Ok(None);
         }
         let Some(frame) = self.native_execution else {
@@ -35,7 +29,7 @@ impl<'a> FlashSlot<'a> {
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
         // A window may already have supplied this Work's answer. Let the
         // existing held CPU Op return it without changing any state/version.
-        if work.position != request.frontier || request.packet_cursor != 0 || work.count == 0 {
+        if work.position != request.frontier || work.count == 0 {
             return Ok(None);
         }
         let bank = request.bank.unwrap_or(0);

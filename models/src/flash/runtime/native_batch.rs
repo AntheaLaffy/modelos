@@ -43,23 +43,10 @@ impl<'a> FlashSlot<'a> {
     pub(in crate::flash::runtime) fn native_batch_plan(
         &self,
         batch: &[Work],
+        single: bool,
     ) -> Result<Option<NativeBatch>> {
-        let Some(_) = self.native_execution else {
-            return Ok(None);
-        };
-        if batch.is_empty()
-            || batch.len() > MAX_REQUESTS
-            || self.composition.is_none()
-            || self.resident.is_none()
-            || self.cpu.is_none()
-            || self.filler.is_none()
-        {
-            return Ok(None);
-        }
-        if batch.len() == 1
-            && self.requests.iter().flatten().count() == 1
-            && self.planned != modelos_core::engine::policy::StepRound::Slots
-        {
+        if single && self.planned != modelos_core::engine::policy::StepRound::Slots
+            || batch.is_empty() || batch.len() > MAX_REQUESTS {
             return Ok(None);
         }
         if self.model().native_state().is_none() {

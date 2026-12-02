@@ -32,7 +32,6 @@ impl<'a> FlashSlot<'a> {
             state_banks: [None; MAX_REQUESTS],
             resident: None,
             model,
-            output_address: model.map_or(0, |m| m.live().roles.out.va),
             device: None,
             requests: [const { None }; MAX_REQUESTS],
             longest_prompt: MAX_PROMPT,
@@ -46,7 +45,6 @@ impl<'a> FlashSlot<'a> {
             mtp_programs: [None, None],
             mtp_storage: [None, None],
             uploaded: core::cell::Cell::new(false),
-            round: None,
             native: None,
             draft_outcome: None,
             lookup: None,
@@ -171,15 +169,11 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
         "missing source/bank/CPU bindings offer no graph capacity"
     );
     assert_eq!(slot.shape().prefill, slot.window_rows(true).unwrap());
-    let index = slot.template_for(1).unwrap();
-    let template = model.image().graphs.get(index).unwrap();
-    assert_eq!(template.rows(), 1);
-    assert_eq!(template.kind(), modelos_core::image::TEMPLATE_WINDOW);
-    // Captured windows publish their Request frontier without native lineage.
+    // The already committed row is answered from the retained sequence.
     let cached = Work { position: 3, token: 17, count: 1, ..work(1, 1) };
     slot.reserve(cached, &[5, 6, 7], 4).unwrap();
     let request = slot.requests[0].as_mut().unwrap();
     request.frontier = 4;
     request.prompt[3..5].copy_from_slice(&[17, 18]);
-    assert_eq!(slot.answer(cached), Ok(Some(18)));
+    assert_eq!(slot.committed_output(cached), Ok(Some(18)));
 }

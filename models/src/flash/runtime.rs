@@ -3,11 +3,11 @@
 //!
 //! Activation binds the actual recorder, mappings, device and worker rings.
 //! Request retention and publication use that one binding throughout drainage.
-use super::program::{live_qmd, packet_run, ranked_launches, Program as Compiled, Registry};
+use super::program::{Program as Compiled, Registry};
 use super::Model;
 use modelos_core::{
     gpu::{
-        channel::{Channel, PUSH_WORD_LIMIT},
+        channel::Channel,
         execution::{GpuDevice, Key},
         page_tables::Mapping,
         program::Storage,
@@ -28,7 +28,6 @@ mod native_window;
 mod prompt;
 pub(crate) use prompt::PromptBody;
 mod resident;
-mod verdict;
 pub use composition::{
     Composition, CompositionFrame, CompositionLayout, DeviceBuffer, DraftBatch, DraftRound,
     HostBuffer, PromptInputs,
@@ -67,12 +66,6 @@ struct Request<'a> {
     drafts: [u32; MAX_WINDOW],
     draft_count: usize,
     drafts_at: u32,
-    /// A prefill forward is replayed in publication runs, because one
-    /// submission takes fewer than 2^21 push words and the 505-row template's
-    /// 6,804 publications are 2,746,487. This is the first publication the
-    /// next round replays; the round that replays the last ones is the one
-    /// that advances `frontier`.
-    packet_cursor: u32,
 }
 
 /// Native sequences borrow their own part of the charged argument Object.
@@ -123,57 +116,12 @@ pub(crate) const PREFILL_ROWS: u32 = MAX_PREFILL as u32;
 /// last: the context setup (7), the root and its acquire (16 + 6), and the
 /// Program's own release (8).
 pub(crate) const PACKET_FRAME: usize = 7 + 22 + 8;
-
-/// Non-packet words for COPY, context setup, and timer headroom.
+/// Command headroom used by the captured Image's staging estimate.
 pub(crate) const PACKET_TAIL: usize = (MAX_COPIES + 2) * 23 + 13 + 4096;
-/// Word budget for each prefill publication run.
 pub(crate) const PACKET_BUDGET: usize =
-    PUSH_WORD_LIMIT as usize - 1 - (PACKET_TAIL + PACKET_FRAME + PACKET_SLACK);
+    modelos_core::gpu::channel::PUSH_WORD_LIMIT as usize - 1
+        - (PACKET_TAIL + PACKET_FRAME + 4096);
 
-/// What a run leaves free in the arena after its last packet: one page, so a
-/// run's non-packet writes (its copies, its root, its timers and its release)
-/// never reach the arena's own end. Measured: a run of 5,154 packets left 267
-/// words before this, and a 379-word packet crossed it by 112.
-const PACKET_SLACK: usize = 4096;
-
-/// What a round runs and, once the owner has its picks, what it accepted.
-#[derive(Clone, Copy)]
-struct Round<'a> {
-    /// The Request's slot in `requests`.
-    request: usize,
-    /// The window's own tokens, from `position`: its real rows.
-    tokens: [u32; MAX_PREFILL],
-    rows: usize,
-    position: u32,
-    /// A prompt round, and whether it is the prompt's last.
-    prompt: bool,
-    last: bool,
-    /// The draft-head template that follows the window: a draft-prompt
-    /// (`kind` 2) after a prompt round, a draft (`kind` 3) after a decode
-    /// window. Its rows, and the window template's.
-    head: Option<(u32, u32)>,
-    span: u64,
-    /// The charged CPU verdict descriptor. Slot
-    /// windows commit their already known rows and need no verdict worker.
-    decision: Option<&'a verdict::Verdict>,
-    /// A slot window: each state slot's Request, position and token.
-    slots: bool,
-    banks: [Option<(usize, u32, u32)>; MAX_SLOTS],
-    /// A prefill forward's publication runs: this round's slice, and whether
-    /// it is the last, which is the one that advances the Request and
-    /// publishes a token.
-    packets: (u32, u32),
-    final_run: bool,
-    /// A decode window whose drafts are the prompt lookup's, its match
-    /// length, and when the round was built: the draft policy learns from
-    /// each window's accepted drafts and its time (`os/policy-default`).
-    lookup: bool,
-    lookup_match: usize,
-    started: u64,
-}
-
-/// State slots a slot window runs (the Image's `Live::slots`).
-const MAX_SLOTS: usize = 4;
 
 /// Lookup drafts the draft policy wrote for a Request's next window, at
 /// the position that window feeds.
@@ -198,9 +146,6 @@ pub(crate) struct FlashSlot<'a> {
     /// The context's own parsed model, borrowed: one parse of the Image
     /// serves both the activation port and this runtime.
     model: Option<&'a Model<'a>>,
-    /// The virtual address the Image's `out` role starts at; the graph
-    /// writes this round's tokens there, one i64 per row.
-    output_address: u64,
     /// The device this round submits to. A graph Image carries its own
     /// program banks but no channel; the owner binds one at activation, so
     /// this is `None` until then and `device_mut` says so.
@@ -247,8 +192,6 @@ pub(crate) struct FlashSlot<'a> {
     /// captured slot tables (`round_copies`) and clears the round flags.
     uploaded: core::cell::Cell<bool>,
     native: Option<prompt::PromptRound<'a>>,
-    /// The round in flight, from `prepare_template` to `retire`.
-    round: Option<Round<'a>>,
     /// The draft table (`policy::DraftTable`): the last one-Request
     /// window's outcome for the draft policy, and the lookup drafts it
     /// wrote for the next window.
@@ -439,7 +382,6 @@ impl<'a> FlashSlot<'a> {
             state_banks,
             resident: Some(resident),
             model: Some(model),
-            output_address: model.live().roles.out.va,
             device: Some(device),
             requests: [const { None }; MAX_REQUESTS],
             longest_prompt: MAX_PROMPT,
@@ -453,7 +395,6 @@ impl<'a> FlashSlot<'a> {
             mtp_programs: [None, None],
             mtp_storage: [None, None],
             uploaded: core::cell::Cell::new(false),
-            round: None,
             native: None,
             draft_outcome: None,
             lookup: None,
@@ -471,6 +412,9 @@ impl<'a> FlashSlot<'a> {
     }
     fn state_bank(&self, slot: usize) -> Option<&'a modelos_core::image::BankBinding<'a>> {
         self.state_banks.get(slot).copied().flatten()
+    }
+    fn single_request(&self, batch: &[Work]) -> bool {
+        batch.len() == 1 && self.requests.iter().flatten().count() == 1
     }
     /// The available native window or captured window/prefill capacity.
     /// Composed prompt chunks are offered separately by composed_rows.
@@ -504,182 +448,6 @@ impl<'a> FlashSlot<'a> {
     /// mapped there in place, through its Object's direct-map alias.
     fn port(&self, va: u64, bytes: u64) -> Result<*mut u8> {
         host_view(self.model(), self.mappings, va, bytes)
-    }
-    /// One window's inputs into the Live ports, exactly as the original
-    /// Verifier's `stage_inputs` writes them (`src/core/verify.cpp`): each
-    /// row's token; its QSA step (`qsa_step_fill`: pos, n_kv = pos + 1,
-    /// n_kv / idx_block, min(n_kv, idx_top_k + idx_block - 1)); its position
-    /// for every query, KV and indexer head; and the round's flags cleared.
-    /// A window runs one sequence, so a round carries one Work. The template
-    /// runs `span` rows: the Work's own, then padding rows that continue its
-    /// positions with its last token. The commit port keeps the Work's rows
-    /// only: the window's own commit kernels (the 6- and 8-row templates end
-    /// with them, after copying this port) advance the GDN states, indexer
-    /// tails and PLE histories to the last kept row, and a padding row's K/V
-    /// cells are written again by the round that reaches them.
-    fn stage_inputs(
-        &self,
-        index: usize,
-        start: u32,
-        tokens: &[u32],
-        span: u64,
-        prefilling: bool,
-    ) -> Result<Option<crate::flash::program::Rows>> {
-        let request = self.requests[index].as_ref().ok_or(Error::State)?;
-        let live = self.model().live();
-        let roles = &live.roles;
-        let shape = live.shape;
-        let (heads, kv_heads, index_heads, block, top_k) =
-            (shape[0], shape[1], shape[4], shape[6], shape[7]);
-        // A window's rows are the Live port's, so `span` may not exceed it. A
-        // prefill's rows are not: its packets stage the rows into its own
-        // roles and its QMDs read neither `tok` nor `step` nor `pos`. Those
-        // three writes are therefore the window's alone; a prefill still
-        // clears the round's flags and its missed-Expert output.
-        let max_t = roles.tok.bytes / 4;
-        let rows = tokens.len() as u64;
-        let last = tokens[tokens.len() - 1];
-        if !prefilling {
-            let tok: *mut i32 = self.port(roles.tok.va, max_t * 4)?.cast::<i32>();
-            let step: *mut i32 = self.port(roles.step.va, max_t * 16)?.cast::<i32>();
-            let pos: *mut i32 = self
-                .port(roles.pos.va, max_t * (heads + kv_heads + index_heads) * 4)?
-                .cast::<i32>();
-            for t in 0..span {
-                let at = u64::from(start) + t;
-                let token = if t < rows { tokens[t as usize] } else { last };
-                let n_kv = at + 1;
-                unsafe {
-                    tok.add(t as usize).write_volatile(token as i32);
-                    for (k, value) in [at, n_kv, n_kv / block, n_kv.min(top_k + block - 1)]
-                        .into_iter()
-                        .enumerate()
-                    {
-                        step.add((t * 4) as usize + k).write_volatile(value as i32);
-                    }
-                    for h in 0..heads {
-                        pos.add((t * heads + h) as usize).write_volatile(at as i32);
-                    }
-                    let keys = pos.add((max_t * heads) as usize);
-                    for h in 0..kv_heads {
-                        keys.add((t * kv_heads + h) as usize)
-                            .write_volatile(at as i32);
-                    }
-                    let indexer = keys.add((max_t * kv_heads) as usize);
-                    for h in 0..index_heads {
-                        indexer
-                            .add((t * index_heads + h) as usize)
-                            .write_volatile(at as i32);
-                    }
-                }
-            }
-        }
-        // {n_keep, n_keep - 1, positions[8]}: the kept rows' positions, -1
-        // past them (Strata's `commit`).
-        let commit = self.port(roles.commit.va, 40)?.cast::<i32>();
-        unsafe {
-            commit.write_volatile(rows as i32);
-            commit.add(1).write_volatile(rows as i32 - 1);
-            for t in 0..8u64 {
-                let at = if t < rows {
-                    (u64::from(start) + t) as i32
-                } else {
-                    -1
-                };
-                commit.add(2 + t as usize).write_volatile(at);
-            }
-        }
-        for role in [
-            roles.seq,
-            roles.flag,
-            roles.flag_a,
-            roles.flag_b,
-            roles.plan_err,
-        ] {
-            unsafe { self.port(role.va, 4)?.cast::<u32>().write_volatile(0) };
-        }
-        // A missed Expert the walk does not compute contributes nothing.
-        unsafe {
-            core::ptr::write_bytes(
-                self.port(roles.ymiss.va, roles.ymiss.bytes)?,
-                0,
-                roles.ymiss.bytes as usize,
-            )
-        };
-        // The window's PLE rows, each token with its two predecessors, for
-        // the owner to read into the `ple` port before layer 0's walk returns
-        // (Strata `Verifier::stage_batch`: `ngram_rows`, then `gather_batch`).
-        // A predecessor is the prompt's token or one the Request emitted
-        // (recorded when its round was staged); past the sequence the
-        // array holds, it reads as missing.
-        // A Prefill template names neither the `ple` port nor the window's
-        // token ports: its own publications stage its rows (measured on the
-        // 505- and 512-row templates: 0 of 163,296 and 0 of 165,528 QMD
-        // words fall inside the Live `ple` range). Staging the port for a
-        // prefill is therefore both needless and impossible: `ple` is the
-        // window's 8 rows (81,920 B at 16 heads x 160 x 4 B), and a 158-row
-        // round refused there (`prepare_error site=7 code=0`) before its own
-        // rows were ever staged.
-        if let Some(filler) = self.filler.filter(|_| !prefilling) {
-            use super::ple;
-            let position = u64::from(start);
-            let token_at = |q: i64| -> i32 {
-                if q < 0 || q as usize >= request.prompt.len() {
-                    -1
-                } else if (q as u64) >= position && (q as u64) < position + rows {
-                    tokens[(q as u64 - position) as usize] as i32
-                } else if (q as usize) < request.count || (q as u64) < position {
-                    request.prompt[q as usize] as i32
-                } else {
-                    -1
-                }
-            };
-            let bytes = rows * (ple::HEADS * ple::HEAD_DIM * 4) as u64;
-            let mut staged = [0u32; MAX_PREFILL * ple::HEADS];
-            for t in 0..rows as usize {
-                let at = (position + t as u64) as i64;
-                let mut out = [0u32; ple::HEADS];
-                ple::rows(token_at(at), [token_at(at - 2), token_at(at - 1)], &mut out);
-                staged[t * ple::HEADS..(t + 1) * ple::HEADS].copy_from_slice(&out);
-            }
-            filler.begin_ple(
-                &staged[..rows as usize * ple::HEADS],
-                self.port(roles.ple.va, bytes)?.cast(),
-            )?;
-        }
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        // A prefill's rows: the template's publications copy one 4-byte word
-        // each from a ring the Image does not map, so the round carries them
-        // in its own staging and each publication's source is rewritten to it.
-        // The round's rows: a contiguous 4-byte word a row, which the
-        // publications' rewritten sources read. The plan's own cache array
-        // is the capture's 16-slot ring (`sizes[7]` = `staging_cap * 8` =
-        // 128 B), so it holds 16 rows and a 505-row prefill does not fit it.
-        // The Live `ple` port does, and a prefill template reads none of it:
-        // 0 of 163,296 and 0 of 165,528 QMD words fall in its range, the
-        // same measurement that let the window's PLE staging be skipped. So
-        // that port is this round's staging ground while it runs.
-        let bytes = rows * 4;
-        let cache = roles.ple.va;
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                tokens.as_ptr(),
-                self.port(cache, bytes)?.cast::<u32>(),
-                rows as usize,
-            );
-        }
-        // The replayed packets' trailing waits read this word. It sits past
-        // the rows, in the same port, and is raised to the run's highest
-        // completion count before the submission: the capture's driver wrote
-        // each publication's count before submitting it, and every row of a
-        // run is staged by the time the run posts.
-        let wait_at = cache + bytes;
-        unsafe { *self.port(wait_at, 4)?.cast::<u32>() = 0 };
-        Ok(Some(crate::flash::program::Rows {
-            at: cache,
-            count: rows as u32,
-            wait_at,
-        }))
     }
     /// The Image's payload spans inside slot 0's state ranges, each as its
     /// VA and length, in one fixed order (bank, span, range).
@@ -848,833 +616,6 @@ impl<'a> FlashSlot<'a> {
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
-    /// A slot window's inputs (the window-slots template: state slot s runs
-    /// row s; rows past the slots run a spare session): each slot's token
-    /// and position, its PLE rows from its own Request's sequence, and the
-    /// commit, one row a slot. Every slot clone of the commit keeps one row
-    /// (`keep` and `index` are shared words) and appends the indexer key at
-    /// its own position (`positions[s]`, -1 for a slot with no Request), as
-    /// the old engine's slot windows staged it (`357c0e87`); the slot ports
-    /// past the commit port carry the same per slot.
-    fn stage_slots(&self, banks: &[Option<(usize, u32, u32)>; MAX_SLOTS], span: u64) -> Result<()> {
-        let live = self.model().live();
-        let roles = &live.roles;
-        let shape = live.shape;
-        let (heads, kv_heads, index_heads, block, top_k) =
-            (shape[0], shape[1], shape[4], shape[6], shape[7]);
-        let max_t = roles.tok.bytes / 4;
-        let tok = self.port(roles.tok.va, max_t * 4)?.cast::<i32>();
-        let step = self.port(roles.step.va, max_t * 16)?.cast::<i32>();
-        let pos = self
-            .port(roles.pos.va, max_t * (heads + kv_heads + index_heads) * 4)?
-            .cast::<i32>();
-        for t in 0..span {
-            let (token, at) = match banks.get(t as usize).copied().flatten() {
-                Some((_, position, token)) => (token, u64::from(position)),
-                None => (0, 0),
-            };
-            let n_kv = at + 1;
-            unsafe {
-                tok.add(t as usize).write_volatile(token as i32);
-                for (k, value) in [at, n_kv, n_kv / block, n_kv.min(top_k + block - 1)]
-                    .into_iter()
-                    .enumerate()
-                {
-                    step.add((t * 4) as usize + k).write_volatile(value as i32);
-                }
-                for h in 0..heads {
-                    pos.add((t * heads + h) as usize).write_volatile(at as i32);
-                }
-                let keys = pos.add((max_t * heads) as usize);
-                for h in 0..kv_heads {
-                    keys.add((t * kv_heads + h) as usize)
-                        .write_volatile(at as i32);
-                }
-                let indexer = keys.add((max_t * kv_heads) as usize);
-                for h in 0..index_heads {
-                    indexer
-                        .add((t * index_heads + h) as usize)
-                        .write_volatile(at as i32);
-                }
-            }
-        }
-        let commit = self.port(roles.commit.va, 40)?.cast::<i32>();
-        unsafe {
-            commit.write_volatile(1);
-            commit.add(1).write_volatile(0);
-            for t in 0..8usize {
-                let at = banks
-                    .get(t)
-                    .copied()
-                    .flatten()
-                    .map_or(-1, |(_, p, _)| p as i32);
-                commit.add(2 + t).write_volatile(at);
-            }
-        }
-        let slots = live.slots;
-        if slots.port_bytes >= MAX_SLOTS as u64 * 64 {
-            let ports = self
-                .port(slots.port_va, MAX_SLOTS as u64 * 64)?
-                .cast::<i32>();
-            for (s, bank) in banks.iter().enumerate() {
-                unsafe {
-                    let port = ports.add(s * 16);
-                    port.write_volatile(1);
-                    port.add(1).write_volatile(0);
-                    port.add(2)
-                        .write_volatile(bank.map_or(-1, |(_, p, _)| p as i32));
-                    for k in 3..10 {
-                        port.add(k).write_volatile(-1);
-                    }
-                }
-            }
-        }
-        for role in [
-            roles.seq,
-            roles.flag,
-            roles.flag_a,
-            roles.flag_b,
-            roles.plan_err,
-        ] {
-            unsafe { self.port(role.va, 4)?.cast::<u32>().write_volatile(0) };
-        }
-        unsafe {
-            core::ptr::write_bytes(
-                self.port(roles.ymiss.va, roles.ymiss.bytes)?,
-                0,
-                roles.ymiss.bytes as usize,
-            )
-        };
-        if let Some(filler) = self.filler {
-            use super::{ple, walk::MAX_ROWS};
-            let bytes = MAX_SLOTS as u64 * (ple::HEADS * ple::HEAD_DIM * 4) as u64;
-            let mut staged = [0u32; MAX_ROWS * ple::HEADS];
-            for (s, bank) in banks.iter().enumerate() {
-                let mut out = [0u32; ple::HEADS];
-                match bank {
-                    Some((r, position, token)) => {
-                        let request = self.requests[*r].as_ref().ok_or(Error::State)?;
-                        let at = |q: i64| -> i32 {
-                            if q < 0 || q as usize >= request.prompt.len() {
-                                -1
-                            } else {
-                                request.prompt[q as usize] as i32
-                            }
-                        };
-                        let p = i64::from(*position);
-                        ple::rows(*token as i32, [at(p - 2), at(p - 1)], &mut out);
-                    }
-                    None => ple::rows(0, [-1, -1], &mut out),
-                }
-                staged[s * ple::HEADS..(s + 1) * ple::HEADS].copy_from_slice(&out);
-            }
-            filler.begin_ple(
-                &staged[..MAX_SLOTS * ple::HEADS],
-                self.port(roles.ple.va, bytes)?.cast(),
-            )?;
-        }
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok(())
-    }
-    /// The template of `kind` with exactly `rows` rows.
-    /// The narrowest `window-slots` template that holds one row of each state
-    /// slot; a Request a row, so at least `MAX_SLOTS` rows.
-    fn slots_template(&self) -> Option<u32> {
-        let graphs = &self.model().image().graphs;
-        (0..graphs.count())
-            .filter(|&i| {
-                graphs.get(i).is_ok_and(|t| {
-                    t.kind() == modelos_core::image::TEMPLATE_WINDOW_SLOTS
-                        && t.rows() >= MAX_SLOTS as u32
-                })
-            })
-            .min_by_key(|&i| graphs.get(i).map_or(u32::MAX, |t| t.rows()))
-    }
-    fn template_of(&self, kind: u32, rows: u32) -> Option<u32> {
-        let graphs = &self.model().image().graphs;
-        (0..graphs.count()).find(|&i| {
-            graphs
-                .get(i)
-                .is_ok_and(|t| t.kind() == kind && t.rows() == rows)
-        })
-    }
-    /// Where a window template's commit starts: its first launch whose
-    /// constants name the Live `commit` port (the copy the commit reads),
-    /// 1-based, or `None` for a window with no commit of its own (one row
-    /// commits inside its graph); and the template's launch count.
-    fn commit_launch(&self, index: u32) -> Result<(Option<u32>, u32)> {
-        let model = self.model();
-        let template = model
-            .image()
-            .graphs
-            .get(index)
-            .map_err(|_| Error::Invalid)?;
-        let commit = model.live().roles.commit;
-        let count = template.qmds();
-        // How many launches the template has, counted once: a launch is one
-        // QMD with a nonzero grid. Counting what follows a candidate with a
-        // second full scan of the QMDs made finding the commit quadratic in a
-        // template's length, which a prefill's 165,528 QMDs cannot afford.
-        let mut launches = 0u32;
-        for q in 0..count {
-            launches += u32::from(live_qmd(&template, q).map_err(|_| Error::Invalid)?.is_some());
-        }
-        let mut local = 0u32;
-        for launch in ranked_launches(&template, 0..count) {
-            let (_, words) = launch.map_err(|_| Error::Invalid)?;
-            local += 1;
-            let cb0 = (u64::from(words[42]) | (u64::from(words[43] & 0x7ffff) << 32)) << 6;
-            let size = u64::from(words[43] >> 19) << 4;
-            let Ok(at) = self.port(cb0, size.max(8)) else {
-                continue;
-            };
-            let words =
-                unsafe { core::slice::from_raw_parts(at.cast::<u64>(), (size / 8) as usize) };
-            if words
-                .iter()
-                .any(|&v| v >= commit.va && v < commit.va + commit.bytes)
-            {
-                return Ok((Some(local), launches));
-            }
-        }
-        Ok((None, launches))
-    }
-    /// The round's two rendezvous words: the last page of the Live ports'
-    /// bank, past every span the Image declares and every port in it
-    /// (forward at its start, verdict 64 bytes on). Each as its GPU mapping
-    /// and offset, and its CPU word.
-    fn flags(&self) -> Result<[(&'a Mapping, u64, &'a core::sync::atomic::AtomicU32); 2]> {
-        let model = self.model();
-        let tensors = &model.image().tensors;
-        let roles = model.live().roles;
-        let mut found = None;
-        for b in 0..tensors.banks() {
-            let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
-            let base = tensors.alias(bank.alias).map_err(|_| Error::Invalid)?.va;
-            if roles.tok.va >= base && roles.tok.va < base + bank.bytes {
-                found = Some(base + bank.bytes - 4096);
-            }
-        }
-        let at = found.ok_or(Error::Invalid)?;
-        let mut out = [None, None];
-        for (i, va) in [at, at + 64].into_iter().enumerate() {
-            let mapping = self
-                .mappings
-                .iter()
-                .copied()
-                .find(|m| va >= m.virtual_address() && va + 4 <= m.virtual_address() + m.bytes())
-                .ok_or(Error::Invalid)?;
-            let cpu = unsafe { &*self.port(va, 4)?.cast::<core::sync::atomic::AtomicU32>() };
-            out[i] = Some((mapping, va - mapping.virtual_address(), cpu));
-        }
-        Ok([out[0].ok_or(Error::Invalid)?, out[1].ok_or(Error::Invalid)?])
-    }
-    /// The template with the fewest rows that holds `rows`, among the kinds
-    /// that run one Request's own rows: a `window` first, then the `prefill`
-    /// a wider round needs. The kinds are ordered, so a prompt longer than
-    /// the widest window is still served when the Image carries a prefill;
-    /// one with no such template keeps the window's `Capacity`.
-    fn template_for(&self, rows: u32) -> Result<u32> {
-        let graphs = &self.model().image().graphs;
-        for kind in [
-            modelos_core::image::TEMPLATE_WINDOW,
-            modelos_core::image::TEMPLATE_PREFILL,
-        ] {
-            let mut best: Option<(u32, u32)> = None;
-            for index in 0..graphs.count() {
-                let template = graphs.get(index).map_err(|_| Error::Invalid)?;
-                if template.kind() == kind
-                    && template.rows() >= rows
-                    && best.is_none_or(|(_, fewest)| template.rows() < fewest)
-                {
-                    best = Some((index, template.rows()));
-                }
-            }
-            if let Some((index, _)) = best {
-                return Ok(index);
-            }
-        }
-        Err(Error::Capacity)
-    }
-    /// One row of every live Request, each in a state slot of its own at
-    /// its frontier. A Request that has not run takes a free slot and names
-    /// it in `reset`, so its state is put back before the round (the
-    /// original's per-slot reset); one that ran keeps the slot it has.
-    ///
-    /// This is what makes several Requests share one Program (design piece
-    /// B): the row count is the live Requests', not one window's, and the
-    /// slots are the Image's own (`Live::slots`), so a Request holds its
-    /// state across rounds without the owner naming a slot.
-    fn slot_rows(
-        &self,
-        banks: &mut [Option<(usize, u32, u32)>; MAX_SLOTS],
-        reset: &mut [usize; MAX_SLOTS],
-        resets: &mut usize,
-    ) -> Result<()> {
-        let mut taken = [false; MAX_SLOTS];
-        for request in self.requests.iter().flatten() {
-            if let Some(k) = request.bank {
-                taken[k] = true;
-            }
-        }
-        for r in 0..self.requests.len() {
-            let Some(request) = self.requests[r].as_ref() else {
-                continue;
-            };
-            let bank = match request.bank {
-                Some(k) => k,
-                None => {
-                    let k = (0..MAX_SLOTS).find(|&k| !taken[k]).ok_or(Error::Capacity)?;
-                    taken[k] = true;
-                    reset[*resets] = k;
-                    *resets += 1;
-                    k
-                }
-            };
-            let limit = (request.count + request.budget as usize).min(request.prompt.len() - 1);
-            if (request.frontier as usize) < limit {
-                let at = request.frontier;
-                banks[bank] = Some((r, at, request.prompt[at as usize]));
-            }
-        }
-        Ok(())
-    }
-    /// A bound slot's round: the captured `window` template for the round's
-    /// rows, compiled through the one recorder and prepared on this slot's
-    /// device under the key its one node names.
-    fn prepare_template(
-        &mut self,
-        batch: &'a [Work],
-        serial: u64,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        let first = batch[0];
-        let mut round = Round {
-            request: self.slot(first)?,
-            tokens: [0; MAX_PREFILL],
-            rows: 0,
-            position: 0,
-            prompt: false,
-            last: false,
-            head: None,
-            span: 0,
-            decision: None,
-            slots: false,
-            banks: [None; MAX_SLOTS],
-            packets: (0, 0),
-            final_run: true,
-            lookup: false,
-            lookup_match: 0,
-            started: now_ns(),
-        };
-        self.native_untracked()?;
-        // One live Request runs single-sequence windows on state slot 0;
-        // several live Requests run the slot window, each in its own state
-        // slot. Taking slot 0 for one Request while others are live resets or
-        // moves their state (the repeated streams since `8523b214`); this is
-        // the rule of `4ca8f338`, the build whose streams read as text.
-        let live = self.requests.iter().flatten().count();
-        // The `batch` hook planned the round: one Request's window or
-        // prefill on state slot 0, or the slot window. A planned window
-        // still never takes slot 0 while another Request is live there.
-        let lone = self.planned != modelos_core::engine::policy::StepRound::Slots
-            && live == 1
-            && batch.len() == 1;
-        let context = self.model().image().description().context;
-        let max_drafts = self.model().live().draft.max_drafts as usize;
-        let mut moved = None;
-        let mut reset = [0usize; MAX_SLOTS];
-        let mut resets = 0usize;
-        let index;
-        if lone {
-            // One Request: single-sequence windows on state slot 0, eight
-            // prompt rows a round and decode in draft-head windows.
-            let r = round.request;
-            let request = self.requests[r].as_ref().ok_or(Error::State)?;
-            match request.bank {
-                None => {
-                    reset[0] = 0;
-                    resets = 1;
-                }
-                Some(0) => {}
-                Some(k) => moved = Some((k, 0)),
-            }
-            let start = request.frontier;
-            round.position = start;
-            round.prompt = (start as usize) < request.count;
-            if round.prompt {
-                // The round runs `count` rows from the frontier. The
-                // engine's Work position is the prompt's length every
-                // round, so the position does not say where this round
-                // starts.
-                let end = (start + first.count) as usize;
-                let rows = end - start as usize;
-                round.tokens[..rows].copy_from_slice(&request.prompt[start as usize..end]);
-                round.rows = rows;
-                round.last = end == request.count;
-                // Which publication run this round replays. A template
-                // whose packets fit one submission is one run; a wider one is
-                // walked in contiguous runs, and only the run that reaches
-                // the last publication advances the Request.
-                round.packets = (0, 0);
-                round.final_run = true;
-            } else if request.draft_count == max_drafts
-                && request.drafts_at == start
-                && u64::from(start) + 2 * MAX_WINDOW as u64 <= context
-            {
-                round.tokens[0] = request.prompt[start as usize];
-                round.tokens[1..=max_drafts].copy_from_slice(&request.drafts[..max_drafts]);
-                round.rows = 1 + max_drafts;
-            } else {
-                round.tokens[0] = request.prompt[start as usize];
-                round.rows = 1;
-            }
-            // Prompt lookup (Strata's serve default, `--suffix-draft 3`):
-            // the draft policy, between Steps, wrote this window's drafts
-            // where the text repeats an earlier stretch and the lookup pays
-            // (the policy object's draft hook); the window carries them instead of
-            // the MTP's.
-            if let Some(l) = self
-                .lookup
-                .take()
-                .filter(|l| l.request == r && l.at == start)
-            {
-                if !round.prompt
-                    && u64::from(start) + 2 * MAX_WINDOW as u64 <= context
-                    && l.count + 1 <= MAX_WINDOW
-                {
-                    round.tokens[1..=l.count].copy_from_slice(&l.tokens[..l.count]);
-                    round.rows = 1 + l.count;
-                    round.lookup = true;
-                    round.lookup_match = l.matched;
-                }
-            }
-            index = self
-                .template_for(round.rows as u32)?;
-            let span = self
-                .model()
-                .image()
-                .graphs
-                .get(index)
-                .map_err(|_| Error::Invalid)?
-                .rows();
-            round.span = u64::from(span);
-            round.head = if round.prompt {
-                self.template_of(2, span).map(|i| (2, i))
-            } else if u64::from(start) + 2 * MAX_WINDOW as u64 <= context {
-                self.template_of(3, span).map(|i| (3, i))
-            } else {
-                None
-            };
-        } else {
-            // Several Requests: a slot window, one row of every live Request
-            // in its own state slot, each at its frontier. A Request starts
-            // in a free slot, put back to its initial state.
-            round.slots = true;
-            self.slot_rows(&mut round.banks, &mut reset, &mut resets)?;
-            // The slot window: one row of each Request in its own state slot,
-            // so the template holds at least `MAX_SLOTS` rows. Named by kind,
-            // not by the capture's index, as every other selection is.
-            index = self
-                .slots_template()
-                .ok_or(Error::Capacity)?;
-            round.span = u64::from(
-                self.model()
-                    .image()
-                    .graphs
-                    .get(index)
-                    .map_err(|_| Error::Invalid)?
-                    .rows(),
-            );
-            round.rows = MAX_SLOTS;
-        }
-        // A move between slots, and the slots Requests start in.
-        let mut copies = [(0u64, 0u64, 0u64); MAX_COPIES];
-        let copied = self
-            .round_copies(moved, &reset[..resets], &mut copies)?;
-        let uploading = !self.uploaded.get();
-        if uploading {
-            for (_, _, word) in self.flags()? {
-                word.store(0, core::sync::atomic::Ordering::Release);
-            }
-        }
-        let mut rows = None;
-        // The slots each Request now holds.
-        if round.slots {
-            for (k, bank) in round.banks.iter().enumerate() {
-                if let Some((r, _, _)) = bank {
-                    if let Some(request) = self.requests[*r].as_mut() {
-                        request.bank = Some(k);
-                    }
-                }
-            }
-            self.stage_slots(&round.banks, round.span)?;
-        } else {
-            if let Some(request) = self.requests[round.request].as_mut() {
-                request.bank = Some(0);
-            }
-            let prefilling = self
-                .model()
-                .image()
-                .graphs
-                .get(index)
-                .map(|t| t.kind() == modelos_core::image::TEMPLATE_PREFILL)
-                .unwrap_or(false);
-            rows = self
-                .stage_inputs(
-                    round.request,
-                    round.position,
-                    &round.tokens[..round.rows],
-                    round.span,
-                    prefilling,
-                )?;
-        }
-        // The rendezvous: a single-sequence window publishes its picks before
-        // its commit, and the commit and the draft head wait for the CPU
-        // verdict. A slot window's commit is known before it runs.
-        let rendezvous = (serial & 0x3fff_ffff) as u32;
-        let [(fm, fo, fw), (vm, vo, vw)] = self.flags()?;
-        let forward = unsafe {
-            modelos_core::gpu::program::CoherentFlag::after_prepare(
-                modelos_core::memory::state::transfer::MappedRange::new(fm, fo, 4),
-                fw,
-                rendezvous,
-            )
-        }
-        .map_err(|_| Error::Invalid)?;
-        let verdict = unsafe {
-            modelos_core::gpu::program::CoherentFlag::after_prepare(
-                modelos_core::memory::state::transfer::MappedRange::new(vm, vo, 4),
-                vw,
-                rendezvous,
-            )
-        }
-        .map_err(|_| Error::Invalid)?;
-        let split = if round.slots {
-            None
-        } else {
-            // A rendezvous where something runs after the picks: the
-            // window's commit, or the draft head after a window that commits
-            // itself.
-            let (commit, launches) = self.commit_launch(index)?;
-            commit.or(round.head.map(|_| launches + 1))
-        };
-        let registry = self.registry;
-        let mut storage = self.storage.take();
-        // A prefill template's own packet set is replayed in submission-sized
-        // runs: one `Submission` takes fewer than 2^21 words, and the
-        // 505-row template's 6,804 publications are 2,746,487. Each
-        // publication copies one row and then runs its own launches, so a run
-        // is a slice of publications and the round walks them in order. The
-        // segment names the key, so consecutive runs are distinct Programs.
-        let key = Key {
-            program: u64::from(index) + 1,
-            segment: 0,
-            bindings: 0,
-        };
-        let model = self.model();
-        // A prefill forward whose packets do not fit one submission replays
-        // them in runs: the largest prefix from the cursor that stays under
-        // the submission's word bound. A run that does not reach the last
-        // publication leaves the Request's frontier where it was, so the
-        // engine asks for the same rows again and the next run continues.
-        if round.prompt {
-            let template = model
-                .image()
-                .graphs
-                .get(index)
-                .map_err(|_| Error::Invalid)?;
-            let per_run = packet_run(&template, PACKET_BUDGET).map_err(|_| Error::Capacity)?;
-            let request = self.requests[round.request].as_mut().ok_or(Error::State)?;
-            if request.packet_cursor >= template.pushes() || rows.is_none() {
-                request.packet_cursor = 0;
-            }
-            let from = core::mem::take(&mut request.packet_cursor);
-            let count = per_run.min(template.pushes().saturating_sub(from));
-            round.packets = (from, count);
-            round.final_run = from + count >= template.pushes();
-            // Raise the word every replayed packet's trailing wait reads to
-            // the run's highest publication count. The capture's driver wrote
-            // each publication's count before submitting it; here the run's
-            // rows are all staged before it posts, so one write for the run
-            // satisfies every packet's `>=` condition.
-            if let Some(rows) = rows {
-                // The word is what each packet's trailing wait compares
-                // *against*: `0x200426c0, hi, lo, count, 4` waits for
-                // `>= count`, and `row_wait` rewrites only the address. A
-                // packet whose count the run's rows satisfy is what makes
-                // the chain advance, so the run publishes the largest count
-                // its own packets name — one publication alone included,
-                // where a zero would leave the word at 0 and a `>= 1` wait
-                // spinning forever (job
-                // bench-flash-sharegpt-1client-1795196710624088053: one
-                // publication, `rel=0x13f00000001`, never fenced).
-                // The programs's copies are what moves the signal, and their
-                // last value is `copied + 1` (`value()` starts at 2). The
-                // capture's own counts come from a longer driver stream and
-                // are unreachable here; `row_wait` writes this same figure
-                // into every packet's comparison, so both sides agree.
-                let value = (copied as u32).saturating_add(1);
-                if value != 0 {
-                    unsafe { *self.port(rows.wait_at, 4)?.cast::<u32>() = value };
-                    core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-                }
-            }
-        }
-        let program = match model.compile_template(
-            index,
-            registry,
-            &mut storage,
-            key,
-            batch,
-            self.mappings,
-            &copies[..copied],
-            split.map(|s| (s, &forward, &verdict)),
-            round.head.map(|(_, i)| i),
-            rows,
-            if round.prompt {
-                Some(round.packets)
-            } else {
-                None
-            },
-        ) {
-            Ok(program) => program,
-            Err(_) => {
-                self.storage = storage;
-                return Err(Error::Invalid);
-            }
-        };
-        let recording = program.recording();
-        // The program is adopted before the submission borrows it, so a
-        // refusal below hands both it and the storage back.
-        self.program = Some(program);
-        let submission = match unsafe {
-            self.program
-                .as_ref()
-                .unwrap()
-                .submission(self.mappings)
-        } {
-            Ok(submission) => submission,
-            Err(error) => {
-                self.storage = self.program.take().map(Compiled::into_storage);
-                return Err(Error::Invalid);
-            }
-        };
-        // The captured window's CPU walk is a declared peer of this exact
-        // Program: the device publishes `seq`, the worker publishes `flag`,
-        // and both words live in retained operand mappings. Build that
-        // dependency from the Submission before moving it into the device so
-        // the Program validates its mappings, pushbuffer exclusion and row
-        // scope instead of reconstructing raw Producer/Release values later.
-        let worker =
-            (|| -> Result<Option<(usize, modelos_core::model::experts::ReadyDependency)>> {
-                if self.cpu.is_none() {
-                    return Ok(None);
-                }
-                let live = self.model().live();
-                let template = self
-                    .model()
-                    .image()
-                    .graphs
-                    .get(index)
-                    .map_err(|_| Error::Invalid)?;
-                let steps = (0..template.waits())
-                    .filter(|&w| template.wait(w).is_ok_and(|w| w.flag == live.roles.flag.va))
-                    .count();
-                Ok(if steps == 0 {
-                    None
-                } else {
-                    let rows = if round.slots {
-                        MAX_SLOTS as u32
-                    } else {
-                        round.rows as u32
-                    };
-                    let mapped_flag = |va: u64| -> Result<_> {
-                        let range = self
-                            .mappings
-                            .iter()
-                            .find_map(|mapping| {
-                                let offset = va.checked_sub(mapping.virtual_address())?;
-                                Some(modelos_core::memory::state::transfer::MappedRange::new(
-                                    mapping, offset, 4,
-                                ))
-                            })
-                            .ok_or(Error::Invalid)?;
-                        // The flag's CPU alias is this same RAM Object, never
-                        // the initial-content staging copy of a VRAM bank.
-                        let cpu = unsafe {
-                            &*ram_view(self.mappings, va, 4)?
-                                .cast::<core::sync::atomic::AtomicU32>()
-                        };
-                        Ok((range, cpu))
-                    };
-                    let (producer_range, producer_cpu) = mapped_flag(live.roles.seq.va)?;
-                    let (release_range, release_cpu) = mapped_flag(live.roles.flag.va)?;
-                    let producer = unsafe {
-                        modelos_core::gpu::program::CoherentFlag::after_prepare(
-                            producer_range,
-                            producer_cpu,
-                            1,
-                        )
-                    }
-                    .map_err(|_| Error::Invalid)?;
-                    let release = unsafe {
-                        modelos_core::gpu::program::CoherentFlag::after_prepare(
-                            release_range,
-                            release_cpu,
-                            steps as u32,
-                        )
-                    }
-                    .map_err(|_| Error::Invalid)?;
-                    let dependency = unsafe {
-                        submission.worker_dependency(
-                            Some(&producer),
-                            Some(&release),
-                            modelos_core::resources::Rows {
-                                first: 0,
-                                count: rows,
-                            },
-                        )
-                    }
-                    .map_err(|_| Error::Invalid)?;
-                    Some((steps, dependency))
-                })
-            })();
-        let worker = match worker {
-            Ok(worker) => worker,
-            Err(error) => {
-                self.storage = self.program.take().map(Compiled::into_storage);
-                return Err(error);
-            }
-        };
-        // Resolve aliases on the owner, then retain only immutable inputs and
-        // worker-owned outputs in the existing charged scratch. No worker
-        // borrows this movable Slot or its mutable Request table.
-        let decision = (|| -> Result<_> {
-            if round.slots {
-                return Ok(None);
-            }
-            let task = verdict::Verdict::prepare(self, &round)?;
-            let dependency = unsafe {
-                submission.worker_dependency(
-                    split.map(|_| &forward),
-                    split.map(|_| &verdict),
-                    modelos_core::resources::Rows { first: 0, count: round.rows as u32 },
-                )
-            }.map_err(|_| Error::Invalid)?;
-            Ok(Some((task, dependency)))
-        })();
-        let decision = match decision {
-            Ok(value) => value,
-            Err(error) => {
-                self.storage = self.program.take().map(Compiled::into_storage);
-                return Err(error);
-            }
-        };
-        round.decision = decision.map(|(task, _)| task);
-        let prepared = self.device.as_mut().ok_or(Error::State).and_then(|d| d.prepare(submission));
-        if let Err(error) = prepared {
-            self.storage = self.program.take().map(Compiled::into_storage);
-            return Err(error);
-        }
-        if uploading {
-            self.uploaded.set(true);
-        }
-        if let Some((_, to)) = moved {
-            if let Some(request) = self.requests[round.request].as_mut() {
-                request.bank = Some(to);
-            }
-        }
-        note(
-            b"ROLE_GRAPH_ROUND prepared template=",
-            &[
-                (b"", u64::from(index)),
-                (b" t=", now_ns()),
-                (b" rows=", round.rows as u64),
-                (b" kernels=", recording.kernels as u64),
-                (b" words=", recording.words as u64),
-                (b" serial=", serial),
-                (b" copies=", copied as u64),
-                (b" head=", round.head.map_or(0, |(_, i)| u64::from(i) + 1)),
-                (b" split=", u64::from(split.unwrap_or(0))),
-                (b" works=", batch.len() as u64),
-            ],
-        );
-        self.round = Some(round);
-        self.serial = serial;
-        nodes[0] = Node {
-            device: 0,
-            op: Op::Gpu {
-                program: key.program,
-                segment: key.segment,
-                bindings: key.bindings,
-            },
-            after: 0,
-        };
-        // One CPU walk per window step, concurrent with the GPU Program and in
-        // step order: it waits for the doorbell (`seq` reaches k + 1) and its
-        // release raises `flag` to k + 1, which the step's wait kernel reads.
-        // It runs the window's real rows (a slot window's, every slot's).
-        let mut count = 1;
-        if let Some((steps, dependency)) = worker {
-            if let Some(filler) = self.filler {
-                filler.open_round(!round.slots && !round.prompt, !round.prompt, true);
-            }
-            self.walk_round = self.walk_round.wrapping_add(1) & 0xffff_ffff;
-            let walk_args = u64::from(self.walk_round) << 16;
-            // The round's walk is one Op: it waits for each step's doorbell and
-            // raises `flag` itself (`walk::ROUND`); its own producer is the first
-            // doorbell and its release the last step's `flag`.
-            nodes[1] = Node {
-                device: 1,
-                op: Op::Cpu {
-                    kernel: super::walk::ROUND,
-                    args: walk_args | steps as u64,
-                    rows: dependency.rows,
-                    producer: dependency.producer,
-                    release: dependency.release,
-                },
-                after: 0,
-            };
-            let walks = 1;
-            // One Op a helper, for the whole round: it computes the missed
-            // Experts the walk puts on the board, from the first step to the
-            // last, on its own AP.
-            let helpers = self.cpu.as_ref().map_or(0, CpuRings::helpers);
-            for j in 0..helpers {
-                nodes[1 + walks + j] = Node {
-                    device: 1,
-                    op: Op::Cpu {
-                        kernel: super::walk::ASSIST,
-                        args: (j as u64) << 48 | walk_args | steps as u64,
-                        rows: modelos_core::resources::Rows { first: 0, count: 1 },
-                        producer: modelos_core::resources::Producer::NONE,
-                        release: modelos_core::resources::Release::NONE,
-                    },
-                    after: 0,
-                };
-            }
-            count += walks + helpers;
-        }
-        if let Some((task, dependency)) = decision {
-            nodes[count] = Node {
-                device: 1,
-                op: Op::Cpu {
-                    kernel: super::walk::VERDICT,
-                    args: task as *const verdict::Verdict as u64,
-                    rows: dependency.rows,
-                    producer: dependency.producer,
-                    release: dependency.release,
-                },
-                // Without an in-Program rendezvous the GPU's actual fence
-                // (node 0) is the only permission to read its output.
-                after: u16::from(split.is_none()),
-            };
-            count += 1;
-        }
-        Ok(count)
-    }
-    /// The OS handle over this slot.
     pub(crate) fn binding(&'a mut self) -> os_model::Binding<'a> {
         os_model::Binding::after_retention(self)
     }
@@ -1786,7 +727,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .map_or(MAX_PROMPT, NativeExecutionFrame::sequence_capacity);
         let banks = self
             .native_execution
-            .map_or(MAX_SLOTS, |frame| frame.layout().banks as usize);
+            .map_or(MAX_REQUESTS, |frame| frame.layout().banks as usize);
         if longest > capacity || slots > MAX_REQUESTS || slots > banks {
             return Err(Error::Capacity);
         }
@@ -1872,7 +813,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             drafts: [0; MAX_WINDOW],
             draft_count: 0,
             drafts_at: 0,
-            packet_cursor: 0,
         });
         Ok(())
     }
@@ -1880,6 +820,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn prompt(&self, work: Work) -> Result<&[u32]> {
         let request = self.request(work)?;
         Ok(&request.prompt[..request.count])
+    }
+    fn committed_output(&self, work: Work) -> Result<Option<u32>> {
+        self.answer(work)
     }
     fn consumed(&self, work: Work) -> Result<&[u32]> {
         let request = self.request(work)?;
@@ -1893,25 +836,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn release(&mut self, work: Work) -> Result<()> {
         let index = self.slot(work)?;
         self.requests[index] = None;
-        // A slot window runs a row for every live Request below its limit,
-        // ahead of the engine's Works, so the round in flight may hold one
-        // for a Request the engine has just finished (`graph-native-route-r92`).
-        // That row's pick is dropped; its state slot is reset when another
-        // Request takes it.
-        if let Some(round) = self.round.as_mut() {
-            for bank in round.banks.iter_mut() {
-                if matches!(bank, Some((r, _, _)) if *r == index) {
-                    *bank = None;
-                }
-            }
-        }
         Ok(())
     }
     /// What Flash's rounds hold (`policy::Shape`): one Request's window
     /// round, as wide as its widest window template inside the Live port's
     /// own token count; a bound prompt graph or prefill template, offered
     /// inside its charged arena (`Policy::any_prefill`); and the slot window, a row of each
-    /// of `MAX_SLOTS` Requests in its own state slot, as at `4ca8f338`. The
+    /// of the live Requests in its own state slot, as at `4ca8f338`. The
     /// the ready-batch policy picks among them for each Step.
     fn shape(&self) -> modelos_core::engine::policy::Shape {
         let window = self.window_rows(false).unwrap_or(1);
@@ -1925,7 +856,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             },
             slots: self
                 .native_execution
-                .map_or(MAX_SLOTS as u32, |f| f.layout().banks),
+                .map_or(MAX_REQUESTS as u32, |f| f.layout().banks),
         }
     }
     /// The round the `batch` hook planned for the next Step.
@@ -2051,7 +982,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 let graph = if batch.len() == 1 {
                     let mut candidate = batch[0];
                     candidate.count = 1;
-                    if self.composed_for(&[candidate], self.planned)? {
+                    if self.composed_for(&[candidate], self.planned, self.single_request(&[candidate]))? {
                         self.composed_rows()
                     } else {
                         0
@@ -2104,7 +1035,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 .saturating_sub(request.frontier)
                 .saturating_sub(1);
             candidate.count = candidate.count.min(known);
-            if self.composed_for(&[candidate], self.planned)? {
+            if self.composed_for(&[candidate], self.planned, self.single_request(&[candidate]))? {
                 batch[0] = candidate;
             }
         }
@@ -2133,16 +1064,26 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
         };
         self.hold_copy(checkout).map_err(site(0))?;
-        if self.composed_for(batch, self.planned).map_err(site(1))? {
+        if self.native.is_some()
+            || self.composition.is_none()
+            || self.resident.is_none()
+            || self.cpu.is_none()
+            || self.filler.is_none()
+            || self.native_execution.is_none()
+        {
+            return Err(Error::State);
+        }
+        let single = self.single_request(batch);
+        if self.composed_for(batch, self.planned, single).map_err(site(1))? {
             return self.prepare_prompt(batch, serial, nodes).map_err(site(2));
         }
-        if let Some(plan) = self.native_window_plan(batch).map_err(site(3))? {
+        if let Some(plan) = self.native_window_plan(batch, single).map_err(site(3))? {
             return self.prepare_native_plan(plan, batch, serial, nodes).map_err(site(4));
         }
-        if let Some(plan) = self.native_batch_plan(batch).map_err(site(5))? {
+        if let Some(plan) = self.native_batch_plan(batch, single).map_err(site(5))? {
             return self.prepare_native_batch(plan, batch, serial, nodes).map_err(site(6));
         }
-        self.prepare_template(batch, serial, nodes).map_err(site(7))
+        Err(Error::Capacity)
     }
     fn round_open(&self) -> bool {
         self.native.is_some()
@@ -2165,158 +1106,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     ///
     /// State and emitted tokens publish only after the matching successful drain.
     fn retire(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
-        if self.native.is_some() {
-            return self.retire_prompt(proof, out);
-        }
-        let (serial, batch) = (proof.id(), proof.batch());
-        // The drained round's Program gives its staging back for the next.
-        if self.program.is_some() {
-            if let Some(device) = self.device.as_mut() {
-                device.clear_prepared()?;
-            }
-            self.storage = self.program.take().map(Compiled::into_storage);
-            // A Round that missed more than the tier holds means RAM the
-            // tier could use went free since it sized itself: another
-            // Instance parked, or one's activation released. Take it now,
-            // between Rounds, so the next one hits where this one read.
-            if let Some(filler) = self.filler {
-                unsafe { filler.grow() };
-                // Strata's adaptive tier between rounds: every round lands
-                // its swaps, and a decode round counts toward the next
-                // choice, which the placement policy makes between Steps.
-                filler.land_swaps(self.round.as_ref().is_some_and(|r| !r.prompt));
-            }
-            // Where the round's Experts came from: `held` is misses the RAM
-            // tier answered without a read, `reads` is the ones that reached
-            // the disk, and `slots` the RAM tier's own slot count. Printed
-            // here so a run shorter than ten
-            // minutes says which tier served it.
-            let held = self.filler.map_or((0, 0, 0), |f| {
-                let s = f.state();
-                (s.held, s.reads, u64::from(s.slots))
-            });
-            note(
-                b"ROLE_GRAPH_ROUND fenced serial=",
-                &[
-                    (b"", self.serial),
-                    (b" t=", now_ns()),
-                    (b" held=", held.0),
-                    (b" reads=", held.1),
-                    (b" tier=", held.2),
-                ],
-            );
-        }
-        if !proof.succeeded() {
-            return Ok(());
-        }
-        // A bound slot's round extends its Requests' sequences: a window's
-        // kept tokens, a slot window's one token a slot. Every Work is then
-        // answered from its Request's sequence: the token after its rows.
-        let round = self.round.take().ok_or(Error::State)?;
-        let vocab = self.model().image().description().vocab;
-        if round.slots {
-            // A slot round reads its picks from `out`, as a window round
-            // does. `tok` holds the staged *inputs* (`stage_slots`
-            // writes one token a row), so reading it there answers the
-            // prompt's own token: measured, the streams stayed zeros with
-            // `tok` and with `out` alike (jobs …1795221084276412329,
-            // …1795220708441453879).
-            let cells = self
-                .port(self.output_address, MAX_SLOTS as u64 * 4)?
-                .cast::<i32>();
-            for (k, bank) in round.banks.iter().enumerate() {
-                let pick = unsafe { cells.add(k).read_volatile() };
-                if let Some((r, at, _)) = bank {
-                    if pick < 0 || pick as u64 >= u64::from(vocab) {
-                        return Err(Error::Invalid);
-                    }
-                    let request = self.requests[*r].as_mut().ok_or(Error::State)?;
-                    let next = *at as usize + 1;
-                    if next >= request.count && next < request.prompt.len() {
-                        request.prompt[next] = pick as u32;
-                    }
-                    request.frontier = at + 1;
-                    request.draft_count = 0;
-                }
-            }
-        } else {
-            // The successful whole-Step proof above includes the exact
-            // verdict CPU completion, so its outputs are now immutable.
-            let (_, emitted) = unsafe {
-                round.decision.ok_or(Error::State)?.results()?
-            };
-            let emitted_count = emitted.len();
-            // The drafts the head wrote for the window after this one.
-            let mut drafts = [0u32; MAX_WINDOW];
-            let mut draft_count = 0usize;
-            if let Some((3, _)) = round.head {
-                let d = self.model().live().draft;
-                let at = self
-                    .port(d.ports[4].va, u64::from(d.max_drafts) * 4)?
-                    .cast::<i32>();
-                for (j, slot) in drafts.iter_mut().enumerate().take(d.max_drafts as usize) {
-                    let v = unsafe { at.add(j).read_volatile() };
-                    if v < 0 || v as u64 >= u64::from(vocab) {
-                        break;
-                    }
-                    *slot = v as u32;
-                    draft_count = j + 1;
-                }
-            }
-            for &t in emitted {
-                if u64::from(t) >= u64::from(vocab) {
-                    return Err(Error::Invalid);
-                }
-            }
-            let request = self.requests[round.request].as_mut().ok_or(Error::State)?;
-            // A prefill forward's earlier runs leave the frontier and the
-            // cursor where they are, so the engine asks again and the
-            // next run continues; the run that replays the last
-            // publication is the one that answers.
-            if round.prompt && !round.final_run {
-                let (from, count) = round.packets;
-                request.packet_cursor = from + count;
-                request.drafts = drafts;
-                request.draft_count = draft_count;
-                return Ok(());
-            }
-            if round.prompt {
-                request.packet_cursor = 0;
-                if round.last && request.count < request.prompt.len() {
-                    request.prompt[request.count] = emitted[0];
-                }
-                request.frontier = round.position + round.rows as u32;
-            } else {
-                for (t, &token) in emitted.iter().enumerate() {
-                    let at = round.position as usize + 1 + t;
-                    if at < request.prompt.len() {
-                        request.prompt[at] = token;
-                    }
-                }
-                request.frontier = round.position + emitted_count as u32;
-                if !round.slots && emitted_count > 0 {
-                    let ms = now_ns().saturating_sub(round.started) as f64 / 1e6;
-                    self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
-                        flags: u32::from(round.lookup),
-                        rows: round.rows as u32,
-                        accepted: emitted_count as u32 - 1,
-                        matched: round.lookup_match as u32,
-                        ms,
-                    });
-                    // A one-Request window: the placement policy reads
-                    // the CPU pool's rate over these (`PcieAuto`).
-                    self.alone_windows += 1;
-                }
-            }
-            request.drafts = drafts;
-            request.draft_count = draft_count;
-            request.drafts_at = request.frontier;
-        }
-        for (answer, &work) in out.iter_mut().zip(batch) {
-            *answer = self.answer(work)?.ok_or(Error::State)?;
-        }
-        Ok(())
+        self.retire_prompt(proof, out)
     }
+
     /// Memory's Store copied the running state into the bank `checkpoint`
     /// chose; its positional K/V already held these tokens. The Request
     /// starts there.

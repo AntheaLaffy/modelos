@@ -66,7 +66,6 @@ pub(crate) const ASSIST: u64 = 0x464c_4153;
 /// 16 up) and the round's steps (bits 0 to 15).
 pub(crate) const ROUND: u64 = 0x464c_524e;
 /// Captured acceptance after the GPU publishes its picks.
-pub(crate) const VERDICT: u64 = 0x464c_5644;
 /// Helper cores beside the walk's own: every other online AP, up to this.
 pub(crate) const MAX_HELPERS: usize = 15;
 /// What a weight read in flight is for, as its tag comes back from the reader.
@@ -1672,9 +1671,7 @@ impl CpuKernels for Walk<'_> {
             self.take(fills.board.load(Ordering::Acquire) >> 32);
             return core::task::Poll::Pending;
         }
-        let result = if kernel == VERDICT {
-            super::runtime::FlashSlot::run_verdict(args, rows)
-        } else if kernel == PROMPT {
+        let result = if kernel == PROMPT {
             let core::task::Poll::Ready(result) = self.prompt_round(args) else {
                 return core::task::Poll::Pending;
             };

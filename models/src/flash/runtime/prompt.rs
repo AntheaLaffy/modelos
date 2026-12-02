@@ -133,7 +133,7 @@ impl<'a> FlashSlot<'a> {
         work.position = request.frontier;
         work.count = 1;
         if self
-            .composed_for(&[work], modelos_core::engine::policy::StepRound::Prefill)
+            .composed_for(&[work], modelos_core::engine::policy::StepRound::Prefill, self.single_request(&[work]))
             .unwrap_or(false)
         {
             self.composition.unwrap().layout().rows
@@ -147,11 +147,10 @@ impl<'a> FlashSlot<'a> {
         &self,
         batch: &[Work],
         round: modelos_core::engine::policy::StepRound,
+        single: bool,
     ) -> Result<bool> {
         if self.native.is_some()
-            || self.round.is_some()
-            || batch.len() != 1
-            || self.requests.iter().flatten().count() != 1
+            || !single
             || round != modelos_core::engine::policy::StepRound::Prefill
             || self.composition.is_none()
             || self.resident.is_none()
@@ -186,7 +185,6 @@ impl<'a> FlashSlot<'a> {
             return Ok(false);
         };
         Ok(self.model().prompt_bank_supported(binding)?
-            && r.packet_cursor == 0
             && work.position == r.frontier
             && work.count != 0
             && work.count <= self.composition.unwrap().layout().rows
