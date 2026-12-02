@@ -147,13 +147,39 @@ fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplic
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) };
         let composition = frame.finish(graph, MappedRange::new(&arena, 0, layout.arena_bytes)).unwrap();
-        let base = [&host, &arena];
+        // Code keeps one Mapping reference for each admitted entry, even when
+        // several entries use the same ELF module and Mapping owner.
+        let mut programs = Vec::new();
+        for index in 0..model.prompt().kernels() {
+            if let Some(binding) = model.kernel_binding(index).unwrap() {
+                if !programs.contains(&binding) { programs.push(binding); }
+            }
+        }
+        let (printf, asm) = model.prompt().symbol_modules();
+        for (module, name) in [(printf, "vprintf"), (printf, "__assertfail"), (asm, "__cuda_syscall_asmFuncs")] {
+            programs.push(model.import_binding(module, name).unwrap());
+        }
+        assert!(programs.len() > model.prompt().modules() as usize);
+        let retained = programs.len()
+            + model.image().program_aliases() as usize
+            + model.image().tensors.maps() as usize
+            + model.image().controls().maps() as usize
+            + modelos_core::model::activation::CODE_STAGING_MAPS
+            + modelos_core::model::activation::RESOURCE_MAPPINGS
+            + modelos_core::model::activation::ACCEPTANCE_MAPS;
+        let mut base = vec![&host; retained];
+        base.push(&arena);
+        let capacity = layout.host(HostBuffer::OperandMappings).bytes as usize / core::mem::size_of::<&Mapping>();
+        // Refuse to exercise an undersized raw-pointer buffer in this test.
+        assert!(capacity >= base.len() + 2, "{capacity} mapping cells for {} admitted references", base.len() + 2);
         unsafe { composition.publish_mappings(&base, &[]) };
         let address = composition.operand_mappings().as_ptr();
-        assert_eq!(composition.operand_mappings().len(), 2);
+        assert_eq!(composition.operand_mappings().len(), base.len());
+        let full_pool = vec![&pool; modelos_core::model::MAX_CACHE_CHUNKS + modelos_core::memory::tier::POOL_CHUNKS];
+        assert!(capacity >= base.len() + full_pool.len());
         // Growth, a repeated alias, shrink and another publication reuse the
         // same charged storage. Removed pool aliases stop resolving.
-        for extra in [&[&pool, &arena][..], &[][..], &[&pool][..]] {
+        for extra in [&full_pool[..], &[&pool, &arena][..], &[][..], &[&pool][..]] {
             unsafe { composition.publish_mappings(&base, extra) };
             let mappings = composition.operand_mappings();
             assert_eq!(mappings.as_ptr(), address);

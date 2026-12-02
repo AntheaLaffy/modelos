@@ -59,8 +59,10 @@ windows read the maintained count rather than scanning the dictionary.
 
 Activation publishes the retained operand Mapping list. Pool changes replace
 it at the existing Step boundary after prior readers drain; rounds borrow the
-list directly. Internal frame views use their allocated geometry, and prompt
-recording resolves the shared mixed-buffer layout once for all layers. E-9's
+list directly. Its charged capacity counts kernel entries and the three callable
+imports: entries sharing an ELF module still retain separate references. Internal
+frame views use their allocated geometry, and prompt recording resolves the
+shared mixed-buffer layout once for all layers. E-9's
 residual is buffer zero and needs only its declared byte count.
 
 Prompt bodies and all E-9 batches share one retained compute Program. Slots

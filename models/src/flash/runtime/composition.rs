@@ -178,14 +178,14 @@ impl CompositionLayout {
             (u64::from(g.experts) + 1) * 4,
             (u64::from(g.experts) + 3) * 4,
             row * super::super::ple::HEADS as u64 * 4,
-            // Retain every publisher's aliases, including admitted module,
-            // state/local and command views. RAM-pool aliases may first
+            // Code retains one reference per entry, plus three imports,
+            // even when entries share an ELF module. Pool aliases may first
             // appear after an earlier prompt chunk has already completed.
             bytes(&[
                 (model.image().program_aliases() as usize
                     + model.image().tensors.maps() as usize
                     + model.image().controls().maps() as usize
-                    + model.prompt().modules() as usize
+                    + model.prompt().kernels() as usize + 3
                     + modelos_core::model::activation::CODE_STAGING_MAPS
                     + modelos_core::model::activation::RESOURCE_MAPPINGS
                     + modelos_core::model::activation::ACCEPTANCE_MAPS
