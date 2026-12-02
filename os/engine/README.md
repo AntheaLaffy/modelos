@@ -93,6 +93,8 @@ Policies expose their placement directly, without an aggregate prefill query.
 Batch planning consumes model demands grouped in ready-Request order and
 deducts each accepted action from reusable pass budgets. Selection preserves
 that order without rescanning all demands or previously selected allocations.
+The owner borrows the completed plan directly after successful planning;
+allocation failures stop submission before selection or device posting.
 
 `update_state_demand` is the root data port for the serving pass's current
 unadmitted token demand. It grants no Request or allocation. The existing Image

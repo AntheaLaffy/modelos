@@ -149,7 +149,7 @@ impl Gpu<'_> {
         self.program_demands = demands;
         self.program_limits = limits;
         planned?;
-        let selected = self.program_planner.as_ref().unwrap().intent()?.select(work, ready);
+        let selected = self.program_planner.as_ref().unwrap().intent().select(work, ready);
         self.post_gpu(phase, &work[..selected], policy, inputs).map(|done| (selected, done))
     }
     pub fn release(&mut self, w: Work) -> Result<()> {

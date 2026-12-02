@@ -130,7 +130,7 @@ pub struct Planner {
     remaining: Vec<PassLimit>,
     entry_limit: usize,
     pass_limit: usize,
-    turn: Option<StepRound>,
+    turn: StepRound,
 }
 
 impl Planner {
@@ -153,7 +153,7 @@ impl Planner {
             remaining,
             entry_limit,
             pass_limit,
-            turn: None,
+            turn: StepRound::Slots,
         })
     }
 
@@ -161,13 +161,13 @@ impl Planner {
         (self.entry_limit, self.pass_limit)
     }
 
-    pub(crate) fn intent(&self) -> Result<BatchIntent<'_>> {
-        let round = self.turn.ok_or(Error::State)?;
-        Ok(BatchIntent {
-            round,
+    /// The owner borrows this allocation after `plan_next` succeeds.
+    pub(crate) fn intent(&self) -> BatchIntent<'_> {
+        BatchIntent {
+            round: self.turn,
             entries: &self.entries,
             passes: &self.passes,
-        })
+        }
     }
 
     /// Select exact ready actions under independent useful-token and per-pass
@@ -178,14 +178,13 @@ impl Planner {
         ready: &ReadySnapshot<'_>,
         budget: TokenBudget<'_>,
     ) -> Result<BatchIntent<'a>> {
-        self.turn = None;
+        self.turn = budget.round;
         self.entries.clear();
         self.passes.clear();
         self.remaining.clear();
         self.remaining.extend_from_slice(budget.passes);
         if budget.useful_tokens == 0 {
-            self.turn = Some(budget.round);
-            return self.intent();
+            return Ok(self.intent());
         }
         let entry_cap = match budget.round {
             StepRound::Slots => usize::try_from(budget.batch_slots).map_err(|_| Error::Capacity)?,
@@ -247,9 +246,7 @@ impl Planner {
                 selected += 1;
             }
         }
-        // Only completed allocations become the borrowed owner plan.
-        self.turn = Some(budget.round);
-        self.intent()
+        Ok(self.intent())
     }
 }
 
@@ -330,7 +327,10 @@ mod tests {
         );
         assert_eq!(narrow.passes.as_ptr(), narrow_storage);
         assert_eq!(narrow.passes.len(), 1);
-        assert_eq!(narrow.intent(), Err(Error::State));
+        let empty = narrow.plan_next(&ready, TokenBudget { useful_tokens: 0, ..budget }).unwrap();
+        assert!(empty.entries.is_empty());
+        assert!(empty.passes.is_empty());
+        assert_eq!(empty.passes.as_ptr(), narrow_storage);
     }
 
     fn next_request(slot: u32) -> ReadyRequest {
