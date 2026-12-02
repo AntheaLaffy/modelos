@@ -95,16 +95,9 @@ pub(crate) struct Owner {
     body_admitted: bool,
     /// The graph Image's loaded parts as they build: its arenas mapped for
     /// the GPU in place (where a native Image's uploaded parts stand), its
-    /// VRAM banks, cache chunks and RAM pool maps, its kernel bindings, and
-    /// the program list the model binds, in charged RAM that outlives the
-    /// Code reading it.
+    /// VRAM banks, cache chunks and RAM pool maps. Body retains the common
+    /// charged Program table through Code retirement.
     graph: super::lifecycle::Graph,
-    /// How many remaining device requests residency found, once an
-    /// activation; they stay in `graph_programs` at the layout's `requests`.
-    /// Finding them parses every program's cubin and lays out Acceptance,
-    /// and residency runs every owner pass while a neighbour parks one map
-    /// Step a pass: recomputed, they slowed each pass (R11's park, 626 s).
-    graph_remaining: Option<usize>,
     copies: copies::Copies,
     native_upload: Option<
         core::result::Result<
@@ -263,7 +256,6 @@ impl Owner {
             body: None,
             body_admitted: false,
             graph: super::lifecycle::Graph::EMPTY,
-            graph_remaining: None,
             copies: copies::Copies::new(),
             native_upload: None,
             pending_room: None,
@@ -814,7 +806,6 @@ impl Owner {
         self.pending_room = None;
         self.stages = Stages(0);
         self.body_admitted = false;
-        self.graph_remaining = None;
         self.resident_graph = false;
     }
 
@@ -1422,25 +1413,6 @@ impl Owner {
             .native_code
             .as_ref()
             .is_some_and(|c| c.as_ref().is_ok_and(|c| c.parked()));
-        let programs = if self.graph_body() {
-            if !self.stages.has(Stage::Residency) {
-                return;
-            }
-            match self.graph_program_list() {
-                Ok(list) => Some(list),
-                Err(error) => {
-                    self.stages.set(Stage::CodeStarted);
-                    let held = self.native_code.take().and_then(|code| match code {
-                        Ok(code) => Some(code),
-                        Err((_, held)) => held,
-                    });
-                    self.native_code = Some(Err((error, held)));
-                    return;
-                }
-            }
-        } else {
-            None
-        };
         let (Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) = (
             self.body.as_ref(),
             self.native_upload.as_mut(),
@@ -1493,7 +1465,7 @@ impl Owner {
                 Err(error) => Err((error, Some(code))),
             }
         } else {
-            image::activation::code::Code::new(body, tensors, programs, space, self.models,
+            image::activation::code::Code::new(body, tensors, space, self.models,
                 |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
                     suspended::Site::Code, 0, Ok(asks.iter().copied()), body.instance()))
         };

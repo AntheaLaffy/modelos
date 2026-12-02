@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Graph Image body/residency/code stages in the same activation owner.
 use super::*;
-use crate::image::activation::code::GraphProgramLayout;
 use crate::memory::tier::{
     bank_groups as vram_groups, holds_all, place_in_share, share_room, within_room,
 };
@@ -23,117 +22,7 @@ pub(super) unsafe fn bind_graph_tensors(
         ))
 }
 
-/// Actual Code/State/metadata/local allocations still to come, then
-/// Acceptance's workspace and descriptors when the model lays them out before
-/// Code (`Model::execution_layout`). R11: without them the cache
-/// took the VRAM Acceptance's 2.5 GB workspace needed. Dense/program backing
-/// and already admitted native Images are charged in Memory already.
-unsafe fn remaining_device_requests(
-    body: &image::activation::body::Body,
-    list: &[image::Program<'_>],
-    tokens: u32,
-    compute_units: Option<u32>,
-    out: &mut [crate::memory::Ask],
-) -> crate::Result<usize> {
-    let model = body.model();
-    let payload = body.program_payload()?;
-    let programs = image::Programs {
-        list,
-        key: model.facts().key,
-    };
-    let (code, layout) = image::activation::code::Code::device_requests(programs, payload, out)?;
-    let resources = image::activation::resources::Resources::device_requests(model, layout.local_bytes, tokens)?;
-    let end = code
-        .checked_add(resources.len())
-        .ok_or(crate::Error::Capacity)?;
-    out.get_mut(code..end)
-        .ok_or(crate::Error::Capacity)?
-        .copy_from_slice(&resources);
-    let Some(units) = compute_units else {
-        return Ok(end);
-    };
-    if layout.largest_constant == 0 {
-        return Err(crate::Error::Invalid);
-    }
-    let layout = model.execution_layout(layout.largest_constant, units)?;
-    let acceptance = image::activation::acceptance::Acceptance::device_bytes(layout)?;
-    let next = end
-        .checked_add(acceptance.len())
-        .ok_or(crate::Error::Capacity)?;
-    for (slot, request) in out
-        .get_mut(end..next)
-        .ok_or(crate::Error::Capacity)?
-        .iter_mut()
-        .zip(acceptance)
-    {
-        *slot = crate::memory::Ask::from(request);
-    }
-    Ok(next)
-}
-
 impl Owner {
-    /// Prepare the existing charged Code table before optional cache sizing.
-    /// Demand preview and actual Code construction borrow this SAME list;
-    /// no second source table or large owner-stack array is introduced.
-    unsafe fn prepare_graph_programs(&mut self) -> crate::Result<()> {
-        if self.graph.programs.is_some() {
-            return if self.graph.bindings != 0 {
-                Ok(())
-            } else {
-                Err(crate::Error::State)
-            };
-        }
-        let body = self
-            .body
-            .as_ref()
-            .and_then(|body| body.as_ref().ok())
-            .ok_or(crate::Error::State)?;
-        let count = body.model().kernel_bindings(None)?;
-        let layout = GraphProgramLayout::new(count)?;
-        self.graph.programs = Some(
-            crate::memory::MemoryRegion::allocate(
-                4,
-                layout.layout.size() as u64,
-                layout.layout.align() as u64,
-            )
-            .map_err(|_| crate::Error::Capacity)?,
-        );
-        let base = self.graph.programs.as_ref().unwrap().pointer();
-        let target = base.cast::<image::Program<'static>>();
-        for i in 0..count {
-            target.add(i).write(image::Program {
-                role: b"",
-                entry: b"",
-                offset: 0,
-                bytes: 0,
-                max_sequences: 0,
-                dynamic_shared: 0,
-                function_only: false,
-                origin: None,
-            });
-        }
-        body.model().kernel_bindings(Some(core::slice::from_raw_parts_mut(target, count)))?;
-        let requests = base.add(layout.requests).cast::<crate::memory::Ask>();
-        for i in 0..layout.request_count {
-            requests.add(i).write(crate::memory::Ask::from((0, 4096)));
-        }
-        self.graph.bindings = count;
-        Ok(())
-    }
-    /// The charged table's backing stays pinned through Resident retirement.
-    pub(super) unsafe fn graph_program_list(
-        &self,
-    ) -> crate::Result<&'static [image::Program<'static>]> {
-        if self.graph.bindings == 0 {
-            return Err(crate::Error::State);
-        }
-        let frame = self.graph.programs.as_ref().ok_or(crate::Error::State)?;
-        Ok(core::slice::from_raw_parts(
-            frame.pointer().cast(),
-            self.graph.bindings,
-        ))
-    }
-
     /// Format-specific result data after the common Body Step drained.
     pub(super) unsafe fn report_graph_body(body: &mut image::activation::body::Body) {
         let (first, last) = body.transfer();
@@ -183,14 +72,6 @@ impl Owner {
         if self.stages.has(Stage::Residency) || !self.stages.has(Stage::Body) || !self.graph_body() {
             return;
         }
-        if let Err(code) = self.prepare_graph_programs() {
-            self.graph.residency = Some(Err(code));
-            self.stages.set(Stage::Residency);
-            self.boot.fail();
-            crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR programs_code=", &[(b"", code as u64)]);
-            return;
-        }
-        let program_list = self.graph_program_list().expect("prepared graph table");
         let (Some(Ok(body)), Some(Ok(space))) = (self.body.as_mut(), self.gpu_space.as_mut())
         else {
             return;
@@ -231,38 +112,12 @@ impl Owner {
                 // Objects stay whole as the VRAM banks' initial content: the
                 // activation's Upload copies it up, and the model puts its
                 // session state back from it at each Request's start.
-                let layout = GraphProgramLayout::new(self.graph.bindings)
-                    .expect("prepared graph table");
-                let remaining = core::slice::from_raw_parts_mut(
-                    self.graph.programs
-                        .as_ref()
-                        .unwrap()
-                        .pointer()
-                        .add(layout.requests)
-                        .cast(),
-                    layout.request_count,
-                );
                 let compute_units = match self.native_channels.as_ref() {
                     Some(Ok(channels)) => channels.compute_units(),
                     _ => None,
                 };
-                // Found once an activation (`graph_remaining`): residency
-                // runs every owner pass while a neighbour parks.
-                let found = match self.graph_remaining {
-                    Some(found) => Ok(found),
-                    None => remaining_device_requests(
-                        body,
-                        program_list,
-                        self.restore_tokens,
-                        compute_units,
-                        remaining,
-                    ),
-                };
-                let remaining = match found {
-                    Ok(found) => {
-                        self.graph_remaining = Some(found);
-                        &remaining[..found]
-                    }
+                let remaining = match body.remaining_device_requests(self.restore_tokens, compute_units) {
+                    Ok(remaining) => remaining,
                     Err(code) => {
                         self.graph.residency = Some(Err(code));
                         self.stages.set(Stage::Residency);

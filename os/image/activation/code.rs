@@ -38,32 +38,6 @@ fn room(error: memory::Error) -> Error {
     }
 }
 
-/// The graph owner's one charged Program/demand table. Its size follows
-/// the immutable model declaration, including callable imports, not a shape cap.
-pub(crate) struct GraphProgramLayout {
-    pub layout: core::alloc::Layout,
-    pub requests: usize,
-    pub request_count: usize,
-}
-impl GraphProgramLayout {
-    pub fn new(count: usize) -> Result<Self> {
-        use core::alloc::Layout;
-        let programs =
-            Layout::array::<crate::image::Program<'_>>(count).map_err(|_| Error::Capacity)?;
-        // Resources::device_requests supplies the same three state/local
-        // allocations after at most one code allocation per declared Program,
-        // then Acceptance its workspace and descriptors.
-        let request_count = count.checked_add(5).ok_or(Error::Capacity)?;
-        let (layout, requests) = programs
-            .extend(Layout::array::<memory::Ask>(request_count).map_err(|_| Error::Capacity)?)
-            .map_err(|_| Error::Capacity)?;
-        Ok(Self {
-            layout: layout.pad_to_align(),
-            requests,
-            request_count,
-        })
-    }
-}
 /// Retains charged model/module metadata, original relocated source, code
 /// Objects, MMU tickets, channel and accepted work. No Drop frees or resets.
 #[must_use = "Keep original code and every accepted reader through actual drainage or reset"]
@@ -251,33 +225,21 @@ impl<'c> Code<'c> {
     pub unsafe fn new(
         body: &Body,
         tensors: &mut Upload<'c>,
-        graph_programs: Option<&'static [crate::image::Program<'static>]>,
         space: &mut Space<'_>,
         factory: &'static dyn Factory,
         admit: impl FnOnce(&[(Tier, memory::Ask)]) -> bool,
     ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
         let payload = body.program_payload().map_err(|e| (e, None))?;
-        let (programs, model, native, parts, operands) = if let Some(list) = graph_programs
-        {
-            let model = body.model();
+        let programs = body.programs().map_err(|e| (e, None))?;
+        let (model, native, parts, operands) = if body.is_native() {
             (
-                crate::image::Programs {
-                    list,
-                    key: model.facts().key,
-                },
-                Some(model),
-                None,
-                None,
-                tensors.cache_mappings().map_err(|e| (e, None))?,
-            )
-        } else {
-            (
-                body.native_programs().map_err(|e| (e, None))?,
                 None,
                 Some(body.native_directory().map_err(|e| (e, None))?),
                 Some(tensors.tensor_parts().map_err(|e| (e, None))?),
                 &[][..],
             )
+        } else {
+            (Some(body.model()), None, None, tensors.cache_mappings().map_err(|e| (e, None))?)
         };
         let layout = Layout::for_image(&programs, payload).map_err(|_| (Error::Invalid, None))?;
         let native = native.map(|directory| {

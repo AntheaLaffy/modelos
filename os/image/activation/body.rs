@@ -160,10 +160,6 @@ impl Body {
                 body.part = header.programs();
                 body.bag_header = Some(header);
                 body.native_directory = Some(directory);
-                body.native_programs = match directory.programs().collect() {
-                    Ok(list) => list,
-                    Err(_) => return Err((Error::Invalid, body)),
-                };
                 body.prepare_native_parts()
             }
             super::ParsedParts::Graph(directory, handoff) => {
@@ -202,24 +198,14 @@ impl Body {
             n.checked_add(StagingRanges::new(*kind, *source)?.len()?)
                 .ok_or(Error::Capacity)
         })?;
-        let bytes = self
-            .count
-            .checked_mul(size_of::<Read>())
-            .filter(|n| *n > 0 && *n <= isize::MAX as usize)
-            .ok_or(Error::Capacity)?;
-        let layout = core::alloc::Layout::from_size_align(bytes, align_of::<Read>())
-            .map_err(|_| Error::Capacity)?;
-        self.metadata = match MemoryRegion::allocate(4, bytes as u64, layout.align() as u64) {
-            Ok(buffer) => Some(buffer),
-            Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
-                self.waiting_ram = Some(layout);
-                return Err(Error::Capacity);
+        let layout = self.metadata_layout()?;
+        match self.prepare_metadata(&layout) {
+            Err(Error::Capacity) => {
+                self.waiting_ram = Some(layout.layout);
+                Err(Error::Capacity)
             }
-            Err(_) => return Err(Error::Engine),
-        };
-        self.waiting_ram = None;
-        self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
-        Ok(())
+            result => result,
+        }
     }
     /// One staging piece's sector-aligned read and its RAM backing: the
     /// bytes before its first byte in its first sector, the transfer, the
@@ -290,7 +276,7 @@ impl Body {
     }
     pub(crate) fn staging_room_asks(&self) -> Result<alloc::vec::Vec<(Tier, crate::memory::Ask)>> {
         if !self.is_native() {
-            let requests = graph_ram_requests(self.arenas.iter().map(|a| a.bytes), self.count)?;
+            let requests = graph_ram_requests(self.arenas.iter().map(|a| a.bytes), self.metadata_layout()?.layout)?;
             let mut asks = alloc::vec::Vec::new();
             asks.try_reserve(requests.len()).map_err(|_| Error::Capacity)?;
             for index in graph_arena_order(&requests)? {
@@ -302,12 +288,8 @@ impl Body {
         asks.try_reserve(self.count + usize::from(self.metadata.is_none()))
             .map_err(|_| Error::Capacity)?;
         if self.metadata.is_none() {
-            let bytes = self
-                .count
-                .checked_mul(size_of::<Read>())
-                .filter(|n| *n != 0)
-                .ok_or(Error::Capacity)?;
-            asks.push((Tier::Ram, (bytes as u64, align_of::<Read>() as u64).into()));
+            let layout = self.metadata_layout()?.layout;
+            asks.push((Tier::Ram, (layout.size() as u64, layout.align() as u64).into()));
         }
         for ask in Self::native_staging_asks(self.header_of()) {
             asks.push((Tier::Ram, ask?.into()));
@@ -420,13 +402,11 @@ impl Body {
     }
     /// Charged RAM retained by the original staging pieces or graph arenas.
     pub(crate) fn retained_ram(&self) -> u64 {
-        if !self.is_native() {
-            return self.arenas.iter().filter_map(|arena| arena.buffer.as_ref())
-                .chain(self.metadata.iter()).chain(self.resident.buffers())
-                .map(MemoryRegion::bytes).sum();
-        }
         (0..self.prepared).map(|index| unsafe { &*self.reads.add(index) })
-            .filter_map(|read| read.buffer.as_ref()).map(MemoryRegion::bytes).sum()
+            .filter_map(|read| read.buffer.as_ref())
+            .chain(self.arenas.iter().filter_map(|arena| arena.buffer.as_ref()))
+            .chain(self.metadata.iter()).chain(self.resident.buffers())
+            .map(MemoryRegion::bytes).sum()
     }
     /// One original Device/Step action per existing owner pass. Cancellation
     /// deadline is policy and never retires source/target or fabricates data.
@@ -567,12 +547,92 @@ impl Body {
     pub fn native_directory(&self) -> Result<crate::image::NativeDirectory<'static>> {
         self.native_directory.ok_or(Error::State)
     }
-    /// The native directory's programs, read once when the Body was built.
-    pub fn native_programs(&self) -> Result<crate::image::Programs<'static>> {
-        let key = self.native_directory()?.metadata().key;
-        // The list is owned by this Body, which every user of the Programs retains.
-        let list = unsafe { &*(self.native_programs.as_slice() as *const [_]) };
-        Ok(crate::image::Programs { list, key })
+    /// Both Image formats retain their Program list in the same charged frame.
+    /// Code and the residency demand preview borrow this exact immutable table.
+    pub(crate) fn programs(&self) -> Result<crate::image::Programs<'static>> {
+        let table = self.programs.as_ref().ok_or(Error::State)?;
+        Ok(crate::image::Programs {
+            list: table.list,
+            key: self.native_directory.map_or_else(|| self.model().facts().key, |d| d.metadata().key),
+        })
+    }
+    fn metadata_layout(&self) -> Result<MetadataLayout> {
+        let count = match self.native_directory {
+            Some(directory) => directory.metadata().program_count as usize,
+            None => self.model().kernel_bindings(None)?,
+        };
+        MetadataLayout::new(self.count, count)
+    }
+    /// The Read records, Programs and cached demand share one charged frame.
+    unsafe fn prepare_metadata(&mut self, layout: &MetadataLayout) -> Result<()> {
+        self.metadata = Some(MemoryRegion::allocate(4, layout.layout.size() as u64, layout.layout.align() as u64)
+            .map_err(|error| match error {
+                crate::memory::Error::NoSpace | crate::memory::Error::Capacity => Error::Capacity,
+                _ => Error::Engine,
+            })?);
+        let base = self.metadata.as_ref().unwrap().pointer();
+        self.reads = base.cast();
+        let count = layout.program_count;
+        let target = base.add(layout.programs).cast::<crate::image::Program<'static>>();
+        if let Some(directory) = self.native_directory {
+            for (index, program) in directory.programs().enumerate() {
+                target.add(index).write(program.map_err(|_| Error::Invalid)?);
+            }
+        } else {
+            for index in 0..count {
+                target.add(index).write(crate::image::Program {
+                    role: b"",
+                    entry: b"",
+                    offset: 0,
+                    bytes: 0,
+                    max_sequences: 0,
+                    dynamic_shared: 0,
+                    function_only: false,
+                    origin: None,
+                });
+            }
+            self.model().kernel_bindings(Some(core::slice::from_raw_parts_mut(target, count)))?;
+        }
+        let requests = base.add(layout.requests).cast::<crate::memory::Ask>();
+        for index in 0..layout.request_count {
+            requests.add(index).write(crate::memory::Ask::from((0, 4096)));
+        }
+        self.programs = Some(ProgramTable {
+            list: core::slice::from_raw_parts(target, count),
+            requests: core::slice::from_raw_parts_mut(requests, layout.request_count),
+            remaining: None,
+        });
+        self.waiting_ram = None;
+        Ok(())
+    }
+    /// Cache the mandatory device demand once beside the same Program list.
+    /// Placement retries reuse it while other Images release their allocations.
+    pub(crate) unsafe fn remaining_device_requests(
+        &mut self,
+        tokens: u32,
+        compute_units: Option<u32>,
+    ) -> Result<&'static [crate::memory::Ask]> {
+        let model = self.model();
+        let programs = self.programs()?;
+        let payload = self.program_payload()?;
+        let table = self.programs.as_mut().ok_or(Error::State)?;
+        let out = &mut *table.requests;
+        if table.remaining.is_none() {
+            let (code, layout) = super::code::Code::device_requests(programs, payload, out)?;
+            let resources = super::resources::Resources::device_requests(model, layout.local_bytes, tokens)?;
+            let end = code + resources.len();
+            out[code..end].copy_from_slice(&resources);
+            let mut next = end;
+            if let Some(units) = compute_units {
+                let layout = model.execution_layout(layout.largest_constant, units)?;
+                for request in super::acceptance::Acceptance::device_bytes(layout)? {
+                    out[next] = crate::memory::Ask::from(request);
+                    next += 1;
+                }
+            }
+            table.remaining = Some(next);
+        }
+        Ok(core::slice::from_raw_parts(out.as_ptr(), table.remaining.unwrap()))
     }
     /// Nonoverlapping GPU continuation after ALL reserved disk Step IDs,
     /// including reads not prepared yet. This grants no data readiness.
@@ -642,6 +702,7 @@ impl Body {
             return Ok(false);
         }
         MemoryRegion::retire_slot(&mut self.metadata).map_err(|_| Error::Engine)?;
+        self.programs = None;
         self.reads = ptr::null_mut();
         self.count = 0;
         self.current = 0;
@@ -660,6 +721,43 @@ impl Body {
             Ok(self.directory().input())
         }
     }
+}
+
+/// One charged Read/Program/demand frame for either Image format. Its size
+/// follows the load plan and model declaration, including callable imports.
+struct MetadataLayout {
+    pub layout: core::alloc::Layout,
+    pub programs: usize,
+    pub program_count: usize,
+    pub requests: usize,
+    pub request_count: usize,
+}
+impl MetadataLayout {
+    pub fn new(reads: usize, count: usize) -> Result<Self> {
+        use core::alloc::Layout;
+        let (layout, programs) = Layout::array::<Read>(reads).map_err(|_| Error::Capacity)?
+            .extend(Layout::array::<crate::image::Program<'_>>(count).map_err(|_| Error::Capacity)?)
+            .map_err(|_| Error::Capacity)?;
+        // Resources::device_requests supplies the same three state/local
+        // allocations after at most one code allocation per declared Program,
+        // then Acceptance its workspace and descriptors.
+        let request_count = count.checked_add(5).ok_or(Error::Capacity)?;
+        let (layout, requests) = layout
+            .extend(Layout::array::<crate::memory::Ask>(request_count).map_err(|_| Error::Capacity)?)
+            .map_err(|_| Error::Capacity)?;
+        Ok(Self {
+            layout: layout.pad_to_align(),
+            programs,
+            program_count: count,
+            requests,
+            request_count,
+        })
+    }
+}
+struct ProgramTable {
+    list: &'static [crate::image::Program<'static>],
+    requests: &'static mut [crate::memory::Ask],
+    remaining: Option<usize>,
 }
 
 /// One retained graph body activation.
@@ -743,7 +841,7 @@ pub struct Body {
     /// A native body's own retained directory, which `Upload` and `Code`
     /// bind against; a graph body reads its own `directory`.
     native_directory: Option<NativeDirectory<'static>>,
-    native_programs: alloc::vec::Vec<crate::image::Program<'static>>,
+    programs: Option<ProgramTable>,
     /// The first and last accepted native DMA, and the read wall time.
     first_dma: Option<u64>,
     read_started: Option<u64>,
@@ -807,20 +905,13 @@ fn graph_cache_layout(
     Ok(())
 }
 
-/// The RAM asks of the mandatory arenas, in arena order, then the read table's.
-fn graph_ram_requests(arenas: impl Iterator<Item = u64>, reads: usize) -> Result<alloc::vec::Vec<(u64, u64)>> {
+/// Mandatory arenas in arena order, followed by the shared metadata frame.
+fn graph_ram_requests(arenas: impl Iterator<Item = u64>, metadata: core::alloc::Layout) -> Result<alloc::vec::Vec<(u64, u64)>> {
     const LARGE: u64 = 2 << 20;
     let mut requests = alloc::vec::Vec::new();
     requests.try_reserve(arenas.size_hint().0 + 1).map_err(|_| Error::Capacity)?;
     requests.extend(arenas.map(|bytes| ((bytes + LARGE - 1) & !(LARGE - 1), LARGE)));
-    requests.push((
-        reads
-            .checked_mul(size_of::<Read>())
-            .and_then(|bytes| u64::try_from(bytes).ok())
-            .filter(|bytes| *bytes > 0 && *bytes <= isize::MAX as u64)
-            .ok_or(Error::Capacity)?,
-        align_of::<Read>() as u64,
-    ));
+    requests.push((metadata.size() as u64, metadata.align() as u64));
     Ok(requests)
 }
 
@@ -929,7 +1020,7 @@ impl Body {
             model: None,
             bag_header: None,
             native_directory: None,
-            native_programs: alloc::vec::Vec::new(),
+            programs: None,
             first_dma: None,
             read_started: None,
             last_dma: 0,
@@ -1016,7 +1107,8 @@ impl Body {
         // allocator about their actual ordered extents before opening the
         // weight port or creating a partial body. Cache chunks already leave
         // room for descriptors and later activation stages.
-        let requests = graph_ram_requests(self.arenas.iter().map(|a| a.bytes), planned as usize)?;
+        let metadata = self.metadata_layout()?;
+        let requests = graph_ram_requests(self.arenas.iter().map(|a| a.bytes), metadata.layout)?;
         let order = graph_arena_order(&requests)?;
         let room = objects::with_memory(|m| {
             m.needs_room_for_asks(Tier::Ram, order.iter().map(|&index| Ok(requests[index].into())))
@@ -1063,15 +1155,7 @@ impl Body {
         }
         // One `Read` per load: every one is either posted to a device or
         // written here.
-        let bytes = self
-            .count
-            .checked_mul(size_of::<Read>())
-            .filter(|n| *n > 0 && *n <= isize::MAX as usize)
-            .ok_or(Error::Capacity)?;
-        self.metadata = Some(
-            MemoryRegion::allocate(4, bytes as u64, align_of::<Read>() as u64).map_err(|_| Error::Capacity)?,
-        );
-        self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
+        self.prepare_metadata(&metadata)?;
         let mut count = 0usize;
         // Zero fills first, then reads: 491 of the Image's zero spans are
         // followed by a payload span they overlap, and every zero byte lies
@@ -1966,10 +2050,10 @@ mod tests {
                 },
             )
             .unwrap();
-        let requests = super::graph_ram_requests([0, 0x149c00000, 0].into_iter(), 1083).unwrap();
+        let requests = super::graph_ram_requests([0, 0x149c00000, 0].into_iter(), MetadataLayout::new(1083, 0).unwrap().layout).unwrap();
         assert_eq!(
             requests.iter().map(|(bytes, _)| *bytes).sum::<u64>(),
-            0x149c00000 + 1083 * core::mem::size_of::<super::Read>() as u64
+            0x149c00000 + MetadataLayout::new(1083, 0).unwrap().layout.size() as u64
         );
         assert_eq!(memory.stats(Tier::Ram).free_bytes, FREE);
         assert_eq!(memory.largest_free_aligned(Tier::Ram, L).unwrap(), GAP);
@@ -2338,8 +2422,19 @@ mod metadata_admission_tests {
                 !body.reserve_native_ram().unwrap(),
                 "this small host fixture still cannot stage the real 16GB model"
             );
-            assert!(body.metadata.is_some());
+            let metadata = body.metadata.as_ref().unwrap();
             assert!(!body.reads.is_null());
+            let programs = body.programs().unwrap();
+            assert_eq!(programs.key, directory.metadata().key);
+            assert_eq!(programs.count(), directory.metadata().program_count);
+            assert_eq!(programs.list, directory.programs().map(|p| p.unwrap()).collect::<alloc::vec::Vec<_>>());
+            let start = metadata.pointer() as usize;
+            let end = start + metadata.bytes() as usize;
+            assert!((programs.list.as_ptr() as usize) >= start + body.count * size_of::<Read>());
+            assert!((programs.list.as_ptr() as usize) + core::mem::size_of_val(programs.list) <= end);
+            assert_eq!(body.retained_ram(), metadata.bytes());
+            assert!(objects::with_memory(|m| m.occupancy().0) == before.1.0,
+                "the Program table shares the original read-table record");
             assert!(body.failed().is_none());
             assert!(body.step.is_none());
             assert_eq!(body.prepared, 0);
@@ -2359,3 +2454,29 @@ mod metadata_admission_tests {
     }
 }
 
+#[cfg(test)]
+mod program_tests {
+    use super::*;
+    #[test]
+    fn program_layout_places_requests_after_the_programs() {
+        let layout = MetadataLayout::new(7, 3).unwrap();
+        assert!(layout.programs >= core::mem::size_of::<Read>() * 7);
+        assert!(layout.requests >= layout.programs + core::mem::size_of::<crate::image::Program<'_>>() * 3);
+        assert_eq!(layout.requests % core::mem::align_of::<crate::memory::Ask>(), 0);
+        // One code allocation per Program plus state, local and Acceptance's two.
+        assert_eq!(layout.request_count, 8);
+        assert!(
+            layout.layout.size()
+                >= layout.requests + core::mem::size_of::<crate::memory::Ask>() * layout.request_count
+        );
+        assert_eq!(layout.layout.size() % layout.layout.align(), 0);
+    }
+
+    #[test]
+    fn program_layout_refuses_a_count_that_overflows() {
+        assert!(matches!(
+            MetadataLayout::new(0, usize::MAX),
+            Err(Error::Capacity)
+        ));
+    }
+}

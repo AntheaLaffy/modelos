@@ -132,20 +132,16 @@ impl GraphMemory {
             && self.pool.is_none()
     }
 }
-/// A graph Image's mapped banks, its program table and their objects, held
-/// by a parked Image and handed to its wake. Retirement takes the parts
-/// one at a time.
+/// A graph Image's mapped banks and their objects, held by a parked Image
+/// and handed to its wake. Body retains the common Program table. Retirement
+/// takes the mappings and backings one at a time.
 pub(crate) struct Graph {
     pub residency: Option<core::result::Result<Residency, crate::Error>>,
-    pub programs: Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>,
-    pub bindings: usize,
     pub memory: GraphMemory,
 }
 impl Graph {
     pub(crate) const EMPTY: Self = Self {
         residency: None,
-        programs: None,
-        bindings: 0,
         memory: GraphMemory::EMPTY,
     };
     unsafe fn retire(
@@ -179,7 +175,6 @@ impl Graph {
                 *slot = None;
             }
         }
-        crate::image::activation::retirement::buffer(&mut self.programs)?;
         Ok(true)
     }
 }
@@ -207,8 +202,8 @@ impl Resident {
             && self.resources.as_ref().is_none_or(|resources| resources.parked_state())
     }
     /// Retain the same original owners, without copying or reconstructing
-    /// them. A native Image retains its tensor Upload; a graph Image retains
-    /// its residency, programs and optional deferred cache Upload.
+    /// them. Both formats retain their Body and Upload; graph aliases and
+    /// backing remain with the same residency.
     pub(crate) fn new(
         image: Activation,
         body: Body,
@@ -1649,11 +1644,7 @@ impl Retained {
             };
             return Ok(self.slots.remove(index));
         }
-        if self.slots[index].graph.as_ref().is_some_and(|graph| {
-            graph.residency.is_none()
-                || graph.programs.is_none()
-                || graph.bindings == 0
-        }) {
+        if self.slots[index].graph.as_ref().is_some_and(|graph| graph.residency.is_none()) {
             return Err(Error::State);
         }
         // Body takes the Image's returned reader and its next_step. A RAM

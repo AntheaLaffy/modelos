@@ -161,11 +161,10 @@ impl Owner {
         // while the common pipeline wakes the neighbour holding its room.
         let graph_body_ram = self.graph_body() && site == Site::BodyRam
             && !self.stages.has(Stage::Residency) && self.graph.residency.is_none()
-            && self.graph.programs.is_none() && self.graph.memory.is_empty();
+            && self.graph.memory.is_empty();
         if self.graph_body() && !graph_body_ram
             && (!self.stages.has(Stage::Residency)
-                || !matches!(self.graph.residency, Some(Ok(_)))
-                || self.graph.programs.is_none())
+                || !matches!(self.graph.residency, Some(Ok(_))))
         {
             return Ok(false);
         }
