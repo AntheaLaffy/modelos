@@ -6,7 +6,7 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{
         channel::{Aliases, Channel, Pending},
-        execution::{Flight, GpuDevice, Key},
+        execution::{GpuDevice, Key},
     },
     image::modules::upload::{Layout, Prepared, UploadStorage, Uploaded},
     memory,
@@ -59,7 +59,6 @@ fn execute(
     let mut userd = [0u32; 36];
     let mut bell = [0u32; 37];
     let mut pending = [Pending::FREE; 3];
-    let mut flights = [Flight::FREE; 3];
     let channel = unsafe {
         Channel::inherit_engine(
             Aliases {
@@ -76,7 +75,7 @@ fn execute(
         )
     }
     .unwrap();
-    let mut device = GpuDevice::new(channel, &mut flights);
+    let mut device = GpuDevice::new(channel);
     device.prepare(upload.submission()).unwrap();
     let mut step: Step<'static> = Step::new(id, &[upload.node(0)], &[]).unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));

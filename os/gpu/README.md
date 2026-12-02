@@ -20,8 +20,9 @@ fence or storage lifetime; source/target mappings stay with the owner.
 FIFO credit and direct doorbell/release access. A release, rather than a cursor
 or timeout, retires a ticket. `execution::GpuDevice` implements the shared resource Device contract:
 one Op names one prepared linked Program, one native post, and one final SYS
-release. Exact Step/native ticket routing keeps cancellation draining accepted
-work. Multiple Ops mean multiple posts even in one call to Step::post_ready.
+release. Channel holds each original Step ticket beside its release in the sole
+pending table; collection returns that ticket without a native-ticket mapping.
+Cancellation keeps accepted work draining. Multiple Ops mean multiple posts even in one call to Step::post_ready.
 Submission borrows the actual Mapping owners; its unsafe preparation contract
 also retains every initialized operand and coherent release CPU alias through
 fencing or actual reset recovery. Returning an occupied Channel is refused.

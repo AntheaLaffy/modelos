@@ -9,7 +9,6 @@ use crate::{
     gpu::device::{channels::Taken, slots::SlotStep, space::Space},
     resources::SlotBatch,
     gpu::{
-        execution::Flight,
         page_tables::Mapping,
     },
     memory::{Kind, Tier},
@@ -32,7 +31,6 @@ struct MetadataLayout {
     allocation: Layout,
     slots: usize,
     refs: usize,
-    flights: usize,
     arguments: usize,
 }
 
@@ -65,8 +63,6 @@ pub(crate) struct Acceptance {
     arguments: usize,
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
-    flights: *mut Flight,
-    depth: usize,
     compute_units: u32,
     mapped: usize,
     map: SlotStep,
@@ -90,7 +86,6 @@ impl Acceptance {
         execution: ExecutionLayout,
         upstream: usize,
         prepare_mappings: usize,
-        depth: usize,
     ) -> Result<MetadataLayout> {
         let (slots, end) = region(0, MAPS, size_of::<Allocation>(), align_of::<Allocation>())?;
         let (refs, end) = region(
@@ -102,18 +97,15 @@ impl Acceptance {
             size_of::<&Mapping>(),
             align_of::<&Mapping>(),
         )?;
-        let (flights, end) = region(end, depth, size_of::<Flight>(), align_of::<Flight>())?;
         let (arguments, end) = region(end, 1, execution.frame.size(), execution.frame.align())?;
         let bytes = pages(end)?;
         let alignment = metadata_alignment(bytes)
             .max(align_of::<Allocation>())
-            .max(align_of::<Flight>())
             .max(execution.frame.align());
         Ok(MetadataLayout {
             allocation: Layout::from_size_align(bytes, alignment).map_err(|_| Error::Capacity)?,
             slots,
             refs,
-            flights,
             arguments,
         })
     }
@@ -144,7 +136,6 @@ impl Acceptance {
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
         let execution = Self::execution(resources).map_err(|e| (e, None))?;
-        let depth = resources.channel_depth();
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
         let prepare_mappings = resources.preparation_mapping_count();
         let mut this = Self {
@@ -152,8 +143,6 @@ impl Acceptance {
             arguments: 0,
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
-            flights: ptr::null_mut(),
-            depth,
             compute_units,
             mapped: 0,
             map: SlotStep::default(),
@@ -189,7 +178,6 @@ impl Acceptance {
             self.execution,
             self.upstream.len(),
             self.prepare_mappings,
-            self.depth,
         )?;
         self.metadata = Some(
             MemoryRegion::allocate(
@@ -203,7 +191,6 @@ impl Acceptance {
         let cpu = self.metadata.as_ref().unwrap().pointer();
         self.slots = cpu.add(backing.slots).cast();
         self.refs = cpu.add(backing.refs).cast();
-        self.flights = cpu.add(backing.flights).cast();
         // A zero-sized frame is a model with no argument block of its own
         // (Flash: its views are the Live port's arrays), so nothing to fill.
         if self.execution.frame.size() != 0 {
@@ -375,7 +362,6 @@ impl Acceptance {
         match model.bind_execution(
             channel,
             id,
-            core::slice::from_raw_parts_mut(self.flights, self.depth),
             registry,
             windows,
             local,

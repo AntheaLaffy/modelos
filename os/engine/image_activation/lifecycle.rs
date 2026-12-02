@@ -335,7 +335,7 @@ impl Resident {
             // rebuild that follows an unload.
             if self.released_meta.is_none() && instance.engine.released.is_some() {
                 if let Some(code) = self.code.as_ref() {
-                    let (id, rm_handle, compute, _) = code.channel_facts();
+                    let (id, rm_handle, compute) = code.channel_facts();
                     self.released_meta = Some((id, rm_handle, compute));
                 }
             }
@@ -358,7 +358,7 @@ impl Resident {
         if self.operation.is_none() {
             self.operation = Some(request);
             self.next = request.ticket;
-            let (id, rm_handle, compute, _) =
+            let (id, rm_handle, compute) =
                 self.code.as_ref().ok_or(Error::State)?.channel_facts();
             let channel = instance.detach_placement_channel()?;
             self.channel = Some(crate::gpu::device::channels::Taken {

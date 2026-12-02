@@ -10,7 +10,7 @@ use crate::{
     gpu::{
         dma::{self, DmaCopy},
         channel::Channel,
-        execution::{Flight, GpuDevice, Key, Submission},
+        execution::{GpuDevice, Key, Submission},
         page_tables::Mapping,
     },
     memory::{CoherentRam, Location, MemoryRegion},
@@ -47,12 +47,11 @@ impl<'a, 'c> Mover<'a, 'c> {
     /// word is the release signal; the push buffer sits at `push` in `live`.
     ///
     /// # Safety
-    /// `flights` and `copies` are exclusive storage that outlives the mover;
+    /// `copies` is exclusive storage that outlives the mover;
     /// the rest as `new`.
     pub unsafe fn over_command(
         command: &MemoryRegion<CoherentRam>,
         channel: Channel<'c>,
-        flights: &'a mut [Flight],
         live: &'a [&'a Mapping],
         copies: &'a mut [DmaCopy],
         push: u64,
@@ -63,7 +62,7 @@ impl<'a, 'c> Mover<'a, 'c> {
         let signal = &*command.pointer().add(offset as usize).cast::<UnsafeCell<u32>>();
         let commands =
             core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), offset as usize / 4);
-        let device = GpuDevice::new(channel, flights);
+        let device = GpuDevice::new(channel);
         Self::new(device, live, commands, push, signal, push + offset, copies, key, chunk)
     }
     /// A mover over `device`.

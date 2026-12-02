@@ -109,42 +109,18 @@ impl<'a> Submission<'a> {
         self.needs_compute
     }
 }
-/// Caller-charged ticket metadata; capacity is the actual Channel's FIFO depth.
-#[derive(Clone, Copy)]
-pub struct Flight {
-    step: Option<Ticket>,
-    native: u64,
-}
-impl Flight {
-    pub const FREE: Self = Self {
-        step: None,
-        native: 0,
-    };
-}
-
 /// Operation metadata ('a) and the original Channel resources ('c) have
 /// independent borrows. Admission failure and hand-back preserve 'c exactly.
 pub struct GpuDevice<'a, 'c> {
     channel: Channel<'c>,
     prepared: Option<Submission<'a>>,
-    flights: &'a mut [Flight],
 }
 impl<'a, 'c> GpuDevice<'a, 'c> {
-    /// `flights` is exclusive metadata storage from the owner's charged RAM
-    /// Object.
-    pub fn new(
-        channel: Channel<'c>,
-        flights: &'a mut [Flight],
-    ) -> Self {
-        flights.fill(Flight::FREE);
-        Self {
-            channel,
-            prepared: None,
-            flights,
-        }
+    pub fn new(channel: Channel<'c>) -> Self {
+        Self { channel, prepared: None }
     }
     fn require_drained(&self) -> Result<()> {
-        if self.flights.iter().any(|flight| flight.step.is_some()) || self.channel.in_flight() {
+        if self.channel.in_flight() {
             return Err(Error::State);
         }
         Ok(())
@@ -165,10 +141,10 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         Ok(())
     }
     pub fn depth(&self) -> usize {
-        self.flights.len()
+        self.channel.depth()
     }
     pub fn in_flight(&self) -> usize {
-        self.flights.iter().filter(|f| f.step.is_some()).count()
+        self.channel.count()
     }
     /// The Channel this device drives, borrowed for a caller that must keep
     /// ownership across posts. `into_channel` is the checked hand-back; this is
@@ -181,8 +157,7 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     pub fn prepared(&self) -> Option<&Submission<'a>> {
         self.prepared.as_ref()
     }
-    /// Exchange drained channels without replacing this Device or its Step
-    /// ticket metadata. Refusal returns the incoming channel unchanged.
+    /// Exchange drained channels; refusal returns the incoming channel unchanged.
     ///
     /// # Safety
     /// Both channels address the SAME retained GPU space as every submission
@@ -226,20 +201,18 @@ impl Device for GpuDevice<'_, '_> {
             .filter(|submission| submission.key == key)
             .ok_or(Error::Invalid)?;
         let channel = &mut self.channel;
-        let Some(slot) = self.flights.iter().position(|f| f.step.is_none()) else {
-            return Ok(Posted::Busy);
-        };
         // Post errors precede device visibility. Accepted tickets retire at the final release.
         let words = (submission.push.bytes() / 4) as u32;
-        let native = match unsafe {
+        match unsafe {
             channel.post(
+                ticket,
                 submission.push.address(),
                 words,
                 submission.release.get(),
                 submission.value,
             )
         } {
-            Ok(ticket) => ticket,
+            Ok(()) => {},
             Err(super::Error::Busy) => return Ok(Posted::Busy),
             Err(_error) => {
                 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
@@ -251,24 +224,14 @@ impl Device for GpuDevice<'_, '_> {
                 return Err(Error::Engine);
             }
         };
-        self.flights[slot] = Flight {
-            step: Some(ticket),
-            native,
-        };
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
-        for flight in self.flights.iter_mut() {
-            let Some(ticket) = flight.step else { continue };
-            let (released, _) = self.channel.poll(flight.native).map_err(|_| Error::Engine)?;
-            if released {
-                let busy_ns = self.prepared.as_ref().and_then(|s| s.timing)
-                    .and_then(|t| unsafe { t.elapsed_ns_after_fence() })
-                    .unwrap_or(0);
-                *flight = Flight::FREE;
-                return Ok(Some(Completion { ticket, result: Ok(()), busy_ns }));
-            }
-        }
-        Ok(None)
+        Ok(self.channel.poll().map(|ticket| {
+            let busy_ns = self.prepared.as_ref().and_then(|s| s.timing)
+                .and_then(|t| unsafe { t.elapsed_ns_after_fence() })
+                .unwrap_or(0);
+            Completion { ticket, result: Ok(()), busy_ns }
+        }))
     }
 }

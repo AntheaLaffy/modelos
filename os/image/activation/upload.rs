@@ -9,7 +9,7 @@ use crate::{
     resources::SlotBatch,
     gpu::{
         dma::DmaCopy,
-        execution::{Flight, GpuDevice, Key},
+        execution::{GpuDevice, Key},
         page_tables::Mapping,
     },
     image::{MappedPart, NativePart},
@@ -132,9 +132,7 @@ pub struct Upload<'c> {
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
     copies: *mut DmaCopy,
-    flights: *mut Flight,
     copy_count: usize,
-    depth: usize,
     taken: Option<Taken<'c>>,
     device: Option<GpuDevice<'static, 'c>>,
     mapped: usize,
@@ -281,7 +279,6 @@ impl<'c> Upload<'c> {
                     None,
                 )
             };
-        let depth = taken.channel.depth();
         let queue = taken.id;
         let rm_handle = taken.rm_handle;
         let compute = taken.compute;
@@ -301,9 +298,7 @@ impl<'c> Upload<'c> {
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             copies: ptr::null_mut(),
-            flights: ptr::null_mut(),
             copy_count,
-            depth,
             taken: Some(taken),
             device: None,
             mapped: 0,
@@ -386,12 +381,6 @@ impl<'c> Upload<'c> {
             size_of::<DmaCopy>(),
             align_of::<DmaCopy>(),
         )?;
-        let (flights, end) = region(
-            end,
-            self.depth,
-            size_of::<Flight>(),
-            align_of::<Flight>(),
-        )?;
         let (sources, end) = region(
             end,
             self.source_count,
@@ -402,7 +391,7 @@ impl<'c> Upload<'c> {
             MemoryRegion::allocate(
                 4,
                 end as u64,
-                align_of::<Allocation>().max(align_of::<Flight>()) as u64,
+                align_of::<Allocation>() as u64,
             )
             .map_err(|_| Error::Capacity)?,
         );
@@ -410,7 +399,6 @@ impl<'c> Upload<'c> {
         self.slots = base.add(slots).cast();
         self.refs = base.add(refs).cast();
         self.copies = base.add(copies).cast();
-        self.flights = base.add(flights).cast();
         self.sources = base.add(sources).cast();
         self.copy_count = count;
         for i in 0..self.map_count {
@@ -508,7 +496,7 @@ impl<'c> Upload<'c> {
     pub fn completed_step(&self) -> Result<u64> {
         self.fence.ok_or(Error::State)
     }
-    /// The channel's queue, handle, compute and depth, for a stage that
+    /// The channel's queue, handle and compute, for a stage that
     /// joins the body's Step instead of taking the channel.
     pub(crate) fn channel_facts(
         &self,
@@ -516,9 +504,8 @@ impl<'c> Upload<'c> {
         u32,
         u32,
         Option<crate::gpu::bootstrap::topology::Compute>,
-        usize,
     ) {
-        (self.queue, self.rm_handle, self.compute, self.depth)
+        (self.queue, self.rm_handle, self.compute)
     }
     /// Return the same inherited Channel only after all actual accepted work.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {
@@ -877,7 +864,7 @@ impl Upload<'static> {
         Ok(core::slice::from_raw_parts(self.refs, self.mapped))
     }
     /// The channel's copy engine over this upload's command buffer (mapped
-    /// at `live[push_at]`), copies and flights.
+    /// at `live[push_at]`), and copies.
     unsafe fn mover(
         &mut self,
         live: &'static [&'static Mapping],
@@ -894,7 +881,6 @@ impl Upload<'static> {
         Ok(crate::gpu::device::mover::Mover::over_command(
             command,
             channel,
-            core::slice::from_raw_parts_mut(self.flights, self.depth),
             live,
             core::slice::from_raw_parts_mut(self.copies, self.copy_count),
             push,

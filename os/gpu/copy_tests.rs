@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     gpu::{
         channel::{Aliases, Pending},
-        execution::{Flight, Key, Submission},
+        execution::{Key, Submission},
     },
     step::{Node, Status, Step},
 };
@@ -87,14 +87,10 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
         segment: 1,
         bindings: 7,
     });
-    let mut flights = [[Flight::FREE; 3]; 3];
-    let mut devices: std::vec::Vec<_> = flights
-        .iter_mut()
-        .enumerate()
-        .map(|(i, flights)| {
+    let mut devices: std::vec::Vec<_> = (0..3)
+        .map(|i| {
             let mut gpu = GpuDevice::new(
                 Registers::channel(Engine::Compute, i as u32 + 4),
-                flights,
             );
             // The original clear/copy release stream is CPU-emulated, as in the
             // bootstrap handoff fixture. The retained Mapping/pin is real.
@@ -243,7 +239,8 @@ fn an_idle_control_borrow_returns_only_after_its_native_ticket_is_collected() {
     let mut lease = unsafe { pool.take(true) }.unwrap();
     let id = lease.id();
     let mut taken = lease.take().unwrap();
-    let ticket = unsafe { taken.channel.post(0x10000, 8, signal.get(), 19) }.unwrap();
+    let ticket = crate::resources::Ticket { step: 1, op: 0 };
+    unsafe { taken.channel.post(ticket, 0x10000, 8, signal.get(), 19) }.unwrap();
     unsafe { lease.restore(taken) };
     let lease = unsafe { lease.release() }.err().unwrap();
     let other = unsafe { pool.take(true) }.unwrap();
@@ -257,7 +254,7 @@ fn an_idle_control_borrow_returns_only_after_its_native_ticket_is_collected() {
     unsafe { signal.get().write_volatile(19) };
     let mut lease = unsafe { lease.release() }.err().unwrap();
     let mut taken = lease.take().unwrap();
-    assert!(taken.channel.poll(ticket).unwrap().0);
+    assert_eq!(taken.channel.poll(), Some(ticket));
     unsafe { lease.restore(taken) };
     unsafe { lease.release() }.ok().unwrap();
     unsafe { other.release() }.ok().unwrap();

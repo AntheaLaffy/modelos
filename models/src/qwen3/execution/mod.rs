@@ -8,7 +8,7 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{
         channel::Channel,
-        execution::{Flight, GpuDevice},
+        execution::GpuDevice,
         page_tables::Mapping,
         entry::DriverWindows,
         launch::LocalStorage,
@@ -95,7 +95,6 @@ impl<'a> Binding<'a> {
     pub unsafe fn after_model_activation(
         channel: Channel<'a>,
         queue_id: u32,
-        flights: &'a mut [Flight],
         model: Source<'a, 'a>,
         registry: Registry<'a>,
         windows: DriverWindows,
@@ -106,7 +105,7 @@ impl<'a> Binding<'a> {
         automatic: Option<NativeRounds<'a>>,
         hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     ) -> Self {
-        let device = GpuDevice::new(channel, flights);
+        let device = GpuDevice::new(channel);
         Self {
             queue_id,
             device: Some(device),

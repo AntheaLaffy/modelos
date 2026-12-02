@@ -62,7 +62,6 @@ pub struct Code<'c> {
     layout: Layout,
     mapped: usize,
     map: SlotStep,
-    depth: usize,
     id: u64,
     queue: u32,
     instance: u64,
@@ -249,7 +248,7 @@ impl<'c> Code<'c> {
         let id = body.step.as_ref().map(|step| step.id()).ok_or((Error::State, None))?;
         let channel = tensors.channel_facts();
         let instance = body.instance();
-        let (queue, rm_handle, compute, depth) = channel;
+        let (queue, rm_handle, compute) = channel;
         let mut code = Self {
             metadata: None,
             source: None,
@@ -267,7 +266,6 @@ impl<'c> Code<'c> {
             layout,
             mapped: 0,
             map: SlotStep::default(),
-            depth,
             id,
             queue,
             instance,
@@ -419,7 +417,7 @@ impl<'c> Code<'c> {
             .filter(|n| *n < u64::MAX)
             .ok_or(Error::Capacity)
     }
-    /// The channel's queue, handle, compute and depth, for a stage joining
+    /// The channel's queue, handle and compute, for a stage joining
     /// the activation Step instead of taking the channel.
     pub(crate) fn channel_facts(
         &self,
@@ -427,9 +425,8 @@ impl<'c> Code<'c> {
         u32,
         u32,
         Option<crate::gpu::bootstrap::topology::Compute>,
-        usize,
     ) {
-        (self.queue, self.rm_handle, self.compute, self.depth)
+        (self.queue, self.rm_handle, self.compute)
     }
     /// Exact source model over tensor mappings qualified by their prior CE Step.
     /// The immutable Model lives in the original retained charged metadata frame.

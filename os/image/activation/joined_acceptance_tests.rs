@@ -10,7 +10,7 @@ use crate::{
     gpu::{
         self,
         channel::{Aliases, Channel, Pending},
-        execution::{Flight, GpuDevice, Key, Submission},
+        execution::{GpuDevice, Key, Submission},
         page_tables::Mapping,
         program::Storage,
     },
@@ -34,7 +34,6 @@ mod paths {
 type Bind = Box<
     dyn FnOnce(
         Channel<'static>,
-        &'static mut [Flight],
         Storage<'static>,
     ) -> core::result::Result<Binding<'static>, BindFailure<'static>>,
 >;
@@ -86,7 +85,6 @@ impl Model<'static> for NativeModel {
         &'static self,
         channel: Channel<'static>,
         _queue_id: u32,
-        flights: &'static mut [Flight],
         _registry: Registry<'static>,
         _windows: crate::gpu::entry::DriverWindows,
         _local: crate::gpu::launch::LocalStorage,
@@ -96,7 +94,7 @@ impl Model<'static> for NativeModel {
         _compute_units: u32,
     ) -> core::result::Result<Binding<'static>, BindFailure<'static>> {
         (self.bind.borrow_mut().take().expect("one actual handoff"))(
-            channel, flights, self.storage.borrow_mut().take().unwrap(),
+            channel, self.storage.borrow_mut().take().unwrap(),
         )
     }
 }
@@ -202,8 +200,7 @@ pub(crate) unsafe fn accept(
         crate::gpu::channel::Engine::Compute,
     )
     .unwrap();
-    let flights = Box::leak(Box::new([Flight::FREE; 7]));
-    let device = GpuDevice::new(channel, flights);
+    let device = GpuDevice::new(channel);
     let command = Box::leak(Box::new(owner.map_in(Tier::Ram, 0xe900000000, 4096)));
     let commands = Box::leak(Box::new([0u32; 128]));
     let signal = Box::leak(Box::new(UnsafeCell::new(0u32)));

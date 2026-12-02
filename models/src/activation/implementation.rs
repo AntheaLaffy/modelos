@@ -14,7 +14,6 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{
         channel::Channel,
-        execution::Flight,
         page_tables::Mapping,
     },
     image::{modules::Registry, Header, MappedPart, NativeBinding, NativeDirectory, Program, TensorBinding},
@@ -578,13 +577,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         self.model.release_native_state();
     }
     /// The graph device is the one the activation already took: same channel,
-    /// same queue, same flights. Flash's programs are the Image's own, so no
-    /// operand view beyond the channel and its flights is bound here.
+    /// same queue and pending table. Flash's programs are the Image's own.
     unsafe fn bind_execution(
         &'a self,
         channel: Channel<'a>,
         queue_id: u32,
-        flights: &'a mut [Flight],
         registry: Registry<'a>,
         windows: modelos_core::gpu::entry::DriverWindows,
         local: modelos_core::gpu::launch::LocalStorage,
@@ -658,7 +655,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         // The per-layer walks run on the last AP, on a ring this context
         // owns, published and woken before the round can post to it.
         let join = composition.join_bank();
-        let device = modelos_core::gpu::execution::GpuDevice::new(channel, flights);
+        let device = modelos_core::gpu::execution::GpuDevice::new(channel);
         let execution: &'a mut Option<(
             flash::runtime::Composition<'a>,
             flash::runtime::NativeExecutionFrame<'a>,
@@ -1061,7 +1058,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         &'a self,
         channel: Channel<'a>,
         queue_id: u32,
-        flights: &'a mut [Flight],
         registry: Registry<'a>,
         windows: modelos_core::gpu::entry::DriverWindows,
         local: modelos_core::gpu::launch::LocalStorage,
@@ -1109,7 +1105,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
         let binding = qwen::Binding::after_model_activation(
-            channel, queue_id, flights, model, registry, windows, local, mappings, inputs,
+            channel, queue_id, model, registry, windows, local, mappings, inputs,
             preparation, automatic, hybrid,
         );
         // Qwen3 and Qwen3.5 share this runtime slot type and owner path.

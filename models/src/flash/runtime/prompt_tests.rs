@@ -25,7 +25,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         use modelos_core::{
             engine::{CpuQueue, policy::{batch::*, StepRound}},
             gpu::{channel::{Aliases, Channel, Engine, Pending}, copy::{Pool, Taken},
-                execution::{Flight, GpuDevice}},
+                execution::GpuDevice},
         };
         let mut data = crate::flash::runtime::tests::physical_parts().unwrap();
         catalogue::attach(&mut data);
@@ -86,7 +86,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let pool = Pool::new();
         unsafe { pool.install(Taken { id: 7, rm_handle: 71, compute: None,
             channel: channels.pop().unwrap() }) };
-        let mut flights = [Flight::FREE; 3];
         let filler = crate::flash::walk::Filler::new();
         #[cfg(not(feature = "kernel"))]
         let _sources = unsafe { filler.test_source_pool(4096, 1, 16) };
@@ -202,7 +201,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         slot.cpu = Some(CpuRings { rings, poll: 0, filler: &filler, model: &model });
         slot.filler = Some(&filler);
         slot.mappings = &maps;
-        slot.device = Some(GpuDevice::new(channels.pop().unwrap(), &mut flights));
+        slot.device = Some(GpuDevice::new(channels.pop().unwrap()));
         let mut planner = Planner::new(1, 1).unwrap();
         slot.reserve(work, &std::vec![17; 158], 128).unwrap();
         // The real Commit/publication path is covered by native_batch_tests;

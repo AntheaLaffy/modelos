@@ -143,7 +143,7 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
     use crate::{
         gpu::{
             channel::{Aliases, Channel, Pending, Table}, entry::{DriverWindows, Prepared},
-            execution::Flight, launch::{ConstantBank, LocalStorage},
+            launch::{ConstantBank, LocalStorage},
             program::{RelocationSlot, Sequence, Storage},
         },
         memory::Tier, model::graph::{ShapeClassId, TemplateKey},
@@ -197,8 +197,7 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
         }, Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
         crate::gpu::channel::Engine::Compute,
     ) }.unwrap();
-    let mut gpu_flights = [Flight::FREE];
-    let mut gpu = GpuDevice::new(channel, &mut gpu_flights);
+    let mut gpu = GpuDevice::new(channel);
     let mut descriptors = [0; 8192];
     let mut push = [0; 256];
     let signal = UnsafeCell::new(0);
@@ -243,7 +242,6 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
         gpu::{
             channel::{Aliases, Channel, Pending, Table},
             entry::{DriverWindows, Prepared},
-            execution::Flight,
             launch::{ConstantBank, LocalStorage},
             program::{RelocationSlot, Sequence},
         },
@@ -392,8 +390,7 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
                 crate::gpu::channel::Engine::Compute,
             )
         }.unwrap();
-        let mut gpu_flights = [Flight::FREE];
-        let mut gpu = GpuDevice::new(channel, &mut gpu_flights);
+        let mut gpu = GpuDevice::new(channel);
         let mappings = [mapping];
         gpu.prepare(unsafe { bound.submission(&mappings) }.unwrap()).unwrap();
         let nodes = [Node {

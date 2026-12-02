@@ -5,10 +5,10 @@ use modelos_core::{
     gpu::{
         bootstrap::{Context, Contexts, Doorbell, PendingStorage, Ram},
         channel::{Aliases, Channel, Engine, Pending, Table},
-        execution::{Flight, GpuDevice, Key, Submission},
+        execution::{GpuDevice, Key, Submission},
     },
     memory::{self, Kind, Tier},
-    step::{Device, Node, Op, Step},
+    step::{Device, Node, Op, Step, Ticket},
 };
 use std::cell::UnsafeCell;
 #[path = "support/paths.rs"]
@@ -124,7 +124,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         unsafe { Ram::after_mapping(&owner.memory, &error_lease, error_bytes) }.unwrap();
     assert_eq!(arena_ram.object(), arena);
     let mut pending = vec![Pending::FREE; 1023];
-    pending[0].ticket = 55;
+    pending[0].ticket = Ticket { step: 55, op: 0 };
     let mut bell = vec![0u32; 16384];
     let doorbell =
         unsafe { Doorbell::after_mapping(context.doorbell().address, &mut bell) }.unwrap();
@@ -146,7 +146,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         .err()
         .unwrap();
     assert_eq!(error_code, modelos_core::gpu::Error::Busy);
-    assert_eq!(table.entries()[0].ticket, 55);
+    assert_eq!(table.entries()[0].ticket, Ticket { step: 55, op: 0 });
     unsafe { std::ptr::write_volatile(userd.add(35), 0) };
     let channel = unsafe { context.inherit(&ram, doorbell, table) }
         .ok()
@@ -200,8 +200,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             &mappings,
         )
     };
-    let mut flights = vec![Flight::FREE; 1023];
-    let mut device = GpuDevice::new(channel, &mut flights);
+    let mut device = GpuDevice::new(channel);
     device.prepare(submission).unwrap();
     let mut step = Step::new(
         7,
@@ -244,8 +243,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             clear.len(),
         );
     }
-    let mut clear_flights = vec![Flight::FREE; 1023];
-    let mut clear_device = GpuDevice::new(channel, &mut clear_flights);
+    let mut clear_device = GpuDevice::new(channel);
     clear_device
         .prepare(
             unsafe {
@@ -311,8 +309,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         )
     }
     .unwrap();
-    let mut model_flights = [Flight::FREE; 3];
-    let mut model = GpuDevice::new(compute, &mut model_flights);
+    let mut model = GpuDevice::new(compute);
     let loan_key = Key { segment: 20, ..key };
     let publish = |compute| unsafe {
         let make = if compute {
@@ -332,8 +329,10 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     assert!(!model.prepared().unwrap().requires_compute());
     let mut copy = copy;
     unsafe { std::ptr::write_volatile(release.get(), 0) };
-    let prior = unsafe {
+    let prior = Ticket { step: 6, op: 0 };
+    unsafe {
         copy.post(
+            prior,
             context.arena().address + 12288,
             clear.len() as u32,
             release.get(),
@@ -344,10 +343,11 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let (refusal, mut copy) = unsafe { model.replace_channel(copy) }.err().unwrap();
     assert_eq!(refusal, modelos_core::Error::State);
     assert_eq!(copy.put(), 3);
-    assert_eq!(copy.poll(prior).unwrap(), (false, !23u32));
+    assert_eq!(copy.poll(), None);
+    assert_eq!(unsafe { release.get().read_volatile() }, !23u32);
     assert_eq!(model.channel().engine(), Engine::Compute);
     unsafe { std::ptr::write_volatile(release.get(), 23) };
-    assert_eq!(copy.poll(prior).unwrap(), (true, 23));
+    assert_eq!(copy.poll(), Some(prior));
     let compute = unsafe { model.replace_channel(copy) }.ok().unwrap();
     assert_eq!(compute.put(), 0);
     assert_eq!(model.channel().engine(), Engine::Copy);

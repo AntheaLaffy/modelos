@@ -10,7 +10,6 @@ use modelos_core::{
         self,
         channel::{Aliases, Channel, Pending},
         entry::DriverWindows,
-        execution::Flight,
         launch::LocalStorage,
         program::{Storage, TemplateStorage},
     },
@@ -588,7 +587,6 @@ fn actual_image_projection(
     let mut userd_for_owner = [0u32; 36];
     let mut bell_for_owner = [0u32; 37];
     let mut pending_for_owner = [Pending::FREE; 3];
-    let mut flights_for_owner = [Flight::FREE; 3];
     let mut channel_for_owner = || {
         unsafe {
             Channel::inherit_engine(
@@ -796,7 +794,6 @@ fn actual_image_projection(
                 os_model,
                 channel_for_owner(),
                 37,
-                &mut flights_for_owner,
                 registry,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 local,
@@ -824,7 +821,6 @@ fn actual_image_projection(
             qwen3::execution::Binding::after_model_activation(
                 channel_for_owner(),
                 37, // Synthetic fixture ID; production supplies the OS/runlist ID.
-                &mut flights_for_owner,
                 qwen3::execution::Source::Qwen(&selected),
                 registry,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },

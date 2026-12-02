@@ -6,7 +6,7 @@ use modelos_core::{
     engine::{Device, Node, Op, Status, Step, Ticket},
     gpu::{
         channel::{Aliases, Channel, Pending, Table},
-        execution::{Flight, GpuDevice, Key, Submission},
+        execution::{GpuDevice, Key, Submission},
         page_tables::{Hardware, Mapping, PageTables, Quiescent},
     },
     memory::{self, Kind, Location, ObjectMemory, Range, Tier},
@@ -215,7 +215,9 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     // FIFO capacity belongs to Channel; each outstanding command has its own
     // retained release word. Device uses one prepared Program after drainage.
     let post = |channel: &mut Channel<'_>, i: usize| unsafe {
-        channel.post(mapping.virtual_address() + i as u64 * 32, 8, words[i].get(), 7)
+        let ticket = Ticket { step: 99, op: i as u16 };
+        channel.post(ticket, mapping.virtual_address() + i as u64 * 32, 8, words[i].get(), 7)
+            .map(|()| ticket)
     };
     let native: Vec<_> = (0..3).map(|i| post(&mut channel, i).unwrap()).collect();
     assert_eq!(post(&mut channel, 3), Err(modelos_core::gpu::Error::Busy));
@@ -223,17 +225,16 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     assert_eq!(registers.doorbell(36), 7);
     assert_eq!(registers.fifo(0), 0x10000 | (8 << 42) | (1 << 41));
     for (i, &ticket) in native.iter().enumerate() {
-        assert!(!channel.poll(ticket).unwrap().0);
+        assert_eq!(channel.poll(), None);
         unsafe { release(&words[i], 7) };
-        assert!(channel.poll(ticket).unwrap().0);
+        assert_eq!(channel.poll(), Some(ticket));
     }
     let last = post(&mut channel, 3).unwrap();
     assert_eq!(registers.userd(35), 0);
     unsafe { release(&words[3], 7) };
-    assert!(channel.poll(last).unwrap().0);
+    assert_eq!(channel.poll(), Some(last));
 
-    let mut flights = [Flight::FREE; 3];
-    let mut device = GpuDevice::new(channel, &mut flights);
+    let mut device = GpuDevice::new(channel);
     assert_eq!(device.depth(), 3);
     let nodes: Vec<_> = (0..4).map(|i| Node { device: 0, op: op(i), after: 0 }).collect();
     // Each Program is prepared only after the prior ticket's actual fence.
@@ -339,8 +340,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     };
     let registers = Registers::new();
     let channel = unsafe { registers.inherit() };
-    let mut flights = [Flight::FREE; 3];
-    let mut device = GpuDevice::new(channel, &mut flights);
+    let mut device = GpuDevice::new(channel);
     device.prepare(submission).unwrap();
     let mut step = Step::new(
         61,

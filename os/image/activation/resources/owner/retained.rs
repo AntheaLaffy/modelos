@@ -250,7 +250,6 @@ impl<'c> Resources<'c> {
             self.mover = Some(crate::gpu::device::mover::Mover::over_command(
                 command,
                 channel,
-                core::slice::from_raw_parts_mut(self.flights, self.depth),
                 retained,
                 core::slice::from_raw_parts_mut(self.copies, self.copy_capacity),
                 maps[self.own() + 3].virtual_address(),

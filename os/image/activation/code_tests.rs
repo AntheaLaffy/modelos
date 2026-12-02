@@ -98,7 +98,6 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             layout: core::mem::zeroed(),
             mapped: 1,
             map: Default::default(),
-            depth: 0,
             id: 7,
             queue: 3,
             instance: 11,

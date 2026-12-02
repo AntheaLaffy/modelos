@@ -25,7 +25,7 @@ use crate::{
     gpu::{
         dma::{self, DmaCopy},
         entry::DriverWindows,
-        execution::{Flight, GpuDevice, Key, Submission},
+        execution::{GpuDevice, Key, Submission},
         launch::LocalStorage,
         page_tables::Mapping,
     },
@@ -80,26 +80,25 @@ const fn local_slot(k: usize) -> usize {
 const SLOTS: usize = MAPS + KV_EXTENTS + LOCAL_EXTENTS - 1;
 /// The same packed metadata layout for the room query and the allocation.
 struct Metadata {
-    offsets: [usize; 9],
+    offsets: [usize; 8],
     ask: Ask,
     copies: usize,
     experts: bool,
 }
 impl Metadata {
-    fn new(retained: usize, entries: usize, functions: usize, depth: usize,
+    fn new(retained: usize, entries: usize, functions: usize,
            copies: usize, experts: bool) -> Result<Self> {
         let regions = [
             (SLOTS, size_of::<Allocation>(), align_of::<Allocation>()),
             (retained, size_of::<&Mapping>(), align_of::<&Mapping>()),
             (entries, size_of::<Entry>(), align_of::<Entry>()),
             (functions, size_of::<Function>(), align_of::<Function>()),
-            (depth, size_of::<Flight>(), align_of::<Flight>()),
             (copies, size_of::<DmaCopy>(), align_of::<DmaCopy>()),
             (1, size_of::<Option<Pool>>(), align_of::<Option<Pool>>()),
             (1, size_of::<Option<PoolSource>>(), align_of::<Option<PoolSource>>()),
             (usize::from(experts), size_of::<HeldExperts>(), align_of::<HeldExperts>()),
         ];
-        let mut offsets = [0; 9];
+        let mut offsets = [0; 8];
         let mut end = 0;
         let mut alignment = 1;
         for (offset, (count, size, align)) in offsets.iter_mut().zip(regions) {
@@ -850,7 +849,6 @@ pub(crate) struct Resources<'c> {
     refs: *mut &'static Mapping,
     entries: *mut Entry<'static>,
     functions: *mut Function<'static>,
-    flights: *mut Flight,
     copies: *mut DmaCopy,
     model: &'static dyn Model<'static>,
     uploaded: &'static Uploaded<'static, 'static>,
@@ -871,7 +869,6 @@ pub(crate) struct Resources<'c> {
     /// then a Commit (`memory::state::copy_version`) publishes them.
     state_version: crate::memory::state::Version,
     parked_version: crate::memory::state::Version,
-    depth: usize,
     id: u64,
     requirements: Requirements,
     experts_initialized: bool,
@@ -1050,7 +1047,7 @@ impl<'c> Resources<'c> {
             let retained = code.mappings()?.len() + code.tensors().len() + SLOTS
                 + kv.tail().map_or(0, |tail| tail.head_pieces(KV_EXTENTS) as usize);
             let metadata = Metadata::new(retained, layout.entries, layout.functions,
-                code.channel_facts().3, copy_capacity, experts.is_some())?;
+                copy_capacity, experts.is_some())?;
             let words = copy_capacity
                 .checked_mul(11)
                 .and_then(|n| n.checked_add(6))
@@ -1099,7 +1096,7 @@ impl<'c> Resources<'c> {
         }
         // A joined native Code left the channel's copy engine in the body's
         // activation Step: the initial copy follows Code's node there.
-        let (queue, rm_handle, compute, depth) = code.channel_facts();
+        let (queue, rm_handle, compute) = code.channel_facts();
         let mut this = Self {
             metadata: None,
             templates: None,
@@ -1130,7 +1127,6 @@ impl<'c> Resources<'c> {
             refs: ptr::null_mut(),
             entries: ptr::null_mut(),
             functions: ptr::null_mut(),
-            flights: ptr::null_mut(),
             copies: ptr::null_mut(),
             model,
             uploaded,
@@ -1148,7 +1144,6 @@ impl<'c> Resources<'c> {
             state_restored: false,
             state_version: Default::default(),
             parked_version: Default::default(),
-            depth,
             id,
             requirements,
             experts_initialized: false,
@@ -1182,7 +1177,7 @@ impl<'c> Resources<'c> {
         }
     }
     unsafe fn prepare(&mut self, space: &mut Space<'_>, metadata: Metadata) -> Result<()> {
-        let [slots, refs, entries, functions, flights, copies, pool, source, held_experts] = metadata.offsets;
+        let [slots, refs, entries, functions, copies, pool, source, held_experts] = metadata.offsets;
         let asks = self.requirements.ram;
         self.metadata = Some(MemoryRegion::allocate(4, asks[0].bytes, asks[0].alignment)
             .map_err(|_| Error::Capacity)?);
@@ -1191,7 +1186,6 @@ impl<'c> Resources<'c> {
         self.refs = base.add(refs).cast();
         self.entries = base.add(entries).cast();
         self.functions = base.add(functions).cast();
-        self.flights = base.add(flights).cast();
         self.copies = base.add(copies).cast();
         self.pool = base.add(pool).cast();
         self.pool.write(None);
@@ -2370,13 +2364,9 @@ impl<'c> Resources<'c> {
     pub(crate) fn map_waiting(&self) -> Option<Tier> {
         self.map_waiting
     }
-    /// Actual inherited FIFO depth, used only for retained Flight records.
     /// Live static-GR geometry retained with this exact inherited Channel.
     pub fn compute_units(&self) -> Result<u32> {
         self.compute.map(|c| c.units()).ok_or(Error::State)
-    }
-    pub fn channel_depth(&self) -> usize {
-        self.depth
     }
     /// Only actual complete work permits handing the same channel forward.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {
@@ -2589,7 +2579,6 @@ mod mapping_pressure_tests {
                 refs: ptr::null_mut(),
                 entries: core::ptr::NonNull::dangling().as_ptr(),
                 functions: core::ptr::NonNull::dangling().as_ptr(),
-                flights: ptr::null_mut(),
                 copies: ptr::null_mut(),
                 model: model,
                 uploaded: uploaded,
@@ -2607,7 +2596,6 @@ mod mapping_pressure_tests {
                 state_restored: false,
                 state_version: Default::default(),
                 parked_version: Default::default(),
-                depth: device.depth(),
                 id: id,
                 requirements: progress,
                 experts_initialized: true,

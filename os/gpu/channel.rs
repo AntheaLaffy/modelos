@@ -4,6 +4,7 @@ use crate::{
     gpu::{Error, Result},
 };
 pub use crate::resources::table::Table;
+use crate::resources::Ticket;
 use core::{
     ptr::{read_volatile, write_volatile},
     sync::atomic::{fence, Ordering},
@@ -33,17 +34,17 @@ pub struct Aliases {
     pub doorbell_bytes: usize,
     pub token: u32,
 }
-/// One posted Op that has not yet released. `ticket==0` marks a free slot.
+/// One posted Op that has not yet released. `ticket.step==0` marks a free slot.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Pending {
-    pub ticket: u64,
+    pub ticket: Ticket,
     pub release: *mut u32,
     pub value: u32,
 }
 impl Pending {
     pub const FREE: Self = Self {
-        ticket: 0,
+        ticket: Ticket { step: 0, op: 0 },
         release: core::ptr::null_mut(),
         value: 0,
     };
@@ -65,7 +66,6 @@ pub struct Channel<'a> {
     aliases: Aliases,
     engine: Engine,
     put: u32,
-    next: u64,
     pending: Table<Pending>,
     /// The channel's share record, or null for a channel no view shares.
     share: *mut Share,
@@ -98,7 +98,6 @@ impl<'a> Channel<'a> {
             aliases: a,
             engine,
             put,
-            next: 1,
             pending,
             share: core::ptr::null_mut(),
             _resources: core::marker::PhantomData,
@@ -142,7 +141,7 @@ impl<'a> Channel<'a> {
     }
     #[inline]
     pub fn count(&self) -> usize {
-        self.pending.iter().filter(|p| p.ticket != 0).count()
+        self.pending.iter().filter(|p| p.ticket.step != 0).count()
     }
     /// Posting `n` Ops before any completes needs `n+1` FIFO entries: the
     /// producer index may not pass an entry the GPU has not consumed. Credit
@@ -151,10 +150,6 @@ impl<'a> Channel<'a> {
     #[inline]
     pub fn depth(&self) -> usize {
         self.pending.len()
-    }
-    #[inline]
-    fn slot(&self, ticket: u64) -> Option<usize> {
-        self.pending.iter().position(|p| p.ticket == ticket)
     }
     /// # Safety
     /// Program, QMD, constant, pushbuffer and output objects are mapped and
@@ -165,14 +160,16 @@ impl<'a> Channel<'a> {
     /// flight, in FIFO order, so a caller can overlap chains; each keeps its
     /// own release word and is retired by its own `poll`. The owner keeps
     /// command and release storage exclusive for every outstanding Op.
+    /// `ticket` is the owner's nonzero Step identity for this Op.
     pub unsafe fn post(
         &mut self,
+        ticket: Ticket,
         push: u64,
         words: u32,
         release: *mut u32,
         value: u32,
-    ) -> Result<u64> {
-        let slot = match self.pending.iter().position(|p| p.ticket == 0) {
+    ) -> Result<()> {
+        let slot = match self.pending.iter().position(|p| p.ticket.step == 0) {
             Some(slot) if slot < self.depth() => slot,
             _ => return Err(Error::Busy),
         };
@@ -195,8 +192,6 @@ impl<'a> Channel<'a> {
         // Inheritance proves all earlier entries consumed; thereafter each
         // in-flight Op's real GPU release is its proof of consumption, and
         // `depth()` keeps the producer from passing an unconsumed entry.
-        let ticket = self.next;
-        self.next += 1;
         // A reused release word must not already look complete.
         unsafe {
             write_volatile(release, !value);
@@ -224,30 +219,35 @@ impl<'a> Channel<'a> {
         unsafe {
             write_volatile(self.aliases.doorbell.add(0x90 / 4), self.aliases.token);
         }
-        Ok(ticket)
+        Ok(())
     }
-    /// Return the release decision and the exact value read from the retained word.
-    pub fn poll(&mut self, ticket: u64) -> Result<(bool, u32)> {
-        let at = self.slot(ticket).ok_or(Error::Invalid)?;
-        let pending = self.pending[at];
-        let observed = unsafe { read_volatile(pending.release) };
-        if observed != pending.value {
-            return Ok((false, observed));
+    /// Collect one original Step ticket only after its own SYS release.
+    pub fn poll(&mut self) -> Option<Ticket> {
+        for pending in self.pending.iter_mut() {
+            if pending.ticket.step == 0 { continue; }
+            if unsafe { read_volatile(pending.release) } != pending.value { continue; }
+            // The GPU's SYS release makes outputs visible before collection.
+            fence(Ordering::Acquire);
+            let ticket = pending.ticket;
+            *pending = Pending::FREE;
+            if !self.share.is_null() {
+                unsafe { (*self.share).outstanding = (*self.share).outstanding.saturating_sub(1) };
+            }
+            return Some(ticket);
         }
-        // A GPU release with SYS membar, rather than GPGet, makes results
-        // visible. Acquire orders subsequent CPU reads of the completed output.
-        fence(Ordering::Acquire);
-        self.pending[at] = Pending::FREE;
-        if !self.share.is_null() {
-            unsafe { (*self.share).outstanding = (*self.share).outstanding.saturating_sub(1) };
-        }
-        Ok((true, observed))
+        None
     }
 }
 #[cfg(test)]
 mod overlap_tests {
     extern crate std;
     use super::*;
+    // Each fixture push has a distinct owner-issued ticket.
+    unsafe fn post(channel: &mut Channel<'_>, push: u64, words: u32,
+                release: *mut u32, value: u32) -> Result<Ticket> {
+        let ticket = Ticket { step: 7, op: (push / 16) as u16 };
+        channel.post(ticket, push, words, release, value).map(|()| ticket)
+    }
     /// Minimal owner memory: a FIFO, a USERD and a doorbell the encoder writes.
     struct Device {
         fifo: [u64; 8],
@@ -288,27 +288,29 @@ mod overlap_tests {
         assert_eq!(channel.depth(), 7); // actual entries minus one
         let mut a = 0u32;
         let mut b = 0u32;
-        let first = unsafe { channel.post(0x1000, 4, &mut a, 1) }.unwrap();
+        let first = unsafe { post(&mut channel, 0x1000, 4, &mut a, 1) }.unwrap();
         // A second post to a DISJOINT region is accepted while the first is
         // outstanding: this is what lets two layers' chains overlap.
-        let second = unsafe { channel.post(0x2000, 4, &mut b, 1) }.unwrap();
+        let second = unsafe { post(&mut channel, 0x2000, 4, &mut b, 1) }.unwrap();
         let mut c = 0u32;
-        let third = unsafe { channel.post(0x1010, 4, &mut c, 1) }.unwrap();
-        assert_ne!(first, second);
+        let third = unsafe { post(&mut channel, 0x1010, 4, &mut c, 1) }.unwrap();
+        assert_eq!(first.step, second.step);
+        assert_ne!(first.op, second.op);
         assert_eq!(channel.count(), 3);
         // Retiring the later Op first leaves the earlier one outstanding.
         b = 1;
-        assert!(channel.poll(second).unwrap().0);
+        assert_eq!(channel.poll(), Some(second));
         assert_eq!(channel.count(), 2);
-        assert_eq!(channel.poll(first).unwrap(), (false, !1u32));
+        assert_eq!(channel.poll(), None);
+        assert_eq!(a, !1u32);
         a = 1;
-        assert_eq!(channel.poll(first).unwrap(), (true, 1));
+        assert_eq!(channel.poll(), Some(first));
         assert!(channel.in_flight()); // the last Op is still outstanding
         c = 1;
-        assert!(channel.poll(third).unwrap().0);
+        assert_eq!(channel.poll(), Some(third));
         assert!(!channel.in_flight());
-        // A retired ticket is not reusable as an identity.
-        assert!(channel.poll(first).is_err());
+        // A collected release never produces a duplicate completion.
+        assert_eq!(channel.poll(), None);
     }
     #[test]
     fn one_view_retains_its_producer_until_another_view_joins() {
@@ -320,20 +322,20 @@ mod overlap_tests {
         let mut first = unsafe { device.channel() };
         unsafe { first.attach(&mut share) };
         let mut releases = [0u32; 8];
-        let mut tickets = [0u64; 7];
+        let mut tickets = [Ticket { step: 0, op: 0 }; 7];
         for n in 0..7 {
             // The sole producer already owns its cursor: supply a different
             // readback to distinguish using it from reading USERD again.
             unsafe { userd.add(0x8c / 4).write_volatile(u32::MAX) };
             tickets[n] = unsafe {
-                first.post(0x1000 + n as u64 * 0x100, 4, &mut releases[n], 1)
+                post(&mut first, 0x1000 + n as u64 * 0x100, 4, &mut releases[n], 1)
             }.unwrap();
             assert_eq!(first.put(), (7 + n as u32) % 8);
         }
         assert_eq!(share.outstanding, 7);
-        assert!(unsafe { first.post(0x9000, 4, &mut releases[7], 1) }.is_err());
+        assert!(unsafe { post(&mut first, 0x9000, 4, &mut releases[7], 1) }.is_err());
         releases[0] = 1;
-        assert!(first.poll(tickets[0]).unwrap().0);
+        assert_eq!(first.poll(), Some(tickets[0]));
         assert_eq!(share.outstanding, 6);
 
         // A second view can join while the first still owns real releases.
@@ -345,22 +347,22 @@ mod overlap_tests {
         }.unwrap();
         share.views = 2;
         unsafe { second.attach(&mut share) };
-        let next = unsafe { second.post(0xa000, 4, &mut releases[0], 2) }.unwrap();
+        let next = unsafe { post(&mut second, 0xa000, 4, &mut releases[0], 2) }.unwrap();
         assert_eq!(second.put(), 6);
         assert_eq!(unsafe { fifo.add(5).read() } & ((1 << 40) - 1), 0xa000);
         assert_eq!(share.outstanding, 7);
-        assert!(unsafe { first.post(0xb000, 4, &mut releases[7], 1) }.is_err());
+        assert!(unsafe { post(&mut first, 0xb000, 4, &mut releases[7], 1) }.is_err());
         releases[0] = 2;
-        assert!(second.poll(next).unwrap().0);
-        let last = unsafe { first.post(0xb000, 4, &mut releases[7], 1) }.unwrap();
+        assert_eq!(second.poll(), Some(next));
+        let last = unsafe { post(&mut first, 0xb000, 4, &mut releases[7], 1) }.unwrap();
         assert_eq!(first.put(), 7);
         assert_eq!(unsafe { fifo.add(6).read() } & ((1 << 40) - 1), 0xb000);
         for n in 1..7 {
             releases[n] = 1;
-            assert!(first.poll(tickets[n]).unwrap().0);
+            assert_eq!(first.poll(), Some(tickets[n]));
         }
         releases[7] = 1;
-        assert!(first.poll(last).unwrap().0);
+        assert_eq!(first.poll(), Some(last));
         assert_eq!(share.outstanding, 0);
     }
     #[test]
@@ -388,44 +390,44 @@ mod overlap_tests {
         }
         assert_eq!((first.views(), second.views()), (2, 2));
         let (mut a, mut b) = (0u32, 0u32);
-        let ta = unsafe { first.post(0x1000, 4, &mut a, 1) }.unwrap();
+        let ta = unsafe { post(&mut first, 0x1000, 4, &mut a, 1) }.unwrap();
         // The second view appends after the first view's entry, from the
         // producer index USERD holds, rather than over it.
-        let tb = unsafe { second.post(0x2000, 4, &mut b, 1) }.unwrap();
+        let tb = unsafe { post(&mut second, 0x2000, 4, &mut b, 1) }.unwrap();
         let entry = |i: usize| unsafe { fifo.add(i).read() } & ((1 << 40) - 1);
         assert_eq!((entry(0), entry(1)), (0x1000, 0x2000));
         assert_eq!(unsafe { userd.add(0x8c / 4).read() }, 2);
         assert_eq!(share.outstanding, 2);
         // Each view retires its own Op; the channel's credit comes back.
         b = 1;
-        assert!(second.poll(tb).unwrap().0);
+        assert_eq!(second.poll(), Some(tb));
         a = 1;
-        assert!(first.poll(ta).unwrap().0);
+        assert_eq!(first.poll(), Some(ta));
         assert_eq!(share.outstanding, 0);
         // The views together never pass the FIFO's depth.
         let mut words = [0u32; 8];
         for n in 0..7 {
             let view = if n % 2 == 0 { &mut first } else { &mut second };
-            unsafe { view.post(0x4000 + n as u64 * 0x100, 4, &mut words[n], 1) }.unwrap();
+            unsafe { post(view, 0x4000 + n as u64 * 0x100, 4, &mut words[n], 1) }.unwrap();
         }
-        assert!(unsafe { first.post(0x9000, 4, &mut words[7], 1) }.is_err());
-        assert!(unsafe { second.post(0x9100, 4, &mut words[7], 1) }.is_err());
+        assert!(unsafe { post(&mut first, 0x9000, 4, &mut words[7], 1) }.is_err());
+        assert!(unsafe { post(&mut second, 0x9100, 4, &mut words[7], 1) }.is_err());
     }
     #[test]
     fn posting_stops_one_short_of_the_fifo_entries() {
         let mut device = Device::new();
         let mut channel = unsafe { device.channel() };
         let mut words = [0u32; 7];
-        let mut tickets = [0u64; 7];
+        let mut tickets = [Ticket { step: 0, op: 0 }; 7];
         for n in 0..7 {
             let push = 0x1000 + n as u64 * 0x100;
-            tickets[n] = unsafe { channel.post(push, 4, &mut words[n], 1) }.unwrap();
+            tickets[n] = unsafe { post(&mut channel, push, 4, &mut words[n], 1) }.unwrap();
         }
         // The next post has no FIFO credit left even in a fresh region.
-        assert!(unsafe { channel.post(0x9000, 4, &mut words[0], 1) }.is_err());
+        assert!(unsafe { post(&mut channel, 0x9000, 4, &mut words[0], 1) }.is_err());
         // Retiring an older Op returns its credit for the next post.
         words[0] = 1;
-        assert!(channel.poll(tickets[0]).unwrap().0);
-        assert!(unsafe { channel.post(0x9100, 4, &mut words[0], 1) }.is_ok());
+        assert_eq!(channel.poll(), Some(tickets[0]));
+        assert!(unsafe { post(&mut channel, 0x9100, 4, &mut words[0], 1) }.is_ok());
     }
 }

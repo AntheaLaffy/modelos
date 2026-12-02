@@ -97,7 +97,7 @@ impl Copies {
             }
             let clear = &self.clear;
             let Some(mut lease) = self.pool().take_matching(true, |taken| {
-                clear.as_ref().is_none_or(|clear| clear.can_bind(taken))
+                clear.as_ref().is_none_or(|clear| clear.can_bind())
                     && space
                         .channel_allocation(taken.rm_handle)
                         .is_some_and(|a| a.privileged_methods())

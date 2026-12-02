@@ -47,17 +47,18 @@ fn idle_clear_returns_its_original_context_only_after_collected_native_work() {
     });
     let taken = clear.take_idle().unwrap();
     assert_eq!((taken.id, taken.rm_handle, taken.channel.put()), (3, 73, 0));
-    assert!(clear.can_bind(&taken));
+    assert!(clear.can_bind());
     clear.bind(taken);
     let signal = UnsafeCell::new(0);
     let words = access::clear_program(0x10200, 19);
-    let native = unsafe {
+    let native = crate::resources::Ticket { step: 1, op: 0 };
+    unsafe {
         clear
             .taken
             .as_mut()
             .unwrap()
             .channel
-            .post(0x10000, words.len() as u32, signal.get(), 19)
+            .post(native, 0x10000, words.len() as u32, signal.get(), 19)
     }
     .unwrap();
     assert!(clear.take_idle().is_none());
@@ -70,12 +71,12 @@ fn idle_clear_returns_its_original_context_only_after_collected_native_work() {
         clear.take_idle().is_none(),
         "a release word is not a collected ticket"
     );
-    assert!(clear.taken.as_mut().unwrap().channel.poll(native).unwrap().0);
+    assert_eq!(clear.taken.as_mut().unwrap().channel.poll(), Some(native));
     let taken = clear.take_idle().unwrap();
     assert_eq!((taken.id, taken.rm_handle, taken.channel.put()), (3, 73, 1));
     assert_eq!(taken.channel.engine(), Engine::Copy);
     assert_eq!(taken.channel.count(), 0);
-    assert!(clear.can_bind(&taken));
+    assert!(clear.can_bind());
     clear.bind(taken);
     drop(clear.take_idle().unwrap());
     owner.retire(map);

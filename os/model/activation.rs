@@ -7,7 +7,6 @@ use crate::memory::state::transfer::MappedRange;
 use crate::{
     gpu::{
         channel::Channel,
-        execution::Flight,
         entry::DriverWindows,
         launch::LocalStorage,
         page_tables::Mapping,
@@ -444,7 +443,6 @@ pub trait Model<'a> {
         &'a self,
         channel: Channel<'a>,
         queue_id: u32,
-        flights: &'a mut [Flight],
         registry: Registry<'a>,
         windows: DriverWindows,
         local: LocalStorage,

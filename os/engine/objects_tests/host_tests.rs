@@ -5,7 +5,7 @@ extern crate std;
 use self::std::{boxed::Box, collections::BTreeMap, vec::Vec};
 use super::*;
 use crate::gpu::channel::{Aliases, Pending};
-use crate::gpu::execution::{Flight, GpuDevice};
+use crate::gpu::execution::GpuDevice;
 use crate::memory::state::{SchemaWorkspace, Version};
 use crate::model::runtime::{Binding, Runtime};
 use crate::model::{CheckpointLayout, StateCopy};
@@ -319,13 +319,12 @@ pub(crate) fn binding(
             resident: facts,
         }
     });
-    let flights = Box::leak(Box::new([Flight::FREE; 7]));
     let host = Box::leak(Box::new(Host {
         knobs,
         mixed,
         prompts: BTreeMap::new(),
         batch: Vec::new(),
-        gpu: GpuDevice::new(channel(), flights),
+        gpu: GpuDevice::new(channel()),
         cpu: HostCpu {
             knobs,
             ticket: None,

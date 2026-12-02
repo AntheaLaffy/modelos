@@ -9,7 +9,7 @@ use core::cell::UnsafeCell;
 use self::std::{vec, vec::Vec};
 use modelos_core::{
     engine::policy::{batch::*, StepRound},
-    gpu::{self, channel::{Aliases, Channel, Pending}, entry::DriverWindows, execution,
+    gpu::{self, channel::{Aliases, Channel, Pending}, entry::DriverWindows,
         launch::LocalStorage},
     image::{MappedPart, NativeBinding, ProgramPayload, modules::{Entry, Registry}},
     memory::{self, state::{kv::{KvBacking, KvPool}, transfer::MappedRange}, Tier},
@@ -97,11 +97,10 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
     let mut userd = [0u32; 36];
     let mut bell = [0u32; 37];
     let mut pending = [Pending::FREE; 4];
-    let mut flights = [execution::Flight::FREE; 4];
     let channel = unsafe { Channel::inherit_engine(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
-    let binding = unsafe { super::super::Binding::after_model_activation(channel, 37, &mut flights, super::super::Source::Hybrid(&model),
+    let binding = unsafe { super::super::Binding::after_model_activation(channel, 37, super::super::Source::Hybrid(&model),
         registry, windows, local, &mappings, inputs, &preparation, None, Some(rounds)) };
     let mut runtime = binding;
     assert_eq!(runtime.program_pass_count(), 9);

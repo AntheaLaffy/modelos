@@ -20,8 +20,6 @@ pub(super) fn preparation_fixture(started: u64) -> Acceptance {
         arguments: 0,
         slots: ptr::null_mut(),
         refs: ptr::null_mut(),
-        flights: ptr::null_mut(),
-        depth: 0,
         compute_units: 0,
         mapped: 0,
         map: Default::default(),
@@ -142,10 +140,6 @@ impl Acceptance {
     ) -> Self {
         let mut stage = preparation_fixture(0);
         stage.instance = resources.instance();
-        stage.depth = resources.channel_depth();
-        stage.flights =
-            alloc::boxed::Box::leak(alloc::boxed::Box::new([Flight::FREE; 7])).as_mut_ptr();
-        assert!(stage.depth <= 7);
         stage.image_object = maps[0].object();
         assert_eq!(
             stage.bind_prepared(resources, windows, local, maps, scratch),
@@ -189,17 +183,16 @@ fn metadata_layout_orders_regions_and_rounds_to_pages() {
         frame: Layout::from_size_align(24, 16).unwrap(),
         workspace_bytes: 0,
     };
-    let layout = Acceptance::metadata_layout(execution, 2, 3, 4).unwrap();
+    let layout = Acceptance::metadata_layout(execution, 2, 3).unwrap();
     assert_eq!(layout.slots, 0);
     assert!(layout.refs >= MAPS * size_of::<Allocation>());
-    assert!(layout.flights >= layout.refs + (2 + MAPS + 3) * size_of::<&Mapping>());
-    assert!(layout.arguments >= layout.flights + 4 * size_of::<Flight>());
+    assert!(layout.arguments >= layout.refs + (2 + MAPS + 3) * size_of::<&Mapping>());
     assert_eq!(layout.arguments % 16, 0);
     assert_eq!(layout.allocation.size() % 4096, 0);
     assert!(layout.allocation.size() >= layout.arguments + 24);
     assert!(layout.allocation.align() >= 16);
     assert_eq!(
-        Acceptance::metadata_layout(execution, usize::MAX, 1, 1).err(),
+        Acceptance::metadata_layout(execution, usize::MAX, 1).err(),
         Some(Error::Capacity)
     );
 }
