@@ -202,11 +202,6 @@ impl Loaded {
             bytes,
         })
     }
-    /// Run the policy for one round. The caller owns every table the context
-    /// names and keeps them alive across the call.
-    fn run(&self, context: &mut abi::Context) -> i32 {
-        (self.entry)(context as *mut abi::Context)
-    }
     /// Whether the object serves `hook`.
     fn serves(&self, hook: u32) -> bool {
         self.hooks & hook != 0
@@ -308,7 +303,7 @@ impl Policy {
             _ => None,
         };
         context = context.with_inputs(&inputs.states, join.map(|_| &mut *self.join));
-        if self.object.run(&mut context) != abi::OK {
+        if (self.object.entry)(&mut context) != abi::OK {
             return None;
         }
         if let Some(table) = table {
@@ -394,7 +389,7 @@ impl Policy {
             plan: own,
             ..abi::Context::default()
         };
-        if self.object.run(&mut context) != abi::OK || context.plan.rows == 0 {
+        if (self.object.entry)(&mut context) != abi::OK || context.plan.rows == 0 {
             return own;
         }
         context.plan
@@ -421,7 +416,7 @@ impl Policy {
             tier: &mut tier as *mut abi::Tier,
             ..abi::Context::default()
         };
-        if self.object.run(&mut context) != abi::OK {
+        if (self.object.entry)(&mut context) != abi::OK {
             return None;
         }
         let choice = usize::try_from(tier.choice).ok()?;
@@ -459,7 +454,7 @@ impl Policy {
         context.kv = inputs.kv.unwrap_or_default();
         context.kv_present = u32::from(inputs.kv.is_some());
         let history_len = drafts.history_len as usize;
-        if self.object.run(&mut context) != abi::OK || window.is_none() {
+        if (self.object.entry)(&mut context) != abi::OK || window.is_none() {
             return;
         }
         let len = (drafts.lookup_len as usize).min(abi::DRAFTS);

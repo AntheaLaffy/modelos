@@ -1025,7 +1025,7 @@ impl<'a> Instance<'a> {
         // The first round runs now, on the numbers the mechanism measured so
         // far, so the table this Instance runs changes at the attachment and
         // not at some later Step.
-        self.policy_round(self.engine.placement_counters().unwrap_or_default());
+        self.policy_round();
         Ok(())
     }
     /// The placement table this Instance's mechanism reads now.
@@ -1035,28 +1035,32 @@ impl<'a> Instance<'a> {
     /// One round of the policy object: the placement and adaptive-tier
     /// tables it writes, then the draft table. Nothing of it runs on a token
     /// path, and a refusal leaves every table as it was.
-    fn policy_round(&mut self, counters: crate::engine::policy::Counters) {
+    fn policy_round(&mut self) {
         // The model's own kept inputs, read before the object borrows the
         // engine mutably for its draft table.
         // The last published counter observation of the KV Object: input to
         // policy hooks, never a pin or a placement grant.
-        let kv_usage = self.engine.native.as_ref().and_then(|native| native.seen.kv);
-        let inputs = crate::engine::policy::loaded::Inputs::of(kv_usage, self.engine.state_counts());
+        let native = self.engine.native.as_ref();
+        let counters = native.and_then(|native| native.placement_counters()).unwrap_or_default();
+        let inputs = crate::engine::policy::loaded::Inputs::of(
+            native.and_then(|native| native.seen.kv),
+            native.and_then(|native| native.state_counts()),
+        );
         // No component measures the host-to-GPU link, so the policy reads 0
         // (not measured) and its PCIe share stays at the Image's.
         let link = 0;
         // The model's Join bank, borrowed before the object and the engine
         // are borrowed mutably: publication goes through the same bank, and
         // its facts through the engine's own source view.
-        let source = |layer, key| self.engine.join_source(layer, key);
-        let join = self.engine.native.as_ref().and_then(|native| native.join_policy()).map(|bank| (
+        let source = |layer, key| native.ok_or(Error::State)?.join_source(layer, key);
+        let join = native.and_then(|native| native.join_policy()).map(|bank| (
             &source as &dyn Fn(u32, u32) -> Result<crate::model::join::Eligibility>, bank,
         ));
         if let Some(next) = self.loaded.place(
             self.placement,
             counters,
             link,
-            self.engine.native.as_ref().map(|native| &**native),
+            native.map(|native| &**native),
             &inputs,
             join,
         ) {
@@ -1179,7 +1183,7 @@ impl<'a> Instance<'a> {
         }
         self.step_ns = step_baseline(self.step_ns, seen.elapsed_ns);
         self.costs.observe(seen, crate::engine::policy::SELECT_GPU);
-        self.policy_round(self.engine.placement_counters().unwrap_or_default());
+        self.policy_round();
     }
     /// A newly bound model counts from zero, so its policy object starts
     /// over, from the Instance's policy's table. A refused mapping keeps the
@@ -1188,12 +1192,6 @@ impl<'a> Instance<'a> {
         let _ = self.loaded.restart();
         self.placement = self.policy.placement();
         self.placement
-    }
-    /// The tier this Instance routes to, or `None` while nothing is measured.
-    pub fn route(&self) -> Option<usize> {
-        // Every policy goes through a table: the measured costs in, the
-        // variant out.
-        self.loaded.route(&self.costs)
     }
     /// Post the engine's empty-batch placement Step that brings a `Retained` or
     /// `Activating` Instance back into service, invalidating prefix lookups first.
@@ -1232,7 +1230,10 @@ impl<'a> Instance<'a> {
         // weights where the copy already put them, and `activate` restores the
         // resident program instead. Nothing measured yet means the GPU, which
         // is what the resident program is for.
-        let resident = !matches!(self.route(), Some(crate::engine::policy::SELECT_CPU));
+        let resident = !matches!(
+            self.loaded.route(&self.costs),
+            Some(crate::engine::policy::SELECT_CPU)
+        );
         self.activation = Some(self.engine.post_placement(resident));
         self.engine_activation = true;
         self.placement_order = PLACEMENTS.fetch_add(1, core::sync::atomic::Ordering::Relaxed) + 1;

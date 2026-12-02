@@ -320,7 +320,7 @@ fn run_swaps(policy: &mut Policy, swaps: &mut abi::Swaps, counters: crate::engin
         swaps,
         ..abi::Context::default()
     };
-    assert_eq!(policy.object.run(&mut context), abi::OK);
+    assert_eq!((policy.object.entry)(&mut context), abi::OK);
     context.placement_out
 }
 fn drafts() -> abi::Drafts {
@@ -343,5 +343,5 @@ fn run_drafts(policy: &mut Policy, drafts: &mut abi::Drafts, inputs: &Inputs) {
         kv: inputs.kv.unwrap_or_default(), kv_present: u32::from(inputs.kv.is_some()),
         ..abi::Context::default()
     }.with_inputs(&inputs.states, None);
-    assert_eq!(policy.object.run(&mut context), abi::OK);
+    assert_eq!((policy.object.entry)(&mut context), abi::OK);
 }

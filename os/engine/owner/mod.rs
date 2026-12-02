@@ -28,22 +28,6 @@ impl Gpu<'_> {
             native.set_placement(table)
         }
     }
-    pub fn join_source(&self, layer: u32, key: u32) -> Result<crate::model::join::Eligibility> {
-        self.native
-            .as_ref()
-            .ok_or(Error::State)?
-            .join_source(layer, key)
-    }
-    pub fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
-        self.native
-            .as_ref()
-            .and_then(|native| native.state_counts())
-    }
-    pub fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
-        self.native
-            .as_ref()
-            .and_then(|native| native.placement_counters())
-    }
     pub fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
         // One row budget belongs to the entire Step. Decode consumes one row
         // per Request; divide the remaining rows among the prompt Requests.
