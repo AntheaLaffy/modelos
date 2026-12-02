@@ -274,7 +274,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let slots = batch.map(|w| w.handle.slot);
         let extra = (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8;
         let zero_source = unsafe { (*extra.add(Flight::layout(true).bytes).cast::<gpu::program::CopyOperands>().add(1)).source };
-        let zeros = whole(&metadata_map).sub(zero_source - metadata_map.virtual_address(), 4096).unwrap();
+        let zeros = whole(&metadata_map).sub(zero_source - metadata_map.virtual_address(), 4096);
         let mut cleared = 0;
         geometry.initialize_rows(model.schema(), &slots, whole(&state), zeros, |command| {
             let gpu::program::Step::Copy { source, destination, bytes } = command else { unreachable!() };

@@ -135,24 +135,24 @@ impl<'image> Model<'image> {
         let row = u64::from(rows);
         let (wn, wd, wu, wi) = (weights.norm, weights.down, weights.up, weights.injection);
         let b = buffers;
-        let residual = b.residual.head(product(&[row, u64::from(d), 4])?)?;
-        let scales = b.scales.head(product(&[row, u64::from(g.hc), 4])?)?;
-        let normalized = b.normalized.head(product(&[row, u64::from(d), 2])?)?;
-        let low_rank = b.low_rank.head(product(&[row, u64::from(g.lr), 4])?)?;
-        let low_bf = b.low_rank_bf16.head(product(&[row, u64::from(g.lr), 2])?)?;
-        let mixed = b.mixed.head(product(&[row, u64::from(g.n), 4])?)?;
-        let bf = b.mixed_bf16.head(product(&[row, u64::from(g.n), 2])?)?;
-        let f16 = b.mixed_f16.head(product(&[row, u64::from(g.n), 2])?)?;
-        let low = b.mixed_low.head(product(&[row, u64::from(g.n), 2])?)?;
-        let inject = wi
-            .map(|_| b.injection.head(product(&[row, 8, 4])?))
-            .transpose()?;
+        let residual = b.residual.head(product(&[row, u64::from(d), 4])?);
+        let scales = b.scales.head(product(&[row, u64::from(g.hc), 4])?);
+        let normalized = b.normalized.head(product(&[row, u64::from(d), 2])?);
+        let low_rank = b.low_rank.head(product(&[row, u64::from(g.lr), 4])?);
+        let low_bf = b.low_rank_bf16.head(product(&[row, u64::from(g.lr), 2])?);
+        let mixed = b.mixed.head(product(&[row, u64::from(g.n), 4])?);
+        let bf = b.mixed_bf16.head(product(&[row, u64::from(g.n), 2])?);
+        let f16 = b.mixed_f16.head(product(&[row, u64::from(g.n), 2])?);
+        let low = b.mixed_low.head(product(&[row, u64::from(g.n), 2])?);
+        let inject = if wi.is_some() {
+            Some(b.injection.head(product(&[row, 8, 4])?))
+        } else { None };
 
         let gated = if rows < 33 {
             Some(
                 b.gated
                     .ok_or(gpu::Error::Missing)?
-                    .head(product(&[row, u64::from(d), 4])?)?,
+                    .head(product(&[row, u64::from(d), 4])?),
             )
         } else {
             None
@@ -306,9 +306,9 @@ impl<'image> Model<'image> {
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
         let extent =
             |columns: u32, bytes: u64| product(&[u64::from(p.rows), u64::from(columns), bytes]);
-        let residual = p.residual.head(extent(d, 4)?)?;
-        let value = p.value.head(extent(g.n, 4)?)?;
-        let inject = p.injection.head(extent(8, 4)?)?;
+        let residual = p.residual.head(extent(d, 4)?);
+        let value = p.value.head(extent(g.n, 4)?);
+        let inject = p.injection.head(extent(8, 4)?);
         let mut args = Args::new();
         for v in [residual.address(), value.address(), inject.address(), 8] {
             args.wide(v);
@@ -325,8 +325,8 @@ impl<'image> Model<'image> {
                 .tensor(next.layer, role)
                 .map_err(|_| gpu::Error::Invalid)?;
             let norm = modelos_core::image::retained_range(operands, norm.data, u64::from(d) * 4)?;
-            let scales = next.scales.head(extent(g.hc, 4)?)?;
-            let normalized = next.normalized.head(extent(d, 2)?)?;
+            let scales = next.scales.head(extent(g.hc, 4)?);
+            let normalized = next.normalized.head(extent(d, 2)?);
 
             args.wide(norm.address());
             args.word(g.eps.to_bits());

@@ -142,7 +142,7 @@ impl<'a> MtpRound<'a> {
         let output = output.sub(
             (bank * ROWS * 8) as u64,
             (ROWS * 8) as u64,
-        ).map_err(invalid)?;
+        );
         let draft = rounds.prepare(
             core::slice::from_ref(&input),
             &[],
@@ -323,7 +323,6 @@ impl<'a> Binding<'a> {
                             readback.bytes()
                         },
                     )
-                    .map_err(invalid)
             };
             let mut tokens = [0; ROWS];
             let mut previous = [None; ROWS];
@@ -347,7 +346,7 @@ impl<'a> Binding<'a> {
                     self.compiler.inputs.words(),
                     assignments,
                     decode,
-                    bank(0)?,
+                    bank(0),
                     round.verify.then_some(qwen3_5::metadata::Verification {
                         tokens: &tokens[..rows],
                         previous: &previous[..batch.len()],
@@ -512,8 +511,8 @@ impl<'a> Binding<'a> {
                     GREEDY.stage(output.as_ptr().add(ACCEPTANCE).cast::<u8>().cast_mut(), &lengths[..batch.len()], &tokens[..rows]);
                     if let Some(sequence) = sequence.as_mut() {
                         GREEDY.record(self.compiler.registry, sequence,
-                            readback.sub((ACCEPTANCE * 8) as u64, (GREEDY.cells()*8) as u64).map_err(invalid)?,
-                            bank(0)?, bank(COLUMN_BANK)?, batch.len()).map_err(invalid)?;
+                            readback.sub((ACCEPTANCE * 8) as u64, (GREEDY.cells()*8) as u64),
+                            bank(0), bank(COLUMN_BANK), batch.len()).map_err(invalid)?;
                         for argument in (0..64).step_by(8) { sequence.argument(argument, 0, readback.address()).map_err(invalid)?; }
                     }
                 }
@@ -522,8 +521,8 @@ impl<'a> Binding<'a> {
                     let recipe = rounds.model.schema().recipe().map_err(invalid)?;
                     let mut row = 0;
                     for i in 0..batch.len() {
-                        let index = if round.verify { bank(COLUMN_BANK)?.sub((i*8) as u64,8).map_err(invalid)? }
-                            else { readback.sub((IDENTITY*8) as u64,8).map_err(invalid)? };
+                        let index = if round.verify { bank(COLUMN_BANK).sub((i*8) as u64,8) }
+                            else { readback.sub((IDENTITY*8) as u64,8) };
                         let emit = |sequence: &mut gpu::program::Sequence<'_>, c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| -> gpu::Result<()> {
                             qwen3_5::commands::record(&c, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
                             for argument in [0,432] { sequence.argument(argument, 0, readback.address())?; }
@@ -531,16 +530,16 @@ impl<'a> Binding<'a> {
                         };
                         if round.verify {
                             qwen3_5::tensor::embedding(&recipe,spec.program,1,4,3,1,4,index,
-                                readback.sub(((RECURRENT_TABLE+3*i)*8) as u64,24).map_err(invalid)?,
-                                bank(RECURRENT_BANK)?.sub((i*8) as u64,8).map_err(invalid)?, &mut |c| emit(sequence, c)).map_err(invalid)?;
+                                readback.sub(((RECURRENT_TABLE+3*i)*8) as u64,24),
+                                bank(RECURRENT_BANK).sub((i*8) as u64,8), &mut |c| emit(sequence, c)).map_err(invalid)?;
                             sequence.argument(216, 0, readback.address()).map_err(invalid)?;
                         }
                         if round.work[i].position + round.work[i].count >= round.prompt[i] {
                             let first = if round.verify { row } else { i };
                             let count = if round.verify { round.work[i].count as usize } else { 1 };
                             qwen3_5::tensor::embedding(&recipe,spec.program,1,4,count as u32,1,4,index,
-                                readback.sub((first*8) as u64,(count*8) as u64).map_err(invalid)?,
-                                bank(NEXT_BANK)?.sub((i*8) as u64,8).map_err(invalid)?, &mut |c| emit(sequence, c)).map_err(invalid)?;
+                                readback.sub((first*8) as u64,(count*8) as u64),
+                                bank(NEXT_BANK).sub((i*8) as u64,8), &mut |c| emit(sequence, c)).map_err(invalid)?;
                             if round.verify {
                                 sequence.argument(216, (1 + ARGUMENTS*i + 4) as u16, arguments[ARGUMENTS*i + 4]).map_err(invalid)?;
                                 sequence.argument(664, (1 + ARGUMENTS*i + 5) as u16, arguments[ARGUMENTS*i + 5]).map_err(invalid)?;
@@ -550,7 +549,7 @@ impl<'a> Binding<'a> {
                     }
                 }
             }
-            let identity = || readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64).map_err(invalid);
+            let identity = || readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64);
             let stride = rounds.metadata.layout.draft_bytes();
             let mut snapshots = 0;
             let mut index_offset = METADATA * 8 + 2 * ROWS * stride;
@@ -558,7 +557,7 @@ impl<'a> Binding<'a> {
             for (i, w) in batch.iter().enumerate() {
                 if round.pass(i, true) {
                     let end = round.work[i].position + round.work[i].count + u32::from(round.pass(i, false));
-                    let indices = readback.sub(index_offset as u64, u64::from(end) * 4).map_err(invalid)?;
+                    let indices = readback.sub(index_offset as u64, u64::from(end) * 4);
                     core::ptr::copy_nonoverlapping(round.assignments[i].slots().as_ptr(),
                         output.as_ptr().cast::<u8>().cast_mut().add(index_offset).cast::<u32>(), end as usize);
                     let operands = CopyOperands { source: indices.address(), destination: target.inputs.tables.indices.address(), bytes: end * 4 };
@@ -600,8 +599,8 @@ impl<'a> Binding<'a> {
                         });
                     }
                     if let Some(sequence) = sequence.as_mut() {
-                        let column = readback.sub(((COLUMN_BANK * ROWS + i) * 8) as u64, 8).map_err(invalid)?;
-                        let recurrent = readback.sub(((RECURRENT_BANK * ROWS + i) * 8) as u64, 8).map_err(invalid)?;
+                        let column = readback.sub(((COLUMN_BANK * ROWS + i) * 8) as u64, 8);
+                        let recurrent = readback.sub(((RECURRENT_BANK * ROWS + i) * 8) as u64, 8);
                         let spec = rounds.model.compiled().unique(qwen3_5::Op::Embedding).map_err(invalid)?;
                         let recipe = rounds.model.schema().recipe().map_err(invalid)?;
                         let emit = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, slot_source: bool| -> gpu::Result<()> {
@@ -609,10 +608,10 @@ impl<'a> Binding<'a> {
                             if slot_source { sequence.argument(216, 0, readback.address())?; }
                             sequence.argument(432, 0, readback.address())
                         };
-                        let metadata = readback.sub(first as u64, u64::from(variants) * stride as u64).map_err(invalid)?;
+                        let metadata = readback.sub(first as u64, u64::from(variants) * stride as u64);
                         qwen3_5::tensor::embedding(&recipe, spec.program, 1, (stride / 2) as u32, variants,
                             spec.launch_witness().0[0], (stride / 2) as u32,
-                            if round.verify { column } else { identity()? }, metadata, rounds.metadata.destination,
+                            if round.verify { column } else { identity() }, metadata, rounds.metadata.destination,
                             &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, false)).map_err(invalid)?;
                         let source = ARGUMENTS*i + 6 + usize::from(!prime);
                         sequence.argument(216, (1 + source) as u16, arguments[source]).map_err(invalid)?;
@@ -638,17 +637,17 @@ impl<'a> Binding<'a> {
                             let operands = *copy_cpu.add(count);
                             ports[count].write(sequence.copy(operands.source, operands.destination, operands.bytes, None).map_err(invalid)?);
                             if round.verify {
-                                let samples = readback.sub(first * 8, u64::from(input.count) * 8).map_err(invalid)?;
+                                let samples = readback.sub(first * 8, u64::from(input.count) * 8);
                                 qwen3_5::tensor::embedding(&recipe, spec.program, input.count, 2, input.count, 1, 4,
-                                    identity()?, samples, ids, &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, false)).map_err(invalid)?;
+                                    identity(), samples, ids, &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, false)).map_err(invalid)?;
                                 for (offset, argument) in [(216, 4), (440, 5), (664, 5)] {
                                     sequence.argument(offset, (1 + ARGUMENTS*i + argument) as u16, arguments[ARGUMENTS*i + argument]).map_err(invalid)?;
                                 }
                             } else if input.position + input.count >= round.prompt[i] {
-                                let sample = readback.sub((i * 8) as u64, 8).map_err(invalid)?;
-                                let destination = ids.sub(u64::from(input.count - 1) * 4, 4).map_err(invalid)?;
+                                let sample = readback.sub((i * 8) as u64, 8);
+                                let destination = ids.sub(u64::from(input.count - 1) * 4, 4);
                                 qwen3_5::tensor::embedding(&recipe, spec.program, 1, 2, 1, 1, 4,
-                                    identity()?, sample, destination,
+                                    identity(), sample, destination,
                                     &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, true)).map_err(invalid)?;
                                 sequence.argument(0, (1 + ARGUMENTS*i + 8) as u16, arguments[ARGUMENTS*i + 8]).map_err(invalid)?;
                             }
@@ -658,9 +657,9 @@ impl<'a> Binding<'a> {
                                 column, previous_hidden.unwrap(), hidden, &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, false)).map_err(invalid)?;
                             sequence.argument(664, (1 + ARGUMENTS*i + 5) as u16, arguments[ARGUMENTS*i + 5]).map_err(invalid)?;
                             let rows = if round.work[i].count > 16 { 1 } else { round.work[i].count };
-                            let samples = readback.sub(((PRIME_BANK + i) * ROWS * 8) as u64, u64::from(rows) * 8).map_err(invalid)?;
+                            let samples = readback.sub(((PRIME_BANK + i) * ROWS * 8) as u64, u64::from(rows) * 8);
                             qwen3_5::tensor::embedding(&recipe, spec.program, 1, 2, rows, 1, 4,
-                                if rows == 1 { identity()? } else { column }, samples, ids,
+                                if rows == 1 { identity() } else { column }, samples, ids,
                                 &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, true)).map_err(invalid)?;
                             if round.work[i].count <= 16 { sequence.argument(664, (1 + ARGUMENTS*i + 5) as u16, arguments[ARGUMENTS*i + 5]).map_err(invalid)?; }
                         }

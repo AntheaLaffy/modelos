@@ -24,7 +24,7 @@ impl<'a> Scratch<'a> {
     /// A buffer operand the composer resolved inside this arena.
     pub fn at(&self, r: &modelos_core::model::graph::Resolved) -> Result<MappedRange<'a>> {
         let offset = r.value.checked_sub(self.range.address()).ok_or(Error::Bounds)?;
-        self.range.sub(offset, r.bytes)
+        Ok(self.range.sub(offset, r.bytes))
     }
     pub fn get(&self, b: B) -> Result<MappedRange<'a>> {
         match b {

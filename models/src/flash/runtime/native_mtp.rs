@@ -147,8 +147,8 @@ impl<'a> NativeMtpInput<'a> {
         let position = window.inputs().position_at(row)?;
         let residual = window.inputs().residual()?;
         let stride = residual.bytes() / u64::from(rows);
-        let residual = residual.sub(u64::from(row) * stride, stride)?;
-        let token = window.head_buffer(arch::decode_head_buffer::IDS)?.sub(u64::from(row) * 4, 4)?;
+        let residual = residual.sub(u64::from(row) * stride, stride);
+        let token = window.head_buffer(arch::decode_head_buffer::IDS)?.sub(u64::from(row) * 4, 4);
         Ok((position, Self { residual, token }))
     }
 }
@@ -246,19 +246,19 @@ impl<'a> NativeMtpFrame<'a> {
         &self.graph
     }
     pub fn arena(&self) -> Result<MappedRange<'a>> {
-        self.device.sub(self.layout.arena.offset, self.layout.arena.bytes).map_err(Error::from)
+        Ok(self.device.sub(self.layout.arena.offset, self.layout.arena.bytes))
     }
     pub fn counter_copy(&self) -> Result<[modelos_core::gpu::program::CopyOperands; 1]> {
         Ok([modelos_core::gpu::program::CopyOperands {
-            source: self.host.sub(self.layout.zero.offset, self.layout.zero.bytes)?.address(),
-            destination: self.device.sub(self.layout.counter.offset, self.layout.counter.bytes)?.address(),
+            source: self.host.sub(self.layout.zero.offset, self.layout.zero.bytes).address(),
+            destination: self.device.sub(self.layout.counter.offset, self.layout.counter.bytes).address(),
             bytes: 4,
         }])
     }
     pub fn chain_input(&self) -> Result<NativeMtpInput<'a>> {
         Ok(NativeMtpInput {
-            residual: self.device.sub(self.layout.next_residual.offset, self.layout.next_residual.bytes)?,
-            token: self.device.sub(self.layout.next_token.offset, self.layout.next_token.bytes)?,
+            residual: self.device.sub(self.layout.next_residual.offset, self.layout.next_residual.bytes),
+            token: self.device.sub(self.layout.next_token.offset, self.layout.next_token.bytes),
         })
     }
     /// Stage all possible accepted-prefix positions, before the GPU chooses one.
@@ -274,17 +274,17 @@ impl<'a> NativeMtpFrame<'a> {
         for (row, record) in cells.chunks_exact_mut(self.layout.heads as usize + 5).enumerate() {
             V::write_mtp_records(record, &[0], position + row as u32, self.layout.heads);
         }
-        self.host.sub(span.offset, span.bytes).map_err(Error::from)
+        Ok(self.host.sub(span.offset, span.bytes))
     }
     pub(in crate::flash) fn records(&self) -> Result<MappedRange<'a>> {
-        self.host.sub(self.layout.records.offset, self.layout.records.bytes).map_err(Error::from)
+        Ok(self.host.sub(self.layout.records.offset, self.layout.records.bytes))
     }
     /// Use the admitted CPU token for a known-input row; the raw hidden
     /// source is still the actual target/previous-draft residual.
     pub fn seed_input(&self, residual: MappedRange<'a>) -> Result<NativeMtpInput<'a>> {
         Ok(NativeMtpInput {
             residual,
-            token: self.host.sub(self.layout.records.offset, 4)?,
+            token: self.host.sub(self.layout.records.offset, 4),
         })
     }
     pub fn places<'p, 'image>(
@@ -294,9 +294,8 @@ impl<'a> NativeMtpFrame<'a> {
         input: NativeMtpInput<'a>,
     ) -> Result<NativeMtpPlaces<'p, 'a>> {
         let input = NativeMtpInput {
-            residual: input.residual.head(u64::from(self.layout.wide) * 4)
-                .map_err(|_| Error::Invalid)?,
-            token: input.token.head(4).map_err(|_| Error::Invalid)?,
+            residual: input.residual.head(u64::from(self.layout.wide) * 4),
+            token: input.token.head(4),
         };
         let mut tensors = [model.draft_tensor(0, operands)?; 10];
         for (i, tensor) in tensors.iter_mut().enumerate().skip(1) {
@@ -343,16 +342,16 @@ impl Places for NativeMtpPlaces<'_, '_> {
         let r = match role {
             V::MTP_NEXT_TOKENS => self.input.token,
             V::MTP_RESIDUAL => self.input.residual,
-            V::MTP_BOUNDS => f.host.sub(l.bounds.offset, l.bounds.bytes)?,
-            V::MTP_MMQ_FIXUP => f.device.sub(l.fixup.offset, l.fixup.bytes)?,
-            V::NATIVE_MTP_IDS => f.device.sub(l.ids.offset, l.ids.bytes)?,
-            V::NATIVE_MTP_ROW => f.host.sub(l.row.offset, l.row.bytes)?,
-            V::NATIVE_WINDOW_STEPS => f.host.sub(l.records.offset + 4, 16)?,
-            V::NATIVE_WINDOW_POSITIONS => f.host.sub(l.records.offset + 20, u64::from(l.heads) * 4)?,
-            V::NATIVE_MTP_NEXT_RESIDUAL => f.device.sub(l.next_residual.offset, l.next_residual.bytes)?,
-            V::NATIVE_MTP_NEXT_TOKEN => f.device.sub(l.next_token.offset, l.next_token.bytes)?,
-            V::NATIVE_MTP_OUTPUT => f.host.sub(l.proposals.offset + u64::from(f.output) * 4, 4)?,
-            V::NATIVE_MTP_PROBABILITY => f.host.sub(l.probabilities.offset + u64::from(f.output) * 4, 4)?,
+            V::MTP_BOUNDS => f.host.sub(l.bounds.offset, l.bounds.bytes),
+            V::MTP_MMQ_FIXUP => f.device.sub(l.fixup.offset, l.fixup.bytes),
+            V::NATIVE_MTP_IDS => f.device.sub(l.ids.offset, l.ids.bytes),
+            V::NATIVE_MTP_ROW => f.host.sub(l.row.offset, l.row.bytes),
+            V::NATIVE_WINDOW_STEPS => f.host.sub(l.records.offset + 4, 16),
+            V::NATIVE_WINDOW_POSITIONS => f.host.sub(l.records.offset + 20, u64::from(l.heads) * 4),
+            V::NATIVE_MTP_NEXT_RESIDUAL => f.device.sub(l.next_residual.offset, l.next_residual.bytes),
+            V::NATIVE_MTP_NEXT_TOKEN => f.device.sub(l.next_token.offset, l.next_token.bytes),
+            V::NATIVE_MTP_OUTPUT => f.host.sub(l.proposals.offset + u64::from(f.output) * 4, 4),
+            V::NATIVE_MTP_PROBABILITY => f.host.sub(l.probabilities.offset + u64::from(f.output) * 4, 4),
             _ => return Err(Error::Invalid),
         };
         Ok((r.address(), r.bytes()))

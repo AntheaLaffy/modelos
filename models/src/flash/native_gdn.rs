@@ -217,14 +217,14 @@ impl super::Model<'_> {
                 layer: p.layer,
                 rows: group.rows,
                 bank: group.bank,
-                mixed: group.slice(p.mixed, u64::from(geometry.n) * 4)?,
-                qkv: group.slice(p.qkv, u64::from(channels) * 4)?,
-                z: group.slice(p.z, u64::from(geometry.zv) * 4)?,
+                mixed: group.slice(p.mixed, u64::from(geometry.n) * 4),
+                qkv: group.slice(p.qkv, u64::from(channels) * 4),
+                z: group.slice(p.z, u64::from(geometry.zv) * 4),
                 keep: p.keep,
-                convolved: group.slice(p.convolved, u64::from(channels) * 4)?,
-                gate: group.slice(p.gate, u64::from(geometry.hv) * 4)?,
-                beta: group.slice(p.beta, u64::from(geometry.hv) * 4)?,
-                output: group.slice(p.output, u64::from(geometry.zv) * 4)?,
+                convolved: group.slice(p.convolved, u64::from(channels) * 4),
+                gate: group.slice(p.gate, u64::from(geometry.hv) * 4),
+                beta: group.slice(p.beta, u64::from(geometry.hv) * 4),
+                output: group.slice(p.output, u64::from(geometry.zv) * 4),
             };
             self.native_gdn_phase_calls(&input, roles, phase, operands, sink)?;
         }
@@ -262,14 +262,14 @@ impl super::Model<'_> {
         let state = p.bank.range(address, n).map_err(|_| Error::Invalid)?;
         let at = weights.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
         let rows = u64::from(p.rows);
-        let mixed = p.mixed.head(rows * u64::from(g.n) * 4)?;
-        let qkv = p.qkv.head(rows * u64::from(channels) * 4)?;
-        let z = p.z.head(rows * u64::from(g.zv) * 4)?;
-        let keep = p.keep.map(|r| r.head(4)).transpose()?;
-        let h = p.convolved.head(rows * u64::from(channels) * 4)?;
-        let gate = p.gate.head(rows * u64::from(g.hv) * 4)?;
-        let beta = p.beta.head(rows * u64::from(g.hv) * 4)?;
-        let output = p.output.head(rows * u64::from(g.zv) * 4)?;
+        let mixed = p.mixed.head(rows * u64::from(g.n) * 4);
+        let qkv = p.qkv.head(rows * u64::from(channels) * 4);
+        let z = p.z.head(rows * u64::from(g.zv) * 4);
+        let keep = p.keep.map(|r| r.head(4));
+        let h = p.convolved.head(rows * u64::from(channels) * 4);
+        let gate = p.gate.head(rows * u64::from(g.hv) * 4);
+        let beta = p.beta.head(rows * u64::from(g.hv) * 4);
+        let output = p.output.head(rows * u64::from(g.zv) * 4);
 
         let ab = Ab {
             mixed: mixed.address(),

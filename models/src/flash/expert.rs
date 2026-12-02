@@ -94,13 +94,13 @@ impl<'image> Model<'image> {
         let rows = u64::from(p.rows);
         let entries = rows * u64::from(g.top_k);
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
-        let routed = p.routed.head(product(&[entries, u64::from(g.n), 4])?)?;
-        let slots = p.slots.head(entries * 4)?;
-        let weights = p.weights.head(entries * 4)?;
-        let shared = p.shared.head(product(&[rows, u64::from(g.n), 4])?)?;
-        let scalar = p.scalar.head(rows * 4)?;
-        let residual = p.residual.head(product(&[rows, u64::from(d), 4])?)?;
-        let injection = p.injection.head(product(&[rows, 8, 4])?)?;
+        let routed = p.routed.head(product(&[entries, u64::from(g.n), 4])?);
+        let slots = p.slots.head(entries * 4);
+        let weights = p.weights.head(entries * 4);
+        let shared = p.shared.head(product(&[rows, u64::from(g.n), 4])?);
+        let scalar = p.scalar.head(rows * 4);
+        let residual = p.residual.head(product(&[rows, u64::from(d), 4])?);
+        let injection = p.injection.head(product(&[rows, 8, 4])?);
 
         if let Some(next) = &p.next {
             let w = self
@@ -109,8 +109,8 @@ impl<'image> Model<'image> {
                 .tensor(next.layer, 0)
                 .map_err(|_| gpu::Error::Invalid)?;
             let norm = modelos_core::image::retained_range(operands, w.data, u64::from(d) * 4)?;
-            let scales = next.scales.head(product(&[rows, u64::from(g.hc), 4])?)?;
-            let normalized = next.normalized.head(product(&[rows, u64::from(d), 2])?)?;
+            let scales = next.scales.head(product(&[rows, u64::from(g.hc), 4])?);
+            let normalized = next.normalized.head(product(&[rows, u64::from(d), 2])?);
 
             let mut a = Args::new();
             for n in [
@@ -138,7 +138,7 @@ impl<'image> Model<'image> {
                 rows,
                 u64::from(g.n),
                 4,
-            ])?)?;
+            ])?);
 
             let mut a = Args::new();
             for n in [
@@ -194,13 +194,13 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Unsupported);
         } // original swiglu_pair binary
         let row = u64::from(p.rows);
-        let input = p.input.head(product(&[row, u64::from(g.n), 4])?)?;
-        let f16 = p.input_f16.head(product(&[row, u64::from(g.n), 2])?)?;
-        let gate = p.gate.head(product(&[row, u64::from(g.ff), 4])?)?;
-        let up = p.up.head(product(&[row, u64::from(g.ff), 4])?)?;
-        let hidden = p.hidden_f16.head(product(&[row, u64::from(g.ff), 2])?)?;
-        let out = p.output.head(product(&[row, u64::from(g.n), 4])?)?;
-        let scalar = p.scalar.head(row * 4)?;
+        let input = p.input.head(product(&[row, u64::from(g.n), 4])?);
+        let f16 = p.input_f16.head(product(&[row, u64::from(g.n), 2])?);
+        let gate = p.gate.head(product(&[row, u64::from(g.ff), 4])?);
+        let up = p.up.head(product(&[row, u64::from(g.ff), 4])?);
+        let hidden = p.hidden_f16.head(product(&[row, u64::from(g.ff), 2])?);
+        let out = p.output.head(product(&[row, u64::from(g.n), 4])?);
+        let scalar = p.scalar.head(row * 4);
         let w = weights
             .tensor(p.layer, 28)
             .map_err(|_| gpu::Error::Invalid)?;

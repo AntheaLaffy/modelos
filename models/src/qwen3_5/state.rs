@@ -206,11 +206,11 @@ impl Layout {
     ) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
         let rank = self.rank(schema, layer, Layer::GatedDelta)? as u64;
         Ok((
-            state.sub(rank * self.conv_layer, self.conv_layer)?,
+            state.sub(rank * self.conv_layer, self.conv_layer),
             state.sub(
                 self.recurrent_offset + (rank * self.recurrent_layer),
                 self.recurrent_layer,
-            )?,
+            ),
         ))
     }
     pub fn kv<'a>(
@@ -222,8 +222,8 @@ impl Layout {
         let rank = self.rank(schema, layer, Layer::Attention)? as u64;
         let at = self.kv_offset + ((rank * 2) * self.kv_plane);
         Ok((
-            state.sub(at, self.kv_plane)?,
-            state.sub(at + self.kv_plane, self.kv_plane)?,
+            state.sub(at, self.kv_plane),
+            state.sub(at + self.kv_plane, self.kv_plane),
         ))
     }
     pub fn convolution_histories<'a>(
@@ -233,18 +233,18 @@ impl Layout {
         state: MappedRange<'a>,
     ) -> Result<MappedRange<'a>> {
         let rank = self.rank(schema, layer, Layer::GatedDelta)? as u64;
-        state.sub(
+        Ok(state.sub(
             self.history_offset + (rank * self.history_layer),
             self.history_layer,
-        )
+        ))
     }
     pub fn mtp_kv<'a>(
         &self,
         state: MappedRange<'a>,
     ) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
         Ok((
-            state.sub(self.mtp_kv_offset, self.kv_plane)?,
-            state.sub(self.mtp_kv_offset + self.kv_plane, self.kv_plane)?,
+            state.sub(self.mtp_kv_offset, self.kv_plane),
+            state.sub(self.mtp_kv_offset + self.kv_plane, self.kv_plane),
         ))
     }
     /// True-target rows survive Step retirement for accepted-prefix promotion
@@ -257,7 +257,7 @@ impl Layout {
     ) -> Result<MappedRange<'a>> {
         let slot = self.canonical_slot(lease);
         let index = (slot as u64 * self.columns as u64) + column as u64;
-        state.sub(self.hidden_offset + index * self.hidden_row, self.hidden_row)
+        Ok(state.sub(self.hidden_offset + index * self.hidden_row, self.hidden_row))
     }
 }
 impl Model<'_, Hybrid<'_>> {
@@ -287,13 +287,13 @@ impl Model<'_, Hybrid<'_>> {
             let (conv, recurrent) = layout.gdn(self.schema(), layer, state)?;
             let history = layout.convolution_histories(self.schema(), layer, state)?;
             select(history.sub(u64::from(slot * layout.columns) * layout.conv_cell,
-                    u64::from(layout.columns) * layout.conv_cell)?,
-                conv.sub(u64::from(slot) * layout.conv_cell, layout.conv_cell)?, layout.columns, 0)?;
-            select(recurrent, recurrent.sub(u64::from(slot) * layout.recurrent_cell, layout.recurrent_cell)?,
+                    u64::from(layout.columns) * layout.conv_cell),
+                conv.sub(u64::from(slot) * layout.conv_cell, layout.conv_cell), layout.columns, 0)?;
+            select(recurrent, recurrent.sub(u64::from(slot) * layout.recurrent_cell, layout.recurrent_cell),
                 layout.recurrent_slots, 1)?;
         }
         let hidden = layout.mtp_hidden(state, lease, 0)?;
-        select(state.sub(hidden.address() - state.address(), u64::from(layout.columns) * layout.hidden_row)?,
+        select(state.sub(hidden.address() - state.address(), u64::from(layout.columns) * layout.hidden_row),
             hidden, layout.columns, 0)
     }
 }

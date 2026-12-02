@@ -82,12 +82,12 @@ impl<'image> Model<'image> {
         let down = tensor(2, wide, g.lr, 30)?;
         let up = tensor(3, g.lr, wide, 30)?;
         let rows = u64::from(p.rows);
-        let residual = p.residual.head(rows * u64::from(wide) * 4)?;
-        let low = p.low.head(rows * u64::from(g.lr) * 4)?;
-        let scales = p.scales.head(rows * u64::from(g.hc) * 4)?;
-        let mixed = p.mixed.head(rows * u64::from(g.n) * 4)?;
+        let residual = p.residual.head(rows * u64::from(wide) * 4);
+        let low = p.low.head(rows * u64::from(g.lr) * 4);
+        let scales = p.scales.head(rows * u64::from(g.hc) * 4);
+        let mixed = p.mixed.head(rows * u64::from(g.n) * 4);
         let partial_bytes = rows * u64::from(g.hc) * 2 * u64::from(g.lr + g.hc) * 4;
-        let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4)?;
+        let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4);
 
         let role = |key| {
             self.prompt()
@@ -143,8 +143,8 @@ impl<'image> Model<'image> {
         // sample_greedy_cluster's CUDA wrapper accepts these row bounds.
         let logits = p
             .logits
-            .head(u64::from(p.rows) * u64::from(p.vocabulary) * 4)?;
-        let ids = p.ids.head(u64::from(p.rows) * 4)?;
+            .head(u64::from(p.rows) * u64::from(p.vocabulary) * 4);
+        let ids = p.ids.head(u64::from(p.rows) * 4);
 
         let role = self
             .prompt()

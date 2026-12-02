@@ -82,10 +82,10 @@ impl<'image> Model<'image> {
             w.native,
             product(&[row_bytes, u64::from(w.ne1), 1])?,
         )?;
-        let tokens = p.tokens.sub(0, u64::from(rows) * 4)?;
+        let tokens = p.tokens.sub(0, u64::from(rows) * 4);
         let embeddings = p
             .embeddings
-            .sub(0, product(&[u64::from(rows), u64::from(g.n), 4])?)?;
+            .sub(0, product(&[u64::from(rows), u64::from(g.n), 4])?);
 
         let mut a = Args::new();
         a.word(w.kind);
@@ -111,10 +111,10 @@ impl<'image> Model<'image> {
         let wide = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
         let embeddings = p
             .embeddings
-            .sub(0, product(&[u64::from(rows), u64::from(g.n), 4])?)?;
+            .sub(0, product(&[u64::from(rows), u64::from(g.n), 4])?);
         let residual = p
             .residual
-            .sub(0, product(&[u64::from(rows), u64::from(wide), 4])?)?;
+            .sub(0, product(&[u64::from(rows), u64::from(wide), 4])?);
 
         let mut a = Args::new();
         a.wide(embeddings.address());
@@ -147,22 +147,22 @@ impl<'image> Model<'image> {
         let history = p.bank.range(canonical, bytes).map_err(|_| gpu::Error::Invalid)?;
         let rows = u64::from(p.rows);
         let nb = rows.min(128);
-        let input = p.input.sub(0, rows * n * 4)?;
-        let residual = p.residual.sub(0, rows * d * 4)?;
+        let input = p.input.sub(0, rows * n * 4);
+        let residual = p.residual.sub(0, rows * d * 4);
         let b = &p.buffers;
-        let bf = b.bf16.sub(0, nb * n * 2)?;
-        let low = b.low.map(|r| r.sub(0, nb * n * 2)).transpose()?;
-        let key = b.key.sub(0, nb * d * 4)?;
-        let query = b.query.sub(0, nb * d * 4)?;
-        let value = b.value.sub(0, nb * n * 4)?;
-        let gate = b.gate.sub(0, nb * u64::from(g.hc) * 4)?;
-        let gated = b.gated.sub(0, nb * d * 4)?;
+        let bf = b.bf16.sub(0, nb * n * 2);
+        let low = b.low.map(|r| r.sub(0, nb * n * 2));
+        let key = b.key.sub(0, nb * d * 4);
+        let query = b.query.sub(0, nb * d * 4);
+        let value = b.value.sub(0, nb * n * 4);
+        let gate = b.gate.sub(0, nb * u64::from(g.hc) * 4);
+        let gated = b.gated.sub(0, nb * d * 4);
 
         for first in (0..p.rows).step_by(128) {
             let count = (p.rows - first).min(128);
             let t = u64::from(count);
-            let emb = input.sub(u64::from(first) * n * 4, t * n * 4)?;
-            let hidden = residual.sub(u64::from(first) * d * 4, t * d * 4)?;
+            let emb = input.sub(u64::from(first) * n * 4, t * n * 4);
+            let hidden = residual.sub(u64::from(first) * d * 4, t * d * 4);
             let mut a = Args::new();
             for v in [
                 emb.address(),

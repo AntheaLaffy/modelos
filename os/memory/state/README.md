@@ -19,6 +19,8 @@ COW prefix sharing, GPU initialization or a second cache/allocator.
 
 KV views locate the first retained Mapping and project the owner's existing
 extent order. They do not rescan Object aliases or revalidate that internal layout.
+`MappedRange::sub` and `head` project constructed ranges directly, locating
+boundary extents by virtual address without walking prefixes or summing coverage.
 
 `PoolSource` adapts admission/release to that same pool and ObjectMemory table;
 it has no execution or polling callback. Initializing a fresh logical Version

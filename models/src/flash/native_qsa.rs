@@ -465,17 +465,17 @@ impl super::Model<'_> {
                 layer: p.layer,
                 rows: group.rows,
                 bank: group.bank,
-                key: group.slice(p.key, u64::from(g.idx_dim) * 4)?,
+                key: group.slice(p.key, u64::from(g.idx_dim) * 4),
                 query: group
-                    .slice(p.query, u64::from(g.idx_heads) * u64::from(g.idx_dim) * 4)?,
-                steps: group.slice(p.steps, 16)?,
-                positions: group.slice(p.positions, u64::from(g.idx_heads) * 4)?,
-                snapshot: group.slice(p.snapshot, tail)?,
-                scores: group.slice(p.scores, u64::from(pooled) * 4)?,
+                    .slice(p.query, u64::from(g.idx_heads) * u64::from(g.idx_dim) * 4),
+                steps: group.slice(p.steps, 16),
+                positions: group.slice(p.positions, u64::from(g.idx_heads) * 4),
+                snapshot: group.slice(p.snapshot, tail),
+                scores: group.slice(p.scores, u64::from(pooled) * 4),
                 ids: group.slice(
                     p.ids,
                     u64::from(g.index_capacity().ok_or(Error::Bounds)?) * 4,
-                )?,
+                ),
             };
             self.native_qsa_index_prefix(&p, [roles[0], roles[1], roles[2]], operands, sink)?;
             let raw = self.state().map_err(|_| Error::Invalid)?;
@@ -650,10 +650,10 @@ impl super::Model<'_> {
                     layer: p.layer,
                     rows: group.rows,
                     bank: group.bank,
-                    key: group.slice(p.key, width)?,
-                    value: group.slice(p.value, width)?,
-                    steps: group.slice(p.steps, 16)?,
-                    positions: group.slice(p.positions, u64::from(g.kv_heads) * 4)?,
+                    key: group.slice(p.key, width),
+                    value: group.slice(p.value, width),
+                    steps: group.slice(p.steps, 16),
+                    positions: group.slice(p.positions, u64::from(g.kv_heads) * 4),
                 },
                 roles,
                 operands,
@@ -786,9 +786,9 @@ impl super::Model<'_> {
         let g = self.geometry();
         let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
         let n = u64::from(vectors) * u64::from(g.head_dim) * 4;
-        let qg = p.query_gate.head(n * 2)?;
-        let positions = p.positions.head(u64::from(vectors) * 4)?;
-        let query = p.output.head(n)?;
+        let qg = p.query_gate.head(n * 2);
+        let positions = p.positions.head(u64::from(vectors) * 4);
+        let query = p.output.head(n);
 
         let norm = NormRope {
             input: qg.address(),
@@ -863,13 +863,13 @@ impl super::Model<'_> {
                 layer: p.layer,
                 rows: group.rows,
                 bank: group.bank,
-                query: group.slice(p.query, width)?,
-                query_gate: group.slice(p.query_gate, width * 2)?,
-                steps: group.slice(p.steps, 16)?,
-                ids: group.slice(p.ids, u64::from(capacity) * 4)?,
-                scratch: group.slice(p.scratch, scratch)?,
-                attention: group.slice(p.attention, width)?,
-                output: group.slice(p.output, width)?,
+                query: group.slice(p.query, width),
+                query_gate: group.slice(p.query_gate, width * 2),
+                steps: group.slice(p.steps, 16),
+                ids: group.slice(p.ids, u64::from(capacity) * 4),
+                scratch: group.slice(p.scratch, scratch),
+                attention: group.slice(p.attention, width),
+                output: group.slice(p.output, width),
             };
             // The original attention entry is compiled for HD256/G12.
             let raw = self.state().map_err(|_| Error::Invalid)?;

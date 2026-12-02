@@ -118,14 +118,14 @@ impl<'image> Model<'image> {
         let steps = p
             .positions
             .mapped
-            .head(product(&[u64::from(p.rows), 16])?)?;
+            .head(product(&[u64::from(p.rows), 16])?);
         let row = u64::from(p.rows);
         let qz = g.heads * g.head_dim;
         let kvw = g.kv_heads * g.head_dim;
         let iq = g.idx_heads * g.idx_dim;
         let b = &p.buffers;
         let matrix =
-            |r, cols, bytes| MappedRange::head(r, product(&[row, u64::from(cols), bytes])?);
+            |r, cols, bytes| Ok::<_, gpu::Error>(MappedRange::head(r, product(&[row, u64::from(cols), bytes])?));
         let mixed = matrix(b.mixed_f16, g.n, 2)?;
         let mixed_bf = matrix(b.mixed_bf16, g.n, 2)?;
         let low = if let Some(v) = b.mixed_low {
@@ -141,7 +141,7 @@ impl<'image> Model<'image> {
         let qi = matrix(b.index_query, iq, 4)?;
         let scores = b
             .scores
-            .head(product(&[256, u64::from(index.pooled_rows), 4])?)?;
+            .head(product(&[256, u64::from(index.pooled_rows), 4])?);
         let ids = matrix(b.ids, cap, 4)?;
         let attn = matrix(b.attention, qz, 4)?;
         let ah = matrix(b.attention_f16, qz, 2)?;
@@ -195,10 +195,10 @@ impl<'image> Model<'image> {
             self.projection_calls(&proj, sink)?;
         }
         let capacity = p.head_positions.bytes() / (u64::from(g.heads + g.kv_heads + g.idx_heads) * 4);
-        let query_positions = p.head_positions.head(capacity * u64::from(g.heads) * 4)?;
+        let query_positions = p.head_positions.head(capacity * u64::from(g.heads) * 4);
         let key_offset = query_positions.bytes();
-        let key_positions = p.head_positions.sub(key_offset, capacity * u64::from(g.kv_heads) * 4)?;
-        let index_positions = p.head_positions.sub(key_offset + key_positions.bytes(), capacity * u64::from(g.idx_heads) * 4)?;
+        let key_positions = p.head_positions.sub(key_offset, capacity * u64::from(g.kv_heads) * 4);
+        let index_positions = p.head_positions.sub(key_offset + key_positions.bytes(), capacity * u64::from(g.idx_heads) * 4);
         let role = |name| self.prompt().kernel_role(name).map_err(|_| gpu::Error::Invalid)?.ok_or(gpu::Error::Missing);
         let norm = role(native_qsa::norm_rope_key(true))?;
         let fwht_role = role(native_qsa::FWHT_KEY)?;

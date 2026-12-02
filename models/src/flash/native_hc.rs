@@ -224,21 +224,21 @@ impl Model<'_> {
         let norm = tensor(tensors.norm, wide, 1, 0)?;
         let down = tensor(tensors.down, wide, g.lr, 30)?;
         let up = tensor(tensors.up, g.lr, wide, 30)?;
-        let residual = p.residual.head(rows * u64::from(wide) * 4)?;
-        let low = p.low.head(rows * u64::from(g.lr) * 4)?;
-        let scales = p.scales.head(rows * u64::from(g.hc) * 4)?;
+        let residual = p.residual.head(rows * u64::from(wide) * 4);
+        let low = p.low.head(rows * u64::from(g.lr) * 4);
+        let scales = p.scales.head(rows * u64::from(g.hc) * 4);
         let (inject, injection) = match (tensors.inject, p.injection) {
             (Some(w), Some(out)) => (
                 Some(tensor(w, wide, g.hc, 30)?),
-                Some(out.head(rows * u64::from(g.hc) * 4)?),
+                Some(out.head(rows * u64::from(g.hc) * 4)),
             ),
             (None, Some(unused)) => (None, Some(unused)),
             (None, None) => (None, None),
             _ => return Err(Error::Invalid),
         };
-        let mixed = p.mixed.head(rows * u64::from(g.n) * 4)?;
+        let mixed = p.mixed.head(rows * u64::from(g.n) * 4);
         let partial_bytes = rows * u64::from(g.hc) * 2 * u64::from(g.lr + g.hc) * 4;
-        let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4)?;
+        let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4);
         let mut args = [Row::default(); MAX_ROWS];
         for (i, a) in args[..p.rows as usize].iter_mut().enumerate() {
             let row = i as u64;
@@ -339,9 +339,9 @@ impl Model<'_> {
         down_key(p.rows)?;
         let g = self.geometry();
         let bytes = u64::from(p.rows) * u64::from(g.n) * 4;
-        let residual = p.residual.head(bytes * u64::from(g.hc))?;
-        let value = p.value.head(bytes)?;
-        let injection = p.injection.head(u64::from(p.rows) * u64::from(g.hc) * 4)?;
+        let residual = p.residual.head(bytes * u64::from(g.hc));
+        let value = p.value.head(bytes);
+        let injection = p.injection.head(u64::from(p.rows) * u64::from(g.hc) * 4);
 
         let role = self
             .prompt()

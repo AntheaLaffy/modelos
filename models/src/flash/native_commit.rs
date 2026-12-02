@@ -195,7 +195,7 @@ pub(in crate::flash) struct PleInput<'a> {
     pub records: MappedRange<'a>,
     pub snapshots: MappedRange<'a>,
 }
-fn records(r: MappedRange<'_>, rows: u32) -> Result<MappedRange<'_>> {
+fn records(r: MappedRange<'_>, rows: u32) -> MappedRange<'_> {
     r.sub(0, (u64::from(rows) + 2) * 4)
 }
 impl Model<'_> {
@@ -209,7 +209,7 @@ impl Model<'_> {
         let g = self.geometry();
         let channels = g.channels().ok_or(Error::Bounds)?;
         for group in groups.groups() {
-            let records = records(groups.commit_record(group, p.records)?, group.rows)?;
+            let records = records(groups.commit_record(group, p.records)?, group.rows);
             let w = self.prompt().weights();
             let raw = self.state().map_err(|_| Error::Invalid)?;
             let (canonical, bytes) =
@@ -219,12 +219,12 @@ impl Model<'_> {
             let offset = w.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
             let recurrent = u64::from(g.hv) * u64::from(g.s) * u64::from(g.s) * 4;
             let history_bytes = u64::from(channels) * u64::from(g.conv - 1) * 4;
-            let history = state.sub(offset, history_bytes)?;
-            let recurrence = state.sub(0, recurrent)?;
-            let qkv = group.slice(p.qkv, u64::from(channels) * 4)?;
-            let h = group.slice(p.convolved, u64::from(channels) * 4)?;
-            let gate = group.slice(p.gate, u64::from(g.hv) * 4)?;
-            let beta = group.slice(p.beta, u64::from(g.hv) * 4)?;
+            let history = state.sub(offset, history_bytes);
+            let recurrence = state.sub(0, recurrent);
+            let qkv = group.slice(p.qkv, u64::from(channels) * 4);
+            let h = group.slice(p.convolved, u64::from(channels) * 4);
+            let gate = group.slice(p.gate, u64::from(g.hv) * 4);
+            let beta = group.slice(p.beta, u64::from(g.hv) * 4);
 
             // One actual retained layer per launch. A stride never asserts that
             // other independently charged layer arenas are contiguous with this one.
@@ -269,7 +269,7 @@ impl Model<'_> {
     ) -> Result<()> {
         let g = self.geometry();
         for group in groups.groups() {
-            let records = records(groups.commit_record(group, p.records)?, group.rows)?;
+            let records = records(groups.commit_record(group, p.records)?, group.rows);
             let w = self.prompt().weights();
             let raw = self.state().map_err(|_| Error::Invalid)?;
             let s = crate::flash::state::qsa_layer(raw, p.layer / g.attention_interval)
@@ -281,8 +281,8 @@ impl Model<'_> {
             let pooled = group.bank.range(s.running.pooled, u64::from(s.running.pooled_rows) * width * 4)
                 .map_err(|_| Error::Invalid)?;
             let block_positions = group.bank.range(s.running.block_position, 4).map_err(|_| Error::Invalid)?;
-            let key = group.slice(p.key, width * 4)?;
-            let snapshot = p.snapshot.sub(u64::from(group.first) * tail_bytes, tail_bytes)?;
+            let key = group.slice(p.key, width * 4);
+            let snapshot = p.snapshot.sub(u64::from(group.first) * tail_bytes, tail_bytes);
             let t = w.tensor(p.layer, 25).map_err(|_| Error::Invalid)?;
             let gamma = modelos_core::image::retained_range(operands, t.data, width * 4)?;
             let rot = self.rotary().map_err(|_| Error::Invalid)?;
@@ -335,12 +335,12 @@ impl Model<'_> {
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         for group in groups.groups() {
-            let records = records(groups.commit_record(group, p.records)?, group.rows)?;
+            let records = records(groups.commit_record(group, p.records)?, group.rows);
             let raw = self.state().map_err(|_| Error::Invalid)?;
             let (canonical, bytes) =
                 crate::flash::state::ple_history(raw).map_err(|_| Error::Invalid)?;
             let history = group.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
-            let snapshots = group.slice(p.snapshots, bytes)?;
+            let snapshots = group.slice(p.snapshots, bytes);
 
             let args = CopyIndexed {
                 output: history.address(),

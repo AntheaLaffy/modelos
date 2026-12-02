@@ -45,11 +45,11 @@ impl<'a, 'image> DeclaredGroups<'a, 'image> {
         let capacity = rows * g.top_k;
         let entries = u64::from(capacity);
         let tables = GroupTables {
-            pointers: tables.pointers.head(u64::from(capacity) * 8)?,
-            starts: tables.starts.head((u64::from(capacity) + 1) * 4)?,
-            counts: tables.counts.head(4)?,
-            tokens: tables.tokens.head(entries * 4)?,
-            destinations: tables.destinations.head(entries * 4)?,
+            pointers: tables.pointers.head(u64::from(capacity) * 8),
+            starts: tables.starts.head((u64::from(capacity) + 1) * 4),
+            counts: tables.counts.head(4),
+            tokens: tables.tokens.head(entries * 4),
+            destinations: tables.destinations.head(entries * 4),
         };
         if tables.pointers.address() & 7 != 0
             || [
@@ -107,13 +107,13 @@ impl<'image> Model<'image> {
         let down_role = role(down)?;
         let mixed = work
             .mixed
-            .head(crate::flash::native_mmvq::q8_bytes(f.n, groups.rows)?)?;
+            .head(crate::flash::native_mmvq::q8_bytes(f.n, groups.rows)?);
         let hidden = work
             .hidden
-            .head(crate::flash::native_mmvq::q8_bytes(f.ff, groups.rows)? * 10)?;
+            .head(crate::flash::native_mmvq::q8_bytes(f.ff, groups.rows)? * 10);
         let output = work
             .output
-            .head(u64::from(groups.rows) * 10 * u64::from(f.n) * 4)?;
+            .head(u64::from(groups.rows) * 10 * u64::from(f.n) * 4);
         if (mixed.address() | hidden.address()) & 3 != 0 || output.address() & 3 != 0 {
             return Err(Error::Invalid);
         }

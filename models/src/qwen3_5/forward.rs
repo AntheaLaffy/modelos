@@ -118,7 +118,7 @@ impl Wave<'_, '_> {
     }
     fn stage_state(&self, o: &[Resolved]) -> Result<MappedRange<'_>> {
         let state = o.iter().find(|r| r.kind == modelos_core::model::graph::Operand::STATE);
-        state.map_or(Ok(self.state), |r| self.state.sub(r.value - self.state.address(), r.bytes))
+        Ok(state.map_or(self.state, |r| self.state.sub(r.value - self.state.address(), r.bytes)))
     }
     fn recipe_stage(&self, name: &[u8], layer: u32, scratch: &Scratch<'_>, o: &[Resolved], sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
         let l = &self.layers[layer as usize];

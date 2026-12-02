@@ -63,28 +63,28 @@ impl<'image> Model<'image> {
         let row = u64::from(p.rows);
         let b = &p.buffers;
         let extent = |cols: u32, bytes: u64| product(&[row, u64::from(cols), bytes]);
-        let mixed_bf = b.mixed_bf16.head(extent(g.n, 2)?)?;
-        let mixed_f16 = b.mixed_f16.head(extent(g.n, 2)?)?;
+        let mixed_bf = b.mixed_bf16.head(extent(g.n, 2)?);
+        let mixed_f16 = b.mixed_f16.head(extent(g.n, 2)?);
         let low = if let Some(r) = b.mixed_low {
-            Some(r.head(extent(g.n, 2)?)?)
+            Some(r.head(extent(g.n, 2)?))
         } else {
             None
         };
-        let qkv = b.qkv.head(extent(channels, 4)?)?;
-        let z = b.z.head(extent(g.zv, 4)?)?;
+        let qkv = b.qkv.head(extent(channels, 4)?);
+        let z = b.z.head(extent(g.zv, 4)?);
         let ab =
-            b.ab.head(extent(g.hv.checked_mul(2).ok_or(gpu::Error::Bounds)?, 4)?)?;
-        let gate = b.gate.head(extent(g.hv, 4)?)?;
-        let beta = b.beta.head(extent(g.hv, 4)?)?;
-        let hbuf = b.convolved.head(extent(channels, 4)?)?;
-        let y = b.value.head(extent(g.zv, 4)?)?;
-        let yh = b.value_f16.head(extent(g.zv, 2)?)?;
-        let out = b.output.head(extent(g.n, 4)?)?;
+            b.ab.head(extent(g.hv.checked_mul(2).ok_or(gpu::Error::Bounds)?, 4)?);
+        let gate = b.gate.head(extent(g.hv, 4)?);
+        let beta = b.beta.head(extent(g.hv, 4)?);
+        let hbuf = b.convolved.head(extent(channels, 4)?);
+        let y = b.value.head(extent(g.zv, 4)?);
+        let yh = b.value_f16.head(extent(g.zv, 2)?);
+        let out = b.output.head(extent(g.n, 4)?);
         let nb = p.rows.min(2048).div_ceil(32);
         let plane = product(&[u64::from(nb), u64::from(g.hv), 32, 32, 4])?;
         let chunk_bytes = product(&[u64::from(nb), u64::from(g.hv), 2 * 32 * 32 + 32, 4])?;
         let chunks = if p.rows >= 128 {
-            Some(b.chunks.ok_or(gpu::Error::Missing)?.head(chunk_bytes)?)
+            Some(b.chunks.ok_or(gpu::Error::Missing)?.head(chunk_bytes))
         } else {
             None
         };
@@ -130,7 +130,7 @@ impl<'image> Model<'image> {
             high: mixed_bf,
             low,
         };
-        let beta_out = ab.sub(u64::from(g.hv) * 4, ab.bytes() - u64::from(g.hv) * 4)?;
+        let beta_out = ab.sub(u64::from(g.hv) * 4, ab.bytes() - u64::from(g.hv) * 4);
         {
             for p in [
                 projection(8, g.n, channels, native(mixed_f16), qkv),

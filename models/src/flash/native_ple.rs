@@ -158,11 +158,11 @@ impl<'image> Model<'image> {
                 &Buffers {
                     rows: group.rows,
                     bank: group.bank,
-                    input: group.slice(p.input, n)?,
-                    residual: group.slice(p.residual, d)?,
-                    key: group.slice(p.key, d)?,
-                    value: group.slice(p.value, n)?,
-                    snapshots: group.slice(p.snapshots, history)?,
+                    input: group.slice(p.input, n),
+                    residual: group.slice(p.residual, d),
+                    key: group.slice(p.key, d),
+                    value: group.slice(p.value, n),
+                    snapshots: group.slice(p.snapshots, history),
                     ..*p
                 },
                 operands,
@@ -197,16 +197,16 @@ impl<'image> Model<'image> {
         let (canonical, history_bytes) =
             crate::flash::state::ple_history(schema).map_err(|_| Error::Invalid)?;
         let history = p.bank.range(canonical, history_bytes).map_err(|_| Error::Invalid)?;
-        let input = p.input.sub(0, rows * n * 4)?;
-        let residual = p.residual.sub(0, rows * d * 4)?;
-        let key = p.key.sub(0, rows * d * 4)?;
-        let value = p.value.sub(0, rows * n * 4)?;
-        let key_norm = p.key_norm.sub(0, d * 4)?;
-        let normalized = p.normalized.sub(0, d * 4)?;
-        let gate = p.gate.sub(0, u64::from(g.hc) * 4)?;
-        let gated = p.gated.sub(0, d * 4)?;
-        let conv = p.conv.sub(0, d * 4)?;
-        let snapshots = p.snapshots.sub(0, rows * history_bytes)?;
+        let input = p.input.sub(0, rows * n * 4);
+        let residual = p.residual.sub(0, rows * d * 4);
+        let key = p.key.sub(0, rows * d * 4);
+        let value = p.value.sub(0, rows * n * 4);
+        let key_norm = p.key_norm.sub(0, d * 4);
+        let normalized = p.normalized.sub(0, d * 4);
+        let gate = p.gate.sub(0, u64::from(g.hc) * 4);
+        let gated = p.gated.sub(0, d * 4);
+        let conv = p.conv.sub(0, d * 4);
+        let snapshots = p.snapshots.sub(0, rows * history_bytes);
 
         let role = |key| {
             self.prompt()

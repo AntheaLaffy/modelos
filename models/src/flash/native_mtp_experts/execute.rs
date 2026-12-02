@@ -86,19 +86,19 @@ impl<'image> Model<'image> {
         let pool = modelos_core::image::retained_range(operands, w.data, u64::from(w.ne0))?;
         let hits = u64::from(layout.hits);
         let blocks = u64::from(p.rows) * u64::from(EMBEDDING / 32);
-        let mixed = p.mixed.head(u64::from(p.rows) * u64::from(EMBEDDING) * 4)?;
-        let ids = p.ids.head(hits * 4)?;
+        let mixed = p.mixed.head(u64::from(p.rows) * u64::from(EMBEDDING) * 4);
+        let ids = p.ids.head(hits * 4);
         let t = GroupTables {
-            pointers: p.tables.pointers.head(hits * 8)?,
-            starts: p.tables.starts.head((hits + 1) * 4)?,
-            counts: p.tables.counts.head(8)?,
-            tokens: p.tables.tokens.head(hits * 4)?,
-            destinations: p.tables.destinations.head(hits * 4)?,
+            pointers: p.tables.pointers.head(hits * 8),
+            starts: p.tables.starts.head((hits + 1) * 4),
+            counts: p.tables.counts.head(8),
+            tokens: p.tables.tokens.head(hits * 4),
+            destinations: p.tables.destinations.head(hits * 4),
         };
-        let input = p.input_blocks.head(blocks * 34)?;
-        let scales = p.input_scales.head(blocks * 4)?;
-        let scratch = p.scratch.head(layout.bytes)?;
-        let parts = p.parts.head(hits * u64::from(EMBEDDING) * 4)?;
+        let input = p.input_blocks.head(blocks * 34);
+        let scales = p.input_scales.head(blocks * 4);
+        let scratch = p.scratch.head(layout.bytes);
+        let parts = p.parts.head(hits * u64::from(EMBEDDING) * 4);
         if (pool.address() | t.pointers.address() | scratch.address()) & 7 != 0
             || [
                 mixed,

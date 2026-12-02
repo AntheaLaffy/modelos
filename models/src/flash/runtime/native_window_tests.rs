@@ -219,7 +219,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         for known in [None, Some(false), Some(true)] {
                             let mut seeds = [None; crate::flash::runtime::MAX_WINDOW];
                             let token = known.filter(|k| *k).map(|_| 29);
-                            seeds[0] = Some((window.inputs().residual().unwrap().sub(0,4).unwrap(), token));
+                            seeds[0] = Some((window.inputs().residual().unwrap().sub(0,4), token));
                             unsafe { window.targets[0].get().write(37); }
                             unsafe { window.prepare_acceptance(known, seeds) };
                             let declaration = unsafe { &*window.acceptance };

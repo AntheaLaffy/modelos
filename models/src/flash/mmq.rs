@@ -182,19 +182,19 @@ impl<'image> Model<'image> {
             product(&[u64::from(experts), plan.expert_bytes])?
                 .checked_add(readable_tail)
                 .ok_or(gpu::Error::Bounds)?,
-        )?;
-        let xq = buffers.quantized.head(q8_bytes(total, w_cols)?)?;
-        let bounds = buffers.bounds.head((u64::from(experts) + 1) * 4)?;
-        let ids = buffers.identity.head(u64::from(total) * 4)?;
+        );
+        let xq = buffers.quantized.head(q8_bytes(total, w_cols)?);
+        let bounds = buffers.bounds.head((u64::from(experts) + 1) * 4);
+        let ids = buffers.identity.head(u64::from(total) * 4);
         let out = buffers
             .output
-            .head(product(&[u64::from(total), u64::from(w_rows), 4])?)?;
+            .head(product(&[u64::from(total), u64::from(w_rows), 4])?);
         let fixup = if plan.fixup {
             Some(
                 buffers
                     .fixup
                     .ok_or(gpu::Error::Missing)?
-                    .head(plan.fixup_bytes)?,
+                    .head(plan.fixup_bytes),
             )
         } else {
             None

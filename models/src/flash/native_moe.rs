@@ -134,7 +134,7 @@ impl super::Model<'_> {
             .ok_or(Error::Missing)?;
         let row = u64::from(g.experts) * 4;
         let args = ResidentPlan {
-            ids: p.ids.head(u64::from(entries) * 4)?.address(),
+            ids: p.ids.head(u64::from(entries) * 4).address(),
             entries,
             top_k: g.top_k,
             residency: live.residency.va + u64::from(p.layer) * row,
@@ -391,8 +391,8 @@ impl super::Model<'_> {
     ) -> Result<()> {
         let bytes = super::native_mmvq::q8_bytes(p.inputs, p.rows)?;
         let elements = u64::from(p.inputs) * u64::from(p.rows);
-        let input = p.input.head(elements * 4)?;
-        let output = p.output.head(bytes)?;
+        let input = p.input.head(elements * 4);
+        let output = p.output.head(bytes);
 
         let role = self
             .prompt()

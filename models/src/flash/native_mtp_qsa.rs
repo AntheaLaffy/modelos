@@ -64,10 +64,10 @@ impl<'image> Model<'image> {
         let g = self.geometry();
         let options = self.prompt().weights().draft_options().ok_or(Error::Missing)?;
         let width = g.kv_heads * g.head_dim;
-        let key = p.key.head(u64::from(p.rows) * u64::from(width) * 4)?;
-        let value = p.value.head(key.bytes())?;
-        let positions = p.positions.head(u64::from(p.rows) * u64::from(g.kv_heads) * 4)?;
-        let steps = p.steps.head(u64::from(p.rows) * 16)?;
+        let key = p.key.head(u64::from(p.rows) * u64::from(width) * 4);
+        let value = p.value.head(key.bytes());
+        let positions = p.positions.head(u64::from(p.rows) * u64::from(g.kv_heads) * 4);
+        let steps = p.steps.head(u64::from(p.rows) * 16);
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let pool = super::state::draft_pool(raw).map_err(|_| Error::Invalid)?;
         let [keys, values, key_scale, value_scale, pages] = self.mtp_bank_ranges(p.bank)?;
@@ -115,18 +115,18 @@ impl<'image> Model<'image> {
         let value_scale = p.bank.range(s.value_scale, pool_bytes / 32).map_err(|_| Error::Invalid)?;
         let pages = p.bank.range(s.page_table_va, u64::from(s.logical_pages) * 4).map_err(|_| Error::Invalid)?;
         let n = u64::from(g.heads) * u64::from(g.head_dim) * 4;
-        let query_gate = p.query_gate.head(n * 2)?;
-        let positions = p.positions.head(u64::from(g.heads) * 4)?;
-        let query = p.query.head(n)?;
-        let steps = p.steps.head(16)?;
-        let ids = p.ids.head(u64::from(p.capacity) * 4)?;
+        let query_gate = p.query_gate.head(n * 2);
+        let positions = p.positions.head(u64::from(g.heads) * 4);
+        let query = p.query.head(n);
+        let steps = p.steps.head(16);
+        let ids = p.ids.head(u64::from(p.capacity) * 4);
         let chunks = p.capacity.div_ceil(64);
         let stride = native_qsa::attention_scratch_floats(g.heads, g.head_dim, p.capacity)?;
         let scratch = p
             .scratch
-            .head(stride.checked_mul(4).ok_or(Error::Bounds)?)?;
-        let attention = p.attention.head(n)?;
-        let output = p.output.head(n)?;
+            .head(stride.checked_mul(4).ok_or(Error::Bounds)?);
+        let attention = p.attention.head(n);
+        let output = p.output.head(n);
 
         let role = |k| {
             self.prompt()

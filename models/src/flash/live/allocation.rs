@@ -154,8 +154,7 @@ impl WindowPortsLayout {
         {
             return Err(Error::Invalid);
         }
-        let mapped = mapped.head(self.storage.size() as u64)
-            .map_err(|_| Error::Invalid)?;
+        let mapped = mapped.head(self.storage.size() as u64);
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
         let table = cpu.as_mut_ptr().add(self.residency.at).cast::<i32>();
         for layer in 0..self.layers {

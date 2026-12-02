@@ -127,17 +127,17 @@ impl<'image> Model<'image> {
         let vocabulary = modelos_core::image::retained_range(operands, vocab.data, u64::from(vocab.ne0) * 4)?;
         let rows = u64::from(p.rows);
         let stride = u64::from(g.n) * u64::from(g.hc);
-        let logits = p.logits.head(rows * u64::from(vocab.ne0) * 4)?;
-        let ids = p.ids.head(rows * 4)?;
-        let probabilities = p.probabilities.head(rows * 4)?;
-        let scratch = p.scratch.head(rows * TOP_ROW_BYTES)?;
-        let residual = p.residual.head(rows * stride * 4)?;
-        let row = p.row.head(4)?;
-        let next_residual = p.next_residual.head(stride * 4)?;
-        let next_token = p.next_token.head(4)?;
+        let logits = p.logits.head(rows * u64::from(vocab.ne0) * 4);
+        let ids = p.ids.head(rows * 4);
+        let probabilities = p.probabilities.head(rows * 4);
+        let scratch = p.scratch.head(rows * TOP_ROW_BYTES);
+        let residual = p.residual.head(rows * stride * 4);
+        let row = p.row.head(4);
+        let next_residual = p.next_residual.head(stride * 4);
+        let next_token = p.next_token.head(4);
         let output_bytes = (u64::from(p.draft) + 1) * 4;
-        let output = p.output.head(output_bytes)?;
-        let output_probability = p.output_probability.head(output_bytes)?;
+        let output = p.output.head(output_bytes);
+        let output_probability = p.output_probability.head(output_bytes);
 
         let mut roles = [0; 3];
         for (role, key) in roles.iter_mut().zip([PROBABILITY_KEY, MAP_KEY, SELECT_KEY]) {

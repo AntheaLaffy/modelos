@@ -350,8 +350,8 @@ impl<'a> Composition<'a> {
     pub fn join_ranges(&self, layer: u32) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
         let entries = u64::from(self.frame.layout.experts);
         Ok((
-            self.host(HostBuffer::JoinStrategy)?.sub(u64::from(layer) * 4, 4)?,
-            self.host(HostBuffer::JoinTable)?.sub(u64::from(layer) * entries * 4, entries * 4)?,
+            self.host(HostBuffer::JoinStrategy)?.sub(u64::from(layer) * 4, 4),
+            self.host(HostBuffer::JoinTable)?.sub(u64::from(layer) * entries * 4, entries * 4),
         ))
     }
     /// Borrow the generic OS policy-bank port over this charged frame.
@@ -388,17 +388,17 @@ impl<'a> Composition<'a> {
     }
     pub fn device(&self, id: DeviceBuffer) -> Result<MappedRange<'a>> {
         let span = self.frame.layout.device(id);
-        self.arena.sub(span.offset, span.bytes).map_err(|_| Error::Invalid)
+        Ok(self.arena.sub(span.offset, span.bytes))
     }
     pub fn host(&self, id: HostBuffer) -> Result<MappedRange<'a>> {
         let span = self.frame.layout.host(id);
-        self.mapped.sub(span.offset, span.bytes).map_err(|_| Error::Invalid)
+        Ok(self.mapped.sub(span.offset, span.bytes))
     }
     /// One original grouped interval; its reader's fence precedes its next fill.
     pub(super) fn stream_ring(&self, interval: usize) -> Result<MappedRange<'a>> {
         let ring = self.device(DeviceBuffer::StreamRing)?;
         let bytes = ring.bytes() / 2;
-        ring.sub(interval as u64 * bytes, bytes).map_err(Error::from)
+        Ok(ring.sub(interval as u64 * bytes, bytes))
     }
     /// The prompt worker's COPY over this frame's charged commands and
     /// release word, on the idle channel `taken`.
@@ -416,8 +416,8 @@ impl<'a> Composition<'a> {
             pointer.cast::<u32>(),
             command_bytes as usize / 4,
         );
-        let commands = frame.sub(0, command_bytes).map_err(|_| Error::Invalid)?;
-        let release = frame.sub(command_bytes, 4).map_err(|_| Error::Invalid)?;
+        let commands = frame.sub(0, command_bytes);
+        let release = frame.sub(command_bytes, 4);
         let completion = &*pointer.add(command_bytes as usize).cast::<UnsafeCell<u32>>();
         Ok(modelos_core::gpu::device::mover::Mover::bind(
             taken.channel,

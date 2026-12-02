@@ -401,7 +401,7 @@ impl Layout {
     }
     pub fn view<'a>(&self, range: MappedRange<'a>, buffer: Buffer) -> Result<MappedRange<'a>> {
         let s = self.spans[buffer as usize];
-        range.sub(s.offset, s.bytes)
+        Ok(range.sub(s.offset, s.bytes))
     }
 }
 #[cfg(test)]

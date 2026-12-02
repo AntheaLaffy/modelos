@@ -145,7 +145,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     drop(draft);
     // Drive the actual Step payload's metadata/index selection. No device
     // completion is synthesized.
-    let target = unsafe { rounds.prepare(&batch, &[], &assignments, 1, whole(&output).head((ROWS * 8) as u64).unwrap(), Some(qwen3_5::metadata::Verification { tokens: &[100, 101, 102], previous: &[None] }), None, &cpu, &mut scratch_layout) }.unwrap();
+    let target = unsafe { rounds.prepare(&batch, &[], &assignments, 1, whole(&output).head((ROWS * 8) as u64), Some(qwen3_5::metadata::Verification { tokens: &[100, 101, 102], previous: &[None] }), None, &cpu, &mut scratch_layout) }.unwrap();
     assert_ne!(target.scratch.get(Buffer::MtpTarget).unwrap().address(), target.scratch.get(Buffer::Hidden).unwrap().address());
     drop(target);
     let output_cells: Vec<_> = (0..Flight::readback_cells(metadata_layout.bytes()).unwrap()).map(|_| UnsafeCell::new(0i64)).collect();

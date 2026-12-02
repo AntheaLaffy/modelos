@@ -265,7 +265,7 @@ impl<'a> NativeExecutionArguments<'a> {
     /// # Safety
     /// The retained Mapping aliases exactly the original charged CPU allocation.
     pub unsafe fn bind_mapping(&mut self, host: MappedRange<'a>) -> Result<()> {
-        self.composition.bind_mapping(host.sub(0, self.layout.composition.frame.size() as u64)?);
+        self.composition.bind_mapping(host.sub(0, self.layout.composition.frame.size() as u64));
         self.host = Some(host);
         Ok(())
     }
@@ -278,7 +278,7 @@ impl<'a> NativeExecutionArguments<'a> {
         let host = self.host.ok_or(Error::State)?;
         let composition = self.composition.finish(
             graph,
-            workspace.sub(0, self.layout.composition.arena_bytes)?,
+            workspace.sub(0, self.layout.composition.arena_bytes),
         )?;
         Ok((
             composition,
@@ -362,7 +362,7 @@ impl<'a> NativeExecutionFrame<'a> {
         if let Some(layout) = self.layout.ports {
             let ports = layout.initialize_with(
                 self.cpu(self.layout.ports_host),
-                self.host.sub(self.layout.ports_host.offset, self.layout.ports_host.bytes)?,
+                self.host.sub(self.layout.ports_host.offset, self.layout.ports_host.bytes),
                 |_, _| Ok(-1),
             )?;
             let residency = ports.residency();
@@ -491,8 +491,8 @@ impl<'a> NativeExecutionFrame<'a> {
             positions.iter().copied(),
             self_commit,
             self.cpu(self.layout.window_host),
-            self.host.sub(self.layout.window_host.offset, self.layout.window_host.bytes)?,
-            self.workspace.sub(self.layout.window_device.offset, self.layout.window_device.bytes)?,
+            self.host.sub(self.layout.window_host.offset, self.layout.window_host.bytes),
+            self.workspace.sub(self.layout.window_device.offset, self.layout.window_device.bytes),
         )
     }
     /// # Safety
@@ -513,8 +513,8 @@ impl<'a> NativeExecutionFrame<'a> {
                         ),
                         self.layout.mtp_host.bytes as usize,
                     ),
-                    self.host.sub(self.layout.mtp_host.offset, self.layout.mtp_host.bytes)?,
-                    self.workspace.sub(self.layout.mtp_device.offset, self.layout.mtp_device.bytes)?,
+                    self.host.sub(self.layout.mtp_host.offset, self.layout.mtp_host.bytes),
+                    self.workspace.sub(self.layout.mtp_device.offset, self.layout.mtp_device.bytes),
                 ))
             })
             .transpose()

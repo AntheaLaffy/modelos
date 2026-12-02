@@ -101,23 +101,23 @@ impl<'a> NativeLayerFrame<'a> {
         &self.graphs[usize::from(self.self_commit)]
     }
     pub fn arena(&self) -> Result<MappedRange<'a>> {
-        self.device.sub(self.layout.arena.offset, self.layout.arena.bytes).map_err(Error::from)
+        Ok(self.device.sub(self.layout.arena.offset, self.layout.arena.bytes))
     }
     pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
         let bytes = self.graph().buffer_bytes(index, self.rows)?;
-        self.arena()?.sub(self.offsets[index as usize], bytes).map_err(Error::from)
+        Ok(self.arena()?.sub(self.offsets[index as usize], bytes))
     }
     /// The layer's grouped Experts, writing their routed rows to `output`.
     pub(crate) fn group_work(&self, output: MappedRange<'a>) -> Result<GroupWork<'a>> {
         Ok(GroupWork {
             mixed: self.buffer(self.layout.ports.expert_q81)?,
-            hidden: self.device.sub(self.layout.hidden.offset, self.layout.hidden.bytes)?,
+            hidden: self.device.sub(self.layout.hidden.offset, self.layout.hidden.bytes),
             output,
             staged: false,
             sub16: true,
         })
     }
     pub fn keep(&self) -> Result<MappedRange<'a>> {
-        self.host.sub(self.layout.keep.offset, self.layout.keep.bytes).map_err(Error::from)
+        Ok(self.host.sub(self.layout.keep.offset, self.layout.keep.bytes))
     }
 }

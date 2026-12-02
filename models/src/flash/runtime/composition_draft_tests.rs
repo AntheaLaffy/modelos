@@ -173,7 +173,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                             .iter().all(|&position| position == batch.position as i32 + row as i32));
                     }
                     let (raw, bytes) = prepared.live(0, vocabulary::MTP_RESIDUAL).unwrap();
-                    let residual = c.arena.head(c.graph.buffer_bytes(arch::buffer::RESIDUAL, 260).unwrap()).unwrap();
+                    let residual = c.arena.head(c.graph.buffer_bytes(arch::buffer::RESIDUAL, 260).unwrap());
                     assert_eq!(raw, residual.address() + u64::from(first) * 40960);
                     assert_eq!(bytes, u64::from(rows) * 40960);
                     assert_eq!(

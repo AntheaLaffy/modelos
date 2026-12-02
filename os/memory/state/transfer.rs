@@ -72,27 +72,16 @@ impl<'a> MappedRange<'a> {
     pub fn more(&self) -> &'a [&'a Mapping] {
         self.more
     }
-    /// A backed subrange. Narrow the retained Mapping list to the extents
-    /// actually crossed, in VA order.
-    pub fn sub(self, offset: u64, bytes: u64) -> Result<Self> {
+    /// Project the owner's constructed range onto its retained extents.
+    pub fn sub(self, offset: u64, bytes: u64) -> Self {
         let start = self.address() + offset;
-        let mut mappings = self.more;
-        let mut first = self.mapping;
-        while !contains(first, start) {
-            let (&next, tail) = mappings.split_first().ok_or(Error::Bounds)?;
-            (first, mappings) = (next, tail);
-        }
-        let inside = start - first.virtual_address();
-        let mut covered = first.bytes() - inside;
-        let mut count = 0;
-        while covered < bytes {
-            let next = mappings.get(count).ok_or(Error::Bounds)?;
-            covered += next.bytes();
-            count += 1;
-        }
-        Ok(Self::over(first, &mappings[..count], inside, bytes))
+        let at = self.more.partition_point(|m| m.virtual_address() <= start);
+        let first = if at == 0 { self.mapping } else { self.more[at - 1] };
+        let more = &self.more[at..];
+        let count = more.partition_point(|m| m.virtual_address() < start + bytes);
+        Self::over(first, &more[..count], start - first.virtual_address(), bytes)
     }
-    pub fn head(self, bytes: u64) -> Result<Self> {
+    pub fn head(self, bytes: u64) -> Self {
         self.sub(0, bytes)
     }
     /// The first Mapping and the rest of this view's retained Mapping list.

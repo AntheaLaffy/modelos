@@ -195,7 +195,7 @@ impl<'a> NativeWindowFrame<'a> {
         let inputs = NativeInputFrame::initialize_positioned(
             layout.inputs, tokens, positions,
             core::slice::from_raw_parts_mut(base.add(layout.input_host.offset as usize), layout.input_host.bytes as usize),
-            host.sub(layout.input_host.offset, layout.input_host.bytes)?, device.sub(layout.input_device.offset, layout.input_device.bytes)?,
+            host.sub(layout.input_host.offset, layout.input_host.bytes), device.sub(layout.input_device.offset, layout.input_device.bytes),
         )?;
         let (graphs, offsets) = &mut *base.add(layout.parsed.offset as usize).cast::<([Graph<'a>; 3], [[u64; MAX_BUFFERS]; 2])>();
         // The retained Program uses these same frames and head/PLE offsets until its shape changes.
@@ -219,7 +219,7 @@ impl<'a> NativeWindowFrame<'a> {
                 graphs[usize::from(self_commit)].layout(inputs.rows(), &mut offsets)?;
                 frame.write(NativeLayerFrame {
                     layout: part, rows: inputs.rows(), graphs, self_commit, offsets,
-                    host: host.sub(h.offset, h.bytes)?, device: device.sub(d.offset, d.bytes)?,
+                    host: host.sub(h.offset, h.bytes), device: device.sub(d.offset, d.bytes),
                 });
             }
         }
@@ -235,18 +235,18 @@ impl<'a> NativeWindowFrame<'a> {
             inputs,
             layers: core::slice::from_raw_parts(frames, layout.layers as usize),
             head: (graphs[1], &offsets[1]),
-            head_arena: device.sub(layout.head_device.offset, layout.head_device.bytes)?,
+            head_arena: device.sub(layout.head_device.offset, layout.head_device.bytes),
             ple: (graphs[0], &offsets[0]),
-            ple_arena: device.sub(layout.ple_device.offset, layout.ple_device.bytes)?,
+            ple_arena: device.sub(layout.ple_device.offset, layout.ple_device.bytes),
             commit: graphs[2],
             commit_cpu,
-            commit_host: host.sub(layout.commit_host.offset, layout.commit_host.bytes)?,
-            commit_device: device.sub(layout.commit_device.offset, layout.commit_device.bytes)?,
+            commit_host: host.sub(layout.commit_host.offset, layout.commit_host.bytes),
+            commit_device: device.sub(layout.commit_device.offset, layout.commit_device.bytes),
             self_commit,
             targets,
-            target_host: host.sub(layout.target_host.offset, layout.target_host.bytes)?,
+            target_host: host.sub(layout.target_host.offset, layout.target_host.bytes),
             acceptance: base.add(layout.acceptance.offset as usize).cast(),
-            acceptance_host: host.sub(layout.acceptance.offset, layout.acceptance.bytes)?,
+            acceptance_host: host.sub(layout.acceptance.offset, layout.acceptance.bytes),
         })
     }
     /// # Safety
@@ -309,9 +309,9 @@ impl<'a> NativeWindowFrame<'a> {
         if declaration.known.is_some() && !self.self_commit {
             let greedy = modelos_core::model::speculation::Greedy { batch: 1, width: self.layout.capacity as usize, wide: false };
             let data = self.acceptance_host.sub(core::mem::size_of::<Acceptance<'_>>() as u64,
-                self.acceptance_host.bytes()-core::mem::size_of::<Acceptance<'_>>() as u64)?;
-            let count = data.sub(0,8)?;
-            greedy.record(registry,sequence,data.sub(8,(greedy.cells()*8) as u64)?,self.target_host,count,1)?;
+                self.acceptance_host.bytes()-core::mem::size_of::<Acceptance<'_>>() as u64);
+            let count = data.sub(0,8);
+            greedy.record(registry,sequence,data.sub(8,(greedy.cells()*8) as u64),self.target_host,count,1)?;
             let input = data.address() + ((1+greedy.cells())*8) as u64;
             let parameters = native_commit::CopyIndexed { output: self.commit_host.address(), input,
                 elements: u64::from(self.inputs.rows()+2), index: count.address(), stride: u64::from(self.layout.capacity+2) }.parameters();
@@ -400,7 +400,7 @@ impl<'a> NativeWindowFrame<'a> {
         self.ple_arena
     }
     pub fn ple_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        self.ple_arena.sub(*self.ple.1.get(index as usize).ok_or(Error::Invalid)?, self.ple.0.buffer_bytes(index, self.inputs.rows())?).map_err(Error::from)
+        Ok(self.ple_arena.sub(*self.ple.1.get(index as usize).ok_or(Error::Invalid)?, self.ple.0.buffer_bytes(index, self.inputs.rows())?))
     }
     /// Per-row post-advance PLE histories. The owner keeps these frozen until
     /// its accepted-prefix Commit drains; this view publishes no Commit.
@@ -414,7 +414,7 @@ impl<'a> NativeWindowFrame<'a> {
         self.head_arena
     }
     pub fn head_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        self.head_arena.sub(*self.head.1.get(index as usize).ok_or(Error::Invalid)?, self.head.0.buffer_bytes(index, self.inputs.rows())?).map_err(Error::from)
+        Ok(self.head_arena.sub(*self.head.1.get(index as usize).ok_or(Error::Invalid)?, self.head.0.buffer_bytes(index, self.inputs.rows())?))
     }
     /// Bind the captured head and Commit to this window's existing readback,
     /// acceptance and MTP frames, within the same recorded Program.
@@ -434,7 +434,7 @@ impl<'a> NativeWindowFrame<'a> {
         }
         self.record_acceptance(model, registry, sequence)?;
         if !self.self_commit {
-            let commit = self.commit_host.head(u64::from(self.inputs.rows() + 2) * 4)?;
+            let commit = self.commit_host.head(u64::from(self.inputs.rows() + 2) * 4);
             copy_range(commit, port(model.live().roles.commit.va, commit.bytes())?, sequence)?;
         }
         Ok(())
@@ -545,8 +545,8 @@ impl NativeWindowFrame<'_> {
             (u64::from(window.inputs.rows()) + 2) * 4
         };
         let view = match role {
-            V::NATIVE_COMMIT_HOST => window.commit_host.sub(0, bytes)?,
-            V::NATIVE_COMMIT_RECORDS => window.commit_device.sub(0, bytes)?,
+            V::NATIVE_COMMIT_HOST => window.commit_host.sub(0, bytes),
+            V::NATIVE_COMMIT_RECORDS => window.commit_device.sub(0, bytes),
             V::NATIVE_COMMIT_PLE => window.ple_snapshots()?,
             V::NATIVE_COMMIT_QKV
             | V::NATIVE_COMMIT_CONVOLVED

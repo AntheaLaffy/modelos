@@ -519,12 +519,20 @@ fn subrange_crosses_retained_contiguous_extents() {
     let start = 4 << 30;
     let first = world.map_at(start, 4096, Tier::Ram);
     let second = world.map_at(start + 4096, 4096, Tier::Ram);
-    let more = [&second];
-    let full = MappedRange::over(&first, &more, 0, 8192);
-    let cross = full.sub(4088, 16).unwrap();
+    let third = world.map_at(start + 8192, 4096, Tier::Ram);
+    let more = [&second, &third];
+    let full = MappedRange::over(&first, &more, 0, 12288);
+    let cross = full.sub(4088, 16);
     assert_eq!(cross.address(), start + 4088);
-    let tail = full.sub(4096, 16).unwrap();
+    assert_eq!(cross.mappings().count(), 2);
+    let tail = full.sub(4096, 8192);
     assert!(core::ptr::eq(tail.mapping(), &second));
+    let last = tail.sub(4096, 16);
+    assert!(core::ptr::eq(last.mapping(), &third));
+    assert!(last.more().is_empty());
+    let commands = tail.commands(4104, 2);
+    assert!(core::ptr::eq(commands.mapping(), &third));
+    assert_eq!((commands.address(), commands.bytes()), (start + 8200, 8));
 }
 #[test]
 fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
@@ -573,7 +581,7 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     let range = lease.mapped_range(&live).unwrap();
     assert_eq!(range.address(), base);
     assert_eq!(range.bytes(), 16384);
-    assert_eq!(range.sub(8184, 16).unwrap().mappings().count(), 2);
+    assert_eq!(range.sub(8184, 16).mappings().count(), 2);
     assert_eq!(lease.slot(0), Ok(1));
     assert_eq!(lease.slot(6), Ok(7));
 

@@ -235,7 +235,7 @@ impl<'a> NativeInputFrame<'a> {
     }
     pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
         let bytes = self.graph.buffer_bytes(index, self.rows)?;
-        self.device.sub(self.offsets[index as usize], bytes).map_err(Error::from)
+        Ok(self.device.sub(self.offsets[index as usize], bytes))
     }
     pub fn residual(&self) -> Result<MappedRange<'a>> {
         self.buffer(arch::window_input::RESIDUAL)
@@ -302,14 +302,14 @@ impl<'a> NativeInputFrame<'a> {
         use crate::flash::vocabulary as V;
         let (f, l) = (self, &self.layout);
         let r = match role {
-            V::NATIVE_WINDOW_TOKENS => f.host.sub(l.tokens.offset, l.tokens.bytes)?,
-            V::NATIVE_WINDOW_STEPS => f.host.sub(l.steps.offset, l.steps.bytes)?,
-            V::NATIVE_WINDOW_POSITIONS => f.host.sub(l.positions.offset, l.positions.bytes)?,
-            V::PLE_INPUT => f.host.sub(l.ple.offset, l.ple.bytes)?,
+            V::NATIVE_WINDOW_TOKENS => f.host.sub(l.tokens.offset, l.tokens.bytes),
+            V::NATIVE_WINDOW_STEPS => f.host.sub(l.steps.offset, l.steps.bytes),
+            V::NATIVE_WINDOW_POSITIONS => f.host.sub(l.positions.offset, l.positions.bytes),
+            V::PLE_INPUT => f.host.sub(l.ple.offset, l.ple.bytes),
             V::QSA_INDEX_STEPS => f.buffer(arch::window_input::STEPS)?,
-            V::QSA_QUERY_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[0].offset, l.planes[0].bytes)?,
-            V::QSA_KEY_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[1].offset, l.planes[1].bytes)?,
-            V::QSA_INDEX_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[2].offset, l.planes[2].bytes)?,
+            V::QSA_QUERY_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[0].offset, l.planes[0].bytes),
+            V::QSA_KEY_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[1].offset, l.planes[1].bytes),
+            V::QSA_INDEX_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[2].offset, l.planes[2].bytes),
             V::NATIVE_RESIDUAL | V::MTP_RESIDUAL => f.residual()?,
             _ => return Ok(None),
         };

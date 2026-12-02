@@ -266,14 +266,8 @@ impl BankGroup<'_> {
         &self,
         range: MappedRange<'a>,
         row_bytes: u64,
-    ) -> gpu::Result<MappedRange<'a>> {
-        let offset = u64::from(self.first)
-            .checked_mul(row_bytes)
-            .ok_or(gpu::Error::Bounds)?;
-        let bytes = u64::from(self.rows)
-            .checked_mul(row_bytes)
-            .ok_or(gpu::Error::Bounds)?;
-        range.sub(offset, bytes)
+    ) -> MappedRange<'a> {
+        range.sub(u64::from(self.first) * row_bytes, u64::from(self.rows) * row_bytes)
     }
 }
 #[derive(Clone, Copy)]
@@ -328,7 +322,7 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
             .checked_mul(stride)
             .ok_or(gpu::Error::Bounds)?;
         let bytes = (u64::from(group.rows) + 2) * 4;
-        records.sub(offset, bytes)
+        Ok(records.sub(offset, bytes))
     }
 }
 
@@ -623,16 +617,16 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "mtp_inputs" => {
                 // Pinned bounds first, then next-token IDs, as E-9 uploads
                 // them. The hidden D2D copy follows the embedding branch.
-                copy_range(range(1)?.head(16)?, range(3)?, sequence)?;
+                copy_range(range(1)?.head(16), range(3)?, sequence)?;
                 copies.push(copy_range(
-                    range(0)?.head(u64::from(rows) * 4)?, range(2)?, sequence,
+                    range(0)?.head(u64::from(rows) * 4), range(2)?, sequence,
                 )?);
                 Ok(())
             }
             "mtp_hidden" => {
                 let g = self.model.geometry();
                 let bytes = u64::from(rows) * u64::from(g.n) * u64::from(g.hc) * 4;
-                copies.push(copy_range(range(0)?.head(bytes)?, range(1)?, sequence)?);
+                copies.push(copy_range(range(0)?.head(bytes), range(1)?, sequence)?);
                 Ok(())
             }
             "mtp_rms" => {
@@ -919,7 +913,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 let bounds = range(7)?;
                 let offset = if factor == 1 { 0 } else { 8 };
-                let bounds = bounds.sub(offset, 8)?;
+                let bounds = bounds.sub(offset, 8);
                 self.model.mtp_projection_calls(
                     &mtp::Projection {
                         rows: rows.checked_mul(factor).ok_or(gpu::Error::Bounds)?,
@@ -1018,16 +1012,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "mapped_i32" => {
                 let destination = range(1)?;
-                let bytes = destination.bytes();
                 let source = range(0)?;
-                if bytes == 0
-                    || bytes & 3 != 0
-                    || bytes / 4 > i32::MAX as u64
-                    || source.bytes() < bytes
-                {
-                    return Err(gpu::Error::Bounds);
-                }
-                let source = source.head(bytes)?;
 
                 let copy = self
                     .model
@@ -1039,7 +1024,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let mut args = Args::new();
                 args.wide(destination.address());
                 args.wide(source.address());
-                args.word((bytes / 4) as u32);
+                args.word((destination.bytes() / 4) as u32);
                 sink(args.call_with(copy, [1, 1, 1], [128, 1, 1], 0))
             }
             "embedding" => {

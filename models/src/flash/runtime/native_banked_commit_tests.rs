@@ -60,8 +60,8 @@ pub(super) fn exercise(
             [30, 31, 7].into_iter(),
             false,
             native.cpu(layout.window_host),
-            native.host.sub(layout.window_host.offset, layout.window_host.bytes).unwrap(),
-            native.workspace.sub(layout.window_device.offset, layout.window_device.bytes).unwrap(),
+            native.host.sub(layout.window_host.offset, layout.window_host.bytes),
+            native.workspace.sub(layout.window_device.offset, layout.window_device.bytes),
         )
     }
     .unwrap();
@@ -538,7 +538,7 @@ pub(super) fn exercise(
                   for known_seed in [None, Some(41)] {
                     let next = unsafe { native.window_rows(model, &[17, 19, 23], &[30, 31, 32], false) }.unwrap();
                     let mut seeds = [None; crate::flash::runtime::MAX_WINDOW];
-                    seeds[0] = Some((full(&seed).sub(0,4).unwrap(), known_seed));
+                    seeds[0] = Some((full(&seed).sub(0,4), known_seed));
                     unsafe { next.prepare_acceptance(if banked { None } else { Some(false) }, seeds) };
                     let parts = [
                         v::Part {
@@ -691,11 +691,11 @@ pub(super) fn exercise(
                 let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
-                fresh.descriptors = fresh.descriptors.sub(short_commands.0.start as u64, short_commands.0.len() as u64).unwrap();
+                fresh.descriptors = fresh.descriptors.sub(short_commands.0.start as u64, short_commands.0.len() as u64);
                 fresh.descriptor_source = fresh.descriptor_source.map(|source|
-                    source.sub(short_commands.0.start as u64, short_commands.0.len() as u64).unwrap());
+                    source.sub(short_commands.0.start as u64, short_commands.0.len() as u64));
                 fresh.descriptor_bytes = &mut fresh.descriptor_bytes[short_commands.0.clone()];
-                fresh.push = fresh.push.sub((short_commands.1.start * 4) as u64, (short_commands.1.len() * 4) as u64).unwrap();
+                fresh.push = fresh.push.sub((short_commands.1.start * 4) as u64, (short_commands.1.len() * 4) as u64);
                 fresh.push_words = &mut fresh.push_words[short_commands.1.clone()];
                 let mut sequence = fresh.record(Some(sites), &[]);
                 model.compile_graph(&[v::Part {

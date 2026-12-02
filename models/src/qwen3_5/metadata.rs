@@ -152,7 +152,7 @@ impl Layout {
     }
     fn view<'a>(&self, range: MappedRange<'a>, field: Field) -> Result<MappedRange<'a>> {
         let s = self.spans[field as usize];
-        range.sub(s.offset, s.bytes)
+        Ok(range.sub(s.offset, s.bytes))
     }
 }
 pub struct Round<'a> {
