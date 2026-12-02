@@ -117,8 +117,7 @@ not full normal-Linux boot tests. [Controls](genl/normal-controls.json).
 A separate PAGE_POOL=y kernel-only control compiles `page_pool.o` and
 `page_pool_user.o` with no undefined GENL/event references; GVE/PCI_MSI is only
 used to select the hidden option in this object test, not added to shipped guests.
-[Receipt](genl/pool-control.json). An initial forced PAGE_POOL=n object test was
-invalid and was replaced with this correctly selected control. An initial virtio
+[Receipt](genl/pool-control.json). An initial object test forced PAGE_POOL=n; the later control selects PAGE_POOL=y. An initial virtio
 link failure exposed the statistics vtable root; the attempted helper relocation
 was reverted before final testing. Only final-source results are published.
 

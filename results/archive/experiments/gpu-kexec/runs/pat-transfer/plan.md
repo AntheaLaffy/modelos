@@ -46,8 +46,8 @@ between runs, inspect vendor, stop all GPU work on0xffff. No host changes.
 Raw outputs: /workspaces/kexec/pat-transfer/. Bounded results and analysis:
 this directory. Commands and build pins are recorded before final analysis.
 Copy timing includes cond_resched and posted-write barrier; it is not a DMA
-engine benchmark. Shared-host noise and different cold/K1 start boundaries
-preclude broad startup speedup claims. Report all failures and do not infer
+engine benchmark. The runs share a host and have different cold/K1 start
+boundaries. Report all failures and do not infer
 statistical population confidence from only three boots.
 
 Review before execution: configuration-only repair is executable with the

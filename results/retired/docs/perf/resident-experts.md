@@ -128,7 +128,7 @@ Thus **only the rare-table-on-disk, resident-expert scene succeeded**. The
 64.294-GB low-bit file set did not complete an all-resident inference in these
 configurations. No zero-throughput row or claim of impossibility for every
 engine is inferred. Two preboot exit -9 attempts (`194122`, `194150`) had
-empty guest consoles and remain invalid launch attempts, not model OOMs.
+empty guest consoles; neither recorded a model OOM.
 Every completed check retained a healthy PCI vendor; no `0xffff` was observed.
 Temporary servers/guests terminated and released the GPU lock. Cited weights,
 private disks and raw traces remain under the coordinator's preserve-cited-assets

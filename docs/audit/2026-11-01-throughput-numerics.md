@@ -136,7 +136,7 @@ TTFT quantiles and SLO verdicts agree with the committed metrics.
 
 These are drain-inclusive stock-Linux/BF16 observations with three repeats
 per shape/batch, not independent matched ModelOS execution or OS advantage.
-The one-output cells have visible noise. Energy values remain the recorded
+Energy values remain the recorded
 NVML aggregate estimates; audit does not independently reconstruct unavailable
 underlying energy samples or attribute them to individual CUDA operators.
 
