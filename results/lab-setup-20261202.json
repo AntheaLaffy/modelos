@@ -1,0 +1,72 @@
+{
+  "date_utc": "2026-12-02",
+  "check_commit": "9291771f80b0bbcac37eb5ca5d2ac73cad944df6",
+  "check_seconds": 20,
+  "check_receipt": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/confirmation.IMfqor3G",
+  "checks": [
+    {
+      "scene": "short-requests-modelos",
+      "run20_exit": 1,
+      "guest_started": false,
+      "measurements": null,
+      "log": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/confirmation.IMfqor3G/short-requests-modelos.log"
+    },
+    {
+      "scene": "qwen38-27b-nvfp4-modelos",
+      "run20_exit": 1,
+      "guest_started": false,
+      "measurements": null,
+      "log": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/confirmation.IMfqor3G/qwen38-27b-nvfp4-modelos.log"
+    },
+    {
+      "scene": "activation-modelos-qwen",
+      "run20_exit": 1,
+      "guest_started": false,
+      "measurements": null,
+      "log": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/confirmation.IMfqor3G/activation-modelos-qwen.log"
+    },
+    {
+      "scene": "flash-sharegpt-1client-function",
+      "run20_exit": 1,
+      "guest_started": false,
+      "measurements": null,
+      "log": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/confirmation.IMfqor3G/flash-sharegpt-1client-function.log"
+    }
+  ],
+  "build_commit": "9291771f80b0bbcac37eb5ca5d2ac73cad944df6",
+  "build_pass": true,
+  "boot_image": "/local-nvme/images/image-mo8z3x10.raw",
+  "kernel": "/workspaces/core/mtp-build/arch/x86/boot/bzImage",
+  "required_memory_mib": 32768,
+  "canonical_build": "/workspaces/core/mtp-build",
+  "downloaded_bytes": 24883569641,
+  "kernel_source_files": 98759,
+  "kernel_source_bytes": 1591454734,
+  "mirror": "/workspaces/mirror",
+  "workspace_free_bytes": 248225263616,
+  "flash_missing_bytes": 107676794880,
+  "free_after_flash_bytes": 140548468736,
+  "required_free_reserve_bytes": 150000000000,
+  "build_peak_tree_rss_bytes": 2441207808,
+  "build_memory_budget_bytes": 18874368000,
+  "cpu_affinity": [
+    20,
+    21,
+    22,
+    23
+  ],
+  "gpu_vfio_group": 15,
+  "gpu_pci_devices": [
+    "0000:02:00.0",
+    "0000:02:00.1"
+  ],
+  "missing_paths": [
+    "/workspaces/modelos/assets/short-requests-sglang-retained-1112.jsonl",
+    "/workspaces/venvs/perf-sglang"
+  ],
+  "evidence_root": "/workspaces/modelos/evidence/lab-setup-20261202",
+  "production_code_delta": 0,
+  "compiler_cache_path": "/workspaces/modelos/toolchain/cargo",
+  "initial_root_cache_registry_bytes": 16661321,
+  "downloaded_bytes_scope": "File service inputs and boot-tool packages; registry traffic is recorded separately in cache-relocation.json."
+}
