@@ -76,7 +76,7 @@ pub struct Code<'c> {
     /// The programs this Code uploads, and the native directory when the
     /// Image is native (its model is bound here from it).
     programs: crate::image::Programs<'static>,
-    native: Option<NativeDirectory<'static>>,
+    native: Option<(NativeDirectory<'static>, core::alloc::Layout)>,
     slots: *mut Allocation,
     refs: *mut &'static gpu::page_tables::Mapping,
     prepared: *mut Option<Prepared<'static, 'static, 'static>>,
@@ -258,28 +258,6 @@ impl<'c> Code<'c> {
         }
         Ok((count, layout.local_bytes))
     }
-    pub(crate) fn room_asks(
-        body: &Body,
-        factory: &'static dyn Factory,
-    ) -> Result<alloc::vec::Vec<(Tier, memory::Ask)>> {
-        let directory = body.native_directory()?;
-        let programs = body.native_programs()?;
-        let payload = body.program_payload()?;
-        let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
-        let ram = RamLayout::new(layout, factory.native_layout(&directory)?)?;
-        let mut asks = alloc::vec::Vec::new();
-        asks.try_reserve_exact(layout.modules + 3)
-            .map_err(|_| Error::Capacity)?;
-        asks.extend(
-            ram.asks
-                .into_iter()
-                .map(|ask| (Tier::Ram, memory::Ask::from(ask))),
-        );
-        for ask in Self::module_asks(&programs, payload, layout.modules) {
-            asks.push((Tier::Vram, ask?));
-        }
-        Ok(asks)
-    }
     /// Consume the exact tensor-initialized owner's channel only after its whole
     /// Step, using the same retained Image bytes and tensor Mapping identities.
     /// # Safety
@@ -291,17 +269,17 @@ impl<'c> Code<'c> {
         graph_programs: Option<&'static [crate::image::Program<'static>]>,
         space: &mut Space<'_>,
         factory: &'static dyn Factory,
-    ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        let (programs, payload, model, native, parts, operands) = if let Some(list) = graph_programs
+        admit: impl FnOnce(&[(Tier, memory::Ask)]) -> bool,
+    ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
+        let payload = body.program_payload().map_err(|e| (e, None))?;
+        let (programs, model, native, parts, operands) = if let Some(list) = graph_programs
         {
             let model = body.model();
-            let payload = body.program_payload().map_err(|e| (e, None))?;
             (
                 crate::image::Programs {
                     list,
                     key: model.facts().key,
                 },
-                payload,
                 Some(model),
                 None,
                 None,
@@ -310,7 +288,6 @@ impl<'c> Code<'c> {
         } else {
             (
                 body.native_programs().map_err(|e| (e, None))?,
-                body.program_payload().map_err(|e| (e, None))?,
                 None,
                 Some(body.native_directory().map_err(|e| (e, None))?),
                 Some(tensors.tensor_parts().map_err(|e| (e, None))?),
@@ -318,6 +295,20 @@ impl<'c> Code<'c> {
             )
         };
         let layout = Layout::for_image(&programs, payload).map_err(|_| (Error::Invalid, None))?;
+        let native = native.map(|directory| {
+            factory.native_layout(&directory).map(|layout| (directory, layout))
+        }).transpose().map_err(|e| (e, None))?;
+        let model_layout = native.map_or(core::alloc::Layout::new::<u8>(), |(_, layout)| layout);
+        let ram = RamLayout::new(layout, model_layout).map_err(|e| (e, None))?;
+        let mut asks = alloc::vec::Vec::new();
+        asks.try_reserve_exact(layout.modules + 3).map_err(|_| (Error::Capacity, None))?;
+        asks.extend(ram.asks.into_iter().map(|ask| (Tier::Ram, memory::Ask::from(ask))));
+        for ask in Self::module_asks(&programs, payload, layout.modules) {
+            asks.push((Tier::Vram, ask.map_err(|e| (e, None))?));
+        }
+        if !admit(&asks) {
+            return Ok(None);
+        }
         let id = body.step.as_ref().map(|step| step.id()).ok_or((Error::State, None))?;
         let tensors_step = tensors.completed_step().map_err(|e| (e, None))?;
         let channel = tensors.channel_facts();
@@ -356,20 +347,20 @@ impl<'c> Code<'c> {
             appended: false,
             fence: None,
         };
-        match code.prepare(space) {
-            Ok(()) => Ok(code),
+        match code.prepare(space, ram, &asks[3..]) {
+            Ok(()) => Ok(Some(code)),
             Err(e) => {
                 code.failed = Some(e);
                 Err((e, Some(code)))
             }
         }
     }
-    unsafe fn prepare(&mut self, space: &mut Space<'_>) -> Result<()> {
-        let model_layout = match self.native {
-            Some(directory) => self.factory.native_layout(&directory)?,
-            None => core::alloc::Layout::new::<u8>(),
-        };
-        let ram = RamLayout::new(self.layout, model_layout)?;
+    unsafe fn prepare(
+        &mut self,
+        space: &mut Space<'_>,
+        ram: RamLayout,
+        modules: &[(Tier, memory::Ask)],
+    ) -> Result<()> {
         let mut held = [
             self.metadata.take(),
             self.source.take(),
@@ -409,6 +400,7 @@ impl<'c> Code<'c> {
             self.bind_native_parts(parts)?;
         }
         let programs = self.programs;
+        let mut modules = modules.iter();
         for i in 0..count {
             if i < self.layout.modules
                 && crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)?
@@ -416,19 +408,12 @@ impl<'c> Code<'c> {
             {
                 continue;
             }
-            let (id, _bytes, alignment) = if i < self.layout.modules {
-                let source = self
-                    .programs
-                    .program(i as u32)
-                    .map_err(|_| Error::Invalid)?;
-                let cubin =
-                    gpu::Cubin::parse(self.payload.module(source).map_err(|_| Error::Invalid)?)
-                        .map_err(|_| Error::Invalid)?;
-                let bytes = large(cubin.image_bytes().map_err(|_| Error::Invalid)? as u64)?;
+            let (id, alignment) = if i < self.layout.modules {
+                let (_, ask) = modules.next().unwrap();
                 let id = space
-                    .allocate(Kind::Program, Tier::Vram, bytes, 2 << 20)
+                    .allocate(Kind::Program, Tier::Vram, ask.bytes, ask.alignment)
                     .map_err(room)?;
-                (id, bytes, 2 << 20)
+                (id, ask.alignment)
             } else {
                 let ram = if i == self.layout.modules {
                     self.source.as_ref().unwrap()
@@ -437,7 +422,6 @@ impl<'c> Code<'c> {
                 };
                 (
                     ram.object(),
-                    ram.physical().bytes,
                     if i == self.layout.modules {
                         2 << 20
                     } else {
@@ -454,8 +438,7 @@ impl<'c> Code<'c> {
     /// Reconstruct only the private model view. Uploaded holds module mappings,
     /// never these tensor references; its original upload proof stays untouched.
     unsafe fn bind_native_parts(&mut self, parts: [MappedPart<'static>; 2]) -> Result<()> {
-        let directory = self.native.ok_or(Error::State)?;
-        let layout = self.factory.native_layout(&directory)?;
+        let (directory, layout) = self.native.ok_or(Error::State)?;
         let (model, end) = region(0, 1, layout.size(), layout.align())?;
         let (bound, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
         let (refs, _) = region(

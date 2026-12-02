@@ -81,7 +81,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             model: None,
             factory: &FACTORY,
             programs: crate::image::Programs { list: &[], key: 0 },
-            native: Some(directory),
+            native: Some((directory, core::alloc::Layout::new::<u8>())),
             slots: &mut allocation,
             refs: ptr::null_mut(),
             prepared: ptr::null_mut(),

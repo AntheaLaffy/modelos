@@ -8,7 +8,10 @@ no timeout grants release or reset.
 `Resident` holds the same stages after binding and while their pipeline waits
 for room. `Retained` keeps these owners in one table; wake transfers the Resident
 itself back to the pipeline. One Down state selects draining, pressure park,
-RAM eviction or retirement. These types live in `engine::image_activation`. The serialized owner pass advances them; `bind_image` hands
+RAM eviction or retirement. Code admits both formats from its one module and
+RAM layout, then allocates from those same asks and metadata offsets. A parked
+Code reuses the retained native model layout when binding its new tensor views.
+These types live in `engine::image_activation`. The serialized owner pass advances them; `bind_image` hands
 only the original fenced Binding to the registered Engine. Moving handles does
 not transfer or release their resource pins.
 

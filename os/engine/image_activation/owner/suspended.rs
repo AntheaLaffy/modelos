@@ -249,25 +249,31 @@ mod tests {
 
     #[test]
     fn a_first_wait_and_its_saved_retry_use_the_same_room_and_record_count() {
-        unsafe {
-            let _pool = crate::platform::objects::HostPool::new(16 << 20);
-            let filler = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
-            let asks = [(Tier::Ram, Ask::from((12 << 20, 4096)))];
-            let mut retained = crate::engine::image_activation::Retained::evicted_fixture(Vec::new());
-            let mut pending = None;
-            assert!(super::super::wait_room(Some(&mut retained), &mut pending,
-                Site::Resources, 3, Ok(asks.into_iter()), 1));
-            let (site, tier, room) = pending.take().unwrap();
-            assert_eq!((site, tier), (Site::Resources, Tier::Ram));
-            assert!(!room.ready().unwrap());
-            let Room::Allocations { records, asks: saved } = &room else { panic!("saved asks") };
-            assert_eq!(*records, 3);
-            assert_eq!(saved, &asks);
-            filler.retire().ok().unwrap();
-            assert!(room.ready().unwrap());
-            assert!(!super::super::wait_room(Some(&mut retained), &mut pending,
-                site, 3, Ok(asks.into_iter()), 1));
-            assert!(pending.is_none());
+        for site in [Site::Resources, Site::Code, Site::Upload] {
+            unsafe {
+                let _pool = crate::platform::objects::HostPool::new(16 << 20);
+                let filler = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
+                let asks = [(Tier::Ram, Ask::from((12 << 20, 4096)))];
+                let mut retained = crate::engine::image_activation::Retained::evicted_fixture(Vec::new());
+                let mut pending = None;
+                assert!(super::super::wait_room(Some(&mut retained), &mut pending,
+                    site, 3, Ok(asks.into_iter()), 1));
+                let (saved_site, tier, room) = pending.take().unwrap();
+                assert_eq!((saved_site, tier), (site, Tier::Ram));
+                assert!(!room.ready().unwrap());
+                let Room::Allocations { records, asks: saved } = &room else { panic!("saved asks") };
+                assert_eq!(*records, 3);
+                assert_eq!(saved, &asks);
+                if site == Site::Upload {
+                    assert_eq!(room.upload_admission(1).unwrap(),
+                        Admission::query(3, Some(1), asks.into_iter()).unwrap());
+                }
+                filler.retire().ok().unwrap();
+                assert!(room.ready().unwrap());
+                assert!(!super::super::wait_room(Some(&mut retained), &mut pending,
+                    site, 3, Ok(asks.into_iter()), 1));
+                assert!(pending.is_none());
+            }
         }
     }
 

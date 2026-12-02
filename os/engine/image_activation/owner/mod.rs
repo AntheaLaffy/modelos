@@ -169,8 +169,10 @@ unsafe fn wait_room(
     asker: u64,
 ) -> bool {
     let Ok(asks) = asks else { return false };
-    let Ok(suspended::Admission::Reclaim(tier)) = suspended::Admission::query(records, None, asks.clone()) else { return false };
-    if !images.is_some_and(|images| images.request_room(tier, asker)) {
+    let peers = (site == suspended::Site::Upload).then_some(asker);
+    let Ok(admission) = suspended::Admission::query(records, peers, asks.clone()) else { return false };
+    let Some(tier) = admission.tier() else { return false };
+    if !admission.reclaim(|tier| images.is_some_and(|images| images.request_room(tier, asker))) {
         if let Ok(room) = suspended::Room::allocations(records, asks) {
             *pending = Some((site, tier, room));
         }
@@ -1304,19 +1306,13 @@ impl Owner {
                         return;
                     }
                 }
-                if body.is_native() {
-                    if let Ok(asks) = image::activation::upload::Upload::room_asks(body) {
-                        if let Ok(admission) = suspended::Admission::query(2, Some(body.instance()), asks.into_iter()) {
-                            if let Some(tier) = admission.tier() {
-                                if !admission.reclaim(|tier| self.retained_activations.as_mut()
-                                    .is_some_and(|images| images.request_room(tier, body.instance()))) {
-                                    self.pending_room = suspended::Room::allocations(2, asks).ok()
-                                        .map(|room| (suspended::Site::Upload, tier, room));
-                                }
-                                return;
-                            }
-                        }
-                    }
+                if body.is_native() && wait_room(
+                    self.retained_activations.as_mut(), &mut self.pending_room,
+                    suspended::Site::Upload, 2,
+                    image::activation::upload::Upload::room_asks(body).map(|asks| asks.into_iter()),
+                    body.instance(),
+                ) {
+                    return;
                 }
                 self.stages.set(Stage::UploadStarted);
                 let channel = match self.restore_channel.take() {
@@ -1443,15 +1439,6 @@ impl Owner {
                 }
             }
         } else {
-            if !parked {
-                if let Some(Ok(body)) = self.body.as_ref() {
-                    if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                        suspended::Site::Code, 0, image::activation::code::Code::room_asks(body, self.models)
-                            .map(|asks| asks.into_iter()), body.instance()) {
-                        return;
-                    }
-                }
-            }
             None
         };
         let (Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) = (
@@ -1497,18 +1484,24 @@ impl Owner {
                 return;
             }
         }
-        self.stages.set(Stage::CodeStarted);
-        self.native_code = Some(if parked {
+        let result = if parked {
             let Some(Ok(mut code)) = self.native_code.take() else {
                 unreachable!()
             };
             match code.resume(body, tensors) {
-                Ok(()) => Ok(code),
+                Ok(()) => Ok(Some(code)),
                 Err(error) => Err((error, Some(code))),
             }
         } else {
-            image::activation::code::Code::new(body, tensors, programs, space, self.models)
-        });
+            image::activation::code::Code::new(body, tensors, programs, space, self.models,
+                |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                    suspended::Site::Code, 0, Ok(asks.iter().copied()), body.instance()))
+        };
+        if let Ok(None) = result {
+            return;
+        }
+        self.stages.set(Stage::CodeStarted);
+        self.native_code = Some(result.map(|code| code.unwrap()));
     }
 
     /// Poll code to its fence, or its error.
