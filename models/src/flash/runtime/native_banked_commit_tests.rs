@@ -222,7 +222,7 @@ pub(super) fn exercise(
                         index_key: chunk(7), index_query: chunk(8), scores: chunk(9), ids: chunk(10),
                         attention: chunk(11), attention_f16: chunk(12), output: chunk(13), scratch: chunk(14),
                     },
-                }, &[], &maps, &mut |call| {
+                }, &maps, &mut |call| {
                     calls.push((call.index, call.parameters.to_vec(), call.grid, call.block, call.shared));
                     Ok(())
                 }).unwrap();
@@ -510,7 +510,7 @@ pub(super) fn exercise(
                 .compile_graph(
                     &[crate::flash::vocabulary::Part {
                         banks: crate::flash::vocabulary::StateBanks::Groups(groups),
-                        rows: 3, work: &works,
+                        rows: 3,
                         graph: graph,
                         layers: 0..g.layers,
                         segments: segments,
@@ -549,13 +549,13 @@ pub(super) fn exercise(
                     let parts = [
                         v::Part {
                             banks: if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) },
-                            rows: 3, work: &works,
+                            rows: 3,
                             graph: &head, layers: 0..1, segments: 1 << arch::segment::HEAD,
                             arena: 0, places: next.places(&Base, crate::flash::runtime::Stage::Head { acceptance: true }),
                         },
                         v::Part {
                             banks: if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) },
-                            rows: 3, work: &works,
+                            rows: 3,
                             graph: next.commit(), layers: 0..g.layers, segments: 1 << arch::segment::COMMIT,
                             arena: next.inputs().arena().address(),
                             places: next.places(&Base, crate::flash::runtime::Stage::Commit { banked }),
@@ -609,7 +609,7 @@ pub(super) fn exercise(
                 let second = model.compile_graph(
                     &[crate::flash::vocabulary::Part {
                         banks: crate::flash::vocabulary::StateBanks::Groups(groups),
-                        rows: 3, work: &works,
+                        rows: 3,
                         graph, layers: 0..g.layers, segments, arena,
                         places,
                     }],
@@ -653,9 +653,8 @@ pub(super) fn exercise(
                 commands.value = template.value;
                 commands.initialize_context = template.initialize_context;
                 let mut commands = Some(commands);
-                let short_work = [Work { count: 1, ..works[0] }, works[1]];
                 let short = model.compile_graph(&[v::Part {
-                    banks: v::StateBanks::Groups(short_groups), rows: 2, work: &short_work,
+                    banks: v::StateBanks::Groups(short_groups), rows: 2,
                     graph, layers: 0..g.layers, segments, arena,
                     places,
                 }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },

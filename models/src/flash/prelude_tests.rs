@@ -14,7 +14,6 @@ type Launch = (u32, Vec<u8>, [u32; 3], [u32; 3], u32);
 struct Probe<'a, 'image> {
     model: &'a Model<'image>,
     operands: &'a [&'a Mapping],
-    batch: &'a [Work],
     calls: RefCell<Vec<Launch>>,
 }
 impl Probe<'_, '_> {
@@ -46,7 +45,6 @@ impl Probe<'_, '_> {
                         embeddings: range(1),
                     },
                     0,
-                    self.batch,
                     self.operands,
                     &mut sink,
                 )
@@ -60,7 +58,6 @@ impl Probe<'_, '_> {
                         residual: range(1),
                     },
                     1,
-                    self.batch,
                     &mut sink,
                 )
                 .map_err(|_| modelos_core::Error::Invalid),
@@ -141,19 +138,9 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                 let extent = graph.layout(rows, &mut offsets).unwrap();
                 let arena = owner.map(0x9000000000, extent.next_multiple_of(2 << 20));
                 let mappings = [&table, &arena];
-                let batch = [Work {
-                    handle: modelos_core::Handle {
-                        slot: 0,
-                    },
-                    request: 1,
-                    position: 0,
-                    token: 1,
-                    count: rows,
-                }];
                 let probe = Probe {
                     model: &model,
                     operands: &mappings,
-                    batch: &batch,
                     calls: RefCell::new(Vec::new()),
                 };
                 assert_eq!(

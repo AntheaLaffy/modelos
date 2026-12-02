@@ -11,7 +11,6 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{self, page_tables::Mapping},
     image::BankBinding,
-    Work,
 };
 type Result<T> = gpu::Result<T>;
 #[cfg(test)]
@@ -65,7 +64,6 @@ impl<'image> Model<'image> {
         &self,
         p: &NativeEmbedding<'_>,
         role: u32,
-        batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -106,7 +104,6 @@ impl<'image> Model<'image> {
         &self,
         p: &Broadcast<'_>,
         role: u32,
-        batch: &[Work],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let rows = p.rows;
@@ -129,7 +126,6 @@ impl<'image> Model<'image> {
     pub(super) fn ple_calls(
         &self,
         p: &Ple<'_>,
-        _batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {

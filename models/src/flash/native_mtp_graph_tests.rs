@@ -183,18 +183,26 @@ impl Places for Ports<'_, '_> {
         Ok((self.device.virtual_address() + at, n))
     }
 }
+fn input_row(frame: &flash::runtime::NativeMtpFrame<'_>, cpu: *const u8, host: &Mapping) -> [u32; 2] {
+    let offset = frame.records().unwrap().address() - host.virtual_address();
+    unsafe {
+        let record = cpu.add(offset as usize).cast::<u32>();
+        [record.read(), record.add(1).read()]
+    }
+}
+
 fn record_mtp<'a, 'image>(
     model: &'a Model<'image>,
     mtp: &flash::runtime::NativeMtpFrame<'a>,
     input: flash::runtime::NativeMtpInput<'a>,
     bank: &'a BankBinding<'a>, registry: Registry<'a>,
-    storage: &mut Option<Storage<'a>>, _batch: &[Work],
+    storage: &mut Option<Storage<'a>>,
     maps: &'a [&'a Mapping], complete: bool,
     copied: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
 ) -> modelos_core::gpu::Result<(modelos_core::gpu::program::Recording, Storage<'a>)> {
     let places = mtp.places(model, maps, input).map_err(|_| modelos_core::gpu::Error::Invalid)?;
     model.compile_graph(&[flash::vocabulary::Part {
-        banks: flash::vocabulary::StateBanks::One(bank), rows: 1, work: mtp.work(),
+        banks: flash::vocabulary::StateBanks::One(bank), rows: 1,
         graph: mtp.graph(), layers: 0..1,
         segments: if complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) },
         arena: mtp.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
@@ -354,15 +362,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     maps.extend(weights.iter());
                     maps.extend(code.iter());
                     maps.extend([&frame, &local_map, &inputs, &arena, &outputs]);
-                    let batch = [Work {
-                        handle: Handle {
-                            slot: 0,
-                        },
-                        request: 1,
-                        position: 7,
-                        token: 7,
-                        count: 1,
-                    }];
                     let attention = if w.draft_options().unwrap().rotate_cache {
                         11
                     } else {
@@ -398,7 +397,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             .compile_graph(
                                 &[crate::flash::vocabulary::Part {
                                     banks: crate::flash::vocabulary::StateBanks::One(&bank),
-                                    rows: 1, work: &batch,
+                                    rows: 1,
                                     graph: &graph,
                                     layers: 0..1,
                                     segments: mask,
@@ -447,7 +446,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         if mode == 1 {
                             let parts: Vec<_> = (0..2).map(|_| crate::flash::vocabulary::Part {
                                     banks: crate::flash::vocabulary::StateBanks::One(&bank),
-                                rows: 1, work: &batch, graph: &graph, layers: 0..1,
+                                rows: 1, graph: &graph, layers: 0..1,
                                 segments: mask, arena: arena.virtual_address(),
                                 places: crate::flash::vocabulary::PlanPlaces::new(&ports),
                             }).collect();
@@ -549,7 +548,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         timing: None,
                         initialize_context: true,
                     }),
-                    mtp.work(),
                     &maps,
                     true,
                     None,
@@ -574,7 +572,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         functions: &functions,
                     },
                     &mut Some(p.1),
-                    mtp.work(),
                     &maps,
                     false,
                     None,
@@ -585,20 +582,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             assert!(unsafe { support::submission(&front.1, front.0, &maps) }.is_ok());
             let front_descriptors = (&front.1.descriptor_bytes[..front.0.bytes]).to_vec();
             let front_push = (&front.1.push_words[..front.0.words]).to_vec();
-            // The unrelated held Work deliberately comes first at cell30;
-            // this frame still records its own one-row input at cell7.
-            let batch = [
-                Work {
-                    handle: Handle {
-                        slot: 2,
-                    },
-                    request: 2,
-                    position: 30,
-                    token: 17,
-                    count: 1,
-                },
-                work,
-            ];
+            // Recording consumes the retained row tables without any owner Work loan.
             let mut storage = front.1;
             for complete in [true, false] {
                 let registry = Registry {
@@ -606,10 +590,10 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     functions: &functions,
                 };
                 let program = record_mtp(
-                        &model, &mtp, input, &bank, registry, &mut Some(storage), &batch, &maps, complete, None,
+                        &model, &mtp, input, &bank, registry, &mut Some(storage), &maps, complete, None,
                     )
                     .unwrap();
-                assert_eq!(mtp.work()[0].position, 7);
+                assert_eq!(input_row(&mtp, cpu, &mtp_host)[1], 7);
                 assert_eq!(
                     (&program.1.descriptor_bytes[..program.0.bytes]),
                     if complete {
@@ -626,23 +610,21 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 storage = program.1;
                 let advanced = unsafe { mtp.advance(Work { position: 30, ..work }) }.unwrap();
                 let replay = record_mtp(
-                    &model, &advanced, input, &bank, registry, &mut Some(storage), &batch, &maps, complete, None,
+                    &model, &advanced, input, &bank, registry, &mut Some(storage), &maps, complete, None,
                 ).unwrap();
                 assert_eq!((&replay.1.descriptor_bytes[..replay.0.bytes]), if complete { &full_descriptors } else { &front_descriptors });
                 assert_eq!((&replay.1.push_words[..replay.0.words]), if complete { &full_push } else { &front_push });
                 storage = replay.1;
                 mtp = unsafe { advanced.advance(work) }.unwrap();
             }
-            // The input Work loan ends with recording. Only the full engine
-            // batch and the original mapped leases outlive this local table.
+            // Only retained operand mappings outlive this local recording view.
             let program = {
-                let selected = [work];
                 let places = mtp.places(&model, &maps, input).unwrap();
                 model
                     .compile_graph(
                         &[crate::flash::vocabulary::Part {
                                     banks: crate::flash::vocabulary::StateBanks::One(&bank),
-                            rows: 1, work: &selected,
+                            rows: 1,
                             graph: mtp.graph(),
                             layers: 0..1,
                             segments: u32::MAX,
@@ -683,7 +665,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             assert_eq!(views[2].live(0, V::NATIVE_MTP_PROBABILITY).unwrap().0,
                 views[1].live(0, V::NATIVE_MTP_PROBABILITY).unwrap().0 + 4);
             let parts: Vec<_> = chain.iter().zip(&views).map(|((frame, _, complete), places)| flash::vocabulary::Part {
-                banks: flash::vocabulary::StateBanks::One(&bank), rows: 1, work: frame.work(),
+                banks: flash::vocabulary::StateBanks::One(&bank), rows: 1,
                 graph: frame.graph(), layers: 0..1,
                 segments: if *complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) },
                 arena: frame.arena().unwrap().address(), places: flash::vocabulary::PlanPlaces::new(places),
@@ -770,19 +752,18 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     unsafe { window.prepare_acceptance(None, seeds); window.prepare_tail(&drafts) }.unwrap();
                     let views: Vec<_> = fronts.iter().map(|(frame, input)| frame.places(&model, &maps, *input).unwrap()).collect();
                     let draft_views: Vec<_> = drafts.iter().flatten().map(|frame| frame.places(&model, &maps, frame.chain_input().unwrap()).unwrap()).collect();
-                    let target_work = [Work { position, count: rows, ..work }];
                     let mut parts = std::vec![flash::vocabulary::Part {
-                        banks: flash::vocabulary::StateBanks::One(&bank), rows, work: &target_work, graph: &head,
+                        banks: flash::vocabulary::StateBanks::One(&bank), rows, graph: &head,
                         layers: 0..1, segments: 1 << segment::HEAD, arena: 0,
                         places: window.places(&Addresses, Stage::Head { acceptance: true }),
                     }];
                     parts.extend(fronts.iter().zip(&views).map(|((frame, _), places)| flash::vocabulary::Part {
-                        banks: flash::vocabulary::StateBanks::One(&bank), rows: 1, work: frame.work(),
+                        banks: flash::vocabulary::StateBanks::One(&bank), rows: 1,
                         graph: frame.graph(), layers: 0..1, segments: (1 << segment::MTP_SETUP) | (1 << segment::MTP),
                         arena: frame.arena().unwrap().address(), places: flash::vocabulary::PlanPlaces::new(places),
                     }));
                     parts.extend(drafts.iter().flatten().zip(&draft_views).map(|(frame, places)| flash::vocabulary::Part {
-                        banks: flash::vocabulary::StateBanks::One(&bank), rows: 1, work: frame.work(),
+                        banks: flash::vocabulary::StateBanks::One(&bank), rows: 1,
                         graph: frame.graph(), layers: 0..1, segments: u32::MAX,
                         arena: frame.arena().unwrap().address(), places: flash::vocabulary::PlanPlaces::new(places),
                     }));
@@ -820,7 +801,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             owner.retire(window_device); owner.retire(window_host);
             unsafe { dealloc(window_cpu, window_allocation) };
             // A retained graph view must survive selecting another output
-            // slot and updating the chain's Work/row records.
+            // slot and updating the chain's token/row records.
             let original = *mtp.graph();
             let stages: Vec<_> = (0..original.stages())
                 .map(|index| original.stage(index).unwrap())
@@ -834,7 +815,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 )
             }
             .unwrap();
-            assert_eq!(mtp.work()[0].position, work.position + 1);
+            assert_eq!(input_row(&mtp, cpu, &mtp_host)[1], work.position + 1);
             assert_eq!(
                 (0..original.stages())
                     .map(|index| original.stage(index).unwrap())
@@ -864,7 +845,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 )
             }
             .unwrap();
-            assert_eq!(rebound.work()[0].token, 11);
+            assert_eq!(input_row(&rebound, cpu, &mtp_host)[0], 11);
             assert_eq!(
                 (0..original.stages())
                     .map(|index| original.stage(index).unwrap())

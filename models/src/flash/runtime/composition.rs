@@ -56,7 +56,7 @@ pub enum HostBuffer {
     JoinTable,
     StateCounts,
     Tokens,
-    /// Recording scratch, the prompt worker and independent E-9 Work/bounds.
+    /// Recording scratch, the prompt worker and independent E-9 bounds.
     MtpBatch,
     /// Original transfer descriptors, commands and their own release word.
     CopyCommands,
@@ -202,7 +202,7 @@ impl CompositionLayout {
             ]),
             row * 4,
             core::mem::size_of::<super::PromptBody<'_>>() as u64
-                + u64::from(rows.div_ceil(64)) * (core::mem::size_of::<modelos_core::Work>() as u64 + 16),
+                + u64::from(rows.div_ceil(64)) * 16,
             copy_bytes,
             core::mem::size_of::<super::prompt::PreludeCopies>() as u64,
             row * (5 + u64::from(g.kv_heads)) * 4,

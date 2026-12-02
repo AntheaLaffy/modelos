@@ -67,7 +67,7 @@ residual is buffer zero and needs only its declared byte count.
 
 Prompt bodies and all E-9 batches share one retained compute Program. Slots
 and known-input windows append their MTP fronts to the body recording, with
-separate Work, bounds, position and bank bindings for each row. The head
+separate bounds, position and bank bindings for each row. The head
 publishes sampled IDs into the next-input token cells with GPU copies. Solo speculative
 windows retain catch-up fronts and every draft in the same body Program.
 MTP fronts and drafts use one ordered list of recording parts and retained operand
@@ -125,7 +125,9 @@ ready long prompt can retain its wider prefill shape while other Requests own
 separate state banks; a new prompt selects an unoccupied bank.
 
 The recorder returns the OS Recording and Storage directly. Flash retains no
-private Program wrapper or separate submission port.
+private Program wrapper or separate submission port. Recording parts carry
+shape and operand views; runtime Work stays with the owner. E-9 and native
+MTP stage only kernel row records, without a second retained Work copy.
 The prelude flag starts at zero. Programs without prelude copies acquire zero;
 nonempty preludes acquire one after their COPY Move completes.
 

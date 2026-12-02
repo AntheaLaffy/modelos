@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Actual charged frame and mappings -> E-9 sub-batch Work/ports. No tensor
+//! Actual charged frame and mappings -> E-9 sub-batch row tables/ports. No tensor
 //! arithmetic, GPU submission or claim of a complete registered E-9 Image.
 extern crate std;
 use super::*;
@@ -131,24 +131,15 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     // Rebinding row data needs no tensor discovery on replay.
                     assert!(unsafe { draft.prepare(batch, &model, &[], layout.units) }.is_ok());
                     let prepared = unsafe { draft.prepare(batch, &model, &mappings, layout.units) }.unwrap();
-                    assert_eq!(
-                        prepared.work,
-                        [Work {
-                            position: 17 + first,
-                            token: 18 + first,
-                            count: rows,
-                            ..original
-                        }]
-                    );
+                    assert_eq!(prepared.rows, rows);
                     let slot = layout.host(HostBuffer::MtpBatch);
                     let binding = ((first - 1) / draft.capacity()) as usize;
-                    let work_at = slot.offset as usize + worker_bytes
-                        + binding * (core::mem::size_of::<Work>() + 16);
-                    assert_eq!(prepared.work.as_ptr() as usize, unsafe { cpu.add(work_at) }
-                        as usize);
+                    let bounds_at = slot.offset as usize + worker_bytes + binding * 16;
+                    assert_eq!(prepared.live(0, vocabulary::MTP_BOUNDS).unwrap(),
+                        (host.virtual_address() + bounds_at as u64, 16));
                     let bounds = unsafe {
                         core::slice::from_raw_parts(
-                            cpu.add(work_at + core::mem::size_of::<Work>())
+                            cpu.add(bounds_at)
                                 .cast::<i32>(),
                             4,
                         )
@@ -171,6 +162,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     assert_eq!(prepared.live(0, vocabulary::NATIVE_WINDOW_POSITIONS).unwrap(),
                         (record_base + u64::from(rows) * 20, u64::from(rows) * heads as u64 * 4));
                     for row in 0..rows as usize {
+                        assert_eq!(records[row], (18 + first) as i32 + row as i32);
                         assert_eq!(records[rows as usize + row * 4], batch.position as i32 + row as i32);
                         assert!(records[rows as usize * 5 + row * heads..][..heads]
                             .iter().all(|&position| position == batch.position as i32 + row as i32));
@@ -211,7 +203,9 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 }
                 assert!(draft.next().is_none());
                 for (batch, (first, rows)) in retained.iter().zip([(1, 128), (129, 128), (257, 3)]) {
-                    assert_eq!((batch.work[0].position, batch.work[0].count), (17 + first, rows));
+                    assert_eq!(batch.rows, rows);
+                    let (steps, _) = batch.live(0, vocabulary::NATIVE_WINDOW_STEPS).unwrap();
+                    assert_eq!(unsafe { cpu.add((steps - host.virtual_address()) as usize).cast::<i32>().read() }, (17 + first) as i32);
                     let (address, bytes) = batch.live(0, vocabulary::MTP_BOUNDS).unwrap();
                     assert_eq!(bytes, 16);
                     let bounds = unsafe { core::slice::from_raw_parts(

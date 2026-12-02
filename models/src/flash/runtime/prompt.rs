@@ -508,7 +508,7 @@ impl<'a> FlashSlot<'a> {
                         [const { None }; 4 + crate::flash::walk::MAX_LAYERS + 2 * MAX_WINDOW];
                     parts[0] = Some(Part {
                         banks,
-                        rows: round.rows, work: round.batch,
+                        rows: round.rows,
                         graph: window.inputs().graph(),
                         layers: 0..1,
                         segments: 1 << S::PRELUDE,
@@ -527,7 +527,7 @@ impl<'a> FlashSlot<'a> {
                         let at = 1 + layer as usize + usize::from(layer > 0);
                         parts[at] = Some(Part {
                             banks,
-                            rows: round.rows, work: round.batch,
+                            rows: round.rows,
                             graph: frame.graph(),
                             layers: layer..layer + 1,
                             segments,
@@ -540,7 +540,7 @@ impl<'a> FlashSlot<'a> {
                     }
                     parts[2] = Some(Part {
                         banks,
-                        rows: round.rows, work: round.batch,
+                        rows: round.rows,
                         graph: window.ple(),
                         layers: 1..2,
                         segments: 1 << S::ATTENTION,
@@ -549,7 +549,7 @@ impl<'a> FlashSlot<'a> {
                     });
                     parts[count + 2] = Some(Part {
                         banks,
-                        rows: round.rows, work: round.batch,
+                        rows: round.rows,
                         graph: window.head(),
                         layers: 0..1,
                         segments: 1 << S::HEAD,
@@ -559,7 +559,7 @@ impl<'a> FlashSlot<'a> {
                     if !window.self_commits() {
                         parts[count + 3] = Some(Part {
                             banks,
-                            rows: round.rows, work: round.batch,
+                            rows: round.rows,
                             graph: window.commit(),
                             layers: 0..count as u32,
                             segments: 1 << S::COMMIT,
@@ -569,7 +569,7 @@ impl<'a> FlashSlot<'a> {
                     }
                     for (j, ((frame, _, banks, segments), places)) in mtp.zip(&mtp_places).enumerate() {
                         parts[count + 4 + j] = Some(Part {
-                            banks, rows: 1, work: frame.work(), graph: frame.graph(), layers: 0..1,
+                            banks, rows: 1, graph: frame.graph(), layers: 0..1,
                             segments, arena: frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
                             places: crate::flash::vocabulary::PlanPlaces::new(places),
                         });
@@ -589,7 +589,7 @@ impl<'a> FlashSlot<'a> {
                     for layer in 0..self.model().experts().layers() {
                         parts.push(Part {
                             banks: crate::flash::vocabulary::StateBanks::One(bank),
-                            rows: round.rows, work: round.batch,
+                            rows: round.rows,
                             graph: &c.graph, layers: layer..layer + 1,
                             segments: if layer == 0 { segments } else { segments & !(1 << S::PRELUDE) },
                             arena: c.arena.address(),
@@ -601,7 +601,7 @@ impl<'a> FlashSlot<'a> {
                     for batch in &batches {
                         parts.push(Part {
                             banks: crate::flash::vocabulary::StateBanks::One(bank),
-                            rows: batch.work[0].count, work: batch.work,
+                            rows: batch.rows,
                             graph: graph.as_ref().unwrap(), layers: 0..1, segments: batch.segments,
                             arena: batch.arena.address(),
                             places: crate::flash::vocabulary::PlanPlaces::new(batch),

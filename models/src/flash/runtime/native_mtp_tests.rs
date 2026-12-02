@@ -95,7 +95,12 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     )
                 }
                 .unwrap();
-                assert_eq!(frame.work(), &[work]);
+                let input_row = |frame: &NativeMtpFrame<'_>| unsafe {
+                    let address = frame.records().unwrap().address();
+                    let record = cpu.add((address - host.virtual_address()) as usize).cast::<u32>();
+                    [record.read(), record.add(1).read()]
+                };
+                assert_eq!(input_row(&frame), [work.token, work.position]);
                 assert_eq!((frame.graph().buffers(), frame.graph().stages()), (49, 37));
                 let mut fronts = Vec::new();
                 for row in 1..(2 * super::super::MAX_WINDOW) as u32 {
@@ -112,17 +117,17 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     fronts.push((front, selected));
                 }
                 for (front, selected) in &fronts {
-                    assert_eq!(front.work(), &[*selected]);
+                    assert_eq!(input_row(front), [selected.token, selected.position]);
                     let seed = front.seed_input(full(&raw)).unwrap();
                     let offset = (seed.token.address() - host.virtual_address()) as usize;
                     assert_eq!(unsafe { cpu.add(offset).cast::<u32>().read() }, selected.token);
                     let views = front.places(&model, &maps, seed).unwrap();
                     let (steps, _) = views.live(0, V::NATIVE_WINDOW_STEPS).unwrap();
                     assert_eq!(unsafe { cpu.add((steps - host.virtual_address()) as usize).cast::<u32>().read() }, selected.position);
-                    assert_ne!(front.work().as_ptr(), frame.work().as_ptr());
+                    assert_ne!(front.records().unwrap().address(), frame.records().unwrap().address());
                 }
-                // Later fronts leave row zero's bound Work and records intact.
-                assert_eq!(frame.work(), &[work]);
+                // Later fronts leave row zero's token and position records intact.
+                assert_eq!(input_row(&frame), [work.token, work.position]);
                 let input = frame.seed_input(full(&raw)).unwrap();
                 let places = frame.places(&model, &maps, input).unwrap();
                 let read = |r: MappedRange<'_>, n: usize| unsafe {
@@ -243,7 +248,7 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                         )
                     }
                     .unwrap();
-                    assert_eq!(next.work()[0].position, position + 1);
+                    assert_eq!(input_row(&next), [work.token, position + 1]);
                     assert_eq!(unsafe { next.output(0) }.unwrap().0, 0xdeadbeef);
                     assert_eq!(unsafe { next.output(0) }.unwrap().1.to_bits(), 0x3f400000);
                     let trace = Trace::default();

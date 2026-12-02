@@ -28,7 +28,6 @@ use modelos_core::{
         page_tables::Mapping,
         program::{Sequence, Storage},
     },
-    Work,
 };
 
 /// The router's weight role (`ffn_gate_inp`, `models/flash/weights.py`) and
@@ -161,7 +160,6 @@ pub fn write_mtp_records(
 pub struct Part<'p, 'a> {
     pub banks: StateBanks<'p, 'a>,
     pub rows: u32,
-    pub work: &'p [Work],
     pub graph: &'p Graph<'p>,
     pub layers: core::ops::Range<u32>,
     pub segments: u32,
@@ -354,8 +352,6 @@ impl<'plan, 'a> StateBanks<'plan, 'a> {
 pub(super) struct Vocabulary<'plan, 'a, 'image> {
     pub(super) model: &'a Model<'image>,
     pub(super) banks: StateBanks<'plan, 'a>,
-    /// Kernel input metadata consumed only while the common recorder runs.
-    pub(super) batch: &'plan [Work],
     pub(super) operands: &'a [&'a Mapping],
     pub(super) registry: Registry<'a>,
     pub(super) plans: &'plan [GroupPlan<'plan, 'a, 'image>],
@@ -1062,7 +1058,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         embeddings: range(1)?,
                     },
                     role,
-                    self.batch,
                     self.operands,
                     &mut sink,
                 )
@@ -1081,7 +1076,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         residual: range(1)?,
                     },
                     role,
-                    self.batch,
                     &mut sink,
                 )
             }
@@ -1126,7 +1120,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         embeddings: range(0)?,
                     },
                     role(prelude::NATIVE_EMBEDDING)?,
-                    self.batch,
                     self.operands,
                     &mut sink,
                 )?;
@@ -1137,7 +1130,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         residual: range(1)?,
                     },
                     role(prelude::BROADCAST_STREAMS)?,
-                    self.batch,
                     &mut sink,
                 )
             }
@@ -1187,7 +1179,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .ple_calls(&p, self.batch, self.operands, &mut sink)
+                    .ple_calls(&p, self.operands, &mut sink)
             }
             "hc_output" => {
                 let p = Output {
@@ -1207,7 +1199,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .hc_output_calls(&p, self.batch, &mut sink)
+                    .hc_output_calls(&p, &mut sink)
             }
             "hc_read" => {
                 let p = Read {
@@ -1230,7 +1222,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .hc_read_calls(&p, self.batch, &mut sink)
+                    .hc_read_calls(&p, &mut sink)
             }
             "gdn" => {
                 let p = Gdn {
@@ -1255,7 +1247,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .gdn_calls(&p, self.batch, self.operands, &mut sink)
+                    .gdn_calls(&p, self.operands, &mut sink)
             }
             "qsa" => {
                 let p = Qsa {
@@ -1283,7 +1275,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .qsa_calls(&p, self.batch, self.operands, &mut sink)
+                    .qsa_calls(&p, self.operands, &mut sink)
             }
             "router" => {
                 // Strata: `bf16_proj` of `ffn_gate_inp` over the mixed rows
@@ -1350,7 +1342,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         .exchange_input_download(p.rows, p.input, cpu, &mut *sequence)?;
                 }
                 self.model
-                    .shared_calls(&p, self.batch, self.operands, &mut |call| {
+                    .shared_calls(&p, self.operands, &mut |call| {
                         self.model.record_call(self.registry, &mut *sequence, call)
                     })
             }
@@ -1386,7 +1378,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     sequence.wait_external(cpu.x)?;
                 }
                 self.model
-                    .combine_calls(&p, self.batch, self.operands, &mut |call| {
+                    .combine_calls(&p, self.operands, &mut |call| {
                         self.model.record_call(self.registry, &mut *sequence, call)
                     })
             }
@@ -1412,7 +1404,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     next,
                 };
                 self.model
-                    .hc_write_calls(&p, self.batch, self.operands, &mut sink)
+                    .hc_write_calls(&p, self.operands, &mut sink)
             }
             _ => Err(gpu::Error::Unsupported),
         }
@@ -1464,7 +1456,7 @@ impl<'image> Model<'image> {
     /// PRELUDE takes the exact `tokens` for these rows and the prepared PLE
     /// input through `Places::live` role PLE_INPUT. ROUTE copies ids to
     /// ROUTE_READBACK after the router, before its completion is published.
-    /// Each part supplies its row count and input Work. The owner retains the Step batch.
+    /// Each part supplies its row count; input values live in the retained row tables.
     /// `copied` is the flag the round's declared COPY Move raises when its copies
     /// are done; the Program waits for it before its first launch.
     /// Grouped banks must cover exactly the graph's row count.
@@ -1496,7 +1488,7 @@ impl<'image> Model<'image> {
                 }
             }
             let vocabulary = Vocabulary {
-                model: self, banks, batch: part.work, operands,
+                model: self, banks, operands,
                 registry, plans, positions,
             };
             sequence.append(|sequence| {

@@ -27,7 +27,6 @@ pub struct NativeMtpLayout {
     graph: Span,
     parsed: Span,
     counter: Span,
-    work: Span,
     records: Span,
     tail_records: Span,
     bounds: Span,
@@ -62,8 +61,6 @@ impl NativeMtpLayout {
         let mut host = empty;
         let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
         let parsed = append(&mut host, Layout::new::<Graph<'_>>())?;
-        let mut work = append(&mut host, array::<Work>((2 * super::MAX_WINDOW) as u64)?)?;
-        work.bytes /= (2 * super::MAX_WINDOW) as u64;
         let mut records = append(&mut host, array::<i32>((u64::from(g.heads) + 5) * (2 * super::MAX_WINDOW) as u64)?)?;
         records.bytes /= (2 * super::MAX_WINDOW) as u64;
         let tail_records = append(&mut host, array::<i32>((u64::from(g.heads) + 5) * (2 * super::MAX_WINDOW) as u64)?)?;
@@ -104,7 +101,6 @@ impl NativeMtpLayout {
             graph,
             parsed,
             counter,
-            work,
             records,
             tail_records,
             bounds,
@@ -178,7 +174,7 @@ impl<'a> NativeMtpFrame<'a> {
     /// # Safety
     /// CPU and host are the exact exclusive charged coherent RAM; device is
     /// its charged MMU-fenced workspace, for this immutable Model/layout.
-    /// row is below 2*MAX_WINDOW and selects disjoint Work/record/bounds storage.
+    /// row is below 2*MAX_WINDOW and selects disjoint record/bounds storage.
     /// This layout's immutable graphs were initialized at activation. Previous
     /// data readers/writers/Commit have drained; retained graph views may remain.
     /// Keep all storage through accepted uses, including cancellation and
@@ -193,7 +189,7 @@ impl<'a> NativeMtpFrame<'a> {
         host: MappedRange<'a>,
         device: MappedRange<'a>,
     ) -> Result<Self> {
-        for span in [&mut layout.work, &mut layout.records, &mut layout.bounds] {
+        for span in [&mut layout.records, &mut layout.bounds] {
             span.offset += u64::from(row) * span.bytes;
         }
         let graph = cpu.as_ptr().cast::<u8>().add(layout.parsed.offset as usize).cast::<Graph<'a>>().read();
@@ -208,7 +204,6 @@ impl<'a> NativeMtpFrame<'a> {
     pub unsafe fn advance(self, work: Work) -> Result<Self> {
         let layout = self.layout;
         let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
-        base.add(layout.work.offset as usize).cast::<Work>().write(work);
         let records = core::slice::from_raw_parts_mut(
             base.add(layout.records.offset as usize).cast::<i32>(), layout.records.bytes as usize / 4,
         );
@@ -263,18 +258,6 @@ impl<'a> NativeMtpFrame<'a> {
     }
     pub fn arena(&self) -> Result<MappedRange<'a>> {
         self.device.sub(self.layout.arena.offset, self.layout.arena.bytes).map_err(Error::from)
-    }
-    pub fn work(&self) -> &'a [Work] {
-        unsafe {
-            core::slice::from_raw_parts(
-                self.cpu
-                    .as_ptr()
-                    .cast::<u8>()
-                    .add(self.layout.work.offset as usize)
-                    .cast(),
-                1,
-            )
-        }
     }
     pub fn counter_copy(&self) -> Result<[modelos_core::gpu::program::CopyOperands; 1]> {
         Ok([modelos_core::gpu::program::CopyOperands {

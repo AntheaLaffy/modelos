@@ -11,7 +11,6 @@ use super::{
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{self, page_tables::Mapping},
-    Work,
 };
 type Result<T> = gpu::Result<T>;
 #[derive(Clone, Copy)]
@@ -74,7 +73,6 @@ impl<'image> Model<'image> {
     pub(super) fn hc_read_calls(
         &self,
         p: &Read<'_>,
-        batch: &[Work],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let role = match p.half {
@@ -104,14 +102,12 @@ impl<'image> Model<'image> {
                 up: wu,
                 injection: Some(wi),
             },
-            batch,
             sink,
         )
     }
     pub(super) fn hc_output_calls(
         &self,
         p: &Output<'_>,
-        batch: &[Work],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
@@ -124,16 +120,14 @@ impl<'image> Model<'image> {
         };
         // Strata's lm_head_mix reads these three engine forms, without an
         // injection weight (src/core/layer.cpp).
-        self.read_calls(p.rows, false, &p.buffers, &w, batch, sink)
+        self.read_calls(p.rows, false, &p.buffers, &w, sink)
     }
-    #[allow(clippy::too_many_arguments)]
     fn read_calls(
         &self,
         rows: u32,
         is_normalized: bool,
         buffers: &Buffers<'_>,
         weights: &ReadWeights,
-        _batch: &[Work],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
@@ -305,7 +299,6 @@ impl<'image> Model<'image> {
     pub(super) fn hc_write_calls(
         &self,
         p: &Write<'_>,
-        _batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {

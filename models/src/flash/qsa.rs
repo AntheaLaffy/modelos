@@ -11,7 +11,6 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{self, page_tables::Mapping},
     image::BankBinding,
-    Work,
 };
 type Result<T> = gpu::Result<T>;
 /// CPU-owned metadata after its exact upload/coherent publication. This is
@@ -103,7 +102,6 @@ impl<'image> Model<'image> {
     pub(super) fn qsa_calls(
         &self,
         p: &Qsa<'_>,
-        _batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {

@@ -13,7 +13,6 @@ mod tests;
 #[derive(Clone)]
 pub struct DraftRound<'a> {
     arena: MappedRange<'a>,
-    original: Work,
     pub(in crate::flash::runtime) first: u32,
     capacity: u32,
     row_bytes: u64,
@@ -22,7 +21,6 @@ pub struct DraftRound<'a> {
     residual: MappedRange<'a>,
     bounds: MappedRange<'a>,
     bounds_cpu: *mut i32,
-    work_cpu: *mut Work,
     records: MappedRange<'a>,
     records_cpu: *mut i32,
     heads: u32,
@@ -32,13 +30,13 @@ pub struct DraftRound<'a> {
     options: mtp::Options,
 }
 
-/// One batch's row data and retained operand mappings. The Work stays in the
+/// One batch's row data and retained operand mappings. The row tables stay in the
 /// charged frame; graph lowering and tensor resolution happen only at recording.
 pub struct DraftBatch<'a, 'image> {
     model: &'a Model<'image>,
     operands: &'a [&'a Mapping],
     pub arena: MappedRange<'a>,
-    pub work: &'a [Work],
+    pub rows: u32,
     pub segments: u32,
     pub capacity: u32,
     facts: [[u8; 4]; 9],
@@ -47,7 +45,7 @@ pub struct DraftBatch<'a, 'image> {
 }
 impl DraftBatch<'_, '_> {
     /// Lower an E-9 shape only when its Program is first recorded. Replays
-    /// prepare the Work/bounds/row tables and rebind the two COPY inputs.
+    /// prepare the bounds/row tables and rebind the two COPY inputs.
     pub(in crate::flash::runtime) fn record_graph(&self) -> Result<Graph<'_>> {
         let graph = arch::draft_graph(self.model, self.options, true, &self.facts)?;
         let mut offsets = [0; MAX_BUFFERS];
@@ -134,11 +132,9 @@ impl<'a> Composition<'a> {
         };
         let cpu = self.host_pointer(HostBuffer::MtpBatch);
         let row_bytes = bytes(&[u64::from(g.n), u64::from(g.hc), 4]);
-        let work_offset = core::mem::size_of::<super::super::PromptBody<'_>>() as u64;
-        let bounds_offset = work_offset + core::mem::size_of::<Work>() as u64;
+        let bounds_offset = core::mem::size_of::<super::super::PromptBody<'_>>() as u64;
         Ok(Some(DraftRound {
             arena: region,
-            original,
             first: first.first,
             capacity,
             row_bytes,
@@ -149,7 +145,6 @@ impl<'a> Composition<'a> {
                 .map_err(|_| Error::Invalid)?,
             bounds: self.host(HostBuffer::MtpBatch)?.sub(bounds_offset, self.host(HostBuffer::MtpBatch)?.bytes() - bounds_offset)?,
             bounds_cpu: cpu.add(bounds_offset as usize).cast(),
-            work_cpu: cpu.add(work_offset as usize).cast(),
             records: self.host(HostBuffer::MtpRows)?,
             records_cpu: self.host_pointer(HostBuffer::MtpRows).cast(),
             heads: g.kv_heads,
@@ -168,7 +163,7 @@ impl<'a> DraftRound<'a> {
     /// reused; a three-row tail never copies or appends the stale fourth row.
     ///
     /// # Safety
-    /// batch came from this iterator. Its Work/bounds/records are disjoint
+    /// batch came from this iterator. Its bounds/records are disjoint
     /// from every other batch in this chunk. Previous Step readers drained;
     /// the model, mappings and row data stay retained through the whole Step.
     /// The Program orders consecutive batches' shared GPU scratch use.
@@ -181,13 +176,6 @@ impl<'a> DraftRound<'a> {
     ) -> Result<DraftBatch<'a, 'image>> {
         let rows = batch.rows as i32;
         let streams = (batch.rows * self.hc) as i32;
-        let token = self.token_cpu.add(batch.first as usize).read() as u32;
-        let work = Work {
-            position: batch.position,
-            count: batch.rows,
-            token,
-            ..self.original
-        };
         let tokens = core::slice::from_raw_parts(self.token_cpu.add(batch.first as usize).cast::<u32>(), batch.rows as usize);
         let record_offset = u64::from(batch.first - self.first) * (u64::from(self.heads) + 5) * 4;
         let records = self.records.sub(record_offset, u64::from(batch.rows) * (u64::from(self.heads) + 5) * 4)
@@ -197,16 +185,14 @@ impl<'a> DraftRound<'a> {
             tokens, batch.position, self.heads,
         ).map_err(|_| Error::Invalid)?;
         let index = ((batch.first - self.first) / self.capacity) as usize;
-        let stride = core::mem::size_of::<Work>() + 16;
-        let work_cpu = self.work_cpu.cast::<u8>().add(index * stride).cast::<Work>();
-        let bounds_cpu = self.bounds_cpu.cast::<u8>().add(index * stride).cast::<i32>();
-        work_cpu.write(work);
+        let stride = 16;
+        let bounds_cpu = self.bounds_cpu.add(index * 4);
         core::slice::from_raw_parts_mut(bounds_cpu, 4).copy_from_slice(&[0, rows, 0, streams]);
         Ok(DraftBatch {
             facts: arch::draft_facts(model, self.capacity, units)?,
             options: self.options,
             arena: self.arena,
-            work: core::slice::from_raw_parts(work_cpu, 1),
+            rows: batch.rows,
             capacity: self.capacity,
             segments: (1 << arch::segment::MTP)
                 | if batch.first == self.first {

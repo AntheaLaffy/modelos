@@ -14,7 +14,6 @@ use modelos_core::{
         page_tables::Mapping,
         program::{CoherentFlag, Sequence},
     },
-    Work,
 };
 type Result<T> = gpu::Result<T>;
 pub struct Shared<'a> {
@@ -81,7 +80,6 @@ impl<'image> Model<'image> {
     pub(super) fn combine_calls(
         &self,
         p: &Combine<'_>,
-        batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -178,7 +176,6 @@ impl<'image> Model<'image> {
                     injection,
                     next: None,
                 },
-                batch,
                 operands,
                 sink,
             )
@@ -188,7 +185,6 @@ impl<'image> Model<'image> {
     pub(super) fn shared_calls(
         &self,
         p: &Shared<'_>,
-        _batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {

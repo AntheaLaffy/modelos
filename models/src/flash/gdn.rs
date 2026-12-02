@@ -11,7 +11,6 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{self, page_tables::Mapping},
     image::BankBinding,
-    Work,
 };
 type Result<T> = gpu::Result<T>;
 pub struct Buffers<'a> {
@@ -40,7 +39,6 @@ impl<'image> Model<'image> {
     pub(super) fn gdn_calls(
         &self,
         p: &Gdn<'_>,
-        _batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
