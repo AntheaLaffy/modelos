@@ -2,10 +2,7 @@
 //! Original Qwen calls -> private CB/QMD chain -> one Engine GPU Op.
 //! No allocator, device submission, alternate owner loop or new GPU arithmetic.
 use crate::qwen::binding::Model;
-use modelos_core::{
-    gpu,
-    memory::state::transfer::MappedRange,
-};
+use modelos_core::gpu;
 mod staging;
 type Result<T> = gpu::Result<T>;
 
@@ -26,12 +23,4 @@ impl Source<'_, '_> {
             Self::Hybrid(m) => m.schema().facts(),
         }
     }
-}
-/// Current metadata publication, borrowed from the original input owners.
-/// It is neither a tier Move nor an Op completion; the enclosing GPU Program
-/// initializes this separate operand before any kernel consumes it.
-pub(crate) struct InputUpload<'a> {
-    pub source: MappedRange<'a>,
-    pub destination: MappedRange<'a>,
-    pub bytes: u32,
 }

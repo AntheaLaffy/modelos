@@ -287,9 +287,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 &slot, &upload, self.compiler.windows, self.compiler.local, sampled, ports,
             ).map_err(stage(6))?;
             let copies = core::slice::from_raw_parts_mut(cpu.cast::<modelos_core::gpu::program::CopyOperands>(), count);
-            copies[0] = modelos_core::gpu::program::CopyOperands {
-                source: upload.source.address(), destination: upload.destination.address(), bytes: upload.bytes,
-            };
+            copies[0] = upload;
             let bytes = u64::from(forward.hidden_size) * 2;
             for i in 1..count {
                 copies[i] = modelos_core::gpu::program::CopyOperands {

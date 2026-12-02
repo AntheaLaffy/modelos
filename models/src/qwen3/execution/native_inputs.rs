@@ -2,10 +2,8 @@
 //! Same-owner publication from coherent RAM to mapped GPU operands.
 //! Uses the original metadata serializer and Memory KV reservations.
 use super::*;
-use qwen3::{
-    native::metadata::{KvAssignment, Metadata},
-    program::InputUpload,
-};
+use modelos_core::gpu::program::CopyOperands;
+use qwen3::native::metadata::{KvAssignment, Metadata};
 /// Per-round data borrowed through this Instance's accepted Step drainage.
 /// This is a payload port, not an input allocator or another execution loop.
 pub struct NativeInputs<'a> {
@@ -30,7 +28,7 @@ impl<'a> NativeInputs<'a> {
         assignments: &[KvAssignment<'a>],
         source: MappedRange<'a>,
         cpu: &[UnsafeCell<u8>],
-    ) -> Result<InputUpload<'a>> {
+    ) -> Result<CopyOperands> {
         let f = &mut forward.config;
         let metadata = Metadata {
             work: batch,
@@ -59,9 +57,9 @@ impl<'a> NativeInputs<'a> {
         f.qo = address(layout.qo)?;
         f.counter_zero = address(layout.counter_zero)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        Ok(InputUpload {
-            source,
-            destination: self.range,
+        Ok(CopyOperands {
+            source: source.address(),
+            destination: self.range.address(),
             bytes: layout.bytes as u32,
         })
     }

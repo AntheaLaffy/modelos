@@ -5,11 +5,10 @@ use modelos_core::gpu::program::Step;
 use crate::qwen::arch;
 use crate::qwen::binding::{Model, Hybrid};
 use super::{Op, forward::{Round, Wave}, workspace::Buffer};
-use crate::qwen3::program::InputUpload;
 use core::mem::MaybeUninit;
 use modelos_core::{
     gpu::{
-        program::{CopySlot, Sequence, StagingLayout},
+        program::{CopyOperands, CopySlot, Sequence, StagingLayout},
         Error, Result,
     },
     image::modules::Registry,
@@ -104,15 +103,15 @@ impl<'image> Model<'image, Hybrid<'image>> {
         sequence: &mut Sequence<'s>,
         work: &[Work],
         sample: bool,
-        upload: Option<InputUpload<'_>>,
+        upload: Option<CopyOperands>,
         readback: modelos_core::memory::state::transfer::MappedRange<'a>,
         copies: &mut [MaybeUninit<CopySlot>],
     ) -> Result<usize> {
         let mut copy_count = 0;
         if let Some(data) = upload {
             let copy = sequence.copy(
-                data.source.address(),
-                data.destination.address(),
+                data.source,
+                data.destination,
                 data.bytes,
                 None,
             )?;

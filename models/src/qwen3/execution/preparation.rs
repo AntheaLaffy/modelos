@@ -3,10 +3,10 @@
 use crate::qwen::binding::Model;
 use crate::{
     activation::preparation::{retention_error, Preparation},
-    qwen3::{native::model, program::InputUpload},
+    qwen3::native::model,
 };
 use modelos_core::{
-    gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopySlot, Step}},
+    gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopyOperands, CopySlot, Step}},
     model::graph::compose,
     image::modules::Registry,
     model::program::{InstalledProgram, SlotLease},
@@ -40,7 +40,7 @@ impl<'a> Preparation<'a, Geometry> {
         last_rows: &[u32],
         registry: Registry<'a>,
         slot: &SlotLease<'_, 'a>,
-        upload: &InputUpload<'a>,
+        upload: &CopyOperands,
         windows: DriverWindows,
         local: LocalStorage,
         sampled: bool,
@@ -72,8 +72,8 @@ impl<'a> Preparation<'a, Geometry> {
         let readback = slot.storage().readback;
         let mut sequence = storage.record(Some(relocations), &[]).map_err(retention_error)?;
         copies[0].write(sequence.copy(
-            upload.source.address(),
-            upload.destination.address(),
+            upload.source,
+            upload.destination,
             upload.bytes,
             None,
         ).map_err(retention_error)?);

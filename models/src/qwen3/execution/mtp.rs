@@ -6,7 +6,7 @@ use super::{
     read_cells, Binding, RetainedRound,
 };
 use crate::{
-    qwen3::{native::metadata::KvAssignment, program::InputUpload},
+    qwen3::native::metadata::KvAssignment,
     qwen3_5::{self, forward::Wave, rounds::Rounds, speculation::Speculation, workspace::Buffer},
 };
 use crate::activation::preparation::StepStorage;
@@ -350,18 +350,14 @@ impl<'a> Binding<'a> {
                 .map_err(invalid)?;
             let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget).map_err(invalid)?) } else { None };
             let metadata_bytes = u32::try_from(rounds.metadata.bytes()).map_err(|_| Error::Capacity)?;
-            let upload = InputUpload { source, destination: rounds.metadata.destination(), bytes: metadata_bytes };
+            let upload = CopyOperands { source: source.address(), destination: rounds.metadata.destination().address(), bytes: metadata_bytes };
             let drafts = round.passes != 0;
             let layout = Flight::layout(mtp);
             let (_, extra_cpu) = preparation.step_storage(&slot)?;
             let frame = extra_cpu.add(layout.frame).cast::<Flight<'a>>();
             let capacity = Flight::copy_ports(&rounds.geometry(), batch.len());
             let copy_cpu = extra_cpu.add(layout.bytes).cast::<CopyOperands>();
-            copy_cpu.write(CopyOperands {
-                source: upload.source.address(),
-                destination: upload.destination.address(),
-                bytes: metadata_bytes,
-            });
+            copy_cpu.write(upload);
             let mut count = 1;
             rounds.geometry().initialize_rows(rounds.model.schema(), target.initialize_slots,
                 rounds.state, target.scratch.get(Buffer::Zeros).map_err(invalid)?, |command| {
@@ -489,7 +485,7 @@ impl<'a> Binding<'a> {
             if let Some(sequence) = sequence.as_mut() {
                 rounds.model.append_recipe(&target, self.compiler.registry, sequence,
                     &round.work[..batch.len()], round.sampled,
-                    Some(InputUpload { source: upload.source, destination: upload.destination, bytes: metadata_bytes }),
+                    Some(upload),
                     readback, ports).map_err(invalid)?;
             }
             if mtp {
