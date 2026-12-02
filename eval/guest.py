@@ -362,7 +362,7 @@ class Guest:
             plan="docs/osdi/plan.md v2",
             profile=profile,
             memory_mib=self.memory_mib,
-            vcpu_host_cpus=list(range(self.vcpus)),
+            vcpu_host_cpus=sorted(os.sched_getaffinity(0))[:self.vcpus],
             io_host_cpus=sorted(HOST_CPUS),
             network="tap/vhost-net; direct guest TCP; no SLIRP",
             host=self.host,
@@ -489,10 +489,10 @@ class Guest:
     def start(self):
         try:
             allowed = os.sched_getaffinity(0)
-            need = HOST_CPUS | set(range(self.vcpus))
-            if not need <= allowed:
+            need = HOST_CPUS | set(self.record["vcpu_host_cpus"])
+            if len(self.record["vcpu_host_cpus"]) != self.vcpus or not need <= allowed:
                 raise SetupError(
-                    f"Workspace cpuset allows {sorted(allowed)}; profile requires {sorted(need)}"
+                    f"Workspace cpuset allows {sorted(allowed)}; profile requires {self.vcpus} vCPUs on {sorted(need)}"
                 )
             for path in ["/dev/kvm", "/dev/vhost-net", "/dev/net/tun"]:
                 if not os.access(path, os.R_OK | os.W_OK):
@@ -678,7 +678,7 @@ class Guest:
                 index = cpu["cpu-index"]
                 tid = cpu["thread-id"]
                 self.cpu_tids.add(tid)
-                self.pin(tid, {index})
+                self.pin(tid, {self.record["vcpu_host_cpus"][index]})
                 self.record["vcpus"].append(
                     dict(index=index, tid=tid, cpus=sorted(os.sched_getaffinity(tid)))
                 )
@@ -732,7 +732,7 @@ class Guest:
                     "No vhost worker visible in the Workspace /proc; need host PID visibility to verify/pin it"
                 )
             for row in self.record["vcpus"]:
-                if os.sched_getaffinity(row["tid"]) != {row["index"]}:
+                if os.sched_getaffinity(row["tid"]) != {self.record["vcpu_host_cpus"][row["index"]]}:
                     raise SetupError("vCPU affinity changed during boot")
             self.record["vhost_verified"] = True
             self.save()
