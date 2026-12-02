@@ -789,6 +789,8 @@ pub(crate) struct Resources<'c> {
     device: Option<GpuDevice<'static, 'c>>,
     /// The channel's device while a park or restore runs its Moves.
     mover: Option<crate::gpu::device::mover::Mover<'static, 'c>>,
+    /// The park Step's Map or Unmap Op while the MMU device holds it.
+    parking: crate::gpu::device::slots::Inflight,
     /// Those Moves, one a state span, borrowed by the Step until it drains.
     moves: [Option<crate::memory::Move>; retained::SPANS],
     step: Option<Step<'static>>,
@@ -1208,6 +1210,7 @@ impl<'c> Resources<'c> {
             mapped: 0,
             taken: None,
             device: None,
+            parking: None,
             mover: None,
             moves: [const { None }; retained::SPANS],
             step: None,
@@ -2816,6 +2819,7 @@ mod mapping_pressure_tests {
                 mapped: 0,
                 taken: None,
                 device: Some(device),
+                parking: None,
                 mover: None,
                 moves: [const { None }; retained::SPANS],
                 step: None,

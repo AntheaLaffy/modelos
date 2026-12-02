@@ -4,6 +4,7 @@
 //! A KV in several extents parks and restores one Move an extent, each into
 //! the KV's part of the backup at that extent's offset in the KV.
 use super::*;
+use crate::gpu::device::slots::SlotDevice;
 use crate::memory::state::transfer::Direction;
 
 /// State spans: shader-local storage, each KV extent and native metadata.
@@ -12,9 +13,7 @@ pub(super) const SPANS: usize = KV_EXTENTS + LOCAL_EXTENTS + 1;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
     Active,
-    SaveMap,
-    SaveCopy,
-    Detach,
+    Saving,
     Parked,
     RestoreMap,
     RestoreCopy,
@@ -178,8 +177,10 @@ impl<'c> Resources<'c> {
     pub(crate) fn retained_state_bytes(&self) -> u64 {
         self.backup.as_ref().map_or(0, |r| r.physical().bytes)
     }
-    /// Park, after Engine detach and Model::retire. The same
-    /// channel stays in Image/Resources through actual save and map drainage.
+    /// Park, after Engine detach and Model::retire, as one Step on the
+    /// retained channel: Map the backup, Move each state span into it, then
+    /// Unmap the state, each node appended once its predecessors fenced.
+    /// The Moves' Version is Committed between the last Move and the Unmap.
     pub(crate) unsafe fn park_state(
         &mut self,
         space: &mut Space<'_>,
@@ -207,26 +208,47 @@ impl<'c> Resources<'c> {
                         .map_err(|_| Error::Capacity)?,
                 );
             }
+            self.id = (*next).max(self.id).checked_add(1).ok_or(Error::Capacity)?;
+            *next = self.id.checked_add(1).ok_or(Error::Capacity)?;
+            let mut step = Step::open(self.id, &[])?;
+            step.append(Node {
+                device: 0,
+                op: Op::Map { batch: SlotBatch::new(self.slots, MAPS, MAPS + 1) },
+                after: 0,
+            })?;
+            self.step = Some(step);
             self.mapped = MAPS + 1;
             self.done = false;
-            self.state_phase = Phase::SaveMap;
+            self.state_phase = Phase::Saving;
             self.started = now;
             self.state_restored = false;
         }
-        if self.state_phase == Phase::SaveMap {
-            if !self.map.map(SlotBatch::new(self.slots, MAPS, MAPS + 1), space).map_err(|_| Error::Engine)? {
-                return Ok(false);
-            }
-            self.mapped = MAPS + 1;
-            self.id = (*next).max(self.id).checked_add(1).ok_or(Error::Capacity)?;
-            *next = self.id.checked_add(1).ok_or(Error::Capacity)?;
-            self.taken = channel.take();
-            self.prepare_state_copy(Direction::Save)?;
-            self.state_phase = Phase::SaveCopy;
+        let plan = self.state_layout()?;
+        let mut slots = SlotDevice { inflight: &mut self.parking, space: &mut *space };
+        let step = self.step.as_mut().ok_or(Error::State)?;
+        if let Some(done) = slots.poll().map_err(|_| Error::Engine)? {
+            step.complete(0, done)?;
         }
-        if self.state_phase == Phase::SaveCopy {
-            if !self.poll_state_copy()? {
-                return Ok(false);
+        if let Some(mover) = self.mover.as_mut() {
+            if let Some(done) = mover.poll()? {
+                step.complete(1, done)?;
+            }
+        }
+        if let Some(error) = step.failure() {
+            return Err(error);
+        }
+        if self.mover.is_none() && step.node_count() == 1 && step.completed_node(0).is_ok() {
+            self.taken = channel.take();
+            self.append_state_copy()?;
+        }
+        let step = self.step.as_mut().ok_or(Error::State)?;
+        if self.mover.is_some() && (1..=plan.count).all(|i| step.completed_node(i as u16).is_ok()) {
+            match self.mover.take().ok_or(Error::State)?.into_device() {
+                Ok(device) => self.device = Some(device),
+                Err(mover) => {
+                    self.mover = Some(mover);
+                    return Err(Error::State);
+                }
             }
             // The backup's Moves fenced: Commit them as the state's Version.
             crate::memory::state::copy_version(&mut self.parked_version, &self.state_version);
@@ -238,14 +260,23 @@ impl<'c> Resources<'c> {
                 self.pool.write(None);
             }
             self.tensors = &[];
-            self.state_phase = Phase::Detach;
+            let step = self.step.as_mut().ok_or(Error::State)?;
+            step.append(Node {
+                device: 0,
+                op: Op::Unmap {
+                    batch: SlotBatch::of(self.slots, plan.spans[..plan.count].iter().map(|span| span.slot)),
+                },
+                after: step.node_count() as u16,
+            })?;
+            step.seal();
         }
-        let plan = self.state_layout()?;
-        let spans = SlotBatch::of(self.slots, plan.spans[..plan.count].iter().map(|span| span.slot));
-        if !self.map.unmap(spans, space)? {
-            return Ok(false);
-        }
-        if !self.park_tail(space)? {
+        let step = self.step.as_mut().ok_or(Error::State)?;
+        let mut slots = SlotDevice { inflight: &mut self.parking, space: &mut *space };
+        match self.mover.as_mut() {
+            Some(mover) => step.post_ready(&mut [&mut slots, mover])?,
+            None => step.post_ready(&mut [&mut slots])?,
+        };
+        if step.status() != Status::Complete || !self.park_tail(space)? {
             return Ok(false);
         }
         self.state_phase = Phase::Parked;
@@ -414,9 +445,17 @@ impl<'c> Resources<'c> {
         .map_err(|_| Error::Invalid)?;
         Ok(retained)
     }
-    unsafe fn prepare_state_copy(&mut self, direction: Direction) -> Result<()> {
-        let retained = self.state_moves(direction)?;
+    /// The backup's Map fenced: the Mover over the channel, and the save's
+    /// Moves as nodes of the park Step after it.
+    unsafe fn append_state_copy(&mut self) -> Result<()> {
+        let retained = self.state_moves(Direction::Save)?;
         let maps = &retained[..self.own() + MAPS];
+        let command = self.command.as_ref().ok_or(Error::State)?;
+        let offset = command.physical().bytes - 4;
+        let signal = &*command
+            .pointer()
+            .add(offset as usize)
+            .cast::<UnsafeCell<u32>>();
         let plan = self.state_layout()?;
         let key = Key {
             program: self.model.facts().key,
@@ -424,48 +463,38 @@ impl<'c> Resources<'c> {
             bindings: self.id,
         };
         let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
-        let command = self.command.as_ref().ok_or(Error::State)?;
-        self.mover = Some(crate::gpu::device::mover::Mover::over_command(
-            command,
+        let device = GpuDevice::new(
             channel,
+            &[],
             core::slice::from_raw_parts_mut(self.flights, self.depth),
+        );
+        let commands =
+            core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), offset as usize / 4);
+        let copies = core::slice::from_raw_parts_mut(self.copies, self.copy_capacity);
+        let push = maps[self.own() + 3].virtual_address();
+        self.mover = Some(crate::gpu::device::mover::Mover::new(
+            device,
             retained,
-            core::slice::from_raw_parts_mut(self.copies, self.copy_capacity),
-            maps[self.own() + 3].virtual_address(),
+            commands,
+            push,
+            signal,
+            push + offset,
+            copies,
             key,
             ZERO_BYTES,
         ));
         let moves = ptr::addr_of!(self.moves);
-        let nodes: [Node<'static>; SPANS] = core::array::from_fn(|i| Node {
-            device: 0,
-            op: Op::Move {
-                plan: (*moves)[i].as_ref().unwrap_or(&crate::memory::Move::EMPTY),
-            },
-            after: 0,
-        });
-        self.step = Some(Step::new(self.id, &nodes[..plan.count], &[])?);
-        Ok(())
-    }
-    unsafe fn poll_state_copy(&mut self) -> Result<bool> {
-        let mover = self.mover.as_mut().ok_or(Error::State)?;
         let step = self.step.as_mut().ok_or(Error::State)?;
-        if let Some(completion) = mover.poll()? {
-            step.complete(0, completion)?;
+        for index in 0..plan.count {
+            step.append(Node {
+                device: 1,
+                op: Op::Move {
+                    plan: (*moves)[index].as_ref().unwrap_or(&crate::memory::Move::EMPTY),
+                },
+                after: 1,
+            })?;
         }
-        if step.status() != Status::Complete {
-            step.post_ready(&mut [mover])?;
-            return Ok(false);
-        }
-        // The channel's device returns to where the activation keeps it; the
-        // drained Step stays as the restore's proof (`completed_step`).
-        match self.mover.take().ok_or(Error::State)?.into_device() {
-            Ok(device) => self.device = Some(device),
-            Err(mover) => {
-                self.mover = Some(mover);
-                return Err(Error::State);
-            }
-        }
-        Ok(true)
+        Ok(())
     }
     /// The restore's Moves as nodes of the body's activation Step, after
     /// the pieces its Upload copied there, on the same copy engine; the

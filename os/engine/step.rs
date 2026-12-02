@@ -125,6 +125,10 @@ impl<'a> Step<'a> {
         states.clear();
         Storage { nodes, states }
     }
+    /// How many nodes the graph holds so far.
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
     /// Borrow the same immutable Work for owner-side fenced state publication.
     pub fn batch(&self) -> &[Work] {
         self.batch
