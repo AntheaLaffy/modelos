@@ -43,7 +43,7 @@ impl<'a> FlashSlot<'a> {
             pool_mappings: None,
             program: None,
             retained_programs: Vec::new(),
-            command_pools: [const { prompt::ProgramCommands::Fresh }; 7],
+            command_pools: [const { prompt::ProgramCommands::Fresh }; 6],
             cached_program: None,
             uploaded: core::cell::Cell::new(false),
             native: None,

@@ -65,6 +65,7 @@ pub(crate) const ASSIST: u64 = 0x464c_4153;
 /// (design B: no per-layer host wait in the pass). `args` is the round (bits
 /// 16 up) and the round's steps (bits 0 to 15).
 pub(crate) const ROUND: u64 = 0x464c_524e;
+pub(crate) const VERDICT: u64 = 0x464c_5644;
 /// Captured acceptance after the GPU publishes its picks.
 /// Helper cores beside the walk's own: every other online AP, up to this.
 pub(crate) const MAX_HELPERS: usize = 15;
@@ -1668,7 +1669,9 @@ impl CpuKernels for Walk<'_> {
             self.take(fills.board.load(Ordering::Acquire) >> 32);
             return core::task::Poll::Pending;
         }
-        let result = if kernel == PROMPT {
+        let result = if kernel == VERDICT {
+            unsafe { (&*(args as *const super::runtime::NativeVerdict<'_>)).run() }
+        } else if kernel == PROMPT {
             let core::task::Poll::Ready(result) = self.prompt_round(args) else {
                 return core::task::Poll::Pending;
             };

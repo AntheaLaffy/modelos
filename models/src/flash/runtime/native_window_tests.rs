@@ -206,7 +206,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let ple_inputs =
                             unsafe { window.inputs().prepare_ple_with(&model, core::iter::repeat([33, 22]).take(rows as usize)) }.unwrap();
                         assert_eq!(ple_inputs.ple_rows.len(), rows as usize * 16);
-                        let places = window.places(&Base, Stage::Head);
+                        let places = window.places(&Base, Stage::Head { verdict: false });
                         let source = places.live(1, V::PLE_INPUT).unwrap();
                         assert_eq!(
                             ple_inputs.ple_output as usize,
@@ -250,7 +250,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let trace = Trace::default();
                         graph::compose(
                             window.head(),
-                            &window.places(&Base, Stage::Head),
+                            &window.places(&Base, Stage::Head { verdict: false }),
                             0..1,
                             1 << arch::segment::HEAD,
                             rows,
@@ -270,7 +270,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 .address()
                         );
                         let readback = window
-                            .places(&Base, Stage::Head)
+                            .places(&Base, Stage::Head { verdict: false })
                             .live(0, V::NATIVE_TARGET_IDS)
                             .unwrap();
                         assert_eq!((calls[5].1[1].value, calls[5].1[1].bytes), readback);
@@ -288,6 +288,35 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 .unwrap()
                                 .address()
                         );
+                        if !self_commit {
+                            for matched in 0..rows {
+                                unsafe { window.prepare_verdict(false, model.image().description().vocab) };
+                                let verdict = unsafe { &*window.verdict };
+                                assert_eq!(verdict.head.load(core::sync::atomic::Ordering::Acquire), 0);
+                                assert_eq!(verdict.done.load(core::sync::atomic::Ordering::Acquire), 0);
+                                for (i, target) in window.targets[..rows as usize].iter().enumerate() {
+                                    unsafe { target.get().write(if i < matched as usize { tokens[i + 1] as i32 } else { 7 }) };
+                                }
+                                // Emulate only the actual head's coherent publication.
+                                verdict.head.store(1, core::sync::atomic::Ordering::Release);
+                                unsafe { verdict.run() }.unwrap();
+                                assert_eq!(window.verdict_keep(), matched + 1);
+                                let records: Vec<_> = window.commit_cpu[..rows as usize + 2].iter().map(|word| unsafe { word.get().read() }).collect();
+                                assert_eq!(&records[..2], &[matched as i32 + 1, matched as i32]);
+                                for (i, &position) in records[2..].iter().enumerate() {
+                                    assert_eq!(position, if i <= matched as usize { 4096 + i as i32 } else { -1 });
+                                }
+                            }
+                            unsafe { window.prepare_verdict(false, model.image().description().vocab) };
+                            unsafe { window.targets[0].get().write(model.image().description().vocab as i32) };
+                            assert!(matches!(unsafe { (&*window.verdict).run() }, Err(Error::Invalid)));
+                            // Releasing a failed worker leaves safe full-row records;
+                            // the failed Step retains the pre-body recovery state.
+                            assert_eq!(window.verdict_keep(), rows);
+                            unsafe { window.prepare_verdict(true, model.image().description().vocab) };
+                            unsafe { (&*window.verdict).run() }.unwrap();
+                            assert_eq!(window.verdict_keep(), rows);
+                        }
                         assert!(matches!(window.layer(layout.layers), Err(Error::Invalid)));
                         assert!(matches!(
                             window.head_buffer(MAX_BUFFERS as u32),

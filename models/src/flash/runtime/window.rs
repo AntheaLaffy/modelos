@@ -14,30 +14,6 @@ pub(super) struct NativeTail<'a> {
     pub(super) started: u64,
 }
 impl<'a> FlashSlot<'a> {
-    pub(super) fn native_after_head(
-        &mut self,
-        r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let window = r.window.ok_or(Error::State)?;
-        let tail = r.native_tail.as_mut().ok_or(Error::State)?;
-        tail.keep = if tail.known {
-            r.rows
-        } else {
-            // Target readback is fenced; the inputs are one target input then the verified drafts.
-            let vocab = self.model().image().description().vocab;
-            modelos_core::memory::state::Commit::accepted_prefix(
-                &window.inputs().tokens()[1..],
-                unsafe { window.target_tokens(vocab) }?,
-            )
-        };
-        if window.self_commits() {
-            self.native_next_mtp(r, nodes)
-        } else {
-            r.phase = Phase::NativeCommit;
-            self.prompt_program(r, 1 << S::COMMIT, nodes)
-        }
-    }
     pub(super) fn native_next_mtp(
         &mut self,
         r: &mut PromptRound<'a>,
@@ -142,6 +118,14 @@ impl<'a> FlashSlot<'a> {
         for va in [roles.seq.va, roles.flag.va, roles.flag_a.va, roles.flag_b.va] {
             word(va)?.store(0, Ordering::Release);
         }
+        let window = r.window.ok_or(Error::State)?;
+        if r.banked.is_none() {
+            let tail = r.native_tail.as_mut().ok_or(Error::State)?;
+            tail.keep = r.rows;
+            if !window.self_commits() {
+                unsafe { window.prepare_verdict(tail.known, model.image().description().vocab) };
+            }
+        }
         r.phase = Phase::Body;
         let mut stage = self.prompt_program(
             r,
@@ -183,6 +167,19 @@ impl<'a> FlashSlot<'a> {
             };
         }
         stage.nodes = 2 + helpers;
+        if r.banked.is_none() && !window.self_commits() {
+            let [head, done] = unsafe { window.verdict_flags() }.map_err(|_| Error::Invalid)?;
+            nodes[stage.nodes] = Node {
+                device: 1,
+                op: Op::Cpu {
+                    kernel: crate::flash::walk::VERDICT, args: window.verdict_args(), rows,
+                    producer: unsafe { head.cpu_producer() }?,
+                    release: unsafe { done.cpu_release() }?,
+                },
+                after: 0,
+            };
+            stage.nodes += 1;
+        }
         Ok(stage)
     }
 }

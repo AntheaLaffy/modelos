@@ -529,6 +529,50 @@ pub(super) fn exercise(
                 .unwrap();
             assert_eq!(program.recording().kernels, if commit { 171 } else { 29 });
             if commit {
+                // The original head's final mapped readback and the real Commit
+                // suffix share one recording and one worker rendezvous.
+                let mut raw = [0; 1024];
+                let mut writer = modelos_core::model::graph::Writer::<0, 0, 1, 64>::new([]);
+                let live = |index| modelos_core::model::graph::Operand { kind: modelos_core::model::graph::Operand::LIVE, index };
+                writer.stage("mapped_i32", 0, 0, 0, 0, arch::segment::HEAD,
+                    &[live(v::NATIVE_WINDOW_TOKENS), live(v::NATIVE_TARGET_IDS)]).unwrap();
+                let used = writer.finish(&mut raw).unwrap();
+                let head = modelos_core::model::graph::Graph::parse(&raw[..used]).unwrap();
+                for banked in [false, true] {
+                    let next = unsafe { native.window_rows(model, &[17, 19, 23], &[30, 31, 32], false) }.unwrap();
+                    unsafe { next.prepare_verdict(false, model.image().description().vocab) };
+                    let parts = [
+                        v::Part {
+                            graph: &head, layers: 0..1, segments: 1 << arch::segment::HEAD,
+                            arena: 0, places: next.places(&Base, crate::flash::runtime::Stage::Head { verdict: !banked }),
+                        },
+                        v::Part {
+                            graph: next.commit(), layers: 0..g.layers, segments: 1 << arch::segment::COMMIT,
+                            arena: next.inputs().arena().address(),
+                            places: next.places(&Base, crate::flash::runtime::Stage::Commit { banked }),
+                        },
+                    ];
+                    let mut storage = Some(unsafe { native.program_storage(5, &template) }.unwrap());
+                    let compiled = model.compile_graph(
+                        &parts, 3, &[], if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) }, None,
+                        crate::flash::program::Registry { entries: &entries, functions: &functions },
+                        &mut storage, Key { program: 3, segment: 1, bindings: 1 }, &works, &works, &maps, None,
+                    ).unwrap();
+                    let [ready, done] = unsafe { next.verdict_flags() }.unwrap();
+                    let wait = modelos_core::gpu::launch::acquire_words(done.range().address(), 1, true);
+                    let wait_at = compiled.push_words().windows(wait.len()).position(|words| words == wait);
+                    let head_release = [ready.range().address() as u32, (ready.range().address() >> 32) as u32, 1, 0];
+                    let releases = compiled.descriptor_bytes().windows(16).filter(|bytes| {
+                        *bytes == head_release.map(u32::to_le_bytes).concat()
+                    }).count();
+                    assert_eq!(wait_at.is_some(), !banked);
+                    assert_eq!(releases, usize::from(!banked));
+                    // Commit's root follows the worker acquire in the same pushbuffer.
+                    if let Some(at) = wait_at { assert!(at > 0 && at + wait.len() < compiled.push_words().len()); }
+                    assert_eq!(compiled.recording().kernels, if banked { 172 } else { 87 });
+                }
+            }
+            if commit {
                 let (program, mut spare) = unsafe { program.retain_commands() };
                 let descriptors = program.descriptor_bytes().to_vec();
                 let push = program.push_words().to_vec();

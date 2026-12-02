@@ -32,6 +32,7 @@ pub struct NativeWindowLayout {
     commit_host: Span,
     commit_device: Span,
     target_host: Span,
+    verdict: Span,
 }
 impl NativeWindowLayout {
     pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
@@ -71,6 +72,7 @@ impl NativeWindowLayout {
         let commit_host = append(&mut host, array::<i32>(records)?)?;
         let commit_device = append(&mut device, array::<i32>(records)?)?;
         let target_host = append(&mut host, array::<i32>(u64::from(capacity))?)?;
+        let verdict = append(&mut host, Layout::new::<NativeVerdict<'_>>())?;
         Ok(Self {
             capacity,
             banks,
@@ -89,6 +91,7 @@ impl NativeWindowLayout {
             commit_host,
             commit_device,
             target_host,
+            verdict,
         })
     }
     /// Write fixed PLE/head/Commit graphs once in charged activation storage.
@@ -177,6 +180,28 @@ pub(crate) struct NativeWindowFrame<'a> {
     self_commit: bool,
     targets: &'a [core::cell::UnsafeCell<i32>],
     target_host: MappedRange<'a>,
+    verdict: *const NativeVerdict<'a>,
+    verdict_host: MappedRange<'a>,
+}
+/// The head and Commit rendezvous, in the window's charged host frame.
+/// The worker reads the fenced target IDs and releases only the recorded suffix.
+pub(crate) struct NativeVerdict<'a> {
+    window: NativeWindowFrame<'a>,
+    known: bool,
+    vocab: u32,
+    head: core::sync::atomic::AtomicU32,
+    done: core::sync::atomic::AtomicU32,
+}
+impl NativeVerdict<'_> {
+    pub(crate) unsafe fn run(&self) -> Result<()> {
+        let keep = if self.known { self.window.inputs.rows() } else {
+            modelos_core::memory::state::Commit::accepted_prefix(
+                &self.window.inputs.tokens()[1..], self.window.target_tokens(self.vocab)?,
+            )
+        };
+        self.window.write_commit(keep);
+        Ok(())
+    }
 }
 impl<'a> NativeWindowFrame<'a> {
     /// # Safety
@@ -303,7 +328,8 @@ impl<'a> NativeWindowFrame<'a> {
         let commit_cpu = core::slice::from_raw_parts(records.as_ptr().cast(), records.len() / 4);
         let consumed = layout.commit_host.offset + layout.commit_host.bytes;
         let (_, cpu) = cpu.split_at_mut((layout.target_host.offset - consumed) as usize);
-        let (targets, _) = cpu.split_at_mut(layout.target_host.bytes as usize);
+        let (targets, cpu) = cpu.split_at_mut(layout.target_host.bytes as usize);
+        let verdict = cpu.as_mut_ptr().add((layout.verdict.offset - layout.target_host.offset - layout.target_host.bytes) as usize).cast();
         core::ptr::write_bytes(targets.as_mut_ptr(), 0xff, targets.len());
         let targets = core::slice::from_raw_parts(targets.as_ptr().cast(), targets.len() / 4);
         Ok(Self {
@@ -321,8 +347,35 @@ impl<'a> NativeWindowFrame<'a> {
             self_commit,
             targets,
             target_host: range(host, layout.target_host)?,
+            verdict,
+            verdict_host: range(host, layout.verdict)?,
         })
     }
+    /// # Safety
+    /// Earlier window readers drained. Keep this frame through both the worker
+    /// and the GPU suffix. On worker failure the valid full-row records remain
+    /// safe to consume; the Step fails and retains the pre-body recovery state.
+    pub unsafe fn prepare_verdict(&self, known: bool, vocab: u32) {
+        self.write_commit(self.inputs.rows());
+        self.verdict.cast_mut().write(NativeVerdict {
+            window: *self, known, vocab,
+            head: core::sync::atomic::AtomicU32::new(0),
+            done: core::sync::atomic::AtomicU32::new(0),
+        });
+    }
+    pub(crate) fn verdict_keep(&self) -> u32 {
+        unsafe { self.commit_cpu[0].get().read() as u32 }
+    }
+    /// # Safety
+    /// prepare_verdict initialized this rendezvous for the current Step.
+    pub(crate) unsafe fn verdict_flags(&self) -> modelos_core::gpu::Result<[modelos_core::gpu::program::CoherentFlag<'a>; 2]> {
+        use modelos_core::gpu::program::CoherentFlag;
+        Ok([
+            CoherentFlag::after_prepare(self.verdict_host.sub(core::mem::offset_of!(NativeVerdict<'_>, head) as u64, 4)?, &(*self.verdict).head, 1)?,
+            CoherentFlag::after_prepare(self.verdict_host.sub(core::mem::offset_of!(NativeVerdict<'_>, done) as u64, 4)?, &(*self.verdict).done, 1)?,
+        ])
+    }
+    pub(crate) fn verdict_args(&self) -> u64 { self.verdict as u64 }
     pub fn self_commits(&self) -> bool {
         self.self_commit
     }
@@ -336,11 +389,7 @@ impl<'a> NativeWindowFrame<'a> {
     /// owner retains the pre-body Version for abort and keeps every frame/bank
     /// through this suffix, then publishes only after its actual Step fence.
     /// A self-committing solo body skips this suffix entirely.
-    pub unsafe fn prepare_commit<'p>(
-        &'p self,
-        keep: u32,
-        base: &'p dyn Places,
-    ) -> Result<crate::flash::vocabulary::PlanPlaces<'p, 'p, 'p>> {
+    pub unsafe fn write_commit(&self, keep: u32) {
         let rows = self.inputs.rows();
         let position = self.inputs.position();
         self.commit_cpu[0].get().write(keep as i32);
@@ -353,7 +402,6 @@ impl<'a> NativeWindowFrame<'a> {
             });
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok(self.places(base, Stage::Commit { banked: false }))
     }
     /// Source commit_slot_prefixes: independent keep/keep-1/positions at each
     /// selected slot's CB=2+capacity record. The mapped copy still runs in Step.
@@ -483,7 +531,7 @@ pub enum Stage {
     Inputs,
     /// Head and MTP consume the final raw residual, independently of the head's
     /// mixed output. Its final layer write must have fenced before their use.
-    Head,
+    Head { verdict: bool },
     /// Every layer: its own frame, the residual, and the previous layer's
     /// combined output and injection. `ids` is the walk's Live routing readback.
     Body { ids: (u64, u64) },
@@ -499,7 +547,7 @@ impl NativeWindowFrame<'_> {
                 None => return Ok(None),
             },
             Stage::Body { ids } if role == V::ROUTE_READBACK => return Ok(Some(ids)),
-            Stage::Head if role == V::NATIVE_TARGET_IDS => {
+            Stage::Head { .. } if role == V::NATIVE_TARGET_IDS => {
                 let rows = u64::from(window.inputs.rows());
                 return Ok(Some((window.target_host.address(), rows * 4)));
             }

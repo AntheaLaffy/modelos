@@ -22,8 +22,6 @@ enum Phase {
     /// A window's prelude, every layer, PLE and head in one Program, beside
     /// the walk.
     Body,
-    BodyComplete,
-    NativeCommit,
     NativeFront,
     NativeDraft,
     NativeComplete,
@@ -61,10 +59,9 @@ impl Phase {
         match self {
             Self::NativeFront => Some(0),
             Self::NativeDraft => Some(1),
-            Self::Body => Some(if device_plan { 4 } else { 2 }),
-            Self::NativeCommit => Some(3),
-            Self::Mtp => Some(5),
-            Self::Prompt => Some(6),
+            Self::Body => Some(if device_plan { 3 } else { 2 }),
+            Self::Mtp => Some(4),
+            Self::Prompt => Some(5),
             _ => None,
         }
     }
@@ -511,16 +508,11 @@ impl<'a> FlashSlot<'a> {
             }
             crate::flash::vocabulary::BankGroups::new(&group_table[..plan.count], round.rows)
         });
-        // Records change between Steps; the retained Commit only reads them.
-        if round.phase == Phase::NativeCommit {
-            let c = self.composition.ok_or(Error::State)?;
-            let window = round.window.ok_or(Error::State)?;
-            if let (Some(plan), Some(groups)) = (round.banked.as_ref(), groups) {
-                let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| plan.groups[i].map_or(0, |g| g.rows));
-                unsafe { window.prepare_banked_commit(groups, &keeps[..plan.count], c) }?;
-            } else {
-                unsafe { window.prepare_commit(round.native_tail.as_ref().ok_or(Error::State)?.keep, c) }?;
-            }
+        // Slots consume their full rows. Solo acceptance is written by the
+        // head-gated worker before this same Program's Commit suffix.
+        if let (Some(window), Some(plan), Some(groups)) = (round.window, round.banked.as_ref(), groups) {
+            let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| plan.groups[i].map_or(0, |g| g.rows));
+            unsafe { window.prepare_banked_commit(groups, &keeps[..plan.count], self.composition.unwrap()) }?;
         }
         if self.program.is_none() {
             let initialize = self.storage.as_ref().ok_or(Error::State)?.initialize_context;
@@ -695,13 +687,7 @@ impl<'a> FlashSlot<'a> {
             } else if let Some(window) = round.window {
                 let mut compile = |parts: &[Option<Part<'_>>]| {
                     let banks = match groups {
-                        Some(groups) => crate::flash::vocabulary::StateBanks::Groups(
-                            if round.phase == Phase::NativeCommit {
-                                groups.for_commit(window.layout().capacity)
-                            } else {
-                                groups
-                            },
-                        ),
+                        Some(groups) => crate::flash::vocabulary::StateBanks::Groups(groups),
                         None => crate::flash::vocabulary::StateBanks::One(bank),
                     };
                     self.model().compile_graph(
@@ -719,78 +705,71 @@ impl<'a> FlashSlot<'a> {
                         copied,
                     )
                 };
-                match round.phase {
-                    Phase::NativeCommit => (|| {
-                        let commit = |places| Part {
-                            graph: window.commit(),
-                            layers: 0..self.model().experts().layers(),
+                (|| {
+                    let roles = self.model().live().roles;
+                    let body = window.places(
+                        c,
+                        Stage::Body {
+                            ids: (roles.ids.va, roles.ids.bytes),
+                        },
+                    );
+                    let head = window.places(c, Stage::Head { verdict: false });
+                    let prelude = window.places(c, Stage::Inputs);
+                    let mut parts: [Option<Part<'_>>; 4 + crate::flash::walk::MAX_LAYERS] =
+                        [const { None }; 4 + crate::flash::walk::MAX_LAYERS];
+                    parts[0] = Some(Part {
+                        graph: window.inputs().graph(),
+                        layers: 0..1,
+                        segments: 1 << S::PRELUDE,
+                        arena: window.inputs().arena().address(),
+                        places: prelude,
+                    });
+                    let segments = segments & !(1 << S::PRELUDE);
+                    let count = self.model().experts().layers() as usize;
+                    if count > crate::flash::walk::MAX_LAYERS {
+                        return Err(modelos_core::gpu::Error::Bounds);
+                    }
+                    for layer in 0..count as u32 {
+                        let frame = window
+                            .layer(layer)
+                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                        let at = 1 + layer as usize + usize::from(layer > 0);
+                        parts[at] = Some(Part {
+                            graph: frame.graph(),
+                            layers: layer..layer + 1,
                             segments,
+                            arena: frame
+                                .arena()
+                                .map_err(|_| modelos_core::gpu::Error::Invalid)?
+                                .address(),
+                            places: body,
+                        });
+                    }
+                    parts[2] = Some(Part {
+                        graph: window.ple(),
+                        layers: 1..2,
+                        segments: 1 << S::ATTENTION,
+                        arena: window.ple_arena().address(),
+                        places: head,
+                    });
+                    parts[count + 2] = Some(Part {
+                        graph: window.head(),
+                        layers: 0..1,
+                        segments: 1 << S::HEAD,
+                        arena: window.head_arena().address(),
+                        places: window.places(c, Stage::Head { verdict: groups.is_none() && !window.self_commits() }),
+                    });
+                    if !window.self_commits() {
+                        parts[count + 3] = Some(Part {
+                            graph: window.commit(),
+                            layers: 0..count as u32,
+                            segments: 1 << S::COMMIT,
                             arena: window.inputs().arena().address(),
-                            places,
-                        };
-                        let places = window.places(c, Stage::Commit { banked: groups.is_some() });
-                        compile(&[Some(commit(places))])
-                    })(),
-                    // The body: the prelude, every layer, the PLE projection
-                    // after layer 0 and the head, in one Program the walk
-                    // runs beside.
-                    _ => (|| {
-                        let roles = self.model().live().roles;
-                        let body = window.places(
-                            c,
-                            Stage::Body {
-                                ids: (roles.ids.va, roles.ids.bytes),
-                            },
-                        );
-                        let head = window.places(c, Stage::Head);
-                        let prelude = window.places(c, Stage::Inputs);
-                        let mut parts: [Option<Part<'_>>; 3 + crate::flash::walk::MAX_LAYERS] =
-                            [const { None }; 3 + crate::flash::walk::MAX_LAYERS];
-                        parts[0] = Some(Part {
-                            graph: window.inputs().graph(),
-                            layers: 0..1,
-                            segments: 1 << S::PRELUDE,
-                            arena: window.inputs().arena().address(),
-                            places: prelude,
+                            places: window.places(c, Stage::Commit { banked: groups.is_some() }),
                         });
-                        let segments = segments & !(1 << S::PRELUDE);
-                        let count = self.model().experts().layers() as usize;
-                        if count > crate::flash::walk::MAX_LAYERS {
-                            return Err(modelos_core::gpu::Error::Bounds);
-                        }
-                        for layer in 0..count as u32 {
-                            let frame = window
-                                .layer(layer)
-                                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                            let at = 1 + layer as usize + usize::from(layer > 0);
-                            parts[at] = Some(Part {
-                                graph: frame.graph(),
-                                layers: layer..layer + 1,
-                                segments,
-                                arena: frame
-                                    .arena()
-                                    .map_err(|_| modelos_core::gpu::Error::Invalid)?
-                                    .address(),
-                                places: body,
-                            });
-                        }
-                        parts[2] = Some(Part {
-                            graph: window.ple(),
-                            layers: 1..2,
-                            segments: 1 << S::ATTENTION,
-                            arena: window.ple_arena().address(),
-                            places: head,
-                        });
-                        parts[count + 2] = Some(Part {
-                            graph: window.head(),
-                            layers: 0..1,
-                            segments: 1 << S::HEAD,
-                            arena: window.head_arena().address(),
-                            places: head,
-                        });
-                        compile(&parts)
-                    })(),
-                }
+                    }
+                    compile(&parts)
+                })()
             } else if let Some(batch) = draft_batch.as_ref() {
                     self.model().compile_graph(
                         &[Part {
@@ -959,17 +938,14 @@ impl<'a> FlashSlot<'a> {
                 Phase::NativeRestore => self.native_restored(&mut r, nodes),
                 Phase::NativeReset => self.native_reset(&mut r, nodes),
                 Phase::NativeSave => self.native_saved(&mut r, nodes),
-                Phase::Body if r.banked.is_some() => {
-                    r.phase = Phase::NativeCommit;
-                    self.prompt_program(&mut r, 1 << S::COMMIT, nodes)
-                }
-                Phase::Body if r.native_tail.is_some() => self.native_after_head(&mut r, nodes),
+                Phase::Body if r.banked.is_some() => self.native_batch_front(&mut r, nodes),
                 Phase::Body => {
-                    r.phase = Phase::BodyComplete;
-                    Ok(RoundStage::COMPLETE)
+                    let window = r.window.ok_or(Error::State)?;
+                    if !window.self_commits() {
+                        r.native_tail.as_mut().ok_or(Error::State)?.keep = window.verdict_keep();
+                    }
+                    self.native_next_mtp(&mut r, nodes)
                 }
-                Phase::NativeCommit if r.banked.is_some() => self.native_batch_front(&mut r, nodes),
-                Phase::NativeCommit => self.native_next_mtp(&mut r, nodes),
                 Phase::NativeFront if r.banked.is_some() => {
                     r.banked.as_mut().unwrap().front += 1;
                     self.native_batch_front(&mut r, nodes)
@@ -989,7 +965,7 @@ impl<'a> FlashSlot<'a> {
                     tail.generated += 1;
                     self.native_next_mtp(&mut r, nodes)
                 }
-                Phase::BodyComplete | Phase::NativeComplete => Ok(RoundStage::COMPLETE),
+                Phase::NativeComplete => Ok(RoundStage::COMPLETE),
                 Phase::Prompt => {
                     // The worker's Op completed.
                         // The draft's prompt rows read the last layer's output.

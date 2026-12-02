@@ -1520,17 +1520,22 @@ impl<'image> Model<'image> {
                 if let Some(flag) = copied {
                     sequence.wait_external(flag)?;
                 }
-                let vocabulary = Vocabulary {
-                    model: self,
-                    banks,
-                    batch: input_work,
-                    operands,
-                    registry,
-                    plans,
-                    positions,
-                    mtp_inputs: &mtp_inputs,
-                };
+                let mut head = false;
                 for part in parts {
+                    let mut banks = banks;
+                    if let Some((window, super::runtime::Stage::Commit { banked })) = part.places.window {
+                        if let StateBanks::Groups(groups) = banks {
+                            banks = StateBanks::Groups(groups.for_commit(window.layout().capacity));
+                        }
+                        if head && !banked {
+                            let [_, done] = unsafe { window.verdict_flags() }?;
+                            sequence.wait_external(&done)?;
+                        }
+                    }
+                    let vocabulary = Vocabulary {
+                        model: self, banks, batch: input_work, operands,
+                        registry, plans, positions, mtp_inputs: &mtp_inputs,
+                    };
                     sequence.append(|sequence| {
                         compose(
                             part.graph,
@@ -1543,6 +1548,13 @@ impl<'image> Model<'image> {
                             |op, layer, rows, operands| vocabulary.emit(sequence, op, layer, rows, operands),
                         )
                     })?;
+                    if let Some((window, super::runtime::Stage::Head { verdict: true })) = part.places.window {
+                        if !window.self_commits() && matches!(banks, StateBanks::One(_)) {
+                            let [ready, _] = unsafe { window.verdict_flags() }?;
+                            sequence.publish(&ready)?;
+                            head = true;
+                        }
+                    }
                 }
                 Ok(())
             })?;
