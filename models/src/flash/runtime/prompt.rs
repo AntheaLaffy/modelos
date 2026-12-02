@@ -37,6 +37,8 @@ enum Phase {
 pub(super) struct ProgramShape {
     rows: u32,
     self_commit: bool,
+    capacity: u32,
+    setup: bool,
     groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
 }
 pub(super) struct CachedProgram<'a> {
@@ -399,9 +401,54 @@ impl<'a> FlashSlot<'a> {
             return node(nodes, 2, Op::Move { plan: unsafe { &*copy_plan } });
         }
         let copied = Some(&copied);
-        let pass = round.phase.retained(round.device_plan);
+        let draft_batch = round.draft.as_ref().map(|draft| -> modelos_core::gpu::Result<_> {
+            let weights = self.model().prompt().weights();
+            let tensor = |role| -> modelos_core::gpu::Result<MappedRange<'a>> {
+                let w = weights
+                    .draft_tensor(role)
+                    .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                let count = u64::from(w.ne0) * u64::from(w.ne1);
+                let (address, bytes) = match w.kind {
+                    0 => (w.data, count * 4),
+                    30 => (w.data, count * 2),
+                    8 => {
+                        let b = (0..weights.blocks())
+                            .map(|i| weights.block(i))
+                            .find(|b| b.as_ref().is_ok_and(|b| b.kind == 8))
+                            .ok_or(modelos_core::gpu::Error::Missing)?
+                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                        if count % u64::from(b.elements) != 0 {
+                            return Err(modelos_core::gpu::Error::Invalid);
+                        }
+                        (w.native, count / u64::from(b.elements) * u64::from(b.bytes))
+                    }
+                    _ => return Err(modelos_core::gpu::Error::Unsupported),
+                };
+                crate::flash::program::locate(round.operands, address, bytes)
+            };
+
+                let mut tensors = [tensor(0)?; 10];
+                for (i, t) in tensors.iter_mut().enumerate().skip(1) {
+                    *t = tensor(i as u32)?;
+                }
+                let batch = unsafe {
+                    draft.prepare(
+                        crate::flash::mtp::Batch {
+                            first: round.mtp,
+                            rows: round.mtp_end - round.mtp,
+                            position: round.position + round.mtp,
+                        },
+                        tensors,
+                    )
+                }
+                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                Ok(batch)
+        }).transpose().map_err(|_| Error::Invalid)?;
+        let pass = if draft_batch.is_some() { Some(5) } else { round.phase.retained(round.device_plan) };
         let shape = ProgramShape {
-            rows: if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) { 1 } else { round.rows },
+            rows: draft_batch.as_ref().map_or_else(|| if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) { 1 } else { round.rows }, |batch| batch.work[0].count),
+            capacity: draft_batch.as_ref().map_or(0, |batch| batch.capacity),
+            setup: draft_batch.as_ref().is_some_and(|batch| batch.segments & (1 << S::MTP_SETUP) != 0),
             self_commit: pass.is_some_and(|pass| pass >= 2)
                 && round.window.is_some_and(|window| window.self_commits()),
             groups: core::array::from_fn(|i| round.banked.as_ref().filter(|_| pass.is_none_or(|pass| pass >= 2)).and_then(|plan| {
@@ -443,6 +490,12 @@ impl<'a> FlashSlot<'a> {
                 });
                 self.cached_program = Some(index);
                 self.program = self.retained_programs[index].program.take();
+            }
+        }
+        if self.program.is_some() {
+            if let Some(batch) = draft_batch.as_ref() {
+                unsafe { self.program.as_mut().unwrap().rebind_mtp_inputs(batch.ports[0], batch.ports[1]) }
+                    .map_err(|_| Error::Invalid)?;
             }
         }
         if self.program.is_some() && matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
@@ -611,56 +664,14 @@ impl<'a> FlashSlot<'a> {
                         compile(&parts)
                     })(),
                 }
-            } else if let Some(draft) = round.draft.as_ref() {
-                let weights = self.model().prompt().weights();
-                let tensor = |role| -> modelos_core::gpu::Result<MappedRange<'a>> {
-                    let w = weights
-                        .draft_tensor(role)
-                        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                    let count = u64::from(w.ne0) * u64::from(w.ne1);
-                    let (address, bytes) = match w.kind {
-                        0 => (w.data, count * 4),
-                        30 => (w.data, count * 2),
-                        8 => {
-                            let b = (0..weights.blocks())
-                                .map(|i| weights.block(i))
-                                .find(|b| b.as_ref().is_ok_and(|b| b.kind == 8))
-                                .ok_or(modelos_core::gpu::Error::Missing)?
-                                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                            if count % u64::from(b.elements) != 0 {
-                                return Err(modelos_core::gpu::Error::Invalid);
-                            }
-                            (w.native, count / u64::from(b.elements) * u64::from(b.bytes))
-                        }
-                        _ => return Err(modelos_core::gpu::Error::Unsupported),
-                    };
-                    crate::flash::program::locate(round.operands, address, bytes)
-                };
-                // Planning and recording share the same failure cleanup: a
-                // failed compile leaves the storage in `storage` for the slot.
-                (|| {
-                    let mut tensors = [tensor(0)?; 10];
-                    for (i, t) in tensors.iter_mut().enumerate().skip(1) {
-                        *t = tensor(i as u32)?;
-                    }
-                    let batch = unsafe {
-                        draft.prepare(
-                            crate::flash::mtp::Batch {
-                                first: round.mtp,
-                                rows: round.mtp_end - round.mtp,
-                                position: round.position + round.mtp,
-                            },
-                            tensors,
-                        )
-                    }
-                    .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+            } else if let Some(batch) = draft_batch.as_ref() {
                     self.model().compile_graph(
                         &[Part {
                             graph: &batch.graph,
                             layers: 0..1,
                             segments: batch.segments,
                             arena: batch.arena.address(),
-                            places: crate::flash::vocabulary::PlanPlaces::new(&batch),
+                            places: crate::flash::vocabulary::PlanPlaces::new(batch),
                         }],
                         batch.work[0].count,
                         &[],
@@ -675,7 +686,6 @@ impl<'a> FlashSlot<'a> {
                         None,
                         crate::flash::vocabulary::MtpRows::all(batch.work[0].count),
                     )
-                })()
             } else {
                 (|| {
                     let inputs = round

@@ -18,6 +18,7 @@ struct Inputs {
     rows: u32,
     n: u32,
     hc: u32,
+    kv_heads: u32,
 }
 impl Places for Inputs {
     fn weight(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
@@ -33,6 +34,8 @@ impl Places for Inputs {
             MTP_RESIDUAL => u64::from(self.rows) * u64::from(self.n) * u64::from(self.hc) * 4,
             MTP_BOUNDS => 16,
             MTP_MMQ_FIXUP => 32 << 20,
+            NATIVE_WINDOW_POSITIONS => u64::from(self.rows) * u64::from(self.kv_heads) * 4,
+            NATIVE_WINDOW_STEPS => u64::from(self.rows) * 16,
             _ => panic!("unexpected E-9 port"),
         };
         Ok((0xc000000000 + u64::from(role) * (256 << 20), bytes))
@@ -81,6 +84,7 @@ fn e9_graph_keeps_capacity_and_exact_branch_rows() {
                 rows,
                 n: g.n,
                 hc: g.hc,
+                kv_heads: g.kv_heads,
             };
             assert_eq!(
                 graph::compose(
@@ -94,7 +98,7 @@ fn e9_graph_keeps_capacity_and_exact_branch_rows() {
                     |op, layer, rows, operands| stages.emit(op, layer, rows, operands),
                 )
                 .unwrap(),
-                14
+                13
             );
             let calls = stages.0.borrow();
             assert_eq!(
@@ -112,8 +116,7 @@ fn e9_graph_keeps_capacity_and_exact_branch_rows() {
                     "mtp_hc",
                     "mtp_projection",
                     "mtp_projection",
-                    "mtp_rms",
-                    "mtp_cache"
+                    "native_mtp_cache"
                 ]
             );
             assert_eq!(calls[0].2[0].value, u64::from(2949 * g.hc));

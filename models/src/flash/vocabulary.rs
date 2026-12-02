@@ -501,7 +501,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "native_mtp_cache" => self.model.native_mtp_cache_calls(
                 &super::native_mtp_qsa::Cache {
-                    bank: self.banks.one()?, key: range(0)?, value: range(1)?, positions: range(2)?, steps: range(3)?,
+                    rows, bank: self.banks.one()?, key: range(0)?, value: range(1)?, positions: range(2)?, steps: range(3)?,
                 }, self.operands, &mut sink,
             ),
             "native_mtp_attention" => {
@@ -1101,20 +1101,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "mtp_cache" => {
-                if self.batch.len() != 1 || self.batch[0].count != rows {
-                    return Err(gpu::Error::Invalid);
-                }
-                self.model.mtp_cache_calls(
-                    rows,
-                    self.batch[0].position,
-                    scalar(2)? != 0,
-                    range(0)?,
-                    range(1)?,
-                    self.banks.one()?,
-                    &mut sink,
-                )
-            }
             "dense_mmq" => self.model.dense_calls(
                 &Dense {
                     rows: rows.checked_mul(scalar(0)?).ok_or(gpu::Error::Bounds)?,

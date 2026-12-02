@@ -23,6 +23,9 @@ pub struct DraftRound<'a> {
     bounds: MappedRange<'a>,
     bounds_cpu: *mut i32,
     work_cpu: *mut Work,
+    records: MappedRange<'a>,
+    records_cpu: *mut i32,
+    heads: u32,
     fixup: MappedRange<'a>,
     batches: core::iter::Chain<core::option::IntoIter<mtp::Batch>, mtp::Batches>,
     hc: u32,
@@ -36,8 +39,9 @@ pub struct DraftBatch<'a> {
     pub arena: MappedRange<'a>,
     pub work: &'a [Work],
     pub segments: u32,
+    pub capacity: u32,
     tensors: [MappedRange<'a>; 10],
-    ports: [MappedRange<'a>; 4],
+    pub(in crate::flash::runtime) ports: [MappedRange<'a>; 6],
 }
 impl Places for DraftBatch<'_> {
     fn weight(&self, _: u32, role: u32) -> Result<(u64, u64)> {
@@ -50,6 +54,8 @@ impl Places for DraftBatch<'_> {
             vocabulary::MTP_RESIDUAL => 1,
             vocabulary::MTP_BOUNDS => 2,
             vocabulary::MTP_MMQ_FIXUP => 3,
+            vocabulary::NATIVE_WINDOW_POSITIONS => 4,
+            vocabulary::NATIVE_WINDOW_STEPS => 5,
             _ => return Err(Error::Invalid),
         };
         let r = self.ports[i];
@@ -143,6 +149,9 @@ impl<'a> Composition<'a> {
             bounds: subrange(self.host(HostBuffer::MtpBatch)?, bounds_offset, 16)?,
             bounds_cpu: cpu.add(bounds_offset as usize).cast(),
             work_cpu: cpu.add(work_offset as usize).cast(),
+            records: self.host(HostBuffer::MtpRows)?,
+            records_cpu: self.host_pointer(HostBuffer::MtpRows).cast(),
+            heads: g.kv_heads,
             fixup: self.device(DeviceBuffer::Fixup)?,
             batches: Some(first).into_iter().chain(batches),
             hc: g.hc,
@@ -194,12 +203,18 @@ impl<'a> DraftRound<'a> {
             token,
             ..self.original
         };
+        let tokens = core::slice::from_raw_parts(self.token_cpu.add(batch.first as usize).cast::<u32>(), batch.rows as usize);
+        vocabulary::write_mtp_records(
+            core::slice::from_raw_parts_mut(self.records_cpu, batch.rows as usize * (self.heads as usize + 5)),
+            tokens, batch.position, self.heads,
+        ).map_err(|_| Error::Invalid)?;
         self.work_cpu.write(work);
         core::slice::from_raw_parts_mut(self.bounds_cpu, 4).copy_from_slice(&[0, rows, 0, streams]);
         Ok(DraftBatch {
             graph: self.graph,
             arena: self.arena,
             work: core::slice::from_raw_parts(self.work_cpu, 1),
+            capacity: self.capacity,
             segments: (1 << arch::segment::MTP)
                 | if batch.first == self.first {
                     1 << arch::segment::MTP_SETUP
@@ -220,6 +235,8 @@ impl<'a> DraftRound<'a> {
                 )?,
                 self.bounds,
                 self.fixup,
+                subrange(self.records, u64::from(batch.rows) * 20, u64::from(batch.rows) * u64::from(self.heads) * 4)?,
+                subrange(self.records, u64::from(batch.rows) * 4, u64::from(batch.rows) * 16)?,
             ],
         })
     }

@@ -172,7 +172,7 @@ pub(crate) struct FlashSlot<'a> {
     program: Option<Compiled<'a, 'a>>,
     /// Each shape retains only its recorded bytes in the Instance's arenas.
     retained_programs: Vec<prompt::CachedProgram<'a>>,
-    command_pools: [prompt::ProgramCommands<'a>; 5],
+    command_pools: [prompt::ProgramCommands<'a>; 6],
     cached_program: Option<usize>,
     /// The CPU rings the activation gave this slot, device 1 of the round's
     /// Step: the walk's, where each round's per-layer walks run
@@ -395,7 +395,7 @@ impl<'a> FlashSlot<'a> {
             pool_mappings: Some(pool_mappings),
             program: None,
             retained_programs: Vec::new(),
-            command_pools: [const { prompt::ProgramCommands::Fresh }; 5],
+            command_pools: [const { prompt::ProgramCommands::Fresh }; 6],
             cached_program: None,
             uploaded: core::cell::Cell::new(false),
             native: None,

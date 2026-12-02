@@ -30,6 +30,7 @@ pub struct Buffers<'a, 'b> {
     pub output: MappedRange<'a>,
 }
 pub(in crate::flash) struct Cache<'a, 'b> {
+    pub rows: u32,
     pub bank: &'b BankBinding<'a>,
     pub key: MappedRange<'a>,
     pub value: MappedRange<'a>,
@@ -63,10 +64,10 @@ impl<'image> Model<'image> {
         let g = self.geometry();
         let options = self.prompt().weights().draft_options().ok_or(Error::Missing)?;
         let width = g.kv_heads * g.head_dim;
-        let key = p.key.head(u64::from(width) * 4)?;
+        let key = p.key.head(u64::from(p.rows) * u64::from(width) * 4)?;
         let value = p.value.head(key.bytes())?;
-        let positions = p.positions.head(u64::from(g.kv_heads) * 4)?;
-        let steps = p.steps.head(16)?;
+        let positions = p.positions.head(u64::from(p.rows) * u64::from(g.kv_heads) * 4)?;
+        let steps = p.steps.head(u64::from(p.rows) * 16)?;
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let pool = super::state::draft_pool(raw).map_err(|_| Error::Invalid)?;
         let [keys, values, key_scale, value_scale, pages] = self.mtp_bank_ranges(p.bank)?;
@@ -75,13 +76,13 @@ impl<'image> Model<'image> {
         let fwht_role = if options.rotate_cache { Some(role(native_qsa::FWHT_KEY)?) } else { None };
         let append_role = role(native_qsa::kv_append_key(true))?;
         let norm = self.mtp_norm(super::mtp::tensor::KEY_NORM, key, key, g.head_dim, positions, operands)?;
-        sink(norm.call_with(norm_role, [g.kv_heads, 1, 1], [256, 1, 1], 0))?;
+        sink(norm.call_with(norm_role, [p.rows * g.kv_heads, 1, 1], [256, 1, 1], 0))?;
         if let Some(role) = fwht_role {
             for range in [key, value] {
                 let fwht = Fwht {
-                    input: range.address(), output: range.address(), rows: u64::from(g.kv_heads), scale: 0x3d800000,
+                    input: range.address(), output: range.address(), rows: u64::from(p.rows) * u64::from(g.kv_heads), scale: 0x3d800000,
                 }.parameters();
-                sink(fwht.call_with(role, [g.kv_heads.div_ceil(4), 1, 1], [32, 4, 1], 0))?;
+                sink(fwht.call_with(role, [(p.rows * g.kv_heads).div_ceil(4), 1, 1], [32, 4, 1], 0))?;
             }
         }
         let append = native_qsa::KvAppend {
@@ -90,7 +91,7 @@ impl<'image> Model<'image> {
             heads: g.kv_heads, dimension: g.head_dim, page_size: pool.page_size, host: HostPools::default(),
             step_stride: 4, current_stride: width,
         }.parameters();
-        sink(append.call_with(append_role, [g.kv_heads, g.head_dim / 64, 2], [64, 1, 1], 0))
+        sink(append.call_with(append_role, [g.kv_heads, g.head_dim / 64, 2 * p.rows], [64, 1, 1], 0))
     }
 
     pub(in crate::flash) fn native_mtp_attention_calls(

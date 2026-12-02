@@ -4,11 +4,10 @@ use super::super::{
     linear::{Matrix, Precision},
     mmq::{self, Dense, ProductBuffers},
     program::{Arguments as Args, Call},
-    qsa, state, Model,
+    qsa, Model,
 };
 use modelos_core::{
     gpu::{self},
-    image::BankBinding,
     memory::state::transfer::MappedRange,
 };
 type Result<T> = gpu::Result<T>;
@@ -295,77 +294,5 @@ impl Model<'_> {
                 1,
             ],
         ))
-    }
-    pub(in crate::flash) fn mtp_cache_calls(
-        &self,
-        rows: u32,
-        position: u32,
-        rotate: bool,
-        key: MappedRange<'_>,
-        value: MappedRange<'_>,
-        bank: &BankBinding<'_>,
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.geometry();
-        let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
-        let pool = state::draft_pool(raw).map_err(|_| gpu::Error::Invalid)?;
-        let end = position.checked_add(rows).ok_or(gpu::Error::Bounds)?;
-        if rows == 0
-            || g.head_dim != 256
-            || (pool.kv_heads, pool.head_dim) != (g.kv_heads, g.head_dim)
-            || u64::from(end) > u64::from(pool.logical_pages) * u64::from(pool.page_size)
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        let width = g
-            .kv_heads
-            .checked_mul(g.head_dim)
-            .ok_or(gpu::Error::Bounds)?;
-        let bytes = size(&[u64::from(rows), u64::from(width), 4])?;
-        let key = key.head(bytes)?;
-        let value = value.head(bytes)?;
-        let [k, v, ks, vs, pages] = self.mtp_bank_ranges(bank)?;
-        let rotary = self.rotary().map_err(|_| gpu::Error::Invalid)?;
-        // Norm already produced K. Rotary changes K in place; rotation
-        // changes K and V. Pools may not alias those inputs or the page map.
-        if rotary.mrope != 0 || rotary.cos == 0 || rotary.sin == 0 {
-            return Err(gpu::Error::Unsupported);
-        }
-
-        qsa::rope(
-            sink,
-            key.address(),
-            rows,
-            g.kv_heads,
-            g.head_dim,
-            width,
-            position,
-            &rotary,
-        )?;
-        let heads = rows.checked_mul(g.kv_heads).ok_or(gpu::Error::Bounds)?;
-        if rotate {
-            qsa::fwht(sink, key.address(), heads)?;
-            qsa::fwht(sink, value.address(), heads)?;
-        }
-        let mut a = Args::new();
-        for x in [
-            key.address(),
-            value.address(),
-            u64::from(position),
-            pages.address(),
-            u64::from(pool.page_size),
-            0,
-            0,
-            k.address(),
-            v.address(),
-            ks.address(),
-            vs.address(),
-        ] {
-            a.wide(x);
-        }
-        for _ in 0..16 {
-            a.wide(0);
-        }
-        sink(a.call_with(36, [rows, g.kv_heads, 8], [64, 1, 1], 0))
     }
 }

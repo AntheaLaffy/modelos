@@ -140,6 +140,20 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                         c.host(HostBuffer::MtpRecords).unwrap().address() + u64::from(first) * 4
                     );
                     assert_eq!(bytes, u64::from(rows) * 4);
+                    let heads = model.geometry().kv_heads as usize;
+                    let records = unsafe { core::slice::from_raw_parts(
+                        c.host_pointer(HostBuffer::MtpRows).cast::<i32>(), rows as usize * (heads + 5),
+                    ) };
+                    let record_base = c.host(HostBuffer::MtpRows).unwrap().address();
+                    assert_eq!(prepared.live(0, vocabulary::NATIVE_WINDOW_STEPS).unwrap(),
+                        (record_base + u64::from(rows) * 4, u64::from(rows) * 16));
+                    assert_eq!(prepared.live(0, vocabulary::NATIVE_WINDOW_POSITIONS).unwrap(),
+                        (record_base + u64::from(rows) * 20, u64::from(rows) * heads as u64 * 4));
+                    for row in 0..rows as usize {
+                        assert_eq!(records[rows as usize + row * 4], batch.position as i32 + row as i32);
+                        assert!(records[rows as usize * 5 + row * heads..][..heads]
+                            .iter().all(|&position| position == batch.position as i32 + row as i32));
+                    }
                     let (raw, bytes) = prepared.live(0, vocabulary::MTP_RESIDUAL).unwrap();
                     let residual = c.buffer(arch::buffer::RESIDUAL, 260).unwrap();
                     assert_eq!(raw, residual.address() + u64::from(first) * 40960);
@@ -167,7 +181,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                             |op, layer, rows, operands| probe.emit(op, layer, rows, operands),
                         )
                         .unwrap(),
-                        if setup { 14 } else { 13 }
+                        if setup { 13 } else { 12 }
                     );
                     assert_eq!(probe.0.borrow()[0].0, rows);
                     // prepared is dropped before the owner reuses its Work and

@@ -881,12 +881,8 @@ pub fn draft_prefix_graph(
                 &projection(1, kv, W::VALUE, B::MIXED, B::VALUE),
             ),
             (
-                "mtp_rms",
-                &rms(B::KEY, W::KEY_NORM, g.head_dim, g.kv_heads, 1),
-            ),
-            (
-                "mtp_cache",
-                &[b(B::KEY), b(B::VALUE), c(u32::from(options.rotate_cache))],
+                "native_mtp_cache",
+                &[b(B::KEY), b(B::VALUE), Operand::live(V::NATIVE_WINDOW_POSITIONS), Operand::live(V::NATIVE_WINDOW_STEPS)],
             ),
         ],
     )?;
