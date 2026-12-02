@@ -169,6 +169,7 @@ struct Acceptance<'a> {
     tail: Option<(MappedRange<'a>, [Option<MappedRange<'a>>; super::MAX_WINDOW], super::NativeMtpInput<'a>)>,
 }
 impl<'a> NativeWindowFrame<'a> {
+    /// Original stage_batch positions, one per active row.
     /// # Safety
     /// CPU/host are exactly the same exclusive charged RAM and device is the
     /// charged workspace, all MMU-fenced. The layout belongs to this Model.
@@ -178,33 +179,6 @@ impl<'a> NativeWindowFrame<'a> {
     /// no upload, source publication, state Commit or execution is implied.
     /// initialize_graphs must have initialized this layout before any binding.
     /// `self_commit` is selected only for a single input row.
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn initialize(
-        layout: NativeWindowLayout,
-        model: &Model<'_>,
-        tokens: &[u32],
-        position: u32,
-        self_commit: bool,
-        cpu: &'a mut [u8],
-        host: MappedRange<'a>,
-        device: MappedRange<'a>,
-    ) -> Result<Self> {
-        let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
-        let end = position.checked_add(rows).ok_or(Error::Invalid)?;
-        Self::initialize_rows(
-            layout,
-            model,
-            tokens,
-            position..end,
-            self_commit,
-            cpu,
-            host,
-            device,
-        )
-    }
-    /// Original stage_batch positions, one per active row.
-    /// # Safety
-    /// Same exclusive, fenced storage and retention contract as initialize.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn initialize_rows(
         layout: NativeWindowLayout,

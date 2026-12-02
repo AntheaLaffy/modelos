@@ -803,12 +803,15 @@ fn actual_image_projection(
         .ok()
         .unwrap()
     } else {
+        let arguments = arguments.unwrap();
         let rounds = unsafe {
-            arguments.unwrap().rounds(
+            qwen3::execution::NativeRounds::after_mapping(
                 &selected,
                 registry,
                 MappedRange::new(&work_map, 0, work_map.bytes()),
+                arguments.layers,
                 &metadata,
+                arguments.last,
                 kv_slots as u32,
                 simulated_compute_units,
             )

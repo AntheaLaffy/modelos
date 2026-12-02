@@ -73,11 +73,11 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                     for self_commit in [false, true].into_iter().filter(|&c| !c || rows == 1) {
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
                         let window = unsafe {
-                            NativeWindowFrame::initialize(
+                            NativeWindowFrame::initialize_rows(
                                 layout,
                                 &model,
                                 &tokens,
-                                4096,
+                                4096..4096 + rows,
                                 self_commit,
                                 core::slice::from_raw_parts_mut(cpu, layout.host.size()),
                                 full(&host),
@@ -267,8 +267,8 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                 // An internal logical span does not revalidate allocated geometry;
                 // the actual Mapping still retains the whole device frame.
                 let backed = unsafe {
-                    NativeWindowFrame::initialize(
-                        layout, &model, &[17], 0, false,
+                    NativeWindowFrame::initialize_rows(
+                        layout, &model, &[17], 0..1, false,
                         core::slice::from_raw_parts_mut(cpu, layout.host.size()),
                         full(&host), MappedRange::new(&device, 0, layout.device.size() as u64 - 1),
                     )

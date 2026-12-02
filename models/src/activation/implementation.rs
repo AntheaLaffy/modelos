@@ -1093,8 +1093,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             Ok(match (self.live()?, arguments, (&*self.metadata.get()).as_ref()) {
                 (Live::Dense(m), Arguments::Dense(a), Some(Metadata::Dense(metadata))) => {
                     let slot = a.runtime;
-                    let rounds =
-                        a.rounds(m, registry, scratch, metadata, kv_slots, compute_units)?;
+                    let rounds = qwen::NativeRounds::after_mapping(
+                        m, registry, scratch, a.layers, metadata, a.last, kv_slots, compute_units,
+                    )?;
                     (slot, qwen::Source::Qwen(m), Some(rounds), None, preparation, inputs)
                 }
                 (Live::Hybrid(m), Arguments::Hybrid(a), Some(Metadata::Hybrid(metadata))) => {

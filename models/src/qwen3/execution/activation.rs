@@ -3,7 +3,7 @@
 //! These layouts bind tensor/KV operands and live round arguments. They do not
 //! allocate, map, upload, post, poll or grant readiness to an Instance.
 use crate::qwen::binding::Model;
-use super::{InputsLayout, NativeInputs, NativeRounds};
+use super::InputsLayout;
 use crate::qwen3::{
     native::{model::Layer, workspace::WorkspaceLayout},
 };
@@ -13,11 +13,7 @@ use core::{
     ptr,
 };
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::{
-    image::modules::Registry,
-    model as port,
-    Error, Result,
-};
+use modelos_core::{model as port, Error, Result};
 
 impl Model<'_> {
     /// Contiguous BF16 state geometry for the owner's capacity, bounded by the
@@ -164,30 +160,4 @@ pub struct Arguments<'a> {
     pub(crate) runtime: *mut Option<super::Binding<'a>>,
     pub layers: &'a [Layer],
     pub last: &'a mut [u32],
-}
-impl<'a> Arguments<'a> {
-    /// Attach the live arguments to the existing compiler after scratch mapping.
-    /// # Safety
-    /// Same pin/exclusion contract as NativeRounds::after_mapping; no accepted
-    /// reader exists while these records are first attached or later prepared.
-    pub unsafe fn rounds(
-        self,
-        model: &'a Model<'a>,
-        registry: Registry<'a>,
-        scratch: MappedRange<'a>,
-        inputs: &'a NativeInputs<'a>,
-        kv_slots: u32,
-        compute_units: u32,
-    ) -> Result<NativeRounds<'a>> {
-        NativeRounds::after_mapping(
-            model,
-            registry,
-            scratch,
-            self.layers,
-            inputs,
-            self.last,
-            kv_slots,
-            compute_units,
-        )
-    }
 }
