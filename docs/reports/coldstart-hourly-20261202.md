@@ -1,0 +1,28 @@
+Cold-start and mixed-model hourly coverage, 2026-12-02
+
+Two existing cold scenes are installed in g485's hourly `dc.sh`: `cold-start-modelos:240` and `cold-start-27b-modelos-sample20:240`. The previous Flash, short-request, 27B throughput and activation entries retain their existing limits. The six limits total 1,740 seconds (29 minutes). This sum excludes runner setup, teardown overruns and summary time; no expanded hourly run has finished yet, so measured end-to-end time below 30 minutes is still pending. No device, guest or manual measurement was launched for this task.
+
+Both operational scripts were installed with a temporary file, shell syntax check and rename. No running script was edited in place or restarted. `dc-at-turn.sh` invokes `dc.sh` afresh for each eligible UTC hour, so the next hourly invocation reads the installed configuration. The raw before/after snapshots and shell validation evidence remain in the evidence directory below.
+
+`device-check.sh` now writes each cold scene's actual job, commit, build inputs, UEFI/NVMe conditions, observed samples, completed samples and median QEMU-to-first-token and guest-resume-to-first-token seconds alongside the existing receipt values in `test-runs.md`. Missing measurements remain `None`. The historical 0.6B ModelOS job ran with `inputs-qwen3-0.6b-and-flash.json`; the new cold scene has no explicit `inputs` and inherits the canonical build left by the preceding activation scene, which selects `inputs-qwen3-0.6b.json`. The 27B scene selects its own `models/qwen3_5/boot.json`. These carrier conditions are recorded alongside the numbers. No scene file, request, repeat count, cold-page protocol, benchmark setting, production source, test, top-level README, paper or design file changed.
+
+Historical receipts, read without launching a measurement:
+
+| Receipt | Job commit | Completed / observed | QEMU to first, median s | Guest resume to first, median s | UEFI / NVMe |
+| --- | --- | --- | --- | --- | --- |
+| `bench-cold-start-modelos-1795645466122989356` | `978a50baa` | 5 / 5 | 8.814298408 | 4.950705470 | True / True |
+| `bench-cold-start-sglang-1794495766669804514` | `a6a0f0b1d` | 5 / 5 | 58.672715301 | 54.621448492 | False / False |
+| `bench-cold-start-criu-1794495212022526566` | `4fcf6e317` | 5 / 5 | 28.539123161 | 24.466432613 | False / False |
+| `bench-cold-start-27b-modelos-sample20-1795867403324364067` | `17ef79cf0` | 5 / 5 | 11.474064742 | 8.016298791 | True / True |
+
+For lab's UTC :30 loop, the selected existing scene is `headline-qwen2-mixed-modelos:780`, unchanged. It serves the original 178 trace requests across Qwen3-0.6B and Qwen3-8B, uses the scene's existing 1/6 arrival scale and `source_copies` activation from device 2, and keeps both Instances resident. Its `small` profile needs eight guest vCPUs and contains no Flash. Adding it to lab's recorded 180/300/180-second sequence totals 1,440 seconds (24 minutes), excluding build and teardown. The four-request `probe-qwen2-mixed-modelos` was also identified and dry-run as a load-path probe, separately from the 178-request mixed workload; it is not installed or presented as a performance measurement.
+
+The prior mixed-workload receipt is `bench-headline-qwen2-mixed-modelos-1794625907745363069`, commit `cfd70ff64`; its recorded start-to-end time is 618.431553 seconds. The prior four-request probe is `bench-probe-qwen2-mixed-modelos-1794623358762420082`, commit `d7e3db3d2`, start-to-end 21.192631 seconds. These are existing conditions and elapsed times, not timings of the new hourly schedule.
+
+Lab installation is not done: `ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes lab hostname` returns exit 255 and `root@lab: Permission denied (publickey,password).` No lab script was read, overwritten, restarted or launched from this pod. Lab availability of the original 8B Image, recipe and corpus was not inspected. The known loop path `/workspaces/.agent-state/coordinator/lab-dc-at-turn.sh` and its installed runner must be read on lab before adding the scene, using temporary-file rename there. Its existing CPU affinity, avoid intervals, serial guest ownership and 30-minute batch bound must remain as installed. The existing activation scene's 20-vCPU offload profile versus lab's 12-CPU mask is recorded in `docs/reports/lab-checks-20261202-t2131.md`; this task does not change that profile.
+
+Remaining work is the lab installation, its first mixed-model receipt, and measured elapsed time and cold-start numbers from the next expanded g485 check. No historical number is substituted for a new hourly result. The installed cold summary records current and reference numbers when that existing scheduled check completes.
+
+Validation: all four scene dry runs pass, both installed scripts pass `bash -n`, and the installed summarizer replays the existing 0.6B and 27B receipts with their recorded sample counts and timings. All four required os/models host and kernel-feature compilations and the real role build pass at synchronized main `81fd99d16`; results are in `synced-builds.json`, with the earlier `17b3167cf` checks retained in `builds.json`. No production or test source changed, so there is no added test or changed test behavior to compare. Production and test line deltas are both zero.
+
+Structured record: `results/coldstart-hourly-20261202.json`. Raw logs, original and installed operational script snapshots, receipt extraction, dry runs, summary replay and build results: `/workspaces/.agent-state/coordinator/pod-agents/t-2347-coldstart-multimodel/evidence/`. The device request is registered in `/workspaces/.agent-state/lanes/design-1129/test-requests.md`; future numbers belong in its adjacent `test-runs.md`.

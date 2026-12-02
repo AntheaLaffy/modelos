@@ -1,0 +1,211 @@
+{
+  "date": "2026-12-02T23:54:07.625706+00:00",
+  "source_commit": "17b3167cf2543557889bbb4530ccf7ea2dc022d0",
+  "status": "g485 cold scenes installed; lab mixed-model installation blocked by SSH authentication; first expanded hourly run pending",
+  "g485": {
+    "script": "/workspaces/.agent-state/coordinator/dc.sh",
+    "scenes": [
+      "flash-sharegpt-1client-function:600",
+      "short-requests-modelos:180",
+      "qwen38-27b-nvfp4-modelos:300",
+      "activation-modelos-qwen:180",
+      "cold-start-modelos:240",
+      "cold-start-27b-modelos-sample20:240"
+    ],
+    "scene_limit_sum_s": 1740,
+    "expanded_run_elapsed_s": null,
+    "installation": "temporary file, bash -n, rename over original; no process restart or device launch",
+    "summary_script": "/workspaces/.agent-state/coordinator/device-check.sh",
+    "summary_destination": "/workspaces/.agent-state/lanes/design-1129/test-runs.md"
+  },
+  "lab": {
+    "script": "/workspaces/.agent-state/coordinator/lab-dc-at-turn.sh",
+    "installed": false,
+    "access_exit": 255,
+    "access_message": "root@lab: Permission denied (publickey,password).",
+    "selected_scene": "headline-qwen2-mixed-modelos:780",
+    "known_existing_scene_limit_sum_s": 660,
+    "planned_scene_limit_sum_s": 1440,
+    "profile": "small",
+    "guest_vcpus": 8,
+    "cpu_mask": "0-7,20-23",
+    "flash": false
+  },
+  "references": [
+    {
+      "job": "bench-cold-start-modelos-1795645466122989356",
+      "commit": "978a50baa1caf70bc65e4648a989a4f07326dbeb",
+      "build_commit": "8c44dd51f6804c0bc225a062701c1847991c23e7",
+      "uefi": true,
+      "nvme": true,
+      "profile": "small",
+      "elapsed_s": 120.94326424598694,
+      "samples": 5,
+      "completed": 5,
+      "qemu_to_first_s": [
+        8.945391583,
+        8.786558959,
+        8.743590688,
+        8.854544599,
+        8.814298408
+      ],
+      "guest_resume_to_first_s": [
+        4.954406229,
+        4.954188933,
+        4.92208401,
+        4.95070547,
+        4.947886994
+      ],
+      "qemu_to_first_median_s": 8.814298408,
+      "guest_resume_to_first_median_s": 4.95070547
+    },
+    {
+      "job": "bench-cold-start-sglang-1794495766669804514",
+      "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+      "build_commit": null,
+      "uefi": false,
+      "nvme": false,
+      "profile": "small",
+      "elapsed_s": 431.53595781326294,
+      "samples": 5,
+      "completed": 5,
+      "qemu_to_first_s": [
+        59.254039908,
+        57.858929902,
+        58.97090897,
+        57.699842542,
+        58.672715301
+      ],
+      "guest_resume_to_first_s": [
+        55.231830167,
+        53.788502356,
+        54.920240405,
+        53.678880348,
+        54.621448492
+      ],
+      "qemu_to_first_median_s": 58.672715301,
+      "guest_resume_to_first_median_s": 54.621448492
+    },
+    {
+      "job": "bench-cold-start-criu-1794495212022526566",
+      "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+      "build_commit": null,
+      "uefi": false,
+      "nvme": false,
+      "profile": "small",
+      "elapsed_s": 353.0100197792053,
+      "samples": 5,
+      "completed": 5,
+      "qemu_to_first_s": [
+        29.937706813,
+        27.704348465,
+        28.539123161,
+        31.46984391,
+        27.508002435
+      ],
+      "guest_resume_to_first_s": [
+        25.830949396,
+        23.590332939,
+        24.466432613,
+        27.428161957,
+        23.408309948
+      ],
+      "qemu_to_first_median_s": 28.539123161,
+      "guest_resume_to_first_median_s": 24.466432613
+    },
+    {
+      "job": "bench-cold-start-27b-modelos-sample20-1795867403324364067",
+      "commit": "17ef79cf074243221f983a4a9b13b6316573c9ff",
+      "build_commit": "17ef79cf074243221f983a4a9b13b6316573c9ff",
+      "uefi": true,
+      "nvme": true,
+      "profile": "small",
+      "elapsed_s": 115.73241233825684,
+      "samples": 5,
+      "completed": 5,
+      "qemu_to_first_s": [
+        11.670509113,
+        11.403017793,
+        11.474064742,
+        11.472649454,
+        11.649463586
+      ],
+      "guest_resume_to_first_s": [
+        8.066589966,
+        7.939004104,
+        7.965387461,
+        8.016298791,
+        8.193948188
+      ],
+      "qemu_to_first_median_s": 11.474064742,
+      "guest_resume_to_first_median_s": 8.016298791
+    }
+  ],
+  "evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/t-2347-coldstart-multimodel/evidence",
+  "production_line_delta": 0,
+  "test_line_delta": 0,
+  "validation": {
+    "commit": "81fd99d16e63269e5de86bd6895afa7eb227287e",
+    "builds": [
+      {
+        "name": "os-host",
+        "exit": 0
+      },
+      {
+        "name": "os-kernel",
+        "exit": 0
+      },
+      {
+        "name": "models-host",
+        "exit": 0
+      },
+      {
+        "name": "models-kernel",
+        "exit": 0
+      },
+      {
+        "name": "role",
+        "exit": 0
+      }
+    ],
+    "scene_dry_runs": [
+      {
+        "scene": "cold-start-modelos",
+        "exit": 0
+      },
+      {
+        "scene": "cold-start-27b-modelos-sample20",
+        "exit": 0
+      },
+      {
+        "scene": "probe-qwen2-mixed-modelos",
+        "exit": 0
+      },
+      {
+        "scene": "headline-qwen2-mixed-modelos",
+        "exit": 0
+      }
+    ],
+    "shell_checks": [
+      {
+        "script": "dc.sh",
+        "exit": 0
+      },
+      {
+        "script": "device-check.sh",
+        "exit": 0
+      }
+    ],
+    "summary_replays": [
+      {
+        "scene": "cold-start-modelos",
+        "exit": 0
+      },
+      {
+        "scene": "cold-start-27b-modelos-sample20",
+        "exit": 0
+      }
+    ],
+    "source_changes": "no production, test, kernel or benchmark source changes"
+  }
+}
