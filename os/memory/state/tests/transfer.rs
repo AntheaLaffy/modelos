@@ -255,7 +255,7 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
             Ok(3)
         );
         let mut commands = vec![0; plan.word_count()];
-        assert_eq!(dma::batch(&copies, &mut commands).unwrap(), 39);
+        assert_eq!(dma::encode_batch(copies.iter().copied(), false, &mut commands).unwrap(), 39);
         let ready = Cell::new(false);
         let mut device = CopyFence {
             copies: &copies,

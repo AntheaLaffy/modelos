@@ -180,14 +180,15 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
         .unwrap();
     assert_eq!(seq.finish().unwrap().words, 62);
     let mut packet = [0u32; 17];
-    modelos_core::gpu::dma::batch(
-        &[modelos_core::gpu::dma::DmaCopy {
+    modelos_core::gpu::dma::encode_batch(
+        [modelos_core::gpu::dma::DmaCopy {
         source: 0x600020000,
         destination: 0x600030000,
         bytes: 4096,
         release: flag.range().address(),
         value: 7,
-        }],
+        }].into_iter(),
+        false,
         &mut packet,
     )
     .unwrap();
@@ -274,14 +275,15 @@ fn resident_descriptors_publish_before_one_dependent_root() {
         (2, 1, 1, 46)
     );
     let mut copy = [0u32; 17];
-    modelos_core::gpu::dma::batch(
-        &[modelos_core::gpu::dma::DmaCopy {
+    modelos_core::gpu::dma::encode_batch(
+        [modelos_core::gpu::dma::DmaCopy {
         source: 0x400000000,
         destination: 0x500000000,
         bytes: done.bytes as u32,
         release: 0x60000a000,
         value: 1,
-        }],
+        }].into_iter(),
+        false,
         &mut copy,
     )
     .unwrap();
@@ -379,14 +381,15 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     };
     CopySlot::patch(&[(slot, operands)], &mut push).unwrap();
     let mut expected = [0u32; 17];
-    modelos_core::gpu::dma::batch(
-        &[modelos_core::gpu::dma::DmaCopy {
+    modelos_core::gpu::dma::encode_batch(
+        [modelos_core::gpu::dma::DmaCopy {
         source: 0x400001000,
         destination: 0x700002000,
         bytes: 8192,
         release: 0x60000a000,
         value: 1,
-        }],
+        }].into_iter(),
+        false,
         &mut expected,
     )
     .unwrap();

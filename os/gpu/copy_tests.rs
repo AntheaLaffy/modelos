@@ -140,7 +140,7 @@ fn worker_selected_copy_drains_its_ticket() {
         release: signal.address(),
         value: 1,
     });
-    dma::batch(&copies, &mut expected).unwrap();
+    dma::encode_batch(copies.iter().copied(), false, &mut expected).unwrap();
     assert_eq!(words, &expected);
 }
 

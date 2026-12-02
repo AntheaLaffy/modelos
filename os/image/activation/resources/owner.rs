@@ -1985,8 +1985,11 @@ impl<'c> Resources<'c> {
             }
             None => zero(maps[own + 4].virtual_address(), self.kv_bytes),
         }
-        let words = dma::batch(
-            core::slice::from_raw_parts(self.copies, self.copy_count),
+        let words = dma::encode_batch(
+            core::slice::from_raw_parts(self.copies, self.copy_count)
+                .iter()
+                .copied(),
+            false,
             core::slice::from_raw_parts_mut(
                 command.pointer().cast::<u32>(),
                 signal_offset as usize / 4,

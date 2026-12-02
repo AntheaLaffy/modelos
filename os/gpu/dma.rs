@@ -89,10 +89,6 @@ pub fn batch_words(copies: usize) -> Result<usize> {
 /// The final item's completion is the batch completion. Transfers may depend
 /// on earlier transfers (including a download before overwriting its source).
 /// The owner retains every source, destination and command through that fence.
-pub fn batch(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
-    encode_batch(copies.iter().copied(), false, out)
-}
-
 /// A pipelined tail is valid only for transfers independent of each other.
 pub fn encode_batch(
     mut copies: impl ExactSizeIterator<Item = DmaCopy> + DoubleEndedIterator,

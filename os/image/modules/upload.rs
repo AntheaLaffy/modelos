@@ -257,7 +257,7 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
                 offset += bytes;
             }
         }
-        let words = dma::batch(copies, storage.push_words)?;
+        let words = dma::encode_batch(copies.iter().copied(), false, storage.push_words)?;
         debug_assert_eq!(words, l.push_words);
         fence(Ordering::Release);
         Ok(Self {

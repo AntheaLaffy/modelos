@@ -3,7 +3,7 @@
 //! two objects this owner has mapped (`ObjectMemory::copy_range`), the same
 //! plan a disk read or a tier move posts. The mover finds both ends' VAs in
 //! its mappings, encodes the plan as CAB5 linear copies of at most `chunk`
-//! bytes (`gpu::dma::batch`), and fences it by that batch's one SYS release.
+//! bytes (`gpu::dma::encode_batch`), and fences it by that batch's one SYS release.
 //! One Move is in flight at a time: a Step's Move nodes run one after another,
 //! each posted on the fence of the one before.
 use crate::{
@@ -199,7 +199,8 @@ impl Device for Mover<'_, '_> {
             offset += u64::from(bytes);
         }
         let words =
-            dma::batch(&self.copies[..count], self.commands).map_err(|_| Error::Capacity)?;
+            dma::encode_batch(self.copies[..count].iter().copied(), false, self.commands)
+                .map_err(|_| Error::Capacity)?;
         // The release word is ours until this Move's fence (`new`'s contract).
         unsafe { ptr::write_volatile(self.signal.get(), 0) };
         let push = MemoryRegion::mapped(
