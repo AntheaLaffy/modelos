@@ -4,7 +4,7 @@ use super::*;
 use crate::flash::{
     self,
     mtp::tensor as W,
-    program::{Program, Registry},
+    program::Registry,
     Model,
 };
 use core::cell::UnsafeCell;

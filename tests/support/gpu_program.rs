@@ -248,3 +248,16 @@ pub fn publish_kv(
     assert_eq!(unsafe { commit_batch(&record, 1) }, 0);
     unsafe { lease.release_writer_after_fence() };
 }
+
+/// Retain the recorder's real mapped commands through the common device port.
+pub unsafe fn submission<'a>(
+    storage: &modelos_core::gpu::program::Storage<'a>,
+    recording: modelos_core::gpu::program::Recording,
+    mappings: &'a [&'a Mapping],
+) -> modelos_core::Result<modelos_core::gpu::execution::Submission<'a>> {
+    Ok(modelos_core::gpu::execution::Submission::new(
+        modelos_core::gpu::execution::Key { program: 1, segment: 0, bindings: 0 },
+        storage.push.commands(0, recording.words).map_err(|_| modelos_core::Error::Invalid)?,
+        storage.signal_cpu, storage.value, mappings,
+    ))
+}

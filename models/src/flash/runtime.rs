@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use modelos_core::{
     gpu::{
         channel::Channel,
-        execution::{GpuDevice, Key},
+        execution::GpuDevice,
         page_tables::Mapping,
         program::Storage,
     },

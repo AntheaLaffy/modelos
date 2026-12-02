@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: MIT
-//! Original Flash invocations -> same retained device Program and Engine Op.
-//! Architecture stages share this recorder; the composed path completes a
-//! whole forward through it (`runtime/prompt.rs`). No owner loop, allocator,
-//! transport, GPU arithmetic or Commit.
+//! Original kernel arguments and bindings for the shared device recorder.
+//! The graph compiler returns OS Recording and Storage values; installation,
+//! submission and slot ownership belong to the OS Program binder.
 use super::Model;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    engine::Op,
     gpu::{
         self,
-        execution::{Key, Submission},
         page_tables::Mapping,
-        program::{CoherentFlag, Recording, Sequence, Storage},
+        program::{CoherentFlag, Sequence},
     },
 };
 type Result<T> = gpu::Result<T>;
@@ -21,88 +18,6 @@ type Result<T> = gpu::Result<T>;
 /// one whose source is `Model::kernel_binding`'s record for it.
 pub use modelos_core::image::modules::{Entry, Function, Registry};
 
-pub struct Program<'a, 'image> {
-    _model: &'a Model<'image>,
-    pub(super) storage: Storage<'a>,
-    recording: Recording,
-    key: Key,
-}
-impl<'a, 'image> Program<'a, 'image> {
-    pub fn release(&self) -> u64 {
-        self.storage.signal.address()
-    }
-    pub fn recording(&self) -> Recording {
-        self.recording
-    }
-    pub fn descriptor_bytes(&self) -> &[u8] {
-        &self.storage.descriptor_bytes[..self.recording.bytes]
-    }
-    pub fn push_words(&self) -> &[u32] {
-        &self.storage.push_words[..self.recording.words]
-    }
-    /// The enclosing model round may append this Op to its SAME open Step after
-    /// the actual input producers. This does not create a host post/wait loop.
-    pub fn op(&self) -> Op<'static> {
-        Op::Gpu {
-            program: self.key.program,
-            segment: self.key.segment,
-            bindings: self.key.bindings,
-        }
-    }
-    pub(super) fn recorded(&self) -> gpu::program::RecordedProgram<'_> {
-        self.storage.recorded(self.recording)
-    }
-    /// The staging this Program was recorded into, for the next round.
-    pub fn into_storage(self) -> Storage<'a> {
-        self.storage
-    }
-    /// # Safety
-    /// `mappings` is the Instance's retained command, code, operand and worker
-    /// mappings in this Channel's Space, all held through the whole Step.
-    /// Publish the complete staged bytes through real coherent aliases or a
-    /// completed upload. signal_cpu is the exact coherent signal alias. All
-    /// inputs are initialized before their first reader. With an exchange,
-    /// the SAME Step contains the cooperating CPU producer Op, whose H-gated
-    /// writes are system-visible before X and whose success result is separately
-    /// collected. X supplies ordering only, never CPU success or Op completion.
-    /// Exclude unrelated writers; retain every producer/consumer and mapping
-    /// until that whole Step drains, even after cancellation or failure. An
-    /// owner that keeps this Program until its Step drains borrows only the
-    /// retained mappings and the staging's own coherent signal, never this
-    /// value.
-    pub unsafe fn submission<'b>(
-        &self,
-        mappings: &'b [&'b Mapping],
-    ) -> modelos_core::Result<Submission<'b>>
-    where
-        'a: 'b,
-    {
-        // Only an entirely copy-only recording can use an inherited copy context.
-        let publish = if self.recording.kernels == 0
-            && self.recording.roots == 0
-        {
-            Submission::copy
-        } else {
-            Submission::new
-        };
-        let submission = publish(
-            self.key,
-            self.storage
-                .push
-                .commands(0, self.recording.words)
-                .map_err(|_| modelos_core::Error::Invalid)?,
-            self.storage.signal_cpu,
-            self.storage.value,
-            mappings,
-        );
-        // The recording carries the CAB5 reports, so the device's busy time
-        // reaches the round profile.
-        Ok(match self.storage.timing {
-            Some(timing) => unsafe { submission.with_timing(timing) },
-            None => submission,
-        })
-    }
-}
 /// One already-qualified original invocation, consumed immediately by the
 /// sole device recorder. Architecture modules construct it; it is not an
 /// alternate generic request graph or a device implementation.
@@ -240,31 +155,7 @@ impl<'image> Model<'image> {
             .find(|s| s == source)?
             .launch(sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
     }
-    /// All architecture stages and ordered copies share this recorder and
-    /// retained Program. There is no separate streaming graph or submit loop.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn record_sequence<'a>(
-        &'a self,
-        storage: &mut Option<Storage<'a>>,
-        key: Key,
-        encode: impl FnOnce(&mut Sequence<'_>) -> Result<()>,
-    ) -> Result<Program<'a, 'image>> {
-        // These bindings currently retain coherent staging only. A descriptor
-        // source needs to enter every operand/exchange exclusion first.
-        let held = storage.as_mut().ok_or(gpu::Error::Invalid)?;
-        if held.descriptor_source.is_some() {
-            return Err(gpu::Error::Unsupported);
-        }
-        let mut sequence = held.record(None, &[])?;
-        encode(&mut sequence)?;
-        let recording = sequence.finish()?;
-        Ok(Program {
-            _model: self,
-            storage: storage.take().unwrap(),
-            recording,
-            key,
-        })
-    }
+
 }
 
 /// A device semaphore over a Live flag in this Program's operands: the GPU

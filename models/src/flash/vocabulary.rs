@@ -15,7 +15,7 @@ use super::{
     mmq::{Dense, ProductBuffers},
     mtp,
     prelude::{self, Broadcast, NativeEmbedding, Ple, PleBuffers},
-    program::{self, copy_range, Arguments as Args, Call, Program, Registry},
+    program::{self, copy_range, Arguments as Args, Call, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
 };
@@ -25,7 +25,6 @@ use modelos_core::model::graph::{compose, Graph, Places, Resolved};
 use modelos_core::{
     gpu::{
         self,
-        execution::Key,
         page_tables::Mapping,
         program::{Sequence, Storage},
     },
@@ -1492,45 +1491,47 @@ impl<'image> Model<'image> {
         positions: Option<PositionRows<'a>>,
         registry: Registry<'a>,
         storage: &mut Option<Storage<'a>>,
-        key: Key,
         operands: &'a [&'a Mapping],
         copied: Option<&gpu::program::CoherentFlag<'_>>,
-    ) -> gpu::Result<Program<'a, 'image>>
+    ) -> gpu::Result<(gpu::program::Recording, Storage<'a>)>
     where 'a: 'p, 'image: 'p,
     {
-        self.record_sequence(storage, key, |sequence| {
-                if let Some(flag) = copied {
-                    sequence.wait_external(flag)?;
+        let held = storage.as_mut().ok_or(gpu::Error::Invalid)?;
+        if held.descriptor_source.is_some() { return Err(gpu::Error::Unsupported); }
+        let mut recording = held.record(None, &[])?;
+        let sequence = &mut recording;
+        if let Some(flag) = copied {
+            sequence.wait_external(flag)?;
+        }
+        for part in parts {
+            let mut banks = part.banks;
+            if let Some((window, super::runtime::Stage::Commit { .. })) = part.places.window {
+                if let StateBanks::Groups(groups) = banks {
+                    banks = StateBanks::Groups(groups.for_commit(window.layout().capacity));
                 }
-                for part in parts {
-                    let mut banks = part.banks;
-                    if let Some((window, super::runtime::Stage::Commit { .. })) = part.places.window {
-                        if let StateBanks::Groups(groups) = banks {
-                            banks = StateBanks::Groups(groups.for_commit(window.layout().capacity));
-                        }
-                    }
-                    let vocabulary = Vocabulary {
-                        model: self, banks, batch: part.work, operands,
-                        registry, plans, positions,
-                    };
-                    sequence.append(|sequence| {
-                        compose(
-                            part.graph,
-                            &PlanPlaces { model: Some(self), places: part.places.places, window: part.places.window, plans },
-                            part.layers.clone(),
-                            part.segments,
-                            part.rows,
-                            part.arena,
-                            gpu::Error::from,
-                            |op, layer, rows, operands| vocabulary.emit(sequence, op, layer, rows, operands),
-                        )
-                    })?;
-                    if let Some((window, super::runtime::Stage::Head { acceptance: true })) = part.places.window {
-                        window.record_acceptance(self, registry, sequence)?;
-                    }
-                }
-                Ok(())
-            })
+            }
+            let vocabulary = Vocabulary {
+                model: self, banks, batch: part.work, operands,
+                registry, plans, positions,
+            };
+            sequence.append(|sequence| {
+                compose(
+                    part.graph,
+                    &PlanPlaces { model: Some(self), places: part.places.places, window: part.places.window, plans },
+                    part.layers.clone(),
+                    part.segments,
+                    part.rows,
+                    part.arena,
+                    gpu::Error::from,
+                    |op, layer, rows, operands| vocabulary.emit(sequence, op, layer, rows, operands),
+                )
+            })?;
+            if let Some((window, super::runtime::Stage::Head { acceptance: true })) = part.places.window {
+                window.record_acceptance(self, registry, sequence)?;
+            }
+        }
+        let recording = recording.finish()?;
+        Ok((recording, storage.take().unwrap()))
     }
 }
 #[cfg(test)]

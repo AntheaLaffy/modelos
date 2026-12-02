@@ -463,7 +463,6 @@ impl<'a> FlashSlot<'a> {
             installed
         } else {
             let c = self.composition.ok_or(Error::State)?;
-            let key = Key { program: self.serial.max(1), segment: round.sequence, bindings: 0 };
             let registry = self.registry;
             // Group operands are recording metadata; replay only supplies table data.
             let model = self.model();
@@ -568,7 +567,7 @@ impl<'a> FlashSlot<'a> {
                         arena: frame.arena().unwrap().address(),
                         places: crate::flash::vocabulary::PlanPlaces::new(places),
                     }).collect();
-                    self.model().compile_graph(&parts, plans, None, registry, &mut storage, key, round.operands, copied)
+                    self.model().compile_graph(&parts, plans, None, registry, &mut storage, round.operands, copied)
                 })()
             } else if let Some(window) = round.window {
                 let banks = match groups {
@@ -662,7 +661,7 @@ impl<'a> FlashSlot<'a> {
                     }
                     self.model().compile_graph(
                         parts.iter().flatten(), plans, None, registry, &mut storage,
-                        key, round.operands, copied,
+                        round.operands, copied,
                     )
                 })()
             } else {
@@ -706,7 +705,6 @@ impl<'a> FlashSlot<'a> {
                         Some(inputs.positions),
                         registry,
                         &mut storage,
-                        key,
                         round.operands,
                         copied,
                     )
@@ -727,8 +725,8 @@ impl<'a> FlashSlot<'a> {
                     return Err(Error::Invalid);
                 }
             };
-            let installed = unsafe { frame.install_program(pass, shape, segments, &compiled.recorded(), &slot) }?;
-            storage = Some(compiled.into_storage());
+            let installed = unsafe { frame.install_program(pass, shape, segments, &compiled.1.recorded(compiled.0), &slot) }?;
+            storage = Some(compiled.1);
             installed
         };
         let bound = unsafe {

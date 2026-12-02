@@ -10,7 +10,7 @@ use core::cell::{RefCell, UnsafeCell};
 use modelos_core::image::Part;
 use modelos_core::{
     gpu::{
-        entry::DriverWindows, execution::Key, launch::LocalStorage, page_tables::Mapping,
+        entry::DriverWindows, launch::LocalStorage, page_tables::Mapping,
         program::Storage,
     },
     image::BankBinding,
@@ -188,10 +188,10 @@ fn record_mtp<'a, 'image>(
     mtp: &flash::runtime::NativeMtpFrame<'a>,
     input: flash::runtime::NativeMtpInput<'a>,
     bank: &'a BankBinding<'a>, registry: Registry<'a>,
-    storage: &mut Option<Storage<'a>>, key: Key, _batch: &[Work],
+    storage: &mut Option<Storage<'a>>, _batch: &[Work],
     maps: &'a [&'a Mapping], complete: bool,
     copied: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
-) -> modelos_core::gpu::Result<flash::program::Program<'a, 'image>> {
+) -> modelos_core::gpu::Result<(modelos_core::gpu::program::Recording, Storage<'a>)> {
     let places = mtp.places(model, maps, input).map_err(|_| modelos_core::gpu::Error::Invalid)?;
     model.compile_graph(&[flash::vocabulary::Part {
         banks: flash::vocabulary::StateBanks::One(bank), rows: 1, work: mtp.work(),
@@ -199,7 +199,7 @@ fn record_mtp<'a, 'image>(
         segments: if complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) },
         arena: mtp.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
         places: flash::vocabulary::PlanPlaces::new(&places),
-    }], &[], None, registry, storage, key, maps, copied)
+    }], &[], None, registry, storage, maps, copied)
 }
 #[test]
 fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publications() {
@@ -427,11 +427,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                     timing: None,
                                     initialize_context: true,
                                 }),
-                                Key {
-                                    program: 1,
-                                    segment: mask,
-                                    bindings: 1,
-                                },
                                 &maps,
                                 None,
                             )
@@ -439,15 +434,15 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                 panic!("mode={mode} capacity={capacity} mask={mask}: {e:?}")
                             });
                         if mode == 1 {
-                            prefix_kernels = p.recording().kernels;
+                            prefix_kernels = p.0.kernels;
                         } else {
-                            assert_eq!(p.recording().kernels, count, "mode={mode}");
+                            assert_eq!(p.0.kernels, count, "mode={mode}");
                         }
                         if mode == 3 {
-                            full_kernels = p.recording().kernels;
+                            full_kernels = p.0.kernels;
                         }
-                        assert_eq!(p.recording().copies, if mode == 0 { 0 } else { 3 }, "mode={mode}");
-                        assert!(unsafe { p.submission(&maps) }.is_ok());
+                        assert_eq!(p.0.copies, if mode == 0 { 0 } else { 3 }, "mode={mode}");
+                        assert!(unsafe { support::submission(&p.1, p.0, &maps) }.is_ok());
                         if mode == 1 {
                             let parts: Vec<_> = (0..2).map(|_| crate::flash::vocabulary::Part {
                                     banks: crate::flash::vocabulary::StateBanks::One(&bank),
@@ -458,11 +453,11 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             let combined = model.compile_graph(
                                 &parts, &[], None,
                                 Registry { entries: &entries, functions: &functions },
-                                &mut Some(p.into_storage()), Key { program: 2, segment: mask, bindings: 1 }, &maps, None,
+                                &mut Some(p.1), &maps, None,
                             ).unwrap();
-                            assert_eq!(combined.recording().kernels, 2 * prefix_kernels);
-                            assert_eq!(combined.recording().copies, 6);
-                            assert!(unsafe { combined.submission(&maps) }.is_ok());
+                            assert_eq!(combined.0.kernels, 2 * prefix_kernels);
+                            assert_eq!(combined.0.copies, 6);
+                            assert!(unsafe { support::submission(&combined.1, combined.0, &maps) }.is_ok());
                         }
                     }
                 }
@@ -553,22 +548,17 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         timing: None,
                         initialize_context: true,
                     }),
-                    Key {
-                        program: 1,
-                        segment: 0,
-                        bindings: 1,
-                    },
                     mtp.work(),
                     &maps,
                     true,
                     None,
                 )
                 .unwrap();
-            assert_eq!(p.recording().kernels, full_kernels + 1); // original dense iota
-            assert_eq!(p.recording().copies, 3);
-            assert!(unsafe { p.submission(&maps) }.is_ok());
-            let full_descriptors = p.descriptor_bytes().to_vec();
-            let full_push = p.push_words().to_vec();
+            assert_eq!(p.0.kernels, full_kernels + 1); // original dense iota
+            assert_eq!(p.0.copies, 3);
+            assert!(unsafe { support::submission(&p.1, p.0, &maps) }.is_ok());
+            let full_descriptors = (&p.1.descriptor_bytes[..p.0.bytes]).to_vec();
+            let full_push = (&p.1.push_words[..p.0.words]).to_vec();
             let suffix = if w.draft_options().unwrap().rotate_cache {
                 35
             } else {
@@ -582,23 +572,18 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         entries: &entries,
                         functions: &functions,
                     },
-                    &mut Some(p.into_storage()),
-                    Key {
-                        program: 1,
-                        segment: 1,
-                        bindings: 1,
-                    },
+                    &mut Some(p.1),
                     mtp.work(),
                     &maps,
                     false,
                     None,
                 )
                 .unwrap();
-            assert_eq!(front.recording().kernels, full_kernels + 1 - suffix);
-            assert_eq!(front.recording().copies, 3); // inputs only; no head counter reader
-            assert!(unsafe { front.submission(&maps) }.is_ok());
-            let front_descriptors = front.descriptor_bytes().to_vec();
-            let front_push = front.push_words().to_vec();
+            assert_eq!(front.0.kernels, full_kernels + 1 - suffix);
+            assert_eq!(front.0.copies, 3); // inputs only; no head counter reader
+            assert!(unsafe { support::submission(&front.1, front.0, &maps) }.is_ok());
+            let front_descriptors = (&front.1.descriptor_bytes[..front.0.bytes]).to_vec();
+            let front_push = (&front.1.push_words[..front.0.words]).to_vec();
             // The unrelated held Work deliberately comes first at cell30;
             // this frame still records its own one-row input at cell7.
             let batch = [
@@ -613,24 +598,19 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 },
                 work,
             ];
-            let mut storage = front.into_storage();
+            let mut storage = front.1;
             for complete in [true, false] {
                 let registry = Registry {
                     entries: &entries,
                     functions: &functions,
                 };
-                let key = Key {
-                    program: 1,
-                    segment: 2,
-                    bindings: 1,
-                };
                 let program = record_mtp(
-                        &model, &mtp, input, &bank, registry, &mut Some(storage), key, &batch, &maps, complete, None,
+                        &model, &mtp, input, &bank, registry, &mut Some(storage), &batch, &maps, complete, None,
                     )
                     .unwrap();
                 assert_eq!(mtp.work()[0].position, 7);
                 assert_eq!(
-                    program.descriptor_bytes(),
+                    (&program.1.descriptor_bytes[..program.0.bytes]),
                     if complete {
                         &full_descriptors
                     } else {
@@ -638,18 +618,18 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     }
                 );
                 assert_eq!(
-                    program.push_words(),
+                    (&program.1.push_words[..program.0.words]),
                     if complete { &full_push } else { &front_push }
                 );
-                assert!(unsafe { program.submission(&maps) }.is_ok());
-                storage = program.into_storage();
+                assert!(unsafe { support::submission(&program.1, program.0, &maps) }.is_ok());
+                storage = program.1;
                 let advanced = unsafe { mtp.advance(Work { position: 30, ..work }) }.unwrap();
                 let replay = record_mtp(
-                    &model, &advanced, input, &bank, registry, &mut Some(storage), key, &batch, &maps, complete, None,
+                    &model, &advanced, input, &bank, registry, &mut Some(storage), &batch, &maps, complete, None,
                 ).unwrap();
-                assert_eq!(replay.descriptor_bytes(), if complete { &full_descriptors } else { &front_descriptors });
-                assert_eq!(replay.push_words(), if complete { &full_push } else { &front_push });
-                storage = replay.into_storage();
+                assert_eq!((&replay.1.descriptor_bytes[..replay.0.bytes]), if complete { &full_descriptors } else { &front_descriptors });
+                assert_eq!((&replay.1.push_words[..replay.0.words]), if complete { &full_push } else { &front_push });
+                storage = replay.1;
                 mtp = unsafe { advanced.advance(work) }.unwrap();
             }
             // The input Work loan ends with recording. Only the full engine
@@ -675,19 +655,14 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             functions: &functions,
                         },
                         &mut Some(storage),
-                        Key {
-                            program: 1,
-                            segment: 3,
-                            bindings: 1,
-                        },
                         &maps,
                         None,
                     )
                     .unwrap()
             };
-            assert_eq!(program.descriptor_bytes(), full_descriptors);
-            assert_eq!(program.push_words(), full_push);
-            storage = program.into_storage();
+            assert_eq!((&program.1.descriptor_bytes[..program.0.bytes]), full_descriptors);
+            assert_eq!((&program.1.push_words[..program.0.words]), full_push);
+            storage = program.1;
             // One front and two drafts share a recording and GPU scratch.
             // Every proposal writes its own mapped cell directly.
             let mut chain = Vec::new();
@@ -714,13 +689,13 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             }).collect();
             let combined = model.compile_graph(&parts, &[], None,
                 Registry { entries: &entries, functions: &functions }, &mut Some(storage),
-                Key { program: 4, segment: 0, bindings: 1 }, &maps, None,
+                &maps, None,
             ).unwrap();
-            assert_eq!(combined.recording().copies, 9);
-            assert_eq!(combined.recording().kernels, (full_kernels + 1) * 3 - suffix);
-            assert!(unsafe { combined.submission(&maps) }.is_ok());
-            let recorded = combined.descriptor_bytes().to_vec();
-            let commands = combined.push_words().to_vec();
+            assert_eq!(combined.0.copies, 9);
+            assert_eq!(combined.0.kernels, (full_kernels + 1) * 3 - suffix);
+            assert!(unsafe { support::submission(&combined.1, combined.0, &maps) }.is_ok());
+            let recorded = (&combined.1.descriptor_bytes[..combined.0.bytes]).to_vec();
+            let commands = (&combined.1.push_words[..combined.0.words]).to_vec();
             for (row, output) in [(1, 0), (2, 0), (3, 1)] {
                 unsafe { NativeMtpFrame::bind(
                     layout, Work { position: 30 + row, ..work }, row, output,
@@ -729,8 +704,8 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     MappedRange::new(&mtp_device, 0, mtp_device.bytes()),
                 ) }.unwrap();
             }
-            assert_eq!(combined.descriptor_bytes(), recorded);
-            assert_eq!(combined.push_words(), commands);
+            assert_eq!((&combined.1.descriptor_bytes[..combined.0.bytes]), recorded);
+            assert_eq!((&combined.1.push_words[..combined.0.words]), commands);
             drop(combined);
             // A retained graph view must survive selecting another output
             // slot and updating the chain's Work/row records.

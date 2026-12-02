@@ -8,7 +8,7 @@ use crate::flash::{
 };
 use core::cell::UnsafeCell;
 use modelos_core::{
-    gpu::{entry::DriverWindows, execution::Key, launch::LocalStorage, program::Storage},
+    gpu::{entry::DriverWindows, launch::LocalStorage, program::Storage},
     model::graph::Places,
 };
 
@@ -520,16 +520,11 @@ pub(super) fn exercise(
                         functions: &functions,
                     },
                     &mut storage,
-                    Key {
-                        program: 1,
-                        segment: 1,
-                        bindings: 1,
-                    },
                     &maps,
                     None,
                 )
                 .unwrap();
-            assert_eq!(program.recording().kernels, if commit { 171 } else { 29 });
+            assert_eq!(program.0.kernels, if commit { 171 } else { 29 });
             if commit {
                 // The original head's final mapped readback and the real Commit
                 // suffix share one recording with GPU acceptance.
@@ -568,27 +563,27 @@ pub(super) fn exercise(
                     let compiled = model.compile_graph(
                         &parts, &[], None,
                         crate::flash::program::Registry { entries: &entries, functions: &functions },
-                        &mut storage, Key { program: 3, segment: 1, bindings: 1 }, &maps, None,
+                        &mut storage, &maps, None,
                     ).unwrap();
                     let address = seed.virtual_address();
                     let source = next.places(&Base,crate::flash::runtime::Stage::Head { acceptance:false }).live(0,v::NATIVE_TARGET_IDS).unwrap().0;
-                    assert!(compiled.push_words().windows(4).any(|w| w == [(source>>32) as u32,source as u32,(address>>32) as u32,address as u32]));
+                    assert!((&compiled.1.push_words[..compiled.0.words]).windows(4).any(|w| w == [(source>>32) as u32,source as u32,(address>>32) as u32,address as u32]));
                     // Head, GPU acceptance, token COPY and Commit stay in one Program.
-                    assert_eq!(compiled.recording().kernels, if banked { 172 } else { 89 });
+                    assert_eq!(compiled.0.kernels, if banked { 172 } else { 89 });
 
                 }
             }
             if commit {
-                let descriptors = program.descriptor_bytes().to_vec();
-                let push = program.push_words().to_vec();
+                let descriptors = (&program.1.descriptor_bytes[..program.0.bytes]).to_vec();
+                let push = (&program.1.push_words[..program.0.words]).to_vec();
                 let slot = frame_slot;
                 let shape = crate::flash::runtime::prompt::ProgramShape {
                     bank: 0, initialize: true, rows: 3, self_commit: true,
                     capacity: 0, fronts: [None; crate::flash::runtime::MAX_WINDOW], draft_first: 0,
                     groups: [None; crate::flash::runtime::MAX_REQUESTS],
                 };
-                let installed = unsafe { native.install_program(2, shape, segments, &program.recorded(), &slot) }.unwrap();
-                let mut spare = Some(program.into_storage());
+                let installed = unsafe { native.install_program(2, shape, segments, &program.1.recorded(program.0), &slot) }.unwrap();
+                let mut spare = Some(program.1);
                 let next = unsafe { native.window_rows(model, &[29, 31, 37], &[50, 51, 11], false) }.unwrap();
                 let (places, _) = unsafe { next.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
                 let records = read(&places);
@@ -603,11 +598,11 @@ pub(super) fn exercise(
                     }],
                     &[], None,
                     crate::flash::program::Registry { entries: &entries, functions: &functions },
-                    &mut spare, Key { program: 2, segment: 1, bindings: 1 }, &maps, None,
+                    &mut spare, &maps, None,
                 ).unwrap();
-                assert!(unsafe { second.submission(&maps) }.is_ok());
+                assert!(unsafe { support::submission(&second.1, second.0, &maps) }.is_ok());
                 let bound = unsafe { modelos_core::model::program::bind(
-                    installed, slot, second.into_storage(), &[], &[],
+                    installed, slot, second.1, &[], &[],
                 ) }.unwrap();
                 assert!(native.program_slots().reserve().is_none());
                 assert!(unsafe { bound.submission(&maps) }.is_ok());

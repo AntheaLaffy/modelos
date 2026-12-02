@@ -87,3 +87,6 @@ they do not rebuild eligibility dictionaries or select a default policy after
 a GPU doorbell. A loaded policy continues to own its published destinations.
 Flash reports useful progress and physical body/MTP rows to the common C4
 planner; its former shape/normalize budget path has been removed.
+
+The recorder returns the OS Recording and Storage directly. Flash retains no
+private Program wrapper or separate submission port.
