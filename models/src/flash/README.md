@@ -70,7 +70,8 @@ and known-input windows append their MTP fronts to the body recording, with
 separate Work, bounds, position and bank bindings for each row. The head
 publishes sampled IDs into the next-input token cells with GPU copies. Solo speculative
 windows retain catch-up fronts and every draft in the same body Program.
-The original indexed-copy kernel reads GPU keep−1 to select the first draft's
+MTP fronts and drafts use one ordered list of recording parts and retained operand
+views. The original indexed-copy kernel reads GPU keep−1 to select the first draft's
 raw residual, token, step and rotary positions. Drafts chain on device into
 separate proposal cells, after one declared counter-reset Move. No CPU keep
 read or second compute submission separates the body and drafts. The fixed

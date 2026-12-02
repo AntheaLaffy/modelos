@@ -496,8 +496,13 @@ impl<'a> FlashSlot<'a> {
                     );
                     let head = window.places(c, Stage::Head { acceptance: false });
                     let prelude = window.places(c, Stage::Inputs);
-                    let front_places = round.fronts.iter().flatten().map(|(frame, input, _, _)| {
-                        frame.places(self.model(), round.operands, *input)
+                    let mtp = round.fronts.iter().flatten()
+                        .map(|(frame, input, bank, _)| (frame, Ok(*input),
+                            crate::flash::vocabulary::StateBanks::One(*bank), (1 << S::MTP_SETUP) | (1 << S::MTP)))
+                        .chain(round.native_tail.iter().flat_map(|tail| tail.parts.iter().flatten())
+                            .map(|frame| (frame, frame.chain_input(), banks, u32::MAX)));
+                    let mtp_places = mtp.clone().map(|(frame, input, _, _)| {
+                        frame.places(self.model(), round.operands, input?)
                     }).collect::<Result<Vec<_>>>().map_err(|_| modelos_core::gpu::Error::Invalid)?;
                     let mut parts: [Option<Part<'_, 'a>>; 4 + crate::flash::walk::MAX_LAYERS + 2 * MAX_WINDOW] =
                         [const { None }; 4 + crate::flash::walk::MAX_LAYERS + 2 * MAX_WINDOW];
@@ -562,23 +567,10 @@ impl<'a> FlashSlot<'a> {
                             places: window.places(c, Stage::Commit { banked: groups.is_some() }),
                         });
                     }
-                    for (j, ((frame, _, bank, _), places)) in round.fronts.iter().flatten().zip(&front_places).enumerate() {
+                    for (j, ((frame, _, banks, segments), places)) in mtp.zip(&mtp_places).enumerate() {
                         parts[count + 4 + j] = Some(Part {
-                            banks: crate::flash::vocabulary::StateBanks::One(bank),
-                            rows: 1, work: frame.work(), graph: frame.graph(), layers: 0..1,
-                            segments: (1 << S::MTP_SETUP) | (1 << S::MTP),
-                            arena: frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
-                            places: crate::flash::vocabulary::PlanPlaces::new(places),
-                        });
-                    }
-                    let tail = round.native_tail.as_ref();
-                    let tail_places = tail.into_iter().flat_map(|tail| tail.parts.iter().flatten())
-                        .map(|frame| frame.places(self.model(), round.operands, frame.chain_input()?))
-                        .collect::<Result<Vec<_>>>().map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                    for (j, (frame, places)) in tail.into_iter().flat_map(|tail| tail.parts.iter().flatten()).zip(&tail_places).enumerate() {
-                        parts[count + 4 + round.rows as usize + j] = Some(Part {
                             banks, rows: 1, work: frame.work(), graph: frame.graph(), layers: 0..1,
-                            segments: u32::MAX, arena: frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
+                            segments, arena: frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
                             places: crate::flash::vocabulary::PlanPlaces::new(places),
                         });
                     }
