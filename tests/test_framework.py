@@ -1667,43 +1667,76 @@ except BlockingIOError:sys.exit(7)
             current=prepare(output,images,[(1,0x100000,source)],[])
             queued=jobs/"queued";queued.mkdir()
             result.save(queued/"inputs.json",dict(build=dict(raw_disk=str(old))))
-            cleanup=retire_superseded(output,directory=images,jobs=jobs)
-            self.assertTrue(old.exists());self.assertTrue(current.exists())
-            self.assertEqual(cleanup["retained"],[str(old)])
-            # Submission publication is protected even before inputs.json exists;
-            # cleanup returns at once rather than blocking a builder.
-            with retain_images(images):
+            broken=jobs/"broken";broken.mkdir()
+            with subprocess.Popen([sys.executable,"-c","import sys;sys.stdin.read()",
+                    str(queued),str(broken)],stdin=subprocess.PIPE) as reader:
                 cleanup=retire_superseded(output,directory=images,jobs=jobs)
-                self.assertIn("deferred",cleanup)
-            result.save(queued/"done.json",dict(pass_=True))
+                self.assertTrue(old.exists());self.assertTrue(current.exists())
+                self.assertEqual(cleanup["retained"],[str(old)])
+                # Submission publication is protected even before inputs.json exists;
+                # cleanup returns at once rather than blocking a builder.
+                with retain_images(images):
+                    cleanup=retire_superseded(output,directory=images,jobs=jobs)
+                    self.assertIn("deferred",cleanup)
+                result.save(queued/"done.json",dict(pass_=True))
+                cleanup=retire_superseded(output,directory=images,jobs=jobs)
+                self.assertEqual(cleanup["removed"],[str(old)])
+                self.assertFalse(old.exists());self.assertTrue(current.exists())
+                self.assertEqual(json.loads((output/"image.json").read_text())["superseded"],[])
+                # Reader/metadata trouble is an observation; cleanup never fails a build.
+                source.write_bytes(b"third input")
+                newer=prepare(output,images,[(1,0x100000,source)],[])
+                (broken/"inputs.json").write_text("{")
+                cleanup=retire_superseded(output,directory=images,jobs=jobs)
+                self.assertIn("error",cleanup);self.assertTrue(current.exists());self.assertTrue(newer.exists())
+                self.assertEqual(cleanup["retained"],[str(current)])
+                result.save(broken/"done.json",dict(pass_=False))
+                # Old build metadata is provenance, even when it names an old
+                # disk as its output or repeats it in a superseded list.
+                source.write_bytes(b"fourth input")
+                superseded_by_other=prepare(output,images,[(1,0x100000,source)],[])
+                other=root/"other-build";other.mkdir()
+                historical=dict(disk=str(newer),superseded=[str(current)],segments=[],arenas=[])
+                (other/"image.json").write_text(json.dumps(historical))
+                result.save(other/"build-done.json",dict(disk=str(current)))
+                cleanup=retire_superseded(output,directory=images,jobs=jobs)
+                self.assertEqual(cleanup["removed"],[str(current),str(newer)])
+                self.assertFalse(current.exists());self.assertFalse(newer.exists())
+                self.assertTrue(superseded_by_other.exists())
+                self.assertEqual(json.loads((other/"image.json").read_text()),historical)
+                for receipt in (queued/"inputs.json",queued/"done.json",broken/"inputs.json",
+                                broken/"done.json",other/"build-done.json"):
+                    self.assertTrue(receipt.is_file())
+                reader.communicate(timeout=5)
+
+
+    def test_abandoned_job_receipts_do_not_retain_boot_images(self):
+        from kernels.capture.image.disk import prepare,retire_superseded
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);output=root/"build";images=root/"images";jobs=root/"jobs"
+            output.mkdir();jobs.mkdir();source=root/"input.bin";source.write_bytes(b"first")
+            old=prepare(output,images,[(1,0x100000,source)],[])
+            source.write_bytes(b"second")
+            current=prepare(output,images,[(1,0x100000,source)],[])
+            queued=jobs/"queued";queued.mkdir()
+            result.save(queued/"inputs.json",dict(build=dict(disk=str(old))))
+            (queued/"events-1.bin").write_bytes(b"capture")
+            (queued/"job.log").write_text("reader stopped before done.json")
+            with subprocess.Popen([sys.executable,"-c","import sys;sys.stdin.read()",str(queued)],
+                    stdin=subprocess.PIPE) as reader:
+                result.save(queued/"queued.json",dict(pid=reader.pid))
+                cleanup=retire_superseded(output,directory=images,jobs=jobs)
+                self.assertEqual(cleanup["retained"],[str(old)])
+                self.assertTrue(old.exists())
+                reader.communicate(timeout=5)
+            # A dead queued PID and no terminal receipt do not describe a live reader.
             cleanup=retire_superseded(output,directory=images,jobs=jobs)
             self.assertEqual(cleanup["removed"],[str(old)])
             self.assertFalse(old.exists());self.assertTrue(current.exists())
-            self.assertEqual(json.loads((output/"image.json").read_text())["superseded"],[])
-            # Reader/metadata trouble is an observation; cleanup never fails a build.
-            source.write_bytes(b"third input")
-            newer=prepare(output,images,[(1,0x100000,source)],[])
-            broken=jobs/"broken";broken.mkdir();(broken/"inputs.json").write_text("{")
-            cleanup=retire_superseded(output,directory=images,jobs=jobs)
-            self.assertIn("error",cleanup);self.assertTrue(current.exists());self.assertTrue(newer.exists())
-            self.assertEqual(cleanup["retained"],[str(current)])
-            result.save(broken/"done.json",dict(pass_=False))
-            # Old build metadata is provenance, even when it names an old
-            # disk as its output or repeats it in a superseded list.
-            source.write_bytes(b"fourth input")
-            superseded_by_other=prepare(output,images,[(1,0x100000,source)],[])
-            other=root/"other-build";other.mkdir()
-            historical=dict(disk=str(newer),superseded=[str(current)],segments=[],arenas=[])
-            (other/"image.json").write_text(json.dumps(historical))
-            result.save(other/"build-done.json",dict(disk=str(current)))
-            cleanup=retire_superseded(output,directory=images,jobs=jobs)
-            self.assertEqual(cleanup["removed"],[str(current),str(newer)])
-            self.assertFalse(current.exists());self.assertFalse(newer.exists())
-            self.assertTrue(superseded_by_other.exists())
-            self.assertEqual(json.loads((other/"image.json").read_text()),historical)
-            for receipt in (queued/"inputs.json",queued/"done.json",broken/"inputs.json",
-                            broken/"done.json",other/"build-done.json"):
-                self.assertTrue(receipt.is_file())
+            self.assertFalse((queued/"done.json").exists())
+            self.assertEqual((queued/"events-1.bin").read_bytes(),b"capture")
+            self.assertEqual((queued/"job.log").read_text(),"reader stopped before done.json")
+            self.assertTrue((queued/"inputs.json").exists());self.assertTrue((queued/"queued.json").exists())
 
     def test_dual_path_inputs_preserve_actual_owner_capacity_and_reject_invalid_extents(self):
         from kernels.capture.image.captured import prepare

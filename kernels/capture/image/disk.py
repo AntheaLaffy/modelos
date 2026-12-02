@@ -272,7 +272,7 @@ def retire_superseded(output, *, directory=paths["images"],
 
     Submission holds a shared store lease while publishing immutable inputs.
     Cleanup takes it nonblocking, so no disk can disappear in that publication
-    window. Persisted inputs keep queued/running users alive after publication.
+    window. Live job processes retain their persisted inputs after publication.
     The output lock also prevents a completion callback racing a newer build.
     """
     result = dict(removed=[],retained=[],bytes_removed=0)
@@ -301,8 +301,16 @@ def retire_superseded(output, *, directory=paths["images"],
                     for member in value.values():yield from strings(member)
                 elif isinstance(value,list):
                     for member in value:yield from strings(member)
+            # Every queued supervisor/worker names its absolute job directory.
+            # A missing done.json after a killed process is only a receipt gap,
+            # not a reader; historical inputs must not pin disks forever.
+            active = set()
+            for command in Path("/proc").glob("[0-9]*/cmdline"):
+                try:active.update(os.fsdecode(arg) for arg in command.read_bytes().split(b"\0") if arg)
+                except (FileNotFoundError, ProcessLookupError):pass
             for job in jobs.iterdir() if jobs.exists() else ():
-                if not job.is_dir() or job == finished_job or (job / "done.json").exists():continue
+                if (not job.is_dir() or job == finished_job or (job / "done.json").exists()
+                        or str(job.resolve()) not in active):continue
                 inputs = job / "inputs.json"
                 if inputs.exists():
                     references.update(strings(json.loads(inputs.read_text())))
