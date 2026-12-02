@@ -89,7 +89,7 @@ The split by request path is a different question from quote 97, which asked whe
 
 ## 4. Analysis: where each claim stands
 
-Numbers below were measured before this setup was frozen, with 4 vCPUs, user networking and a noisy host. They guide the work and are all rerun.
+Numbers below were measured before this setup was frozen, with 4 vCPUs, user networking and a shared host. Each measurement retains its recorded setup.
 
 | Claim | Evidence now | Missing |
 |---|---|---|

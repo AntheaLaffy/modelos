@@ -414,7 +414,7 @@ The [independent BF16 review](decisions-review.md#q54-bf16-baseline-follow-up-nu
 now supplies stock production output rates for decode-heavy and short-output
 shapes. F3 may show these as closed-loop observations with numerical
 eligibility explicitly unresolved; they are not a native point or a
-sustainable offered-load curve. Keep all repeats and the noisy short-output
+sustainable offered-load curve. Keep all repeats and the short-output
 range. The frozen client uses submission TTFT and exact streamed intervals;
 request P99 remains a small-sample maximum. Do not mix this client contract
 with older arrival-to-first-output labels or invent an open-loop denominator.

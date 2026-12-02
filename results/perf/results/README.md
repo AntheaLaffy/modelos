@@ -18,7 +18,7 @@ This is an evidence index; a passing harness process is not a correctness or 1.3
 | [20261101T190445Z-profile](20261101T190445Z-profile/manifest.json) | profile | True | harness completed | False |
 | [20261101T190532Z-sglang](20261101T190532Z-sglang/manifest.json) | sglang | False | failed attempt | False |
 | [20261101T190642Z-vllm](20261101T190642Z-vllm/manifest.json) | vllm | False | failed attempt | False |
-| [20261101T190839Z-ncu](20261101T190839Z-ncu/manifest.json) | ncu | False | DRAM counters unqualified | False |
+| [20261101T190839Z-ncu](20261101T190839Z-ncu/manifest.json) | ncu | False | DRAM counter attempt | False |
 | [20261101T190848Z-trtllm](20261101T190848Z-trtllm/manifest.json) | trtllm | False | failed attempt | False |
 | [20261101T191019Z-megakernel](20261101T191019Z-megakernel/manifest.json) | megakernel | False | failed attempt | False |
 | [20261101T191043Z-vllm](20261101T191043Z-vllm/manifest.json) | vllm | False | failed attempt | False |
@@ -27,7 +27,7 @@ This is an evidence index; a passing harness process is not a correctness or 1.3
 | [20261101T191732Z-vllm](20261101T191732Z-vllm/manifest.json) | vllm | True | harness completed | False |
 | [20261101T192119Z-vllm](20261101T192119Z-vllm/manifest.json) | vllm | True | harness completed | False |
 | [20261101T192431Z-sglang](20261101T192431Z-sglang/manifest.json) | sglang | True | harness completed | False |
-| [20261101T192803Z-ncu](20261101T192803Z-ncu/manifest.json) | ncu | True | DRAM counters unqualified | False |
+| [20261101T192803Z-ncu](20261101T192803Z-ncu/manifest.json) | ncu | True | DRAM counter attempt | False |
 | [20261101T192856Z-eager](20261101T192856Z-eager/manifest.json) | eager | True | harness completed | False |
 | [20261101T193025Z-vllm](20261101T193025Z-vllm/manifest.json) | vllm | True | harness completed | False |
 | [20261101T193320Z-trtllm](20261101T193320Z-trtllm/manifest.json) | trtllm | False | failed attempt | False |

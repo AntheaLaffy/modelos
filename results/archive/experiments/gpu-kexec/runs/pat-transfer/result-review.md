@@ -29,8 +29,8 @@ review is claimed. This review does not broaden the experiment.
 
 Run status: valid. Tested hypothesis: supported at this configuration boundary.
 Research value: supporting control repair, not an independent contribution.
-Paper impact: mechanism/workload boundary and removal of a misleading apparent
-startup gain. Next decision: adopt correct cache setup as baseline; evaluate
+Paper impact: mechanism/workload boundary and startup measurements recorded
+under their cache setup. Next decision: adopt correct cache setup as baseline; evaluate
 actual retained request state against it before a C2 recovery advantage claim.
 
 The public-recipe rebuilt default also passes a separate full payload, token

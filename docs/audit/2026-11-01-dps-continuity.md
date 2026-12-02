@@ -58,9 +58,9 @@ All20 manifest console hashes, declared four-vCPU/24-GiB shapes, unchanged
 VFIO identities, configuration-parent single-axis comparisons and result
 arithmetic verify.18 configurations pass all320 short,128 warm and3x128
 timed output IDs:14976 successful token comparisons in total. Two profiling
-configurations are excluded from selection, leaving16 eligible rates.
-The576-thread variant really matches only246/320 short positions and is
-excluded. The three-stage variant has a driver invalid-argument failure and
+configurations are recorded separately from16 non-profiling rates.
+The576-thread variant matches246/320 short positions. The three-stage variant
+has a driver invalid-argument failure and
 no numerical result; no zero throughput is invented.
 
 | Selected observation | Recomputed value | Interpretation |

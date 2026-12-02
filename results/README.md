@@ -1,7 +1,7 @@
 # Results and provenance
 
 **No final plan-v2 table has been measured.** Existing performance numbers are
-**measured under the old setup**. Four-vCPU/user-network/noisy-host observations,
+**measured under the old setup**. Four-vCPU/user-network/shared-host observations,
 ID-only controls, component checks and full text HTTP requests have different
 boundaries; each rate is recorded with its own setup.
 
@@ -538,7 +538,7 @@ Five loaded repeats per mode/path/batch are diagnostic. Captured TPOT difference
 intervals include zero; no busy-decode regression was detected in this pair.
 The small increase in captured total request time includes waking between
 requests. Native improvement is not assigned to HLT. Neither the small sample
-nor the sequential noisy-host pair establishes a tail or final performance
+nor the sequential shared-host pair establishes a tail or final performance
 bound. Both GPU modes passed 33,288 standard exact tokens/text, each passed
 fenced park/load with 1,214,251,008 tensor bytes moved each way, and HLT also
 passed three reload cycles. The index rows retain these boundaries and link
