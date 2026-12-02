@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original BF16-weight, FP32-input projection ABI at Flash's compiled N2560.
 //! Kernel bodies and their row specializations are unchanged original entries.
-use super::{linear::WeightId, program::Arguments};
-use crate::flash::program::Parameters;
+use super::{linear::WeightId, program::ArgumentBytes};
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
@@ -34,9 +33,9 @@ pub struct Projection {
     pub rows: u32,
 }
 impl Projection {
-    pub fn parameters(&self) -> Result<Parameters> {
+    pub fn parameters(&self) -> Result<ArgumentBytes> {
         key(self.rows)?;
-        let mut p = Arguments::new();
+        let mut p = ArgumentBytes::new();
         if self.rows == 1 {
             p.wide(self.input);
             p.wide(self.weight);
@@ -55,7 +54,7 @@ impl Projection {
             p.word(self.inputs);
             p.word(self.rows);
         }
-        Ok(Parameters(p))
+        Ok(p)
     }
 }
 pub(in crate::flash) struct Read<'a> {
@@ -99,7 +98,7 @@ impl super::Model<'_> {
             rows: p.rows,
         }
         .parameters()?;
-        sink(args.0.call_with(role, [outputs, 1, 1], [256, 1, 1], 0))
+        sink(args.call_with(role, [outputs, 1, 1], [256, 1, 1], 0))
     }
 }
 #[cfg(test)]

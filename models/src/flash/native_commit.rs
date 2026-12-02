@@ -27,7 +27,7 @@ pub fn index_key(table: bool) -> &'static str {
     }
 }
 use crate::flash::{
-    program::{self, Parameters},
+    program,
     Model,
 };
 use modelos_core::{
@@ -47,7 +47,7 @@ pub struct ConvLayers {
     pub keep: u64,
 }
 impl ConvLayers {
-    pub fn parameters(&self) -> Parameters<CONV_BYTES> {
+    pub fn parameters(&self) -> ArgumentBytes<CONV_BYTES> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.history);
         bytes.wide(self.history_stride);
@@ -55,7 +55,7 @@ impl ConvLayers {
         bytes.wide(self.qkv_stride);
         bytes.word(self.channels);
         bytes.wide(self.keep);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -75,7 +75,7 @@ pub struct StepLayers {
     pub keep: u64,
 }
 impl StepLayers {
-    pub fn parameters(&self) -> Parameters<STEP_BYTES> {
+    pub fn parameters(&self) -> ArgumentBytes<STEP_BYTES> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.state);
         bytes.wide(self.state_stride);
@@ -88,7 +88,7 @@ impl StepLayers {
         bytes.word(self.key_heads);
         bytes.word(self.value_heads);
         bytes.wide(self.keep);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -120,7 +120,7 @@ pub struct IndexAppendLayers {
     pub table: RopeTable,
 }
 impl IndexAppendLayers {
-    pub fn parameters(&self) -> Parameters<INDEX_BYTES> {
+    pub fn parameters(&self) -> ArgumentBytes<INDEX_BYTES> {
         let mut p = ArgumentBytes::new();
         for v in [self.input, self.input_stride, self.positions] {
             p.wide(v);
@@ -156,7 +156,7 @@ impl IndexAppendLayers {
         p.wide(self.table.sin);
         p.word(self.table.max_pos);
         p.word(0);
-        Parameters(p)
+        p
     }
 }
 /// The original indexed copy selects a retained PLE history with keep - 1.
@@ -170,14 +170,14 @@ pub struct CopyIndexed {
     pub stride: u64,
 }
 impl CopyIndexed {
-    pub fn parameters(&self) -> Parameters<COPY_BYTES> {
+    pub fn parameters(&self) -> ArgumentBytes<COPY_BYTES> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.output);
         bytes.wide(self.input);
         bytes.wide(self.elements);
         bytes.wide(self.index);
         bytes.wide(self.stride);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -343,10 +343,10 @@ impl Model<'_> {
         }
         .parameters();
         sink(
-            conv.0
+            conv
                 .call_with(roles[0], [channels.div_ceil(256), 1, 1], [256, 1, 1], 0),
         )?;
-        sink(step.0.call_with(roles[1], [g.hv, 4, 1], [32, 4, 1], 0))
+        sink(step.call_with(roles[1], [g.hv, 4, 1], [32, 4, 1], 0))
     }
     pub(in crate::flash) fn native_qsa_commit_calls(
         &self,
@@ -413,7 +413,7 @@ impl Model<'_> {
             },
         }
         .parameters();
-        sink(args.0.call_with(role, [1, 1, 1], [256, 1, 1], 0))
+        sink(args.call_with(role, [1, 1, 1], [256, 1, 1], 0))
     }
     pub(in crate::flash) fn native_ple_commit_calls(
         &self,
@@ -436,7 +436,7 @@ impl Model<'_> {
             stride: bytes / 4,
         }
         .parameters();
-        sink(args.0.call_with(
+        sink(args.call_with(
             role,
             [(bytes / 4).div_ceil(256).min(64) as u32, 1, 1],
             [256, 1, 1],

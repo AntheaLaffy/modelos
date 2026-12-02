@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original native MoE routing ABI. The graph supplies dataflow; Join and the
 //! common engine retain Expert transfers, CPU work and publication ownership.
-use super::program::Arguments;
+use super::program::ArgumentBytes;
 use modelos_core::{
     gpu::{Error, Result},
     memory::state::transfer::MappedRange,
@@ -15,7 +15,6 @@ pub(crate) fn router_key(rows: u32) -> Result<&'static str> {
         _ => return Err(Error::Invalid),
     })
 }
-use crate::flash::program::Parameters;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -26,16 +25,16 @@ pub(crate) struct Route {
     pub rows: u32,
 }
 impl Route {
-    pub(crate) fn parameters(&self) -> Result<Parameters> {
+    pub(crate) fn parameters(&self) -> Result<ArgumentBytes> {
         router_key(self.rows)?;
-        let mut a = Arguments::new();
+        let mut a = ArgumentBytes::new();
         for v in [self.logits, self.ids, self.weights] {
             a.wide(v);
         }
         if self.rows > 1 {
             a.word(self.rows);
         }
-        Ok(Parameters(a))
+        Ok(a)
     }
 }
 /// Strata's verify window plan (`resident_plan`, `verify_kernels.cu`): when
@@ -61,7 +60,7 @@ pub(crate) struct ResidentPlan {
     pub plan_err: u64,
 }
 impl ResidentPlan {
-    pub(crate) fn parameters(&self) -> Parameters<96> {
+    pub(crate) fn parameters(&self) -> ArgumentBytes<96> {
         let mut a = super::program::ArgumentBytes::new();
         a.wide(self.ids);
         a.word(self.entries);
@@ -77,7 +76,7 @@ impl ResidentPlan {
         a.wide(0);
         a.word(0);
         a.wide(self.plan_err);
-        Parameters(a)
+        a
     }
 }
 pub(in crate::flash) struct PlanInput<'a> {
@@ -115,7 +114,7 @@ impl super::Model<'_> {
         }
         .parameters()?;
         sink(
-            args.0
+            args
                 .call_with(role, [p.rows.div_ceil(8), 1, 1], [32, 8, 1], 0),
         )
     }
@@ -153,7 +152,7 @@ impl super::Model<'_> {
             plan_err: live.roles.plan_err.va,
         }
         .parameters();
-        sink(args.0.call_with(role, [1, 1, 1], [128, 1, 1], 0))
+        sink(args.call_with(role, [1, 1, 1], [128, 1, 1], 0))
     }
 }
 #[cfg(test)]
@@ -171,13 +170,13 @@ pub(crate) struct SwigluQuantize {
     pub elements: u32,
 }
 impl SwigluQuantize {
-    pub(crate) fn parameters(&self) -> Parameters {
-        let mut a = Arguments::new();
+    pub(crate) fn parameters(&self) -> ArgumentBytes {
+        let mut a = ArgumentBytes::new();
         a.wide(self.gate);
         a.wide(self.up);
         a.wide(self.output);
         a.word(self.elements);
-        Parameters(a)
+        a
     }
 }
 #[repr(C)]
@@ -188,12 +187,12 @@ pub(crate) struct SigmoidScale {
     pub vectors: u32,
 }
 impl SigmoidScale {
-    pub(crate) fn parameters(&self) -> Parameters {
-        let mut a = Arguments::new();
+    pub(crate) fn parameters(&self) -> ArgumentBytes {
+        let mut a = ArgumentBytes::new();
         a.wide(self.output);
         a.wide(self.scalar);
         a.word(self.vectors);
-        Parameters(a)
+        a
     }
 }
 pub(in crate::flash) struct SwigluInput<'a> {
@@ -233,7 +232,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            args.0
+            args
                 .call_with(role, [elements.div_ceil(256), 1, 1], [256, 1, 1], 0),
         )
     }
@@ -259,7 +258,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            args.0
+            args
                 .call_with(role, [(g.n / 4).div_ceil(128), p.rows, 1], [128, 1, 1], 0),
         )
     }
@@ -298,7 +297,7 @@ impl ExpertLayout {
             ..Self::default()
         })
     }
-    fn write(&self, a: &mut Arguments) {
+    fn write(&self, a: &mut ArgumentBytes) {
         a.word(self.gu_type);
         a.word(self.down_type);
         for v in [
@@ -331,8 +330,8 @@ pub(crate) struct Grouped {
     pub output: u64,
 }
 impl Grouped {
-    pub(crate) fn parameters(&self) -> Parameters {
-        let mut a = Arguments::new();
+    pub(crate) fn parameters(&self) -> ArgumentBytes {
+        let mut a = ArgumentBytes::new();
         for v in [
             self.pointers,
             self.starts,
@@ -344,7 +343,7 @@ impl Grouped {
         }
         self.layout.write(&mut a);
         a.wide(self.output);
-        Parameters(a)
+        a
     }
 }
 /// These booleans are original entry specializations, supplied as declaration
@@ -388,12 +387,12 @@ pub(crate) struct ExpertQuantize {
     pub elements: u64,
 }
 impl ExpertQuantize {
-    pub(crate) fn parameters(&self) -> Parameters {
-        let mut a = Arguments::new();
+    pub(crate) fn parameters(&self) -> ArgumentBytes {
+        let mut a = ArgumentBytes::new();
         for v in [self.input, self.output, self.elements] {
             a.wide(v);
         }
-        Parameters(a)
+        a
     }
 }
 impl super::Model<'_> {
@@ -418,7 +417,7 @@ impl super::Model<'_> {
             elements,
         }
         .parameters();
-        sink(args.0.call_with(
+        sink(args.call_with(
             role,
             [
                 u32::try_from(elements.div_ceil(256)).map_err(|_| Error::Bounds)?,

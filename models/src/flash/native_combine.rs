@@ -12,14 +12,14 @@ pub struct Combine {
     pub vectors: u64,
 }
 impl Combine {
-    pub fn parameters(&self) -> Parameters {
-        let mut bytes = Arguments::new();
+    pub fn parameters(&self) -> ArgumentBytes {
+        let mut bytes = ArgumentBytes::new();
         bytes.wide(self.parts);
         bytes.wide(self.weights);
         bytes.wide(self.shared);
         bytes.wide(self.output);
         bytes.wide(self.vectors);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -68,7 +68,7 @@ impl super::super::Model<'_> {
             vectors: u64::from(g.n / 4),
         }
         .parameters();
-        sink(args.0.call_with(
+        sink(args.call_with(
             combine_role,
             [(g.n / 4).div_ceil(128), p.rows, 1],
             [128, 1, 1],

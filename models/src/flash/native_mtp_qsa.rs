@@ -5,7 +5,7 @@ use super::{
     program::{self, Call},
     Model,
 };
-use super::program::Parameters;
+use super::program::ArgumentBytes;
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     image::BankBinding,
@@ -41,7 +41,7 @@ impl<'image> Model<'image> {
     fn mtp_norm(
         &self, tensor: u32, input: MappedRange<'_>, output: MappedRange<'_>,
         input_stride: u32, positions: MappedRange<'_>, operands: &[&Mapping],
-    ) -> Result<Parameters> {
+    ) -> Result<ArgumentBytes> {
         let g = self.geometry();
         let r = self.rotary().map_err(|_| Error::Invalid)?;
         let weight = self.prompt().weights().draft_tensor(tensor).map_err(|_| Error::Invalid)?;

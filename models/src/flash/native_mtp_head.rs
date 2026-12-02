@@ -24,8 +24,6 @@ struct TopRow {
 }
 pub const TOP_ROW_BYTES: u64 = core::mem::size_of::<TopRow>() as u64;
 
-use crate::flash::program::Parameters;
-
 #[derive(Clone, Copy, Default)]
 pub struct TopProbability {
     pub logits: u64,
@@ -35,14 +33,14 @@ pub struct TopProbability {
     pub scratch: u64,
 }
 impl TopProbability {
-    pub fn parameters(&self) -> Parameters<40> {
+    pub fn parameters(&self) -> ArgumentBytes<40> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.logits);
         bytes.word(self.vocabulary);
         bytes.wide(self.ids);
         bytes.wide(self.probabilities);
         bytes.wide(self.scratch);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -53,12 +51,12 @@ pub struct MapIds {
     pub rows: u32,
 }
 impl MapIds {
-    pub fn parameters(&self) -> Parameters<20> {
+    pub fn parameters(&self) -> ArgumentBytes<20> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.ids);
         bytes.wide(self.vocabulary);
         bytes.word(self.rows);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -76,7 +74,7 @@ pub struct Select {
     pub output_probability: u64,
 }
 impl Select {
-    pub fn parameters(&self) -> Parameters<80> {
+    pub fn parameters(&self) -> ArgumentBytes<80> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.residual);
         bytes.wide(self.stride);
@@ -88,7 +86,7 @@ impl Select {
         bytes.word(self.draft);
         bytes.wide(self.probabilities);
         bytes.wide(self.output_probability);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -178,11 +176,10 @@ impl<'image> Model<'image> {
         .parameters();
         sink(
             probability
-                .0
                 .call_with(roles[0], [8, p.rows, 1], [128, 1, 1], 0),
         )?;
-        sink(map.0.call_with(roles[1], [1, 1, 1], [64, 1, 1], 0))?;
-        sink(select.0.call(roles[2], [1, 1, 1]))
+        sink(map.call_with(roles[1], [1, 1, 1], [64, 1, 1], 0))?;
+        sink(select.call(roles[2], [1, 1, 1]))
     }
 }
 

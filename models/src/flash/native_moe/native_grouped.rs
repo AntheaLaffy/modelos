@@ -130,7 +130,6 @@ impl<'image> Model<'image> {
         };
         sink(
             args.parameters()
-                .0
                 .call_with(gu_role, [f.ff / 32, grid_y, 1], [512, 1, 1], 0),
         )?;
         let args = Grouped {
@@ -148,7 +147,7 @@ impl<'image> Model<'image> {
         } else {
             8
         };
-        sink(args.parameters().0.call_with(
+        sink(args.parameters().call_with(
             down_role,
             [f.n.div_ceil(down_rows), grid_y, 1],
             [256, 1, 1],

@@ -4,7 +4,6 @@
 //! The per-row history chain runs over caller-retained mapped operands.
 use super::{
     arch::{b, segment},
-    program::Arguments,
     vocabulary as V,
 };
 use modelos_core::model::graph::{Operand, Term, Writer};
@@ -17,7 +16,7 @@ pub const ADVANCE_KEY: &str = "22history_advance_kernelEPfPKf";
 use crate::flash::{
     linear::WeightId,
     native_mmvf,
-    program::{self, Call, Parameters},
+    program::{self, ArgumentBytes, Call},
     Model,
 };
 use modelos_core::{
@@ -36,14 +35,14 @@ pub struct Norm {
     pub epsilon: u32,
 }
 impl Norm {
-    pub fn parameters(&self) -> Parameters {
-        let mut bytes = Arguments::new();
+    pub fn parameters(&self) -> ArgumentBytes {
+        let mut bytes = ArgumentBytes::new();
         bytes.wide(self.input);
         bytes.wide(self.gamma);
         bytes.wide(self.output);
         bytes.word(self.columns);
         bytes.word(self.epsilon);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -56,13 +55,13 @@ pub struct Gate {
     pub scale: u32,
 }
 impl Gate {
-    pub fn parameters(&self) -> Parameters {
-        let mut bytes = Arguments::new();
+    pub fn parameters(&self) -> ArgumentBytes {
+        let mut bytes = ArgumentBytes::new();
         bytes.wide(self.key);
         bytes.wide(self.query);
         bytes.wide(self.output);
         bytes.word(self.scale);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -74,12 +73,12 @@ pub struct Broadcast {
     pub output: u64,
 }
 impl Broadcast {
-    pub fn parameters(&self) -> Parameters {
-        let mut bytes = Arguments::new();
+    pub fn parameters(&self) -> ArgumentBytes {
+        let mut bytes = ArgumentBytes::new();
         bytes.wide(self.value);
         bytes.wide(self.gate);
         bytes.wide(self.output);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -95,8 +94,8 @@ pub struct ConvResidual {
     pub result: u64,
 }
 impl ConvResidual {
-    pub fn parameters(&self) -> Parameters {
-        let mut bytes = Arguments::new();
+    pub fn parameters(&self) -> ArgumentBytes {
+        let mut bytes = ArgumentBytes::new();
         bytes.wide(self.history);
         bytes.wide(self.normalized);
         bytes.wide(self.weights);
@@ -104,7 +103,7 @@ impl ConvResidual {
         bytes.wide(self.gated);
         bytes.wide(self.conv);
         bytes.wide(self.result);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -115,11 +114,11 @@ pub struct Advance {
     pub normalized: u64,
 }
 impl Advance {
-    pub fn parameters(&self) -> Parameters {
-        let mut bytes = Arguments::new();
+    pub fn parameters(&self) -> ArgumentBytes {
+        let mut bytes = ArgumentBytes::new();
         bytes.wide(self.history);
         bytes.wide(self.normalized);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -255,7 +254,7 @@ impl<'image> Model<'image> {
                     epsilon: g.eps.to_bits(),
                 }
                 .parameters();
-                sink(a.0.call_with(roles[0], [g.hc, 1, 1], [1024, 1, 1], 0))
+                sink(a.call_with(roles[0], [g.hc, 1, 1], [1024, 1, 1], 0))
             };
         for row in 0..rows {
             let hidden = residual.address() + row * d * 4;
@@ -273,14 +272,14 @@ impl<'image> Model<'image> {
                 scale: g.ple_scale,
             }
             .parameters();
-            sink(a.0.call_with(roles[1], [g.hc, 1, 1], [512, 1, 1], 0))?;
+            sink(a.call_with(roles[1], [g.hc, 1, 1], [512, 1, 1], 0))?;
             let a = Broadcast {
                 value: value.address() + row * n * 4,
                 gate: gate.address(),
                 output: gated.address(),
             }
             .parameters();
-            sink(a.0.call_with(roles[2], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
+            sink(a.call_with(roles[2], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
             emit_norm(
                 gated.address(),
                 norms[2].address(),
@@ -297,13 +296,13 @@ impl<'image> Model<'image> {
                 result: hidden,
             }
             .parameters();
-            sink(a.0.call_with(roles[3], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
+            sink(a.call_with(roles[3], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
             let a = Advance {
                 history: history.address(),
                 normalized: normalized.address(),
             }
             .parameters();
-            sink(a.0.call_with(roles[4], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
+            sink(a.call_with(roles[4], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
             let a = crate::flash::native_qsa::Snapshot {
                 output: snapshots.address() + row * history_bytes,
                 input: history.address(),

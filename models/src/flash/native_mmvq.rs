@@ -16,8 +16,6 @@ use modelos_core::{
 pub const QUANTIZE_KEY: &str = "27native_quantize_q8_1_kernelEPKfPNS1_8Q81BlockEi";
 pub const INTERLEAVE_KEY: &str = "29native_q8_1_interleave_kernelEPKNS1_8Q81BlockEPiS5_Pfiii";
 
-use crate::flash::program::Parameters;
-
 fn shape(inputs: u32, columns: u32) -> Result<u32> {
     inputs
         .checked_mul(columns)
@@ -37,12 +35,12 @@ pub struct Quantize {
     pub elements: u32,
 }
 impl Quantize {
-    pub fn parameters(&self) -> Parameters<20> {
+    pub fn parameters(&self) -> ArgumentBytes<20> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.input);
         bytes.wide(self.output);
         bytes.word(self.elements);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -58,7 +56,7 @@ pub struct Interleave {
     pub columns_padded: u32,
 }
 impl Interleave {
-    pub fn parameters(&self) -> Parameters<44> {
+    pub fn parameters(&self) -> ArgumentBytes<44> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.input);
         bytes.wide(self.block_major);
@@ -67,7 +65,7 @@ impl Interleave {
         bytes.word(self.blocks);
         bytes.word(self.elements);
         bytes.word(self.columns_padded);
-        Parameters(bytes)
+        bytes
     }
 }
 impl Interleave {
@@ -232,7 +230,7 @@ impl Selection {
             binding,
         })
     }
-    pub fn parameters(&self, dot: Dot, interleave: Option<&Interleave>) -> Result<Parameters<48>> {
+    pub fn parameters(&self, dot: Dot, interleave: Option<&Interleave>) -> Result<ArgumentBytes<48>> {
         let mut p = ArgumentBytes::new();
         p.wide(dot.weights);
         if self.layout == Layout::Interleaved {
@@ -263,7 +261,7 @@ impl Selection {
             p.wide(0);
             p.wide(0);
         }
-        Ok(Parameters(p))
+        Ok(p)
     }
 }
 
@@ -303,7 +301,7 @@ impl Model<'_> {
             elements,
         }
         .parameters();
-        sink(args.0.call(role, [elements.div_ceil(256), 1, 1]))
+        sink(args.call(role, [elements.div_ceil(256), 1, 1]))
     }
     pub(in crate::flash) fn native_interleave_calls(
         &self,
@@ -315,7 +313,6 @@ impl Model<'_> {
 
         sink(
             i.parameters()
-                .0
                 .call(role, [i.elements.div_ceil(256), 1, 1]),
         )
     }
@@ -388,7 +385,6 @@ impl Model<'_> {
         )?;
         sink(
             parameters
-                .0
                 .call_with(role, selection.grid, selection.block, 0),
         )
     }

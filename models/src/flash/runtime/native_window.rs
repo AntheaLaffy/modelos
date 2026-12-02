@@ -363,7 +363,7 @@ impl<'a> NativeWindowFrame<'a> {
                 .ok_or(modelos_core::gpu::Error::Missing)?;
             let parameters = native_commit::CopyIndexed { output: self.commit_host.address(), input,
                 elements: u64::from(self.inputs.rows()+2), index: count.address(), stride: u64::from(self.layout.capacity+2) }.parameters();
-            model.record_call(registry,sequence,parameters.0.call_with(role,[1,1,1],[256,1,1],0))?;
+            model.record_call(registry,sequence,parameters.call_with(role,[1,1,1],[256,1,1],0))?;
         }
         for (row, seed) in declaration.seeds.iter().enumerate() {
             if let Some(seed) = seed { sequence.copy(self.target_host.address()+row as u64*4,seed.address(),4,None)?; }

@@ -11,8 +11,6 @@ pub const GROUP_BYTES: usize = 200;
 pub const STEP_BYTES: usize = 312;
 pub const CONV_KEY: &str = "24gdn_conv_l2_multi_kernelEPfPKfS4_S2_iifib";
 
-use crate::flash::program::Parameters;
-
 /// `gdn_conv_l2_multi_kernel`: `commit` advances history only in the
 /// original one-row self-commit case. Multi-row verification leaves it intact.
 #[repr(C)]
@@ -29,7 +27,7 @@ pub struct Conv {
     pub commit: bool,
 }
 impl Conv {
-    pub fn parameters(&self) -> Parameters<CONV_BYTES> {
+    pub fn parameters(&self) -> ArgumentBytes<CONV_BYTES> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.history);
         bytes.wide(self.qkv);
@@ -40,7 +38,7 @@ impl Conv {
         bytes.word(self.eps);
         bytes.word(self.first);
         bytes.byte(u8::from(self.commit));
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -61,7 +59,7 @@ pub struct Ab {
     pub rows: u32,
 }
 impl Ab {
-    pub fn parameters(&self) -> Parameters<AB_BYTES> {
+    pub fn parameters(&self) -> ArgumentBytes<AB_BYTES> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.mixed);
         bytes.wide(self.alpha_weight);
@@ -73,7 +71,7 @@ impl Ab {
         bytes.word(self.hidden);
         bytes.word(self.heads);
         bytes.word(self.rows);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -110,7 +108,7 @@ pub struct Step {
     pub groups: Groups,
 }
 impl Step {
-    pub fn parameters(&self) -> Parameters<STEP_BYTES> {
+    pub fn parameters(&self) -> ArgumentBytes<STEP_BYTES> {
         let mut a = ArgumentBytes::new();
         a.wide(self.state);
         a.wide(self.convolved);
@@ -141,7 +139,7 @@ impl Step {
         a.word(self.groups.count as u32);
         // GdnGroups is aligned to eight bytes, including its final padding.
         a.word(0);
-        Parameters(a)
+        a
     }
 }
 
@@ -300,7 +298,7 @@ impl super::Model<'_> {
         }
         .parameters();
         if matches!(phase, Phase::All | Phase::Gates) {
-            sink(ab.0.call_with(roles[0], [g.hv, 1, 1], [64, 1, 1], 0))?;
+            sink(ab.call_with(roles[0], [g.hv, 1, 1], [64, 1, 1], 0))?;
         }
         let conv = Conv {
             history: state.address() + at,
@@ -316,7 +314,7 @@ impl super::Model<'_> {
         .parameters();
         if matches!(phase, Phase::All | Phase::Convolution) {
             sink(
-                conv.0
+                conv
                     .call_with(roles[1], [channels / 128, p.rows, 1], [128, 1, 1], 0),
             )?;
         }
@@ -338,7 +336,7 @@ impl super::Model<'_> {
         }
         .parameters();
         if matches!(phase, Phase::All | Phase::Recurrence) {
-            sink(step.0.call_with(roles[2], [g.hv, 1, 1], [128, 4, 1], 0))?;
+            sink(step.call_with(roles[2], [g.hv, 1, 1], [128, 4, 1], 0))?;
         }
         Ok(())
     }

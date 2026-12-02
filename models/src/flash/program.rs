@@ -29,29 +29,16 @@ pub(super) struct Call<'a> {
     pub shared: u32,
     pub cluster: Option<gpu::launch::Cluster>,
 }
-/// Encoded original CUDA arguments, including scalar alignment and padding.
-pub struct Parameters<const N: usize = 256>(pub(super) ArgumentBytes<N>);
-impl<const N: usize> Parameters<N> {
-    pub fn bytes(&self) -> &[u8] {
-        &self.0.bytes[..self.0.used]
-    }
-    pub(super) fn call_with(
-        &self,
-        role: u32,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-    ) -> Call<'_> {
-        self.0.call_with(role, grid, block, shared)
-    }
-}
-
 pub(super) type Arguments = ArgumentBytes<256>;
-pub(super) struct ArgumentBytes<const N: usize> {
+/// Encoded original CUDA arguments, including scalar alignment and padding.
+pub struct ArgumentBytes<const N: usize = 256> {
     bytes: [u8; N],
     used: usize,
 }
 impl<const N: usize> ArgumentBytes<N> {
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes[..self.used]
+    }
     pub(super) fn new() -> Self {
         Self {
             bytes: [0; N],

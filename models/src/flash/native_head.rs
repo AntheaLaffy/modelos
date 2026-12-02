@@ -2,7 +2,7 @@
 //! Original head mixer and greedy picker. Arithmetic stays in Strata's
 //! unchanged device modules; the final residual remains available to MTP.
 use super::{
-    program::{Arguments, Call},
+    program::{ArgumentBytes, Call},
     Model,
 };
 use modelos_core::{
@@ -21,8 +21,6 @@ pub enum Tensor {
     Vocabulary = 2,
 }
 
-use crate::flash::program::Parameters;
-
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Greedy {
@@ -31,12 +29,12 @@ pub struct Greedy {
     pub ids: u64,
 }
 impl Greedy {
-    pub fn parameters(&self) -> Parameters {
-        let mut bytes = Arguments::new();
+    pub fn parameters(&self) -> ArgumentBytes {
+        let mut bytes = ArgumentBytes::new();
         bytes.wide(self.logits);
         bytes.word(self.vocabulary);
         bytes.wide(self.ids);
-        Parameters(bytes)
+        bytes
     }
 }
 

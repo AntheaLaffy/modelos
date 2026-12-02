@@ -18,8 +18,6 @@ pub const FF: u32 = 640;
 pub const EXPERTS: u32 = 512;
 pub const BLOB_BYTES: u64 = 1_382_400;
 
-use crate::flash::program::Parameters;
-
 /// Device router IDs enter the original resident grouping kernel. The
 /// caller retains the whole immutable planar pool and every output table.
 #[derive(Clone, Copy, Default)]
@@ -36,7 +34,7 @@ pub struct Resident {
     pub tokens: u64,
 }
 impl Resident {
-    pub fn parameters(&self) -> Parameters<72> {
+    pub fn parameters(&self) -> ArgumentBytes<72> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.ids);
         bytes.word(self.hits);
@@ -48,7 +46,7 @@ impl Resident {
         bytes.wide(self.counts);
         bytes.wide(self.destinations);
         bytes.wide(self.tokens);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -62,13 +60,13 @@ pub struct QuantizeScaled {
     pub blocks: u64,
 }
 impl QuantizeScaled {
-    pub fn parameters(&self) -> Parameters<32> {
+    pub fn parameters(&self) -> ArgumentBytes<32> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.input);
         bytes.wide(self.blocks_out);
         bytes.wide(self.scales);
         bytes.wide(self.blocks);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -86,7 +84,7 @@ pub struct GateUp {
     pub capacity: u32,
 }
 impl GateUp {
-    pub fn parameters(&self) -> Parameters<60> {
+    pub fn parameters(&self) -> ArgumentBytes<60> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.pointers);
         bytes.wide(self.starts);
@@ -96,7 +94,7 @@ impl GateUp {
         bytes.wide(self.scales);
         bytes.wide(self.output);
         bytes.word(self.capacity);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -110,13 +108,13 @@ pub struct SwiGluScaled {
     pub scales: u64,
 }
 impl SwiGluScaled {
-    pub fn parameters(&self) -> Parameters<32> {
+    pub fn parameters(&self) -> ArgumentBytes<32> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.gate_up);
         bytes.wide(self.pairs);
         bytes.wide(self.blocks_out);
         bytes.wide(self.scales);
-        Parameters(bytes)
+        bytes
     }
 }
 
@@ -133,7 +131,7 @@ pub struct Down {
     pub output: u64,
 }
 impl Down {
-    pub fn parameters(&self) -> Parameters<56> {
+    pub fn parameters(&self) -> ArgumentBytes<56> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.pointers);
         bytes.wide(self.starts);
@@ -142,7 +140,7 @@ impl Down {
         bytes.wide(self.input);
         bytes.wide(self.scales);
         bytes.wide(self.output);
-        Parameters(bytes)
+        bytes
     }
 }
 
