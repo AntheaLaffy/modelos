@@ -542,4 +542,23 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn a_q2_down_projection_uses_its_own_block_and_fixed_hidden_scratch_within_capacity() {
+        let n = Q8_K_BLOCK * Q2_BLOCK;
+        let format = |hidden| Format {
+            hidden,
+            down: 42,
+            ..iq2_iq4(n, n)
+        };
+        let h = Q2_BLOCK * Q8_K_BLOCK;
+        if h <= Q2_CAPACITY {
+            let layout = format(h).layout().unwrap();
+            assert_eq!(layout.down_row_bytes, h / Q2_BLOCK * Q2_BLOCK_BYTES);
+            assert_eq!(layout.hidden_bytes, Q2_BYTES);
+            assert_eq!(layout.hidden_alignment, Q2_ALIGN);
+        }
+        let over = (Q2_CAPACITY / Q2_BLOCK + 1) * Q2_BLOCK;
+        assert!(matches!(format(over).layout(), Err(Error::Invalid)));
+    }
 }
