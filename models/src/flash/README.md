@@ -227,3 +227,6 @@ resolves each VRAM range's staging source once before building its copy record.
 Request admission checks token IDs once, including the signed kernel ABI limit.
 Flash row preparation consumes the admitted sequence and frozen row interval
 without rescanning tokens or repeating prompt limits.
+
+PLE source service reads only a Step's selected rows. IQ4_NL decoding
+and ngram hashing remain covered by host tests.

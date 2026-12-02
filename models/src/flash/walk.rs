@@ -71,7 +71,6 @@ pub(crate) const MAX_HELPERS: usize = 15;
 const PLE_LANES: usize = modelos_core::disk::weights::LANES;
 const TAG_PLE: u32 = 1;
 const TAG_PART: u32 = 2;
-const TAG_PROBE: u32 = 3;
 /// Distinct Experts a Flash prompt layer can miss. Window lists still
 /// contain only their own routed pairs (`plan.cap`).
 pub(crate) const MAX_MISSES: usize = 512;
@@ -185,9 +184,6 @@ struct Fills {
     ple_round: AtomicU32,
     ple_ready: AtomicU32,
     ple_quiet: AtomicU32,
-    /// The table probe: 1 when row 12,345 decoded to the original's values,
-    /// 2 when it did not.
-    probe: AtomicU32,
 }
 
 /// One source request, not a Step completion. Its fence distinguishes
@@ -305,12 +301,8 @@ pub struct Filler {
     ple_pending: [Cell<Option<u32>>; PLE_LANES],
     ple_out: Cell<*mut f32>,
     /// Independent row destinations until each original disk Move fences.
-    /// The startup probe uses lane zero before request rows are issued.
     ple_raw: UnsafeCell<[[u8; 128]; PLE_LANES]>,
-    probe_out: UnsafeCell<[f32; super::ple::HEAD_DIM]>,
-    probe_pending: Cell<bool>,
-    /// What the read in flight is for: 1 a round's PLE row, 2 an Expert
-    /// part, 3 the probe.
+    /// What the read in flight is for: 1 a round's PLE row, 2 an Expert part.
     inflight: Cell<u8>,
 }
 
@@ -354,7 +346,6 @@ impl Filler {
                 ple_round: AtomicU32::new(0),
                 ple_ready: AtomicU32::new(0),
                 ple_quiet: AtomicU32::new(0),
-                probe: AtomicU32::new(0),
             },
             reader: UnsafeCell::new(None),
             read_base: Cell::new(0),
@@ -377,8 +368,6 @@ impl Filler {
             ple_pending: [const { Cell::new(None) }; PLE_LANES],
             ple_out: Cell::new(core::ptr::null_mut()),
             ple_raw: UnsafeCell::new([[0; 128]; PLE_LANES]),
-            probe_out: UnsafeCell::new([0.; super::ple::HEAD_DIM]),
-            probe_pending: Cell::new(false),
             inflight: Cell::new(0),
         }
     }
@@ -455,10 +444,9 @@ impl Filler {
                 ),
             ],
         );
-        // The PLE table, and its first read: the original's own probe row.
+        // The PLE table serves only the rows requested by a Step.
         if let Ok(Some(ple)) = model.sources().find(&model.experts().ple_key()) {
             self.ple_base.set(ple.logical);
-            self.probe_pending.set(true);
         }
         // The seed keeps the share of the Instance's table at activation; a
         // later table can lower it (`hold_keep_share`).
@@ -553,7 +541,7 @@ impl Filler {
         self.seed_error.set(None);
         Ok(true)
     }
-    /// Progress the adopted reader before any serving walk or probe posts.
+    /// Progress the adopted reader before any serving walk posts.
     /// # Safety
     /// Activation owner, before binding execution. Retain the Filler through
     /// accepted reads; its ordinary serve path is inactive until completion.
@@ -612,10 +600,7 @@ impl Filler {
         out: *mut f32,
     ) -> Result<()> {
         self.check_prompt_sources()?;
-        // The independent startup probe writes probe_out, not this Step's
-        // destination. The existing reader serializes PLE behind that probe.
-        if self.inflight.get() != 3
-            && (*self.reader.get())
+        if (*self.reader.get())
                 .as_ref()
                 .is_some_and(|reader| reader.busy())
         {
@@ -907,8 +892,7 @@ impl Filler {
     ///
     /// # Safety
     /// Owner core.
-    /// Count the reads that landed since the last pass: a PLE row or the
-    /// probe (the only read of its kind in flight, one raw row buffer), or
+    /// Count the reads that landed since the last pass: a PLE row or
     /// a part of the Expert request being served.
     ///
     /// # Safety
@@ -942,26 +926,6 @@ impl Filler {
                         self.inflight.set(0);
                     }
                 }
-                TAG_PROBE => {
-                    self.inflight.set(0);
-                    let out = &mut *self.probe_out.get();
-                    ple::dequant(&(*self.ple_raw.get())[0], out);
-                    let matches = out[..8] == ple::PROBE_HEAD[..]
-                        && out[ple::HEAD_DIM - 8..] == ple::PROBE_TAIL[..];
-                    fills
-                        .probe
-                        .store(if matches { 1 } else { 2 }, Ordering::Relaxed);
-                    self.probe_pending.set(false);
-                    super::runtime::note(
-                        b"ROLE_GRAPH_PLE_PROBE row=",
-                        &[
-                            (b"", u64::from(ple::PROBE_ROW)),
-                            (b" match=", u64::from(matches)),
-                            (b" first_bits=", u64::from(out[0].to_bits())),
-                            (b" last_bits=", u64::from(out[ple::HEAD_DIM - 1].to_bits())),
-                        ],
-                    );
-                }
                 _ => self.landed.set(self.landed.get() + 1),
             }
         }
@@ -976,21 +940,6 @@ impl Filler {
     ) -> Result<bool> {
         use super::ple;
         let table = self.ple_base.get();
-        if self.probe_pending.get() {
-            if self.inflight.get() == 0
-                && reader.read(
-                    FileRange {
-                        offset: table + u64::from(ple::PROBE_ROW) * ple::ROW_BYTES,
-                        bytes: ple::ROW_BYTES,
-                    },
-                    (*self.ple_raw.get())[0].as_mut_ptr(),
-                    TAG_PROBE,
-                )?
-            {
-                self.inflight.set(3);
-            }
-            return Ok(true);
-        }
         while self.ple_next.get() < self.ple_count.get() && reader.free() {
             let Some(lane) = self.ple_pending.iter().position(|p| p.get().is_none()) else {
                 break;
@@ -1160,7 +1109,6 @@ impl Filler {
             if fills.failed.load(Ordering::Acquire) != 0 {
                 return Ok(());
             }
-            // The independent activation probe uses the idle reader too.
             if self.serve_ple(&mut *reader)? || self.inflight.get() != 0 {
                 return Ok(());
             }

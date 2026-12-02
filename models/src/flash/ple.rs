@@ -77,31 +77,6 @@ pub fn dequant(row: &[u8], out: &mut [f32]) {
     }
 }
 
-/// The original's own table probe: row 12,345's first and last eight values
-/// (Strata `src/kernels/ple_oracle_vectors.inc`, dequantized with numpy from
-/// the original GGUF's bytes).
-pub const PROBE_ROW: u32 = 12_345;
-pub const PROBE_HEAD: [f32; 8] = [
-    5.563795567e-03,
-    -4.314780235e-03,
-    3.974139690e-03,
-    -1.476109028e-03,
-    -1.135468483e-04,
-    1.135468483e-03,
-    -1.010566950e-02,
-    -6.017982960e-03,
-];
-pub const PROBE_TAIL: [f32; 8] = [
-    -1.942408085e-02,
-    5.811929703e-03,
-    -9.941458702e-03,
-    3.823637962e-03,
-    -5.353093147e-03,
-    -1.529455185e-03,
-    -1.529455185e-03,
-    -5.353093147e-03,
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
