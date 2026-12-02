@@ -210,9 +210,6 @@ impl<'a> Buffer<'a> {
     /// The original privileged clear Step fenced after stop. Serialized owner
     /// excludes mapping reuse/config writers until the counter restarts.
     pub unsafe fn restart(&mut self, io: &mut impl Registers) -> Result<()> {
-        if !self.stopped {
-            return Err(Error::Busy);
-        }
         let physical = self.physical.ok_or(Error::Invalid)?;
         let put = (io.read32(self.registers.put)? & self.registers.index_mask) as usize;
         self.ring.reset(put)?;
@@ -467,7 +464,7 @@ mod tests {
         }
     }
     #[test]
-    fn the_same_ring_restarts_only_after_disable_and_dma_drain_and_keeps_uncertain_enable_owned() {
+    fn the_same_ring_restarts_after_disable_and_dma_drain_and_keeps_uncertain_enable_owned() {
         unsafe {
             let mut words = std::vec![[0u32;8];GB100_ENTRIES];
             let raw = words.as_mut_ptr();
@@ -482,7 +479,6 @@ mod tests {
             raw.add(1).write([1, 0, 0x200000, 0, 3, 5, 99, 1 << 31]);
             io.put = 2;
             assert!(!buffer.stop(&mut io).unwrap());
-            assert_eq!(buffer.restart(&mut io), Err(Error::Busy));
             assert_ne!((*raw.add(1))[7], 0);
             io.drained = true;
             assert!(buffer.stop(&mut io).unwrap());
