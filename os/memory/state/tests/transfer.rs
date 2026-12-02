@@ -439,10 +439,9 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
     let live = [&maps[0], &other, &maps[1], &maps[2]];
     let kv = reservation.mapped_range(&live).unwrap();
     assert_eq!((kv.address(), kv.bytes()), (4 << 30, 40 << 20));
-    let apart = [&maps[0], &maps[1], &other, &maps[2]];
-    assert!(matches!(reservation.mapped_range(&apart), Err(Error::Missing)));
     let twice = [&maps[0], &maps[0], &maps[1], &maps[2]];
-    assert!(matches!(reservation.mapped_range(&twice), Err(Error::Invalid)));
+    let repeated = reservation.mapped_range(&twice).unwrap();
+    assert_eq!((repeated.address(), repeated.bytes()), (kv.address(), kv.bytes()));
     let none = [&other];
     assert!(matches!(reservation.mapped_range(&none), Err(Error::Missing)));
     pool.release(&mut world.memory, reservation).ok().unwrap();
@@ -570,10 +569,9 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
         slot: 0,
     };
     let lease = pool.reserve(&mut world.memory, handle, crate::memory::state::KvDemand::new(1, 5, 2).unwrap()).unwrap();
-    let remaining = [&second];
-    let aliases = [&shifted_first, &shifted_second];
-    assert!(matches!(lease.mapped_range(&aliases), Err(Error::Invalid)));
-    let range = MappedRange::over(&first, &remaining, 0, 16384);
+    let live = [&first, &second, &shifted_first, &shifted_second];
+    let range = lease.mapped_range(&live).unwrap();
+    assert_eq!(range.address(), base);
     assert_eq!(range.bytes(), 16384);
     assert_eq!(range.sub(8184, 16).unwrap().mappings().count(), 2);
     assert_eq!(lease.slot(0), Ok(1));

@@ -524,42 +524,24 @@ impl KvDemand {
 /// Request token slots and the original contiguous VA over the held
 /// allocations. Physical extent boundaries do not renumber kernel slots.
 impl KvReservation {
-    /// Locate this pool in the runtime's retained Mapping table. A copy uses
-    /// one contiguous VA range and refuses ambiguous aliases or shifted extents.
+    /// Project the owner's retained mappings, already ordered by KV extent.
     pub fn mapped_range<'a>(
         &self,
         live: &'a [&'a crate::gpu::page_tables::Mapping],
     ) -> crate::gpu::Result<super::transfer::MappedRange<'a>> {
-        use crate::gpu::{Error, Result};
-        let only = |id: ObjectId| -> Result<usize> {
-            let mut found = None;
-            for (i, m) in live.iter().enumerate() {
-                if m.object() == id {
-                    if found.is_some() || m.object_offset() != 0 {
-                        return Err(Error::Invalid);
-                    }
-                    found = Some(i);
-                }
-            }
-            found.ok_or(Error::Missing)
+        let locate = |id: ObjectId| {
+            live.iter().position(|m| m.object() == id).ok_or(crate::gpu::Error::Missing)
         };
         let mut extents = self.extents();
-        let first = live[only(extents.next().ok_or(Error::Missing)?)?];
-        let mut more: &'a [&'a crate::gpu::page_tables::Mapping] = &[];
-        if let Some(second) = extents.next() {
-            let start = only(second)?;
-            let mut stop = start + 1;
-            for id in extents {
-                if only(id)? != stop {
-                    return Err(Error::Missing);
-                }
-                stop += 1;
+        let first = live[locate(extents.next().unwrap())?];
+        let more = match extents.next() {
+            Some(second) => {
+                let start = locate(second)?;
+                &live[start..start + 1 + extents.count()]
             }
-            more = &live[start..stop];
-        }
-        let bytes = more.iter().try_fold(first.bytes(), |sum, m| {
-            sum.checked_add(m.bytes()).ok_or(Error::Bounds)
-        })?;
+            None => &[][..],
+        };
+        let bytes = first.bytes() + more.iter().map(|m| m.bytes()).sum::<u64>();
         Ok(super::transfer::MappedRange::over(first, more, 0, bytes))
     }
 

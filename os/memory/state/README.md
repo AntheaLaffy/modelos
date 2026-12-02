@@ -15,6 +15,9 @@ commit/abort calls publish or drain that same writer and preserve ownership
 on refusal. This append-only path does not implement arbitrary GDN state,
 COW prefix sharing, GPU initialization or a second cache/allocator.
 
+KV views locate the first retained Mapping and project the owner's existing
+extent order. They do not rescan Object aliases or revalidate that internal layout.
+
 `PoolSource` adapts admission/release to that same pool and ObjectMemory table;
 it has no execution or polling callback. Initializing a fresh logical Version
 requires a provider proof that the physical pool initialization already fenced.
