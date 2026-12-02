@@ -685,7 +685,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
             ..Pass::default()
         });
     }
-    let result = pass(
+    let mut result = pass(
         &mut candidates[..count],
         &mut found,
         &mut live.events,
@@ -693,20 +693,8 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         &mut live.posted_at,
         &mut live.post_cursor,
         now,
-    );
+    )?;
     crate::platform::objects::act_for(0);
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    if let Err(error) = result.as_ref() {
-        crate::log::note(
-            b"ROLE_ENGINE_PASS_SITE",
-            &[
-                (b" code=", *error as u64),
-                (b" count=", count as u64),
-                (b" act=", u64::from(activation)),
-            ],
-        );
-    }
-    let mut result = result?;
     result.activation = activation;
     live.copy_table.preferred = result.free_copy;
     Ok(result)
