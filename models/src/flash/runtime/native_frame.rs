@@ -3,7 +3,8 @@
 //! remain with the activation, Walk and common Step.
 use super::composition::Span;
 use crate::flash::{
-    arch::{self, NativeLayerBuffers},
+    arch,
+    native_layer::{self, NativeLayerBuffers},
     native_moe::GroupWork,
     Model,
 };
@@ -56,7 +57,7 @@ impl NativeLayerLayout {
             .geometry()
             .map_err(|_| Error::Invalid)?;
         let mut raw = [0; arch::GRAPH_BYTES];
-        let (n, ports) = arch::decode_layer(model, layer, false, &mut raw)?;
+        let (n, ports) = native_layer::decode_layer(model, layer, false, &mut raw)?;
         let graph = Graph::parse(&raw[..n])?;
         let mut offsets = [0; MAX_BUFFERS];
         let arena_bytes = graph.layout(capacity, &mut offsets)?;
@@ -92,7 +93,7 @@ impl NativeLayerLayout {
         let graphs = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
         graphs.fill(0);
         for (variant, bytes) in graphs.chunks_exact_mut(arch::GRAPH_BYTES).enumerate() {
-            arch::decode_layer(model, self.layer, variant != 0, bytes)?;
+            native_layer::decode_layer(model, self.layer, variant != 0, bytes)?;
         }
         Ok(())
     }

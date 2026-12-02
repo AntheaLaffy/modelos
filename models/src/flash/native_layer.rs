@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Native layer data assembled by the OS graph writer; no execution walker.
-use super::super::vocabulary as V;
-use super::*;
+use super::vocabulary as V;
+use super::arch::*;
+use modelos_core::{Error, Result};
+use modelos_core::model::graph::{Operand, Term};
+use super::{native_ffn::{decode_ffn, decode_ffn_buffer}, Model};
 use modelos_core::model::graph::{Graph, Writer};
 
 /// Arena buffer ids needed by the existing owner after recording. Recurrent

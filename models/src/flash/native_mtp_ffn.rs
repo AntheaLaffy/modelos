@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Original resident MTP FFN as graph data for the common composer.
-use super::*;
+use super::arch::*;
+use modelos_core::{Error, Result};
+use modelos_core::model::graph::{Operand, Term};
+use super::Model;
 use crate::flash::{mtp::tensor as W, native_mtp_experts::ScratchLayout, vocabulary as V};
 
 pub mod draft_ffn_buffer {

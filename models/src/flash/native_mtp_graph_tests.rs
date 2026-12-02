@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use crate::flash::native_mtp_front::{draft_forward, draft_front};
 use crate::flash::{
     self, native_hc, native_mmvf, native_mmvq, native_moe, native_mtp_experts, program::Registry,
     state,

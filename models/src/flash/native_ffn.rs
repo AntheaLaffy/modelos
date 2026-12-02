@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! One native FFN graph, with the existing route/Join/exchange split points.
-use super::*;
+use super::arch::*;
+use modelos_core::{Error, Result};
+use modelos_core::model::graph::{Operand, Term};
+use super::Model;
 pub mod decode_ffn_buffer {
     pub const LOW: u32 = 0;
     pub const SCALES: u32 = 1;
@@ -21,7 +24,7 @@ pub mod decode_ffn_buffer {
 }
 /// The owner's GroupPlan supplies published groups and their actual sources.
 pub fn decode_ffn(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
-    use super::super::vocabulary as V;
+    use super::vocabulary as V;
     use decode_ffn_buffer::*;
     let g = model.geometry();
     let scratch =

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! MtpDrafter::record_rest as data for the common graph composer.
-use super::*;
+use super::arch::*;
+use modelos_core::{Error, Result};
+use modelos_core::model::graph::{Operand, Term};
+use super::{native_mtp_ffn::{draft_ffn, draft_ffn_buffer}, Model};
 use crate::flash::{
     mtp::tensor as W, native_head::Tensor, native_mtp_head, native_qsa, vocabulary as V,
 };

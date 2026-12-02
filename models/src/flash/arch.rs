@@ -22,26 +22,6 @@ pub const EXECUTION_CLASS: ShapeClassId = ShapeClassId(1);
 /// `prompt_pass` declares every segment from ATTENTION through WINDOW_JOIN.
 pub const EXECUTION_SEGMENTS: u32 = (1 << (segment::WINDOW_JOIN + 1)) - 1;
 
-#[path = "native_ffn.rs"]
-mod native_ffn;
-pub use native_ffn::{decode_ffn, decode_ffn_buffer};
-
-#[path = "native_mtp_ffn.rs"]
-mod native_mtp_ffn;
-pub use native_mtp_ffn::{draft_ffn, draft_ffn_buffer};
-
-#[path = "native_mtp_graph.rs"]
-mod native_mtp_graph;
-pub use native_mtp_graph::{draft_rest, draft_rest_buffer, DraftRestBuffers};
-
-#[path = "native_mtp_front.rs"]
-mod native_mtp_front;
-pub use native_mtp_front::{draft_forward, draft_front, DraftForwardBuffers, DraftFrontBuffers};
-
-#[path = "native_layer.rs"]
-mod native_layer;
-pub use native_layer::{decode_layer, NativeLayerBuffers};
-
 /// The graph's facts, in order.
 pub mod fact {
     pub const LAYERS: u32 = 0;
@@ -129,7 +109,7 @@ const SCRATCH_BYTES: u32 = 64 << 20;
 /// A GDN chunk's workspace a head: two 32x32 blocks and 32 values.
 const CHUNK_WORDS: u32 = 2 * 32 * 32 + 32;
 
-type Writer = Builder<{ fact::COUNT }, 48, 22, 2048>;
+pub(super) type Writer = Builder<{ fact::COUNT }, 48, 22, 2048>;
 /// The routed Expert group, with its layer supplied by the stage instance.
 pub const EXPERT_GROUP: u32 = 0;
 
@@ -139,7 +119,7 @@ pub(super) const fn b(index: u32) -> Operand {
         index,
     }
 }
-const fn c(value: u32) -> Operand {
+pub(super) const fn c(value: u32) -> Operand {
     Operand {
         kind: Operand::CONSTANT,
         index: value,

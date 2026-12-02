@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Native drafter front/cache and its connection to record_rest.
-use super::*;
+use super::arch::*;
+use modelos_core::{Error, Result};
+use modelos_core::model::graph::{Operand, Term};
+use super::{native_mtp_graph::{draft_rest, draft_rest_buffer}, Model};
 use crate::flash::{mtp::tensor as W, vocabulary as V};
 use modelos_core::model::graph::{Graph, Writer};
 

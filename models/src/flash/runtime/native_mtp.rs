@@ -6,7 +6,7 @@ use super::{
     NativeWindowFrame,
 };
 use crate::flash::{
-    arch,
+    arch, native_mtp_front,
     program::{self, Program, Registry},
     vocabulary as V, Model,
 };
@@ -288,7 +288,7 @@ impl<'a> NativeMtpFrame<'a> {
         capacity: u32,
         output: &mut [u8],
     ) -> Result<(usize, u32)> {
-        let (n, ports) = arch::draft_forward(model, units, capacity, 0, output)?;
+        let (n, ports) = native_mtp_front::draft_forward(model, units, capacity, 0, output)?;
         let mut writer = Writer::<0, 49, 40, 4096>::new([]);
         // Original library iota initializes the full dense row, independently
         // of E9's four hidden-stream MMQ indices. This frame uses dense IDs.
