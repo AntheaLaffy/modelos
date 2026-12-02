@@ -9,7 +9,7 @@ use super::{
     Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
     NativeWindowFrame, NativeWindowLayout, MAX_REQUESTS, MAX_WINDOW,
 };
-use crate::{activation::preparation::Preparation, flash::Model};
+use crate::{activation::preparation::{retention_error, Preparation}, flash::Model};
 use core::{
     alloc::Layout,
     cell::UnsafeCell,
@@ -44,6 +44,8 @@ pub struct NativeExecutionLayout {
     mtp_device: Span,
     commands: [Span; 3],
     templates: [Span; 3],
+    relocations: Span,
+    workers: [Span; 2],
     preparation: Span,
     versions: Span,
     history_host: Span,
@@ -105,13 +107,20 @@ impl NativeExecutionLayout {
         let native_kernels = ((MAX_WINDOW + 64) * model.experts().layers() as usize)
             .min(composition.staging.kernels);
         let native_bytes = composition.staging.descriptors / composition.staging.kernels * native_kernels;
+        let sites = composition.staging.relocation_slots().map_err(|_| Error::Capacity)?
+            + 3 * super::super::walk::MAX_LAYERS;
+        let relocations = append(&mut frame, array::<gpu::program::RelocationSlot>(sites as u64)?)?;
+        let worker_count = 3 * super::super::walk::MAX_LAYERS + 1 + (0..model.image().graphs.count())
+            .try_fold(0, |count, i| Ok::<_, Error>(count.max(model.image().graphs.get(i)?.waits() as usize)))?;
+        let workers = [append(&mut frame, array::<gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?,
+            append(&mut frame, array::<&gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?];
         let templates = [
             append(&mut frame, array::<u8>((composition.staging.descriptors
                 + native_bytes * (2 + usize::from(mtp.is_some()))) as u64)?)?,
             append(&mut frame, array::<u32>((composition.staging.push_words
                 * (3 + usize::from(mtp.is_some()))) as u64)?)?,
-            append(&mut frame, array::<gpu::program::RelocationSlot>(
-                u64::from(composition.capacity.div_ceil(64)) * 8)?)?,
+            append(&mut frame, array::<gpu::program::RelocationSlot>((sites
+                * (3 + usize::from(mtp.is_some()))) as u64)?)?,
         ];
         let preparation = append(&mut frame,
             Layout::new::<Preparation<'_, (usize, super::prompt::ProgramShape)>>())?;
@@ -162,6 +171,8 @@ impl NativeExecutionLayout {
             mtp_device,
             commands,
             templates,
+            relocations,
+            workers,
             preparation,
             versions,
             history_host,
@@ -311,8 +322,7 @@ impl<'a> NativeExecutionArguments<'a> {
                     push_words: unsafe { core::slice::from_raw_parts_mut(template_push.as_mut_ptr().cast(), template_push.len()/4) },
                     relocations: gpu::program::RelocationSlot::initialize(unsafe {
                         core::slice::from_raw_parts_mut(cpu(self.layout.templates[2]).as_mut_ptr().cast(),
-                            self.layout.templates[2].bytes as usize / size_of::<gpu::program::RelocationSlot>())
-                    }),
+                            self.layout.templates[2].bytes as usize / size_of::<gpu::program::RelocationSlot>()) }),
                 },
                 slots: [Some(modelos_core::model::PreparationSlot {
                     storage: modelos_core::model::program::SlotStorage {
@@ -325,7 +335,9 @@ impl<'a> NativeExecutionArguments<'a> {
                     push: unsafe { core::slice::from_raw_parts_mut(push.as_mut_ptr().cast(), push.len()/4) },
                     readback: unsafe { core::slice::from_raw_parts_mut(composition.host_pointer(super::HostBuffer::Tokens).cast(), readback.bytes() as usize/8) },
                     signal: unsafe { core::slice::from_raw_parts_mut(cpu(commands[2]).as_mut_ptr().cast(), 1) },
-                    relocations: &mut [], extra: &mut [],
+                    relocations: gpu::program::RelocationSlot::initialize(unsafe {
+                        core::slice::from_raw_parts_mut(cpu(self.layout.relocations).as_mut_ptr().cast(),
+                            self.layout.relocations.bytes as usize / size_of::<gpu::program::RelocationSlot>()) }), extra: &mut [],
                 }), None],
             })?;
         unsafe { cpu(self.layout.preparation).as_mut_ptr()
@@ -359,6 +371,23 @@ impl Drop for NativeExecutionFrame<'_> {
     }
 }
 impl<'a> NativeExecutionFrame<'a> {
+    /// # Safety
+    /// The preceding Step and all its worker flag readers have drained. The
+    /// charged frame remains pinned through recording, binding and retirement.
+    pub(super) unsafe fn program_workers(
+        &self, flags: impl IntoIterator<Item = gpu::Result<gpu::program::CoherentFlag<'a>>>,
+    ) -> Result<&'a [&'a gpu::program::CoherentFlag<'a>]> {
+        let flags_ptr = self.cpu(self.layout.workers[0]).as_mut_ptr().cast::<gpu::program::CoherentFlag<'a>>();
+        let refs = self.cpu(self.layout.workers[1]).as_mut_ptr().cast::<&gpu::program::CoherentFlag<'a>>();
+        let mut count = 0;
+        for flag in flags {
+            flags_ptr.add(count).write(flag.map_err(retention_error)?);
+            refs.add(count).write(&*flags_ptr.add(count));
+            count += 1;
+        }
+        Ok(core::slice::from_raw_parts(refs, count))
+    }
+
     /// One request table entry's context-sized sequence, distinct from every
     /// other entry, all device ports and the retained checkpoint keys.
     /// # Safety

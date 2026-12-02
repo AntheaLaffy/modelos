@@ -117,26 +117,35 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
             let passes = [modelos_core::model::graph::PassShape { id: 0, rows: rows as u32, segments: 1 }];
             let shapes = [modelos_core::model::graph::ShapeClass { id: crate::flash::arch::EXECUTION_CLASS, passes: &passes }];
             let graph = graph.with_shape_classes(&shapes);
+            let template = model.image().graphs.get(index).unwrap();
+            let workers = unsafe { frame.program_workers((0..template.waits()).map(|i| {
+                let wait = template.wait(i).unwrap();
+                Ok(gpu::program::CoherentFlag::after_prepare(
+                    modelos_core::image::retained_range(&mappings, wait.flag, 4).unwrap(), wait.value))
+            })) }.unwrap();
             let mut expected = None;
             for replay in [false, true] {
                 let slot = preparation.slots().reserve().unwrap();
-                let (storage, _) = unsafe { preparation.slot_recording_storage(&slot, windows,
+                let (mut storage, relocations) = unsafe { preparation.slot_recording_storage(&slot, windows,
                     LocalStorage { address: 0x900000000, bytes: 1 << 30,
                         bytes_per_thread: modules.max_local, tpc_slots: 512 }) }.unwrap();
                 let (installed, storage) = if replay {
                     (unsafe { preparation.cached((0, shape)) }.unwrap(), storage)
                 } else {
-                    let compiled = model.compile_graph(&[], &[], None, registry, &mut Some(storage),
+                    let mut sequence = storage.record(Some(relocations), workers).unwrap();
+                    model.compile_graph(&[], &[], None, registry, &mut sequence,
                         &mappings, None, Some((index, &window))).unwrap();
-                    assert!(compiled.0.kernels > 1000);
-                    assert_eq!(compiled.0.copies, if rows == 1 { 6 } else { 7 });
+                    let compiled = sequence.finish_template().unwrap();
+                    assert!(!compiled.relocations.is_empty());
+                    assert!(compiled.recording.kernels > 1000);
+                    assert_eq!(compiled.recording.copies, if rows == 1 { 6 } else { 7 });
                     let installed = unsafe { preparation.retain_and_install(&graph,
-                        crate::flash::arch::EXECUTION_CLASS, 1, &compiled.1.recorded(compiled.0),
+                        crate::flash::arch::EXECUTION_CLASS, 1, &compiled,
                         &[], (0, shape)) }.unwrap();
-                    (installed, compiled.1)
+                    (installed, storage)
                 };
                 let push = (storage.push_words.as_ptr(), storage.push_words.len());
-                let bound = unsafe { modelos_core::model::program::bind(installed, slot, storage, (&[], &[]), &[]) }.unwrap();
+                let bound = unsafe { modelos_core::model::program::bind(installed, slot, storage, (&[], &[]), workers) }.unwrap();
                 let _submission = unsafe { bound.submission(&mappings) }.unwrap();
                 let words = unsafe { core::slice::from_raw_parts(push.0, push.1) }.to_vec();
                 if let Some(expected) = &expected { assert_eq!(&words, expected); }

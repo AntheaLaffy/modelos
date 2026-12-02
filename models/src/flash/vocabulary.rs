@@ -28,7 +28,7 @@ use modelos_core::{
     gpu::{
         self,
         page_tables::Mapping,
-        program::{CopySlot, Sequence, Storage},
+        program::{CopySlot, Sequence},
     },
 };
 
@@ -1398,17 +1398,13 @@ impl<'image> Model<'image> {
         plans: &[GroupPlan<'_, 'a, 'image>],
         positions: Option<PositionRows<'a>>,
         registry: Registry<'a>,
-        storage: &mut Option<Storage<'a>>,
+        sequence: &mut Sequence<'_>,
         operands: &'a [&'a Mapping],
         copied: Option<&gpu::program::CoherentFlag<'_>>,
         captured: Option<(u32, &super::runtime::NativeWindowFrame<'a>)>,
-    ) -> gpu::Result<(gpu::program::Recording, Storage<'a>, Vec<CopySlot>)>
+    ) -> gpu::Result<Vec<CopySlot>>
     where 'a: 'p, 'image: 'p,
     {
-        let held = storage.as_mut().ok_or(gpu::Error::Invalid)?;
-        if held.descriptor_source.is_some() { return Err(gpu::Error::Unsupported); }
-        let mut recording = held.record(None, &[])?;
-        let sequence = &mut recording;
         if let Some(flag) = copied {
             sequence.wait_external(flag)?;
         }
@@ -1442,8 +1438,7 @@ impl<'image> Model<'image> {
                 window.record_acceptance(self, registry, sequence)?;
             }
         }
-        let recording = recording.finish()?;
-        Ok((recording, storage.take().unwrap(), copies))
+        Ok(copies)
     }
 }
 #[cfg(test)]

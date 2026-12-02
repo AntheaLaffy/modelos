@@ -245,7 +245,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         let aliases = &mut *self.template.get();
         let mut memory = aliases.take().ok_or(Error::State)?;
         let (descriptors, push, relocations) = (
-            recorded.descriptors.len(), recorded.push_words.len(), recorded.relocations.len().max(copy_slots.len()),
+            recorded.descriptors.len(), recorded.push_words.len(), recorded.relocations.len(),
         );
         if descriptors > memory.descriptors.len() || push > memory.push_words.len()
             || relocations > memory.relocations.len() {

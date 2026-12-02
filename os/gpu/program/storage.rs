@@ -36,20 +36,6 @@ impl<'a> Storage<'a> {
             .chain(self.descriptor_source)
     }
 
-    /// Borrow an unrelocated recording in this exact fixed-address slot.
-    /// Its immutable template must bind back into these same command ranges.
-    pub fn recorded(&self, recording: super::Recording) -> super::RecordedProgram<'_> {
-        super::RecordedProgram {
-            layout: super::sequence::RecordedLayout { windows: self.windows, local: self.local },
-            addresses: super::relocation::SlotAddresses::for_storage(self),
-            recording,
-            descriptors: &self.descriptor_bytes[..recording.bytes],
-            push_words: &self.push_words[..recording.words],
-            relocations: &[],
-            worker_sites: 0,
-        }
-    }
-
     /// Begin recording into owner-provided, unpublished Program storage.
     /// Declare worker flags before encoding the descriptor-upload prefix.
     pub fn record<'s>(

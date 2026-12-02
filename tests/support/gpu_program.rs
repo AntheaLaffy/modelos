@@ -261,3 +261,20 @@ pub unsafe fn submission<'a>(
         storage.signal_cpu, storage.value, mappings,
     ))
 }
+
+/// Compile through the public Sequence and seal the actual relocation trace.
+pub fn record<'a>(
+    storage: &mut Option<modelos_core::gpu::program::Storage<'a>>,
+    workers: &[&modelos_core::gpu::program::CoherentFlag<'_>],
+    emit: impl FnOnce(&mut modelos_core::gpu::program::Sequence<'_>) -> modelos_core::gpu::Result<Vec<modelos_core::gpu::program::CopySlot>>,
+) -> modelos_core::gpu::Result<(modelos_core::gpu::program::Recording, modelos_core::gpu::program::Storage<'a>, Vec<modelos_core::gpu::program::CopySlot>)> {
+    use modelos_core::gpu::program::RelocationSlot;
+    let held = storage.as_mut().unwrap();
+    let mut sites = vec![core::mem::MaybeUninit::uninit(); held.descriptor_bytes.len()/256 + held.push_words.len()/6 + 1024];
+    let mut sequence = held.record(Some(RelocationSlot::initialize(&mut sites)), workers)?;
+    let copies = emit(&mut sequence)?;
+    let recorded = sequence.finish_template()?;
+    assert!(!recorded.relocations.is_empty());
+    let recording = recorded.recording;
+    Ok((recording, storage.take().unwrap(), copies))
+}

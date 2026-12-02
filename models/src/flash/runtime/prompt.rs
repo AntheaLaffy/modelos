@@ -3,6 +3,7 @@
 //! live here: every GPU Program uses the OS composer, and a prompt chunk's
 //! routing-dependent work is its worker's (`prompt_body`).
 use super::*;
+use crate::activation::preparation::retention_error;
 use crate::flash::{
     arch::segment as S,
     expert::CpuExchange,
@@ -339,7 +340,6 @@ impl<'a> FlashSlot<'a> {
         let counter = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref())
             .map(NativeMtpFrame::counter_copy).transpose()?;
         let (copied, _) = self.prelude_copies(counter.as_ref().map_or(&[], |copy| &copy[..]))?;
-        let copied = Some(&copied);
         let pass = if round.phase == Phase::Prompt { 2 } else { usize::from(round.device_plan) };
         let context = &self.storage;
         let shape = ProgramShape {
@@ -379,10 +379,25 @@ impl<'a> FlashSlot<'a> {
         }
         let frame = self.native_execution;
         let preparation = frame.preparation();
-        let (mut commands, _) = unsafe { preparation.slot_recording_storage(&slot, context.windows, context.local) }?;
+        let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, context.windows, context.local) }?;
         commands.value = context.value;
         commands.initialize_context = context.initialize_context;
-        let mut storage = Some(commands);
+        let model = self.model;
+        let layers = if matches!(round.phase, Phase::Body | Phase::Prompt) { model.experts().layers() as usize } else { 0 };
+        let roles = model.live().roles;
+        let operands = round.operands;
+        let flags = (0..layers).flat_map(|layer| [roles.seq.va, roles.flag_a.va, roles.flag.va]
+            .map(move |va| retained_range(operands, va, 4).map(|range|
+                unsafe { CoherentFlag::after_prepare(range, layer as u32 + 1) })));
+        let captured_waits = round.captured.map(|i| model.image().graphs.get(i)).transpose()?;
+        let captured_flags = (0..captured_waits.as_ref().map_or(0, |graph| graph.waits())).map(|i| {
+            let wait = captured_waits.as_ref().unwrap().wait(i).map_err(|_| modelos_core::gpu::Error::Invalid)?;
+            Ok(unsafe { CoherentFlag::after_prepare(retained_range(operands, wait.flag, 4)?, wait.value) })
+        });
+        let workers = unsafe {
+            frame.program_workers(flags.chain(core::iter::once(Ok(copied))).chain(captured_flags))
+        }?;
+        let copied = Some(workers[3 * layers]);
         let cached = unsafe { preparation.cached((pass, shape)) };
         let mut batches = Vec::new();
         let mut copies = Vec::new();
@@ -399,12 +414,7 @@ impl<'a> FlashSlot<'a> {
             let c = self.composition;
             let registry = self.registry;
             // Group operands are recording metadata; replay only supplies table data.
-            let model = self.model;
-            let layers = if matches!(round.phase, Phase::Body | Phase::Prompt) {
-                model.experts().layers() as usize
-            } else { 0 };
-            let (roles, plan) = (model.live().roles, model.live().plan);
-            let operands = round.operands;
+            let plan = model.live().plan;
             let port = |va, bytes| retained_range(operands, va, bytes).map_err(|_| Error::Invalid);
             let table = |i: usize| port(plan.arrays[i], plan.sizes[i]);
             let tables = if layers == 0 { None } else { Some(if round.window.is_some() {
@@ -421,30 +431,15 @@ impl<'a> FlashSlot<'a> {
                     pointers: c.host(HostBuffer::GroupPointers)?,
                 }
             }) };
-            let flag = |va, layer: usize| -> Result<CoherentFlag<'a>> {
-                // The owner retains this SYS-coherent Live flag through the Step;
-                // its sole CPU producer publishes it after preparing the rows.
-                Ok(unsafe { CoherentFlag::after_prepare(port(va, 4)?, layer as u32 + 1) })
-            };
-            let mut flags: [MaybeUninit<[CoherentFlag<'a>; 3]>; MAX_LAYERS] =
-                [const { MaybeUninit::uninit() }; MAX_LAYERS];
             let mut declared: [MaybeUninit<DeclaredGroups<'a, 'a>>; MAX_LAYERS] =
                 [const { MaybeUninit::uninit() }; MAX_LAYERS];
             for l in 0..layers {
-                flags[l].write([
-                    flag(roles.seq.va, l)?,
-                    flag(roles.flag_a.va, l)?,
-                    flag(roles.flag.va, l)?,
-                ]);
                 declared[l].write(
                     unsafe { DeclaredGroups::new(model, l as u32, round.rows, tables.unwrap()) }
                         .map_err(|_| Error::Invalid)?,
                 );
             }
             // Every element below `layers` is initialized above; none needs Drop.
-            let flags = unsafe {
-                core::slice::from_raw_parts(flags.as_ptr().cast::<[CoherentFlag<'a>; 3]>(), layers)
-            };
             let declared = unsafe {
                 core::slice::from_raw_parts(declared.as_ptr().cast::<DeclaredGroups<'a, 'a>>(), layers)
             };
@@ -469,7 +464,7 @@ impl<'a> FlashSlot<'a> {
                         staged: false, sub16: true,
                     },
                 };
-                let [h, tables, x_ready] = &flags[l];
+                let [h, tables, x_ready] = workers[3*l..3*l+3] else { unreachable!() };
                 plans[l].write(GroupPlan {
                     layer: l as u32,
                     device_plan: round.device_plan,
@@ -490,6 +485,7 @@ impl<'a> FlashSlot<'a> {
             let plans = unsafe {
                 core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
             };
+            let mut sequence = commands.record(Some(relocations), workers).map_err(retention_error)?;
             let compiled = if let Some(window) = round.window {
                 (|| {
                     let roles = self.model.live().roles;
@@ -580,7 +576,7 @@ impl<'a> FlashSlot<'a> {
                         });
                     }
                     self.model.compile_graph(
-                        parts.iter().flatten(), plans, None, registry, &mut storage,
+                        parts.iter().flatten(), plans, None, registry, &mut sequence,
                         round.operands, copied, round.captured.map(|index| (index, &window)),
                     )
                 })()
@@ -617,39 +613,23 @@ impl<'a> FlashSlot<'a> {
                         plans,
                         Some(inputs.positions),
                         registry,
-                        &mut storage,
+                        &mut sequence,
                         round.operands,
                         copied,
                         None,
                     )
                 })()
-            };
-            let compiled = match compiled {
-                Ok(p) => p,
-                Err(error) => {
-                    note(
-                        b"ROLE_GRAPH_COMPOSED compile_error serial=",
-                        &[
-                            (b"", self.serial),
-                            (b" segments=", u64::from(segments)),
-                            (b" sequence=", u64::from(round.sequence)),
-                            (b" cause=", error as u64),
-                        ],
-                    );
-                    return Err(Error::Invalid);
-                }
-            };
+            }.map_err(retention_error)?;
+            let recorded = sequence.finish_template().map_err(retention_error)?;
             let passes = [modelos_core::model::graph::PassShape { id: pass as u16, rows: round.rows, segments }];
             let shapes = [modelos_core::model::graph::ShapeClass { id: crate::flash::arch::EXECUTION_CLASS, passes: &passes }];
             let graph = c.graph.with_shape_classes(&shapes);
-            let installed = unsafe { preparation.retain_and_install(&graph,
-                crate::flash::arch::EXECUTION_CLASS, segments, &compiled.1.recorded(compiled.0),
-                &compiled.2, (pass, shape)) }?;
-            storage = Some(compiled.1);
-            installed
+            unsafe { preparation.retain_and_install(&graph,
+                crate::flash::arch::EXECUTION_CLASS, segments, &recorded,
+                &compiled, (pass, shape)) }?
         };
         let bound = unsafe {
-            modelos_core::model::program::bind(installed, slot, storage.take().unwrap(), (&copies, &[]), &[])
+            modelos_core::model::program::bind(installed, slot, commands, (&copies, &[]), workers)
         }?;
         self.program = Some(bound);
         let prepared = (|| {

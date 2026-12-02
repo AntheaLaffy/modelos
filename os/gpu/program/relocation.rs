@@ -94,16 +94,6 @@ pub(super) fn retain_sites(
     worker_sites: usize,
     patch_slots: &[CopySlot],
 ) -> usize {
-    // A fixed-address recording declares only its mutable COPY operands.
-    // Its kernels, signals and external dependencies keep their Instance addresses.
-    if original.is_empty() {
-        for (port, slot) in patch_slots.iter().copied().enumerate() {
-            retained[port] = RelocationSlot(Some(RelocationSite::Copy {
-                slot, worker: None, patch: Some(port),
-            }));
-        }
-        return patch_slots.len();
-    }
     retained.copy_from_slice(original);
     // Slot-varying events stay in order even when a worker COPY is patchable.
     let mut patch_end = worker_sites;

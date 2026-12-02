@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original kernel arguments and bindings for the shared device recorder.
-//! The graph compiler returns OS Recording and Storage values; installation,
-//! submission and slot ownership belong to the OS Program binder.
+//! Graph lowering writes into the caller's OS Sequence; sealing, installation,
+//! submission and slot ownership belong to the common Program path.
 use super::Model;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::{self, program::Sequence};

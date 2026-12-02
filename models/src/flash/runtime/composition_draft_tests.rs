@@ -349,7 +349,7 @@ fn bound_e9_matches_fresh(
         let mut push = vec![0; (1 << 20) / 4];
         let mut template_descriptors = vec![0; 4 << 20];
         let mut template_push = vec![0; (1 << 20) / 4];
-        let mut template_sites = vec![core::mem::MaybeUninit::uninit(); 2];
+        let mut template_sites = vec![core::mem::MaybeUninit::uninit(); 4096];
         fn storage<'a>(areas: SlotStorage<'a>, descriptors: &'a mut [u8], push: &'a mut [u32],
             signal: &'a core::cell::UnsafeCell<u32>, windows: DriverWindows, local: LocalStorage) -> Storage<'a> {
             Storage { descriptors: areas.descriptors, descriptor_source: None, descriptor_bytes: descriptors,
@@ -363,12 +363,17 @@ fn bound_e9_matches_fresh(
             graph, layers: 0..1, segments: before.segments,
             arena: before.arena.address(), places: vocabulary::PlanPlaces::new(batch),
         };
-        let (recording, commands, ports) = model.compile_graph(&[part(before)], &[], None, registry,
-            &mut Some(storage(areas, &mut descriptors, &mut push, &signal, windows, local)), mappings, None, None).unwrap();
+        let mut commands = storage(areas, &mut descriptors, &mut push, &signal, windows, local);
+        let mut source_sites = vec![core::mem::MaybeUninit::uninit(); 4096];
+        let mut sequence = commands.record(Some(RelocationSlot::initialize(&mut source_sites)), &[]).unwrap();
+        let ports = model.compile_graph(&[part(before)], &[], None, registry,
+            &mut sequence, mappings, None, None).unwrap();
+        let recorded = sequence.finish_template().unwrap();
+        let recording = recorded.recording;
         assert_eq!(ports.len(), 2);
         let slot = slots.reserve().unwrap();
         let installed = install(TemplateKey { image: frame.object(), shape: ShapeClassId(1), pass: None, mask: before.segments },
-            &commands.recorded(recording), &ports, TemplateStorage {
+            &recorded, &ports, TemplateStorage {
                 descriptors: &mut template_descriptors, push_words: &mut template_push,
                 relocations: RelocationSlot::initialize(&mut template_sites),
             }).ok().unwrap();
@@ -378,8 +383,10 @@ fn bound_e9_matches_fresh(
         for (batch, copies) in [(after, after_copies), (before, before_copies), (after, after_copies)] {
             let mut direct_descriptors = vec![0; 4 << 20];
             let mut direct_push = vec![0; (1 << 20) / 4];
-            let direct = model.compile_graph(&[part(batch)], &[], None, registry,
-                &mut Some(storage(areas, &mut direct_descriptors, &mut direct_push, &signal, windows, local)), mappings, None, None).unwrap();
+            let direct = support::record(
+                &mut Some(storage(areas, &mut direct_descriptors, &mut direct_push, &signal, windows, local)), &[],
+                |sequence| model.compile_graph(&[part(batch)], &[], None, registry,
+                    sequence, mappings, None, None)).unwrap();
             assert_eq!(direct.0, recording);
             let bound = unsafe { bind(&installed, slots.reserve().unwrap(),
                 storage(areas, &mut descriptors, &mut push, &signal, windows, local), (copies, &[]), &[]) }.unwrap();

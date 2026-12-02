@@ -79,7 +79,7 @@ pub struct Recording {
 pub struct RecordedProgram<'a> {
     pub(super) layout: RecordedLayout,
     pub(super) addresses: SlotAddresses,
-    pub(super) recording: Recording,
+    pub recording: Recording,
     pub descriptors: &'a [u8],
     pub push_words: &'a [u32],
     pub relocations: &'a [RelocationSlot],
@@ -619,6 +619,8 @@ impl<'a> Sequence<'a> {
         self.workers
             .iter()
             .position(|declared| core::ptr::eq(*declared, flag))
+            .or_else(|| self.workers.iter().position(|declared|
+                declared.range().address() == flag.range().address() && declared.value() == flag.value()))
             .map(Some)
             .ok_or(Error::Invalid)
     }
@@ -888,14 +890,6 @@ struct Invocation {
                 relocations: &mut relocations,
             },
         );
-        let mut fixed_stage = [0; 8192];
-        let mut fixed_push = [0; 128];
-        let mut fixed_sites = [RelocationSlot::EMPTY; 1];
-        let fixed = ProgramTemplate::retain(key, &RecordedProgram {
-            relocations: &[], worker_sites: 0, ..recorded
-        }, &[copy], TemplateStorage {
-            descriptors: &mut fixed_stage, push_words: &mut fixed_push, relocations: &mut fixed_sites,
-        });
         let before = stage.0;
         let original_push = push;
 
@@ -933,16 +927,60 @@ struct Invocation {
             &original_push[23 + 9..done.words]
         );
         assert_eq!(&storage.push_words[..23], &original_push[..23]);
-        // A fixed Instance binding uses the same common manifest for COPY
-        // ports, including consecutive replays without restoring the template.
+        // COPY ports also patch consecutive replays without restoring the template.
         let mut expected = original_push;
-        for (current, bytes, source) in [(false, 4096, 0x420003000), (true, 12, 0x420000004), (true, 4096, 0x420004000)] {
-            let operands = CopyOperands { source, bytes, destination: 0x710000000 };
-            let replayed = fixed.prepare(&mut storage, (&[operands], &[]), current, &[], None).unwrap();
+        for (current, bytes, copy_source) in [(false, 4096, 0x420003000), (true, 12, 0x420000004), (true, 4096, 0x420004000)] {
+            let operands = CopyOperands { source: copy_source, bytes, destination: 0x710000000 };
+            let replayed = template.prepare(&mut storage, (&[operands], &[]), current, &[], None).unwrap();
             copy.write(operands, &mut expected);
+            upload.write(CopyOperands {
+                source: source.virtual_address(), destination: target.virtual_address(),
+                bytes: if current { 4 } else { replayed.bytes as u32 },
+            }, &mut expected);
             assert_eq!(&storage.descriptor_bytes[..replayed.bytes], &before[..replayed.bytes]);
             assert_eq!(&storage.push_words[..replayed.words], &expected[..replayed.words]);
         }
+    }
+
+    #[test]
+    fn worker_binding_preserves_declared_identity_and_resolves_reconstructed_flags() {
+        use crate::{gpu::program::{ProgramTemplate, Storage, TemplateStorage},
+            memory::{state::transfer::MappedRange, Tier}, model::graph::{ShapeClassId, TemplateKey}};
+        use core::cell::UnsafeCell;
+        let mut owner = test_support::Owner::new();
+        let commands = owner.map_in(Tier::Ram, 0x600000000, 4096);
+        let range = MappedRange::new(&commands, 1024, 4);
+        let first = unsafe { CoherentFlag::after_prepare(range, 3) };
+        let second = unsafe { CoherentFlag::after_prepare(range, 3) };
+        let reconstructed = unsafe { CoherentFlag::after_prepare(range, 3) };
+        let workers = [&first, &second];
+        let op = op();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0; 128];
+        let mut sites = [RelocationSlot::EMPTY; 16];
+        let mut sequence = Sequence::new(&mut stage.0, commands.virtual_address()+2048, &mut push,
+            &op.windows, &op.local, commands.virtual_address()+512, 91, false).unwrap()
+            .with_relocations(&mut sites, &workers).unwrap();
+        sequence.wait_external(&second).unwrap();
+        sequence.wait_external(&reconstructed).unwrap();
+        sequence.copy(0x420000000, 0x710000000, 4, None).unwrap();
+        let recorded = sequence.finish_template().unwrap();
+        let mut saved_push = [0; 128];
+        let mut saved_sites = [RelocationSlot::EMPTY; 16];
+        let template = ProgramTemplate::retain(TemplateKey { image: commands.object(),
+            shape: ShapeClassId(1), pass: None, mask: 1 }, &recorded, &[],
+            TemplateStorage { descriptors: &mut [], push_words: &mut saved_push, relocations: &mut saved_sites });
+        let new_first = unsafe { CoherentFlag::after_prepare(MappedRange::new(&commands, 1032, 4), 5) };
+        let new_second = unsafe { CoherentFlag::after_prepare(MappedRange::new(&commands, 1036, 4), 7) };
+        let workers = [&new_first, &new_second];
+        let signal_cpu = UnsafeCell::new(0);
+        let mut storage = Storage { timing: None, descriptors: MappedRange::new(&commands, 2048, 512),
+            descriptor_source: None, descriptor_bytes: &mut stage.0, push: MappedRange::new(&commands, 0, 512),
+            push_words: &mut push, signal: MappedRange::new(&commands, 512, 4), signal_cpu: &signal_cpu,
+            value: 91, windows: op.windows, local: op.local, initialize_context: false };
+        template.prepare(&mut storage, (&[], &[]), false, &workers, None).unwrap();
+        assert_eq!(&storage.push_words[..6], &launch::acquire_words(new_second.range().address(), 7, true));
+        assert_eq!(&storage.push_words[6..12], &launch::acquire_words(new_first.range().address(), 5, true));
     }
 
     #[test]

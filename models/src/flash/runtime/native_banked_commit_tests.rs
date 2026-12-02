@@ -502,13 +502,11 @@ pub(super) fn exercise(
                     };
             let preparation = native.preparation();
             let frame_slot = preparation.slots().reserve().unwrap();
-            let (mut commands, _) = unsafe { preparation.slot_recording_storage(&frame_slot, template.windows, template.local) }.unwrap();
+            let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&frame_slot, template.windows, template.local) }.unwrap();
             commands.value = template.value;
             commands.initialize_context = template.initialize_context;
-            let mut storage = Some(commands);
-            let program = model
-                .compile_graph(
-                    &[crate::flash::vocabulary::Part {
+            let mut sequence = commands.record(Some(relocations), &[]).unwrap();
+            model.compile_graph(&[crate::flash::vocabulary::Part {
                         banks: groups,
                         rows: 3,
                         graph: graph,
@@ -516,19 +514,12 @@ pub(super) fn exercise(
                         segments: segments,
                         arena: arena,
                         places: crate::flash::vocabulary::PlanPlaces::new(places),
-                    }],
-                    &[],
-                    None,
-                    crate::flash::program::Registry {
+                    }], &[], None, crate::flash::program::Registry {
                         entries: &entries,
                         functions: &functions,
-                    },
-                    &mut storage,
-                    &maps,
-                    None,
-                 None)
-                .unwrap();
-            assert_eq!(program.0.kernels, if commit { 171 } else { 29 });
+                    }, &mut sequence, &maps, None, None).unwrap();
+            let program = sequence.finish_template().unwrap();
+            assert_eq!(program.recording.kernels, if commit { 171 } else { 29 });
             if commit {
                 // The original head's final mapped readback and the real Commit
                 // suffix share one recording with GPU acceptance.
@@ -568,11 +559,7 @@ pub(super) fn exercise(
                         push_words: &mut *template.push_words,
                         ..template
                     });
-                    let compiled = model.compile_graph(
-                        &parts, &[], None,
-                        crate::flash::program::Registry { entries: &entries, functions: &functions },
-                        &mut storage, &maps, None,
-                     None).unwrap();
+                    let compiled = support::record(&mut storage, &None.into_iter().collect::<Vec<_>>(), |sequence| model.compile_graph(&parts, &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, sequence, &maps, None, None)).unwrap();
                     let address = seed.virtual_address();
                     let source = next.places(&Base,crate::flash::runtime::Stage::Head { acceptance:false }).live(0,v::NATIVE_TARGET_IDS).unwrap().0;
                     let mut prefix = Vec::new();
@@ -589,8 +576,8 @@ pub(super) fn exercise(
                 }
             }
             if commit {
-                let descriptors = (&program.1.descriptor_bytes[..program.0.bytes]).to_vec();
-                let push = (&program.1.push_words[..program.0.words]).to_vec();
+                let descriptors = program.descriptors.to_vec();
+                let push = program.push_words.to_vec();
                 let slot = frame_slot;
                 let shape = crate::flash::runtime::prompt::ProgramShape {
                     captured: None,
@@ -602,24 +589,19 @@ pub(super) fn exercise(
                 let shapes = [modelos_core::model::graph::ShapeClass { id: arch::EXECUTION_CLASS, passes: &passes }];
                 let declared = graph.with_shape_classes(&shapes);
                 let installed = unsafe { preparation.retain_and_install(&declared,
-                    arch::EXECUTION_CLASS, segments, &program.1.recorded(program.0), &[], (2, shape)) }.unwrap();
-                let mut spare = Some(program.1);
+                    arch::EXECUTION_CLASS, segments, &program, &[], (2, shape)) }.unwrap();
+                let mut spare = Some(commands);
                 let next = unsafe { native.window_rows(model, &[29, 31, 37], &[50, 51, 11], false) }.unwrap();
                 let (places, _) = unsafe { next.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
                 let records = read(&places);
                 assert_eq!(&records[..3], &[1, 0, 11]);
                 assert_eq!(&records[stride..stride + 3], &[1, 0, 50]);
-                let second = model.compile_graph(
-                    &[crate::flash::vocabulary::Part {
+                let second = support::record(&mut spare, &None.into_iter().collect::<Vec<_>>(), |sequence| model.compile_graph(&[crate::flash::vocabulary::Part {
                         banks: groups,
                         rows: 3,
                         graph, layers: 0..g.layers, segments, arena,
                         places,
-                    }],
-                    &[], None,
-                    crate::flash::program::Registry { entries: &entries, functions: &functions },
-                    &mut spare, &maps, None,
-                 None).unwrap();
+                    }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, sequence, &maps, None, None)).unwrap();
                 assert!(unsafe { support::submission(&second.1, second.0, &maps) }.is_ok());
                 let bound = unsafe { modelos_core::model::program::bind(
                     installed, slot, second.1, (&[], &[]), &[],
@@ -652,26 +634,26 @@ pub(super) fn exercise(
                 let next = unsafe { native.window_rows(model, &[29, 31], &[50, 11], false) }.unwrap();
                 let (places, short_groups) = unsafe { next.prepare_banked_commit(short_groups, &[1, 1], &Base) }.unwrap();
                 let slot = preparation.slots().reserve().unwrap();
-                let (mut commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                 commands.value = template.value;
                 commands.initialize_context = template.initialize_context;
-                let mut commands = Some(commands);
-                let short = model.compile_graph(&[v::Part {
+                let mut sequence = commands.record(Some(relocations), &[]).unwrap();
+            model.compile_graph(&[v::Part {
                     banks: short_groups, rows: 2,
                     graph, layers: 0..g.layers, segments, arena,
                     places,
-                }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },
-                    &mut commands, &maps, None, None).unwrap();
-                let short_descriptors = short.1.descriptor_bytes[..short.0.bytes].to_vec();
-                let short_push = short.1.push_words[..short.0.words].to_vec();
+                }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, &mut sequence, &maps, None, None).unwrap();
+            let short = sequence.finish_template().unwrap();
+                let short_descriptors = short.descriptors.to_vec();
+                let short_push = short.push_words.to_vec();
                 assert_ne!(short_descriptors, descriptors);
                 let short_shape = crate::flash::runtime::prompt::ProgramShape { rows: 2, ..shape };
                 let passes = [modelos_core::model::graph::PassShape { id: 2, rows: 2, segments }];
                 let shapes = [modelos_core::model::graph::ShapeClass { id: arch::EXECUTION_CLASS, passes: &passes }];
                 let declared = graph.with_shape_classes(&shapes);
                 let installed = unsafe { preparation.retain_and_install(&declared,
-                    arch::EXECUTION_CLASS, segments, &short.1.recorded(short.0), &[], (2, short_shape)) }.unwrap();
-                let bound = unsafe { modelos_core::model::program::bind(installed, slot, short.1, (&[], &[]), &[]) }.unwrap();
+                    arch::EXECUTION_CLASS, segments, &short, &[], (2, short_shape)) }.unwrap();
+                let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &[]), &[]) }.unwrap();
                 let short_id = bound.key().program;
                 assert_ne!(short_id, original_id);
                 drop(bound);
@@ -681,7 +663,7 @@ pub(super) fn exercise(
                     } else { (short_shape, short_id, &short_descriptors, &short_push) };
                     let installed = unsafe { preparation.cached((2, shape)) }.unwrap();
                     let slot = preparation.slots().reserve().unwrap();
-                    let (mut commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                    let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                     commands.value = template.value;
                     commands.initialize_context = template.initialize_context;
                     let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &[]), &[]) }.unwrap();

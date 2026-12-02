@@ -46,7 +46,7 @@ impl<'a> ProgramTemplate<'a> {
         descriptors.copy_from_slice(recorded.descriptors);
         let push_words = &mut storage.push_words[..recorded.push_words.len()];
         push_words.copy_from_slice(recorded.push_words);
-        let relocations = &mut storage.relocations[..recorded.relocations.len().max(copy_slots.len())];
+        let relocations = &mut storage.relocations[..recorded.relocations.len()];
         let patch_end = relocation::retain_sites(
             relocations, recorded.relocations, recorded.worker_sites, copy_slots,
         );
