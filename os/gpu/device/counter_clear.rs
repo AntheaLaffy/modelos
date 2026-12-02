@@ -192,7 +192,7 @@ impl Clear {
                     },
                     gated: false,
                 })?;
-                step.seal()?;
+                step.seal();
                 self.clearing = true;
             }
             if step.status() != Status::Complete {

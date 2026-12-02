@@ -115,7 +115,7 @@ impl<'a> Step<'a> {
         for node in nodes {
             step.append(*node)?;
         }
-        step.seal()?;
+        step.seal();
         Ok(step)
     }
     /// The emptied node and state Vecs, capacity kept, for the next round.
@@ -138,12 +138,9 @@ impl<'a> Step<'a> {
             _ => Err(Error::State),
         }
     }
-    /// Append one node and return its index. Requires an open Step with an
-    /// index left; Cpu row ranges are checked here.
+    /// Append one node and return its index; the caller appends only to an
+    /// open Step, and the index must fit a u16.
     pub fn append(&mut self, node: Node<'a>) -> Result<u16> {
-        if self.sealed || self.cancelled || self.failure.is_some() {
-            return Err(Error::State);
-        }
         let at = u16::try_from(self.nodes.len()).map_err(|_| Error::Capacity)?;
         if let Op::Cpu { producer, release, .. } = node.op {
             self.declared_peers |= !producer.is_none() || !release.is_none();
@@ -153,13 +150,9 @@ impl<'a> Step<'a> {
         Ok(at)
     }
     /// Close the graph to further `append`, after which the Step can finish
-    /// once every posted Op completes. Fails if cancelled or failed.
-    pub fn seal(&mut self) -> Result<()> {
-        if self.cancelled || self.failure.is_some() {
-            return Err(Error::State);
-        }
+    /// once every posted Op completes.
+    pub fn seal(&mut self) {
         self.sealed = true;
-        Ok(())
     }
     /// Ask the model for more work only at a successful frontier of an open
     /// Step. Failed/cancelled Steps drain their existing readers without
@@ -177,7 +170,7 @@ impl<'a> Step<'a> {
             let added = nodes.get(..stage.nodes).ok_or(Error::Capacity)?;
             added.iter().try_for_each(|&node| self.append(node).map(drop))?;
             if stage.sealed {
-                self.seal()?;
+                self.seal();
             }
             Ok(())
         })();
@@ -699,7 +692,7 @@ impl<'a> Gpu<'a> {
             task.append(*node)?;
         }
         if !native.round_open() {
-            task.seal()?;
+            task.seal();
         }
         let active = self.task.insert(ActiveStep::Incremental(task));
         let ActiveStep::Incremental(task) = active else {

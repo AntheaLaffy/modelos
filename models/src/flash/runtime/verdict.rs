@@ -308,7 +308,7 @@ mod tests {
                 },
             })
             .unwrap();
-            step.seal().unwrap();
+            step.seal();
             // The picks are unpublished: the owner does not post the verdict.
             assert_eq!(step.post_ready(&mut [&mut device]), Ok(0));
             assert!(!worker.run_one(&mut Kernel));

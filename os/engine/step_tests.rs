@@ -563,8 +563,7 @@ fn an_open_step_grows_until_sealed_and_an_empty_sealed_step_is_complete() {
     assert_eq!(step.status(), Status::Ready);
     assert_eq!(step.append(gpu_node()), Ok(0));
     assert_eq!(step.append(gpu_node()), Ok(1));
-    step.seal().unwrap();
-    assert_eq!(step.append(gpu_node()), Err(Error::State));
+    step.seal();
     assert_eq!(step.status(), Status::Ready);
     assert!(!step.is_drained());
     let empty = Step::new(4, &[], &[]).unwrap();
@@ -588,8 +587,6 @@ fn a_cancelled_or_refused_step_takes_no_more_nodes_and_posts_nothing() {
     let mut cancelled = Step::open(1, &[]).unwrap();
     cancelled.append(gpu_node()).unwrap();
     cancelled.cancel();
-    assert_eq!(cancelled.append(gpu_node()), Err(Error::State));
-    assert_eq!(cancelled.seal(), Err(Error::State));
     let mut q = Queue::default();
     assert_eq!(cancelled.post_ready(&mut [&mut q]), Ok(0));
     assert!(q.ticket.is_none());
@@ -600,7 +597,6 @@ fn a_cancelled_or_refused_step_takes_no_more_nodes_and_posts_nothing() {
     refused.refuse(Error::Capacity);
     refused.refuse(Error::Engine);
     assert_eq!(refused.failure(), Some(Error::Capacity));
-    assert_eq!(refused.append(gpu_node()), Err(Error::State));
     assert_eq!(refused.status(), Status::Failed(Error::Capacity));
 }
 

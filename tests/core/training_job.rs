@@ -62,7 +62,7 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
     round.append(gpu()).unwrap();
     round.append(gpu()).unwrap();
     round.append(gpu()).unwrap();
-    round.seal().unwrap();
+    round.seal();
     let mut queue = Queue(Vec::new());
     assert_eq!(round.post_ready(&mut [&mut queue]).unwrap(), 3);
     queue.0.reverse();
@@ -103,7 +103,7 @@ fn cancellation_drains_before_the_gradient_is_reclaimed() {
         .unwrap();
     let gradient = round.gradient(0).unwrap();
     round.append(gpu()).unwrap();
-    round.seal().unwrap();
+    round.seal();
     let mut queue = Queue(Vec::new());
     round.post_ready(&mut [&mut queue]).unwrap();
     round.cancel();
@@ -145,7 +145,7 @@ fn failed_admission_rolls_back_and_foreign_finish_keeps_lease() {
         .begin::<16, 16>(&mut memory, 20, Tier::Ram, 64)
         .unwrap();
     let gradient = round.gradient(0).unwrap();
-    round.seal().unwrap();
+    round.seal();
     let mut foreign = ObjectMemory::<16, 16>::new(92);
     assert_eq!(
         round.finish(&mut foreign),

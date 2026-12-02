@@ -159,8 +159,8 @@ impl<'graph, const P: usize> Round<'_, 'graph, P> {
     }
     /// Close the graph so no further Op can be appended; post and poll to
     /// drain it.
-    pub fn seal(&mut self) -> Result<()> {
-        Ok(self.step.seal()?)
+    pub fn seal(&mut self) {
+        self.step.seal();
     }
     /// Post pending Ops to the devices and return how many were accepted.
     pub fn post_ready(&mut self, devices: &mut [&mut dyn Device]) -> Result<usize> {
@@ -322,10 +322,7 @@ impl<'graph, const P: usize, const O: usize, const R: usize>
         if round.status() != Status::Ready {
             return Ok(0);
         }
-        round.seal().map_err(|error| match error {
-            Error::Graph(graph) => graph,
-            _ => crate::Error::State,
-        })?;
+        round.seal();
         let posted = round
             .post_ready(self.devices)
             .map_err(|error| match error {
@@ -408,7 +405,7 @@ mod tests {
             let mut round = job
                 .begin::<64, 8>(&mut memory, id, Tier::Ram, 1)
                 .expect("a rising id admits");
-            round.seal().expect("an empty graph seals");
+            round.seal();
             assert_eq!(
                 round.finish::<64, 8>(&mut memory).unwrap(),
                 crate::resources::Status::Complete
@@ -423,7 +420,7 @@ mod tests {
         let mut round = job
             .begin::<64, 8>(&mut memory, 3, Tier::Ram, 1)
             .expect("above the last admits");
-        round.seal().unwrap();
+        round.seal();
         round.finish::<64, 8>(&mut memory).unwrap();
         assert_eq!(job.fenced_updates(), 3);
     }

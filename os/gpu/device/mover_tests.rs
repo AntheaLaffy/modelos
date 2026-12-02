@@ -143,7 +143,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
                 gated: false,
             })
             .unwrap();
-        step.seal().unwrap();
+        step.seal();
         assert_eq!(step.post_ready(&mut [&mut disk, &mut mover]), Ok(1));
         assert!(
             mover.poll().unwrap().is_none(),

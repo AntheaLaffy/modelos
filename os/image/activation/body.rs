@@ -635,8 +635,8 @@ impl Body {
             if !self.sealed
                 && self.gpu.is_none()
                 && self.current == self.count
-                && step.seal().is_ok()
             {
+                step.seal();
                 self.sealed = true;
             }
         }
@@ -669,8 +669,8 @@ impl Body {
                 if !self.sealed
                     && self.gpu.is_none()
                     && self.current == self.count
-                    && step.seal().is_ok()
                 {
+                    step.seal();
                     self.sealed = true;
                 }
             }
@@ -1509,7 +1509,7 @@ impl Body {
     /// Close this Step to further nodes: the joined stage's last node is in.
     pub(crate) fn seal_gpu(&mut self) -> Result<()> {
         if !self.sealed {
-            self.step.as_mut().ok_or(Error::State)?.seal()?;
+            self.step.as_mut().ok_or(Error::State)?.seal();
             self.sealed = true;
         }
         Ok(())

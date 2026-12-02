@@ -91,13 +91,12 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         j.plan = Some(plan);
         // The reservation lives in this pinned metadata through the Step.
         let plan = &*(j.plan.as_ref().unwrap() as *const Move);
-        let queued = step
-            .append(Node {
-                device: 0,
-                op: Op::Move { plan },
-                gated: false,
-            })
-            .and_then(|_| step.seal());
+        let queued = step.append(Node {
+            device: 0,
+            op: Op::Move { plan },
+            gated: false,
+        });
+        step.seal();
         j.step = Some(step);
         if queued.is_err() {
             j.status = MoveStatus::DeviceFault;
