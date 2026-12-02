@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     qwen3::{native::metadata::KvAssignment, program::InputUpload},
-    qwen3_5::{self, forward::{Round, Wave}, rounds::Rounds, speculation::Speculation, workspace::Buffer},
+    qwen3_5::{self, forward::Wave, rounds::Rounds, speculation::Speculation, workspace::Buffer},
 };
 use crate::activation::preparation::StepStorage;
 use core::{
@@ -195,7 +195,6 @@ struct Flight<'a> {
     receipt: &'a [UnsafeCell<i64>],
     copy: Option<WorkerCopy<'a, 'a>>,
     operands: *mut CopyOperands,
-    max_copies: usize,
     /// Each peer's selection is done once `asked` is 1; its declared Move then copies.
     asked: [AtomicU32; 2 * ROWS],
     moves: [Move; 2 * ROWS],
@@ -291,23 +290,15 @@ impl<'a> Flight<'a> {
         } else {
             self.round.previous.ok_or(Error::State)?
         };
-        let Round::Draft { hidden, .. } = draft.round else {
-            return Err(Error::State);
-        };
+        let hidden = draft.scratch.get(Buffer::Hidden).map_err(invalid)?;
         self.round.previous = Some(
-            draft
-                .scratch
-                .get(Buffer::Hidden)
-                .map_err(invalid)?
-                .sub(
-                    u64::from(count - 1) * self.rounds.geometry().hidden_row_bytes(),
-                    self.rounds.geometry().hidden_row_bytes(),
-                )
-                .map_err(invalid)?,
+            hidden.sub(
+                u64::from(count - 1) * self.rounds.geometry().hidden_row_bytes(),
+                self.rounds.geometry().hidden_row_bytes(),
+            ).map_err(invalid)?,
         );
         let mut copies = 0;
         let operands = self.operands;
-        let maximum = self.max_copies;
         let mut append = |command: qwen3_5::commands::Command<'_>| -> gpu::Result<()> {
             let qwen3_5::commands::Command::Copy {
                 source,
@@ -317,9 +308,6 @@ impl<'a> Flight<'a> {
             else {
                 return Err(gpu::Error::Invalid);
             };
-            if copies == maximum {
-                return Err(gpu::Error::Bounds);
-            }
             unsafe {
                 operands.add(copies).write(CopyOperands {
                     source,
@@ -860,7 +848,6 @@ impl<'a> Native<'a> {
             receipt,
             copy,
             operands: extra_cpu.add(layout.operands).cast(),
-            max_copies,
             asked: [const { AtomicU32::new(0) }; 2 * ROWS],
             moves: [const { Move::EMPTY }; 2 * ROWS],
             stages,

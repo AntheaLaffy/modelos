@@ -74,3 +74,7 @@ the exact owned prompt. The full producing Version remains frozen through
 SAVE; RESTORE projects a fresh target's own private slot addresses. The Engine
 now wires these ports to its original RAM transfer/Step and radix service.
 Physical RAM reuse and disk tier remain separately qualified in job records.
+
+MTP COPY lists use the Step's charged geometry: at most two copies per GDN
+layer, one accepted-hidden promotion and one draft-input copy. The peer reads
+the draft's existing Hidden workspace directly.

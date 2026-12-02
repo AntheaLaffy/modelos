@@ -2,6 +2,7 @@
 //! Original hybrid metadata and Memory reservations; no GPU execution.
 extern crate std;
 use super::*;
+use crate::qwen3_5::forward::Round;
 use self::std::{vec, vec::Vec};
 use modelos_core::{
     image::{MappedPart, NativeBinding},
@@ -123,6 +124,42 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     assert_eq!(word(ids, 123, 4), 224);
     assert_eq!(word(ids, 124, 4), 555);
     drop(draft);
+    // Drive the actual Step payload's metadata/COPY selection. No device
+    // completion is synthesized.
+    let target = unsafe { rounds.prepare(&batch, &[], &assignments, 1,
+        whole(&output).head((ROWS * 8) as u64).unwrap(),
+        Some(qwen3_5::metadata::Verification { tokens: &[100, 101, 102], previous: &[None] }), None,
+    ) }.unwrap();
+    let target_hidden = target.scratch.get(Buffer::MtpTarget).unwrap();
+    drop(target);
+    let output_cells: Vec<_> = (0..3 * ROWS).map(|_| UnsafeCell::new(0i64)).collect();
+    let receipt = [UnsafeCell::new(0)];
+    for (samples, keep) in [([999, 102, 103], 1), ([101, 999, 103], 2), ([101, 102, 103], 3)] {
+        r.work[0] = work;
+        r.phase = Phase::Decode;
+        r.keep[0] = 3;
+        r.target = Some(target_hidden);
+        r.states[0] = Speculation { drafts_at: 4, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY };
+        for (cell, token) in output_cells.iter().zip(samples) {
+            unsafe { *cell.get() = i64::from(token) };
+        }
+        let mut copies = vec![CopyOperands { source: 0, destination: 0, bytes: 0 }; 1024];
+        let mut flight = Flight {
+            round: r, rounds, output: &output_cells, output_range: whole(&output), receipt: &receipt,
+            copy: None, operands: copies.as_mut_ptr(),
+            asked: [const { AtomicU32::new(0) }; 2 * ROWS],
+            moves: [const { Move::EMPTY }; 2 * ROWS],
+            stages: [Pass::Target; 1 + 2 * ROWS], stage_count: 2,
+        };
+        flight.stages[1] = Pass::Prime(0);
+        let count = flight.data(0).unwrap();
+        assert_eq!(flight.round.keep[0], keep);
+        assert_eq!(unsafe { *receipt[0].get() }, i64::from(flight.round.next[0]));
+        assert_eq!(copies.iter().position(|copy| copy.bytes == 0), Some(count));
+        let maximum = 2 * rounds.geometry().layer_counts()[0] as usize + 2;
+        assert_eq!(count, if keep == 1 { 1 } else { maximum });
+        r = flight.round;
+    }
     drop(r);
     drop(assignments);
     pool.release(&mut owner.memory, lease).ok().unwrap();
