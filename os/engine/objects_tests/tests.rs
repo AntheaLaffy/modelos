@@ -307,16 +307,18 @@ fn continuous_batch_refills_while_an_older_request_decodes() {
         c.admit(admission(id, 1), &[2; 4]).unwrap();
     }
     assert_eq!(c.accounting().live, 16);
-    assert_eq!(drive_step(&mut c, &mut events), Ok(15)); // admit into the running service
-    for e in events.iter().flatten() {
+    let emitted = drive_step(&mut c, &mut events).unwrap();
+    assert_eq!(emitted, 15); // admit into the running service
+    for e in events[..emitted].iter().flatten() {
         c.acknowledge(e.session, e.handle, 2).unwrap();
     }
-    assert_eq!(drive_step(&mut c, &mut events), Ok(16)); // newcomers join the older decoder
-    assert!(events
+    let emitted = drive_step(&mut c, &mut events).unwrap();
+    assert_eq!(emitted, 16); // newcomers join the older decoder
+    assert!(events[..emitted]
         .iter()
         .flatten()
         .any(|e| e.handle == h && e.sequence == 3));
-    for e in events.iter().flatten() {
+    for e in events[..emitted].iter().flatten() {
         c.acknowledge(e.session, e.handle, 3).unwrap();
         if e.terminal {
             c.acknowledge(e.session, e.handle, 3).unwrap();

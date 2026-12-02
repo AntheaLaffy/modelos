@@ -1841,6 +1841,7 @@ impl<'a> Instance<'a> {
         Ok(true)
     }
     /// Poll once, returning None while compute or snapshot copies own this Step.
+    /// Only the returned event prefix is written; the remaining slots are untouched.
     pub fn poll_step(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>> {
         if events.len()
             < self
@@ -1849,7 +1850,6 @@ impl<'a> Instance<'a> {
         {
             return Err(Error::Capacity);
         }
-        events.fill(None);
         self.refresh_prefix_charge()?;
         self.poll_prefix_restores()?;
         let Some(mut flight) = self.flight else {

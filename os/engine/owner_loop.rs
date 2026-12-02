@@ -486,34 +486,19 @@ pub fn post_ranked(
 #[cfg(test)]
 #[path = "owner_loop_tests.rs"]
 mod tests;
-/// Order the events a pass collected and pack them to the front, so a caller
-/// writes them in the order the model made them. `slots` is the pass's own
-/// storage; anything past the last event is set back to `None`. Stable
-/// insertion order keeps equal request/sequence events together without allocation.
-pub fn order_events(slots: &mut [Option<Event>]) -> usize {
-    let mut written = 0usize;
-    for at in 0..slots.len() {
-        if let Some(event) = slots[at] {
-            slots[written] = Some(event);
-            if written != at {
-                slots[at] = None;
-            }
-            written += 1;
-        }
-    }
-    slots[written..].fill(None);
+/// Stably order the contiguous event prefix collected by the pass, without allocation.
+fn order_events(slots: &mut [Option<Event>]) {
     let key = |event: &Option<Event>| {
-        let event = event.as_ref().expect("packed above");
+        let event = event.as_ref().unwrap();
         (event.request, event.sequence)
     };
-    for at in 1..written {
+    for at in 1..slots.len() {
         let mut cursor = at;
         while cursor > 0 && key(&slots[cursor - 1]) > key(&slots[cursor]) {
             slots.swap(cursor - 1, cursor);
             cursor -= 1;
         }
     }
-    written
 }
 
 /// Admit one decoded request, sizing it through the policy hooks. A body is

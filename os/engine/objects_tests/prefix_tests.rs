@@ -62,9 +62,11 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 4);
     c.acknowledge(1, h, 0).unwrap();
     let steps = c.knobs.steps.borrow().len();
+    let previous = events[0].unwrap();
     for _ in 0..3 {
         assert_eq!(c.poll_step(&mut events), Ok(None));
-        assert!(events.iter().all(Option::is_none));
+        assert_eq!(events[0].unwrap().handle, previous.handle);
+        assert_eq!(events[0].unwrap().sequence, previous.sequence);
         // The next Step waits for the copy, which reads this Step's state.
         assert!(c.step_in_flight());
         assert_eq!(c.submit_step(), Err(Error::State));

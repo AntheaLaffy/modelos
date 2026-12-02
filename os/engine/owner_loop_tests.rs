@@ -75,6 +75,28 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     .unwrap();
     assert_eq!((second.polled, second.events), (1, 1));
     assert!(events[0].is_some());
+    let third = pass(
+        &mut candidates,
+        &mut refs(&mut held),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted,
+        &mut 0,
+        160,
+    ).unwrap();
+    assert_eq!(third.events, 1);
+    assert!(events[0].unwrap().terminal);
+    let fourth = pass(
+        &mut candidates,
+        &mut refs(&mut held),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted,
+        &mut 0,
+        190,
+    ).unwrap();
+    assert_eq!(fourth.events, 0);
+    assert!(events.iter().all(Option::is_none));
 }
 
 #[test]
@@ -238,21 +260,26 @@ fn event(request: u32, sequence: u32) -> Option<Event> {
 }
 
 #[test]
-fn events_are_packed_to_the_front_and_ordered_by_request_then_sequence() {
-    let mut slots = [None, event(2, 1), None, event(1, 5), event(2, 0), event(1, 4), None];
-    assert_eq!(order_events(&mut slots), 4);
-    let order: std::vec::Vec<_> = slots[..4]
+fn collected_events_are_stably_ordered_by_request_then_sequence() {
+    let mut earlier = event(1, 4).unwrap();
+    earlier.token = 7;
+    let mut later = earlier;
+    later.token = 8;
+    let mut slots = [event(2, 1), event(1, 5), Some(earlier), event(2, 0), Some(later), event(9, 9)];
+    order_events(&mut slots[..5]);
+    let order: std::vec::Vec<_> = slots[..5]
         .iter()
         .map(|slot| {
             let slot = slot.unwrap();
             (slot.request, slot.sequence)
         })
         .collect();
-    assert_eq!(order, [(1, 4), (1, 5), (2, 0), (2, 1)]);
-    assert!(slots[4..].iter().all(Option::is_none));
+    assert_eq!(order, [(1, 4), (1, 4), (1, 5), (2, 0), (2, 1)]);
+    assert_eq!((slots[0].unwrap().token, slots[1].unwrap().token), (7, 8));
+    assert_eq!(slots[5].unwrap().request, 9);
     // Nothing collected is nothing written.
-    let mut empty = [None; 3];
-    assert_eq!(order_events(&mut empty), 0);
+    order_events(&mut slots[..0]);
+    assert_eq!(slots[0].unwrap().token, 7);
 }
 
 #[test]
@@ -384,8 +411,9 @@ fn post_and_poll_move_one_instance_a_step_at_a_time() {
     let mut idle = served();
     assert_eq!(post(&mut idle, 100).unwrap(), 0);
     assert!(!idle.step_in_flight());
-    let mut events = [None; EVENTS];
+    let mut events = [event(99, 9); EVENTS];
     assert_eq!(poll(&mut idle, &mut events, 100).unwrap(), 0);
+    assert!(events.iter().all(|e| e.unwrap().request == 99));
 
     let mut busy = serving(2);
     assert_eq!(post(&mut busy, 100).unwrap(), 1);
@@ -394,7 +422,8 @@ fn post_and_poll_move_one_instance_a_step_at_a_time() {
     assert_eq!(post(&mut busy, 110).unwrap(), 0);
     let count = poll(&mut busy, &mut events, 130).unwrap();
     assert_eq!(count, 1);
-    assert!(events[0].is_some());
+    assert_eq!(events[0].unwrap().request, 1);
+    assert!(events[count..].iter().all(|e| e.unwrap().request == 99));
     assert!(!busy.step_in_flight());
 }
 
