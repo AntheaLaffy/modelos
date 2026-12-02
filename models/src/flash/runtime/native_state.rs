@@ -2,48 +2,29 @@
 //! Native state continuation on the existing open Step and Memory transfer path.
 use super::*;
 use modelos_core::log::trace;
-use modelos_core::memory::state::{self, transfer::Direction, Commit};
+use modelos_core::memory::state::{self, Commit};
 
 impl<'a> FlashSlot<'a> {
-    pub(in crate::flash::runtime) fn native_begin_state(
-        &mut self,
-        r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let frame = self.native_execution;
-        if let Some(saved) = frame.saved() {
-            r.copied = unsafe {
-                frame.recovery_copies(
-                    self.model,
-                    self.state_bank(saved.bank as usize).ok_or(Error::State)?,
-                    saved.version.position,
-                    Direction::Restore,
-                    &mut r.copies,
-                )
-            }?;
-            r.phase = Phase::NativeRestore;
-            return self.prompt_program(r, nodes);
-        }
-        self.native_bank_state(r, nodes)
-    }
-    /// A bank's state before the body: a reset bank's zeroing copies, then
-    /// the save of what the bank holds, each a copy-only Program.
+    /// The Step owns each selected bank until Commit rebinds its Request.
     pub(super) fn native_bank_state(
         &mut self,
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        if !r.reset {
-            return self.native_save(r, nodes);
+        let work = r.banked.as_ref().map_or(r.batch[0], |p| p.groups[p.cursor].unwrap().work);
+        if let Ok(index) = self.slot(work) {
+            self.requests[index].as_mut().unwrap().bank = None;
         }
-        // CPU in-place reset is deferred until the old recovery completed too.
+        if !r.reset {
+            return self.native_state_ready(r, nodes);
+        }
         let frame = self.native_execution;
         frame.history().truncate(r.bank as u32, 0);
         unsafe { frame.version_record(r.bank as u32).write(Version::default()) };
         r.reset_at = 0;
         self.native_reset(r, nodes)
     }
-    /// The next bounded prefix of the reset copies; the save once none is left.
+    /// Initialize metadata only after every bounded reset COPY has fenced.
     pub(super) fn native_reset(
         &mut self,
         r: &mut PromptRound<'a>,
@@ -52,68 +33,35 @@ impl<'a> FlashSlot<'a> {
         r.copied = self.native_execution
             .reset_copies(self.model, r.bank as u32, r.reset_at, &mut r.copies)?;
         if r.copied == 0 {
-            return self.native_save(r, nodes);
+            unsafe { state::initialize(self.native_execution.version_record(r.bank as u32)) };
+            return self.native_state_ready(r, nodes);
         }
         r.reset_at += r.copied;
         r.phase = Phase::NativeReset;
         self.prompt_program(r, nodes)
     }
-    pub(in crate::flash::runtime) fn native_restored(
+    fn native_state_ready(
         &mut self,
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let frame = self.native_execution;
-        let saved = frame.saved().ok_or(Error::State)?;
-        // Exact restore Program reclaimed at entry; metadata follows its fence.
-        unsafe { frame.restore_version_after_fence(saved.bank) }?;
-        self.native_begin_state(r, nodes)
-    }
-    pub(in crate::flash::runtime) fn native_save(
-        &mut self,
-        r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let frame = self.native_execution;
-        let record = unsafe { frame.version_record(r.bank as u32) };
-        if r.reset && unsafe { state::initialize(record) } != 0 {
-            return Err(Error::Invalid);
-        }
-        let version = unsafe { record.read() }
-            .checkpoint()
-            .map_err(|_| Error::State)?;
-        r.copied = unsafe {
-            frame.recovery_copies(
-                self.model,
-                self.state_bank(r.bank).ok_or(Error::State)?,
-                version.position,
-                Direction::Save,
-                &mut r.copies,
-            )
-        }?;
-        r.phase = Phase::NativeSave;
-        self.prompt_program(r, nodes)
-    }
-    pub(in crate::flash::runtime) fn native_saved(
-        &mut self,
-        r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        if r.banked.is_some() {
-            return self.native_batch_saved(r, nodes);
-        }
-        let frame = self.native_execution;
-        let version = unsafe { frame.version_record(r.bank as u32).read() };
-        version.checkpoint().map_err(|_| Error::State)?;
-        // Keep the real saved payload until publication OR a later restore.
-        frame.remember(r.bank as u32, version);
-        // The body's Program carries PRELUDE, which binds the round's
-        // copies; the save copies already ran.
         r.copied = 0;
-        if r.window.is_some() {
-            return self.native_body(r, nodes);
+        if let Some(mut plan) = r.banked {
+            plan.cursor += 1;
+            if plan.cursor < plan.count {
+                plan.select(r, plan.cursor);
+                r.banked = Some(plan);
+                return self.native_bank_state(r, nodes);
+            }
+            plan.cursor = 0;
+            plan.select(r, 0);
+            r.banked = Some(plan);
         }
-        self.prompt_body(r, nodes)
+        if r.window.is_some() {
+            self.native_body(r, nodes)
+        } else {
+            self.prompt_body(r, nodes)
+        }
     }
 }
 
@@ -152,7 +100,6 @@ impl FlashSlot<'_> {
             groups[0] = Some(Group {
                 work: r.batch[0],
                 index: 0,
-                request: r.request,
                 bank: r.bank,
                 first: 0,
                 rows: keep,
@@ -264,8 +211,6 @@ impl FlashSlot<'_> {
                     .map_or(0, |tail| tail.generated as usize);
                 request.drafts_at = end as u32;
             }
-            frame.release_saved(group.bank as u32);
-            // Recovery releases its bank before the public Version is traced.
             if trace::ON {
                 if let Some(version) = frame.version(group.bank as u32) {
                     trace::positions(

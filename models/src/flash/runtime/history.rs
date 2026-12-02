@@ -129,7 +129,6 @@ impl super::FlashSlot<'_> {
         let bank = request.bank.ok_or(Error::Capacity)? as u32;
         let version = frame.version(bank).ok_or(Error::Capacity)?;
         if version.position == 0
-            || frame.saved_for(bank).is_some()
             || matches!(copy, StateCopy::SavePrefix(n) if u64::from(n) != version.position)
         {
             return Err(Error::Capacity);

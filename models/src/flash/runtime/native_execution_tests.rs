@@ -4,7 +4,8 @@ use super::*;
 use modelos_core::gpu::page_tables::Mapping;
 use crate::flash;
 use crate::flash::state;
-use modelos_core::image::Part;
+use modelos_core::image::{BankBinding, Part};
+use modelos_core::memory::state::transfer::{CopyPlan, Direction};
 use modelos_core::memory::{Kind, Range, Tier};
 use std::{
     alloc::{alloc, dealloc},
@@ -142,8 +143,9 @@ with patch.object(flash_image,'directory',configured):
         slot.release(work(4)).unwrap();
         drop(slot);
         let native=frame;
-        // Each selected bank has its own real transfer regions and snapshot
-        // extent. Payload bytes and device completion remain unexecuted here.
+        // Store SAVE/RESTORE still projects each bank into actual transfer
+        // regions. Snapshot storage belongs to Store, outside the runtime frame;
+        // payload bytes and device completion remain unexecuted here.
         let state_layout=crate::flash::state::allocation::StateLayout::for_model(&model).unwrap();
         let state_cpu=unsafe { alloc(state_layout.metadata) };assert!(!state_cpu.is_null());
         owner.memory.add_range(Tier::Ram,Range {address:state_cpu as u64,bytes:state_layout.metadata.size() as u64}).unwrap();
@@ -159,46 +161,31 @@ with patch.object(flash_image,'directory',configured):
         let banks:Vec<_>=(0..2).map(|bank| unsafe {
             BankBinding::after_activation(model.slot_schema(bank).unwrap(),&maps)
         }).collect();
-        let snapshots:Vec<_>=(0..2).map(|bank|native.recovery_range_for(bank).unwrap()).collect();
-        assert_eq!(native.recovery_range_for(0).unwrap().address(),snapshots[0].address());
-        assert!(native.recovery_range_for(2).is_err());
+        let (count,payload)=model.running_space().unwrap();
+        let snapshots:Vec<_>=(0u32..2).map(|bank|
+            owner.map(0xb800000000 + u64::from(bank) * payload.next_multiple_of(4096),payload.next_multiple_of(4096))).collect();
+        let mut regions=vec![Region::default();count as usize];
         for (bank,snapshot) in banks.iter().zip(&snapshots) {
-            assert_eq!(snapshot.bytes(),layout.recovery.bytes);
             for direction in [Direction::Save,Direction::Restore] {
-                let plan=unsafe { native.recovery_plan(&model,bank,3,direction) }.unwrap();
+                let plan=CopyPlan::new(model.bank_regions(3,bank,&mut regions).unwrap(),full(snapshot),direction).unwrap();
                 assert_eq!(plan.copy_count(),if direction==Direction::Save {38}else{50});
-                let payload=snapshot.address()+layout.recovery.payload;
                 let mut copies:Vec<_>=(0..plan.copy_count()).map(|_|gpu::program::CopyOperands {source:0,destination:0,bytes:0,}).collect();
                 plan.descriptors(&mut copies);
                 for descriptor in copies {
                     let address=if direction==Direction::Save {descriptor.destination}else{descriptor.source};
-                    assert!(payload<=address && address+u64::from(descriptor.bytes)<=payload+layout.recovery.space.payload_bytes);
+                    assert!(snapshot.virtual_address()<=address && address+u64::from(descriptor.bytes)<=snapshot.virtual_address()+payload);
                 }
             }
         }
+        for snapshot in snapshots { owner.retire(snapshot); }
         let first=unsafe { native.version_record(0).read() };
         let second_record=unsafe { native.version_record(1) };
-        assert_eq!(unsafe { modelos_core::memory::state::initialize(second_record) },0);
-        let second=unsafe { second_record.read() };
-        native.history().append(0,&expected);
-        native.history().append(0,&[45,46]);
-        native.history().append(1,&[77]);
-        native.remember(0,first);native.remember(1,second);
-        assert!(native.version(0).is_none() && native.version(1).is_none());
-        assert_eq!(native.saved_for(0).unwrap().version,first);
-        assert_eq!(native.saved_for(1).unwrap().version,second);
-        unsafe { native.restore_version_after_fence(0) }.unwrap();
+        unsafe { modelos_core::memory::state::initialize(second_record) };
         assert_eq!(native.version(0),Some(first));
+        assert!(native.version(1).is_none(), "an empty initialized bank publishes no prefix");
+        native.history().append(0,&expected);
         assert_eq!(native.history().tokens(0),expected);
-        assert!(native.version(1).is_none());
-        assert_eq!(native.saved().unwrap().bank,1);
-        assert!(unsafe { native.restore_version_after_fence(2) }.is_err());
-        unsafe { second_record.write(Version::default()); }
-        unsafe { native.restore_version_after_fence(1) }.unwrap();
-        assert_eq!(unsafe { second_record.read() }, second);
-        assert!(native.version(1).is_none(), "restoring an empty bank publishes no prefix");
         assert!(native.history().tokens(1).is_empty());
-        assert!(native.saved().is_none());
         banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);
         crate::flash::runtime::prompt::native_batch::tests::exercise(&model,&native,&banks,&maps,cpu,full(&host),full(&device));
         unsafe { drop(std::boxed::Box::from_raw(frame_owner)) };

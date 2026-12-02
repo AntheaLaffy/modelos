@@ -6,7 +6,6 @@ use super::*;
 pub(super) struct Group {
     pub work: Work,
     pub index: usize,
-    pub request: usize,
     pub bank: usize,
     pub first: u32,
     pub rows: u32,
@@ -30,7 +29,6 @@ pub(in crate::flash::runtime) struct NativeBatch {
 impl NativeBatch {
     pub(super) fn select(&self, r: &mut PromptRound<'_>, index: usize) {
         let g = self.groups[index].unwrap();
-        r.request = g.request;
         r.bank = g.bank;
         r.position = g.work.position;
         r.reset = g.reset;
@@ -128,7 +126,6 @@ impl<'a> FlashSlot<'a> {
             plan.groups[plan.count] = Some(Group {
                 work,
                 index,
-                request,
                 bank,
                 first,
                 rows,
@@ -143,30 +140,6 @@ impl<'a> FlashSlot<'a> {
             plan.count += 1;
         }
         Ok((plan.count != 0).then_some(plan))
-    }
-
-    pub(super) fn native_batch_saved(
-        &mut self,
-        r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let frame = self.native_execution;
-        let mut plan = r.banked.ok_or(Error::State)?;
-        let group = plan.groups[plan.cursor].unwrap();
-        let version = unsafe { frame.version_record(group.bank as u32).read() };
-        version.checkpoint().map_err(|_| Error::State)?;
-        frame.remember(group.bank as u32, version);
-        plan.cursor += 1;
-        if plan.cursor < plan.count {
-            plan.select(r, plan.cursor);
-            r.banked = Some(plan);
-            return self.native_bank_state(r, nodes);
-        }
-        plan.cursor = 0;
-        plan.select(r, 0);
-        r.banked = Some(plan);
-        r.copied = 0;
-        self.native_body(r, nodes)
     }
 }
 

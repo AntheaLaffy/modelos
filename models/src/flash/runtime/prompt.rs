@@ -23,8 +23,6 @@ enum Phase {
     /// A window's prelude, every layer, PLE and head in one Program, beside
     /// the walk.
     Body,
-    NativeRestore,
-    NativeSave,
     /// A prompt chunk and every E-9 batch in one Program beside its worker.
     Prompt,
     NativeReset,
@@ -45,7 +43,6 @@ pub(super) struct PromptRound<'a> {
     banked: Option<native_batch::NativeBatch>,
     device_plan: bool,
     operands: &'a [&'a Mapping],
-    request: usize,
     bank: usize,
     rows: u32,
     position: u32,
@@ -285,7 +282,6 @@ impl<'a> FlashSlot<'a> {
                     c.join_bank().layer(layer).strategy == modelos_core::model::join::Strategy::Resident
                 }),
             operands,
-            request,
             bank,
             rows,
             position: work.position,
@@ -310,7 +306,7 @@ impl<'a> FlashSlot<'a> {
         unsafe { filler.start_prompt_inputs(ple.0, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
         let stage = self.prepare_prompt_program(&mut r, slot)
-            .and_then(|()| self.native_begin_state(&mut r, nodes));
+            .and_then(|()| self.native_bank_state(&mut r, nodes));
         match stage {
             Ok(stage) => {
                 self.native = Some(r);
@@ -706,7 +702,7 @@ impl<'a> FlashSlot<'a> {
         } else { &round.copies[..round.copied] };
         let count = copies.len();
         let (_, copy_plan) = self.prelude_copies(copies)?;
-        if matches!(round.phase, Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset) {
+        if round.phase == Phase::NativeReset {
             return node(nodes, 2, Op::Move { plan: unsafe { &*copy_plan } });
         }
         let key = self.program.as_ref().unwrap().key();
@@ -730,9 +726,7 @@ impl<'a> FlashSlot<'a> {
         let phase = r.phase;
         let result = (|| {
             match r.phase {
-                Phase::NativeRestore => self.native_restored(&mut r, nodes),
                 Phase::NativeReset => self.native_reset(&mut r, nodes),
-                Phase::NativeSave => self.native_saved(&mut r, nodes),
                 Phase::Body | Phase::Prompt => Ok(RoundStage::COMPLETE),
             }
         })();

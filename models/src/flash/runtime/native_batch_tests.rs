@@ -17,7 +17,6 @@ fn round<'a>(
         banked: Some(plan),
         device_plan: false,
         operands,
-        request: g.request,
         bank: g.bank,
         rows: plan.rows,
         position: g.work.position,
@@ -118,9 +117,8 @@ pub(in crate::flash::runtime) fn exercise(
         let record = unsafe { frame.version_record(bank) };
         assert_eq!(unsafe { state::initialize(record) }, 0);
         assert!(frame.version(bank).is_none(), "empty initialization is not publication");
-        frame.remember(bank, unsafe { record.read() });
     }
-    let first = frame.saved_for(0).unwrap().version;
+    let first = unsafe { frame.version_record(0).read() };
     // Ready-phase fixture supplies frozen head IDs only, never model output
     // arithmetic or transport. Existing ABI tests cover physical Commit Calls.
     let target = unsafe { window.target_tokens(model.image().description().vocab) };
@@ -159,9 +157,10 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(output, [0xdeadbeef; 2]);
     let frame = slot.native_execution;
     assert_eq!(unsafe { frame.version_record(0).read() }, first);
-    assert!(frame.saved_for(0).is_some() && frame.saved_for(1).is_some());
+    assert!(slot.requests.iter().flatten().all(|r| r.bank.is_none()));
     let window = slot.native.as_ref().unwrap().window.as_ref().unwrap();
     sample(window, cpu, host_va, &[101, 102, 103]);
+    let window = *window;
     slot.publish_native_batch(&mut output).unwrap();
     assert_eq!(output, [13, 22]);
     assert_eq!(slot.version(works[0]).unwrap().position, 2);
@@ -169,11 +168,25 @@ pub(in crate::flash::runtime) fn exercise(
     let frame = slot.native_execution;
     assert_eq!(frame.version(0).unwrap().history, [11, 12]);
     assert_eq!(frame.version(1).unwrap().history, [-1, 21]);
-    assert!(frame.saved().is_none());
     slot.native = None;
 
     assert_eq!(frame.history().tokens(0), &[11, 12]);
     assert_eq!(frame.history().tokens(1), &[21]);
+
+    // Already initialized banks proceed straight to the body, without a SAVE
+    // Move. Preparation hands both bank associations to the Step; the public
+    // Requests remain unpublished if the hardware-bound body cannot prepare.
+    let mut continuing = plan;
+    for group in continuing.groups.iter_mut().flatten() { group.reset = false; }
+    let mut continuing = round(&works, maps, continuing, window);
+    let mut boundary = [Node { device: 0, op: Op::Gpu { program: 0, segment: 0, bindings: 0 }, after: 0 }; 2];
+    assert_eq!(slot.native_bank_state(&mut continuing, &mut boundary), Err(Error::Invalid));
+    assert_eq!(continuing.copied, 0);
+    for (index, work) in works.iter().enumerate() {
+        assert_eq!(slot.requests[index].as_ref().unwrap().bank, None);
+        assert_eq!(slot.committed_output(*work), Ok(None));
+        slot.requests[index].as_mut().unwrap().bank = Some(index);
+    }
 
     // Lookup drafts are extra target rows in a solo window; the same request
     // in a slots round consumes just its next input. Neither plan publishes it.
@@ -290,7 +303,7 @@ pub(in crate::flash::runtime) fn exercise(
             .unwrap();
     assert!(!window.self_commits());
     sample(&window, cpu, host_va, &[777]);
-    frame.remember(1, frame.version(1).unwrap());
+    slot.requests[1].as_mut().unwrap().bank = None;
     slot.native = Some(round(&mixed, maps, plan, window));
     slot.release(mixed[1]).unwrap();
     let replacement = Work {
@@ -316,22 +329,21 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(slot.version(replacement).unwrap().position, 0);
     assert_eq!(new.bank, None);
     assert_eq!(&new.prompt[..3], &[91, 92, 93]);
-    assert!(frame.saved().is_none());
     slot.native = None;
 
     // A SAVE takes the Request's own bank at its committed Version; a prefix
-    // save must name exactly that position, and a bank whose recovery frame
-    // is still held, or a Request with no bank, has nothing to save.
+    // save must name exactly that position. A Request whose bank belongs
+    // to the in-flight Step has nothing to save until successful Commit.
     let held = frame.version(0).unwrap();
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::Save), Ok(0));
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::SavePrefix(held.position as u32)), Ok(0));
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::SavePrefix(1)), Err(Error::Capacity));
     let layout = slot.checkpoint_layout(works[0], StateCopy::Save).unwrap().unwrap();
     assert_eq!((layout.version, layout.frozen), (held, held));
-    frame.remember(0, held);
+    slot.requests[0].as_mut().unwrap().bank = None;
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::Save), Err(Error::Capacity));
     assert_eq!(slot.checkpoint_layout(works[0], StateCopy::Save), Ok(None));
-    frame.release_saved(0);
+    slot.requests[0].as_mut().unwrap().bank = Some(0);
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::Save), Ok(0));
     assert_eq!(slot.snapshot_bank(replacement, StateCopy::Save), Err(Error::Capacity));
 
@@ -359,12 +371,11 @@ pub(in crate::flash::runtime) fn exercise(
     slot.reserve(next, &[21, 22], 1).unwrap();
     assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)), Ok(None));
 
-    // A prompt chunk's one Program has no window: after its save the round
-    // goes on to the chunk body, which re-binds no save copy. Device check
-    // 26 failed here when the save went on to the window's body instead.
+    // An existing bank starts directly at the chunk body, with no state
+    // COPY. Its Request stays unpublished if body preparation fails.
     let mut chunk = round(&works, maps, plan, window);
     (chunk.banked, chunk.window, chunk.bank) = (None, None, 1);
-    (chunk.copied, chunk.phase) = (3, Phase::NativeSave);
+    (chunk.copied, chunk.phase, chunk.reset) = (3, Phase::Prompt, false);
     let node = Node {
         device: 0,
         op: Op::Gpu { program: 0, segment: 0, bindings: 0 },
@@ -372,14 +383,13 @@ pub(in crate::flash::runtime) fn exercise(
     };
     let mut nodes = [node; 2];
     // The body reaches the hardware boundary without live bank mappings.
-    assert_eq!(slot.native_saved(&mut chunk, &mut nodes), Err(Error::Invalid));
+    assert_eq!(slot.native_bank_state(&mut chunk, &mut nodes), Err(Error::Invalid));
     assert_eq!(chunk.copied, 0);
-    assert_eq!(frame.saved_for(1).unwrap().version, saved);
+    assert_eq!(frame.version(1), Some(saved));
 
     // Prefix chunks, known windows and speculative windows all use the
     // same production Commit/publication loop on the charged frame.
     slot.release(next).unwrap();
-    frame.release_saved(1);
     for (mode, batch) in publication_batches.iter().enumerate() {
         let position = batch[0].position;
         slot.reserve(batch[0], match mode { 0 => &[11, 12, 13, 14][..], 1 => &[11, 12][..], _ => &[11][..] }, 4).unwrap();
@@ -398,7 +408,7 @@ pub(in crate::flash::runtime) fn exercise(
         let window = unsafe { frame.window_rows(model, &tokens, &[position, position + 1], false) }.unwrap();
         sample(&window, cpu, host_va, &[101, 102]);
         let mut r = round(batch, maps, plan, window);
-        (r.banked, r.request, r.bank, r.position, r.rows) = (None, 0, 0, position, 2);
+        (r.banked, r.bank, r.position, r.rows) = (None, 0, position, 2);
         if mode == 0 {
             r.window = None;
             r.inputs = Some(unsafe { composition.prompt_inputs(model, &[11, 12, 13, 14], 0, 2) }.unwrap());
@@ -408,7 +418,7 @@ pub(in crate::flash::runtime) fn exercise(
                 keep: 2, generated: 0, known: mode == 1, lookup: None, started: 0,
             });
         }
-        frame.remember(0, unsafe { record.read() });
+        slot.requests[0].as_mut().unwrap().bank = None;
         slot.native = Some(r);
         let mut answer = [0xdeadbeef];
         let expected = match mode { 0 => 13, 1 => 102, _ => 101 };
@@ -418,7 +428,7 @@ pub(in crate::flash::runtime) fn exercise(
             assert_eq!(slot.publish_native_batch(&mut answer), Err(Error::Invalid));
             assert_eq!(answer, [0xdeadbeef]);
             assert_eq!(unsafe { record.read() }.position, 0);
-            assert!(frame.saved_for(0).is_some());
+            assert_eq!(slot.requests[0].as_ref().unwrap().bank, None);
             sample(&window, cpu, host_va, &[101, 102]);
         }
         slot.publish_native_batch(&mut answer).unwrap();
@@ -428,10 +438,10 @@ pub(in crate::flash::runtime) fn exercise(
         assert_eq!(version.history, tokens.map(|token| token as i32));
         assert_eq!(frame.history().tokens(0), if mode == 2 { &[11, 17, 201][..] } else { &[11, 12][..] });
         if mode == 2 { assert_eq!(&slot.requests[0].as_ref().unwrap().prompt[2..4], &[101, 102]); }
-        assert!(frame.saved_for(0).is_none());
-        frame.remember(0, version);
+        assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(0));
+        slot.requests[0].as_mut().unwrap().bank = None;
         assert_eq!(slot.committed_output(batch[0]), Ok(None));
-        frame.release_saved(0);
+        slot.requests[0].as_mut().unwrap().bank = Some(0);
         assert_eq!(slot.committed_output(batch[0]), Ok(Some(expected)));
         let mut reset = slot.native.take().unwrap();
         reset.reset = true;

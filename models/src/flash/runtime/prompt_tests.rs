@@ -126,19 +126,16 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let mut round = PromptRound {
                 captured: None,
                 batch: &[], banked: None, device_plan: false, operands: &[],
-                request: 0, bank: 0, rows: 1, position: 0, inputs: None, window: None,
+                bank: 0, rows: 1, position: 0, inputs: None, window: None,
                 native_tail: None, reset: false, copies, copied: 1, reset_at: 0,
-                phase: Phase::NativeSave, sequence: 0, draft: None,
+                phase: Phase::NativeReset, sequence: 0, draft: None,
                 fronts: [const { None }; MAX_WINDOW],
             };
             let mut nodes = [Node { device: 0, op: Op::Gpu {
                 program: key.program, segment: key.segment, bindings: key.bindings }, after: 0 }; 2];
-            for phase in [Phase::NativeRestore, Phase::NativeReset, Phase::NativeSave] {
-                round.phase = phase;
-                assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap().nodes, 1);
-                assert!(matches!(nodes[0], Node { device: 2, op: Op::Move { .. }, .. }));
-                assert_eq!(slot.program.as_ref().unwrap().key(), key);
-            }
+            assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap().nodes, 1);
+            assert!(matches!(nodes[0], Node { device: 2, op: Op::Move { .. }, .. }));
+            assert_eq!(slot.program.as_ref().unwrap().key(), key);
             round.phase = Phase::Body;
             round.copied = 0;
             assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap().nodes, 1);

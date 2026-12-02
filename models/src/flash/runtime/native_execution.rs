@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Native views in the activation's existing argument/workspace Objects.
-//! Layout and borrowing only; the Step owner orders initialization and recovery.
+//! Layout and borrowing only; the Step owner orders initialization and publication.
 use super::{
     composition::Span,
     history::{History, HistoryLayout},
@@ -12,18 +12,15 @@ use super::{
 use crate::{activation::preparation::Preparation, flash::Model};
 use core::{
     alloc::Layout,
-    cell::{Cell, UnsafeCell},
+    cell::UnsafeCell,
     mem::size_of,
 };
 use modelos_core::{
     gpu,
     image::BankBinding,
     memory::{
-        state::{
-            abi::FrameLayout,
-            transfer::{frame_layout, CopyPlan, Direction, MappedRange},
-        },
-        Region, SchemaWorkspace, Version,
+        state::transfer::MappedRange,
+        Region, Version,
     },
     model::graph::Graph,
     Error, Result, Work,
@@ -34,7 +31,6 @@ pub struct NativeExecutionLayout {
     pub composition: CompositionLayout,
     pub window: NativeWindowLayout,
     pub mtp: Option<NativeMtpLayout>,
-    pub recovery: FrameLayout,
     history: HistoryLayout,
     pub ports: Option<crate::flash::live::WindowPortsLayout>,
     pub frame: Layout,
@@ -49,7 +45,6 @@ pub struct NativeExecutionLayout {
     commands: [Span; 3],
     templates: [Span; 3],
     preparation: Span,
-    recovery_host: Span,
     versions: Span,
     history_host: Span,
     ports_host: Span,
@@ -80,19 +75,11 @@ impl NativeExecutionLayout {
         {
             return Err(Error::Invalid);
         }
-        let (count, payload_bytes) = model.running_space()?;
-        let recovery = frame_layout(SchemaWorkspace {
-            bytes: u64::from(count) * size_of::<Region>() as u64,
-            region_capacity: count,
-            payload_bytes,
-            ..SchemaWorkspace::default()
-        })
-        .map_err(|_| Error::Capacity)?;
         let banks = model.live().slots.count;
         if banks == 0 || banks as usize > MAX_REQUESTS {
             return Err(Error::Capacity);
         }
-        let mut frame = composition.frame;
+        let mut frame = composition.frame.align_to(4096).map_err(|_| Error::Capacity)?;
         let mut workspace = Layout::from_size_align(
             usize::try_from(composition.arena_bytes).map_err(|_| Error::Capacity)?,
             256,
@@ -129,20 +116,6 @@ impl NativeExecutionLayout {
         let preparation = append(&mut frame,
             Layout::new::<Preparation<'_, (usize, super::prompt::ProgramShape)>>())?;
         let versions = append(&mut frame, array::<Version>(u64::from(banks))?)?;
-        let recovery_host = append(
-            &mut frame,
-            Layout::from_size_align(
-                usize::try_from(
-                    recovery
-                        .bytes
-                        .checked_mul(u64::from(banks))
-                        .ok_or(Error::Capacity)?,
-                )
-                .map_err(|_| Error::Capacity)?,
-                4096,
-            )
-            .map_err(|_| Error::Capacity)?,
-        )?;
         let history = HistoryLayout::new(model, banks)?;
         let history_host = append(&mut frame, history.storage)?;
         let ports = if model.image().graphs.count() == 0 {
@@ -177,7 +150,6 @@ impl NativeExecutionLayout {
             composition,
             window,
             mtp,
-            recovery,
             history,
             ports,
             frame: frame.pad_to_align(),
@@ -191,7 +163,6 @@ impl NativeExecutionLayout {
             commands,
             templates,
             preparation,
-            recovery_host,
             versions,
             history_host,
             ports_host,
@@ -203,7 +174,7 @@ impl NativeExecutionLayout {
 
 impl Model<'_> {
     /// The bank's running-state regions at `position`, at the bank's own
-    /// addresses: the regions a recovery copy and a Store Snapshot move.
+    /// addresses: the regions a Store Snapshot moves.
     pub(crate) fn bank_regions<'b, 'r>(
         &self,
         position: u64,
@@ -241,7 +212,7 @@ pub struct NativeExecutionArguments<'a> {
 impl<'a> NativeExecutionArguments<'a> {
     /// # Safety
     /// Exact exclusive charged argument allocation; retain through all users.
-    /// This initializes metadata only, not native state or recovery payload.
+    /// This initializes metadata only, not native state.
     pub unsafe fn initialize(
         layout: NativeExecutionLayout,
         model: &Model<'_>,
@@ -367,7 +338,6 @@ impl<'a> NativeExecutionArguments<'a> {
                 host,
                 workspace,
                 history: self.history,
-                saved: Cell::new([None; MAX_REQUESTS]),
             },
         ))
     }
@@ -380,7 +350,6 @@ pub struct NativeExecutionFrame<'a> {
     pub(super) host: MappedRange<'a>,
     workspace: MappedRange<'a>,
     history: History<'a>,
-    saved: Cell<[Option<SavedBank>; MAX_REQUESTS]>,
 }
 impl Drop for NativeExecutionFrame<'_> {
     fn drop(&mut self) {
@@ -388,11 +357,6 @@ impl Drop for NativeExecutionFrame<'_> {
         unsafe { core::ptr::drop_in_place(self.cpu(self.layout.preparation).as_mut_ptr()
             .cast::<Preparation<'_, (usize, super::prompt::ProgramShape)>>()) };
     }
-}
-#[derive(Clone, Copy)]
-pub(super) struct SavedBank {
-    pub bank: u32,
-    pub version: Version,
 }
 impl<'a> NativeExecutionFrame<'a> {
     /// One request table entry's context-sized sequence, distinct from every
@@ -512,40 +476,9 @@ impl<'a> NativeExecutionFrame<'a> {
     pub(crate) fn history(&self) -> History<'a> {
         self.history
     }
-    pub(super) fn saved(&self) -> Option<SavedBank> {
-        self.saved.get().into_iter().flatten().next()
-    }
-    pub(super) fn saved_for(&self, bank: u32) -> Option<SavedBank> {
-        self.saved.get().get(bank as usize).copied().flatten()
-    }
-    pub(super) fn remember(&self, bank: u32, version: Version) {
-        let mut saved = self.saved.get();
-        saved[bank as usize] = Some(SavedBank { bank, version });
-        self.saved.set(saved);
-    }
-    pub(super) fn release_saved(&self, bank: u32) {
-        let mut saved = self.saved.get();
-        if let Some(saved) = saved.get_mut(bank as usize) {
-            *saved = None;
-        }
-        self.saved.set(saved);
-    }
-    /// Publish only this bank's restored Version, preserving other pending
-    /// banks and retaining its record if Memory refuses the metadata copy.
-    /// # Safety
-    /// The exact saved bank's physical restore Program has completed and
-    /// drained. No other writer changes its saved record or Version here.
-    pub(super) unsafe fn restore_version_after_fence(&self, bank: u32) -> Result<()> {
-        let saved = self.saved_for(bank).ok_or(Error::State)?;
-        modelos_core::memory::state::copy_version(self.version_record(bank), &saved.version);
-        self.history.truncate(bank, saved.version.position as u32);
-        self.release_saved(bank);
-        Ok(())
-    }
-    /// A retained recovery frame masks its bank until actual restoration.
     /// Empty initialization is ready for Commit but has no published prefix.
     pub(crate) fn version(&self, bank: u32) -> Option<Version> {
-        if bank >= self.layout.banks || self.saved_for(bank).is_some() {
+        if bank >= self.layout.banks {
             return None;
         }
         let version = unsafe { self.version_record(bank).read() }.checkpoint().ok()?;
@@ -620,59 +553,6 @@ impl<'a> NativeExecutionFrame<'a> {
             .as_mut_ptr()
             .cast::<Version>()
             .add(bank as usize)
-    }
-    /// Each bank retains a distinct running-state snapshot until its exact
-    /// restore or whole-Step publication. This is storage, not a save receipt.
-    pub(crate) fn recovery_range_for(&self, bank: u32) -> Result<MappedRange<'a>> {
-        self.host.sub(self.recovery_span(bank).offset, self.recovery_span(bank).bytes).map_err(Error::from)
-    }
-    fn recovery_span(&self, bank: u32) -> Span {
-        Span {
-            offset: self.layout.recovery_host.offset + u64::from(bank) * self.layout.recovery.bytes,
-            bytes: self.layout.recovery.bytes,
-        }
-    }
-    /// # Safety
-    /// Previous recovery metadata readers drained. Retain the exact bank and
-    /// frame through the common copy Op, and publish only at its actual fence.
-    /// This plan alone does not save or restore a Version or snapshot payload.
-    pub(crate) unsafe fn recovery_plan<'p>(
-        &'p self,
-        model: &Model<'_>,
-        bank: &'p BankBinding<'p>,
-        position: u64,
-        direction: Direction,
-    ) -> gpu::Result<CopyPlan<'p>> {
-        let layout = self.layout.recovery;
-        let span = self.recovery_span(bank.selected());
-        let frame = self.host.sub(span.offset, span.bytes).map_err(|_| gpu::Error::Bounds)?;
-        let cpu = self.cpu(Span {
-            offset: span.offset + layout.space.regions,
-            bytes: u64::from(layout.space.region_capacity) * size_of::<Region>() as u64,
-        });
-        let regions = core::slice::from_raw_parts_mut(
-            cpu.as_mut_ptr().cast::<Region>(),
-            layout.space.region_capacity as usize,
-        );
-        let payload = frame.sub(layout.payload, layout.space.payload_bytes)?;
-        CopyPlan::new(model.bank_regions(position, bank, regions)?, payload, direction)
-    }
-    /// Translate Memory's descriptors to the existing Program copy
-    /// prefix. Metadata is borrowed only while recording; no fence is implied.
-    /// # Safety
-    /// As for recovery_plan; all prior descriptor and payload consumers drained.
-    pub(super) unsafe fn recovery_copies(
-        &self,
-        model: &Model<'_>,
-        bank: &BankBinding<'_>,
-        position: u64,
-        direction: Direction,
-        out: &mut [gpu::program::CopyOperands],
-    ) -> Result<usize> {
-        let plan = self
-            .recovery_plan(model, bank, position, direction)
-            .map_err(|_| Error::Invalid)?;
-        Ok(plan.descriptors(out))
     }
 }
 

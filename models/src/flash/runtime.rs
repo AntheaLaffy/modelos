@@ -758,7 +758,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let native = self.native_execution;
         modelos_core::memory::state::copy_version(native.version_record(bank), version);
         native.history().truncate(bank, version.position as u32);
-        native.release_saved(bank);
         let index = self.slot(work)?;
         let request = self.requests[index].as_mut().ok_or(Error::State)?;
         request.bank = Some(bank as usize);

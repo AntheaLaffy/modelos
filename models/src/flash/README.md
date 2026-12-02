@@ -108,10 +108,14 @@ Admission writes the prompt prefix; publication initializes each following token
 Prompt chunks, solo windows and banked batches share one Commit/publication
 loop. It admits all returned tokens before committing any bank, then publishes
 answers, draft metadata and bank ownership. A bound Request reads its committed
-position from that bank's Version, which remains hidden while recovery owns it;
-a Request without a bank uses its initial Work position. Reset clears the old
-Version before the first state COPY, and an initialized empty Version exposes
-no prefix. Commit and fenced restore need no separate publication flag.
+position from that bank's Version. Preparing its bank clears the Request's
+association until successful Commit rebinds it; the Step retains the bank
+through drainage. A Request without a bank uses its initial Work position.
+Reset clears the old Version before the first state COPY, and an initialized
+empty Version exposes
+no prefix. Commit and fenced Store restore need no separate publication flag.
+Execution failures reset the Instance after accepted work drains, without
+per-round recovery snapshots. Store SAVE/RESTORE remains the checkpoint path.
 A window keeps its layer views and layouts until the Program shape changes.
 Internal views slice their retained Mappings directly; bank metadata writes
 and pointer access return their values without a fallible adapter.
@@ -155,7 +159,7 @@ MTP stage only kernel row records, without a second retained Work copy.
 The prelude flag starts at zero. Programs without prelude copies acquire zero;
 nonempty preludes acquire one after their COPY Move completes.
 
-Reset, recovery and prelude lists use the same `CopyOperands` records;
+Reset and prelude lists use the same `CopyOperands` records;
 the prelude borrows each list directly before staging its declared Move.
 
 Tier observations precede placement. Returning kept inputs can change GPU
