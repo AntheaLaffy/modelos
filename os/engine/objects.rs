@@ -1425,7 +1425,7 @@ impl<'a> Instance<'a> {
                 .engine
                 .start_prefix_restore(r.work(), prompt, a.sharing_scope);
             match result {
-                Ok(result) => self.accept_prefix_restore(slot, result)?,
+                Ok(result) => self.accept_prefix_restore(slot, result),
                 Err(_) => return Err(self.reset_restore()),
             }
         }
@@ -1438,7 +1438,7 @@ impl<'a> Instance<'a> {
         );
         Error::Engine
     }
-    fn accept_prefix_restore(&mut self, slot: usize, result: PrefixRestore) -> Result<()> {
+    fn accept_prefix_restore(&mut self, slot: usize, result: PrefixRestore) {
         let r = self.requests[slot].as_mut().unwrap();
         match result {
             PrefixRestore::Pending(ticket) => {
@@ -1454,9 +1454,6 @@ impl<'a> Instance<'a> {
                 }
             }
             PrefixRestore::Restored(receipt) => {
-                if receipt.consumed == 0 || receipt.consumed >= r.prompt {
-                    return Err(self.reset_restore());
-                }
                 // A cancelled transfer may finish successfully; the data fence
                 // retires, but cancellation must never publish a serving hit.
                 r.restoring = None;
@@ -1466,13 +1463,12 @@ impl<'a> Instance<'a> {
                 }
             }
         }
-        Ok(())
     }
     fn poll_prefix_restores(&mut self) -> Result<()> {
         for slot in 0..self.request_slots {
             if let Some(ticket) = self.requests[slot].and_then(|r| r.restoring) {
                 match self.engine.prefix.poll_restore(ticket) {
-                    Ok(result) => self.accept_prefix_restore(slot, result)?,
+                    Ok(result) => self.accept_prefix_restore(slot, result),
                     Err(_) => return Err(self.reset_restore()),
                 }
             }
@@ -1877,15 +1873,13 @@ impl<'a> Instance<'a> {
                     .start_prefix_publish(w, r.admission.sharing_scope),
             };
             match result {
-                Ok(PrefixPublish::Pending(ticket))
-                    if ticket != 0 && flight.publish_ticket.is_none_or(|old| old == ticket) =>
-                {
+                Ok(PrefixPublish::Pending(ticket)) => {
                     flight.publish_ticket = Some(ticket);
                     self.flight = Some(flight);
                     return Ok(false);
                 }
                 Ok(PrefixPublish::Published | PrefixPublish::Skipped) => {}
-                _ => return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_publish image_layout=", Error::Engine)),
+                Err(_) => return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_publish image_layout=", Error::Engine)),
             }
             flight.publish_cursor += 1;
             flight.publish_ticket = None;
