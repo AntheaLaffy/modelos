@@ -54,6 +54,7 @@ fn main() {
         gate_up: args[5].parse().unwrap(),
         down: args[6].parse().unwrap(),
     };
+    assert!(modelos_core::engine::cpu::available());
     let l = format.layout().unwrap();
     let source = fs::read(&args[0]).unwrap();
     let mut blob = Aligned::new(source.len(), 64);
@@ -67,16 +68,16 @@ fn main() {
     let mut hidden_q = Aligned::new(l.hidden_bytes * tokens, l.hidden_alignment);
     let mut hidden = vec![0.; format.hidden * tokens];
     let mut output = vec![0.; format.input * tokens];
-    let mut jobs = [Expert::new(
+    let mut jobs = [unsafe { Expert::new(
         format,
+        l,
         blob.bytes(),
         &input,
         &mut output,
         activation.bytes(),
         hidden_q.bytes(),
         &mut hidden,
-    )
-    .unwrap()];
+    ) }];
     let mut queue = CpuQueue::<1>::new();
     let (mut owner, mut worker) = queue.split().unwrap();
     let op = Op::Cpu {
@@ -123,16 +124,16 @@ fn main() {
     // boundaries remain whole token rows and projection partitions do not.
     output.fill(f32::NAN);
     hidden.fill(f32::NAN);
-    let mut jobs = [Expert::new(
+    let mut jobs = [unsafe { Expert::new(
         format,
+        l,
         blob.bytes(),
         &input,
         &mut output,
         activation.bytes(),
         hidden_q.bytes(),
         &mut hidden,
-    )
-    .unwrap()];
+    ) }];
     let mut partitions = 0u16;
     let mut submit = |kernel: Kernel, rows: Rows| {
         let ticket = Ticket {

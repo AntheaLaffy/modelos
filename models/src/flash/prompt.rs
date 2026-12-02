@@ -318,7 +318,7 @@ mod capacity_tests {
                     unsafe { c.join_bank().plan_default(0, 0,
                         |_, _| Ok(modelos_core::model::join::Eligibility::default()), |_, _| 0) }.unwrap();
                     let policy = unsafe {
-                        c.routed_join(0, capacity)
+                        c.join_policy(0)
                     }.unwrap();
                     assert_eq!(policy.table.strategy, Strategy::Probe);
                     for loaded in [false, true] {
@@ -329,12 +329,14 @@ mod capacity_tests {
                         }
                         unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(-1); }
                         assert!(matches!(
-                            unsafe { c.routed_join(0, capacity) },
+                            unsafe { c.routing(capacity, layout.top_k, layout.experts) }
+                                .and_then(|(ids, mut tables)| tables.build(ids, layout.top_k, &vec![false; layout.experts as usize])) ,
                             Err(Error::Invalid)
                         ));
                         unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(layout.experts as i32); }
                         assert!(matches!(
-                            unsafe { c.routed_join(0, capacity) },
+                            unsafe { c.routing(capacity, layout.top_k, layout.experts) }
+                                .and_then(|(ids, mut tables)| tables.build(ids, layout.top_k, &vec![false; layout.experts as usize])) ,
                             Err(Error::Invalid)
                         ));
                         unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(0); }

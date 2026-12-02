@@ -70,10 +70,10 @@ impl<'a> PromptBody<'a> {
         let c = self.composition;
         let g = c.layout();
         let experts = g.experts as usize;
-        let policy = c.routed_join(layer, self.rows)?;
+        let policy = c.join_policy(layer)?;
         let (ids, mut tables) = c.routing(self.rows, g.top_k, g.experts)?;
         let mut on_cpu = [false; MAX_MISSES];
-        policy.table.cpu_mask(ids, &mut on_cpu[..experts])?;
+        policy.table.cpu_mask(&mut on_cpu[..experts])?;
         let summary = tables.build(ids, g.top_k, &on_cpu[..experts])?;
         // The PCIe share in group order, then the CPU share.
         let mut sources = [0u32; MAX_MISSES];
@@ -128,14 +128,13 @@ impl<'a> PromptBody<'a> {
                 core::hint::spin_loop();
             }
         }
-        self.write_groups(layer, &summary, &tables, &sources[..gpu], policy)?;
+        self.write_groups(layer, &summary, &tables, policy)?;
         walk.prompt_groups_ready(layer);
         let share = Share {
             ids: c.host_pointer(HostBuffer::RouteIds).cast(),
-            slots: Some(c.host_pointer(HostBuffer::Slots).cast()),
+            grouped: Some((tables.source.as_ptr(), tables.offsets.as_ptr(), tables.counts.as_ptr())),
             x: c.host_pointer(HostBuffer::Input).cast(),
             ymiss: c.host_pointer(HostBuffer::Routed).cast(),
-            tokens: self.rows as usize,
             pairs: ids.len(),
         };
         for k in gpu..first {
@@ -163,7 +162,6 @@ impl<'a> PromptBody<'a> {
         layer: u32,
         summary: &crate::flash::walk::prompt::Summary,
         tables: &crate::flash::walk::prompt::Tables<'_>,
-        streamed: &[u32],
         policy: crate::flash::vocabulary::JoinPolicy<'_>,
     ) -> Result<()> {
         let (c, model) = (self.composition, self.model);
@@ -172,6 +170,7 @@ impl<'a> PromptBody<'a> {
         let pointers = c.host_pointer(HostBuffer::GroupPointers).cast::<u64>();
         let starts = c.host_pointer(HostBuffer::GroupStarts).cast::<u32>();
         let mut groups = 0;
+        let mut streamed = 0;
         for &expert in &tables.order[..summary.experts] {
             let address = match policy.table.target(expert)? {
                 Target::Resident => (*self.resident)
@@ -179,10 +178,9 @@ impl<'a> PromptBody<'a> {
                     .ok_or(Error::Invalid)?
                     .address(),
                 Target::Probe => {
-                    let at = streamed.iter().position(|&e| e == expert).ok_or(Error::Invalid)?;
-                    ring.sub(at as u64 * blob_bytes, blob_bytes)
-                        .map_err(|_| Error::Invalid)?
-                        .address()
+                    let address = ring.address() + streamed * blob_bytes;
+                    streamed += 1;
+                    address
                 }
                 Target::Cpu => return Err(Error::Invalid),
             };

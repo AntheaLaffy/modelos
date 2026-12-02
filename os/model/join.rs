@@ -68,18 +68,11 @@ impl<'a> Table<'a> {
     pub fn entries(&self) -> usize {
         self.split.len()
     }
-    /// Materialize the existing Expert row planner's mask by reading the
-    /// policy's destinations. Duplicate routed keys have the same assignment.
-    pub fn cpu_mask(&self, keys: &[i32], out: &mut [bool]) -> Result<()> {
-        if out.len() < self.split.len() {
-            return Err(Error::Capacity);
-        }
-        for &key in keys {
-            self.target(u32::try_from(key).map_err(|_| Error::Invalid)?)?;
-        }
-        out.fill(false);
-        for &key in keys {
-            out[key as usize] = self.target(key as u32)? == Target::Cpu;
+    /// Read each published destination once into the row planner's mask.
+    pub fn cpu_mask(&self, out: &mut [bool]) -> Result<()> {
+        if out.len() < self.split.len() { return Err(Error::Capacity); }
+        for (key, selected) in out.iter_mut().enumerate().take(self.split.len()) {
+            *selected = self.target(key as u32)? == Target::Cpu;
         }
         Ok(())
     }
@@ -261,8 +254,8 @@ mod tests {
             assert_eq!(table.target(key as u32), Ok(*target));
         }
         let mut cpu = [false; 4];
-        table.cpu_mask(&[3, 1, 3], &mut cpu).unwrap();
-        assert_eq!(cpu, [false, true, false, false]);
+        table.cpu_mask(&mut cpu).unwrap();
+        assert_eq!(cpu, [false, true, true, false]);
         unsafe { bank.plan_default(0, 0,
             |_, _| Ok(Eligibility { resident: true, probe: false }), |_, _| 0) }.unwrap();
         assert_eq!(unsafe { bank.layer(0) }.strategy, Strategy::Resident);
@@ -277,13 +270,11 @@ mod tests {
         let mut mask = [false; 3];
         for strategy in [Strategy::Resident, Strategy::Probe, Strategy::Scan] {
             let table = Table::from_policy(strategy, &entries);
-            table.cpu_mask(&[2, 0, 1, 2, 0, 1], &mut mask).unwrap();
+            table.cpu_mask(&mut mask).unwrap();
             assert_eq!(table.strategy, strategy);
             assert_eq!(mask, [false, false, true]);
             assert_eq!(table.target(1), Ok(Target::Probe));
-            let kept = mask;
-            assert_eq!(table.cpu_mask(&[0, -1], &mut mask), Err(Error::Invalid));
-            assert_eq!(mask, kept);
+            assert_eq!(table.cpu_mask(&mut mask[..2]), Err(Error::Capacity));
         }
     }
 }

@@ -389,23 +389,6 @@ impl<'a> Composition<'a> {
             (rows * self.frame.layout.top_k) as usize,
         );
     }
-    /// Read the published split after validating the device's routed keys.
-    /// # Safety
-    /// Routing fenced and the owner retains the policy table through this Step.
-    pub unsafe fn routed_join(
-        &self, layer: u32, rows: u32,
-    ) -> Result<super::super::vocabulary::JoinPolicy<'a>> {
-        let layout = self.frame.layout;
-        let keys = core::slice::from_raw_parts(
-            self.host_pointer(HostBuffer::RouteIds).cast::<i32>(),
-            rows as usize * layout.top_k as usize,
-        );
-        // Routing ids come from the GPU, independently of the selected policy.
-        if keys.iter().any(|&key| key < 0 || key as u32 >= layout.experts) {
-            return Err(Error::Invalid);
-        }
-        self.join_policy(layer)
-    }
     /// Borrow the actual CPU aliases of the declared policy ports for recording.
     /// # Safety
     /// Policy publication and route completion fenced, and no writer can change

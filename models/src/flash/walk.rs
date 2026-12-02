@@ -1240,14 +1240,6 @@ impl Filler {
     }
 }
 
-/// One layer's Expert format, from the Image: what the CPU kernels need.
-#[derive(Clone, Copy, Default)]
-struct LayerFormat {
-    gate_up: u32,
-    down: u32,
-    bytes: u64,
-}
-
 /// The CPU kernels' per-token scratch for one Expert at a time. A Q2 down
 /// projection quantizes its hidden row to 7,424 bytes (the production ABI's
 /// `Q2_BYTES`; `graph-native-route-r34` refused layer 1 with 1 KiB a row), so
@@ -1293,8 +1285,8 @@ pub(crate) struct Walk<'a> {
     cache_slots: u32,
     /// The hidden width (`x` and `ymiss` rows) and the Experts' inner width.
     width: usize,
-    inner: usize,
-    formats: [LayerFormat; MAX_LAYERS],
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    formats: [Option<(modelos_core::engine::cpu::Format, modelos_core::engine::cpu::Layout)>; MAX_LAYERS],
     fills: *const Fills,
     filler: *const Filler,
     /// The RAM tier, read for the blobs it already holds (`slot_of`).
@@ -1335,17 +1327,31 @@ pub(crate) fn mark_misses(
     Ok(())
 }
 
-/// The rows one CPU Expert reads and writes: its routing `ids` for `pairs`
-/// pairs of `tokens` rows, the prompt's inverse `slots` (none: a window's
-/// own token/rank rows), the `x` input rows and the `ymiss` output rows.
+/// One CPU Expert's rows: the prompt's grouped source/offset/count tables,
+/// or a window's token/rank routing, plus retained input and output ports.
 #[derive(Clone, Copy)]
 pub(crate) struct Share {
     pub(crate) ids: *const i32,
-    pub(crate) slots: Option<*const i32>,
+    pub(crate) grouped: Option<(*const i32, *const u32, *const u32)>,
     pub(crate) x: *const f32,
     pub(crate) ymiss: *mut f32,
-    pub(crate) tokens: usize,
     pub(crate) pairs: usize,
+}
+
+impl Share {
+    /// # Safety
+    /// Routing was admitted at its GPU entry. Grouped tables are the current
+    /// layer's initialized source/offset/count tables, retained through compute.
+    pub(crate) unsafe fn rows(&self, expert: usize, top_k: usize) -> impl Iterator<Item = (usize, usize)> + Clone + '_ {
+        let (first, end) = self.grouped.map_or((0, self.pairs), |(_, offsets, counts)| {
+            let first = offsets.add(expert).read() as usize;
+            (first, first + counts.add(expert).read() as usize)
+        });
+        (first..end).filter_map(move |at| match self.grouped {
+            Some((source, _, _)) => Some((source.add(at).read() as usize, at)),
+            None => (self.ids.add(at).read() == expert as i32).then_some((at / top_k, at)),
+        })
+    }
 }
 
 impl<'a> Walk<'a> {
@@ -1374,16 +1380,21 @@ impl<'a> Walk<'a> {
         {
             return Err(Error::Invalid);
         }
-        let mut formats = [LayerFormat::default(); MAX_LAYERS];
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        if !modelos_core::engine::cpu::available() { return Err(Error::Engine); }
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        let mut formats = [None; MAX_LAYERS];
         let (mut width, mut inner) = (0usize, 0usize);
         for layer in 0..residency.layers {
             let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;
             (width, inner) = (f.n as usize, f.ff as usize);
-            formats[layer as usize] = LayerFormat {
-                gate_up: f.gu_type,
-                down: f.down_type,
-                bytes: f.bytes,
-            };
+            #[cfg(all(feature = "kernel", target_os = "none"))]
+            {
+                let format = modelos_core::engine::cpu::Format {
+                    input: width, hidden: inner, gate_up: f.gu_type, down: f.down_type,
+                };
+                formats[layer as usize] = Some((format, format.layout()?));
+            }
         }
         if width > 4096 || inner > 1024 {
             return Err(Error::Invalid);
@@ -1421,7 +1432,7 @@ impl<'a> Walk<'a> {
             cache_offsets: cache_offsets.as_ptr(),
             cache_slots: filled,
             width,
-            inner,
+            #[cfg(all(feature = "kernel", target_os = "none"))]
             formats,
             fills: &filler.fills,
             filler,
@@ -1554,7 +1565,6 @@ impl<'a> Walk<'a> {
                 return;
             }
             let step = fills.board_step.load(Ordering::Relaxed);
-            let tokens = fills.board_tokens.load(Ordering::Relaxed) as usize;
             let pairs = fills.board_pairs.load(Ordering::Relaxed) as usize;
             let count = (cursor >> 16) as u32 & 0xffff;
             let entry = cursor as u32 & 0xffff;
@@ -1571,7 +1581,7 @@ impl<'a> Walk<'a> {
             let expert = fills.entries[entry as usize].load(Ordering::Relaxed) as i32;
             let slot = fills.slots[entry as usize].load(Ordering::Relaxed) as usize;
             self.mark(step, 4, entry as usize);
-            if self.compute(step, slot, expert, self.window(tokens, pairs)).is_err() {
+            if self.compute(step, slot, expert, self.window(pairs)).is_err() {
                 fills.board_error.store(1, Ordering::Release);
             }
             fills.board_done.fetch_add(1, Ordering::AcqRel);
@@ -1591,32 +1601,17 @@ impl<'a> Walk<'a> {
     /// through the layer's CPU half (`cpu_layer::gathered`).
     #[cfg(all(feature = "kernel", target_os = "none"))]
     fn compute(&self, step: u32, slot: usize, expert: i32, rows: Share) -> Result<()> {
-        use modelos_core::engine::cpu::Format;
-        let f = self.formats[step as usize];
-        let format = Format {
-            input: self.width,
-            hidden: self.inner,
-            gate_up: f.gate_up,
-            down: f.down,
-        };
-        let layout = format.layout()?;
+        let (format, layout) = self.formats[step as usize].unwrap();
         let blob = unsafe {
             let blob = (*self.tier)
                 .slot_address(slot as u32)
                 .ok_or(Error::Invalid)?;
             core::slice::from_raw_parts(blob, layout.blob_bytes)
         };
-        let window = super::cpu_layer::Window {
-            ids: rows.ids,
-            top_k: self.top_k as usize,
-            pairs: rows.pairs,
-            tokens: rows.tokens,
-            width: self.width,
-            x: rows.x,
-            ymiss: rows.ymiss,
-            slots: rows.slots,
-        };
-        unsafe { super::cpu_layer::gathered(format, blob, expert, &window, &mut *self.scratch) }
+        unsafe { super::cpu_layer::gathered(
+            format, layout, blob, rows.rows(expert as usize, self.top_k as usize),
+            rows.x, rows.ymiss, &mut *self.scratch,
+        ) }
     }
     /// The production CPU kernels link into the kernel image only.
     #[cfg(not(all(feature = "kernel", target_os = "none")))]
@@ -1624,8 +1619,8 @@ impl<'a> Walk<'a> {
         Err(Error::Engine)
     }
     /// A window's rows: the Live `ids`, `x` and `ymiss` ports.
-    fn window(&self, tokens: usize, pairs: usize) -> Share {
-        Share { ids: self.ids, slots: None, x: self.x, ymiss: self.ymiss, tokens, pairs }
+    fn window(&self, pairs: usize) -> Share {
+        Share { ids: self.ids, grouped: None, x: self.x, ymiss: self.ymiss, pairs }
     }
 }
 
@@ -1923,7 +1918,7 @@ impl Walk<'_> {
                 for (k, &expert) in misses[..cpu].iter().enumerate() {
                     self.mark(step, 4, k);
                     let slot = fills.slots[k].load(Ordering::Acquire) as usize;
-                    self.compute(step, slot, expert as i32, self.window(tokens, n))?;
+                    self.compute(step, slot, expert as i32, self.window(n))?;
                 }
             }
             let spent = super::runtime::now_ns().saturating_sub(filled);

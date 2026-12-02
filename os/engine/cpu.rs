@@ -141,37 +141,22 @@ pub struct Expert<'a> {
     routed_tokens: Option<usize>,
 }
 impl<'a> Expert<'a> {
-    pub fn new(
+    /// # Safety
+    /// CPU capability was checked at startup. `layout` is format's admitted
+    /// geometry; blob and disjoint scratch slices have that layout's lengths
+    /// and alignments for every input token, with vendor capacities respected.
+    pub unsafe fn new(
         format: Format,
+        layout: Layout,
         blob: &'a [u8],
         input: &'a [f32],
         output: &'a mut [f32],
         activation: &'a mut [u8],
         hidden_quantized: &'a mut [u8],
         hidden: &'a mut [f32],
-    ) -> Result<Self> {
-        if !available() {
-            return Err(Error::Engine);
-        }
-        let layout = format.layout()?;
-        if input.len() % format.input != 0 {
-            return Err(Error::Invalid);
-        }
+    ) -> Self {
         let tokens = input.len() / format.input;
-        let fits = |len: usize, stride: usize| tokens.checked_mul(stride).is_some_and(|n| len >= n);
-        if tokens == 0
-            || blob.len() != layout.blob_bytes
-            || !fits(output.len(), format.input)
-            || !fits(hidden.len(), format.hidden)
-            || !fits(activation.len(), layout.activation_bytes)
-            || !fits(hidden_quantized.len(), layout.hidden_bytes)
-            || blob.as_ptr() as usize % 2 != 0
-            || activation.as_ptr() as usize % layout.activation_alignment != 0
-            || hidden_quantized.as_ptr() as usize % layout.hidden_alignment != 0
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
+        Self {
             format,
             layout,
             blob,
@@ -182,7 +167,7 @@ impl<'a> Expert<'a> {
             output,
             tokens,
             routed_tokens: None,
-        })
+        }
     }
     pub fn set_routed_tokens(&mut self, tokens: usize) {
         self.routed_tokens = Some(tokens);
@@ -199,7 +184,7 @@ impl<'a> Expert<'a> {
 
     fn quantize(&mut self, hidden: bool, first: usize, end: usize) {
         for token in first..end {
-            // Safety: new checked all lengths, alignments and vendor capacity.
+            // Safety: startup admitted lengths, alignments and vendor capacity.
             // These are disjoint borrowed scratch buffers, retained for the Op.
             unsafe {
                 if hidden {
