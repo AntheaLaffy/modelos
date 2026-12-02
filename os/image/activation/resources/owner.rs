@@ -2490,7 +2490,7 @@ impl<'c> Resources<'c> {
         }
         let floor = self.model.expert_requirements()?.ok_or(Error::State)?;
         let actual = HeldExperts::read(floor, |index| {
-            let Some((id, _)) = self.model.ram_tier_chunk(index) else {
+            let Some((id, _)) = self.model.ram_tier().and_then(|tier| tier.chunk(index)) else {
                 return Ok(None);
             };
             let object = objects::with_memory(|memory| memory.get(id)).map_err(|_| Error::Invalid)?;

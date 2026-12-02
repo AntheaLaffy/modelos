@@ -17,7 +17,7 @@ pub(crate) struct Pool<'a> {
 }
 impl Pool<'_> {
     pub fn bind_gpu(&self, address: u64) {
-        self.filler.fills.gpu_chunks[0].store(address, Ordering::Release);
+        self.filler.tier.set_gpu(0, address);
     }
 }
 impl Drop for Pool<'_> {

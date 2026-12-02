@@ -145,10 +145,6 @@ struct Fills {
     /// nonzero once a walk failed: the helpers' signals to stop.
     walked: AtomicU64,
     abort: AtomicU32,
-    /// Each pool chunk's GPU address where the GPU maps it, else 0. Nothing
-    /// maps the pool for the GPU yet, so the `probe` share reads none
-    /// (docs/design-status.md part 11).
-    gpu_chunks: [AtomicU64; POOL_CHUNKS],
     /// The placement table's share over PCIe as Strata's `pcie_num` (x 256),
     /// or `PCIE_IMAGE` for the Image's own captured value.
     pcie_num: AtomicU32,
@@ -266,7 +262,7 @@ impl Fills {
         if !tier.kept(slot) {
             return None;
         }
-        let base = self.gpu_chunks.get(slot as usize / POOL_CHUNK)?.load(Ordering::Acquire);
+        let base = tier.gpu(slot as usize / POOL_CHUNK);
         (base != 0).then(|| (base + tier.slot_offset(slot), tier.slot_bytes(slot)))
     }
 }
@@ -362,7 +358,6 @@ impl Filler {
                 board_error: AtomicU32::new(0),
                 walked: AtomicU64::new(0),
                 abort: AtomicU32::new(0),
-                gpu_chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 pcie_num: AtomicU32::new(PCIE_IMAGE),
                 pcie_image: AtomicU32::new(0),
                 pcie_auto: AtomicU32::new(PCIE_IMAGE),
@@ -834,27 +829,6 @@ impl Filler {
         self.fills.kept_gpu(&self.tier, layer, expert).is_some_and(|gpu| {
             super::program::locate(mappings, gpu.0, gpu.1).is_ok()
         })
-    }
-    /// Actual pool backing: chunk indices are the GPU-mappable prefix;
-    /// POOL_CHUNKS names its CPU tables for C7's charged grant snapshot.
-    pub(crate) fn chunk(&self, index: usize) -> Option<(modelos_core::memory::ObjectId, u64)> {
-        if index == POOL_CHUNKS {
-            unsafe { self.tier.tables_object() }.map(|object| (object.id, object.bytes))
-        } else {
-            self.tier.chunk(index)
-        }
-    }
-    /// Chunk `index`'s GPU address once the activation mapped it (0: none).
-    pub(crate) fn set_gpu_chunk(&self, index: usize, va: u64) {
-        if let Some(chunk) = self.fills.gpu_chunks.get(index) {
-            chunk.store(va, Ordering::Release);
-        }
-    }
-    /// Stop naming pool chunks `keep..` (`RamTier::detach`).
-    /// # Safety
-    /// Owner core, with no round in flight.
-    pub(crate) unsafe fn detach_chunks(&self, keep: usize) -> bool {
-        unsafe { self.tier.detach(keep, &self.fills.gpu_chunks) }
     }
     /// After a round fenced: the swaps it fetched take their slots, since a
     /// later round must not read an outgoing Expert from a slot its fetch

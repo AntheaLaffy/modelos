@@ -414,40 +414,19 @@ pub trait Model<'a> {
     fn drain_weights(&self) -> Result<bool> {
         Ok(true)
     }
-    /// The RAM tier's chunk `index`, which the model allocated when it
-    /// adopted the weights: its Object and bytes, for the activation to map
-    /// for the GPU in place. `None` past the last, or for a model with none.
-    fn ram_tier_chunk(&self, _index: usize) -> Option<(crate::memory::ObjectId, u64)> {
+    /// The RAM tier the model allocated when it adopted the weights: its
+    /// chunks, which the activation maps for the GPU in place, and the
+    /// shrink of its pool; `None` for a model with none.
+    fn ram_tier(&self) -> Option<&crate::memory::tier::RamTier> {
         None
     }
-    /// Chunk `index`'s GPU address once its map fenced, and 0 before that
-    /// map retires.
-    fn set_ram_tier_gpu(&self, _index: usize, _va: u64) {}
     /// Exact fenced RAM-tier mappings, published with their aliases; empty
     /// before retirement. A compiler may snapshot these references for a Step.
     /// # Safety
-    /// Same model/Space assignment as ram_tier_chunk. Retain the mappings,
+    /// Same model/Space assignment as the RAM tier. Retain the mappings,
     /// their reference slice and backing through every accepted reader. Clear
     /// only after all Steps drain, before unmapping or freeing the pool.
     unsafe fn set_ram_tier_mappings(&self, _mappings: &'a [&'a Mapping]) {}
-    /// The leading RAM tier chunks to keep when the pool holds more than its
-    /// share of RAM now (`RamTier::surplus`); `None` with nothing to give.
-    fn ram_tier_surplus(&self) -> Option<usize> {
-        None
-    }
-    /// Stop naming RAM tier chunks `keep..` (`RamTier::detach`): no Step
-    /// compiled after this reads them. False detaches none.
-    /// # Safety
-    /// The owner, with no Step of this Instance in flight.
-    unsafe fn detach_ram_tier(&self, _keep: usize) -> bool {
-        false
-    }
-    /// Free detached RAM tier chunk `index` (`RamTier::give_back`).
-    /// # Safety
-    /// Its GPU mapping, if it had one, was retired and fenced.
-    unsafe fn give_back_ram_tier(&self, _index: usize) -> Result<()> {
-        Err(Error::State)
-    }
     /// Return the model's original idle weight reader before pressure retires
     /// its RAM frame. All Requests, CPU workers and device users have drained.
     fn release_weights(&self) -> Result<Option<crate::WeightReader>> {

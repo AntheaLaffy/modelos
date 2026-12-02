@@ -1591,13 +1591,13 @@ impl Body {
         }
     }
     /// The model's RAM tier chunks as parts to map for the GPU in place
-    /// (`Model::ram_tier_chunk`); `None` when the model keeps none.
+    /// (`Model::ram_tier`); `None` when the model keeps none.
     ///
     /// # Safety
     /// The chunks stay allocated until the Residency's maps retired, which
     /// the lifecycle does before this body releases the model's reader.
     pub(crate) unsafe fn ram_tier_residency(&self) -> Result<Option<super::residency::Residency>> {
-        let Some(model) = self.model else {
+        let Some(tier) = self.ram_tier() else {
             return Ok(None);
         };
         let count = self.ram_tier_chunks();
@@ -1606,7 +1606,7 @@ impl Body {
         }
         let residency = unsafe {
             super::residency::Residency::new(count, |index| {
-                let (object, bytes) = model.ram_tier_chunk(index).ok_or(Error::State)?;
+                let (object, bytes) = tier.chunk(index).ok_or(Error::State)?;
                 Ok(super::residency::Part {
                     object,
                     offset: 0,
@@ -1630,33 +1630,21 @@ impl Body {
     }
     /// Give the model chunk `index`'s GPU address (0: about to unmap).
     pub(crate) fn publish_ram_tier(&self, index: usize, va: u64) {
-        if let Some(model) = self.model {
-            model.set_ram_tier_gpu(index, va);
+        if let Some(tier) = self.ram_tier() {
+            tier.set_gpu(index, va);
         }
+    }
+    /// The model's RAM tier, if it keeps one.
+    pub(crate) fn ram_tier(&self) -> Option<&crate::memory::tier::RamTier> {
+        self.model?.ram_tier()
     }
     /// The RAM tier chunks the model still holds RAM for.
     pub(crate) fn ram_tier_chunks(&self) -> usize {
-        self.model.map_or(0, |model| {
+        self.ram_tier().map_or(0, |tier| {
             (0..crate::memory::tier::POOL_CHUNKS)
-                .take_while(|&index| model.ram_tier_chunk(index).is_some())
+                .take_while(|&index| tier.chunk(index).is_some())
                 .count()
         })
-    }
-    /// The leading chunks the model's pool keeps when it holds more than its
-    /// share of RAM now (`Model::ram_tier_surplus`).
-    pub(crate) fn ram_tier_surplus(&self) -> Option<usize> {
-        self.model?.ram_tier_surplus()
-    }
-    /// # Safety
-    /// No Step of this Instance in flight (`Model::detach_ram_tier`).
-    pub(crate) unsafe fn detach_ram_tier(&self, keep: usize) -> bool {
-        self.model
-            .is_some_and(|model| unsafe { model.detach_ram_tier(keep) })
-    }
-    /// # Safety
-    /// Chunk `index` detached, its GPU mapping retired and fenced.
-    pub(crate) unsafe fn give_back_ram_tier(&self, index: usize) -> Result<()> {
-        unsafe { self.model.ok_or(Error::State)?.give_back_ram_tier(index) }
     }
     /// Lend the model's cache alias and the activation's retained mappings to
     /// the tier's original Memory Move planner.

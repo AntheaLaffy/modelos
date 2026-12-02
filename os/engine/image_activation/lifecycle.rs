@@ -580,7 +580,7 @@ impl Completed {
         {
             return false;
         }
-        let Some(keep) = body.ram_tier_surplus() else {
+        let Some(keep) = body.ram_tier().and_then(|tier| tier.surplus()) else {
             return false;
         };
         self.shrinking = Some((keep, false));
@@ -613,7 +613,7 @@ impl Completed {
                 if !boundary {
                     return Ok(());
                 }
-                if !unsafe { body.detach_ram_tier(keep) } {
+                if !body.ram_tier().is_some_and(|tier| unsafe { tier.detach(keep) }) {
                     self.shrinking = None;
                     return Ok(());
                 }
@@ -633,7 +633,7 @@ impl Completed {
                 let pool = memory.pool.as_mut().ok_or(Error::State)?;
                 unsafe { pool.retire_to(keep, space) }?;
             }
-            Shrink::Free(index) => unsafe { body.give_back_ram_tier(index) }?,
+            Shrink::Free(index) => unsafe { body.ram_tier().ok_or(Error::State)?.give_back(index) }?,
             Shrink::Done => {
                 self.shrinking = None;
             }

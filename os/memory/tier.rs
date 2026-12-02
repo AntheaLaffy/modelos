@@ -258,6 +258,8 @@ pub struct RamTier {
     /// either way, and a random sample beats a scan's empty set there.
     lru: Cell<bool>,
     evictions: Cell<u64>,
+    /// Each pool chunk's GPU address once the activation mapped it (0: none).
+    gpu: [AtomicU64; POOL_CHUNKS],
 }
 
 impl RamTier {
@@ -272,6 +274,7 @@ impl RamTier {
             lru: Cell::new(false),
             evictions: Cell::new(0),
             held: Cell::new(0),
+            gpu: [const { AtomicU64::new(0) }; POOL_CHUNKS],
         }
     }
     /// Return the Expert tier's own RAM after all model readers and held
@@ -486,7 +489,7 @@ impl RamTier {
     /// # Safety
     /// Owner core with no Step of this Instance in flight: nothing reads the
     /// pool while this runs, as for `grow`.
-    pub unsafe fn detach(&self, keep: usize, gpu: &[AtomicU64; POOL_CHUNKS]) -> bool {
+    pub unsafe fn detach(&self, keep: usize) -> bool {
         let have = self.pool_slots.get() as usize;
         let first = keep.saturating_mul(POOL_CHUNK);
         if keep == 0 || first >= have {
@@ -510,7 +513,7 @@ impl RamTier {
             }
             clock[slot] = 3;
         }
-        for address in &gpu[keep..] {
+        for address in &self.gpu[keep..] {
             address.store(0, Ordering::Release);
         }
         self.pool_slots.set(first as u32);
@@ -575,11 +578,24 @@ impl RamTier {
     /// for the GPU in place (the walk's PCIe share reads missed Experts
     /// there); `None` past the last chunk.
     pub fn chunk(&self, index: usize) -> Option<(crate::memory::ObjectId, u64)> {
+        if index == POOL_CHUNKS {
+            return unsafe { self.tables_object() }.map(|object| (object.id, object.bytes));
+        }
         let chunks = unsafe { &*self.pool.get() };
         chunks
             .get(index)?
             .as_ref()
             .map(|buffer| (buffer.object(), buffer.bytes()))
+    }
+    /// Chunk `index`'s GPU address once the activation mapped it (0: none).
+    pub fn set_gpu(&self, index: usize, va: u64) {
+        if let Some(chunk) = self.gpu.get(index) {
+            chunk.store(va, Ordering::Release);
+        }
+    }
+    /// Chunk `index`'s GPU address, 0 before its map fenced.
+    pub fn gpu(&self, index: usize) -> u64 {
+        self.gpu.get(index).map_or(0, |chunk| chunk.load(Ordering::Acquire))
     }
     /// The tables' own Object: the pool names every slot in them, and C7
     /// charges them as the pool's last backing. `None` before adoption.
@@ -938,7 +954,6 @@ mod tests {
             let borrowed_id = borrowed.object();
             let grant = MemoryRegion::allocate(2, POOL_CHUNK as u64 * 4096, 2 << 20).unwrap();
             let grant_id = grant.object();
-            let gpu = core::array::from_fn(|_| AtomicU64::new(0));
             let tier = RamTier::new();
             let sizing = Sizing {
                 blobs: [4096; MAX_LAYERS], layers: 4, experts: 512,
@@ -953,18 +968,18 @@ mod tests {
             let (chunk, bytes) = tier.chunk(1).unwrap();
             let va = 0x7f00_0000_0000;
             objects::with_memory(|m| m.note_mapped(chunk)).unwrap();
-            gpu[1].store(va, Ordering::Release);
+            tier.set_gpu(1, va);
             tier.sizing.set(Sizing { minimum_slots: 1, ..tier.sizing.get() });
             tier.tier().unwrap().2[2 * POOL_CHUNK] = 2;
             assert_eq!(tier.surplus(), None);
-            assert!(!tier.detach(1, &gpu));
+            assert!(!tier.detach(1));
             tier.tier().unwrap().2[2 * POOL_CHUNK] = 0;
             assert_eq!(tier.surplus(), Some(1));
             assert_eq!(shrink_step(1, false, 2, 3), Shrink::Detach);
-            assert!(tier.detach(1, &gpu));
+            assert!(tier.detach(1));
             assert!(tier.slot_address(POOL_CHUNK as u32).is_none());
             assert!(tier.chunk(1).is_some(), "detached RAM waits for its mapping fence");
-            assert_eq!(gpu[1].load(Ordering::Acquire), 0);
+            assert_eq!(tier.gpu(1), 0);
             assert_eq!(tier.grow(), 0);
             assert_eq!(shrink_step(1, true, 2, 3), Shrink::Unmap(1));
             assert_eq!(tier.chunk(1).unwrap().0, chunk);
