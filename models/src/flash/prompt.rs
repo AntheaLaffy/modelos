@@ -334,21 +334,25 @@ mod capacity_tests {
                         }
                         unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(-1); }
                         assert!(matches!(
-                            unsafe { c.routing(capacity, layout.top_k, layout.experts) }
-                                .and_then(|(ids, mut tables)| tables.build(ids, layout.top_k, &vec![false; layout.experts as usize])) ,
+                            {
+                                let (ids, mut tables) = unsafe { c.routing(capacity) };
+                                tables.build(ids, layout.top_k, &vec![false; layout.experts as usize])
+                            },
                             Err(Error::Invalid)
                         ));
                         unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(layout.experts as i32); }
                         assert!(matches!(
-                            unsafe { c.routing(capacity, layout.top_k, layout.experts) }
-                                .and_then(|(ids, mut tables)| tables.build(ids, layout.top_k, &vec![false; layout.experts as usize])) ,
+                            {
+                                let (ids, mut tables) = unsafe { c.routing(capacity) };
+                                tables.build(ids, layout.top_k, &vec![false; layout.experts as usize])
+                            },
                             Err(Error::Invalid)
                         ));
                         unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(0); }
                     }
 
                     let (seen, tables) =
-                        unsafe { c.routing(capacity, layout.top_k, layout.experts) }.unwrap();
+                        unsafe { c.routing(capacity) };
                     assert_eq!(seen, &keys);
                     assert_eq!(tables.slots.len(), keys.len());
                     let filler = Filler::new();

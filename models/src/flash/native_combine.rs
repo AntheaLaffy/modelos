@@ -37,22 +37,10 @@ impl super::super::Model<'_> {
         p: &CombineInput<'_>,
         sink: &mut dyn FnMut(super::super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        router_key(p.rows)?;
         let g = self.geometry();
         if (g.n, g.top_k) != (2560, 10) {
             return Err(Error::Unsupported);
         }
-        let bytes = u64::from(p.rows) * u64::from(g.n) * 4;
-        let parts = p.parts.head(bytes * 10)?;
-        let weights = p.weights.head(u64::from(p.rows) * 10 * 4)?;
-        let shared = p.shared.head(bytes)?;
-        let output = p.output.head(bytes)?;
-        if (parts.address() | shared.address() | output.address()) & 15 != 0
-            || weights.address() & 3 != 0
-        {
-            return Err(Error::Invalid);
-        }
-
         let role = |key| {
             self.prompt()
                 .kernel_role(key)
@@ -61,10 +49,10 @@ impl super::super::Model<'_> {
         };
         let combine_role = role(COMBINE_KEY)?;
         let args = Combine {
-            parts: parts.address(),
-            weights: weights.address(),
-            shared: shared.address(),
-            output: output.address(),
+            parts: p.parts.address(),
+            weights: p.weights.address(),
+            shared: p.shared.address(),
+            output: p.output.address(),
             vectors: u64::from(g.n / 4),
         }
         .parameters();

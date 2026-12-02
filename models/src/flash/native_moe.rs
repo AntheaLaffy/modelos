@@ -25,8 +25,7 @@ pub(crate) struct Route {
     pub rows: u32,
 }
 impl Route {
-    pub(crate) fn parameters(&self) -> Result<ArgumentBytes> {
-        router_key(self.rows)?;
+    pub(crate) fn parameters(&self) -> ArgumentBytes {
         let mut a = ArgumentBytes::new();
         for v in [self.logits, self.ids, self.weights] {
             a.wide(v);
@@ -34,7 +33,7 @@ impl Route {
         if self.rows > 1 {
             a.word(self.rows);
         }
-        Ok(a)
+        a
     }
 }
 /// Strata's verify window plan (`resident_plan`, `verify_kernels.cu`): when
@@ -97,22 +96,18 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let key = router_key(p.rows)?;
-        let logits = p.logits.head(u64::from(p.rows) * 512 * 4)?;
-        let ids = p.ids.head(u64::from(p.rows) * 10 * 4)?;
-        let weights = p.weights.head(ids.bytes())?;
-
         let role = self
             .prompt()
             .kernel_role(key)
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Missing)?;
         let args = Route {
-            logits: logits.address(),
-            ids: ids.address(),
-            weights: weights.address(),
+            logits: p.logits.address(),
+            ids: p.ids.address(),
+            weights: p.weights.address(),
             rows: p.rows,
         }
-        .parameters()?;
+        .parameters();
         sink(
             args
                 .call_with(role, [p.rows.div_ceil(8), 1, 1], [32, 8, 1], 0),
@@ -212,12 +207,8 @@ impl super::Model<'_> {
         p: &SwigluInput<'_>,
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        router_key(p.rows)?;
         let g = self.geometry();
-        let elements = p.rows.checked_mul(g.ff).ok_or(Error::Bounds)?;
-        let gate = p.gate.head(u64::from(elements) * 4)?;
-        let up = p.up.head(gate.bytes())?;
-        let output = p.output.head(super::native_mmvq::q8_bytes(g.ff, p.rows)?)?;
+        let elements = p.rows * g.ff;
 
         let role = self
             .prompt()
@@ -225,9 +216,9 @@ impl super::Model<'_> {
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Missing)?;
         let args = SwigluQuantize {
-            gate: gate.address(),
-            up: up.address(),
-            output: output.address(),
+            gate: p.gate.address(),
+            up: p.up.address(),
+            output: p.output.address(),
             elements,
         }
         .parameters();
@@ -241,10 +232,7 @@ impl super::Model<'_> {
         p: &ScaleInput<'_>,
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        router_key(p.rows)?;
         let g = self.geometry();
-        let scalar = p.scalar.head(u64::from(p.rows) * 4)?;
-        let output = p.output.head(u64::from(p.rows) * u64::from(g.n) * 4)?;
 
         let role = self
             .prompt()
@@ -252,8 +240,8 @@ impl super::Model<'_> {
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Missing)?;
         let args = SigmoidScale {
-            output: output.address(),
-            scalar: scalar.address(),
+            output: p.output.address(),
+            scalar: p.scalar.address(),
             vectors: g.n / 4,
         }
         .parameters();

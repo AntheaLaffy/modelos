@@ -534,46 +534,37 @@ impl<'a> Composition<'a> {
     /// absolute and group-relative intervals.
     ///
     /// # Safety
-    /// The route readback has fenced. No GPU/CPU Op accesses these tables
+    /// `rows` is within the layout capacity. The route readback has fenced.
+    /// No GPU/CPU Op accesses these tables
     /// until their borrows end and the owner publishes the next Program.
     pub unsafe fn routing(
         &self,
         rows: u32,
-        top_k: u32,
-        experts: u32,
-    ) -> Result<(&[i32], super::super::walk::prompt::Tables<'_>)> {
+    ) -> (&[i32], super::super::walk::prompt::Tables<'_>) {
         use super::super::walk::prompt::Tables;
-        let pairs = rows as usize * top_k as usize;
-        let experts = experts as usize;
-        let pointer = |id, words: usize| -> Result<*mut i32> {
-            if words as u64 * 4 > self.frame.layout.host(id).bytes {
-                return Err(Error::Capacity);
-            }
-            Ok(self.host_pointer(id).cast::<i32>())
-        };
-        Ok((
-            core::slice::from_raw_parts(pointer(HostBuffer::RouteIds, pairs)?, pairs),
+        let pairs = rows as usize * self.layout().top_k as usize;
+        let experts = self.layout().experts as usize;
+        let pointer = |id| self.host_pointer(id).cast::<i32>();
+        (
+            core::slice::from_raw_parts(pointer(HostBuffer::RouteIds), pairs),
             Tables {
                 counts: core::slice::from_raw_parts_mut(
-                    pointer(HostBuffer::Counts, experts)?.cast::<u32>(),
+                    pointer(HostBuffer::Counts).cast::<u32>(),
                     experts,
                 ),
                 offsets: core::slice::from_raw_parts_mut(
-                    pointer(HostBuffer::Offsets, experts + 1)?.cast::<u32>(),
+                    pointer(HostBuffer::Offsets).cast::<u32>(),
                     experts + 1,
                 ),
                 order: core::slice::from_raw_parts_mut(
-                    pointer(HostBuffer::Order, experts)?.cast::<u32>(),
+                    pointer(HostBuffer::Order).cast::<u32>(),
                     experts,
                 ),
-                slots: core::slice::from_raw_parts_mut(pointer(HostBuffer::Slots, pairs)?, pairs),
-                source: core::slice::from_raw_parts_mut(pointer(HostBuffer::Source, pairs)?, pairs),
-                identity: core::slice::from_raw_parts_mut(
-                    pointer(HostBuffer::Identity, pairs)?,
-                    pairs,
-                ),
+                slots: core::slice::from_raw_parts_mut(pointer(HostBuffer::Slots), pairs),
+                source: core::slice::from_raw_parts_mut(pointer(HostBuffer::Source), pairs),
+                identity: core::slice::from_raw_parts_mut(pointer(HostBuffer::Identity), pairs),
             },
-        ))
+        )
     }
     pub fn mappings(&self) -> [&'a Mapping; 2] {
         [self.arena.mapping(), self.mapped.mapping()]

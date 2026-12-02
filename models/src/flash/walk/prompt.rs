@@ -27,19 +27,6 @@ impl Tables<'_> {
     /// each Expert's rows keep the original token/top-k traversal order.
     pub fn build(&mut self, ids: &[i32], top_k: u32, on_cpu: &[bool]) -> Result<Summary> {
         let experts = on_cpu.len();
-        if experts == 0 || top_k == 0 || ids.is_empty() || ids.len() % top_k as usize != 0 {
-            return Err(Error::Invalid);
-        }
-        if ids.len() > i32::MAX as usize
-            || self.counts.len() < experts
-            || self.offsets.len() < experts + 1
-            || self.order.len() < experts
-            || [self.slots.len(), self.source.len(), self.identity.len()]
-                .into_iter()
-                .any(|n| n < ids.len())
-        {
-            return Err(Error::Capacity);
-        }
         self.counts[..experts].fill(0);
         for &e in ids {
             let count = usize::try_from(e)

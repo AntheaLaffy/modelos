@@ -71,7 +71,7 @@ impl<'a> PromptBody<'a> {
         let g = c.layout();
         let experts = g.experts as usize;
         let policy = c.join_policy(layer)?;
-        let (ids, mut tables) = c.routing(self.rows, g.top_k, g.experts)?;
+        let (ids, mut tables) = c.routing(self.rows);
         let mut on_cpu = [false; MAX_MISSES];
         policy.table.cpu_mask(&mut on_cpu[..experts])?;
         let summary = tables.build(ids, g.top_k, &on_cpu[..experts])?;
