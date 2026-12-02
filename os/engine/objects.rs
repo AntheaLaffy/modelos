@@ -1554,9 +1554,6 @@ impl<'a> Instance<'a> {
         if !matches!(r.state, RequestState::Done | RequestState::Cancelled) {
             return Err(Error::State);
         }
-        if r.retire_after_publish.is_some() {
-            return Err(Error::Invalid);
-        }
         if self.flight.is_some_and(|flight| {
             self.batch[..flight.count]
                 .iter()
@@ -1759,9 +1756,7 @@ impl<'a> Instance<'a> {
         let live = self.requests.iter().flatten().count() as u32;
         for index in 0..n {
             let work = self.batch[index];
-            let request = self.requests[work.handle.slot as usize]
-                .as_ref()
-                .ok_or(Error::Invalid)?;
+            let request = self.requests[work.handle.slot as usize].as_ref().unwrap();
             self.ready[index] = crate::engine::policy::batch::ReadyRequest {
                 key: crate::engine::policy::batch::RequestKey {
                     session: request.admission.session,
