@@ -719,14 +719,11 @@ impl modelos_core::model::Factory for Models {
         }
         Ok(Layout::new::<Context<'static>>())
     }
-    /// A graph Image is Flash's. `flash::Model::parse` is the schema check;
-    /// it refuses any directory whose parts disagree, so a Qwen Image that
-    /// reached here would be refused rather than misread.
+    /// Select the context type; binding parses the model into that context.
     fn graph_layout(&self, directory: &modelos_core::image::Directory<'_>) -> Result<Layout> {
         if directory.native().map_err(|_| Error::Invalid)?.is_some() {
             return Ok(Layout::new::<Context<'static>>());
         }
-        flash::Model::from_directory(*directory).map_err(|_| Error::Invalid)?;
         Ok(Layout::new::<FlashContext<'static>>())
     }
     /// Bind the Flash model into the charged context frame.

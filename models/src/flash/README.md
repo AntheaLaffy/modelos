@@ -7,7 +7,8 @@ final Channel fence remain distinct results of the original Step.
 
 Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutable Image
 directory records produced by `tools/arch/flash.py`. Activation borrows the
-prompt graph; E-9 binds capacity and unit-count facts to its recorded template.
+prompt graph; ordinary prompt recording composes its full layer range in one
+Part. E-9 binds capacity and unit-count facts to its recorded template.
 Model initialization parses the four immutable E-9 declarations once; prompt
 chunks and recordings attach their changing facts to those retained views.
 Each native layer record already connects HC, GDN/QSA and FFN, with its
@@ -256,7 +257,8 @@ Coherent seq/flag CPU aliases are bound once with Live ports and retained
 in the native execution frame; prompt and window preparation reset those
 same aliases. All address resolution uses the OS retained Mapping view.
 
-The activation factory consumes the admitted Directory directly. Immutable
+The activation factory selects the fixed context layout, then parses the admitted
+Directory once when binding the model. Immutable
 initializer and module reads use its original file offsets over retained data;
 Flash's tables and Request reset payloads remain resident under `keep_staging`.
 

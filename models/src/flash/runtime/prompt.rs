@@ -551,17 +551,14 @@ impl<'a> FlashSlot<'a> {
                 })()
             } else {
                 (|| {
-                    let mut parts = Vec::new();
-                    for layer in 0..self.model.experts().layers() {
-                        parts.push(Part {
-                            banks,
-                            rows: round.rows,
-                            graph: &c.graph, layers: layer..layer + 1,
-                            segments: if layer == 0 { segments } else { segments & !(1 << S::PRELUDE) },
-                            arena: c.arena.address(),
-                            places: crate::flash::vocabulary::PlanPlaces::new(c),
-                        });
-                    }
+                    let mut parts = Vec::from([Part {
+                        banks,
+                        rows: round.rows,
+                        graph: &c.graph, layers: 0..self.model.experts().layers(),
+                        segments,
+                        arena: c.arena.address(),
+                        places: crate::flash::vocabulary::PlanPlaces::new(c),
+                    }]);
                     let graph = round.draft.as_ref().map(|draft| crate::flash::arch::draft_graph(self.model, draft.options, true, &draft.facts))
                         .transpose().map_err(|_| modelos_core::gpu::Error::Invalid)?;
                     for batch in &batches {

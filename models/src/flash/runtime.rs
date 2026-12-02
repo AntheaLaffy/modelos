@@ -430,11 +430,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .expect("a Flash slot's GpuDevice is bound at activation")
     }
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()> {
-        // The Plan declares the rows one round holds, which is the request
-        // count its workspace was sized for.
-        if self.requests.iter().flatten().count() >= self.request_capacity.min(MAX_REQUESTS) {
-            return Err(Error::Capacity);
-        }
         let index = work.handle.slot as usize;
         let copy = self.sequences[index].take().ok_or(Error::State)?;
         copy[..prompt.len()].copy_from_slice(prompt);
