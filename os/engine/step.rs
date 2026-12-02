@@ -435,15 +435,6 @@ pub struct Gpu<'a> {
     batch: *mut Work,
     capacity: usize,
 }
-/// Name the `post_gpu` site that refused, for the diagnostic ring.
-fn post_site(site: u64) -> impl Fn(Error) -> Error {
-    move |error| {
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        crate::log::note(b"ROLE_POST_GPU site=", &[(b"", site), (b" code=", error.code())]);
-        let _ = site;
-        error
-    }
-}
 impl<'a> Gpu<'a> {
     /// An unbound `Gpu`: no model, no pending binding, no Step.
     pub const fn new() -> Self {
@@ -663,7 +654,7 @@ impl<'a> Gpu<'a> {
                 id,
                 (intent, slot),
                 &mut checkout_worker_copy,
-            ).map_err(post_site(1))?;
+            )?;
             self.serial = serial;
             self.count = batch.len();
             (self.busy, self.wait_ns, self.wait_since, self.fill_base) =
@@ -689,8 +680,7 @@ impl<'a> Gpu<'a> {
                 )
             };
             let mut pool = self.copy_pool;
-            native.prepare(phase, batch, self.serial, nodes, &mut || worker_copy(&mut pool))
-                .map_err(post_site(2))?
+            native.prepare(phase, batch, self.serial, nodes, &mut || worker_copy(&mut pool))?
         };
         // A model can answer already verified output without device work.
         // The ordinary empty Step still owns this batch through retirement.
@@ -701,10 +691,9 @@ impl<'a> Gpu<'a> {
         // completes below adds its own device's report.
         (self.busy, self.wait_ns, self.wait_since, self.fill_base) =
             (Busy::default(), 0, 0, native.fill());
-        let mut task = Step::open_in(self.serial, batch, core::mem::take(&mut self.spare))
-            .map_err(post_site(3))?;
+        let mut task = Step::open_in(self.serial, batch, core::mem::take(&mut self.spare))?;
         for node in nodes {
-            task.append(*node).map_err(post_site(4))?;
+            task.append(*node)?;
         }
         if !native.round_open() {
             task.seal();
@@ -716,7 +705,7 @@ impl<'a> Gpu<'a> {
         let result = with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
             task.post_ready(devices)
         });
-        result.map_err(post_site(5))?;
+        result?;
         Ok(false)
     }
     /// Drain the current Step into `output`. Returns whether it completed; a
