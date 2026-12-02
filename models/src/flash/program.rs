@@ -211,7 +211,6 @@ pub use modelos_core::image::modules::{Entry, Function, Registry};
 
 pub struct Program<'a, 'image> {
     _model: &'a Model<'image>,
-    pub(super) bank: Option<&'a modelos_core::image::BankBinding<'a>>,
     pub(super) exchange: Option<[&'a Mapping; 2]>,
     registry: Registry<'a>,
     pub(super) storage: Storage<'a>,
@@ -230,10 +229,6 @@ pub struct Program<'a, 'image> {
 const PROGRESS_EVERY: u32 = 32;
 
 impl<'a, 'image> Program<'a, 'image> {
-    pub(super) fn with_bank(mut self, bank: &'a modelos_core::image::BankBinding<'a>) -> Self {
-        self.bank = Some(bank);
-        self
-    }
     pub fn release(&self) -> u64 {
         self.storage.signal.address()
     }
@@ -306,6 +301,46 @@ impl<'a, 'image> Program<'a, 'image> {
         // with it; the device writes it with a SYS membar.
         self.progress
             .map(|cell| unsafe { core::ptr::read_volatile((*cell).get()) })
+    }
+    /// Keep only these recorded commands; the rest of the same charged arena
+    /// can record another shape without overwriting any retained reader.
+    /// # Safety
+    /// This is an unposted recording in a coherent command pool. signal_cpu
+    /// aliases the whole signal span; the spare suffix has no prior readers.
+    pub(super) unsafe fn retain_commands(mut self) -> (Self, Option<Storage<'a>>) {
+        let descriptor_end = self.recording.bytes.next_multiple_of(256)
+            .min(self.storage.descriptor_bytes.len());
+        let push_end = self.recording.words.next_multiple_of(4)
+            .min(self.storage.push_words.len());
+        if descriptor_end == self.storage.descriptor_bytes.len()
+            || push_end == self.storage.push_words.len() || self.storage.signal.bytes() < 8
+        {
+            return (self, None);
+        }
+        let (descriptors, spare_descriptors) = core::mem::take(&mut self.storage.descriptor_bytes)
+            .split_at_mut(descriptor_end);
+        let (push, spare_push) = core::mem::take(&mut self.storage.push_words).split_at_mut(push_end);
+        let signal = self.storage.signal;
+        let spare = Storage {
+            descriptors: self.storage.descriptors.sub(descriptor_end as u64, spare_descriptors.len() as u64).unwrap(),
+            descriptor_source: None,
+            descriptor_bytes: spare_descriptors,
+            push: self.storage.push.sub(push_end as u64 * 4, spare_push.len() as u64 * 4).unwrap(),
+            push_words: spare_push,
+            signal: signal.sub(4, signal.bytes() - 4).unwrap(),
+            signal_cpu: unsafe { &*(self.storage.signal_cpu as *const core::cell::UnsafeCell<u32>).add(1) },
+            value: self.storage.value,
+            windows: gpu::entry::DriverWindows { shared: self.storage.windows.shared, local: self.storage.windows.local },
+            local: self.storage.local,
+            timing: None,
+            initialize_context: self.storage.initialize_context,
+        };
+        self.storage.descriptors = self.storage.descriptors.head(descriptor_end as u64).unwrap();
+        self.storage.descriptor_bytes = descriptors;
+        self.storage.push = self.storage.push.head(push_end as u64 * 4).unwrap();
+        self.storage.push_words = push;
+        self.storage.signal = signal.head(4).unwrap();
+        (self, Some(spare))
     }
     /// The staging this Program was recorded into, for the next round.
     pub fn into_storage(self) -> Storage<'a> {
@@ -762,7 +797,6 @@ impl<'image> Model<'image> {
         let recording = sequence.finish()?;
         Ok(Program {
             _model: self,
-            bank: None,
             exchange: None,
             registry,
             storage: storage.take().unwrap(),

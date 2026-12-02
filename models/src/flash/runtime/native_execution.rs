@@ -111,7 +111,7 @@ impl NativeExecutionLayout {
                     &mut frame,
                     array::<u32>(composition.staging.push_words as u64)?,
                 )?;
-                commands[2] = append(&mut frame, Layout::new::<u32>())?;
+                commands[2] = append(&mut frame, array::<u32>(composition.staging.kernels as u64)?)?;
             }
         }
         let versions = append(&mut frame, array::<Version>(u64::from(banks))?)?;

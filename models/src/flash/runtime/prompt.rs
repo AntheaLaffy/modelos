@@ -39,6 +39,18 @@ pub(super) struct ProgramShape {
     self_commit: bool,
     groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
 }
+pub(super) struct CachedProgram<'a> {
+    pass: usize,
+    shape: ProgramShape,
+    bank: &'a modelos_core::image::BankBinding<'a>,
+    initialize: bool,
+    program: Option<Compiled<'a, 'a>>,
+}
+pub(super) enum ProgramCommands<'a> {
+    Fresh,
+    Spare(Storage<'a>),
+    Full,
+}
 impl Phase {
     fn retained(self, device_plan: bool) -> Option<usize> {
         match self {
@@ -345,10 +357,9 @@ impl<'a> FlashSlot<'a> {
     pub(in crate::flash::runtime) fn reclaim_prompt_program(&mut self) -> Result<()> {
         if self.program.is_some() {
             self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
-            let pass = self.native.as_ref().and_then(|round| round.phase.retained(round.device_plan));
             let program = self.program.take().unwrap();
-            if let Some(pass) = pass {
-                self.retained_programs[pass] = Some(program);
+            if let Some(index) = self.cached_program.take() {
+                self.retained_programs[index].program = Some(program);
             } else {
                 self.storage = Some(program.into_storage());
             }
@@ -391,8 +402,9 @@ impl<'a> FlashSlot<'a> {
         let pass = round.phase.retained(round.device_plan);
         let shape = ProgramShape {
             rows: if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) { 1 } else { round.rows },
-            self_commit: round.window.is_some_and(|window| window.self_commits()),
-            groups: core::array::from_fn(|i| round.banked.as_ref().and_then(|plan| {
+            self_commit: pass.is_some_and(|pass| pass >= 2)
+                && round.window.is_some_and(|window| window.self_commits()),
+            groups: core::array::from_fn(|i| round.banked.as_ref().filter(|_| pass.is_none_or(|pass| pass >= 2)).and_then(|plan| {
                 plan.groups[i].map(|group| (group.bank, group.first, group.rows))
             })),
         };
@@ -419,22 +431,18 @@ impl<'a> FlashSlot<'a> {
         }
         if self.program.is_none() {
             if let Some(pass) = pass {
-                let bank = self.state_bank(round.bank).ok_or(Error::State)?;
-                let initialize = self
-                    .storage
-                    .as_ref()
-                    .ok_or(Error::State)?
-                    .initialize_context;
-                if let Some(program) = self.retained_programs[pass].take() {
-                    if self.retained_shapes[pass] == Some(shape)
-                        && program.bank.is_some_and(|bound| core::ptr::eq(bound, bank))
-                        && program.storage.initialize_context == initialize
-                    {
-                        self.program = Some(program);
-                    } else {
-                        self.retained_storage[pass] = Some(program.into_storage());
-                    }
-                }
+                let initialize = self.storage.as_ref().ok_or(Error::State)?.initialize_context;
+                let index = self.retained_programs.iter().position(|entry| {
+                    entry.pass == pass && entry.shape == shape && core::ptr::eq(entry.bank, bank)
+                        && entry.initialize == initialize
+                }).unwrap_or_else(|| {
+                    self.retained_programs.push(CachedProgram {
+                        pass, shape, bank, initialize, program: None,
+                    });
+                    self.retained_programs.len() - 1
+                });
+                self.cached_program = Some(index);
+                self.program = self.retained_programs[index].program.take();
             }
         }
         if self.program.is_some() && matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
@@ -459,21 +467,16 @@ impl<'a> FlashSlot<'a> {
             let bank = self.state_bank(round.bank).ok_or(Error::State)?;
             let registry = self.registry;
             let held = if let Some(pass) = pass {
-                match self.retained_storage[pass].take() {
-                    Some(mut storage) => {
-                        storage.initialize_context = self
-                            .storage
-                            .as_ref()
-                            .ok_or(Error::State)?
-                            .initialize_context;
-                        storage
-                    }
-                    None => unsafe {
-                        self.native_execution
-                            .ok_or(Error::State)?
+                let mut storage = match core::mem::replace(&mut self.command_pools[pass], ProgramCommands::Full) {
+                    ProgramCommands::Spare(storage) => storage,
+                    ProgramCommands::Fresh => unsafe {
+                        self.native_execution.ok_or(Error::State)?
                             .program_storage(pass, self.storage.as_ref().ok_or(Error::State)?)
                     }?,
-                }
+                    ProgramCommands::Full => return Err(Error::Capacity),
+                };
+                storage.initialize_context = self.storage.as_ref().ok_or(Error::State)?.initialize_context;
+                storage
             } else {
                 self.storage.take().ok_or(Error::State)?
             };
@@ -738,14 +741,19 @@ impl<'a> FlashSlot<'a> {
                         ],
                     );
                     if let Some(pass) = pass {
-                        self.retained_storage[pass] = storage;
+                        self.command_pools[pass] = storage.map_or(ProgramCommands::Full, ProgramCommands::Spare);
+                        self.cached_program = None;
                     } else {
                         self.storage = storage;
                     }
                     return Err(Error::Invalid);
                 }
             };
-            if let Some(pass) = pass { self.retained_shapes[pass] = Some(shape); }
+            let compiled = if let Some(pass) = pass {
+                let (compiled, spare) = unsafe { compiled.retain_commands() };
+                self.command_pools[pass] = spare.map_or(ProgramCommands::Full, ProgramCommands::Spare);
+                compiled
+            } else { compiled };
             self.program = Some(compiled);
         }
         let op = self.program.as_ref().ok_or(Error::State)?.op();
@@ -784,8 +792,8 @@ impl<'a> FlashSlot<'a> {
                 ],
             );
             let program = self.program.take().ok_or(Error::State)?;
-            if let Some(pass) = pass {
-                self.retained_programs[pass] = Some(program);
+            if let Some(index) = self.cached_program.take() {
+                self.retained_programs[index].program = Some(program);
             } else {
                 self.storage = Some(program.into_storage());
             }

@@ -5,6 +5,8 @@
 //! Request retention and publication use that one binding throughout drainage.
 use super::program::{Program as Compiled, Registry};
 use super::Model;
+extern crate alloc;
+use alloc::vec::Vec;
 use modelos_core::{
     gpu::{
         channel::Channel,
@@ -168,11 +170,10 @@ pub(crate) struct FlashSlot<'a> {
     pool_mappings: Option<&'a core::cell::Cell<&'a [&'a Mapping]>>,
     /// The round's compiled Program, held until its Step drains.
     program: Option<Compiled<'a, 'a>>,
-    /// Body, Commit and the two MTP passes retain charged command storage.
-    /// A bank change replaces that pass after all earlier readers drained.
-    retained_programs: [Option<Compiled<'a, 'a>>; 5],
-    retained_shapes: [Option<prompt::ProgramShape>; 5],
-    retained_storage: [Option<Storage<'a>>; 5],
+    /// Each shape retains only its recorded bytes in the Instance's arenas.
+    retained_programs: Vec<prompt::CachedProgram<'a>>,
+    command_pools: [prompt::ProgramCommands<'a>; 5],
+    cached_program: Option<usize>,
     /// The CPU rings the activation gave this slot, device 1 of the round's
     /// Step: the walk's, where each round's per-layer walks run
     /// (`flash::walk`), and the helpers', which compute the CPU share with
@@ -393,9 +394,9 @@ impl<'a> FlashSlot<'a> {
             mappings,
             pool_mappings: Some(pool_mappings),
             program: None,
-            retained_programs: [const { None }; 5],
-            retained_shapes: [None; 5],
-            retained_storage: [const { None }; 5],
+            retained_programs: Vec::new(),
+            command_pools: [const { prompt::ProgramCommands::Fresh }; 5],
+            cached_program: None,
             uploaded: core::cell::Cell::new(false),
             native: None,
             draft_outcome: None,

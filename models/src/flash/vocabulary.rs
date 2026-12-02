@@ -1784,8 +1784,7 @@ impl<'image> Model<'image> {
                     })?;
                 }
                 Ok(())
-            })?
-            .with_bank(banks.primary());
+            })?;
         program.mtp_inputs = mtp_inputs.get();
         // The plan borrows its coherent flags for the Program's entire lifetime;
         // their mappings are also among the retained operands checked above.
