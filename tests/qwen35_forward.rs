@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Full original-entry recipe with real MMU Object owners, emulated data.
+use modelos_models::qwen::binding::Model;
 use modelos_core::{
     image::{MappedPart, NativeBinding, NativeHeader},
     memory::state::transfer::MappedRange,
@@ -10,7 +11,7 @@ use modelos_models::qwen3_5::{
     layers::Scratch,
     plan, sampling, state,
     workspace::{Buffer as B, Layout},
-    Model, Op,
+    Op,
 };
 use std::collections::BTreeMap;
 #[path = "support/hybrid_input.rs"]
@@ -43,7 +44,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             mapping: &rotary,
         },
     ];
-    let model = Model::bind(NativeBinding::new(directory, &parts), &s).unwrap();
+    let model = Model::bind_hybrid(NativeBinding::new(directory, &parts), &s).unwrap();
     let state_layout = state::Layout::for_tokens(model.schema(), 64).unwrap();
     let layers: Vec<_> = (0..model.schema().facts().layers)
         .map(|i| model.layer(i).unwrap())
@@ -408,7 +409,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 }
                 Ok(())
             };
-            hybrid_input::walk_mask(&draft, modelos_models::qwen3_5::arch::draft_mask(true), |op, layer, o| {
+            hybrid_input::walk_mask(&draft, modelos_models::qwen::arch::draft_mask(true), |op, layer, o| {
                 draft.lower(op, layer, o, &mut sink)
             })
             .unwrap();

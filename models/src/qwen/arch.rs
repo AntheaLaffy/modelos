@@ -1,10 +1,43 @@
 // SPDX-License-Identifier: MIT
-//! Native hybrid architecture data for the OS's one graph composer.
-use super::workspace::{Buffer as B, Layout, COUNT};
-use modelos_core::{
-    model::graph::{PassShape, ShapeClass, ShapeClassId},
-    Error, Result,
-};
+//! Dense Qwen architecture data over the owner's existing Tensor ports.
+use crate::qwen3::native::model::ForwardConfig;
+use crate::qwen3_5::workspace::{Buffer as B, Layout, COUNT};
+use modelos_core::model::graph::{PassShape, ShapeClass, ShapeClassId};
+
+/// One complete dense sampled round. Each immutable recording has exact
+/// phase/row geometry. After its last ticket retires, the same charged cache
+/// can record another geometry; incompatible recordings are never rebound.
+pub const DENSE_SAMPLE_CLASS: ShapeClassId = ShapeClassId(1);
+const DENSE_SAMPLE_PASSES: [PassShape; 1] = [PassShape {
+    id: 0,
+    rows: 1,
+    // Segment zero is the transformer and segment one is select/head/sample.
+    segments: 0b11,
+}];
+const DENSE_SHAPES: [ShapeClass<'static>; 1] = [ShapeClass {
+    id: DENSE_SAMPLE_CLASS,
+    passes: &DENSE_SAMPLE_PASSES,
+}];
+
+pub(crate) fn dense_shapes() -> &'static [ShapeClass<'static>] {
+    &DENSE_SHAPES
+}
+/// The graph's facts for one round: the Image's geometry, then the round's
+/// requests and outputs. The structure itself is the Image's `modelos.arch`.
+pub(crate) fn dense_facts(config: &ForwardConfig, outputs: u32) -> [[u8; 4]; 9] {
+    [
+        config.layer_count,
+        config.rows,
+        config.hidden_size,
+        config.intermediate_size,
+        config.query_heads,
+        config.kv_heads,
+        config.head_dim,
+        config.outputs,
+        outputs,
+    ]
+    .map(u32::to_le_bytes)
+}
 
 pub const HYBRID_DECODE_CLASS: ShapeClassId = ShapeClassId(1);
 pub(crate) const HYBRID_FULL_TARGET_CLASS: ShapeClassId = ShapeClassId(2);
@@ -19,7 +52,7 @@ const HYBRID_MTP_PASSES: [PassShape; 3] = [
     HYBRID_DECODE_PASS[0],
     PassShape {
         id: 1,
-        rows: super::workspace::PROMPT_WAVE_ROWS,
+        rows: crate::qwen3_5::workspace::PROMPT_WAVE_ROWS,
         segments: 1,
     },
     PassShape {
@@ -30,7 +63,7 @@ const HYBRID_MTP_PASSES: [PassShape; 3] = [
 ];
 const HYBRID_PREFILL_TARGET: [PassShape; 1] = [PassShape {
     id: 0,
-    rows: super::workspace::PROMPT_WAVE_ROWS,
+    rows: crate::qwen3_5::workspace::PROMPT_WAVE_ROWS,
     segments: 1,
 }];
 const HYBRID_SHAPE: [ShapeClass<'static>; 2] = [
@@ -99,7 +132,7 @@ pub fn draft_mask(sample: bool) -> u32 {
     (1 << DRAFT) | (u32::from(sample) << DECODE_SAMPLE)
 }
 /// The graph's facts for one round: its workspace's buffer extents, then rows.
-pub fn facts(layout: &Layout) -> [[u8; 4]; COUNT + 1] {
+pub fn hybrid_facts(layout: &Layout) -> [[u8; 4]; COUNT + 1] {
     let mut facts = [[0; 4]; COUNT + 1];
     for b in B::ALL {
         facts[b as usize] = (layout.buffer_bytes(b) as u32).to_le_bytes();

@@ -154,7 +154,7 @@ The caller retains the existing row lease and excludes writers until the
 common copy completion. The projector allocates nothing and grants no read
 lease, snapshot publication or GPU readiness.
 
-`binding::Model` owns architecture semantics over the existing NativeBinding.
+`qwen::binding::Model<Hybrid>` owns architecture semantics over the existing NativeBinding.
 It selects Gemma weights
 according to the original norm entry's convention, and returns borrowed
 MappedRanges and exact original B1/B16 matrix templates. It does not allocate,
@@ -266,7 +266,7 @@ within each row in `nv_internal/tensorrt_llm/kernels/quantization.cuh`.
 The default activation requests all KV tokens declared by the Image for B16;
 it uses the same one Memory owner and fixed GDN prefix.
 
-`checkpoint::Checkpoint` binds the exact current GDN row and contiguous
+`qwen::checkpoint::Checkpoint::hybrid` binds the exact current GDN row and contiguous
 Memory-reserved FP8 KV prefix to the common Snapshot/CopyPlan interface. Its
 opaque schema contains model geometry and layer kinds, without physical
 addresses, GDN row numbers or pool capacity. A fresh target can use its own
@@ -444,3 +444,6 @@ GPU. Original index-select then chooses physical recurrent slots, pending
 inputs, metadata, tokens and hidden rows. One GPU node covers target and all
 drafts; the Step retains its flight until that fence, without an AP worker or
 COPY channel. Device IDs and accepted columns are admitted at retirement.
+
+The shared `qwen` module owns binding, architecture shape tables and checkpoint
+encoding for both families. Hybrid schema and tensor semantics stay here.

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 //! Parallel GDN layer recipe, lowered to the SAME common native recorder.
 //! No allocation, scheduling, state ownership, upload or execution loop.
+use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::GatedDelta,
     commands::Command,
     layers::Scratch,
     prefill::Shape,
     workspace::Buffer as B,
-    Model,
+
 };
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -20,7 +21,7 @@ pub struct Tables<'a> {
     pub chunk_offsets: MappedRange<'a>,
 }
 pub struct Gdn<'m, 'a> {
-    pub model: &'m Model<'a>,
+    pub model: &'m Model<'a, Hybrid<'a>>,
     pub scratch: &'m Scratch<'a>,
     pub weights: &'m GatedDelta<'a>,
     pub state: [MappedRange<'a>; 2],
@@ -58,7 +59,7 @@ pub(super) fn clear(
 /// kernel or Request. The owner keeps source/target/zero views through that
 /// same Step; argument construction alone grants no data visibility.
 pub fn gather_head(
-    model: &Model<'_>,
+    model: &Model<'_, Hybrid<'_>>,
     scratch: &Scratch<'_>,
     tails: impl ExactSizeIterator<Item = u32>,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,

@@ -20,9 +20,7 @@ pub mod quantization;
 pub mod state;
 pub mod tensor;
 pub mod transform;
-pub use binding::Model;
 pub(crate) mod activation;
-pub mod checkpoint;
 pub mod commands;
 pub(crate) mod compile;
 pub mod forward;
@@ -40,8 +38,6 @@ pub(crate) mod speculation;
 pub mod workspace;
 
 pub mod mtp;
-
-pub mod arch;
 
 pub(crate) fn invalid(_: modelos_core::gpu::Error) -> modelos_core::Error {
     modelos_core::Error::Invalid

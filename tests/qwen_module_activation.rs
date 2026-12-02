@@ -6,7 +6,7 @@ use modelos_core::{
     image::{MappedPart, NativeBinding, ProgramPayload},
     memory,
 };
-use modelos_models::qwen3::Model;
+use modelos_models::qwen::binding::Model;
 #[path = "support/model_modules.rs"]
 mod model_modules;
 #[path = "support/paths.rs"]
@@ -32,7 +32,7 @@ fn actual() {
                 mapping: &rotary,
             },
         ];
-        let model = Model::bind(NativeBinding::new(directory, &parts)).unwrap();
+        let model = Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap();
         let payload = ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
         let layout =
             Layout::for_image(&modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key }, payload).unwrap();

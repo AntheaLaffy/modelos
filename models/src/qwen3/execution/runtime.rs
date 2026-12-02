@@ -140,9 +140,9 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn program_pass_count(&self) -> usize {
         let native = self.native();
         let shapes = if native.compiler.model.hybrid() {
-            crate::qwen3_5::arch::hybrid_shapes(native.uses_mtp())
+            crate::qwen::arch::hybrid_shapes(native.uses_mtp())
         } else {
-            crate::qwen3::arch::dense_shapes()
+            crate::qwen::arch::dense_shapes()
         };
         shapes
             .iter()

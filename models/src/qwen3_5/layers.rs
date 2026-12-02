@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Native hybrid projection/GDN/MLP recipes over original entry serializers.
 //! Every mutable operand borrows caller-owned scratch/state through its fence.
+use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::Nvfp4,
     blockscaled,
@@ -8,7 +9,7 @@ use super::{
     image::Template,
     quantization,
     workspace::{Buffer as B, Layout},
-    Model, Op,
+    Op,
 };
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -19,7 +20,7 @@ pub struct Scratch<'a> {
     tokens: Option<MappedRange<'a>>,
 }
 impl<'a> Scratch<'a> {
-    pub fn bind(model: &Model<'_>, rows: u32, range: MappedRange<'a>) -> Result<Self> {
+    pub fn bind(model: &Model<'_, Hybrid<'_>>, rows: u32, range: MappedRange<'a>) -> Result<Self> {
         let layout = Layout::for_rows(model.schema(), rows)?;
         layout.view(range, B::Zeros)?;
         Ok(Self {
@@ -30,7 +31,7 @@ impl<'a> Scratch<'a> {
         })
     }
     pub fn bind_prompt(
-        model: &Model<'_>,
+        model: &Model<'_, Hybrid<'_>>,
         rows: u32,
         requests: u32,
         chunks: u32,
@@ -90,7 +91,7 @@ impl<'a> Scratch<'a> {
 
 }
 fn fp4_multiply(
-    model: &Model<'_>,
+    model: &Model<'_, Hybrid<'_>>,
     s: &Scratch<'_>,
     w: &Nvfp4<'_>,
     output: MappedRange<'_>,
@@ -118,7 +119,7 @@ fn fp4_multiply(
 /// Plain W4A4 projection (gate/up or lm_head). The scale inverse is original
 /// post-load model data; the original quantizer performs all quantization.
 pub fn fp4(
-    model: &Model<'_>,
+    model: &Model<'_, Hybrid<'_>>,
     s: &Scratch<'_>,
     w: &Nvfp4<'_>,
     input: MappedRange<'_>,

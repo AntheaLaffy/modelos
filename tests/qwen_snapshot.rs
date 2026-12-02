@@ -14,7 +14,7 @@ use modelos_core::{
     model::{CheckpointLayout, StateCopy},
     resources::{Completion, Handle, Ticket},
 };
-use modelos_models::qwen3::{checkpoint::KvCheckpoint, native::model::Layer};
+use modelos_models::{qwen::checkpoint::Checkpoint, qwen3::native::model::Layer};
 #[path = "support/gpu_program.rs"]
 mod support;
 fn layers(base: u64, stride: u64) -> [Layer; 2] {
@@ -40,7 +40,7 @@ fn freeze(r: &memory::KvReservation) {
     unsafe { r.initialize_after_fence() }.unwrap();
     support::publish_kv(r, 0, &[7i32; 128], 128);
 }
-fn header(view: &KvCheckpoint<'_>) -> (CheckpointLayout, [u8; 32], [Region; 4]) {
+fn header(view: &Checkpoint<'_, '_>) -> (CheckpointLayout, [u8; 32], [Region; 4]) {
     let mut schema = [0; 32];
     let mut regions = [Region::default(); 4];
     let layout = view.encode(&mut schema, &mut regions).unwrap();
@@ -66,7 +66,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         target.initialize_after_fence().unwrap();
     }
     let view =
-        KvCheckpoint::new(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).unwrap();
+        Checkpoint::dense(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).unwrap();
     let (layout, schema, regions) = header(&view);
     let version = layout.version;
     assert_eq!(
@@ -136,7 +136,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     else {
         panic!("the original copy must retire successfully");
     };
-    let target_view = KvCheckpoint::new(
+    let target_view = Checkpoint::dense(
         range,
         &layers,
         1,
@@ -227,16 +227,16 @@ fn pending_writer_foreign_mapping_and_short_buffers_cannot_project_state() {
     let range = MappedRange::new(&mapped, 0, mapped.bytes());
     let mut layers = layers(range.address(), 2304);
     source.begin_write(42, 128, 1);
-    assert!(KvCheckpoint::new(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).is_err());
+    assert!(Checkpoint::dense(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).is_err());
     unsafe {
         source.release_writer_after_fence();
     }
     let foreign = owner.map(0x300000000, 16384);
     let wrong = MappedRange::new(&foreign, 0, foreign.bytes());
-    assert!(KvCheckpoint::new(wrong, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).is_err());
+    assert!(Checkpoint::dense(wrong, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).is_err());
     layers[1].v = range.address() + 3 * 2304;
     let view =
-        KvCheckpoint::new(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).unwrap();
+        Checkpoint::dense(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).unwrap();
     let mut schema = [0xa5; 32];
     let region = Region {
         address: 77,
@@ -249,7 +249,7 @@ fn pending_writer_foreign_mapping_and_short_buffers_cannot_project_state() {
     assert!(view.encode(&mut schema, &mut regions[..3]).is_err());
     assert_eq!(schema, [0xa5; 32]);
     assert_eq!(regions, [region; 4]);
-    assert!(KvCheckpoint::new(
+    assert!(Checkpoint::dense(
         range,
         &layers,
         1,
@@ -279,7 +279,7 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
     let mapped = owner.map_object(pool.object(), 0x100000000);
     let range = MappedRange::new(&mapped, 0, mapped.bytes());
     let layers = layers(range.address(), 2304);
-    let view = KvCheckpoint::new(
+    let view = Checkpoint::dense(
         range,
         &layers,
         1,

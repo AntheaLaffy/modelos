@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Qwen3 compiler resources on the one Engine/Step/GpuDevice path.
 //! No allocator, IO loop, fake activation or model-specific GPU implementation.
+use crate::qwen;
 use crate::qwen3::{self, native::model, program::Source};
 use core::cell::UnsafeCell;
 use modelos_core::memory::state::transfer::MappedRange;
@@ -81,7 +82,7 @@ impl<'a> Binding<'a> {
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
-        model: &'a crate::qwen3_5::Model<'a>,
+        model: &'a crate::qwen::binding::Model<'a, crate::qwen::binding::Hybrid<'a>>,
         rounds: crate::qwen3_5::rounds::Rounds<'a>,
         registry: Registry<'a>,
         windows: DriverWindows,
@@ -124,7 +125,7 @@ impl<'a> Binding<'a> {
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
-        model: &'a qwen3::Model<'a>,
+        model: &'a qwen::binding::Model<'a>,
         registry: Registry<'a>,
         windows: DriverWindows,
         local: LocalStorage,

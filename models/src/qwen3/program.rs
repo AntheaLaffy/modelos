@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original Qwen calls -> private CB/QMD chain -> one Engine GPU Op.
 //! No allocator, device submission, alternate owner loop or new GPU arithmetic.
-use super::Model;
+use crate::qwen::binding::Model;
 use modelos_core::{
     gpu,
     memory::state::transfer::MappedRange,
@@ -14,7 +14,7 @@ type Result<T> = gpu::Result<T>;
 #[derive(Clone, Copy)]
 pub(crate) enum Source<'a, 'image> {
     Qwen(&'a Model<'image>),
-    Hybrid(&'a crate::qwen3_5::Model<'image>),
+    Hybrid(&'a crate::qwen::binding::Model<'image, crate::qwen::binding::Hybrid<'image>>),
 }
 impl Source<'_, '_> {
     pub(crate) fn hybrid(&self) -> bool {

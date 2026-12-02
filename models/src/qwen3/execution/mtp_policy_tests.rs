@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! C8 facts from the actual 27B Image through the public Runtime and C4 planner.
+use crate::qwen;
 extern crate std;
 use super::*;
 use crate::{qwen3::execution::preparation::Geometry,
@@ -34,7 +35,7 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
     let rotary = owner.map(0x1000000000, header.rotary().bytes);
     let parts = [MappedPart { more: &[], source: header.weights(), mapping: &weights },
         MappedPart { more: &[], source: header.rotary(), mapping: &rotary }];
-    let model = qwen3_5::Model::bind_inline(NativeBinding::new(directory, &parts)).unwrap();
+    let model = qwen::binding::Model::bind_hybrid_inline(NativeBinding::new(directory, &parts)).unwrap();
     let payload = ProgramPayload::new(header.programs(), &payload_bytes).unwrap();
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
         .filter(|p| !p.function_only).collect();
@@ -81,7 +82,7 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
     inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 32).unwrap();
     inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     let state_layout = model.state_layout(64).unwrap();
-    let layout = model.preparation_layout(qwen3_5::arch::HYBRID_DECODE_CLASS, state_layout,
+    let layout = model.preparation_layout(qwen::arch::HYBRID_DECODE_CLASS, state_layout,
         registry.largest_constant_bank().unwrap()).unwrap().unwrap();
     assert_eq!(layout.worker_copy_max, 0);
     let preparation_map = owner.map_in(Tier::Ram, 0xf100000000, preparation::capacity(layout));

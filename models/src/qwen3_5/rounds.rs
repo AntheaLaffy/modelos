@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid live operands for the existing native compiler. No execution owner.
+use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::Layer, forward::{Round, Wave}, layers::Scratch, metadata::Port, sampling, state,
-    workspace, Model,
+    workspace,
 };
 use crate::qwen3::native::metadata::{KvAssignment, Metadata};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -12,7 +13,7 @@ use modelos_core::{
 };
 #[derive(Clone, Copy)]
 pub struct Rounds<'a> {
-    pub(crate) model: &'a Model<'a>,
+    pub(crate) model: &'a Model<'a, Hybrid<'a>>,
     pub(crate) workspace: MappedRange<'a>,
     pub(crate) state: MappedRange<'a>,
     pub(crate) metadata: &'a Port<'a>,
@@ -27,7 +28,7 @@ impl<'a> Rounds<'a> {
     /// existing idle compiler may write metadata/scratch between drained Steps.
     /// State is the exact Memory pool with exclusive Request row-slot leases.
     pub unsafe fn after_mapping(
-        model: &'a Model<'a>,
+        model: &'a Model<'a, Hybrid<'a>>,
         layers: &'a [Layer<'a>],
         workspace: MappedRange<'a>,
         state: MappedRange<'a>,

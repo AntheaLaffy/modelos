@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Real Memory reservations/Versions and MMU mappings; hardware is emulated.
+use modelos_models::qwen::binding::Model;
 use modelos_core::memory::state::KvDemand;
 use modelos_core::{
     image::NativeHeader,
@@ -324,11 +325,11 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
 fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together() {
-    use modelos_models::qwen3_5::{commands::Command, Model, Op};
+    use modelos_models::qwen3_5::{commands::Command, Op};
     use modelos_core::image::NativeBinding;
     let (p, d, s) = hybrid_input::input();
     let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
-    let model = Model::bind(NativeBinding::new(h.bind(&d).unwrap(), &[]), &s).unwrap();
+    let model = Model::bind_hybrid(NativeBinding::new(h.bind(&d).unwrap(), &[]), &s).unwrap();
     let schema = model.schema();
     let layout = Layout::for_tokens(schema, 16).unwrap();
     let mut owner = support::Owner::new();

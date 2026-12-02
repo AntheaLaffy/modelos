@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual 0.6B Image -> original SGLang calls/copies -> ONE Program/Step.
 //! Full original CUBIN relocation is real CPU work; upload/execution are mock.
+use modelos_models::qwen;
 use modelos_core::gpu::program::Step;
 use modelos_core::gpu::page_tables::Mapping;
 use modelos_core::memory::state::transfer::MappedRange;
@@ -229,7 +230,7 @@ fn actual_image_projection(
         },
     ];
     let selected =
-        modelos_models::qwen3::Model::bind(NativeBinding::new(directory, &parts)).unwrap();
+        modelos_models::qwen::binding::Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap();
     use modelos_core::model::activation::Factory;
     let context_layout = modelos_models::activation::FACTORY
         .native_layout(&directory)
@@ -741,7 +742,7 @@ fn actual_image_projection(
         .unwrap().staging.is_none(), "fixed preparation owns Qwen command storage");
     let preparation_layout = modelos_core::model::activation::Model::preparation_layout(
         os_model,
-        qwen3::arch::DENSE_SAMPLE_CLASS,
+        qwen::arch::DENSE_SAMPLE_CLASS,
         limit,
         registry.largest_constant_bank().unwrap(),
     )

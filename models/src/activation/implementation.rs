@@ -3,6 +3,7 @@
 //! (Qwen3 dense and Qwen3.5 hybrid) and Flash's for graph Images. Selection
 //! uses the checked Image ABI and tensor contract, never its name, disk
 //! ordinal, a captured address or a compiled model configuration.
+use crate::qwen as common;
 use crate::{
     flash,
     qwen3::{self, execution as qwen},
@@ -30,8 +31,8 @@ use modelos_core::{
 /// carries the inline `modelos.qwen3_5` schema. Both run on the one native
 /// compiler and runtime; only their recipes differ.
 enum Live<'a> {
-    Dense(qwen3::Model<'a>),
-    Hybrid(qwen3_5::Model<'a>),
+    Dense(common::binding::Model<'a>),
+    Hybrid(crate::qwen::binding::Model<'a, crate::qwen::binding::Hybrid<'a>>),
 }
 enum Arguments<'a> {
     Dense(qwen::activation::Arguments<'a>),
@@ -847,7 +848,7 @@ unsafe fn bind_context<'a>(
             Ok(Some(_))
         );
         let (model, facts, contract, architecture, shapes, eager) = if hybrid {
-            let m = qwen3_5::Model::bind_inline(binding).map_err(|_| Error::Invalid)?;
+            let m = common::binding::Model::bind_hybrid_inline(binding).map_err(|_| Error::Invalid)?;
             let mtp = m.schema().mtp().map_err(|_| Error::Invalid)?.is_some();
             let architecture = m.architecture();
             let facts = m.schema().facts();
@@ -856,11 +857,11 @@ unsafe fn bind_context<'a>(
                 facts,
                 state_contract(true, mtp),
                 architecture,
-                qwen3_5::arch::hybrid_shapes(mtp),
-                qwen3_5::arch::HYBRID_DECODE_CLASS,
+                common::arch::hybrid_shapes(mtp),
+                common::arch::HYBRID_DECODE_CLASS,
             )
         } else {
-            let m = qwen3::Model::bind(binding).map_err(|_| Error::Invalid)?;
+            let m = common::binding::Model::bind_dense(binding).map_err(|_| Error::Invalid)?;
             let architecture = m.architecture();
             let facts = m.binding.directory().metadata();
             (
@@ -868,8 +869,8 @@ unsafe fn bind_context<'a>(
                 facts,
                 state_contract(false, false),
                 architecture,
-                qwen3::arch::dense_shapes(),
-                qwen3::arch::DENSE_SAMPLE_CLASS,
+                common::arch::dense_shapes(),
+                common::arch::DENSE_SAMPLE_CLASS,
             )
         };
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
@@ -949,7 +950,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
         match self.live()? {
             Live::Hybrid(m) => m.preparation_layout(shape, state, bank),
-            Live::Dense(_) if shape != qwen3::arch::DENSE_SAMPLE_CLASS => Ok(None),
+            Live::Dense(_) if shape != common::arch::DENSE_SAMPLE_CLASS => Ok(None),
             Live::Dense(m) => qwen::activation::preparation_layout(
                 m.native_staging_layout_for_bank(bank)
                     .map_err(|_| Error::Invalid)?,

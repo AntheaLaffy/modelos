@@ -5,11 +5,10 @@
 //! final norm, select, head and sample. The runtime supplies each round's rows,
 //! requests and outputs as the graph's facts.
 use modelos_core::model::graph::{Operand, Term, Writer};
+use modelos_models::qwen::{arch::segment as seg, binding::{Model, Hybrid}};
 use modelos_models::qwen3_5::{
-    arch::segment as seg,
     image::Layer,
     workspace::{Buffer, Layout, COUNT},
-    Model,
 };
 
 /// Dense stages in order. The live ports are IDS 0 through VALUE 25 and the
@@ -90,7 +89,7 @@ pub fn dense(
 /// The hybrid graph holds every stage variant; a round's mask (`arch::mask`)
 /// selects the segments it visits. Buffer extents are facts: the owner-charged
 /// workspace of `layout`, which a round replaces with its own.
-pub fn hybrid(model: &Model<'_>, layout: &Layout) -> Vec<u8> {
+pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
     use Buffer::*;
     enum A {
         V(Buffer),

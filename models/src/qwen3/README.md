@@ -29,7 +29,7 @@ The current serializer and command lifetime remain model-owned.
 Tensor/schema binding borrows the common `image::Result` and its named error
 classes; it keeps no second integer-status alias for the same metadata errors.
 
-`checkpoint::KvCheckpoint` projects original BF16 K/V banks from the exact
+`qwen::checkpoint::Checkpoint::dense` projects original BF16 K/V banks from the exact
 Memory reservation, Mapping, layer arguments and committed Version. Its
 address-independent schema is model-owned; the original GPU CopyPlan and
 Memory Snapshot own transport and publication. `qwen_snapshot` checks the
@@ -38,3 +38,6 @@ byte/provenance contract with emulated copy/MMU completion.
 Hybrid MTP uses the common OS original greedy-chain acceptance recorder.
 Its target, accepted-state selections and all draft passes share one GPU
 Program; per-slot charged storage holds the complete flight and outputs.
+
+Both Qwen families use `qwen::binding::Model`, `qwen::arch` and the borrowed
+`qwen::checkpoint::Checkpoint`; dense tensor semantics remain in this module.

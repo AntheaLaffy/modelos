@@ -5,6 +5,7 @@ use modelos_core::{
     gpu::Error,
     image::{MappedPart, NativeBinding, NativeHeader},
 };
+use modelos_models::qwen::binding::Model;
 use modelos_models::qwen3_5::{
     binding::Mixing,
     commands::Command,
@@ -13,7 +14,7 @@ use modelos_models::qwen3_5::{
     prompt_tables::{Plan, Request, Tables},
     state,
     workspace::{prompt_rows, Buffer as B, Layout},
-    Model, Op,
+    Op,
 };
 #[path = "support/hybrid_input.rs"]
 mod hybrid_input;
@@ -150,7 +151,7 @@ fn exercise(record: bool, whole: bool) {
             mapping: &rotary,
         },
     ];
-    let model = Model::bind_inline(NativeBinding::new(directory, &parts)).unwrap();
+    let model = Model::bind_hybrid_inline(NativeBinding::new(directory, &parts)).unwrap();
     let layer = model.layer(0).unwrap();
     let Mixing::GatedDelta(w) = &layer.mixing else {
         unreachable!()
@@ -693,7 +694,7 @@ fn exercise(record: bool, whole: bool) {
             let mut gathers = Vec::new();
             let mut picks = 0;
             hybrid_input::walk_mask(
-                &draft, 1 << modelos_models::qwen3_5::arch::segment::DECODE_SAMPLE,
+                &draft, 1 << modelos_models::qwen::arch::segment::DECODE_SAMPLE,
                 |op, layer, operands| draft.lower(op, layer, operands, &mut |command| {
                     match command {
                         Command::Copy { source, destination, bytes }

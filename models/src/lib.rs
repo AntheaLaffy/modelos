@@ -3,6 +3,7 @@
 //! The executable supplies activation::FACTORY to the architecture-free OS entry.
 #![no_std]
 pub mod flash;
+pub mod qwen;
 pub mod qwen3;
 pub mod qwen3_5;
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Live round data for the original native compiler, using the one owner.
 //! Stable layer and final-row records support the retained Program recorder.
+use crate::qwen;
 use super::*;
 use qwen3::native::{
     model::{Forward, Layer},
@@ -11,7 +12,7 @@ use qwen3::native::{
 /// Mutation is private to Native while no accepted reader exists.
 #[derive(Clone, Copy)]
 pub struct NativeRounds<'a> {
-    pub(super) model: &'a qwen3::Model<'a>,
+    pub(super) model: &'a qwen::binding::Model<'a>,
     pub(super) workspace: MappedRange<'a>,
     layout: WorkspaceLayout,
     layers: &'a [Layer],
@@ -32,7 +33,7 @@ impl<'a> NativeRounds<'a> {
     /// particular no observer retains references across the next prepare.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn after_mapping(
-        model: &'a qwen3::Model<'a>,
+        model: &'a qwen::binding::Model<'a>,
         registry: Registry<'a>,
         workspace: MappedRange<'a>,
         layers: &'a [Layer],
@@ -61,10 +62,10 @@ impl<'a> NativeRounds<'a> {
         live: &'r [&'r Mapping],
         copy: modelos_core::model::runtime::StateCopy,
         prompt: &[u32],
-    ) -> Result<qwen3::checkpoint::KvCheckpoint<'r>> {
+    ) -> Result<qwen::checkpoint::Checkpoint<'r, 'r>> {
         let facts = self.model.binding.directory().metadata();
-        qwen3::checkpoint::KvCheckpoint::new(
-            qwen3::checkpoint::mapping(live, reservation)?,
+        qwen::checkpoint::Checkpoint::dense(
+            qwen::checkpoint::mapping(live, reservation)?,
             self.layers,
             facts.kv_heads,
             facts.head_dim,

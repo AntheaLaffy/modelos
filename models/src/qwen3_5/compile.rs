@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid recipes produce the same retained native Program/Submission/Step.
 //! No channel, queue, Memory owner, execution loop or GPU kernel is added.
-use super::{arch, commands::Command, forward::{Round, Wave}, workspace::Buffer, Model};
+use crate::qwen::arch;
+use crate::qwen::binding::{Model, Hybrid};
+use super::{commands::Command, forward::{Round, Wave}, workspace::Buffer};
 use crate::qwen3::program::InputUpload;
 use core::mem::MaybeUninit;
 use modelos_core::{
@@ -22,7 +24,7 @@ fn clear_copies(n: u64) -> Result<usize> {
     }
     Ok(count)
 }
-impl Model<'_> {
+impl Model<'_, Hybrid<'_>> {
     /// Cover decode and full prompt recipes, including bounded matrix/head
     /// padding and conservative cold-state clears for every retained row.
     pub(crate) fn staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
@@ -89,7 +91,7 @@ impl Model<'_> {
         })
     }
 }
-impl<'image> Model<'image> {
+impl<'image> Model<'image, Hybrid<'image>> {
     /// Append the original model primitives to the caller's single recorder.
     /// The caller controls only declared pass boundaries; there is no second
     /// lowerer, submission path or post-fence graph construction.
@@ -187,7 +189,7 @@ impl<'image> Model<'image> {
             _ => arch::mask(wave.scratch.layout().is_prompt(), wave.model.schema().mtp()?.is_some(), sample),
         };
         let layout = wave.scratch.layout();
-        let facts = arch::facts(&layout);
+        let facts = arch::hybrid_facts(&layout);
         let graph = wave.model.architecture().with_facts(&facts).map_err(|_| Error::Invalid)?;
         let layers = 0..wave.model.schema().facts().layers;
         sequence.append(|sequence| {

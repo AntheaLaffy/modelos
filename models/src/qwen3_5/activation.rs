@@ -2,10 +2,11 @@
 //! Hybrid activation recipes: the state, argument frame and preparation
 //! geometry the one native Context binds for a Qwen3.5 Image. The native
 //! Qwen compiler/runtime owns execution, reservations and Commit for both.
+use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::Layer,
     image::Schema,
-    metadata, state, workspace, Model,
+    metadata, state, workspace,
 };
 use crate::qwen3::execution::{InputsLayout, RuntimeSlot};
 use core::{
@@ -31,7 +32,7 @@ pub(crate) fn validate(d: &NativeDirectory<'_>) -> Result<bool> {
     Ok(true)
 }
 
-fn frame_layout(m: &Model<'_>) -> Result<(Layout, usize)> {
+fn frame_layout(m: &Model<'_, Hybrid<'_>>) -> Result<(Layout, usize)> {
     let end = m.schema().facts().layers as usize * size_of::<Layer<'_>>();
     let runtime = (end + align_of::<Option<RuntimeSlot<'_>>>() - 1)
         & !(align_of::<Option<RuntimeSlot<'_>>>() - 1);
@@ -50,7 +51,7 @@ pub(crate) struct Arguments<'a> {
     pub(crate) state: MappedRange<'a>,
 }
 
-impl<'a> Model<'a> {
+impl<'a> Model<'a, Hybrid<'a>> {
     pub(crate) fn state_layout(&self, tokens: u32) -> Result<port::StateLayout> {
         let f = self.schema().facts();
         let tokens = tokens.min(f.kv_slots.saturating_sub(1));
@@ -86,7 +87,7 @@ impl<'a> Model<'a> {
         bank: usize,
     ) -> Result<Option<port::PreparationLayout>> {
         let mtp = self.schema().mtp().map_err(invalid)?.is_some();
-        if !super::arch::hybrid_shapes(mtp)
+        if !crate::qwen::arch::hybrid_shapes(mtp)
             .iter()
             .any(|class| class.id == shape)
         {

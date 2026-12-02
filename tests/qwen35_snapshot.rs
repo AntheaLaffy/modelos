@@ -16,7 +16,7 @@ use modelos_core::{
     resources::{Completion, Handle, Ticket},
 };
 use modelos_models::{
-    qwen3_5::{checkpoint::Checkpoint, image::Schema, state},
+    qwen::checkpoint::Checkpoint, qwen3_5::{image::Schema, state},
 };
 use std::collections::BTreeMap;
 #[path = "support/snapshot_disk.rs"]
@@ -104,7 +104,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
     let target_range = MappedRange::new(&target_map, 0, grown.bytes());
     freeze(&source);
     unsafe { target.initialize_after_fence() }.unwrap();
-    let view = Checkpoint::new(
+    let view = Checkpoint::hybrid(
         &schema,
         geometry,
         range,
@@ -131,7 +131,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         (schema_bytes, copy_count, payload_bytes)
     );
     let (header, regions) = encode(&view);
-    let restore = Checkpoint::new(
+    let restore = Checkpoint::hybrid(
         &schema,
         grown,
         target_range,
@@ -167,7 +167,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         roles,
         [48, 48, 16, 16, mtp_regions, mtp_regions, mtp_regions]
     );
-    assert!(Checkpoint::new(
+    assert!(Checkpoint::hybrid(
         &schema,
         geometry,
         range,
@@ -176,7 +176,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         &[10, 11, 12]
     )
     .is_err());
-    let exact = Checkpoint::new(
+    let exact = Checkpoint::hybrid(
         &schema,
         geometry,
         range,
@@ -186,7 +186,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
     )
     .unwrap();
     assert_eq!(encode(&exact).0, header);
-    assert!(Checkpoint::new(
+    assert!(Checkpoint::hybrid(
         &schema,
         geometry,
         range,
@@ -195,7 +195,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         &[10, 11, 12]
     )
     .is_err());
-    assert!(Checkpoint::new(
+    assert!(Checkpoint::hybrid(
         &schema,
         grown,
         target_range,
@@ -514,7 +514,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         support::publish_kv(&source, 0, &prompt[..tokens as usize], tokens);
         unsafe { target.initialize_after_fence() }.unwrap();
         let view =
-            Checkpoint::new(&schema, geometry, range, &source, StateCopy::Save, &known).unwrap();
+            Checkpoint::hybrid(&schema, geometry, range, &source, StateCopy::Save, &known).unwrap();
         let (header, regions) = encode(&view);
         let l = view.layout();
         // A different next token after the shared prefix remains compatible:
@@ -522,7 +522,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         let mut incoming = known.clone();
         incoming.truncate(tokens as usize);
         incoming.push(99);
-        let restore = Checkpoint::new(
+        let restore = Checkpoint::hybrid(
             &schema,
             grown,
             target_range,
@@ -688,7 +688,7 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
     freeze(&r);
     support::publish_kv(&r, 3, &[13, 14], 2);
     let consumed = [10, 11, 12, 13, 14];
-    assert!(Checkpoint::new(
+    assert!(Checkpoint::hybrid(
         &schema,
         geometry,
         range,
@@ -697,7 +697,7 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
         &consumed[..3]
     )
     .is_err());
-    assert!(Checkpoint::new(
+    assert!(Checkpoint::hybrid(
         &schema,
         geometry,
         range,
@@ -706,7 +706,7 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
         &[10, 11, 12, 13, 99]
     )
     .is_err());
-    let saved = Checkpoint::new(
+    let saved = Checkpoint::hybrid(
         &schema,
         geometry,
         range,
@@ -721,7 +721,7 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
         .iter()
         .filter(|r| r.role == 2 || r.role == 3)
         .all(|r| r.bytes == 5 * 1024));
-    assert!(Checkpoint::new(
+    assert!(Checkpoint::hybrid(
         &schema,
         geometry,
         range,

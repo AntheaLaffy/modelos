@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Production graph parser/composer, symbolic ports, no device execution.
+use modelos_models::qwen;
 use modelos_core::{
     image::{MappedPart, NativeBinding, NativeHeader},
     model::graph::Graph,
@@ -57,7 +58,7 @@ fn dump(kind: &str, output: &Path, rows: u32) {
             },
         ];
         let model =
-            qwen3_5::Model::bind(NativeBinding::new(directory, &parts), &s).unwrap();
+            qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), &s).unwrap();
         let layout = if kind == "q27-prompt" {
             {
                 let chunk = model

@@ -2,7 +2,7 @@
 //! Hybrid tensor semantics over the one Image and its retained mappings.
 //! No allocation, upload, state ownership or device submission lives here.
 use super::image::{Layer as Kind, Schema, Template, View};
-use crate::qwen3::binding::Name;
+use crate::qwen::binding::{layer_name, Hybrid, Model};
 use core::fmt::Write;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
@@ -68,77 +68,48 @@ pub struct Layer<'a> {
     pub down: Nvfp4<'a>,
     pub mixing: Mixing<'a>,
 }
-pub struct Model<'a> {
-    schema: Schema<'a>,
-    pub(crate) binding: NativeBinding<'a>,
-    compiled: Option<super::specialization::Table<'a>>,
-    graph: modelos_core::model::graph::Graph<'a>,
-}
 
 fn part<'a>(
     get: &mut impl FnMut(&str) -> Result<Tensor<'a>>,
     base: &str,
     end: &str,
 ) -> Result<Tensor<'a>> {
-    let mut n = Name {
-        data: [0; 96],
-        used: 0,
-    };
+    let mut n = heapless::String::<96>::new();
     n.write_str(base)
         .and_then(|_| n.write_str(end))
         .map_err(|_| Error::Bounds)?;
-    get(core::str::from_utf8(&n.data[..n.used]).map_err(|_| Error::Invalid)?)
+    get(n.as_str())
 }
-impl<'a> Model<'a> {
-    /// Activation needs no CPU alias to a GPU tensor bank. The same Image
-    /// directory retains this explicit model-owned opaque metadata input.
-    /// The Image's hybrid graph record, parsed once at bind: structure and
-    /// ports, not sizes.
-    pub fn architecture(&self) -> modelos_core::model::graph::Graph<'a> {
-        self.graph
-    }
-    pub fn bind_inline(binding: NativeBinding<'a>) -> Result<Self> {
+impl<'a> Model<'a, Hybrid<'a>> {
+    pub fn bind_hybrid_inline(binding: NativeBinding<'a>) -> Result<Self> {
         let metadata = binding
             .directory()
             .tensor_inline_named(b"modelos.qwen3_5")
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Missing)?;
-        Self::bind(binding, metadata)
+        Self::bind_hybrid(binding, metadata)
     }
-    pub fn bind(binding: NativeBinding<'a>, metadata: &'a [u8]) -> Result<Self> {
+    pub fn bind_hybrid(binding: NativeBinding<'a>, metadata: &'a [u8]) -> Result<Self> {
         let schema = Schema::parse(metadata, *binding.directory())?;
         let compiled = match schema.compiled() {
             Ok(t) => Some(t),
             Err(Error::Unsupported) => None,
             Err(e) => return Err(e),
         };
-        let graph = binding
-            .directory()
-            .tensor_inline_named(b"modelos.arch")
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)
-            .and_then(|bytes| {
-                modelos_core::model::graph::Graph::parse(bytes).map_err(|_| Error::Invalid)
-            })?;
-        Ok(Self {
-            schema,
-            binding,
-            compiled,
-            graph,
+        Self::new(binding, Hybrid { schema, compiled }).map_err(|e| match e {
+            modelos_core::image::Error::Missing => Error::Missing,
+            _ => Error::Invalid,
         })
     }
-    pub unsafe fn attach(&self, parts: &'a [modelos_core::image::MappedPart<'a>]) {
-        self.binding.attach(parts);
-    }
     pub fn schema(&self) -> &Schema<'a> {
-        &self.schema
+        &self.family.schema
     }
     pub fn compiled(&self) -> Result<&super::specialization::Table<'a>> {
-        self.compiled.as_ref().ok_or(Error::Unsupported)
+        self.family.compiled.as_ref().ok_or(Error::Unsupported)
     }
     pub fn tensor(&self, name: &[u8]) -> Result<Tensor<'a>> {
-        let view = self.schema.named(name)?;
-        let range = self.schema.mapped(view.ordinal, &self.binding)?;
+        let view = self.family.schema.named(name)?;
+        let range = self.family.schema.mapped(view.ordinal, &self.binding)?;
         Ok(Tensor { view, range })
     }
     fn fp4_with(
@@ -171,13 +142,13 @@ impl<'a> Model<'a> {
         self.fp4_with(&mut |n| self.tensor(n.as_bytes()), "lm_head")
     }
     pub fn layer(&self, index: u32) -> Result<Layer<'a>> {
-        let kind = self.schema.layer(index)?;
-        let mut n = Name::layer(index).map_err(|_| Error::Bounds)?;
-        let start = n.used;
+        let kind = self.family.schema.layer(index)?;
+        let mut n = layer_name(index).map_err(|_| Error::Bounds)?;
+        let start = n.len();
         let mut get = |suffix: &str| {
-            n.used = start;
+            n.truncate(start);
             n.write_str(suffix).map_err(|_| Error::Bounds)?;
-            self.tensor(&n.data[..n.used])
+            self.tensor(n.as_bytes())
         };
         let input_norm = get("input_layernorm.weight")?;
         let output_norm = get("post_attention_layernorm.weight")?;
@@ -221,8 +192,8 @@ impl<'a> Model<'a> {
         columns: u32,
         inner: u32,
     ) -> Result<(u32, Template<'a>)> {
-        for i in 0..self.schema.templates()? {
-            let (program, t) = self.schema.template(i)?;
+        for i in 0..self.family.schema.templates()? {
+            let (program, t) = self.family.schema.template(i)?;
             let matches = match &t {
                 Template::Fp4(t) => {
                     let s = t.shape();
@@ -250,8 +221,8 @@ impl<'a> Model<'a> {
         columns: u32,
     ) -> Result<Option<(u32, super::quantization::TmaTemplate<'a>)>> {
         let mut selected = None;
-        for i in 0..self.schema.templates()? {
-            if let (program, Template::Fp4QuantTma(t)) = self.schema.template(i)? {
+        for i in 0..self.family.schema.templates()? {
+            if let (program, Template::Fp4QuantTma(t)) = self.family.schema.template(i)? {
                 if (t.rows, t.columns, t.padded_columns) == (rows, columns, columns) {
                     selected = Some((program, t));
                 }

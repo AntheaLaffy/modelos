@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Current immutable Images and real ObjectMemory/PTE mapping ownership.
 //! Hardware completion is emulated; no tensor payload or GPU work is read.
+use modelos_models::qwen;
 use image::{MappedPart, NativeBinding, NativeHeader};
 use memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
 use modelos_core::{
@@ -160,7 +161,7 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
                     mapping: &rotary,
                 },
             ];
-            let model = qwen3::Model::bind(NativeBinding::new(directory, &parts)).unwrap();
+            let model = qwen::binding::Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap();
             assert_eq!(
                 (model.binding.directory().metadata().hidden, model.binding.directory().metadata().layers),
                 (hidden, layers)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Original hybrid metadata and Memory reservations; no GPU execution.
+use crate::qwen;
 extern crate std;
 use super::*;
 use crate::qwen3_5::forward::Round;
@@ -33,7 +34,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         MappedPart { more: &[], source: header.rotary(), mapping: &rotary },
     ];
     let schema = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
-    let model = qwen3_5::Model::bind(NativeBinding::new(directory, &parts), schema).unwrap();
+    let model = qwen::binding::Model::bind_hybrid(NativeBinding::new(directory, &parts), schema).unwrap();
     assert!(model.schema().mtp().unwrap().is_some());
     let layers: Vec<_> = (0..model.schema().facts().layers).map(|i| model.layer(i).unwrap()).collect();
     let state_layout = qwen3_5::state::Layout::for_tokens(model.schema(), 512).unwrap();

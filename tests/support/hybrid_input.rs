@@ -84,7 +84,7 @@ pub fn walk_mask(
 ) -> modelos_core::gpu::Result<()> {
     use modelos_core::{gpu::Error, model::graph::compose};
     let layout = wave.scratch.layout();
-    let facts = modelos_models::qwen3_5::arch::facts(&layout);
+    let facts = modelos_models::qwen::arch::hybrid_facts(&layout);
     let graph = wave.model.architecture().with_facts(&facts).unwrap();
     compose(
         &graph,
@@ -104,7 +104,7 @@ pub fn walk(
     mut sink: impl FnMut(modelos_models::qwen3_5::commands::Command<'_>) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
     let layout = wave.scratch.layout();
-    let mask = modelos_models::qwen3_5::arch::mask(layout.is_prompt(), wave.model.schema().mtp().unwrap().is_some(), sample);
+    let mask = modelos_models::qwen::arch::mask(layout.is_prompt(), wave.model.schema().mtp().unwrap().is_some(), sample);
     let mut bytes = Vec::new();
     let result = walk_mask(wave, mask, |op, layer, o| wave.lower(op, layer, o, &mut |command| {
         use modelos_models::qwen3_5::commands::Command;

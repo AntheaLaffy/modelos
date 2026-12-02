@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Qwen's geometry and original dense lowering over charged Program storage.
+use crate::qwen::binding::Model;
 use crate::{
     activation::preparation::{retention_error, Preparation},
-    qwen3::{native::model, program::InputUpload, Model},
+    qwen3::{native::model, program::InputUpload},
 };
 use modelos_core::{
     gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopySlot, Step}},
@@ -52,14 +53,14 @@ impl<'a> Preparation<'a, Geometry> {
         if let Some(program) = self.cached(geometry) {
             return Ok(program);
         }
-        let facts = crate::qwen3::arch::facts(&plan.config, plan.config.outputs);
+        let facts = crate::qwen::arch::dense_facts(&plan.config, plan.config.outputs);
         let passes = [modelos_core::model::graph::PassShape {
             id: 0,
             rows,
             segments: if sampled { 0b11 } else { 0b01 },
         }];
         let shapes = [modelos_core::model::graph::ShapeClass {
-            id: crate::qwen3::arch::DENSE_SAMPLE_CLASS,
+            id: crate::qwen::arch::DENSE_SAMPLE_CLASS,
             passes: &passes,
         }];
         let graph = model
@@ -111,7 +112,7 @@ impl<'a> Preparation<'a, Geometry> {
         let recorded = sequence.finish_template().map_err(retention_error)?;
         self.retain_and_install(
             &graph,
-            crate::qwen3::arch::DENSE_SAMPLE_CLASS,
+            crate::qwen::arch::DENSE_SAMPLE_CLASS,
             if sampled { 3 } else { 1 },
             &recorded,
             core::slice::from_raw_parts(copies.as_ptr().cast(), copies.len()),

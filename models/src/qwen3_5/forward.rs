@@ -3,6 +3,7 @@
 //! The sole owner stages tables from real KV reservations/row leases, retains
 //! every operand and publishes the Request Version only after Step completion.
 //! Runtime order comes from `arch` through the OS composer.
+use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::{Layer, Mixing},
     commands::{emit, Command},
@@ -10,7 +11,7 @@ use super::{
     layers::{self, Scratch},
     norm, plan, prompt, prompt_tables, sampling, state, tensor,
     workspace::Buffer as B,
-    Model, Op,
+    Op,
 };
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -70,7 +71,7 @@ pub enum Round<'a> {
     Draft { ids: MappedRange<'a>, hidden: MappedRange<'a> },
 }
 pub struct Wave<'m, 'a> {
-    pub model: &'m Model<'a>,
+    pub model: &'m Model<'a, Hybrid<'a>>,
     pub layers: &'m [Layer<'a>],
     pub scratch: Scratch<'a>,
     pub state_layout: state::Layout,

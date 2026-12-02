@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Retained GPU-only hybrid passes in the engine's original Step.
+use crate::qwen;
 use super::{
     preparation::Geometry,
     read_cells, validate_cells, Native, RetainedRound,
@@ -23,7 +24,7 @@ use modelos_core::{
     step::{Node, Op},
     Error, Phase, Result, Work,
 };
-const ROWS: usize = qwen3_5::arch::MTP_TARGET_ROWS as usize;
+const ROWS: usize = qwen::arch::MTP_TARGET_ROWS as usize;
 const GREEDY: modelos_core::model::speculation::Greedy = modelos_core::model::speculation::Greedy { batch: ROWS, width: 3, wide: true };
 const PRIME_BANK: usize = 1;
 const SECOND_BANK: usize = 1 + ROWS;
@@ -626,15 +627,15 @@ impl<'a> Native<'a> {
         let program = if let Some(sequence) = sequence {
             let recorded = sequence.finish_template().map_err(invalid)?;
             let layout = target.scratch.layout();
-            let facts = qwen3_5::arch::facts(&layout);
+            let facts = qwen::arch::hybrid_facts(&layout);
             let graph = rounds.model.architecture().with_facts(&facts)?
-                .with_shape_classes(qwen3_5::arch::hybrid_shapes(mtp));
+                .with_shape_classes(qwen::arch::hybrid_shapes(mtp));
             let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
             preparation.retain_and_install(&graph,
-                if phase == Phase::Prefill { qwen3_5::arch::HYBRID_PREFILL_CLASS }
-                else if stage_count > 1 || !mtp { qwen3_5::arch::HYBRID_DECODE_CLASS }
-                else { qwen3_5::arch::HYBRID_FULL_TARGET_CLASS },
-                qwen3_5::arch::mask(layout.is_prompt(), mtp, round.sampled),
+                if phase == Phase::Prefill { qwen::arch::HYBRID_PREFILL_CLASS }
+                else if stage_count > 1 || !mtp { qwen::arch::HYBRID_DECODE_CLASS }
+                else { qwen::arch::HYBRID_FULL_TARGET_CLASS },
+                qwen::arch::mask(layout.is_prompt(), mtp, round.sampled),
                 &recorded, ports, &slot, Geometry::Hybrid(signature.0, signature.1))?
         } else { cached.unwrap() };
         if !mtp {
