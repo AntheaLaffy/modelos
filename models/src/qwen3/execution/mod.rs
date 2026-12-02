@@ -285,10 +285,12 @@ impl<'a> Binding<'a> {
         let preparation = self.compiler.stable_preparation;
         let step_layout = crate::activation::preparation::StepStorage::new::<()>(1);
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
+        let (storage, _) = unsafe {
+            preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)
+        }.map_err(stage(7))?;
         let bound = unsafe {
-            preparation.bind_program(program, slot, (copies, &[]), self.compiler.windows, self.compiler.local, &[])
-        }
-        .map_err(stage(7))?;
+            modelos_core::model::program::bind(program, slot, storage, (copies, &[]), &[])
+        }.map_err(stage(7))?;
 
         let output = &output[..batch.len()];
         let assignments = self.compiler.inputs.assignments();

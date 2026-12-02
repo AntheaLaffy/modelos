@@ -13,17 +13,14 @@ use modelos_core::{
         entry::DriverWindows,
         launch::LocalStorage,
         program::{
-            CopyOperands, CopySlot, RecordedProgram, RelocationSlot, Storage,
+            CopySlot, RecordedProgram, RelocationSlot, Storage,
             TemplateStorage, Timing,
         },
     },
     memory::{state::transfer::MappedRange, ObjectId},
     model::{
         graph::{Graph, ShapeClassId},
-        program::{
-            bind, install, BindingSlots, BoundProgram, InstalledProgram,
-            SlotLease,
-        },
+        program::{install, BindingSlots, InstalledProgram, SlotLease},
         PreparationHandoff, PreparationSlot, PREPARATION_SLOTS,
     },
     Error, Result,
@@ -268,36 +265,6 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
             .map_err(|(error, _)| retention_error(error))?;
         cache.push((geometry, installed));
         Ok(&cache.last().unwrap().1)
-    }
-
-    /// Materialize the retained Program in the caller's unique slot.
-    /// Metadata remains a declared COPY dependency; the returned ticket owns
-    /// the slot until its real Step drains or the caller abandons it.
-    ///
-    /// # Safety
-    /// `program` was installed by this frame and its Mappings stay live through drainage.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) unsafe fn bind_program<'s>(
-        &'s self,
-        program: &'s InstalledProgram<'a>,
-        slot: SlotLease<'s, 'a>,
-        patches: (&[CopyOperands], &[u64]),
-        windows: DriverWindows,
-        local: LocalStorage,
-        workers: &'s [&'s gpu::program::CoherentFlag<'a>],
-    ) -> Result<BoundProgram<'s, 'a, 's>>
-    where
-        'a: 's,
-    {
-        let (storage, _) =
-            self.slot_recording_storage(&slot, windows, local)?;
-        bind(
-            program,
-            slot,
-            storage,
-            patches,
-            workers,
-        )
     }
 }
 

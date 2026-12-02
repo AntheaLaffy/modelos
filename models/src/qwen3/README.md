@@ -38,6 +38,8 @@ byte/provenance contract with emulated copy/MMU completion.
 Hybrid MTP uses the common OS original greedy-chain acceptance recorder.
 Its target, accepted-state selections and all draft passes share one GPU
 Program; per-slot charged storage holds the complete flight and outputs.
+Dense and hybrid execution pass the leased slot's storage directly to the common
+Program binder; hybrid timing borrows that same storage.
 
 Both Qwen families use `qwen::binding::Model`, `qwen::arch` and the borrowed
 `qwen::checkpoint::Checkpoint`; dense tensor semantics remain in this module.
