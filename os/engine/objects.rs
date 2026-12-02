@@ -1050,7 +1050,9 @@ impl<'a> Instance<'a> {
         // policy hooks, never a pin or a placement grant.
         let kv_usage = self.engine.native.as_ref().and_then(|native| native.seen.kv);
         let inputs = crate::engine::policy::loaded::Inputs::of(kv_usage, self.engine.state_counts());
-        let link = crate::gpu::link_rate();
+        // No component measures the host-to-GPU link, so the policy reads 0
+        // (not measured) and its PCIe share stays at the Image's.
+        let link = 0;
         // The model's Join bank, borrowed before the object and the engine
         // are borrowed mutably: publication goes through the same bank, and
         // its facts through the engine's own source view.

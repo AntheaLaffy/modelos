@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Original copy contexts shared by model transfers, prefix migration,
-//! the control probe and counter epochs on the same owner pass.
+//! and counter epochs on the same owner pass.
 use crate::{
     gpu::{
         copy::{Lease, Pool, Taken},
@@ -13,7 +13,6 @@ use alloc::{boxed::Box, vec::Vec};
 pub(super) struct Copies {
     pub(super) pool: Box<Pool<'static>>,
     pending: Vec<Taken<'static>>,
-    probe: Option<Lease<'static>>,
     clear: Option<Box<Clear>>,
     clear_lease: Option<Lease<'static>>,
     refused: Option<Taken<'static>>,
@@ -23,7 +22,6 @@ impl Copies {
         Self {
             pool: Box::new(Pool::new()),
             pending: Vec::new(),
-            probe: None,
             clear: None,
             clear_lease: None,
             refused: None,
@@ -94,18 +92,6 @@ impl Copies {
             return Err(Error::State);
         }
         Ok(())
-    }
-    pub(super) unsafe fn take_probe(&mut self) -> Option<Taken<'static>> {
-        if self.probe.is_some() || self.refused.is_some() {
-            return None;
-        }
-        let mut lease = self.pool().take(true)?;
-        let taken = lease.take()?;
-        self.probe = Some(lease);
-        Some(taken)
-    }
-    pub(super) unsafe fn return_probe(&mut self, taken: Taken<'static>) -> Result<()> {
-        Self::give_back(&mut self.probe, &mut self.refused, taken)
     }
     pub(super) unsafe fn counter(&mut self, space: &mut Space<'_>) -> Result<bool> {
         if self.refused.is_some() {

@@ -4,7 +4,6 @@
 //! the engine boot adapter supplies only disk/System/GPU startup handoffs.
 use crate::{image, platform::envelope};
 mod copies;
-pub(crate) mod copy_probe;
 mod graph;
 mod prefix;
 pub(crate) mod suspended;
@@ -106,8 +105,6 @@ pub(crate) struct Owner {
     /// and residency runs every owner pass while a neighbour parks one map
     /// Step a pass: recomputed, they slowed each pass (R11's park, 626 s).
     graph_remaining: Option<usize>,
-    /// The copy-engine probe, once the control plane asked for it.
-    copy_probe: Option<copy_probe::CopyProbe>,
     copies: copies::Copies,
     native_upload: Option<
         core::result::Result<
@@ -298,7 +295,6 @@ impl Owner {
             body_admitted: false,
             graph: super::lifecycle::Graph::EMPTY,
             graph_remaining: None,
-            copy_probe: None,
             copies: copies::Copies::new(),
             native_upload: None,
             pending_room: None,
@@ -365,7 +361,6 @@ impl Owner {
         if let Err(code) = self.copies.bind_instances() {
             crate::log::note(b"ROLE_COPY_POOL bind_refused code=", &[(b"", code as u64)]);
         }
-        self.service_copy_probe();
         self.service_counter_clear();
         // The GPU's fault ring and access counters, every pass: a fault is
         // reported as it lands, not only by the Step deadline it stalls.
@@ -452,10 +447,6 @@ impl Owner {
             self.native_channels = Some(crate::gpu::device::channels::Channels::new(gpu));
             match self.native_channels.as_mut().unwrap() {
                 Ok(channels) => {
-                    // One copy context moves prompt checkpoints' shadows to
-                    // RAM beside compute (`memory::tier::prefix`), once the
-                    // probe has seen it copy inside the owner's Space.
-                    copy_probe::request();
                     crate::log::note(b"ROLE_NATIVE_RESOURCES channels_ready count=", &[
                         (b"", channels.len() as u64),
                     ]);
