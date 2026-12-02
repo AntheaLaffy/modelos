@@ -29,7 +29,7 @@ enum Phase {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct ProgramShape {
+pub(crate) struct ProgramShape {
     pub(super) bank: usize,
     pub(super) captured: Option<u32>,
     pub(super) rows: u32,

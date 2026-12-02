@@ -131,7 +131,8 @@ fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplic
             + model.image().controls().maps() as usize
             + modelos_core::model::activation::CODE_STAGING_MAPS
             + modelos_core::model::activation::RESOURCE_MAPPINGS
-            + modelos_core::model::activation::ACCEPTANCE_MAPS;
+            + modelos_core::model::activation::ACCEPTANCE_MAPS
+            + 2; // C7 preparation backings
         let mut base = vec![&host; retained];
         base.push(&arena);
         let capacity = layout.host(HostBuffer::OperandMappings).bytes as usize / core::mem::size_of::<&Mapping>();

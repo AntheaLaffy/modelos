@@ -4,6 +4,8 @@ use super::*;
 use modelos_core::Handle;
 
 extern crate std;
+#[path = "../../../tests/support/preparation.rs"]
+mod preparation_support;
 
 
 
@@ -193,6 +195,11 @@ fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut 
         .unwrap();
     let host = owner.map_object(object, 0xb300000000);
     let device = owner.map(0xb400000000, layout.workspace.size() as u64);
+    let preparation_layout = NativeExecutionLayout::preparation_layout(model, layout.composition.staging).unwrap();
+    let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
+    let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
+    let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
+    let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
     let mut arguments = unsafe {
         NativeExecutionArguments::initialize(
             layout,
@@ -203,7 +210,7 @@ fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut 
     .unwrap();
     unsafe { arguments.bind_mapping(MappedRange::new(&host, 0, host.bytes())) }.unwrap();
     let (composition, frame) = arguments
-        .finish(graph, MappedRange::new(&device, 0, device.bytes()))
+        .finish(graph, MappedRange::new(&device, 0, device.bytes()), &preparation)
         .unwrap();
     let frame_owner = std::boxed::Box::into_raw(std::boxed::Box::new(frame));
     let frame = unsafe { &*frame_owner };
@@ -288,5 +295,40 @@ fn the_runtime_hands_the_policy_one_outcome_and_retains_its_lookup_drafts() {
             assert_eq!(&lookup.tokens[..2], &[19, 23]);
         });
 
+    }).unwrap().join().unwrap();
+}
+
+#[test]
+fn flash_declares_and_retains_the_c7_preparation_handoff() {
+    std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
+        use modelos_core::model::Factory;
+        let data = physical_parts().unwrap();
+        let model = Model::parse(&data).unwrap();
+        let factory = &crate::activation::FACTORY;
+        let layout = factory.graph_layout(model.image()).unwrap();
+        let cpu = unsafe { std::alloc::alloc(layout) };
+        assert!(!cpu.is_null());
+        let context = unsafe { factory.bind_graph(model.image(),
+            core::slice::from_raw_parts_mut(cpu, layout.size())) }.unwrap();
+        let shape = context.eager_preparation_shape().unwrap();
+        assert_eq!(shape, crate::flash::arch::EXECUTION_CLASS);
+        let state = context.state_layout().unwrap();
+        assert!(context.preparation_layout(modelos_core::model::graph::ShapeClassId(shape.0 + 1), state, 2048).unwrap().is_none());
+        let preparation_layout = context.preparation_layout(shape, state, 2048).unwrap().unwrap();
+        assert!(preparation_layout.slots[1].is_none());
+        let slot = preparation_layout.slots[0].unwrap();
+        assert_eq!(slot.descriptor_source, preparation_layout.template_descriptors);
+        assert_eq!(slot.descriptors, preparation_layout.template_descriptors);
+        assert_eq!(slot.push, preparation_layout.template_push);
+        let mut owner = support::Owner::new();
+        let mapping = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
+        let mut bytes = std::vec![0; mapping.bytes() as usize + preparation_support::alignment(preparation_layout)];
+        let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &mapping, &mut bytes) };
+        assert_eq!(handoff.slots[0].as_ref().unwrap().storage.rows.bytes(), 0);
+        assert_eq!(handoff.slots[0].as_ref().unwrap().storage.readback.bytes(), 0);
+        unsafe { context.initialize_program_preparation(1, mapping.object(), handoff) }.unwrap();
+        // Retire the typed views before the original owner releases its Mapping.
+        unsafe { context.retire(); std::alloc::dealloc(cpu, layout); }
+        owner.retire(mapping);
     }).unwrap().join().unwrap();
 }

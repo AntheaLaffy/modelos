@@ -605,13 +605,10 @@ pub(super) fn exercise(
                 let original_id = bound.key().program;
                 drop(bound);
                 for _ in 0..32 {
-                    let commands = native.layout.commands;
-                    assert_eq!(&unsafe { native.cpu(commands[0]) }[..descriptors.len()], descriptors);
-                    let bytes = unsafe { native.cpu(commands[1]) };
-                    let words = unsafe { core::slice::from_raw_parts(bytes.as_ptr().cast::<u32>(), push.len()) };
-                    assert_eq!(words, push);
                     let slot = preparation.slots().reserve().unwrap();
                     let (mut replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                    assert_eq!(&replay.descriptor_bytes[..descriptors.len()], descriptors);
+                    assert_eq!(&replay.push_words[..push.len()], push);
                     replay.value = template.value;
                     replay.initialize_context = template.initialize_context;
                     let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay, (&[], &[]), &[]) }.unwrap();
@@ -656,6 +653,8 @@ pub(super) fn exercise(
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
                 fresh.descriptors = fresh.descriptors.sub(short_commands.0.start as u64, short_commands.0.len() as u64).unwrap();
+                fresh.descriptor_source = fresh.descriptor_source.map(|source|
+                    source.sub(short_commands.0.start as u64, short_commands.0.len() as u64).unwrap());
                 fresh.descriptor_bytes = &mut fresh.descriptor_bytes[short_commands.0.clone()];
                 fresh.push = fresh.push.sub((short_commands.1.start * 4) as u64, (short_commands.1.len() * 4) as u64).unwrap();
                 fresh.push_words = &mut fresh.push_words[short_commands.1.clone()];
@@ -681,11 +680,10 @@ pub(super) fn exercise(
                     assert_eq!(bound.key().program, id);
                     assert_eq!(unsafe { bound.submission(&maps) }.key(), bound.key());
                     drop(bound);
-                    let bytes = unsafe { native.cpu(native.layout.commands[0]) };
-                    assert_eq!(&bytes[installed.commands.0.clone()], descriptors);
-                    let bytes = unsafe { native.cpu(native.layout.commands[1]) };
-                    let words = unsafe { core::slice::from_raw_parts(bytes.as_ptr().cast::<u32>().add(installed.commands.1.start), push.len()) };
-                    assert_eq!(words, push);
+                    let slot = preparation.slots().reserve().unwrap();
+                    let (commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                    assert_eq!(&commands.descriptor_bytes[installed.commands.0.clone()], descriptors);
+                    assert_eq!(&commands.push_words[installed.commands.1.clone()], push);
                 }
             }
         }

@@ -94,6 +94,8 @@ pub struct FlashContext<'a> {
     execution_shape: modelos_core::model::graph::ShapeClass<'a>,
     composition_layout: core::cell::Cell<Option<flash::runtime::NativeExecutionLayout>>,
     composition_frame: UnsafeCell<Option<flash::runtime::NativeExecutionArguments<'a>>>,
+    preparation: UnsafeCell<Option<crate::activation::preparation::Preparation<'a,
+        (usize, flash::runtime::ProgramShape)>>>,
     // Shared views stay beside the mutable runtime, at the charged owner's
     // stable address until every accepted reader and AP registration drains.
     execution: UnsafeCell<
@@ -511,6 +513,24 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         self.composition_layout.set(Some(native));
         Ok(execution)
     }
+    fn eager_preparation_shape(&self) -> Option<ShapeClassId> {
+        Some(flash::arch::EXECUTION_CLASS)
+    }
+    fn preparation_layout(
+        &self, shape: ShapeClassId, _: modelos_core::model::StateLayout, bank: usize,
+    ) -> Result<Option<modelos_core::model::PreparationLayout>> {
+        if shape != flash::arch::EXECUTION_CLASS { return Ok(None); }
+        flash::runtime::NativeExecutionLayout::preparation_layout(
+            &self.model, flash::runtime::CompositionLayout::staging(&self.model, bank)?,
+        ).map(Some)
+    }
+    unsafe fn initialize_program_preparation(
+        &self, _: u64, _: modelos_core::memory::ObjectId,
+        preparation: modelos_core::model::PreparationHandoff<'a>,
+    ) -> Result<()> {
+        *self.preparation.get() = Some(crate::activation::preparation::Preparation::new(preparation)?);
+        Ok(())
+    }
     unsafe fn initialize_metadata(
         &self,
         source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
@@ -564,6 +584,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         *self.slot.get() = None;
         *self.execution.get() = None;
+        *self.preparation.get() = None;
         *self.state_banks.get() = [const { None }; flash::runtime::MAX_REQUESTS];
         for i in 0..self.assignments.len() {
             *self.assignments[i].get() = None;
@@ -595,7 +616,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         let admitted = (|| {
             let frame = (*self.composition_frame.get()).ok_or(Error::State)?;
             let graph = self.architecture;
-            let (composition, native) = frame.finish(graph, workspace)?;
+            let preparation = (&*self.preparation.get()).as_ref().ok_or(Error::State)?;
+            let (composition, native) = frame.finish(graph, workspace, preparation)?;
             composition.publish_mappings(mappings, self.pool_mappings.get());
             let original = &self.model.live().plan;
             native.bind_window_ports(
@@ -757,6 +779,7 @@ impl modelos_core::model::Factory for Models {
             },
             composition_layout: core::cell::Cell::new(None),
             composition_frame: UnsafeCell::new(None),
+            preparation: UnsafeCell::new(None),
             execution: UnsafeCell::new(None),
             state_banks: UnsafeCell::new([const { None }; flash::runtime::MAX_REQUESTS]),
             pool_mappings: core::cell::Cell::new(&[]),

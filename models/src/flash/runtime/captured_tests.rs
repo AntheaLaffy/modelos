@@ -8,6 +8,8 @@ use modelos_core::{memory::{Kind, Range, Tier, state::transfer::MappedRange},
     gpu::{entry::DriverWindows, launch::LocalStorage}, model::graph::Graph};
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
+#[path = "../../../../tests/support/preparation.rs"]
+mod preparation_support;
 #[path = "../../../../tests/support/flash_registry.rs"]
 mod registry;
 #[path = "../../../../tests/support/flash_catalogue.rs"]
@@ -45,10 +47,15 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
         let object = owner.memory.import(Kind::Program, Tier::Ram, physical).unwrap();
         let host = owner.map_object(object, 0xb300000000);
         let workspace = owner.map(0xb400000000, layout.workspace.size() as u64);
+        let preparation_layout = NativeExecutionLayout::preparation_layout(&model, layout.composition.staging).unwrap();
+        let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
+        let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
+        let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
+        let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
         let mut arguments = unsafe { NativeExecutionArguments::initialize(layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
-        let (_, frame) = arguments.finish(graph, full(&workspace)).unwrap();
+        let (_, frame) = arguments.finish(graph, full(&workspace), &preparation).unwrap();
         // Repeated reset plans read pristine Image declarations even after
         // running state changes; no first-round table backup is involved.
         let mut resets = vec![CopyOperands { source: 0, destination: 0, bytes: 0 }; 8192];
@@ -120,7 +127,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
                     let compiled = sequence.finish_template().unwrap();
                     assert!(!compiled.relocations.is_empty());
                     assert!(compiled.recording.kernels > 1000);
-                    assert_eq!(compiled.recording.copies, if rows == 1 { 6 } else { 7 });
+                    assert_eq!(compiled.recording.copies, if rows == 1 { 7 } else { 8 });
                     let installed = unsafe { preparation.retain_and_install(&compiled,
                         &[], (0, shape)) }.unwrap();
                     (installed, storage)

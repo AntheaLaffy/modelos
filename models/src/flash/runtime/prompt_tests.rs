@@ -12,6 +12,8 @@ use std::alloc::{alloc, dealloc, Layout};
 
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
+#[path = "../../../../tests/support/preparation.rs"]
+mod preparation_support;
 #[path = "../../../../tests/support/flash_registry.rs"]
 mod registry;
 use crate::flash;
@@ -99,11 +101,16 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         maps.extend([&host, &workspace, &local]);
         let bank = unsafe { modelos_core::image::BankBinding::after_activation(
             model.slot_schema(0).unwrap(), &maps) };
+        let preparation_layout = NativeExecutionLayout::preparation_layout(&model, layout.composition.staging).unwrap();
+        let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
+        let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
+        let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
+        let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
         let mut arguments = unsafe { NativeExecutionArguments::initialize(layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
         let (composition, native) = arguments.finish(graph,
-            MappedRange::new(&workspace, 0, layout.workspace.size() as u64)).unwrap();
+            MappedRange::new(&workspace, 0, layout.workspace.size() as u64), &preparation).unwrap();
         let native_owner = std::boxed::Box::into_raw(std::boxed::Box::new(native));
         let native = unsafe { &*native_owner };
         unsafe { composition.publish_mappings(&maps, &[]) };
@@ -363,11 +370,16 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
         }, modelos_core::resources::table::Table::from_raw_parts(pending.as_mut_ptr(), 3), Engine::Copy) }.unwrap();
         let pool = Pool::new();
         unsafe { pool.install(Taken { id: 7, rm_handle: 71, compute: None, channel }) };
+        let preparation_layout = NativeExecutionLayout::preparation_layout(&model, layout.composition.staging).unwrap();
+        let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
+        let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
+        let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
+        let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
         let mut frame = unsafe { NativeExecutionArguments::initialize(layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
         {
-            let (composition, native) = frame.finish(graph, MappedRange::new(&workspace, 0, layout.workspace.size() as u64)).unwrap();
+            let (composition, native) = frame.finish(graph, MappedRange::new(&workspace, 0, layout.workspace.size() as u64), &preparation).unwrap();
             let native_owner = std::boxed::Box::into_raw(std::boxed::Box::new(native));
             let native = unsafe { &*native_owner };
             let mut slot = FlashSlot::device_less(&model, &composition, native);
@@ -430,7 +442,10 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let copy_port = recording.copy(host.virtual_address(), workspace.virtual_address(), 4, None).unwrap();
             let patch = CopyOperands { source: host.virtual_address(), destination: workspace.virtual_address(), bytes: 4 };
             let recorded = recording.finish_template().unwrap();
-            assert_eq!(&recorded.push_words[..6],
+            let acquire = modelos_core::gpu::launch::acquire_words(flag_range.address(), 0, true);
+            let acquire_at = recorded.push_words.windows(acquire.len()).position(|words| words == acquire).unwrap();
+            assert!(acquire_at > 0, "C7 descriptor upload precedes the worker acquire");
+            assert_eq!(&recorded.push_words[acquire_at..acquire_at + 6],
                 modelos_core::gpu::launch::acquire_words(flag_range.address(), 0, true));
             let shape = ProgramShape { captured: None, bank: 0, rows: 1, self_commit: true,
                 draft: (0, 0), groups: [None; MAX_REQUESTS] };
@@ -444,7 +459,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
                 let push = storage.push_words.as_ptr();
                 let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &[]), workers) }.unwrap();
-                assert_eq!(unsafe { core::slice::from_raw_parts(push, 6) },
+                assert_eq!(unsafe { core::slice::from_raw_parts(push.add(acquire_at), 6) },
                     modelos_core::gpu::launch::acquire_words(flag_range.address(), value, true));
                 drop(bound);
             }

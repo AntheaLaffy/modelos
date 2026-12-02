@@ -22,6 +22,8 @@ mod registry;
 mod catalogue;
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
+#[path = "../../../../tests/support/preparation.rs"]
+mod preparation_support;
 
 fn full(mapping: &Mapping) -> MappedRange<'_> {
     MappedRange::new(mapping, 0, mapping.bytes())
@@ -78,12 +80,18 @@ with patch.object(flash_image,'directory',configured):
         let object=owner.memory.import(Kind::Program,Tier::Ram,physical).unwrap();
         let host=owner.map_object(object,0xb300000000);
         let device=owner.map(0xb400000000,layout.workspace.size() as u64);
+        let preparation_layout = NativeExecutionLayout::preparation_layout(&model, layout.composition.staging).unwrap();
+        let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
+        let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
+        let preparation_pointer = preparation_cpu.as_mut_ptr();
+        let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
+        let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
         let mut arguments=unsafe { NativeExecutionArguments::initialize(layout,&model,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
-        let (composition,frame)=arguments.finish(graph,full(&device)).unwrap();
+        let (composition,frame)=arguments.finish(graph,full(&device), &preparation).unwrap();
         let frame_owner = std::boxed::Box::into_raw(std::boxed::Box::new(frame));
         let frame = unsafe { &*frame_owner };
-        // The sole command slot retains timing in the same argument Object.
+        // The sole command slot retains timing in C7 preparation storage.
         // Reports remain disjoint from commands/signal and survive slot reuse.
         for replay in 0..2 {
             let lease = frame.preparation().slots().reserve().unwrap();
@@ -93,16 +101,22 @@ with patch.object(flash_image,'directory',configured):
             let timing = storage.timing.unwrap();
             if replay == 0 { assert_eq!(unsafe { timing.elapsed_ns_after_fence() }, None); }
             let range = timing.range();
-            assert_eq!(range.address(), host.virtual_address() + layout.timing.offset);
+            assert_eq!(range.mapping().object(), preparation_map.object());
             assert_eq!(range.address() % 16, 0);
             assert_eq!(range.bytes(), gpu::program::Timing::BYTES);
-            assert_eq!(range.mapping().object(), object);
+            assert_ne!(range.mapping().object(), object);
+            assert!(storage.descriptor_source.is_some());
+            assert_eq!(lease.storage().rows.bytes(), 0);
+            assert_eq!(lease.storage().readback.bytes(), 0);
             for commands in [storage.descriptors, storage.push, storage.signal] {
                 assert!(commands.address() + commands.bytes() <= range.address()
                     || range.address() + range.bytes() <= commands.address());
             }
             unsafe {
-                let reports = cpu.add(layout.timing.offset as usize).cast::<u64>();
+                let base = preparation_pointer as usize;
+                let align = preparation_support::alignment(preparation_layout);
+                let reports = ((base + align - 1) & !(align - 1)) as *mut u8;
+                let reports = reports.add(range.address() as usize - preparation_map.virtual_address() as usize).cast::<u64>();
                 reports.add(1).write(100);
                 reports.add(3).write(175);
                 assert_eq!(timing.elapsed_ns_after_fence(), Some(75));
@@ -223,7 +237,7 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(native.version(0),Some(first));
         assert!(native.version(1).is_none(), "an empty initialized bank publishes no prefix");
         banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);
-        crate::flash::runtime::prompt::native_batch::tests::exercise(&model,&native,&banks,&maps,cpu,full(&host),full(&device));
+        crate::flash::runtime::prompt::native_batch::tests::exercise(&model,&native,&banks,&maps,&composition,cpu,full(&host));
         unsafe { drop(std::boxed::Box::from_raw(frame_owner)) };
         drop(banks);unsafe { model.release_native_state(); }
         owner.retire(state_kv);owner.retire(state_device);owner.retire(state_host);

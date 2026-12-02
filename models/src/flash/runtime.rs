@@ -31,7 +31,7 @@ mod native_inputs;
 mod native_mtp;
 mod native_window;
 mod prompt;
-pub(crate) use prompt::PromptBody;
+pub(crate) use prompt::{PromptBody, ProgramShape};
 mod resident;
 pub use composition::{
     Composition, CompositionFrame, CompositionLayout, DeviceBuffer, DraftBatch, DraftRound,

@@ -197,6 +197,7 @@ impl CompositionLayout {
                     + modelos_core::model::activation::CODE_STAGING_MAPS
                     + modelos_core::model::activation::RESOURCE_MAPPINGS
                     + modelos_core::model::activation::ACCEPTANCE_MAPS
+                    + 2 // C7 preparation RAM and descriptor VRAM backings
                     + modelos_core::model::MAX_CACHE_CHUNKS
                     + modelos_core::memory::tier::POOL_CHUNKS) as u64,
                 core::mem::size_of::<&Mapping>() as u64,
@@ -220,15 +221,7 @@ impl CompositionLayout {
         ]) {
             *slot = append(&mut frame, size)?;
         }
-        // Bound one segment from the existing builders: the grouped Experts'
-        // three launches, embedding/scalar row launches, or captured MTP.
-        let kernels = (rows as usize + 64).max(4);
-        let copies = (g.experts as usize * 3)
-            .max(rows as usize * 4)
-            .max(super::MAX_COPIES);
-        let kernels = kernels * g.layers as usize;
-        let staging = StagingLayout::for_launches(bank, kernels, kernels, copies)
-            .map_err(|_| Error::Capacity)?;
+        let staging = Self::staging(model, bank)?;
         Ok(Self {
             rows: model.prompt().chunk(),
             capacity: rows,
@@ -242,6 +235,19 @@ impl CompositionLayout {
             device,
             host,
         })
+    }
+    pub(crate) fn staging(model: &Model<'_>, bank: usize) -> Result<StagingLayout> {
+        let g = model.prompt().weights().geometry().map_err(|_| Error::Invalid)?;
+        let rows = model.execution_rows();
+        // Bound one segment from the existing builders: the grouped Experts'
+        // three launches, embedding/scalar row launches, or captured MTP.
+        let kernels = (rows as usize + 64).max(4);
+        let copies = (g.experts as usize * 3)
+            .max(rows as usize * 4)
+            .max(super::MAX_COPIES);
+        let kernels = kernels * g.layers as usize;
+        StagingLayout::for_launches(bank, kernels, kernels, copies)
+            .map_err(|_| Error::Capacity)
     }
     pub fn device(&self, id: DeviceBuffer) -> Span {
         self.device[id as usize]

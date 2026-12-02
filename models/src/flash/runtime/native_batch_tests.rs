@@ -2,7 +2,7 @@
 //! Actual row storage, bank leases and Memory metadata; no device math/fences.
 use super::*;
 use modelos_core::memory::state;
-use modelos_core::{image::BankBinding, model::graph::Graph};
+use modelos_core::image::BankBinding;
 
 fn round<'a>(
     operands: &'a [&'a Mapping],
@@ -28,14 +28,14 @@ fn round<'a>(
     }
 }
 
-pub(in crate::flash::runtime) fn exercise(
-    model: &Model<'_>,
-    native: &NativeExecutionFrame<'_>,
-    banks: &[BankBinding<'_>],
-    maps: &[&Mapping],
+pub(in crate::flash::runtime) fn exercise<'a>(
+    model: &'a Model<'a>,
+    native: &'a NativeExecutionFrame<'a>,
+    banks: &'a [BankBinding<'a>],
+    maps: &'a [&'a Mapping],
+    composition: &'a Composition<'a>,
     cpu: *mut u8,
-    host: MappedRange<'_>,
-    arena: MappedRange<'_>,
+    host: MappedRange<'a>,
 ) {
     let host_va = host.address();
     let works = [
@@ -65,16 +65,10 @@ pub(in crate::flash::runtime) fn exercise(
             ..works[1]
         },
     ];
-    let layout = native.layout().composition;
-    let mut arguments = unsafe { CompositionFrame::initialize(layout,
-        core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
-    unsafe { arguments.bind_mapping(host.head(layout.frame.size() as u64).unwrap()) };
-    let composition = arguments.finish(Graph::parse(model.architecture(0).unwrap()).unwrap(),
-        arena.head(layout.arena_bytes).unwrap()).unwrap();
     let publication_batches: [[Work; 1]; 4] = core::array::from_fn(|mode| [Work {
         request: 10 + mode as u32, position: u32::from(mode >= 2), count: 2, ..works[0]
     }]);
-    let mut slot = FlashSlot::device_less(model, &composition, native);
+    let mut slot = FlashSlot::device_less(model, composition, native);
     let mut bindings = [None; MAX_REQUESTS];
     bindings[0] = Some(&banks[0]);
     bindings[1] = Some(&banks[1]);

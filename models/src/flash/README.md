@@ -246,3 +246,10 @@ The shared preparation port stages the retained command arena in the owner's
 next binding slot while the current Step runs. Shape selection and all
 dynamic worker, COPY and state ports remain in seal. Templates use disjoint
 offsets inside the same charged command capacity.
+
+Flash declares its immutable Program templates and one writable command slot
+through the shared preparation layout. C7 allocates, maps and retains those
+backings and hands their aliases to the activation context. Descriptor uploads
+use C7's CPU source and VRAM destination; window, MTP, worker and output data
+remain in the model argument/workspace frame. Retirement drops the runtime
+and preparation views before C7 releases their backing Objects.

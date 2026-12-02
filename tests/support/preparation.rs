@@ -146,11 +146,11 @@ pub unsafe fn handoff<'a>(
         let extra = preparation_alias::<UnsafeCell<u64>>(mapping, pointer, &mut cursor, slot.extra);
         *out = Some(PreparationSlot {
             storage: SlotStorage {
-                rows: rows.0.unwrap(),
+                rows: rows.0.unwrap_or(MappedRange::new(mapping, 0, 0)),
                 descriptor_source: source.0,
                 descriptors: descriptors.unwrap(),
                 push: push.0.unwrap(),
-                readback: readback.0.unwrap(),
+                readback: readback.0.unwrap_or(MappedRange::new(mapping, 0, 0)),
                 signal: release.0.unwrap(),
                 extra: extra.0,
             },

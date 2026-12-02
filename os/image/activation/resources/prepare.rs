@@ -136,6 +136,11 @@ impl PrepareBackings {
                 .map_or(ptr::null(), |mapped| mapped.mapping() as *const _)
         });
         let requirements = self.requirements;
+        let range = |region: RegionRequirement| {
+            crate::memory::state::transfer::MappedRange::new(
+                &*mappings[region.backing as usize], region.offset, region.bytes,
+            )
+        };
         let mut slots = [None, None];
         for (out, declared) in slots.iter_mut().zip(requirements.slots) {
             let Some(declared) = declared else {
@@ -143,12 +148,12 @@ impl PrepareBackings {
             };
             *out = Some(PreparationSlot {
                 storage: SlotStorage {
-                    rows: mapped_range(declared.rows, &mappings)?.ok_or(Error::State)?,
+                    rows: range(declared.rows),
                     descriptor_source: mapped_range(declared.descriptor_source, &mappings)?,
-                    descriptors: mapped_range(declared.descriptors, &mappings)?.ok_or(Error::State)?,
-                    push: mapped_range(declared.push, &mappings)?.ok_or(Error::State)?,
-                    readback: mapped_range(declared.readback, &mappings)?.ok_or(Error::State)?,
-                    signal: mapped_range(declared.signal, &mappings)?.ok_or(Error::State)?,
+                    descriptors: range(declared.descriptors),
+                    push: range(declared.push),
+                    readback: range(declared.readback),
+                    signal: range(declared.signal),
                     extra: mapped_range(declared.extra, &mappings)?,
                 },
                 rows: alias(declared.rows, &mut self.ram)?,
