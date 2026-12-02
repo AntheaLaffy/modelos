@@ -923,7 +923,7 @@ impl Owner {
                 }
             }
         }
-        if let Some(Ok(body)) = self.body.as_mut().filter(|body| body.as_ref().is_ok_and(|body| !body.is_native())) {
+        if let Some(Ok(body)) = self.body.as_mut().filter(|body| body.as_ref().is_ok_and(|body| !body.is_native() && body.failed().is_none())) {
             let (Some(Ok(space)), Some(Ok(channels))) = (self.gpu_space.as_mut(), self.native_channels.as_ref()) else { return };
             let instance = body.instance();
             if self.retained_activations.as_mut().is_some_and(|images| {

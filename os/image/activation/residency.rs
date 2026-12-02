@@ -486,7 +486,10 @@ impl super::body::Body {
         use crate::image;
         use crate::memory::tier::{bank_groups as vram_groups, holds_all,
             place_in_share, share_room, within_room};
-        if self.is_native() || self.banks.rebind { return Ok(true); }
+        if self.banks.rebind || self.banks.residency.as_ref()
+            .is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok())) {
+            return Ok(true);
+        }
         let mut banks = core::mem::replace(&mut self.banks, Banks::EMPTY);
         let result = (|| {
             if banks.residency.is_none() {
