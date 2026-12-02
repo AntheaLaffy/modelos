@@ -66,7 +66,6 @@ pub struct Resident {
     pub(crate) body: Option<Body>,
     pub(crate) upload: Option<Upload<'static>>,
     pub(crate) code: Option<Code<'static>>,
-    pub(crate) graph: Option<Graph>,
     pub(crate) resources: Option<Resources<'static>>,
     pub(super) acceptance: Option<Acceptance>,
     pub(crate) channel: Option<crate::gpu::device::channels::Taken<'static>>,
@@ -96,87 +95,6 @@ pub struct Resident {
     pub(super) operation: Option<crate::step::PlacementRequest>,
     pub(crate) next: u64,
     pub(crate) instance: u64,
-}
-/// A graph Image's loaded parts: its body, its arenas mapped for the GPU in
-/// place, and the program list its Code reads. They stand where a native
-/// Image's Body and Upload stand. It parks and re-activates over them: its
-/// fast park retains its mapped banks. Pressure retires those aliases and
-/// backings, then the shared activation owner reconstructs them on demand.
-pub(crate) struct GraphMemory {
-    pub banks: [Option<crate::memory::ObjectId>; 16],
-    pub cache: [Option<crate::memory::ObjectId>; crate::model::MAX_CACHE_CHUNKS],
-    pub programs: Option<crate::memory::ObjectId>,
-    /// The model's RAM tier pool, mapped for the GPU in place once the
-    /// Instance is retained (`map_pool`), and whether its addresses are
-    /// the model's: the walk's PCIe share reads missed Experts there
-    /// (`docs/algorithms.md` F4). A fast park keeps both, as it keeps the
-    /// pool; pressure takes the addresses back and retires the maps before
-    /// the body releases the model's reader, which retires the pool.
-    pub pool: Option<Residency>,
-    pub pool_published: bool,
-    pub pool_settled: bool,
-}
-impl GraphMemory {
-    pub(crate) const EMPTY: Self = Self {
-        banks: [None; 16],
-        cache: [None; crate::model::MAX_CACHE_CHUNKS],
-        programs: None,
-        pool: None,
-        pool_published: false,
-        pool_settled: false,
-    };
-    pub(crate) fn is_empty(&self) -> bool {
-        self.banks.iter().all(Option::is_none)
-            && self.cache.iter().all(Option::is_none)
-            && self.programs.is_none()
-            && self.pool.is_none()
-    }
-}
-/// A graph Image's mapped banks and their objects, held by a parked Image
-/// and handed to its wake. Body retains the common Program table. Retirement
-/// takes the mappings and backings one at a time.
-pub(crate) struct Graph {
-    pub residency: Option<core::result::Result<Residency, crate::Error>>,
-    pub memory: GraphMemory,
-}
-impl Graph {
-    pub(crate) const EMPTY: Self = Self {
-        residency: None,
-        memory: GraphMemory::EMPTY,
-    };
-    unsafe fn retire(
-        &mut self,
-        space: &mut crate::gpu::device::space::Space<'_>,
-    ) -> Result<bool> {
-        if let Some(pool) = self.memory.pool.as_mut() {
-            if self.memory.pool_published {
-                return Err(Error::State);
-            }
-            if !pool.retire(space)? {
-                return Ok(false);
-            }
-            self.memory.pool = None;
-        }
-        if let Some(Ok(residency)) = self.residency.as_mut() {
-            if !residency.retire(space)? {
-                return Ok(false);
-            }
-            self.residency = None;
-        }
-        for slot in self
-            .memory
-            .banks
-            .iter_mut()
-            .chain(self.memory.cache.iter_mut())
-            .chain(core::iter::once(&mut self.memory.programs))
-        {
-            if let Some(object) = *slot {
-                space.free(object).map_err(|_| Error::Engine)?;
-                *slot = None;
-            }
-        }
-        Ok(true)
-    }
 }
 impl Resident {
     /// Parked or fully evicted with nothing in flight: the one activation
@@ -211,7 +129,6 @@ impl Resident {
         code: Code<'static>,
         resources: Resources<'static>,
         acceptance: Acceptance,
-        graph: Option<Graph>,
     ) -> Self {
         let instance = body.instance();
         let state_tokens = resources.kv_tokens();
@@ -219,7 +136,6 @@ impl Resident {
             body: Some(body),
             upload,
             code: Some(code),
-            graph,
             resources: Some(resources),
             acceptance: Some(acceptance),
             unbound: false,
@@ -237,7 +153,6 @@ impl Resident {
             body: None,
             upload: None,
             code: None,
-            graph: None,
             resources: None,
             acceptance: None,
             channel: None,
@@ -494,16 +409,18 @@ impl Resident {
     /// fenced. A refusal leaves the share over PCIe off; the CPU workers
     /// still compute every miss.
     unsafe fn map_pool(&mut self, space: &mut crate::gpu::device::space::Space<'_>) {
-        let (Some(graph), Some(body)) = (self.graph.as_mut(), self.body.as_ref()) else {
+        let Some(body) = self.body.as_mut().filter(|body| !body.is_native()) else {
             return;
         };
-        let memory = &mut graph.memory;
+        let chunks = body.ram_tier_chunks();
+        let model = body.model();
+        let memory = &mut body.banks;
         if memory.pool_settled {
             return;
         }
         if memory.pool.is_none() {
-            let count = body.ram_tier_chunks();
-            let Some(tier) = body.model().ram_tier().filter(|_| count != 0) else {
+            let count = chunks;
+            let Some(tier) = model.ram_tier().filter(|_| count != 0) else {
                 memory.pool_settled = true;
                 return;
             };
@@ -528,12 +445,12 @@ impl Resident {
                 let Ok(mappings) = pool.mappings() else {
                     return;
                 };
-                if let Some(tier) = body.model().ram_tier() {
+                if let Some(tier) = model.ram_tier() {
                     for (index, mapping) in mappings.iter().enumerate() {
                         tier.set_gpu(index, mapping.virtual_address());
                     }
                 }
-                body.model().set_ram_tier_mappings(mappings);
+                model.set_ram_tier_mappings(mappings);
                 memory.pool_published = true;
                 memory.pool_settled = true;
             }
@@ -554,12 +471,12 @@ impl Resident {
         {
             return false;
         }
-        let (Some(graph), Some(body)) = (self.graph.as_ref(), self.body.as_ref()) else {
+        let Some(body) = self.body.as_ref().filter(|body| !body.is_native()) else {
             return false;
         };
-        if !graph.memory.pool_settled
-            || graph
-                .memory
+        if !body.banks.pool_settled
+            || body
+                .banks
                 .pool
                 .as_ref()
                 .is_some_and(|pool| pool.mappings().is_err())
@@ -588,18 +505,20 @@ impl Resident {
         let Some((keep, detached)) = self.shrinking else {
             return Ok(());
         };
-        let (Some(graph), Some(body)) = (self.graph.as_mut(), self.body.as_ref()) else {
+        let Some(body) = self.body.as_mut().filter(|body| !body.is_native()) else {
             self.shrinking = None;
             return Ok(());
         };
-        let memory = &mut graph.memory;
+        let chunks = body.ram_tier_chunks();
+        let model = body.model();
+        let memory = &mut body.banks;
         let mapped = memory.pool.as_ref().map_or(0, Residency::progress);
-        match shrink_step(keep, detached, mapped, body.ram_tier_chunks()) {
+        match shrink_step(keep, detached, mapped, chunks) {
             Shrink::Detach => {
                 if !boundary {
                     return Ok(());
                 }
-                if !body.model().ram_tier().is_some_and(|tier| unsafe { tier.detach(keep) }) {
+                if !model.ram_tier().is_some_and(|tier| unsafe { tier.detach(keep) }) {
                     self.shrinking = None;
                     return Ok(());
                 }
@@ -607,7 +526,7 @@ impl Resident {
                 if memory.pool_published {
                     if let Some(Ok(mappings)) = memory.pool.as_ref().map(Residency::mappings) {
                         unsafe {
-                            body.model().set_ram_tier_mappings(&mappings[..keep.min(mappings.len())])
+                            model.set_ram_tier_mappings(&mappings[..keep.min(mappings.len())])
                         };
                     }
                 }
@@ -619,7 +538,7 @@ impl Resident {
                 let pool = memory.pool.as_mut().ok_or(Error::State)?;
                 unsafe { pool.retire_to(keep, space) }?;
             }
-            Shrink::Free(index) => unsafe { body.model().ram_tier().ok_or(Error::State)?.give_back(index) }?,
+            Shrink::Free(index) => unsafe { model.ram_tier().ok_or(Error::State)?.give_back(index) }?,
             Shrink::Done => {
                 self.shrinking = None;
             }
@@ -629,21 +548,15 @@ impl Resident {
     /// The walk is drained: take the pool's addresses back from the model
     /// before its maps retire (with no body, no model holds them).
     fn take_pool_addresses(&mut self) {
-        let Some(graph) = self.graph.as_mut() else {
-            return;
-        };
-        if !graph.memory.pool_published {
-            return;
-        }
-        if let (Some(pool), Some(body)) = (graph.memory.pool.as_ref(), self.body.as_ref()) {
+        let Some(body) = self.body.as_mut().filter(|body| !body.is_native()) else { return };
+        if !body.banks.pool_published { return; }
+        if let Some(pool) = body.banks.pool.as_ref() {
             unsafe { body.model().set_ram_tier_mappings(&[]) };
             if let Some(tier) = body.model().ram_tier() {
-                for index in 0..pool.count() {
-                    tier.set_gpu(index, 0);
-                }
+                for index in 0..pool.count() { tier.set_gpu(index, 0); }
             }
         }
-        graph.memory.pool_published = false;
+        body.banks.pool_published = false;
     }
     /// RAM the stages hold now: the body's retained staging, the saved state
     /// of Resources and Code's resident modules.
@@ -760,11 +673,8 @@ impl Resident {
         }
         if matches!(self.down, Some(Down::Pressure | Down::Evicting)) {
             self.take_pool_addresses();
-            if let Some(graph) = self.graph.as_mut() {
-                if !graph.retire(space)? {
-                    return Ok(false);
-                }
-                self.graph = None;
+            if let Some(body) = self.body.as_mut() {
+                if !body.banks.retire(space)? { return Ok(false); }
                 self.shrinking = None;
             }
         }
@@ -824,7 +734,7 @@ impl Retained {
             .retain(|&(instance, _)| instance != completed.instance);
         // Its Instance learns the most KV its model lays out, which bounds
         // every request it admits (`Instance::state_ceiling`).
-        if completed.graph.is_none() {
+        if completed.body.as_ref().is_some_and(|body| body.is_native()) {
             if let Some(resources) = completed.resources.as_ref() {
                 // SAFETY: the serialized owner, as every registry read here.
                 if let Ok(instance) =
@@ -1630,9 +1540,6 @@ impl Retained {
             };
             return Ok(self.slots.remove(index));
         }
-        if self.slots[index].graph.as_ref().is_some_and(|graph| graph.residency.is_none()) {
-            return Err(Error::State);
-        }
         // Body takes the Image's returned reader and its next_step. A RAM
         // refusal can leave this cursor behind a later resident ticket even
         // though the common Owner cursor advances. Rebase only unposted work
@@ -1700,10 +1607,8 @@ impl Retained {
             {
                 continue;
             }
-            let conflict = owner
-                .graph
-                .as_ref()
-                .and_then(|g| g.residency.as_ref()?.as_ref().ok())
+            let conflict = owner.body.as_ref()
+                .and_then(|body| body.banks.residency.as_ref()?.as_ref().ok())
                 .is_some_and(|r| r.conflicts(directory));
             if !conflict {
                 continue;

@@ -285,13 +285,14 @@ impl<'c> Upload<'c> {
         taken: Taken<'c>,
         space: &mut Space<'_>,
         now: u64,
-        mappings: Option<&'static [&'static Mapping]>,
-        resident: bool,
     ) -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
         let id = match body.next_step_id() {
             Ok(id) => id,
             Err(error) => return Err((error, None, Some(taken))),
         };
+        let mappings = body.banks.residency.as_ref()
+            .and_then(|r| r.as_ref().ok()).and_then(|r| r.mappings().ok());
+        let resident = body.banks.rebind;
         // Format projection supplies the same uploader with either bounded
         // source pieces or mapped banks and the optional streamed cache.
         let (ranges, source_count, weights_count, map_count, moves, cache) =

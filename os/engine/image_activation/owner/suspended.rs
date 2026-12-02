@@ -105,7 +105,6 @@ pub(crate) struct Suspension {
     pub(crate) initial: bool,
     pub(crate) operation: Option<u64>,
     pub(super) stages: super::Stages,
-    pub(super) resident_graph: bool,
     pub(crate) began: Option<u64>,
     pub(crate) room: Room,
 }
@@ -148,14 +147,14 @@ impl Owner {
         // A graph past residency owns the same quiet Code/Resources waits
         // as a native Image. Keep its original mappings and program frame
         // while the common pipeline wakes the neighbour holding its room.
-        let graph_body_ram = self.graph_body() && stage == Stage::Body
-            && !self.stages.has(Stage::Residency) && self.graph.residency.is_none()
-            && self.graph.memory.is_empty();
-        if self.graph_body() && !graph_body_ram
-            && (!self.stages.has(Stage::Residency)
-                || !matches!(self.graph.residency, Some(Ok(_))))
-        {
-            return Ok(false);
+        if self.graph_body() {
+            let Some(Ok(body)) = self.body.as_ref() else { return Ok(false) };
+            let body_ram = stage == Stage::Body && !self.stages.has(Stage::Residency)
+                && body.banks.is_empty();
+            if !body_ram && (!self.stages.has(Stage::Residency)
+                || !matches!(body.banks.residency, Some(Ok(_)))) {
+                return Ok(false);
+            }
         }
         let Some(Ok(image)) = self.native_image.as_ref() else {
             return Ok(false);
@@ -173,7 +172,6 @@ impl Owner {
             initial,
             operation: self.runtime_operation.take(),
             stages: self.stages,
-            resident_graph: self.resident_graph,
             began: self.began.take(),
             room,
         };
@@ -194,11 +192,6 @@ impl Owner {
             upload: self.native_upload.take().and_then(|r| r.ok()),
             code: self.native_code.take().and_then(|r| r.ok()),
             resources: self.native_resources.take().and_then(|r| r.ok()),
-            graph: if self.graph_body() && !graph_body_ram {
-                Some(core::mem::replace(&mut self.graph, super::super::lifecycle::Graph::EMPTY))
-            } else {
-                None
-            },
             suspended: Some(pause),
             ..Resident::deferred(image, source, instance, 0, self.next_activation_step)
         };

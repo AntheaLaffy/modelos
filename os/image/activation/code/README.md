@@ -23,8 +23,11 @@ the current tensor upload's actual drained channel to new Resources. Its serial
 follows both uploads; no synthetic code-upload fence is created. This retains
 module VRAM while parked (reported separately as resident_code_objects/bytes),
 not weights or KV. Unload retires everything, and pressure eviction retires the
-parked Code before its Body/payload can be released. Graph park is unchanged.
+parked Code before its Body/payload can be released. A graph Body retains its own bank mappings, VRAM backing and RAM pool across
+park; pressure retires those mappings before the source arenas.
 
-Both Image formats use `Code::new` and retained modules use `Code::resume`.
+Both Image formats use `Code::new` and retained modules use `Code::bind_model`.
 Only the format projection selects the Program list, payload and tensor views;
 module preparation, allocation and the joined activation Step are shared.
+A graph wake rebinds the original Body aliases and RAM-pool mappings here;
+a successful bind consumes that pending rebind before any Resources wait.

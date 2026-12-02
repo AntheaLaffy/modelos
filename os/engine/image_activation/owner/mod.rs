@@ -93,11 +93,6 @@ pub(crate) struct Owner {
     /// Whether a first activation's body had its RAM admitted
     /// (`policy::budget::admit_ram`) before its first read.
     body_admitted: bool,
-    /// The graph Image's loaded parts as they build: its arenas mapped for
-    /// the GPU in place (where a native Image's uploaded parts stand), its
-    /// VRAM banks, cache chunks and RAM pool maps. Body retains the common
-    /// charged Program table through Code retirement.
-    graph: super::lifecycle::Graph,
     copies: copies::Copies,
     native_upload: Option<
         core::result::Result<
@@ -114,8 +109,6 @@ pub(crate) struct Owner {
     native_acceptance: Slot<image::activation::acceptance::Acceptance>,
     /// When the activation or wake in the pipeline began, on the wall clock.
     began: Option<u64>,
-    /// A woken graph Image's cache and banks stayed in VRAM through its park.
-    resident_graph: bool,
     /// Whether the GPU event rings' refusal was reported.
     events_refused: bool,
 }
@@ -174,7 +167,6 @@ impl Owner {
             native_tokenizer: None,
             body: None,
             body_admitted: false,
-            graph: super::lifecycle::Graph::EMPTY,
             copies: copies::Copies::new(),
             native_upload: None,
             pending_room: None,
@@ -183,7 +175,6 @@ impl Owner {
             native_resources: None,
             native_acceptance: None,
             began: None,
-            resident_graph: false,
             events_refused: false,
         }
     }
@@ -461,10 +452,8 @@ impl Owner {
             self.native_upload = wake.upload.map(Ok);
             self.native_code = wake.code.map(Ok);
             self.native_resources = wake.resources.map(Ok);
-            self.resident_graph = pause.resident_graph;
             self.stages = pause.stages;
             self.body_admitted = pause.stage != Stage::Body;
-            if let Some(graph) = wake.graph { self.graph = graph; }
             self.began = pause.began;
             return;
         }
@@ -499,10 +488,9 @@ impl Owner {
                 }
             }
         }
-        if let Some(graph) = wake.graph {
-            self.graph = graph;
+        if let Some(Ok(body)) = self.body.as_mut().filter(|body| body.as_ref().is_ok_and(|body| body.banks.residency.is_some())) {
             self.stages.set(Stage::Residency);
-            self.resident_graph = true;
+            body.banks.rebind = true;
         }
         self.native_code = wake.code.map(Ok);
         self.native_resources = wake.resources.map(Ok);
@@ -718,7 +706,6 @@ impl Owner {
         self.pending_room = None;
         self.stages = Stages(0);
         self.body_admitted = false;
-        self.resident_graph = false;
     }
 
     /// Start the next catalogue source with the same reader/stage pipeline.
@@ -1027,8 +1014,8 @@ impl Owner {
                     if !self.stages.has(Stage::Residency) || !self.stages.has(Stage::Body) {
                         return;
                     }
-                    if !self
-                        .graph
+                    if !body
+                        .banks
                         .residency
                         .as_ref()
                         .is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok()))
@@ -1055,22 +1042,11 @@ impl Owner {
                 };
                 match channel {
                     Ok(channel) => {
-                        let mappings = if body.is_native() {
-                            None
-                        } else {
-                            self.graph
-                                .residency
-                                .as_ref()
-                                .and_then(|r| r.as_ref().ok())
-                                .and_then(|r| r.mappings().ok())
-                        };
                         self.native_upload = Some(image::activation::upload::Upload::new(
                             body,
                             channel,
                             space,
                             envelope::role_now_ns(),
-                            mappings,
-                            self.resident_graph,
                         ));
                     }
                     Err(code) => {
@@ -1153,48 +1129,13 @@ impl Owner {
             .as_ref()
             .is_some_and(|c| c.as_ref().is_ok_and(|c| c.parked()));
         let (Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) = (
-            self.body.as_ref(),
+            self.body.as_mut(),
             self.native_upload.as_mut(),
             self.gpu_space.as_mut(),
         ) else {
             return;
         };
-        // Park ended the model's views of retained graph aliases. Reborrow
-        // only the original fenced residency, before either Code handoff.
-        if self.resident_graph {
-            let result = (|| -> crate::Result<()> {
-                self.graph
-                    .residency
-                    .as_mut()
-                    .unwrap()
-                    .as_mut()
-                    .map_err(|e| *e)?
-                    .bind(|maps| {
-                        graph::bind_graph_tensors(body, maps, self.graph.memory.programs.is_some())
-                    })?;
-                if self.graph.memory.pool_published {
-                    self.graph
-                        .memory
-                        .pool
-                        .as_mut()
-                        .ok_or(crate::Error::State)?
-                        .bind(|maps| {
-                            body.model().set_ram_tier_mappings(maps);
-                            Ok(())
-                        })?;
-                }
-                Ok(())
-            })();
-            if let Err(error) = result {
-                self.stages.set(Stage::CodeStarted);
-                let held = self.native_code.take().and_then(|code| match code {
-                    Ok(code) => Some(code),
-                    Err((_, held)) => held,
-                });
-                self.native_code = Some(Err((error, held)));
-                return;
-            }
-        }
+        let instance = body.instance();
         let result = if parked {
             let Some(Ok(mut code)) = self.native_code.take() else {
                 unreachable!()
@@ -1206,7 +1147,7 @@ impl Owner {
         } else {
             image::activation::code::Code::new(body, tensors, space, self.models,
                 |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                    Stage::CodeStarted, 0, Ok(asks.iter().copied()), body.instance()))
+                    Stage::CodeStarted, 0, Ok(asks.iter().copied()), instance))
         };
         if let Ok(None) = result {
             return;
@@ -1571,12 +1512,9 @@ impl Owner {
             let Some(Ok(resources)) = self.native_resources.take() else { unreachable!() };
             let Some(Ok(acceptance)) = self.native_acceptance.take() else { unreachable!() };
             let upload = self.native_upload.take().map(|upload| upload.ok().unwrap());
-            let graph = (!body.is_native()).then(|| {
-                core::mem::replace(&mut self.graph, super::lifecycle::Graph::EMPTY)
-            });
             let first_step = resources.completed_id()? + 1;
             let mut held = super::Resident::new(
-                image, body, upload, code, resources, acceptance, graph,
+                image, body, upload, code, resources, acceptance,
             );
             held.source = self.current_source.unwrap();
             if let Err((error, held)) = self.retained_activations.as_mut().unwrap().push(held) {
@@ -1750,7 +1688,6 @@ mod cold_tests {
             body: None,
             code: None,
             resources: None,
-            graph: None,
             ..Resident::deferred(image, source, id, 0, 2000 + source)
         }
     }

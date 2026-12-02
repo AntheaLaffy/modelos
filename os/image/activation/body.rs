@@ -742,6 +742,7 @@ struct ProgramTable {
 /// One retained graph body activation.
 #[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
 pub struct Body {
+    pub(crate) banks: super::residency::Banks,
     disk: SourceDisk,
     source: &'static crate::memory::Lease,
     segment: ModelSource,
@@ -950,6 +951,7 @@ impl Body {
         now: u64,
     ) -> Self {
         Self {
+            banks: super::residency::Banks::EMPTY,
             disk,
             source,
             segment: ModelSource::Native {

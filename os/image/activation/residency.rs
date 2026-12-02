@@ -19,6 +19,93 @@ use crate::{
 };
 use core::mem::{align_of, size_of};
 
+/// Bank aliases and their original backing stay with the Body that loaded
+/// them, including its optional RAM-tier pool. Park and admission waits move
+/// that one Body; pressure retires its mappings before freeing source arenas.
+pub(crate) struct Banks {
+    pub residency: Option<core::result::Result<Residency, Error>>,
+    pub banks: [Option<crate::memory::ObjectId>; 16],
+    pub cache: [Option<crate::memory::ObjectId>; crate::model::MAX_CACHE_CHUNKS],
+    pub programs: Option<crate::memory::ObjectId>,
+    /// The model's RAM tier pool, mapped for the GPU in place once the
+    /// Instance is retained (`map_pool`), and whether its addresses are
+    /// the model's: the walk's PCIe share reads missed Experts there
+    /// (`docs/algorithms.md` F4). A fast park keeps both, as it keeps the
+    /// pool; pressure takes the addresses back and retires the maps before
+    /// the body releases the model's reader, which retires the pool.
+    pub pool: Option<Residency>,
+    pub pool_published: bool,
+    pub pool_settled: bool,
+    pub rebind: bool,
+}
+impl Banks {
+    pub(crate) const EMPTY: Self = Self {
+        residency: None,
+        banks: [None; 16],
+        cache: [None; crate::model::MAX_CACHE_CHUNKS],
+        programs: None,
+        pool: None,
+        pool_published: false,
+        pool_settled: false,
+        rebind: false,
+    };
+    pub(crate) fn is_empty(&self) -> bool {
+        self.residency.is_none()
+            && self.banks.iter().all(Option::is_none)
+            && self.cache.iter().all(Option::is_none)
+            && self.programs.is_none()
+            && self.pool.is_none()
+    }
+    pub(crate) unsafe fn retire(
+        &mut self,
+        space: &mut crate::gpu::device::space::Space<'_>,
+    ) -> Result<bool> {
+        if let Some(pool) = self.pool.as_mut() {
+            if self.pool_published {
+                return Err(Error::State);
+            }
+            if !pool.retire(space)? {
+                return Ok(false);
+            }
+            self.pool = None;
+        }
+        if let Some(Ok(residency)) = self.residency.as_mut() {
+            if !residency.retire(space)? {
+                return Ok(false);
+            }
+            self.residency = None;
+        }
+        for slot in self
+            .banks
+            .iter_mut()
+            .chain(self.cache.iter_mut())
+            .chain(core::iter::once(&mut self.programs))
+        {
+            if let Some(object) = *slot {
+                space.free(object).map_err(|_| Error::Engine)?;
+                *slot = None;
+            }
+        }
+        *self = Self::EMPTY;
+        Ok(true)
+    }
+}
+
+/// Cold activation and wake borrow the same directory-ordered tensor aliases.
+pub(crate) unsafe fn bind_tensors(
+    body: &super::body::Body,
+    mappings: &'static [&'static Mapping],
+    program_vram: bool,
+) -> Result<()> {
+    let directory = body.directory();
+    let first = directory.program_aliases() as usize + usize::from(program_vram);
+    let end = first + directory.tensors.maps() as usize;
+    body.model().bind_tensors(crate::image::TensorBinding::after_residency(
+        directory.tensors,
+        mappings.get(first..end).ok_or(Error::Invalid)?,
+    ))
+}
+
 /// One part: `bytes` of `object`, starting `offset` bytes into it, to appear
 /// at `va`. A part with `va` 0 has no declared address: the broker places it
 /// (a staging view, such as the RAM copy of a graph Image's VRAM-tier banks).

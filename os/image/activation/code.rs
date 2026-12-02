@@ -221,7 +221,7 @@ impl<'c> Code<'c> {
     /// Fresh private code/argument extents; no accepted model work or concurrent CPU
     /// writer. Retain Body, tensor owner, Space and this owner through all users.
     pub unsafe fn new(
-        body: &Body,
+        body: &mut Body,
         tensors: &mut Upload<'c>,
         space: &mut Space<'_>,
         factory: &'static dyn Factory,
@@ -292,7 +292,7 @@ impl<'c> Code<'c> {
     }
     unsafe fn prepare(
         &mut self,
-        body: &Body,
+        body: &mut Body,
         tensors: &mut Upload<'c>,
         space: &mut Space<'_>,
         ram: RamLayout,
@@ -563,11 +563,19 @@ impl<'c> Code<'c> {
     /// tensor upload before initializing or restoring state.
     /// # Safety
     /// Original Code backing stays pinned; old model and resource views ended.
-    pub(crate) unsafe fn bind_model(&mut self, body: &Body, tensors: &Upload<'c>) -> Result<()> {
+    pub(crate) unsafe fn bind_model(&mut self, body: &mut Body, tensors: &Upload<'c>) -> Result<()> {
         self.tensors_step = tensors.completed_step()?;
         if !body.is_native() {
+            let mappings = tensors.cache_mappings()?;
+            if body.banks.rebind {
+                super::residency::bind_tensors(body, mappings, body.banks.programs.is_some())?;
+                if body.banks.pool_published {
+                    body.model().set_ram_tier_mappings(body.banks.pool.as_ref().unwrap().mappings()?);
+                }
+                body.banks.rebind = false;
+            }
             self.model = Some(body.model());
-            self.operands = tensors.cache_mappings()?;
+            self.operands = mappings;
             return Ok(());
         }
         let parts = tensors.tensor_parts()?;
