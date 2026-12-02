@@ -119,6 +119,7 @@ impl<'a> MtpRound<'a> {
         i: usize,
         prime: bool,
         output: MappedRange<'a>,
+        cpu: &'a [UnsafeCell<u8>],
     ) -> Result<(Wave<'a, 'a>, Work)> {
         let w = self.work[i];
         let count = if prime { self.keep[i] } else { 1 };
@@ -151,6 +152,7 @@ impl<'a> MtpRound<'a> {
             output,
             None,
             Some((&ids[..count as usize], if prime { w.count } else { 1 })),
+            cpu,
         ).map_err(invalid)?;
         Ok((draft, input))
     }
@@ -346,6 +348,7 @@ impl<'a> Binding<'a> {
                 previous[i] = (round.states[i].previous != 0).then_some(round.states[i].previous);
             }
         }
+        let (source, cpu) = preparation.slot_rows(&slot)?;
         let target = rounds
             .prepare(
                 &round.work[..batch.len()],
@@ -358,14 +361,12 @@ impl<'a> Binding<'a> {
                     previous: &previous[..batch.len()],
                 }),
                 None,
+                cpu,
             )
             .map_err(invalid)?;
         let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget).map_err(invalid)?) } else { None };
         let metadata_bytes = u32::try_from(rounds.metadata.bytes()).map_err(|_| Error::Capacity)?;
-        let (source, cpu) = preparation.slot_rows(&slot)?;
-        let upload = rounds
-            .metadata
-            .copy_source_into(source, cpu, metadata_bytes);
+        let upload = InputUpload { source, destination: rounds.metadata.destination(), bytes: metadata_bytes };
         let drafts = mtp && (batch.len() < ROWS || round.verify);
         let layout = Flight::layout(mtp);
         let (_, extra_cpu) = preparation.step_storage(&slot)?;
@@ -522,11 +523,9 @@ impl<'a> Binding<'a> {
                 let mut prepared = None;
                 for variant in 0..variants {
                     round.keep[i] = if round.verify { variant + 1 } else { round.work[i].count };
-                    prepared = Some(round.draft(rounds, i, prime, readback)?);
                     let offset = METADATA * 8 + snapshots * stride;
-                    let snapshot = readback.sub(offset as u64, u64::from(metadata_bytes)).map_err(invalid)?;
                     let cells = core::slice::from_raw_parts(output.as_ptr().cast::<UnsafeCell<u8>>().add(offset), metadata_bytes as usize);
-                    rounds.metadata.copy_source_into(snapshot, cells, metadata_bytes);
+                    prepared = Some(round.draft(rounds, i, prime, readback, cells)?);
                     snapshots += 1;
                 }
                 let (draft, input) = prepared.unwrap();

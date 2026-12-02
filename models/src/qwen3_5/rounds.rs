@@ -63,6 +63,7 @@ impl<'a> Rounds<'a> {
         output: MappedRange<'a>,
         verification: Option<super::metadata::Verification<'_>>,
         draft: Option<(&[u32], u32)>,
+        cpu: &'a [core::cell::UnsafeCell<u8>],
     ) -> Result<Wave<'a, 'a>> {
         let f = self.model.schema().facts();
         let common = Metadata {
@@ -105,7 +106,7 @@ impl<'a> Rounds<'a> {
                 self.device.compute_units,
             ))
         };
-        let b = self.metadata.prepare(common, chunk, verification, draft.map(|d| d.0))?;
+        let b = self.metadata.prepare(cpu, common, chunk, verification, draft.map(|d| d.0))?;
         let (rows, prompt) = if let Some((_, rows)) = draft {
             if rows > 16 {
                 (workspace::prompt_rows(rows)?, Some((1, 1)))

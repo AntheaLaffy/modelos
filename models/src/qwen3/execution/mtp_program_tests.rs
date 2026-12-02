@@ -64,8 +64,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let state = owner.map_object(pool.object(), 0x2000000000);
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 64).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x3000000000, metadata_layout.bytes());
-    let metadata_cpu: Vec<_> = (0..metadata_layout.bytes()).map(|_| UnsafeCell::new(0)).collect();
-    let metadata = unsafe { qwen3_5::metadata::Port::after_mapping(metadata_layout, whole(&metadata_map), &metadata_cpu, whole(&metadata_map), whole(&state)) };
+    let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state));
     let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
     let layers: Vec<_> = (0..model.schema().facts().layers).map(|i| model.layer(i).unwrap()).collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,

@@ -53,9 +53,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 512).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x5000000000, metadata_layout.bytes());
     let cpu: Vec<_> = (0..metadata_layout.bytes()).map(|_| UnsafeCell::new(0u8)).collect();
-    let metadata = unsafe { qwen3_5::metadata::Port::after_mapping(
-        metadata_layout, whole(&metadata_map), &cpu, whole(&metadata_map), whole(&state),
-    ) };
+    let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state));
     let workspace = owner.map(0x6000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
     let output = owner.map_in(Tier::Ram, 0x7000000000, u64::from(Flight::readback_cells(metadata_layout.bytes()).unwrap()) * 8);
     let rounds = unsafe { Rounds::after_mapping(
@@ -86,7 +84,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         u64::from_le_bytes(value)
     };
     // Record the full shape before any target sample is available.
-    let (recorded, input) = unsafe { r.draft(rounds, 0, true, whole(&output)) }.unwrap();
+    let (recorded, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu) }.unwrap();
     assert_eq!((input.position, input.count, input.token), (4, 3, 101));
     assert_eq!(recorded.scratch.rows(), 16);
     let retained_hidden = recorded.scratch.get(Buffer::Hidden).unwrap().address();
@@ -97,7 +95,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         target[..3].copy_from_slice(&samples);
         r.keep[0] = keep;
         r.accept(&target);
-        let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output)) }.unwrap();
+        let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu) }.unwrap();
         assert_eq!((input.position, input.count), (4, keep));
         assert_eq!(draft.scratch.rows(), 16);
         assert_eq!(draft.scratch.get(Buffer::Hidden).unwrap().address(), retained_hidden);
@@ -109,7 +107,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         assert_eq!(draft.scratch.get(Buffer::Tokens).unwrap().address(), output.virtual_address() + (ROWS * 8) as u64);
         drop(draft);
         r.first_draft = 777;
-        let (second, input) = unsafe { r.draft(rounds, 0, false, whole(&output)) }.unwrap();
+        let (second, input) = unsafe { r.draft(rounds, 0, false, whole(&output), &cpu) }.unwrap();
         assert_eq!((input.position, input.count, input.token), (4 + keep, 1, 777));
         let Round::Draft { ids, .. } = second.round else { panic!("draft") };
         assert_eq!(word(ids, 0, 4), 777);
@@ -119,7 +117,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     r.work[0] = Work { position: 0, count: 128, ..work };
     r.keep[0] = 125;
     r.next[0] = 555;
-    let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output)) }.unwrap();
+    let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu) }.unwrap();
     assert_eq!((input.count, draft.scratch.rows(), draft.scratch.layout().sample_rows()), (125, 128, 1));
     let Round::Draft { ids, .. } = draft.round else { panic!("draft") };
     assert_eq!(word(ids, 0, 4), 101);
@@ -130,7 +128,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     // completion is synthesized.
     let target = unsafe { rounds.prepare(&batch, &[], &assignments, 1,
         whole(&output).head((ROWS * 8) as u64).unwrap(),
-        Some(qwen3_5::metadata::Verification { tokens: &[100, 101, 102], previous: &[None] }), None,
+        Some(qwen3_5::metadata::Verification { tokens: &[100, 101, 102], previous: &[None] }), None, &cpu,
     ) }.unwrap();
     assert_ne!(target.scratch.get(Buffer::MtpTarget).unwrap().address(), target.scratch.get(Buffer::Hidden).unwrap().address());
     drop(target);

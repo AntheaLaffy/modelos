@@ -473,8 +473,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
             .map(|_| std::cell::UnsafeCell::new(0u8))
             .collect();
         let dest = MappedRange::new(&destination, 0, layout.bytes());
-        let input = MappedRange::new(&source, 0, layout.bytes());
-        let port = unsafe { hybrid::Port::after_mapping(layout, input, &cells, dest, kv) };
+        let port = hybrid::Port::new(layout, dest, kv);
         let work = [Work {
             handle,
             request: 7,
@@ -498,7 +497,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
         };
         assert!(round(first).write(&layout, &mut out, None, None).is_err());
         round(kv).write(&layout, &mut out, None, None).unwrap();
-        let bound = unsafe { port.prepare(common(), None, None, None) }.unwrap();
+        let bound = unsafe { port.prepare(&cells, common(), None, None, None) }.unwrap();
         assert_eq!(bound.inputs.requests.len(), work.len());
     }
     owner.retire(destination);

@@ -503,29 +503,10 @@ impl Written {
 /// Coherent metadata port retained by the same activation/round owner.
 pub struct Port<'a> {
     layout: Layout,
-    _source: MappedRange<'a>,
     destination: MappedRange<'a>,
-    cpu: &'a [core::cell::UnsafeCell<u8>],
     kv: MappedRange<'a>,
 }
 impl<'a> Port<'a> {
-    /// Copy the current serialized input data into the caller's charged slot.
-    /// CPU request identities remain in this activation's stable metadata frame.
-    /// The caller excludes every old reader until the matching Step drains.
-    pub(crate) unsafe fn copy_source_into(
-        &self,
-        source: MappedRange<'a>,
-        cpu: &[core::cell::UnsafeCell<u8>],
-        bytes: u32,
-    ) -> crate::qwen3::program::InputUpload<'a> {
-        core::ptr::copy_nonoverlapping(self.cpu.as_ptr().cast::<u8>(), cpu.as_ptr().cast::<u8>().cast_mut(), bytes as usize);
-        core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        crate::qwen3::program::InputUpload {
-            source,
-            destination: self.destination,
-            bytes,
-        }
-    }
     pub(crate) fn bytes(&self) -> u64 {
         self.layout.bytes
     }
@@ -535,41 +516,26 @@ impl<'a> Port<'a> {
     pub(crate) fn kv(&self) -> MappedRange<'a> {
         self.kv
     }
-    /// # Safety
-    /// `cpu` is the exact coherent RAM alias of source after its MMU fence.
-    /// The owner retains every allocation and excludes metadata writers until
-    /// the previous accepted Step drains, including recovery and retirement.
-    /// No data initialization of destination or KV follows from this call.
-    pub unsafe fn after_mapping(
-        layout: Layout,
-        source: MappedRange<'a>,
-        cpu: &'a [core::cell::UnsafeCell<u8>],
-        destination: MappedRange<'a>,
-        kv: MappedRange<'a>,
-    ) -> Self {
-        Self {
-            layout,
-            _source: source,
-            destination,
-            cpu,
-            kv,
-        }
+    /// Retain the destination and KV mappings; each Step supplies its own CPU rows.
+    pub fn new(layout: Layout, destination: MappedRange<'a>, kv: MappedRange<'a>) -> Self {
+        Self { layout, destination, kv }
     }
     /// # Safety
-    /// This is the sole idle owner's metadata writer. Every old CPU/GPU reader
-    /// drained, and no other writer/retirement races the returned round. The
+    /// `cpu` is this Step's charged, aligned, exclusive metadata source alias.
+    /// Every old reader drained; retain it through the returned round's fence. The
     /// same Program records publication before state initialization/compute.
     /// The caller retains these exact Memory reservations and GDN row leases
     /// through that round's real fence; serialized indices do not retain pins.
     pub unsafe fn prepare(
         &self,
+        cpu: &'a [core::cell::UnsafeCell<u8>],
         common: common::Metadata<'_>,
         chunk: Option<u32>,
         verification: Option<Verification<'_>>,
         draft: Option<&[u32]>,
     ) -> Result<Bound<'a>> {
         let out =
-            slice::from_raw_parts_mut(self.cpu.as_ptr().cast::<u8>().cast_mut(), self.cpu.len());
+            slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), cpu.len());
         let round = Round {
             common,
             kv: self.kv,

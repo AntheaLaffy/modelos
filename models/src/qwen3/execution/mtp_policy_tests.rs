@@ -66,8 +66,7 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
     let state = owner.map_object(pool.object(), 0x2000000000);
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 64).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x3000000000, metadata_layout.bytes());
-    let metadata_cpu: Vec<_> = (0..metadata_layout.bytes()).map(|_| UnsafeCell::new(0)).collect();
-    let metadata = unsafe { qwen3_5::metadata::Port::after_mapping(metadata_layout, whole(&metadata_map), &metadata_cpu, whole(&metadata_map), whole(&state)) };
+    let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state));
     let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
     let layers: Vec<_> = (0..model.schema().facts().layers).map(|i| model.layer(i).unwrap()).collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
@@ -82,6 +81,7 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
     inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 32).unwrap();
     inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     let state_layout = model.state_layout(64).unwrap();
+    assert_eq!(state_layout.metadata_source_bytes, 0);
     let layout = model.preparation_layout(qwen::arch::HYBRID_DECODE_CLASS, state_layout,
         registry.largest_constant_bank().unwrap()).unwrap().unwrap();
     assert_eq!(layout.worker_copy_max, 0);

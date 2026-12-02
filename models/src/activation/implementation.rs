@@ -41,7 +41,7 @@ enum Arguments<'a> {
 enum Metadata<'a> {
     Dense(qwen::NativeInputs<'a>),
     /// The hybrid views, until the owner's KV stride gives the token count.
-    Views(MappedRange<'a>, &'a [UnsafeCell<u8>], MappedRange<'a>, MappedRange<'a>),
+    Views(MappedRange<'a>, MappedRange<'a>),
     Hybrid(qwen3_5::metadata::Port<'a>),
 }
 /// The one native model context. What differs between models is the
@@ -979,14 +979,13 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     /// serializer its token count, in `initialize_arguments`.
     unsafe fn initialize_metadata(
         &self,
-        source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
+        _source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
     ) -> Result<()> {
-        *self.metadata.get() = Some(match (self.live()?, source) {
-            (Live::Dense(_), _) => Metadata::Dense(qwen::NativeInputs::new(destination, kv)),
-            (Live::Hybrid(_), Some((source, cpu))) => Metadata::Views(source, cpu, destination, kv),
-            (Live::Hybrid(_), None) => return Err(Error::Invalid),
+        *self.metadata.get() = Some(match self.live()? {
+            Live::Dense(_) => Metadata::Dense(qwen::NativeInputs::new(destination, kv)),
+            Live::Hybrid(_) => Metadata::Views(destination, kv),
         });
         Ok(())
     }
@@ -1005,13 +1004,13 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             Live::Hybrid(m) => {
                 let (arguments, tokens) = m.initialize_arguments(frame, kv, stride)?;
                 let metadata = &mut *self.metadata.get();
-                let Some(Metadata::Views(source, cpu, destination, kv)) = *metadata else {
+                let Some(Metadata::Views(destination, kv)) = *metadata else {
                     return Err(Error::State);
                 };
                 let layout = qwen3_5::metadata::Layout::for_model(m.schema(), tokens)
                     .map_err(|_| Error::Invalid)?;
                 *metadata = Some(Metadata::Hybrid(
-                    qwen3_5::metadata::Port::after_mapping(layout, source, cpu, destination, kv),
+                    qwen3_5::metadata::Port::new(layout, destination, kv),
                 ));
                 Arguments::Hybrid(arguments)
             }

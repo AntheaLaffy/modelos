@@ -185,16 +185,8 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     let cells: Vec<_> = (0..layout.bytes())
         .map(|_| std::cell::UnsafeCell::new(0u8))
         .collect();
-    let port = unsafe {
-        modelos_models::qwen3_5::metadata::Port::after_mapping(
-            layout,
-            MappedRange::new(&source, 0, layout.bytes()),
-            &cells,
-            dest,
-            whole(&map),
-        )
-    };
-    let bound = unsafe { port.prepare(round(&work, 8).common, None, None, None) }.unwrap();
+    let port = modelos_models::qwen3_5::metadata::Port::new(layout, dest, whole(&map));
+    let bound = unsafe { port.prepare(&cells, round(&work, 8).common, None, None, None) }.unwrap();
     assert!(bound.initial_slots.is_empty());
     assert_eq!(
         bound.inputs.ids.mapping().object(),

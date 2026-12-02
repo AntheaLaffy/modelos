@@ -65,7 +65,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
             kv_bytes: s.bytes(),
             input_bytes: InputsLayout::new(f.sequence, f.batch as usize)?.bytes,
             metadata_bytes,
-            metadata_source_bytes: metadata_bytes,
+            metadata_source_bytes: 0,
             page_tokens: 1,
         })
     }
