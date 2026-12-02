@@ -1,0 +1,174 @@
+{
+  "gpu": "lab group 15",
+  "commit": "640a72f65ab2d4efe47384adec10370c08f4a549",
+  "receipt": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/lab-20261202T21",
+  "scenes": [
+    {
+      "scene": "short-requests-modelos",
+      "job_id": "bench-short-requests-modelos-1796245700629867498",
+      "commit": "640a72f65ab2d4efe47384adec10370c08f4a549",
+      "run20_exit": "1",
+      "groups": [],
+      "pass": false,
+      "error": "FileNotFoundError(2, 'No such file or directory')",
+      "requested_guest_memory_mib": 32768,
+      "guest_started": false,
+      "measurements": null,
+      "activation": null,
+      "complete": null,
+      "requests": null,
+      "latency_median_ms": null,
+      "first_token_median_ms": null,
+      "tokens_per_second": null
+    },
+    {
+      "scene": "qwen38-27b-nvfp4-modelos",
+      "job_id": "bench-qwen38-27b-nvfp4-modelos-1796245705562304486",
+      "commit": "640a72f65ab2d4efe47384adec10370c08f4a549",
+      "run20_exit": "1",
+      "groups": [],
+      "pass": false,
+      "error": "FileNotFoundError(2, 'No such file or directory')",
+      "requested_guest_memory_mib": 32768,
+      "guest_started": false,
+      "measurements": null,
+      "activation": null,
+      "complete": null,
+      "requests": null,
+      "latency_median_ms": null,
+      "first_token_median_ms": null,
+      "tokens_per_second": null
+    },
+    {
+      "scene": "activation-modelos-qwen",
+      "job_id": "bench-activation-modelos-qwen-1796245725655684664",
+      "commit": "640a72f65ab2d4efe47384adec10370c08f4a549",
+      "run20_exit": "1",
+      "groups": [],
+      "pass": false,
+      "error": "FileNotFoundError(2, 'No such file or directory')",
+      "requested_guest_memory_mib": 32768,
+      "guest_started": false,
+      "measurements": null,
+      "activation": null,
+      "complete": null,
+      "requests": null,
+      "latency_median_ms": null,
+      "first_token_median_ms": null,
+      "tokens_per_second": null
+    }
+  ],
+  "date_utc": "2026-12-02",
+  "task_status": "blocked",
+  "guest_memory_mib": 32768,
+  "host_cpus": [
+    20,
+    21,
+    22,
+    23
+  ],
+  "production_code_delta": 0,
+  "input_environment": {
+    "files": 87113,
+    "bytes": 10710537645,
+    "source": "http://10.42.10.49:18485/venvs/perf-sglang/",
+    "free_bytes": 235874209792
+  },
+  "resources": {
+    "max_tools_rss_bytes": 880791552,
+    "max_concurrent_guests": 0,
+    "minimum_free_bytes": 235861188608,
+    "samples": 23,
+    "free_bytes": 235860484096
+  },
+  "corpus_path": "/workspaces/modelos/assets/short-requests-sglang-retained-1112.jsonl",
+  "corpus_bytes": 20632111,
+  "python_runtime": {
+    "source": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+    "archive": "/workspaces/modelos/cache/cpython-3.12.16+20261201-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+    "bytes": 34760539,
+    "target": "/workspaces/build/perf/python/cpython-3.12-linux-x86_64-gnu"
+  },
+  "blockers": [
+    {
+      "kind": "missing_input",
+      "path": "/workspaces/modelos/references/text-reference.json",
+      "entry": "eval/job.py:1223-1224"
+    },
+    {
+      "kind": "cpu_affinity_conflict",
+      "entry": "eval/guest.py:491-497,681-685,735",
+      "required_small": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        20,
+        21,
+        22,
+        23
+      ],
+      "required_offload": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "allowed": [
+        20,
+        21,
+        22,
+        23
+      ],
+      "observed_in_run": false
+    }
+  ],
+  "schedule": {
+    "script": "/workspaces/.agent-state/coordinator/lab-dc-at-turn.sh",
+    "utc_minute": 30,
+    "pid": 39212,
+    "restart_instructions": "/workspaces/.agent-state/lanes/design-1129/lab/README"
+  },
+  "g485_summary": {
+    "written": false,
+    "reason": "Only a read-only HTTP source is available; no g485 write channel is configured.",
+    "pending": "/workspaces/.agent-state/lanes/design-1129/lab/g485-pending/lab-20261202T21.md"
+  },
+  "checks": {
+    "host_compile": [
+      "os",
+      "os --features kernel",
+      "models",
+      "models --features kernel"
+    ],
+    "kernel_role_build": true,
+    "client_import": true,
+    "scene_dry_runs": 3,
+    "guest_starts": 0
+  },
+  "evidence": "/workspaces/modelos/evidence/lab-checks-20261202"
+}
