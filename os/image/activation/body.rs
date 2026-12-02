@@ -98,10 +98,10 @@ impl Read {
     }
 
     /// Restore only this transfer's neighbours after its original node fenced.
-    unsafe fn finish(&mut self, arena: &mut Option<MemoryRegion<CoherentRam>>) -> Result<()> {
+    unsafe fn finish(&mut self, arena: Option<&mut MemoryRegion<CoherentRam>>) -> Result<()> {
         let start = self.target_offset();
         let end = self.destination + self.bytes;
-        let target = self.buffer.as_mut().or(arena.as_mut()).ok_or(Error::State)?;
+        let target = self.buffer.as_mut().or(arena).ok_or(Error::State)?;
         if self.saved_front != 0 {
             let mut front = target.slice_mut(start, self.saved_front as u64)
                 .map_err(|_| Error::Invalid)?;
@@ -1542,7 +1542,7 @@ impl Body {
             if read.finished || read.zero || (*step).completed_node(read.node).is_err() {
                 continue;
             }
-            read.finish(&mut self.arenas[read.arena].buffer)?;
+            read.finish(self.arenas.get_mut(read.arena).and_then(|a| a.buffer.as_mut()))?;
             read.finished = true;
             self.read_bytes += read.transfer;
             if let Some(started) = self.read_started.take() {
@@ -1743,7 +1743,7 @@ impl Body {
         let target = read
             .buffer
             .as_mut()
-            .or(self.arenas[read.arena].buffer.as_mut())
+            .or_else(|| self.arenas.get_mut(read.arena)?.buffer.as_mut())
             .ok_or(Error::State)?;
         let source = if read.weight {
             self.weight_disk.as_ref().ok_or(Error::State)?._pin.as_ref().ok_or(Error::State)?
@@ -2106,7 +2106,7 @@ mod tests {
                 }
                 step.complete(0, disk.poll().unwrap().unwrap()).unwrap();
                 assert!(step.completed_node(read.node).is_ok());
-                read.finish(&mut arena).unwrap();
+                read.finish(arena.as_mut()).unwrap();
                 let target = read.buffer.as_ref().or(arena.as_ref()).unwrap();
                 let payload = if owned { 21 } else { 277 };
                 assert_eq!(
