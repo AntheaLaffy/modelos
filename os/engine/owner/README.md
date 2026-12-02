@@ -38,8 +38,9 @@ owns no socket.
 `engine/objects_tests/` the `Engine` contract. The no-GPU guest is where a
 real Instance is registered and driven.
 The kernel registry allocates and frees through the canonical typed Rust
-ObjectMemory ports. Only host fixtures use injected C-name callbacks to
-exercise allocation/address/free failure ownership; production declares no
+ObjectMemory ports directly, without allocation/free forwarding helpers. Only
+host fixtures use injected C-name callbacks to exercise allocation/address/free
+failure ownership; production declares no
 registry allocation ABI. The original failure semantics and retained Entry
 remain in the same registry.
 

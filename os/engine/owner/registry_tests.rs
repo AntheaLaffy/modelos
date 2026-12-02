@@ -31,7 +31,7 @@ pub unsafe fn destroy(id: u64) -> Result<()> {
     let next = (*p).next;
     let owner = (*p).owner;
     // A rejected free keeps the entry reachable, including its reset.
-    free_object(owner)?;
+    crate::platform::objects::object_free(owner).map_err(|_| Error::Engine)?;
     if previous.is_null() {
         addr_of_mut!(HEAD).write(next);
     } else {
@@ -347,10 +347,10 @@ fn workspace_charge_survives_a_refused_free() {
         free_workspace(p).unwrap();
         assert_eq!((*p).workspace_bytes, 0);
         free_workspace(p).unwrap();
-        // The pool refuses an object larger than what is left; the registry
-        // reports the pool's own refusal class, and charges nothing.
+        // The original pool refuses an object larger than what is left
+        // and charges nothing.
         let left = crate::platform::objects::free_bytes();
-        assert_eq!(allocate(left + 4096, 8), Err(Error::Engine));
+        assert!(crate::platform::objects::ram_alloc(4, left + 4096, 8).is_err());
         assert_eq!((*p).workspace_bytes, 0);
         // Actual prepare/destroy: a live Instance's Entry is released whole.
         let img = self::image();
