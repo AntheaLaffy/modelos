@@ -160,14 +160,14 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
     }
 
     /// Materialize the original recorder's private storage from one charged
-    /// slot.  The relocation trace is returned beside the storage so the same
-    /// lease owns every mutable byte used by `Sequence`.
+    /// slot's fixed timing/signal layout. The relocation trace is returned beside
+    /// the storage so the same lease owns every mutable byte used by `Sequence`.
     ///
     /// # Safety
     /// The caller holds `slot`, is the exclusive idle owner and retains the
-    /// supplied context windows/local allocation through recording and every
-    /// later use of the retained template. Each recording carries the
-    /// Activation's context settings, including on an unshared channel.
+    /// supplied timing/signal layout and context windows/local allocation through
+    /// recording and every later use of the retained template. Each recording
+    /// carries the Activation's context settings, including on an unshared channel.
     pub(crate) unsafe fn slot_recording_storage<'s>(
         &'s self,
         slot: &SlotLease<'s, 'a>,
@@ -179,12 +179,10 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
     {
         let areas = slot.storage();
         let aliases = self.slot_aliases(slot)?;
-        let timing = if let Some(range) = areas.extra {
-            let range = range.head(Timing::BYTES).map_err(|_| Error::Invalid)?;
-            let cpu = aliases.extra[..4].try_into().map_err(|_| Error::Invalid)?;
-            Some(Timing::after_mapping(range, cpu))
-        } else { None };
-        let signal_cpu = aliases.signal.first().ok_or(Error::Invalid)?;
+        let timing = areas.extra.map(|range| Timing::after_mapping(
+            MappedRange::new(range.mapping(), range.address() - range.mapping().virtual_address(), Timing::BYTES),
+            &*aliases.extra.as_ptr().cast(),
+        ));
         let storage = Storage {
             timing,
             descriptors: areas.descriptors,
@@ -193,7 +191,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
             push: areas.push,
             push_words: aliases.push,
             signal: areas.signal,
-            signal_cpu,
+            signal_cpu: &*aliases.signal.as_ptr(),
             value: 1,
             windows,
             local,
