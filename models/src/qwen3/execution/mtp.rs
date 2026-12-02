@@ -651,17 +651,9 @@ impl<'a> Binding<'a> {
             let port_operands = core::slice::from_raw_parts(copy_cpu, count);
             let program = if let Some(sequence) = sequence {
                 let recorded = sequence.finish_template().map_err(invalid)?;
-                let layout = target.scratch.layout();
-                let facts = qwen::arch::hybrid_facts(&layout);
-                let graph = rounds.model.architecture().with_facts(&facts)?
-                    .with_shape_classes(qwen::arch::hybrid_shapes(mtp));
                 let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
-                preparation.retain_and_install(&graph,
-                    if phase == Phase::Prefill { qwen::arch::HYBRID_PREFILL_CLASS }
-                    else if drafts || !mtp { qwen::arch::HYBRID_DECODE_CLASS }
-                    else { qwen::arch::HYBRID_FULL_TARGET_CLASS },
-                    qwen::arch::mask(layout.is_prompt(), mtp, round.sampled),
-                    &recorded, ports, Geometry::Hybrid(signature.0, signature.1, prompt_shape))?
+                preparation.retain_and_install(&recorded, ports,
+                    Geometry::Hybrid(signature.0, signature.1, prompt_shape))?
             } else { cached.unwrap() };
             if !mtp {
                 return self.bind_target_step(program, slot, &port_operands[..count], step, output, round.sampled);

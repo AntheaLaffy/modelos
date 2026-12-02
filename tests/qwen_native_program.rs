@@ -39,7 +39,6 @@ use support::{current, Owner};
 #[test]
 fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     use modelos_core::gpu::program::RelocationSlot;
-    use modelos_core::memory::ObjectId;
     use modelos_models::{
         activation::preparation::Preparation, qwen3::execution::preparation::Geometry,
     };
@@ -117,11 +116,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
             ],
         }
     };
-    let image = ObjectId {
-        namespace: 7,
-        slot: 4,
-    };
-    let preparation = Preparation::<Geometry>::new(image, handoff).unwrap();
+    let preparation = Preparation::<Geometry>::new(handoff).unwrap();
     let first = preparation.slots().reserve().unwrap();
     let second = preparation.slots().reserve().unwrap();
     assert_ne!(first.index(), second.index());
@@ -781,7 +776,6 @@ fn actual_image_projection(
     } else {
         Some(
             modelos_models::activation::preparation::Preparation::<modelos_models::qwen3::execution::preparation::Geometry>::new(
-                weights.object(),
                 preparation,
             )
             .unwrap(),

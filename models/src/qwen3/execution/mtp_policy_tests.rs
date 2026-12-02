@@ -90,7 +90,7 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
     let mut preparation_cpu = vec![0u8; preparation_map.bytes() as usize + alignment];
     let base = (preparation_cpu.as_mut_ptr() as usize + alignment - 1) & !(alignment - 1);
     let (handoff, _, _, _) = unsafe { preparation::handoff(layout, &preparation_map, &mut preparation_cpu) };
-    let preparation = crate::activation::preparation::Preparation::<Geometry>::new(preparation_map.object(), handoff).unwrap();
+    let preparation = crate::activation::preparation::Preparation::<Geometry>::new(handoff).unwrap();
     let mut mappings: Vec<_> = code.iter().collect();
     mappings.extend([&weights, &rotary, &frame, &local_map, &state, &metadata_map, &workspace, &input_map, &preparation_map]);
     let mut fifo = [0u64; 4];

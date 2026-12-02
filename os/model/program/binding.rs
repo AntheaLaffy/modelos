@@ -11,7 +11,6 @@ use crate::{
         },
     },
     memory::state::transfer::MappedRange,
-    model::graph::TemplateKey,
     Error, Result,
 };
 use core::cell::Cell;
@@ -135,7 +134,6 @@ impl InstalledProgram<'_> {
 
 /// Retain the recording in the owner's charged template storage.
 pub fn install<'a>(
-    _key: TemplateKey,
     recorded: &RecordedProgram<'_>,
     copies: &[CopySlot],
     storage: TemplateStorage<'a>,

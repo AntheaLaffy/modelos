@@ -627,11 +627,7 @@ impl<'a> FlashSlot<'a> {
                 })()
             }.map_err(retention_error)?;
             let recorded = sequence.finish_template().map_err(retention_error)?;
-            let passes = [modelos_core::model::graph::PassShape { id: pass as u16, rows: round.rows, segments }];
-            let shapes = [modelos_core::model::graph::ShapeClass { id: crate::flash::arch::EXECUTION_CLASS, passes: &passes }];
-            let graph = c.graph.with_shape_classes(&shapes);
-            unsafe { preparation.retain_and_install(&graph,
-                crate::flash::arch::EXECUTION_CLASS, segments, &recorded,
+            unsafe { preparation.retain_and_install(&recorded,
                 &compiled[..copies.len()], (pass, shape)) }?
         };
         let bound = unsafe {

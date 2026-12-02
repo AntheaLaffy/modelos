@@ -46,7 +46,6 @@ impl<'a> Preparation<'a, Geometry> {
         sampled: bool,
         copies: &mut [core::mem::MaybeUninit<CopySlot>],
     ) -> Result<&InstalledProgram<'a>> {
-        let rows = plan.config.rows;
         let mut config = plan.config;
         config.tokens = 0; // The explicit readback relocation is a binding, not geometry.
         let geometry = Geometry::Dense(config, sampled);
@@ -54,19 +53,7 @@ impl<'a> Preparation<'a, Geometry> {
             return Ok(program);
         }
         let facts = crate::qwen::arch::dense_facts(&plan.config, plan.config.outputs);
-        let passes = [modelos_core::model::graph::PassShape {
-            id: 0,
-            rows,
-            segments: if sampled { 0b11 } else { 0b01 },
-        }];
-        let shapes = [modelos_core::model::graph::ShapeClass {
-            id: crate::qwen::arch::DENSE_SAMPLE_CLASS,
-            passes: &passes,
-        }];
-        let graph = model
-            .architecture()
-            .with_facts(&facts)?
-            .with_shape_classes(&shapes);
+        let graph = model.architecture().with_facts(&facts)?;
         slot.begin_recording();
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local)?;
         let readback = slot.storage().readback;
@@ -111,9 +98,6 @@ impl<'a> Preparation<'a, Geometry> {
         })).map_err(retention_error)?;
         let recorded = sequence.finish_template().map_err(retention_error)?;
         self.retain_and_install(
-            &graph,
-            crate::qwen::arch::DENSE_SAMPLE_CLASS,
-            if sampled { 3 } else { 1 },
             &recorded,
             core::slice::from_raw_parts(copies.as_ptr().cast(), copies.len()),
             geometry,

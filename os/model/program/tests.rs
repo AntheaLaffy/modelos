@@ -146,7 +146,7 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
             launch::{ConstantBank, LocalStorage},
             program::{RelocationSlot, Sequence, Storage},
         },
-        memory::Tier, model::graph::{ShapeClassId, TemplateKey},
+        memory::Tier,
     };
     let mut owner = test_support::Owner::new();
     let mapping = owner.map_in(Tier::Ram, 0x500000000, 32768);
@@ -180,7 +180,6 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
     let mut retained_push = [0; 256];
     let mut retained_sites = [MaybeUninit::uninit(); 17];
     let program = install(
-        TemplateKey { image: mapping.object(), shape: ShapeClassId(1), pass: None, mask: 1 },
         &recorded, &[input], TemplateStorage {
             descriptors: &mut retained_descriptors, push_words: &mut retained_push,
             relocations: RelocationSlot::initialize(&mut retained_sites),
@@ -246,7 +245,6 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             program::{RelocationSlot, Sequence},
         },
         memory::Tier,
-        model::graph::{ShapeClassId, TemplateKey},
     };
 
     let mut owner = test_support::Owner::new();
@@ -296,7 +294,6 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
     let mut retained_push = [0; 256];
     let mut retained_sites = [MaybeUninit::uninit(); 17];
     let program = install(
-        TemplateKey { image: a.object(), shape: ShapeClassId(1), pass: None, mask: 1 },
         &recording,
         &[],
         TemplateStorage {

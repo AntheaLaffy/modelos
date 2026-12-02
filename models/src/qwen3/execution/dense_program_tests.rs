@@ -71,7 +71,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let mut cpu = vec![0;map.bytes() as usize+alignment];
     let base = (cpu.as_mut_ptr() as usize+alignment-1)&!(alignment-1);
     let (handoff,_,_,_) = unsafe { charged::handoff(layout,&map,&mut cpu) };
-    let preparation = Preparation::<Geometry>::new(map.object(),handoff).unwrap();
+    let preparation = Preparation::<Geometry>::new(handoff).unwrap();
     let mut programs = Vec::new();
     let mut original = None;
     let mut last_program = 0;

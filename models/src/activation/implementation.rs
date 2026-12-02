@@ -1047,11 +1047,11 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     unsafe fn initialize_program_preparation(
         &self,
         _owner: u64,
-        image: modelos_core::memory::ObjectId,
+        _image: modelos_core::memory::ObjectId,
         preparation: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
         let retained = &mut *self.preparation.get();
-        *retained = Some(crate::activation::preparation::Preparation::new(image, preparation)?);
+        *retained = Some(crate::activation::preparation::Preparation::new(preparation)?);
         Ok(())
     }
     unsafe fn bind_execution(

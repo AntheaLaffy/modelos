@@ -99,9 +99,6 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
                 captured: Some(index), bank: 0, rows: rows as u32,
                 self_commit: rows == 1, draft: (0, 0), groups: [None; MAX_REQUESTS],
             };
-            let passes = [modelos_core::model::graph::PassShape { id: 0, rows: rows as u32, segments: 1 }];
-            let shapes = [modelos_core::model::graph::ShapeClass { id: crate::flash::arch::EXECUTION_CLASS, passes: &passes }];
-            let graph = graph.with_shape_classes(&shapes);
             let template = model.image().graphs.get(index).unwrap();
             let workers = unsafe { frame.program_workers(0, (0..template.waits()).map(|i| {
                 let wait = template.wait(i).unwrap();
@@ -124,8 +121,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
                     assert!(!compiled.relocations.is_empty());
                     assert!(compiled.recording.kernels > 1000);
                     assert_eq!(compiled.recording.copies, if rows == 1 { 6 } else { 7 });
-                    let installed = unsafe { preparation.retain_and_install(&graph,
-                        crate::flash::arch::EXECUTION_CLASS, 1, &compiled,
+                    let installed = unsafe { preparation.retain_and_install(&compiled,
                         &[], (0, shape)) }.unwrap();
                     (installed, storage)
                 };

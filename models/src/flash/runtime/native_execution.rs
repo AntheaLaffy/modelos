@@ -306,7 +306,7 @@ impl<'a> NativeExecutionArguments<'a> {
         let push = cpu(commands[1]);
         let template_push = cpu(self.layout.templates[1]);
         let readback = composition.host(super::HostBuffer::Tokens)?;
-        let preparation = Preparation::new(host.mapping_at(host.address()).unwrap().object(),
+        let preparation = Preparation::new(
             modelos_core::model::PreparationHandoff {
                 template: gpu::program::TemplateStorage {
                     descriptors: cpu(self.layout.templates[0]),

@@ -585,11 +585,7 @@ pub(super) fn exercise(
                     draft: (0, 0),
                     groups: [None; crate::flash::runtime::MAX_REQUESTS],
                 };
-                let passes = [modelos_core::model::graph::PassShape { id: 2, rows: 3, segments }];
-                let shapes = [modelos_core::model::graph::ShapeClass { id: arch::EXECUTION_CLASS, passes: &passes }];
-                let declared = graph.with_shape_classes(&shapes);
-                let installed = unsafe { preparation.retain_and_install(&declared,
-                    arch::EXECUTION_CLASS, segments, &program, &[], (2, shape)) }.unwrap();
+                let installed = unsafe { preparation.retain_and_install(&program, &[], (2, shape)) }.unwrap();
                 let mut spare = Some(commands);
                 let next = unsafe { native.window_rows(model, &[29, 31, 37], &[50, 51, 11], false) }.unwrap();
                 let (places, _) = unsafe { next.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
@@ -648,11 +644,7 @@ pub(super) fn exercise(
                 let short_push = short.push_words.to_vec();
                 assert_ne!(short_descriptors, descriptors);
                 let short_shape = crate::flash::runtime::prompt::ProgramShape { rows: 2, ..shape };
-                let passes = [modelos_core::model::graph::PassShape { id: 2, rows: 2, segments }];
-                let shapes = [modelos_core::model::graph::ShapeClass { id: arch::EXECUTION_CLASS, passes: &passes }];
-                let declared = graph.with_shape_classes(&shapes);
-                let installed = unsafe { preparation.retain_and_install(&declared,
-                    arch::EXECUTION_CLASS, segments, &short, &[], (2, short_shape)) }.unwrap();
+                let installed = unsafe { preparation.retain_and_install(&short, &[], (2, short_shape)) }.unwrap();
                 let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &[]), &[]) }.unwrap();
                 let short_id = bound.key().program;
                 assert_ne!(short_id, original_id);

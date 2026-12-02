@@ -17,9 +17,8 @@ use modelos_core::{
             TemplateStorage, Timing,
         },
     },
-    memory::{state::transfer::MappedRange, ObjectId},
+    memory::state::transfer::MappedRange,
     model::{
-        graph::{Graph, ShapeClassId},
         program::{install, BindingSlots, InstalledProgram, SlotLease},
         PreparationHandoff, PreparationSlot, PREPARATION_SLOTS,
     },
@@ -32,7 +31,6 @@ use modelos_core::{
 /// A bound Program borrows the installed entry and the leased slot here
 /// through its device fence.
 pub struct Preparation<'a, G: Copy + Eq> {
-    image: ObjectId,
     template: UnsafeCell<Option<TemplateStorage<'a>>>,
     template_memory: (*mut [u8], *mut [u32], *mut [RelocationSlot]),
     slots: BindingSlots<'a>,
@@ -70,7 +68,7 @@ impl StepStorage {
     }
 }
 impl<'a, G: Copy + Eq> Preparation<'a, G> {
-    pub fn new(image: ObjectId, preparation: PreparationHandoff<'a>) -> Result<Self> {
+    pub fn new(preparation: PreparationHandoff<'a>) -> Result<Self> {
         let PreparationHandoff { template, slots: supplied_slots } = preparation;
         let TemplateStorage { descriptors, push_words: push, relocations } = template;
         let template_memory = (
@@ -92,7 +90,6 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         }
         let slots = BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1]);
         Ok(Self {
-            image,
             template: UnsafeCell::new(Some(template)),
             template_memory,
             slots,
@@ -225,19 +222,12 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
     /// optional COPY port and `slot` from this frame describe the same
     /// completed recording. Every previous ticket and BoundProgram has retired;
     /// only this idle owner can reclaim the arena when the next shape fills it.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn retain_and_install(
         &self,
-        graph: &Graph<'_>,
-        shape: ShapeClassId,
-        mask: u32,
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
         geometry: G,
     ) -> Result<&InstalledProgram<'a>> {
-        let key = graph
-            .template_key(self.image, shape, None, mask)
-            .ok_or(Error::Invalid)?;
         let cache = &mut *self.cache.get();
         let aliases = &mut *self.template.get();
         let mut memory = aliases.take().ok_or(Error::State)?;
@@ -260,7 +250,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         *aliases = Some(TemplateStorage {
             descriptors: free_descriptors, push_words: free_push, relocations: free_relocations,
         });
-        let installed = install(key, recorded, copy_slots,
+        let installed = install(recorded, copy_slots,
             TemplateStorage { descriptors, push_words, relocations })
             .map_err(|(error, _)| retention_error(error))?;
         cache.push((geometry, installed));

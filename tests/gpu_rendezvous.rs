@@ -339,7 +339,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     use core::{cell::UnsafeCell, mem::MaybeUninit};
     use modelos_core::{
         gpu::program::{RelocationSlot, Storage, TemplateStorage},
-        model::{graph::{ShapeClassId, TemplateKey}, program::{self, BindingSlots, SlotStorage}},
+        model::{program::{self, BindingSlots, SlotStorage}},
     };
     let mut owner = support::Owner::new();
     let frame = owner.map_in(Tier::Ram, 0x500000000, 16384);
@@ -380,7 +380,6 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     let mut retained_push = [0; 128];
     let mut retained_sites = [MaybeUninit::uninit(); 8];
     let installed = program::install(
-        TemplateKey { image: frame.object(), shape: ShapeClassId(1), pass: None, mask: 1 },
         &recorded,
         &[slot],
         TemplateStorage {
