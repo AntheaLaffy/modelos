@@ -12,6 +12,12 @@ device. It is the layer under `./modelos bench`, `./modelos perf` and
 | Module | What it does |
 |---|---|
 | `job.py` | The single VM-suite controller: one job directory, one guest, one `done.json` |
+| `bench/bench.py` | Resolve registered scenes, submit through `modelos test`, and index/report job receipts |
+| `perf.py` | The job controller's performance adapter: prepare a server guest and drive its configured traffic |
+| `lifecycle.py` | Baseline server processes and their sleep, restore and coexistence measurements, called by the performance adapter/client |
+| `native.py` | Native-kernel fixtures, reference execution and comparison for the job controller's GPU suite |
+| `perf_client.py` | The isolated upstream batch client, including replay, lifecycle and cold-start modes |
+| `loadgen/client.py` | The HTTP/SSE arrival generator used by performance scenes and upstream client modes |
 | `boot.py` | The boot suites' modes: what a boot waits for, what it then claims, and `run(job, config, result, vm)` — the boot wait over a launched guest |
 | `native_request.py` | One selected original reference case through the boot guest; included in the frozen worker dependencies |
 | `guest.py` | Launch a guest (kernel, Image, disk), and stop it |
@@ -23,6 +29,12 @@ device. It is the layer under `./modelos bench`, `./modelos perf` and
 A job writes its inputs, its source revision, its raw output and a `done.json`.
 Every guest suite goes through `job.py`, `./modelos test boot` included: a boot
 is a suite, and `boot.py` supplies its modes rather than a second controller.
+The device-check and CI path is `modelos bench run` → `modelos test perf` →
+`job.py supervise/prepare/run` → `perf.py`. The `eval/perf.py JOB` child keeps
+the GPU lease; the caller can send it SIGTERM to retain its measurement and
+tear down the guest. Ordinary performance jobs and a scene's closed batch use
+the same client initialization, start receipt, completion and process-group
+cleanup. A client initialized before boot is reaped before its guest exits.
 For `--mode native-request`, `--reference` and `--case` select existing cases
 from the unchanged model reference. Repeat `--case` and use `--requests N` to
 cycle them over N independent connected clients on the SAME guest. The default

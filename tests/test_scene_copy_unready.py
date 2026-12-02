@@ -1,7 +1,7 @@
 """A scene copy that is not Ready by the readiness deadline is a model whose requests miss."""
 import unittest
 from unittest.mock import patch
-from eval.perf import _keep_unready, _wait_copy
+from eval.perf import _keep_unready, _wait_copies
 
 
 class SceneCopyUnready(unittest.TestCase):
@@ -9,21 +9,21 @@ class SceneCopyUnready(unittest.TestCase):
         replies = iter([dict(operation=7, state='loading', instance=10),
                         dict(operation=7, state='ready', instance=10)])
         with patch('eval.perf.time.monotonic', return_value=100), patch('eval.perf.time.sleep'):
-            op = _wait_copy(lambda method, path: next(replies), dict(operation=7, state='queued', instance=0), 900)
+            op, = _wait_copies(lambda method, path: next(replies), [dict(operation=7, state='queued', instance=0)], 1000)
         self.assertEqual((op['state'], op['instance']), ('ready', 10))
 
     def test_the_deadline_returns_the_last_loading_reply(self):
         def control(method, path):
             self.assertEqual((method, path), ('GET', '/modelos/control/loads/7'))
             return dict(operation=7, state='loading', status=0, instance=10)
-        with patch('eval.perf.time.monotonic', side_effect=[100, 100.5, 1001]), patch('eval.perf.time.sleep'):
-            op = _wait_copy(control, dict(operation=7, state='queued', instance=0), 900)
+        with patch('eval.perf.time.monotonic', side_effect=[100, 100.5, 1001, 1001, 1001]), patch('eval.perf.time.sleep'):
+            op, = _wait_copies(control, [dict(operation=7, state='queued', instance=0)], 1000)
         self.assertEqual((op['state'], op['instance']), ('loading', 10))
 
     def test_a_refused_post_is_returned_without_polling(self):
         def control(method, path):
             raise AssertionError('a refused post has no operation to poll')
-        op = _wait_copy(control, dict(accepted=False, state='failed', status=3), 900)
+        op, = _wait_copies(control, [dict(accepted=False, state='failed', status=3)], 1000)
         self.assertEqual((op['state'], op['status']), ('failed', 3))
 
     def test_an_unready_copy_keeps_its_own_instance(self):

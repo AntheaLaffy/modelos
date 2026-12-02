@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One benchmark framework: list, run and report every experiment behind a number.
+"""Benchmark scene submission and reporting through eval.job.
 
     ./modelos bench list                       every experiment and the claim it backs
     ./modelos bench run <experiment> --wait  run and write a results line at completion
@@ -664,27 +664,6 @@ def output_agreement(scene, output, receipt):
     return dict(measured=True, reference=str(reference), cases=result["cases"], tokens=result["tokens"],
                 agreement_rate=result["agreement_rate"],
                 common_prefix_median=result["common_prefix_median"])
-
-
-def value_of(row, path):
-    """A number from a results line: a path, or a list of samples' median.
-
-    A table names one quantity, and the line may hold it as a plain field, a
-    nested receipt, a list of samples (take the median), a list of traces
-    (take the median of the named metric), or a summary written by `bench run`.
-    """
-    if row is None:
-        return None
-    for prefix in ("", "values.", "values.measurements.", "values.measurements.measurements.",
-                   "measurements.", "measurements.measurements."):
-        found = at(row, prefix + path if prefix else path)
-        if isinstance(found, (int, float)):
-            return found
-        if isinstance(found, list) and found:
-            numbers = [v for v in found if isinstance(v, (int, float))]
-            if len(numbers) == len(found) and numbers:
-                return middle(numbers)
-    return None
 
 
 def value_any(row, paths, select=None):

@@ -1,7 +1,7 @@
 """Plan-shaped benchmark adapter; all guests use guest.py and the job runner."""
 
 import json
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, ExitStack
 import os
 import operator
 from pathlib import Path
@@ -15,7 +15,7 @@ from tools.paths import paths
 from eval.guest import launch, client_affinity, vendor, STOP, requested_role_memory
 from eval.result import save
 from eval.artifacts import verify
-from eval.process import stop_group, own_descendants, client_group
+from eval.process import client_group
 
 
 def served_model(base, cfg):
@@ -267,23 +267,6 @@ def _post_traffic_stats(control):
         return {}, {}, repr(error)
 
 
-def _wait_copy(control, op, timeout, poll_seconds=.1):
-    """Poll one posted copy until it is Ready, has failed, or the readiness deadline passes.
-
-    Returns the last load reply; a post the owner refused carries no
-    operation and is returned as it is.
-    """
-    if 'operation' not in op:
-        return op
-    started = time.monotonic()
-    while True:
-        op = control('GET', '/modelos/control/loads/%d' % op['operation'])
-        if op['state'] in ('ready', 'failed') or time.monotonic() - started >= timeout:
-            return op
-        time.sleep(poll_seconds)
-
-
-
 def _wait_copies(control, operations, deadline, poll_seconds=.1):
     """Poll all already-posted copies against one absolute readiness deadline."""
     pending = {i for i, op in enumerate(operations)
@@ -471,13 +454,40 @@ def _model_routes(base, cases, cfg, models=()):
 
 
 @contextmanager
-def _client_teardown(child):
-    """Reap the existing client before the containing guest context exits."""
-    try:
-        yield
-    finally:
-        if child is not None:
-            stop_group(child)
+def _batch_client(job, cfg, log_name, client=None, init_timeout=120):
+    """Initialize the upstream client used by ordinary and scene batches."""
+    save(job / 'job.json', cfg)
+    chosen = Path(client) if client else Path(__file__).with_name('perf_client.py')
+    with (job / log_name).open('w') as log, client_group(
+            [cfg['python'], str(chosen), str(job)], stdout=log, stderr=subprocess.STDOUT,
+            env=dict(os.environ)) as child:
+        deadline = time.monotonic() + init_timeout
+        while not (job / 'client-ready.json').exists():
+            if child.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError('Benchmark client failed initialization; see ' + log_name)
+            time.sleep(.1)
+        yield child
+
+
+def _client_result(job, vm, base, model, child, log_name, process_start=None):
+    """Release an initialized client and collect its result on the live guest."""
+    save(job / 'client-start.json', dict(
+        base=base, served_model=model,
+        qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
+        launcher=str(vm.run_dir / 'launcher.json'),
+        process_start_observed_monotonic_ns=process_start))
+    with client_affinity():
+        while child.poll() is None:
+            if vm.poll() is not None:
+                raise RuntimeError('Guest exited during perf requests')
+            time.sleep(.1)
+    done = job / 'client-done.json'
+    if child.returncode:
+        error = json.loads(done.read_text()).get('error') if done.exists() else None
+        raise RuntimeError(error or 'Benchmark client exited%d; see %s' % (child.returncode, log_name))
+    if not done.exists():
+        raise RuntimeError('Benchmark client wrote no result; see ' + log_name)
+    return json.loads(done.read_text())
 
 
 def _scene_client(command, vm, log):
@@ -542,50 +552,27 @@ def closed_loop(job, inputs, cfg, vm, instance_of, base, served_names=None, clie
                    open_rates=[], open_shapes=[])
     # The standard client reads `job.json`; this job runs one closed batch, so the closed configuration
     # replaces the replay configuration the scene wrote.
-    save(job / 'job.json', current)
-    log_path = job / 'closed.log'
     # A stale result from an earlier attempt would pass a child that exited nonzero, so the result file
     # must be written by THIS child. a lane Turn90: the Popen child also outlived a readiness or guest
     # exception and kept running. `client_group` stops the whole group in its `finally`, so neither can
     # happen, and the log is still retained.
     done = job / 'client-done.json'
     done.unlink(missing_ok=True)
-    chosen = Path(client) if client else Path(__file__).with_name('perf_client.py')
-    with log_path.open('w') as log, client_affinity():
-        with client_group([cfg['python'], str(chosen), str(job)], stdout=log, stderr=subprocess.STDOUT,
-                          env=dict(os.environ)) as child:
-            deadline = time.monotonic() + 180
-            while not (job / 'client-ready.json').exists():
-                if child.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError('Closed client failed initialization: ' + log_path.read_text(errors='replace')[-2000:])
-                time.sleep(.05)
-            # The client waits for this receipt before issuing anything, so a helper that never writes it
-            # hangs the run with no error (measured: job ...1794629599045049751). Same fields the ordinary
-            # adapter writes (perf.py:680) and the same readiness check.
-            deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
-            while True:
-                try:
-                    with urllib.request.urlopen(urllib.request.Request(base + '/modelos/control/stats'), timeout=5) as reply:
-                        if reply.status == 200:
-                            break
-                except (OSError, ValueError):
-                    if vm.poll() is not None or time.monotonic() > deadline:
-                        raise RuntimeError('Closed client readiness failed; see closed.log')
-                time.sleep(.2)
-            save(job / 'client-start.json',
-                 dict(base=base, served_model=served,
-                      qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
-                      launcher=str(vm.run_dir / 'launcher.json')))
-            while child.poll() is None:
-                if vm.poll() is not None:
-                    raise RuntimeError('Scene guest exited%d during the closed batch' % vm.poll())
-                time.sleep(.05)
-            code = child.returncode
-    if code:
-        raise RuntimeError('Closed client exited%d; see %s' % (code, log_path))
-    if not done.exists():
-        raise RuntimeError('Closed client wrote no result: ' + log_path.read_text(errors='replace')[-2000:])
-    result = json.loads(done.read_text())
+    with client_affinity(), _batch_client(job, current, 'closed.log', client, 180) as child:
+        # The client waits for this receipt before issuing anything, so a helper that never writes it
+        # hangs the run with no error (measured: job ...1794629599045049751). Same fields the ordinary
+        # adapter writes (perf.py:680) and the same readiness check.
+        deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
+        while True:
+            try:
+                with urllib.request.urlopen(urllib.request.Request(base + '/modelos/control/stats'), timeout=5) as reply:
+                    if reply.status == 200:
+                        break
+            except (OSError, ValueError):
+                if vm.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError('Closed client readiness failed; see closed.log')
+            time.sleep(.2)
+        result = _client_result(job, vm, base, served, child, 'closed.log')
     save(job / 'closed.json', dict(model=model, instance=instance, served_model=served, result=result))
     return result
 
@@ -937,7 +924,6 @@ def guest(job):
     if (job / "perf-prepared.json").exists():
         cfg = dict(cfg, **json.loads((job / "perf-prepared.json").read_text()))
     result = dict(pass_=False, diagnostic=True)
-    child = None
     try:
         verify(cfg)
         if cfg.get("scene"):
@@ -963,24 +949,9 @@ def guest(job):
         if cfg["engine"] == "modelos" and not cfg.get("payload"):
             config.setdefault("gpu_paths", inputs["build"].get("gpu_paths", []))
         config.setdefault("open_shapes", ["128/128", "mixed"])
-        save(job / "job.json", config)
-        # Start the exact same upstream one_batch_server client before boot;
-        # a missing pinned Python/engine package fails instead of hanging a VM.
-        client = Path(__file__).with_name("perf_client.py")
-        with (job / "client.log").open("w") as log:
-            own_descendants()
-            child = subprocess.Popen(
-                [cfg["python"], str(client), str(job)],
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                env=dict(os.environ),
-                start_new_session=True,
-            )
-            deadline = time.monotonic() + 120
-            while not (job / "client-ready.json").exists():
-                if child.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError("Pinned client failed initialization; see client.log")
-                time.sleep(0.1)
+        # Initialize before boot, then reap the client before releasing the guest.
+        with ExitStack() as clients:
+            child = clients.enter_context(_batch_client(job, config, 'client.log'))
             modelos = cfg["engine"] == "modelos"
             payload = ["qemu-system-x86_64"] if modelos else cfg["payload"]
             disk_path = inputs["build"]["disk"] if modelos else cfg.get("disk")
@@ -998,7 +969,7 @@ def guest(job):
                 nvme=modelos,
                 role_memory_mib=cfg.get("guest_memory_mib"),
                 data_disks=[disk["path"] for disk in cfg.get("data_disks",[])],
-            ) as vm, _client_teardown(child):
+            ) as vm, clients:  # Close the registered client before the guest; the outer exit is empty.
                 base = f"http://{vm.host}:{cfg.get("port",8000)}"
                 markers = None
                 if cfg.get("cold_sample"):
@@ -1041,24 +1012,10 @@ def guest(job):
                         time.sleep(0.2)
                 ready_ns = time.monotonic_ns()
                 vm.verify()
-                save(
-                    job / "client-start.json",
-                    dict(
-                        base=base,
-                        served_model=model,
-                        qemu_pids=[vm.pid, *map(int, vm.record["vhost_threads"])],
-                        launcher=str(vm.run_dir / "launcher.json"),
-                        process_start_observed_monotonic_ns=(markers or {}).get("server_process_start"),
-                    ),
-                )
-                with client_affinity():
-                    while child.poll() is None:
-                        if vm.poll() is not None:
-                            raise RuntimeError("Guest exited during perf requests")
-                        time.sleep(0.1)
-                measured = json.loads((job / "client-done.json").read_text())
-                if child.returncode or not measured["pass_"]:
-                    raise RuntimeError(measured.get("error", "Benchmark client failed"))
+                measured = _client_result(job, vm, base, model, child, 'client.log',
+                    (markers or {}).get('server_process_start'))
+                if not measured['pass_']:
+                    raise RuntimeError(measured.get('error', 'Benchmark client failed'))
                 result.update(measured)
                 if cfg.get("cold_sample"):
                     from eval.cold import phases
@@ -1071,8 +1028,6 @@ def guest(job):
     except BaseException as error:
         result["error"] = repr(error)
     finally:
-        if child is not None:
-            stop_group(child)
         if (job/'window-results.json').exists():
             result['windows'] = json.loads((job/'window-results.json').read_text())
         result["vendor_after"] = hex(vendor())

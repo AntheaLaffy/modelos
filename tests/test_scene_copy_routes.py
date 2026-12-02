@@ -340,7 +340,7 @@ class SceneCopyRoutes(unittest.TestCase):
                        closed_shapes=[['128/128', 16]], closed_repeats=5, ready_timeout_s=10,
                        scene=dict(model='Qwen3-0.6B', closed_model='qwen3-8b-half'))
             with patch.object(urllib.request, 'urlopen', lambda *a, **k: _Reply()):
-                with self.assertRaisesRegex(RuntimeError, 'Closed client exited3'):
+                with self.assertRaisesRegex(RuntimeError, 'Benchmark client exited3'):
                     perf.closed_loop(job, {}, cfg, _Guest(job), {'qwen3-8b-half': 2},
                                      'http://guest:8000', client=client)
             self.assertFalse((job / 'client-done.json').exists(),

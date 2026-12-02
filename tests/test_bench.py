@@ -143,7 +143,6 @@ class BenchSubmission(unittest.TestCase):
         # 0.2514 s, whose median is 0.2131 s.
         row = {'values': {'strata_baseline': {'rows': {'ttft_p50_s':
                [0.2514, 0.2367, 0.2015, 0.1865, 0.2131]}}}}
-        self.assertAlmostEqual(bench.value_of(row, 'values.strata_baseline.rows.ttft_p50_s'), 0.2131)
         self.assertAlmostEqual(bench.value_any(row, ['values.strata_baseline.rows.ttft_p50_s']), 0.2131)
         # An even count is the mean of the two middles, not one of them.
         self.assertEqual(bench.middle([4.0, 1.0, 3.0, 2.0]), 2.5)
