@@ -1,0 +1,134 @@
+{
+  "reference_commit": "db911a90f",
+  "observed_failure_commit": "1c955df98",
+  "independent_reproduction_commit": "390f22b87",
+  "existing_fix_commit": "9291771f8",
+  "scope": "Compare Flash prepare-to-Step-completion paths and diagnose the first uncompleted Step from check 48.",
+  "device_evidence": {
+    "job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796238080084082294",
+    "request_prompt_tokens": 158,
+    "last_progress": "ROLE_STEP_POSTED",
+    "termination_seconds": 480,
+    "source": "task brief and guest/eval-boot.log"
+  },
+  "identified_defect": {
+    "producer": "Composition::prelude_copies initializes done=0; native_bank_state supplies the initial state-reset transfers; compile_graph acquires done=1 before its first kernel.",
+    "overwrite": "prompt_program puts the nonempty prelude Move on device 2 at nodes[1]. Before the fix, prompt_body overwrote nodes[1] with the PROMPT CPU Op and based later layer Moves on index 2.",
+    "dependency_cycle": "The GPU cannot publish layer-0 seq before its prelude wait. PROMPT cannot post before seq reaches 1. Layer COPY waits for the worker asked flag. The removed prelude Move has no producer left to publish done=1.",
+    "first_affected_boundary": "cb1e82750 places the complete bank-reset Move beside the initial body instead of completing a separate reset continuation before entering prompt_body.",
+    "fix": "9291771f8 appends the CPU Op and per-layer COPY Moves at the current stage.nodes; it preserves the prelude producer without adding checks."
+  },
+  "path_comparison": [
+    {
+      "part": "Program nodes",
+      "reference": "Runtime::prepare selects composed prompt/native plans or captured templates. Owned native/prompt state initialization and save are separate continuation stages before the body. prompt_program returns one GPU node for its current stage.",
+      "current": "prepare_round prepares rows and reset operands; Preparation retains the template; bind returns the BoundProgram. The initial body contains compute plus its prelude Move plus worker peers. Since 5939808a1 the ProgramStep ticket owns BoundProgram and its SlotLease until drainage.",
+      "source": [
+        "models/src/flash/runtime.rs",
+        "models/src/flash/runtime/prompt.rs",
+        "models/src/flash/runtime/native_state.rs",
+        "os/model/program/flight.rs"
+      ]
+    },
+    {
+      "part": "Fence, doorbell and flag",
+      "reference": "Program recording publishes layer seq and acquires CPU flag_a/flag. The final GPU SYS release completes the Channel ticket; intermediate worker flags are separate dependencies. Captured acceptance could also use a forward/verdict rendezvous.",
+      "current": "The bound recorder still publishes layer seq and acquires the same layer flags. GPU acceptance/Commit runs in the retained Program. prelude.done only orders the reset; Channel::poll observes the actual final release word. Host GPPut at USERD+0x8c and the doorbell at +0x90 remain ordered by SeqCst fences.",
+      "source": [
+        "models/src/flash/vocabulary.rs",
+        "os/gpu/program/sequence.rs",
+        "os/gpu/channel.rs",
+        "os/gpu/execution.rs",
+        "os/model/program/binding.rs"
+      ]
+    },
+    {
+      "part": "COPY channel",
+      "reference": "State reset/save stages submit copy-only Programs through logical device 0. The OS copy::Device wrapper may temporarily replace its compute channel with an idle independent COPY context when copy policy permits and return it after the real release; otherwise the compute context attached copy engine executes them. The prompt worker separately borrows a COPY context for its PCIe share and polls that transfer while executing its CPU Op.",
+      "current": "At 9291771f8 the Step checks out an exclusive idle independent COPY context; WorkerCopy is device 2. 64affc829 unifies this adapter into gpu::device::mover::Mover without changing the device index or Move release protocol. Prelude reset and worker-selected layer Moves share the checkout and retain its staging through Step drainage. Mover polls the original Channel ticket; Step::complete publishes the Move release after completion. The diagnosed defect removes the prelude node rather than routing it to a different channel.",
+      "source": [
+        "models/src/flash/runtime/prompt_body.rs",
+        "models/src/flash/runtime/composition.rs",
+        "os/engine/step.rs",
+        "os/gpu/device/mover.rs",
+        "os/gpu/copy.rs"
+      ]
+    },
+    {
+      "part": "CPU ROUND and PROMPT waits",
+      "reference": "ROUND waits for seq=1 before posting, then Walk::walk_round checks seq>=k+1 for each layer, processes that layer, and publishes flag=k+1. PROMPT uses its PromptBody layer cursor with the same seq/flag handshake.",
+      "current": "In worker-planned native_body, ROUND still waits on seq=1 and releases flag=layers, and is appended after the existing stage.nodes. A fully resident device_plan uses Producer::NONE and zero walk steps instead. The faulty prompt_body used a fixed index for PROMPT. The fix makes PROMPT use the append rule too; no CPU producer value, layer release value or worker implementation changes.",
+      "source": [
+        "models/src/flash/runtime/window.rs",
+        "models/src/flash/runtime/prompt_body.rs",
+        "models/src/flash/walk.rs"
+      ]
+    }
+  ],
+  "independent_reproduction": {
+    "method": "Extend the existing physical-Image host fixture using production prompt_body, NativeExecutionFrame and coherent flag storage. Exercise empty/nonempty preludes and PCIe share 0/1.",
+    "result": "On 390f22b87 the nonempty-prelude, PCIe-share-0 case reports stage.nodes=2 instead of 3. Its initial assertion failure is preserved; unwinding with the fixture memory table still swapped also caused a destructor abort, and that core is retained.",
+    "log": "/workspaces/.agent-state/coordinator/pod-agents/t-1955-flash-last-good/verification/reproduction-node-overwrite.log",
+    "patch": "/workspaces/.agent-state/coordinator/pod-agents/t-1955-flash-last-good/verification/regression.patch",
+    "core": "/workspaces/.agent-state/coordinator/pod-agents/t-1955-flash-last-good/verification/core.3478711",
+    "repository_test_change": "No duplicate regression is committed: 9291771f8 already tests initial 157-row prefill from Runtime preparation, its reset Move and the Step completion publishing done=1, plus subsequent empty preludes."
+  },
+  "limits": "The source-level missing-producer defect is located and independently reproduced. This task does not establish on-device recovery or identify every earlier Capacity/panic failure. Final hardware execution still belongs to the queued check of the named defect.",
+  "validation": {
+    "status": "passed",
+    "source_commit": "fdc436804c11e250e5eda7845a6bfee8161a0d2c",
+    "baseline_commit": "390f22b87",
+    "baseline_prompt_tests": {
+      "ordinary": 2,
+      "kernel": 2,
+      "failures": 0
+    },
+    "final_compile": [
+      "os --no-run --lib --tests",
+      "os --features kernel --no-run --lib --tests",
+      "models --no-run --lib --tests",
+      "models --features kernel --no-run --lib --tests"
+    ],
+    "real_role_build": "passed: release x86_64-unknown-none with core,alloc,compiler_builtins and compiler-builtins-mem",
+    "final_tests_per_configuration": {
+      "flash_prompt": 2,
+      "engine_step": 17,
+      "gpu_copy": 4,
+      "gpu_mover": 1,
+      "failures": 0
+    },
+    "baseline_comparison": "Both original prompt test names and outcomes match ordinary/kernel baselines. Final tests run on the unchanged origin/main source tree at the recorded source commit; this report adds no production or test code.",
+    "initial_role_attempt": {
+      "status": 101,
+      "detail": "default-policy rustc compiling core received SIGKILL; role-retry and final-role passed. All logs retained."
+    },
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1955-flash-last-good/verification",
+    "check_records": "checks.json",
+    "test_comparison": "comparison.json"
+  },
+  "production_code_delta": 0,
+  "copy_path_followup_commits": [
+    "64affc829",
+    "fdc436804"
+  ],
+  "reference_receipt": {
+    "time_utc": "2026-12-01T21:00:00Z",
+    "commit": "db911a90f",
+    "complete": 5,
+    "requests": 5,
+    "source": "task brief and design-1129/test-runs.md check 31; no reference rerun"
+  },
+  "device_check_scope": {
+    "check_49_commit": "390f22b87",
+    "fix_in_check_49": false,
+    "required_fix_commit": "9291771f8",
+    "request": "Include the already queued named prefill reset-Move defect in the unified Flash single-client device check."
+  },
+  "production_accounting": {
+    "validated_source_production_lines": 88205,
+    "report_production_delta": 0,
+    "excluded": "test code and concurrent source reductions",
+    "count_log": "/workspaces/.agent-state/coordinator/pod-agents/t-1955-flash-last-good/verification/production-precommit.log"
+  },
+  "device_validation": "Pending the unified device check containing 9291771f8. This task did not start a device, change an Image or change benchmark settings."
+}
