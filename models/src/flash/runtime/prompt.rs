@@ -33,6 +33,23 @@ enum Phase {
     NativeReset,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ProgramShape {
+    rows: u32,
+    self_commit: bool,
+    groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
+}
+impl Phase {
+    fn retained(self) -> Option<usize> {
+        match self {
+            Self::NativeFront => Some(0),
+            Self::NativeDraft => Some(1),
+            Self::Body => Some(2),
+            Self::NativeCommit => Some(3),
+            _ => None,
+        }
+    }
+}
 pub(super) struct PromptRound<'a> {
     batch: &'a [Work],
     banked: Option<native_batch::NativeBatch>,
@@ -86,16 +103,10 @@ impl<'a> FlashSlot<'a> {
     fn prelude_copies(
         &self,
         copies: &[(u64, u64, u64)],
-    ) -> Result<Option<(CoherentFlag<'a>, *const Move)>> {
-        if copies.is_empty() {
-            return Ok(None);
-        }
+    ) -> Result<(CoherentFlag<'a>, *const Move)> {
         let c = self.composition.ok_or(Error::State)?;
         let span = c.host(HostBuffer::Prelude)?;
         let at = unsafe { c.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
-        if at.align_offset(core::mem::align_of::<PreludeCopies>()) != 0 || copies.len() > MAX_COPIES {
-            return Err(Error::Capacity);
-        }
         let flag = unsafe {
             let list = (*at).list.get().cast::<CopyOperands>();
             for (k, &(source, destination, bytes)) in copies.iter().enumerate() {
@@ -107,7 +118,7 @@ impl<'a> FlashSlot<'a> {
             }
             list.add(copies.len())
                 .write(CopyOperands { source: 0, destination: 0, bytes: 0 });
-            core::ptr::addr_of_mut!((*at).done).write(AtomicU32::new(0));
+            core::ptr::addr_of_mut!((*at).done).write(AtomicU32::new(u32::from(copies.is_empty())));
             let done = &*core::ptr::addr_of!((*at).done);
             core::ptr::addr_of_mut!((*at).declared).write(
                 Move::EMPTY
@@ -122,7 +133,7 @@ impl<'a> FlashSlot<'a> {
             )
             .map_err(|_| Error::Invalid)?
         };
-        Ok(Some((flag, unsafe { core::ptr::addr_of!((*at).declared) })))
+        Ok((flag, unsafe { core::ptr::addr_of!((*at).declared) }))
     }
     /// Capability only; the owner's policy still chooses this Step's round.
     pub(super) fn composed_rows(&self) -> u32 {
@@ -332,17 +343,10 @@ impl<'a> FlashSlot<'a> {
     pub(in crate::flash::runtime) fn reclaim_prompt_program(&mut self) -> Result<()> {
         if self.program.is_some() {
             self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
-            let pass = self.native.as_ref().and_then(|round| {
-                self.native_execution?.layout().mtp?;
-                match round.phase {
-                    Phase::NativeFront => Some(0),
-                    Phase::NativeDraft => Some(1),
-                    _ => None,
-                }
-            });
+            let pass = self.native.as_ref().and_then(|round| round.phase.retained());
             let program = self.program.take().unwrap();
             if let Some(pass) = pass {
-                self.mtp_programs[pass] = Some(program);
+                self.retained_programs[pass] = Some(program);
             } else {
                 self.storage = Some(program.into_storage());
             }
@@ -377,16 +381,40 @@ impl<'a> FlashSlot<'a> {
             staged[..round.copied].copy_from_slice(&round.copies[..round.copied]);
             count = round.copied;
         }
-        let prelude = self.prelude_copies(&staged[..count])?;
-        let copied = prelude.as_ref().map(|(flag, _)| flag);
-        let pass = self.native_execution.and_then(|frame| {
-            frame.layout().mtp?;
-            match round.phase {
-                Phase::NativeFront => Some(0),
-                Phase::NativeDraft => Some(1),
-                _ => None,
+        let (copied, copy_plan) = self.prelude_copies(&staged[..count])?;
+        if matches!(round.phase, Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset) {
+            return node(nodes, 2, Op::Move { plan: unsafe { &*copy_plan } });
+        }
+        let copied = Some(&copied);
+        let pass = round.phase.retained();
+        let shape = ProgramShape {
+            rows: if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) { 1 } else { round.rows },
+            self_commit: round.window.is_some_and(|window| window.self_commits()),
+            groups: core::array::from_fn(|i| round.banked.as_ref().and_then(|plan| {
+                plan.groups[i].map(|group| (group.bank, group.first, group.rows))
+            })),
+        };
+        let bank = self.state_bank(round.bank).ok_or(Error::State)?;
+        let mut group_table = [crate::flash::vocabulary::BankGroup { bank, first: 0, rows: 0 }; MAX_REQUESTS];
+        let groups = round.banked.as_ref().map(|plan| {
+            for (slot, group) in group_table.iter_mut().zip(plan.groups[..plan.count].iter().flatten()) {
+                *slot = crate::flash::vocabulary::BankGroup {
+                    bank: self.state_bank(group.bank).unwrap(), first: group.first, rows: group.rows,
+                };
             }
+            crate::flash::vocabulary::BankGroups::new(&group_table[..plan.count], round.rows)
         });
+        // Records change between Steps; the retained Commit only reads them.
+        if round.phase == Phase::NativeCommit {
+            let c = self.composition.ok_or(Error::State)?;
+            let window = round.window.ok_or(Error::State)?;
+            if let (Some(plan), Some(groups)) = (round.banked.as_ref(), groups) {
+                let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| plan.groups[i].map_or(0, |g| g.rows));
+                unsafe { window.prepare_banked_commit(groups, &keeps[..plan.count], c) }?;
+            } else {
+                unsafe { window.prepare_commit(round.native_tail.as_ref().ok_or(Error::State)?.keep, c) }?;
+            }
+        }
         if self.program.is_none() {
             if let Some(pass) = pass {
                 let bank = self.state_bank(round.bank).ok_or(Error::State)?;
@@ -395,18 +423,19 @@ impl<'a> FlashSlot<'a> {
                     .as_ref()
                     .ok_or(Error::State)?
                     .initialize_context;
-                if let Some(program) = self.mtp_programs[pass].take() {
-                    if program.bank.is_some_and(|bound| core::ptr::eq(bound, bank))
+                if let Some(program) = self.retained_programs[pass].take() {
+                    if self.retained_shapes[pass] == Some(shape)
+                        && program.bank.is_some_and(|bound| core::ptr::eq(bound, bank))
                         && program.storage.initialize_context == initialize
                     {
                         self.program = Some(program);
                     } else {
-                        self.mtp_storage[pass] = Some(program.into_storage());
+                        self.retained_storage[pass] = Some(program.into_storage());
                     }
                 }
             }
         }
-        if self.program.is_some() {
+        if self.program.is_some() && matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
             // MTP rebinds the existing recorded next-input COPY ports.
             let tail = round.native_tail.as_ref().ok_or(Error::State)?;
             let input = tail.input.ok_or(Error::State)?;
@@ -417,7 +446,8 @@ impl<'a> FlashSlot<'a> {
                     .rebind_mtp_inputs(input.token, input.residual)
             }
             .map_err(|_| Error::Invalid)?;
-        } else {
+        }
+        if self.program.is_none() {
             let c = self.composition.ok_or(Error::State)?;
             let key = Key {
                 program: self.serial.max(1),
@@ -427,7 +457,7 @@ impl<'a> FlashSlot<'a> {
             let bank = self.state_bank(round.bank).ok_or(Error::State)?;
             let registry = self.registry;
             let held = if let Some(pass) = pass {
-                match self.mtp_storage[pass].take() {
+                match self.retained_storage[pass].take() {
                     Some(mut storage) => {
                         storage.initialize_context = self
                             .storage
@@ -439,7 +469,7 @@ impl<'a> FlashSlot<'a> {
                     None => unsafe {
                         self.native_execution
                             .ok_or(Error::State)?
-                            .mtp_storage(pass, self.storage.as_ref().ok_or(Error::State)?)
+                            .program_storage(pass, self.storage.as_ref().ok_or(Error::State)?)
                     }?,
                 }
             } else {
@@ -477,30 +507,6 @@ impl<'a> FlashSlot<'a> {
                     )
                 })()
             } else if let Some(window) = round.window {
-                let first_bank = self.state_bank(round.bank).ok_or(Error::State)?;
-                let mut group_table = [crate::flash::vocabulary::BankGroup {
-                    bank: first_bank,
-                    first: 0,
-                    rows: 0,
-                }; MAX_REQUESTS];
-                let groups = if let Some(plan) = round.banked.as_ref() {
-                    for (slot, group) in group_table
-                        .iter_mut()
-                        .zip(plan.groups[..plan.count].iter().flatten())
-                    {
-                        *slot = crate::flash::vocabulary::BankGroup {
-                            bank: self.state_bank(group.bank).ok_or(Error::State)?,
-                            first: group.first,
-                            rows: group.rows,
-                        };
-                    }
-                    Some(crate::flash::vocabulary::BankGroups::new(
-                        &group_table[..plan.count],
-                        round.rows,
-                    ))
-                } else {
-                    None
-                };
                 let mut compile = |parts: &[Option<Part<'_>>]| {
                     let banks = match groups {
                         Some(groups) => crate::flash::vocabulary::StateBanks::Groups(
@@ -528,17 +534,7 @@ impl<'a> FlashSlot<'a> {
                         MtpRows::all(round.rows),
                     )
                 };
-                let inputs = |places| Part {
-                    graph: window.inputs().graph(),
-                    layers: 0..1,
-                    segments,
-                    arena: window.inputs().arena().address(),
-                    places,
-                };
                 match round.phase {
-                    Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset => {
-                        compile(&[Some(inputs(&window.places(c, Stage::Inputs)))])
-                    }
                     Phase::NativeCommit => (|| {
                         let commit = |places| Part {
                             graph: window.commit(),
@@ -547,24 +543,7 @@ impl<'a> FlashSlot<'a> {
                             arena: window.inputs().arena().address(),
                             places,
                         };
-                        if let (Some(plan), Some(groups)) = (round.banked.as_ref(), groups) {
-                            let mut keeps = [0; MAX_REQUESTS];
-                            for (n, g) in plan.groups[..plan.count].iter().flatten().enumerate() {
-                                keeps[n] = g.rows;
-                            }
-                            let (places, _) = unsafe {
-                                window.prepare_banked_commit(groups, &keeps[..plan.count], c)
-                            }
-                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                            return compile(&[Some(commit(&places))]);
-                        }
-                        let keep = round
-                            .native_tail
-                            .as_ref()
-                            .ok_or(modelos_core::gpu::Error::Invalid)?
-                            .keep;
-                        let places = unsafe { window.prepare_commit(keep, c) }
-                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                        let places = window.places(c, Stage::Commit { banked: groups.is_some() });
                         compile(&[Some(commit(&places))])
                     })(),
                     // The body: the prelude, every layer, the PLE projection
@@ -757,13 +736,14 @@ impl<'a> FlashSlot<'a> {
                         ],
                     );
                     if let Some(pass) = pass {
-                        self.mtp_storage[pass] = storage;
+                        self.retained_storage[pass] = storage;
                     } else {
                         self.storage = storage;
                     }
                     return Err(Error::Invalid);
                 }
             };
+            if let Some(pass) = pass { self.retained_shapes[pass] = Some(shape); }
             self.program = Some(compiled);
         }
         let op = self.program.as_ref().ok_or(Error::State)?.op();
@@ -803,23 +783,22 @@ impl<'a> FlashSlot<'a> {
             );
             let program = self.program.take().ok_or(Error::State)?;
             if let Some(pass) = pass {
-                self.mtp_programs[pass] = Some(program);
+                self.retained_programs[pass] = Some(program);
             } else {
                 self.storage = Some(program.into_storage());
             }
             return Err(error);
         }
         let stage = node(nodes, 0, op)?;
-        match prelude {
-            Some((_, plan)) => {
-                *nodes.get_mut(1).ok_or(Error::Capacity)? = Node {
-                    device: 2,
-                    op: Op::Move { plan: unsafe { &*plan } },
-                    after: 0,
-                };
-                Ok(RoundStage { nodes: 2, sealed: false })
-            }
-            None => Ok(stage),
+        if count != 0 {
+            *nodes.get_mut(1).ok_or(Error::Capacity)? = Node {
+                device: 2,
+                op: Op::Move { plan: unsafe { &*copy_plan } },
+                after: 0,
+            };
+            Ok(RoundStage { nodes: 2, sealed: false })
+        } else {
+            Ok(stage)
         }
     }
     pub(super) fn continue_prompt(

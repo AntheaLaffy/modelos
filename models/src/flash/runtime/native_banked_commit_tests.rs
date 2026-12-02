@@ -444,24 +444,7 @@ pub(super) fn exercise(
             let mut stage = vec![0; 1 << 20];
             let mut push = vec![0; 1024];
             let signal = UnsafeCell::new(0);
-            let program = model
-                .compile_graph(
-                    &[crate::flash::vocabulary::Part {
-                        graph: graph,
-                        layers: 0..g.layers,
-                        segments: segments,
-                        arena: arena,
-                        places: places,
-                    }],
-                    3,
-                    &[],
-                    crate::flash::vocabulary::StateBanks::Groups(groups),
-                    None,
-                    crate::flash::program::Registry {
-                        entries: &entries,
-                        functions: &functions,
-                    },
-                    &mut Some(Storage {
+            let template = Storage {
                         descriptors: MappedRange::new(&command, 0, 1 << 20),
                         descriptor_source: None,
                         descriptor_bytes: &mut stage,
@@ -482,7 +465,26 @@ pub(super) fn exercise(
                         },
                         timing: None,
                         initialize_context: true,
-                    }),
+                    };
+            let mut storage = Some(unsafe { native.program_storage(if commit { 3 } else { 2 }, &template) }.unwrap());
+            let program = model
+                .compile_graph(
+                    &[crate::flash::vocabulary::Part {
+                        graph: graph,
+                        layers: 0..g.layers,
+                        segments: segments,
+                        arena: arena,
+                        places: places,
+                    }],
+                    3,
+                    &[],
+                    crate::flash::vocabulary::StateBanks::Groups(groups),
+                    None,
+                    crate::flash::program::Registry {
+                        entries: &entries,
+                        functions: &functions,
+                    },
+                    &mut storage,
                     Key {
                         program: 1,
                         segment: 1,
@@ -496,6 +498,17 @@ pub(super) fn exercise(
                 )
                 .unwrap();
             assert_eq!(program.recording().kernels, if commit { 171 } else { 29 });
+            if commit {
+                let descriptors = program.descriptor_bytes().to_vec();
+                let push = program.push_words().to_vec();
+                let next = unsafe { native.window_rows(model, &[29, 31, 37], &[50, 51, 11], false) }.unwrap();
+                let (places, _) = unsafe { next.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
+                let records = read(&places);
+                assert_eq!(&records[..3], &[1, 0, 11]);
+                assert_eq!(&records[stride..stride + 3], &[1, 0, 50]);
+                assert_eq!(program.descriptor_bytes(), descriptors);
+                assert_eq!(program.push_words(), push);
+            }
         }
     }
     assert_eq!(native.version(0), version0);

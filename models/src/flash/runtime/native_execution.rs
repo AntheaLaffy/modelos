@@ -45,7 +45,7 @@ pub struct NativeExecutionLayout {
     window_device: Span,
     mtp_host: Span,
     mtp_device: Span,
-    mtp_commands: [[Span; 3]; 2],
+    commands: [[Span; 3]; 4],
     recovery_host: Span,
     versions: Span,
     history_host: Span,
@@ -98,9 +98,10 @@ impl NativeExecutionLayout {
         // Front and full MTP Programs outlive individual Steps. Their
         // coherent command storage is separate from mutable MTP row data and
         // the shared staging used by body, save and Commit passes.
-        let mut mtp_commands = [[Span::default(); 3]; 2];
-        if mtp.is_some() {
-            for commands in &mut mtp_commands {
+        let mut commands = [[Span::default(); 3]; 4];
+        {
+            for (pass, commands) in commands.iter_mut().enumerate() {
+                if pass < 2 && mtp.is_none() { continue; }
                 commands[0] = append(
                     &mut frame,
                     Layout::from_size_align(composition.staging.descriptors, 256)
@@ -164,7 +165,7 @@ impl NativeExecutionLayout {
             window_device,
             mtp_host,
             mtp_device,
-            mtp_commands,
+            commands,
             recovery_host,
             versions,
             history_host,
@@ -606,13 +607,13 @@ impl<'a> NativeExecutionFrame<'a> {
     /// Activation owner only, before this pass has a retained Program or
     /// Storage loan. Do not borrow the same regions again until that owner
     /// retires. All command mappings remain live through binding retirement.
-    pub(super) unsafe fn mtp_storage(
+    pub(super) unsafe fn program_storage(
         &self,
         pass: usize,
         template: &modelos_core::gpu::program::Storage<'_>,
     ) -> Result<modelos_core::gpu::program::Storage<'a>> {
-        let commands = *self.layout.mtp_commands.get(pass).ok_or(Error::Invalid)?;
-        if self.layout.mtp.is_none() || commands.iter().any(|span| span.bytes == 0) {
+        let commands = *self.layout.commands.get(pass).ok_or(Error::Invalid)?;
+        if commands.iter().any(|span| span.bytes == 0) {
             return Err(Error::Invalid);
         }
         let descriptors = self.cpu(commands[0]);
