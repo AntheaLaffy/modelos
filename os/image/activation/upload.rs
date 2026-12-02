@@ -237,14 +237,11 @@ impl<'c> Upload<'c> {
     /// The two aligned native target parts; each may span physical extents. The owner
     /// uses their existing alignment/extent to ask idle Images for room before
     /// taking a channel or leaving a partly admitted upload on refusal.
-    pub(crate) fn device_bytes(body: &Body) -> Result<[u64; 2]> {
-        Ok([
+    pub(crate) fn room_asks(body: &Body) -> Result<[(Tier, memory::Ask); 2]> {
+        let bytes = [
             super::large(body.source(NativePart::Weights).bytes)?,
             super::large(body.source(NativePart::Rotary).bytes)?,
-        ])
-    }
-    pub(crate) fn room_asks(body: &Body) -> Result<[(Tier, memory::Ask); 2]> {
-        let bytes = Self::device_bytes(body)?;
+        ];
         let tiers = Self::part_tiers(bytes, Self::share(body));
         Ok(core::array::from_fn(|n| (tiers[n], memory::Ask::kv(bytes[n], LARGE))))
     }
@@ -398,11 +395,7 @@ impl<'c> Upload<'c> {
         let result = (|| {
             this.moves.try_reserve_exact(moves).map_err(|_| Error::Capacity)?;
             this.nodes.try_reserve_exact(moves).map_err(|_| Error::Capacity)?;
-            if this.cache.is_some() {
-                this.prepare_cache(space)
-            } else {
-                this.prepare(body, space)
-            }
+            this.prepare(body, space)
         })();
         match result {
             Ok(()) => Ok(this),
@@ -413,21 +406,24 @@ impl<'c> Upload<'c> {
         }
     }
     unsafe fn prepare(&mut self, body: &Body, space: &mut Space<'_>) -> Result<()> {
-        let mut count = 0usize;
-        for kind in [NativePart::Weights, NativePart::Rotary] {
-            for i in 0..body.piece_count(kind)? {
-                let source =
-                    crate::image::loading::StagingRanges::new(kind, body.source(kind))?.get(i)?;
-                count = count
-                    .checked_add(
+        let external = self.cache.as_ref().map_or(&[][..], |cache| cache.mappings);
+        let count = if self.cache.is_some() {
+            1 // One cache chunk or placed bank at a time.
+        } else {
+            let mut count = 0usize;
+            for kind in [NativePart::Weights, NativePart::Rotary] {
+                for i in 0..body.piece_count(kind)? {
+                    let source =
+                        crate::image::loading::StagingRanges::new(kind, body.source(kind))?.get(i)?;
+                    count = count.checked_add(
                         usize::try_from(source.bytes.div_ceil(u32::MAX as u64))
                             .map_err(|_| Error::Capacity)?,
-                    )
-                    .ok_or(Error::Capacity)?;
+                    ).ok_or(Error::Capacity)?;
+                }
             }
-        }
-        // Every target boundary may split one additional source copy.
-        count += MAX_TARGETS;
+            // Every target boundary may split one additional source copy.
+            count + MAX_TARGETS
+        };
         let words = count
             .checked_mul(11)
             .and_then(|n| n.checked_add(6))
@@ -447,7 +443,7 @@ impl<'c> Upload<'c> {
         )?;
         let (refs, end) = region(
             end,
-            self.map_count,
+            self.map_count + external.len(),
             size_of::<&Mapping>(),
             align_of::<&Mapping>(),
         )?;
@@ -493,39 +489,41 @@ impl<'c> Upload<'c> {
         // Never fabricate a Mapping or infer a GPU alias from a physical/CPU
         // pointer. A part beyond the Instance's VRAM share is charged in RAM
         // (`part_tiers`) and the GPU reads it there.
-        let parts = Self::device_bytes(body)?;
-        let share = Self::share(body);
-        let tiers = Self::part_tiers(parts, share);
         let mut at = 0;
-        for i in 0..2 {
-            if tiers[i] == Tier::Ram {
-                crate::log::note(
-                    b"ROLE_NATIVE_UPLOAD_RAM instance=",
-                    &[
-                        (b"", body.instance()),
-                        (b" part=", i as u64),
-                        (b" bytes=", parts[i]),
-                        (b" share=", share),
-                    ],
-                );
+        if self.cache.is_none() {
+            for (i, (tier, ask)) in Self::room_asks(body)?.into_iter().enumerate() {
+                if tier == Tier::Ram {
+                    crate::log::note(
+                        b"ROLE_NATIVE_UPLOAD_RAM instance=",
+                        &[
+                            (b"", body.instance()),
+                            (b" part=", i as u64),
+                            (b" bytes=", ask.bytes),
+                            (b" share=", Self::share(body)),
+                        ],
+                    );
+                }
+                let (ids, count) =
+                    objects::with_memory(|memory| target_objects(memory, tier, ask.bytes)).map_err(|_| Error::Capacity)?;
+                self.target_counts[i] = count;
+                let mut found = [ids[0].ok_or(Error::State)?; memory::state::kv::KV_EXTENTS];
+                for (j, id) in ids.into_iter().take(count).enumerate() {
+                    found[j] = id.ok_or(Error::State)?;
+                    (*self.slots.add(at + j)).adopt(found[j]);
+                }
+                let mut reservations =
+                    core::array::from_fn::<_, { memory::state::kv::KV_EXTENTS }, _>(|_| None);
+                space
+                    .reserve_run(&found[..count], LARGE, &mut reservations)
+                    .map_err(|_| Error::Capacity)?;
+                for (j, reservation) in reservations.into_iter().take(count).enumerate() {
+                    (*self.slots.add(at + j)).reservation = reservation;
+                }
+                at += count;
             }
-            let (ids, count) =
-                objects::with_memory(|memory| target_objects(memory, tiers[i], parts[i])).map_err(|_| Error::Capacity)?;
-            self.target_counts[i] = count;
-            let mut found = [ids[0].ok_or(Error::State)?; memory::state::kv::KV_EXTENTS];
-            for (j, id) in ids.into_iter().take(count).enumerate() {
-                found[j] = id.ok_or(Error::State)?;
-                (*self.slots.add(at + j)).adopt(found[j]);
-            }
-            let mut reservations =
-                core::array::from_fn::<_, { memory::state::kv::KV_EXTENTS }, _>(|_| None);
-            space
-                .reserve_run(&found[..count], LARGE, &mut reservations)
-                .map_err(|_| Error::Capacity)?;
-            for (j, reservation) in reservations.into_iter().take(count).enumerate() {
-                (*self.slots.add(at + j)).reservation = reservation;
-            }
-            at += count;
+        }
+        for (i, mapping) in external.iter().enumerate() {
+            self.refs.add(1 + i).write(*mapping);
         }
         let command = self.command.as_ref().ok_or(Error::State)?;
         (*self.slots.add(at)).id = Some(command.object());
@@ -535,46 +533,6 @@ impl<'c> Upload<'c> {
                 .map_err(|_| Error::Capacity)?,
         );
         self.map_count = at + 1 + self.source_count;
-        Ok(())
-    }
-    unsafe fn prepare_cache(&mut self, space: &mut Space<'_>) -> Result<()> {
-        let external = self.cache.as_ref().ok_or(Error::State)?.mappings;
-        let (slots, end) = region(0, 1, size_of::<Allocation>(), align_of::<Allocation>())?;
-        let (refs, end) = region(
-            end,
-            external.len() + 1,
-            size_of::<&Mapping>(),
-            align_of::<&Mapping>(),
-        )?;
-        let (copies, end) = region(end, 1, size_of::<DmaCopy>(), align_of::<DmaCopy>())?;
-        let (flights, end) = region(
-            end,
-            self.depth,
-            size_of::<Flight>(),
-            align_of::<Flight>(),
-        )?;
-        self.metadata = Some(
-            MemoryRegion::allocate(
-                4,
-                end as u64,
-                align_of::<Allocation>().max(align_of::<Flight>()) as u64,
-            )
-            .map_err(|_| Error::Capacity)?,
-        );
-        let base = self.metadata.as_ref().unwrap().pointer();
-        self.slots = base.add(slots).cast();
-        self.refs = base.add(refs).cast();
-        self.copies = base.add(copies).cast();
-        self.flights = base.add(flights).cast();
-        self.slots.write(Allocation::new());
-        for (i, mapping) in external.iter().enumerate() {
-            self.refs.add(1 + i).write(*mapping);
-        }
-        self.command = Some(MemoryRegion::allocate(4, 4096, 4096).map_err(|_| Error::Capacity)?);
-        let id = self.command.as_ref().unwrap().object();
-        let slot = &mut *self.slots;
-        slot.id = Some(id);
-        slot.reservation = Some(space.reserve_object(id, 4096).map_err(|_| Error::Capacity)?);
         Ok(())
     }
     pub(crate) fn cache_mappings(&self) -> Result<&'static [&'static Mapping]> {
