@@ -291,11 +291,16 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         );
                         for known in [None, Some(false), Some(true)] {
                             let mut seeds = [None; crate::flash::runtime::MAX_WINDOW];
-                            seeds[0] = Some(window.inputs().residual().unwrap().sub(0,4).unwrap());
+                            let token = known.filter(|k| *k).map(|_| 29);
+                            seeds[0] = Some((window.inputs().residual().unwrap().sub(0,4).unwrap(), token));
+                            unsafe { window.targets[0].get().write(37); }
                             unsafe { window.prepare_acceptance(known, seeds) };
                             let declaration = unsafe { &*window.acceptance };
                             assert_eq!(declaration.known, known);
-                            assert_eq!(declaration.seeds[0].unwrap().address(), seeds[0].unwrap().address());
+                            assert_eq!(declaration.seeds[0].unwrap().0.address(), seeds[0].unwrap().0.address());
+                            let selected = declaration.selectors[0] as usize;
+                            assert_eq!(selected, if token.is_some() { capacity as usize } else { 0 });
+                            assert_eq!(unsafe { window.targets[selected].get().read() }, token.unwrap_or(37) as i32);
                             if let Some(known) = known.filter(|_| !self_commit) {
                                 let greedy = modelos_core::model::speculation::Greedy { batch: 1, width: capacity as usize, wide: false };
                                 let data = unsafe { window.acceptance.cast::<u8>().add(core::mem::size_of::<Acceptance<'_>>()) };

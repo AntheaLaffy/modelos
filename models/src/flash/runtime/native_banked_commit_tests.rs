@@ -540,9 +540,11 @@ pub(super) fn exercise(
                 let used = writer.finish(&mut raw).unwrap();
                 let head = modelos_core::model::graph::Graph::parse(&raw[..used]).unwrap();
                 for banked in [false, true] {
+                  let mut original = None;
+                  for known_seed in [None, Some(41)] {
                     let next = unsafe { native.window_rows(model, &[17, 19, 23], &[30, 31, 32], false) }.unwrap();
                     let mut seeds = [None; crate::flash::runtime::MAX_WINDOW];
-                    seeds[0] = Some(full(&seed).sub(0,4).unwrap());
+                    seeds[0] = Some((full(&seed).sub(0,4).unwrap(), known_seed));
                     unsafe { next.prepare_acceptance(if banked { None } else { Some(false) }, seeds) };
                     let parts = [
                         v::Part {
@@ -571,10 +573,17 @@ pub(super) fn exercise(
                     ).unwrap();
                     let address = seed.virtual_address();
                     let source = next.places(&Base,crate::flash::runtime::Stage::Head { acceptance:false }).live(0,v::NATIVE_TARGET_IDS).unwrap().0;
-                    assert!((&compiled.1.push_words[..compiled.0.words]).windows(4).any(|w| w == [(source>>32) as u32,source as u32,(address>>32) as u32,address as u32]));
-                    // Head, GPU acceptance, token COPY and Commit stay in one Program.
-                    assert_eq!(compiled.0.kernels, if banked { 172 } else { 89 });
-
+                    let mut prefix = Vec::new();
+                    for word in [address, source, 1] { prefix.extend_from_slice(&word.to_le_bytes()); }
+                    assert!(compiled.1.descriptor_bytes[..compiled.0.bytes].windows(prefix.len()).any(|p| p == prefix));
+                    // Seed origin changes only the table, never the command image.
+                    let bytes = (compiled.1.descriptor_bytes[..compiled.0.bytes].to_vec(),
+                        compiled.1.push_words[..compiled.0.words].to_vec());
+                    if let Some(original) = &original { assert_eq!(original, &bytes); }
+                    else { original = Some(bytes); }
+                    // Head, GPU acceptance, seed selection and Commit stay in one Program.
+                    assert_eq!(compiled.0.kernels, if banked { 173 } else { 90 });
+                  }
                 }
             }
             if commit {
@@ -583,7 +592,7 @@ pub(super) fn exercise(
                 let slot = frame_slot;
                 let shape = crate::flash::runtime::prompt::ProgramShape {
                     bank: 0, initialize: true, rows: 3, self_commit: true,
-                    capacity: 0, fronts: [None; crate::flash::runtime::MAX_WINDOW], draft_first: 0,
+                    capacity: 0, fronts: [false; crate::flash::runtime::MAX_WINDOW], draft_first: 0,
                     groups: [None; crate::flash::runtime::MAX_REQUESTS],
                 };
                 let passes = [modelos_core::model::graph::PassShape { id: 2, rows: 3, segments }];

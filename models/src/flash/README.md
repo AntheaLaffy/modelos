@@ -73,11 +73,12 @@ COPY reset. These windows still use two compute submissions per Step.
 Window acceptance uses the same OS `speculation::Greedy` recorder as Qwen.
 The original SGLang kernel writes the accepted count, and Strata's unchanged
 indexed-copy kernel selects the keep/keep-1/positions record before Commit.
-Head IDs feed retained draft token cells through recorded GPU copies. The
-window retains all chain tables and seed Mappings through its GPU fence; no
-verdict CPU Op, head flag or release flag remains. Return IDs/counts are
-admitted when the owner retires the GPU work. Cached geometry distinguishes
-known seeds from head-produced seeds for every row.
+The original indexed-copy kernel selects each draft seed from a fixed table:
+known next tokens occupy its second half and head-produced IDs its first.
+Changing seed origin changes the row selector, preserving the recorded Program.
+The window retains all chain tables and seed Mappings through its GPU fence;
+no verdict CPU Op, head flag or release flag remains. Return IDs/counts are
+admitted when the owner retires the GPU work.
 
 Native prompt catalogues append the original SGLang greedy-chain verifier
 from the canonical `speculation/greedy.cubin`, before the final NVIDIA

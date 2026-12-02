@@ -73,7 +73,7 @@ impl NativeWindowLayout {
         let records = u64::from(banks) * (u64::from(capacity) + 2);
         let commit_host = append(&mut host, array::<i32>(records)?)?;
         let commit_device = append(&mut device, array::<i32>(records)?)?;
-        let target_host = append(&mut host, array::<i32>(u64::from(capacity))?)?;
+        let target_host = append(&mut host, array::<i32>(2 * u64::from(capacity))?)?;
         let greedy = modelos_core::model::speculation::Greedy { batch: 1, width: capacity as usize, wide: false };
         let (storage, _) = Layout::new::<Acceptance<'_>>().extend(array::<u64>(
             (1 + greedy.cells() + (capacity as usize * (capacity as usize + 2)).div_ceil(2)) as u64
@@ -198,7 +198,8 @@ pub(crate) struct NativeWindowFrame<'a> {
 /// Only frozen input declarations live here; acceptance runs on the GPU.
 struct Acceptance<'a> {
     known: Option<bool>,
-    seeds: [Option<MappedRange<'a>>; super::MAX_WINDOW],
+    seeds: [Option<(MappedRange<'a>, Option<u32>)>; super::MAX_WINDOW],
+    selectors: [i32; super::MAX_WINDOW],
 }
 impl<'a> NativeWindowFrame<'a> {
     /// # Safety
@@ -304,8 +305,18 @@ impl<'a> NativeWindowFrame<'a> {
     /// Earlier window readers drained; the owner retains this charged frame
     /// and each seed Mapping through the head, acceptance and Commit fence.
     /// None preserves an already-staged banked Commit table.
-    pub unsafe fn prepare_acceptance(&self, known: Option<bool>, seeds: [Option<MappedRange<'a>>; super::MAX_WINDOW]) {
-        self.acceptance.cast_mut().write(Acceptance { known, seeds });
+    pub unsafe fn prepare_acceptance(&self, known: Option<bool>, seeds: [Option<(MappedRange<'a>, Option<u32>)>; super::MAX_WINDOW]) {
+        let mut selectors = [0; super::MAX_WINDOW];
+        for (row, seed) in seeds.iter().enumerate() {
+            if let Some((_, token)) = seed {
+                selectors[row] = if let Some(token) = token {
+                    let cell = self.layout.capacity as usize + row;
+                    self.targets[cell].get().write(*token as i32);
+                    cell as i32
+                } else { row as i32 };
+            }
+        }
+        self.acceptance.cast_mut().write(Acceptance { known, seeds, selectors });
         if let Some(known) = known.filter(|_| !self.self_commit) {
             let rows = self.inputs.rows();
             let greedy = modelos_core::model::speculation::Greedy { batch: 1, width: self.layout.capacity as usize, wide: false };
@@ -331,6 +342,8 @@ impl<'a> NativeWindowFrame<'a> {
     pub(crate) fn record_acceptance(&self, model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
         sequence: &mut modelos_core::gpu::program::Sequence<'_>) -> modelos_core::gpu::Result<()> {
         let declaration = unsafe { &*self.acceptance };
+        let indexed = || model.prompt().kernel_role(native_commit::COPY_KEY)
+            .map_err(|_| modelos_core::gpu::Error::Invalid)?.ok_or(modelos_core::gpu::Error::Missing);
         if declaration.known.is_some() && !self.self_commit {
             let greedy = modelos_core::model::speculation::Greedy { batch: 1, width: self.layout.capacity as usize, wide: false };
             let data = self.acceptance_host.sub(core::mem::size_of::<Acceptance<'_>>() as u64,
@@ -338,14 +351,19 @@ impl<'a> NativeWindowFrame<'a> {
             let count = data.sub(0,8)?;
             greedy.record(registry,sequence,data.sub(8,(greedy.cells()*8) as u64)?,self.target_host,count,1)?;
             let input = data.address() + ((1+greedy.cells())*8) as u64;
-            let role = model.prompt().kernel_role(native_commit::COPY_KEY).map_err(|_| modelos_core::gpu::Error::Invalid)?
-                .ok_or(modelos_core::gpu::Error::Missing)?;
             let parameters = native_commit::CopyIndexed { output: self.commit_host.address(), input,
                 elements: u64::from(self.inputs.rows()+2), index: count.address(), stride: u64::from(self.layout.capacity+2) }.parameters();
-            model.record_call(registry,sequence,parameters.call_with(role,[1,1,1],[256,1,1],0))?;
+            model.record_call(registry,sequence,parameters.call_with(indexed()?,[1,1,1],[256,1,1],0))?;
         }
         for (row, seed) in declaration.seeds.iter().enumerate() {
-            if let Some(seed) = seed { sequence.copy(self.target_host.address()+row as u64*4,seed.address(),4,None)?; }
+            if let Some((seed, _)) = seed {
+                let parameters = native_commit::CopyIndexed {
+                    output: seed.address(), input: self.target_host.address(), elements: 1,
+                    index: self.acceptance_host.address() + core::mem::offset_of!(Acceptance<'_>, selectors) as u64 + row as u64*4,
+                    stride: 1,
+                }.parameters();
+                model.record_call(registry, sequence, parameters.call_with(indexed()?,[1,1,1],[256,1,1],0))?;
+            }
         }
         Ok(())
     }

@@ -38,7 +38,7 @@ pub(super) struct ProgramShape {
     pub(super) rows: u32,
     pub(super) self_commit: bool,
     pub(super) capacity: u32,
-    pub(super) fronts: [Option<bool>; MAX_WINDOW],
+    pub(super) fronts: [bool; MAX_WINDOW],
     pub(super) draft_first: u32,
     pub(super) groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
 }
@@ -73,7 +73,7 @@ pub(super) struct PromptRound<'a> {
     sequence: u32,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
-    fronts: [Option<(NativeMtpFrame<'a>, NativeMtpInput<'a>, &'a modelos_core::image::BankBinding<'a>, Option<MappedRange<'a>>)>; MAX_WINDOW],
+    fronts: [Option<(NativeMtpFrame<'a>, NativeMtpInput<'a>, &'a modelos_core::image::BankBinding<'a>, Option<u32>)>; MAX_WINDOW],
 }
 /// A stage's prelude COPY, in the host frame: the operands the owner writes
 /// (a zero-byte entry ends them), the flag the declared Move raises when they
@@ -290,10 +290,7 @@ impl<'a> FlashSlot<'a> {
                     // Unknown next tokens stay at the valid owner input until
                     // the GPU head publishes their IDs into the retained token bank.
                     let input = frame.seed_input(input.residual)?;
-                    let seed = if known.is_none() {
-                        Some(input.token)
-                    } else { None };
-                    fronts[row as usize] = Some((frame, input, self.state_bank(group.bank).unwrap(), seed));
+                    fronts[row as usize] = Some((frame, input, self.state_bank(group.bank).unwrap(), known));
                 }
             }
         }
@@ -385,7 +382,7 @@ impl<'a> FlashSlot<'a> {
             initialize: context.initialize_context,
             rows: round.rows,
             capacity: if round.phase == Phase::NativeTail { round.native_tail.as_ref().unwrap().keep } else { round.draft.as_ref().map_or(0, |draft| draft.capacity()) },
-            fronts: core::array::from_fn(|i| round.fronts[i].as_ref().map(|front| front.3.is_some())),
+            fronts: core::array::from_fn(|i| round.fronts[i].is_some()),
             draft_first: if round.phase == Phase::NativeTail { round.native_tail.as_ref().unwrap().drafts } else { round.draft.as_ref().map_or(0, |draft| draft.first) },
             self_commit: (pass >= 1)
                 && round.window.is_some_and(|window| window.self_commits()),

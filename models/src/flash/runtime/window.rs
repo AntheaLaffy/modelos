@@ -93,7 +93,7 @@ impl<'a> FlashSlot<'a> {
         let acceptance = !window.self_commits() || r.fronts.iter().any(Option::is_some);
         if acceptance {
             let known = r.native_tail.as_ref().map(|tail| tail.known);
-            let seeds = core::array::from_fn(|row| r.fronts[row].as_ref().and_then(|front| front.3));
+            let seeds = core::array::from_fn(|row| r.fronts[row].as_ref().map(|front| (front.1.token, front.3)));
             unsafe { window.prepare_acceptance(known, seeds) };
         }
         r.phase = Phase::Body;
