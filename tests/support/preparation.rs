@@ -2,9 +2,9 @@
 //! Charged production preparation aliases with emulated physical RAM/MMU.
 use core::cell::UnsafeCell;
 use modelos_core::{
-    gpu::page_tables::Mapping,
+    gpu::{page_tables::Mapping, program::TemplateStorage},
     memory::state::transfer::MappedRange,
-    model::{PreparationAlias, PreparationHandoff, PreparationLayout, PreparationSlot},
+    model::{program::SlotStorage, PreparationHandoff, PreparationLayout, PreparationSlot},
 };
 pub fn capacity(layout: PreparationLayout) -> u64 {
     let mut total = 0u64;
@@ -54,7 +54,7 @@ unsafe fn preparation_alias<'a, T>(
     cpu: *mut u8,
     cursor: &mut u64,
     region: core::alloc::Layout,
-) -> PreparationAlias<'a, T> {
+) -> (Option<MappedRange<'a>>, &'a mut [T]) {
     let alignment = region.align().max(core::mem::align_of::<T>()) as u64;
     *cursor = cursor.checked_add(alignment - 1).unwrap() & !(alignment - 1);
     let offset = *cursor;
@@ -69,7 +69,7 @@ unsafe fn preparation_alias<'a, T>(
         cpu.add(offset as usize).cast::<T>(),
         region.size() / core::mem::size_of::<T>(),
     );
-    PreparationAlias::from_parts(range, values).unwrap()
+    (range, values)
 }
 
 unsafe fn preparation_range<'a>(
@@ -142,20 +142,25 @@ pub unsafe fn handoff<'a>(
                 .add((cursor - slot.signal.size() as u64) as usize)
                 .cast();
         }
+        let relocations = preparation_alias::<RelocationSlot>(mapping, pointer, &mut cursor, slot.relocations);
+        let extra = preparation_alias::<UnsafeCell<u64>>(mapping, pointer, &mut cursor, slot.extra);
         *out = Some(PreparationSlot {
-            rows: rows,
-            descriptor_source: source,
-            descriptors: descriptors,
-            push: push,
-            readback: readback,
-            signal: release,
-            relocations: preparation_alias::<RelocationSlot>(
-                mapping,
-                pointer,
-                &mut cursor,
-                slot.relocations,
-            ),
-            extra: preparation_alias::<UnsafeCell<u64>>(mapping, pointer, &mut cursor, slot.extra),
+            storage: SlotStorage {
+                rows: rows.0.unwrap(),
+                descriptor_source: source.0,
+                descriptors: descriptors.unwrap(),
+                push: push.0.unwrap(),
+                readback: readback.0.unwrap(),
+                signal: release.0.unwrap(),
+                extra: extra.0,
+            },
+            rows: rows.1,
+            descriptor_source: source.1,
+            push: push.1,
+            readback: readback.1,
+            signal: release.1,
+            relocations: relocations.1,
+            extra: extra.1,
         });
     }
     assert!(cursor <= mapping.bytes());
@@ -163,9 +168,11 @@ pub unsafe fn handoff<'a>(
     // acceptance. The Instance has one Flight, so it retires that lease before reuse.
     (
         PreparationHandoff {
-            template_descriptors: template.0,
-            template_push: template.1,
-            template_relocations: template.2,
+            template: TemplateStorage {
+                descriptors: template.0.1,
+                push_words: template.1.1,
+                relocations: template.2.1,
+            },
             slots: slots,
         },
         core::slice::from_raw_parts(output, output_count),

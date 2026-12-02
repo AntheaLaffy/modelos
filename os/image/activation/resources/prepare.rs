@@ -6,11 +6,11 @@ use super::plan::{PrepareRequirements, RegionRequirement, PREPARE_BACKINGS};
 use crate::{
     gpu::{
         device::{slots::SlotStep, space::Space},
-        program::RelocationSlot,
+        program::{RelocationSlot, TemplateStorage},
     },
     image::activation::retirement::Allocation,
     memory::{CoherentRam, Kind, MemoryRegion, Object, Tier},
-    model::{PreparationAlias, PreparationHandoff, PreparationSlot},
+    model::{program::SlotStorage, PreparationHandoff, PreparationSlot},
     platform::objects,
     resources::SlotBatch,
     Error, Result,
@@ -142,20 +142,30 @@ impl PrepareBackings {
                 continue;
             };
             *out = Some(PreparationSlot {
-                rows: alias(declared.rows, &mut self.ram, &mappings)?,
-                descriptor_source: alias(declared.descriptor_source, &mut self.ram, &mappings)?,
-                descriptors: mapped_range(declared.descriptors, &mappings)?,
-                push: alias(declared.push, &mut self.ram, &mappings)?,
-                readback: alias(declared.readback, &mut self.ram, &mappings)?,
-                signal: alias(declared.signal, &mut self.ram, &mappings)?,
-                relocations: alias(declared.relocations, &mut self.ram, &mappings)?,
-                extra: alias(declared.extra, &mut self.ram, &mappings)?,
+                storage: SlotStorage {
+                    rows: mapped_range(declared.rows, &mappings)?.ok_or(Error::State)?,
+                    descriptor_source: mapped_range(declared.descriptor_source, &mappings)?,
+                    descriptors: mapped_range(declared.descriptors, &mappings)?.ok_or(Error::State)?,
+                    push: mapped_range(declared.push, &mappings)?.ok_or(Error::State)?,
+                    readback: mapped_range(declared.readback, &mappings)?.ok_or(Error::State)?,
+                    signal: mapped_range(declared.signal, &mappings)?.ok_or(Error::State)?,
+                    extra: mapped_range(declared.extra, &mappings)?,
+                },
+                rows: alias(declared.rows, &mut self.ram)?,
+                descriptor_source: alias(declared.descriptor_source, &mut self.ram)?,
+                push: alias(declared.push, &mut self.ram)?,
+                readback: alias(declared.readback, &mut self.ram)?,
+                signal: alias(declared.signal, &mut self.ram)?,
+                relocations: alias(declared.relocations, &mut self.ram)?,
+                extra: alias(declared.extra, &mut self.ram)?,
             });
         }
         Ok(PreparationHandoff {
-            template_descriptors: alias(requirements.template_descriptors, &mut self.ram, &mappings)?,
-            template_push: alias(requirements.template_push, &mut self.ram, &mappings)?,
-            template_relocations: alias(requirements.template_relocations, &mut self.ram, &mappings)?,
+            template: TemplateStorage {
+                descriptors: alias(requirements.template_descriptors, &mut self.ram)?,
+                push_words: alias(requirements.template_push, &mut self.ram)?,
+                relocations: alias(requirements.template_relocations, &mut self.ram)?,
+            },
             slots,
         })
     }
@@ -226,28 +236,20 @@ unsafe fn mapped_range<'a>(
 unsafe fn alias<T>(
     region: RegionRequirement,
     ram: &mut [Option<MemoryRegion<CoherentRam>>; PREPARE_BACKINGS],
-    mappings: &[*const crate::gpu::page_tables::Mapping; PREPARE_BACKINGS],
-) -> Result<PreparationAlias<'static, T>> {
+) -> Result<&'static mut [T]> {
     if region.bytes == 0 {
-        return PreparationAlias::from_parts(
-            None,
-            core::slice::from_raw_parts_mut(ptr::NonNull::<T>::dangling().as_ptr(), 0),
-        );
+        return Ok(core::slice::from_raw_parts_mut(ptr::NonNull::<T>::dangling().as_ptr(), 0));
     }
     if region.bytes % mem::size_of::<T>() as u64 != 0 {
         return Err(Error::Invalid);
     }
-    let mapping = mapped_range(region, mappings)?;
-    let backing = ram[region.backing as usize].as_mut().ok_or(Error::State)?;
+    let backing = ram.get_mut(region.backing as usize).ok_or(Error::Invalid)?.as_mut().ok_or(Error::State)?;
     let mut region = backing.slice_mut(region.offset, region.bytes).map_err(|_| Error::Invalid)?;
     let pointer = region.cpu_mut().cast::<T>();
     if pointer as usize & (mem::align_of::<T>() - 1) != 0 {
         return Err(Error::Invalid);
     }
-    PreparationAlias::from_parts(
-        mapping,
-        core::slice::from_raw_parts_mut(pointer, region.bytes() as usize / mem::size_of::<T>()),
-    )
+    Ok(core::slice::from_raw_parts_mut(pointer, region.bytes() as usize / mem::size_of::<T>()))
 }
 
 #[cfg(test)]
@@ -315,16 +317,15 @@ mod tests {
 
     #[test]
     fn alias_accepts_an_empty_region_and_refuses_a_partial_element() {
-        let mappings = [ptr::null(); PREPARE_BACKINGS];
         let mut ram = [const { None }; PREPARE_BACKINGS];
-        let empty = unsafe { alias::<u32>(region(0, 0, 0), &mut ram, &mappings) };
+        let empty = unsafe { alias::<u32>(region(0, 0, 0), &mut ram) };
         assert!(empty.is_ok());
         assert!(matches!(
-            unsafe { alias::<u32>(region(0, 0, 6), &mut ram, &mappings) },
+            unsafe { alias::<u32>(region(0, 0, 6), &mut ram) },
             Err(Error::Invalid)
         ));
         assert!(matches!(
-            unsafe { alias::<u32>(region(PREPARE_BACKINGS as u8, 0, 8), &mut ram, &mappings) },
+            unsafe { alias::<u32>(region(PREPARE_BACKINGS as u8, 0, 8), &mut ram) },
             Err(Error::Invalid)
         ));
     }

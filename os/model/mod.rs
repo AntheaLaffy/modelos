@@ -19,7 +19,7 @@ pub use activation::{
     PreparationSlotLayout, StateLayout, MAX_CACHE_CHUNKS, PREPARATION_SLOTS,
 };
 pub use preparation::{
-    PreparationAlias, PreparationHandoff, PreparationSlot,
+    PreparationHandoff, PreparationSlot,
 };
 /// Retained runtime borrowing and exact Step/round publication.
 pub use runtime::{

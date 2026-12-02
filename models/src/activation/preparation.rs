@@ -22,9 +22,9 @@ use modelos_core::{
         graph::{Graph, ShapeClassId},
         program::{
             bind, install, BindingSlots, BoundProgram, InstalledProgram,
-            SlotLease, SlotStorage,
+            SlotLease,
         },
-        PreparationAlias, PreparationHandoff, PreparationSlot, PREPARATION_SLOTS,
+        PreparationHandoff, PreparationSlot, PREPARATION_SLOTS,
     },
     Error, Result,
 };
@@ -39,7 +39,7 @@ pub struct Preparation<'a, G: Copy + Eq> {
     template: UnsafeCell<Option<TemplateStorage<'a>>>,
     template_memory: (*mut [u8], *mut [u32], *mut [RelocationSlot]),
     slots: BindingSlots<'a>,
-    aliases: [UnsafeCell<Option<SlotAliases<'a>>>; PREPARATION_SLOTS],
+    aliases: [UnsafeCell<Option<PreparationSlot<'a>>>; PREPARATION_SLOTS],
     // Entries consume disjoint prefixes of the one charged arena. Its byte
     // capacity bounds retention; no geometry allocates another command arena.
     cache: UnsafeCell<Vec<(G, InstalledProgram<'a>)>>,
@@ -75,15 +75,8 @@ impl StepStorage {
 }
 impl<'a, G: Copy + Eq> Preparation<'a, G> {
     pub fn new(image: ObjectId, preparation: PreparationHandoff<'a>) -> Result<Self> {
-        let PreparationHandoff {
-            template_descriptors: descriptors,
-            template_push: push,
-            template_relocations: relocations,
-            slots: supplied_slots,
-        } = preparation;
-        let (_, descriptors) = required(descriptors)?;
-        let (_, push) = required(push)?;
-        let (_, relocations) = required(relocations)?;
+        let PreparationHandoff { template, slots: supplied_slots } = preparation;
+        let TemplateStorage { descriptors, push_words: push, relocations } = template;
         let template_memory = (
             core::ptr::slice_from_raw_parts_mut(descriptors.as_mut_ptr(), descriptors.len()),
             core::ptr::slice_from_raw_parts_mut(push.as_mut_ptr(), push.len()),
@@ -98,35 +91,8 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         let mut aliases = [None, None];
         for (index, slot) in supplied_slots.into_iter().enumerate() {
             let Some(slot) = slot else { continue };
-            let PreparationSlot {
-                rows, descriptor_source, descriptors, push, readback, signal, relocations, extra,
-            } = slot;
-            let (rows_range, rows) = required(rows)?;
-            let (descriptor_source_range, descriptor_source) = required(descriptor_source)?;
-            let descriptors = descriptors.ok_or(Error::Invalid)?;
-            let (push_range, push) = required(push)?;
-            let (readback_range, readback) = required(readback)?;
-            let (signal_range, signal) = required(signal)?;
-            let (_, relocations) = required(relocations)?;
-            let (extra_range, extra) = extra.into_parts();
-            storage[index] = Some(SlotStorage {
-                rows: rows_range,
-                descriptor_source: Some(descriptor_source_range),
-                descriptors,
-                push: push_range,
-                readback: readback_range,
-                signal: signal_range,
-                extra: extra_range,
-            });
-            aliases[index] = Some(SlotAliases {
-                rows,
-                descriptor_source,
-                push,
-                readback,
-                signal,
-                relocations,
-                extra,
-            });
+            storage[index] = Some(slot.storage);
+            aliases[index] = Some(slot);
         }
         let slots = BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1]);
         Ok(Self {
@@ -158,7 +124,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
     unsafe fn slot_aliases<'s>(
         &'s self,
         slot: &SlotLease<'s, 'a>,
-    ) -> Result<&'s mut SlotAliases<'a>> {
+    ) -> Result<&'s mut PreparationSlot<'a>> {
         (&mut *self.aliases[slot.index()].get())
             .as_mut()
             .ok_or(Error::State)
@@ -340,29 +306,6 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
             workers,
         )
     }
-}
-
-/// CPU aliases paired with one writable C3 binding slot.
-struct SlotAliases<'a> {
-    // Retained to keep the charged CPU aliases exclusive while device ranges
-    // borrow the corresponding Mapping values.
-    rows: &'a mut [UnsafeCell<u8>],
-    descriptor_source: &'a mut [u8],
-    push: &'a mut [u32],
-    readback: &'a mut [UnsafeCell<i64>],
-    signal: &'a mut [UnsafeCell<u32>],
-    relocations: &'a mut [RelocationSlot],
-    extra: &'a mut [UnsafeCell<u64>],
-}
-
-fn required<'a, T>(
-    alias: PreparationAlias<'a, T>,
-) -> Result<(
-    modelos_core::memory::state::transfer::MappedRange<'a>,
-    &'a mut [T],
-)> {
-    let (range, cpu) = alias.into_parts();
-    range.map(|range| (range, cpu)).ok_or(Error::Invalid)
 }
 
 pub(crate) fn retention_error(error: gpu::Error) -> Error {

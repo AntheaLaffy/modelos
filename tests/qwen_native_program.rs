@@ -10,12 +10,12 @@ use modelos_core::{
         entry::DriverWindows,
         execution::Flight,
         launch::LocalStorage,
-        program::Storage,
+        program::{Storage, TemplateStorage},
     },
     image::{modules::Registry, MappedPart, NativeBinding, ProgramPayload},
     memory,
     model::{
-        PreparationAlias, PreparationHandoff, PreparationLayout,
+        program::SlotStorage, PreparationHandoff, PreparationLayout,
         PreparationSlot,
     },
     Handle, Work,
@@ -50,7 +50,6 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     const READBACK: u64 = 16;
     const SIGNAL: u64 = 4;
     const EXTRA: u64 = 32;
-    const RELOCATIONS: u64 = (2 * core::mem::size_of::<RelocationSlot>()) as u64;
     struct SlotCpu {
         rows: Vec<UnsafeCell<u8>>,
         descriptor_source: Vec<u8>,
@@ -75,63 +74,42 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
         unsafe fn bind<'a>(&'a mut self, map: &'a Mapping) -> PreparationSlot<'a> {
             let range = |offset, bytes| MappedRange::new(map, offset, bytes);
             PreparationSlot {
-                rows: PreparationAlias::from_parts(Some(range(0, ROWS)), &mut self.rows).unwrap(),
-                descriptor_source: PreparationAlias::from_parts(
-                    Some(range(64, DESCRIPTORS)),
-                    &mut self.descriptor_source,
-                )
-                .unwrap(),
-                descriptors: Some(range(512, DESCRIPTORS)),
-                push: PreparationAlias::from_parts(Some(range(768, PUSH)), &mut self.push).unwrap(),
-                readback: PreparationAlias::from_parts(
-                    Some(range(1280, READBACK)),
-                    &mut self.readback,
-                )
-                .unwrap(),
-                signal: PreparationAlias::from_parts(Some(range(1296, SIGNAL)), &mut self.signal)
-                    .unwrap(),
-                relocations: PreparationAlias::from_parts(
-                    Some(range(1312, RELOCATIONS)),
-                    RelocationSlot::initialize(&mut self.relocations),
-                )
-                .unwrap(),
-                extra: PreparationAlias::from_parts(Some(range(1536, EXTRA)), &mut self.extra)
-                    .unwrap(),
+                storage: SlotStorage {
+                    rows: range(0, ROWS),
+                    descriptor_source: Some(range(64, DESCRIPTORS)),
+                    descriptors: range(512, DESCRIPTORS),
+                    push: range(768, PUSH),
+                    readback: range(1280, READBACK),
+                    signal: range(1296, SIGNAL),
+                    extra: Some(range(1536, EXTRA)),
+                },
+                rows: &mut self.rows,
+                descriptor_source: &mut self.descriptor_source,
+                push: &mut self.push,
+                readback: &mut self.readback,
+                signal: &mut self.signal,
+                relocations: RelocationSlot::initialize(&mut self.relocations),
+                extra: &mut self.extra,
             }
         }
     }
 
     let mut owner = Owner::new();
-    let template_map = owner.map_in(memory::Tier::Ram, 0xe000000000, 4096);
     let slot_a_map = owner.map_in(memory::Tier::Ram, 0xe000200000, 4096);
     let slot_b_map = owner.map_in(memory::Tier::Ram, 0xe000400000, 4096);
     let mut template_descriptors = vec![0; DESCRIPTORS as usize];
     let mut template_push = vec![0u32; (PUSH / 4) as usize];
     let mut template_relocations = [MaybeUninit::uninit(); 2];
-    let range = |offset, bytes| MappedRange::new(&template_map, offset, bytes);
-    let template = (
-        unsafe {
-            PreparationAlias::from_parts(Some(range(0, DESCRIPTORS)), &mut template_descriptors)
-                .unwrap()
-        },
-        unsafe {
-            PreparationAlias::from_parts(Some(range(256, PUSH)), &mut template_push).unwrap()
-        },
-        unsafe {
-            PreparationAlias::from_parts(
-                Some(range(768, RELOCATIONS)),
-                RelocationSlot::initialize(&mut template_relocations),
-            )
-            .unwrap()
-        },
-    );
+    let template = TemplateStorage {
+        descriptors: &mut template_descriptors,
+        push_words: &mut template_push,
+        relocations: RelocationSlot::initialize(&mut template_relocations),
+    };
     let mut slot_a = SlotCpu::new();
     let mut slot_b = SlotCpu::new();
     let handoff = unsafe {
         PreparationHandoff {
-            template_descriptors: template.0,
-            template_push: template.1,
-            template_relocations: template.2,
+            template,
             slots: [
                 Some(slot_a.bind(&slot_a_map)),
                 Some(slot_b.bind(&slot_b_map)),
