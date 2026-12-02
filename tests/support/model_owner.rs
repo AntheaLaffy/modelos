@@ -11,6 +11,7 @@ pub struct Case<'a> {
     pub phase: modelos_core::Phase,
     pub work: &'a [Work],
     pub sampled: bool,
+    pub commands: Option<[(*const u8, usize); 2]>,
     pub slots: Option<&'a modelos_core::model::program::BindingSlots<'a>>,
 }
 use std::cell::UnsafeCell;
@@ -483,6 +484,11 @@ fn drive_instance<'a>(
     if let Some(slots) = round.slots {
         assert!(slots.reserve().is_none(), "the pending Step and prepared successor hold both slots");
     }
+    let prepared_commands = round.commands.map(|commands| commands.map(|(pointer, bytes)| {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, bytes) }.to_vec();
+        assert!(bytes.iter().any(|b| *b != 0), "both slots contain commands before N fences");
+        bytes
+    }));
     let mut events = vec![None; round.work.len()];
     if automatic {
         let (p, e) = tick(&mut instance, 2);
@@ -492,6 +498,13 @@ fn drive_instance<'a>(
         assert_eq!(instance.poll_step(&mut events), Ok(None));
     }
     assert!(events.iter().all(Option::is_none));
+    if let (Some(commands), Some(before)) = (round.commands, prepared_commands) {
+        for ((pointer, bytes), before) in commands.into_iter().zip(before) {
+            assert_eq!(unsafe { std::slice::from_raw_parts(pointer, bytes) }, before,
+                "a pending owner pass preserves both command sources");
+        }
+        assert_ne!(unsafe { signal[0].get().read_volatile() }, 1, "N has not published its completion");
+    }
     for (i, token) in tokens[0].iter().enumerate() {
         unsafe { std::ptr::write_volatile(token.get(), 17 + i as i64) }
     }

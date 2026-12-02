@@ -211,6 +211,9 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
         Some(self.compiler.stable_preparation.slots())
     }
+    fn prepare_program_step(&self, slot: &os_model::program::SlotLease<'a, 'a>) -> Result<()> {
+        unsafe { self.compiler.stable_preparation.prepare_program_step(slot, self.compiler.windows, self.compiler.local) }
+    }
     fn seal_program_step(
         &mut self,
         phase: Phase,
@@ -238,11 +241,11 @@ impl<'a> Runtime<'a> for Binding<'a> {
         }
         .map_err(stage(2))?;
         let prepared = (|| unsafe {
-            let (source, cpu) = preparation.slot_rows(&slot).map_err(stage(3))?;
+            let aliases = preparation.slot_aliases(&slot).map_err(stage(3))?;
             let upload = rounds.inputs.prepare_in(
-                &self.compiler, &mut forward, batch, assignments, source, cpu,
+                &self.compiler, &mut forward, batch, assignments, aliases.storage.rows, &*aliases.rows,
             ).map_err(stage(4))?;
-            let (_, output) = preparation.slot_readback(&slot).map_err(stage(5))?;
+            let output = &*preparation.slot_aliases(&slot).map_err(stage(5))?.readback;
             let (_, cpu) = preparation.step_storage(&slot)?;
             let cpu = cpu.add(crate::activation::preparation::StepStorage::new::<()>(1).bytes);
             let count = 1 + if sampled && forward.phase == 0 && batch.len() > 1 { batch.len() } else { 0 };

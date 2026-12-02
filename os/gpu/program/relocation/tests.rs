@@ -104,3 +104,40 @@ fn only_the_launch_and_semaphore_commands_are_pushed_directly() {
     let missing = RelocationSite::WorkerAcquire { words: 0, port: 3 };
     assert!(missing.push_command(SLOT, windows, &flags, |_, _| {}).is_err());
 }
+
+#[test]
+fn a_copy_only_recording_keeps_no_compute_root_in_another_window() {
+    use crate::gpu::program::{Sequence, RelocationSlot};
+    use crate::memory::{state::transfer::MappedRange, Tier};
+    use core::cell::UnsafeCell;
+    let mut owner = crate::model::program::test_support::Owner::new();
+    let mapping = owner.map_in(Tier::Ram, 0x500000000, 32768);
+    let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
+    let local = LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 };
+    let mut source_bytes = [0; 256];
+    let mut source_push = [0; 128];
+    let mut sites = [MaybeUninit::uninit(); 16];
+    let mut sequence = Sequence::new(&mut source_bytes, mapping.virtual_address(),
+        &mut source_push, &windows, &local, mapping.virtual_address() + 8192, 1, false)
+        .with_relocations(RelocationSlot::initialize(&mut sites), &[]);
+    sequence.copy(0x100000, 0x200000, 64, None).unwrap();
+    let recorded = sequence.finish_template().unwrap();
+    let mut bytes = [0; 256];
+    let mut push = [0; 128];
+    let signal = UnsafeCell::new(0);
+    let mut target = Storage {
+        timing: None,
+        descriptors: MappedRange::new(&mapping, 512, 256),
+        descriptor_source: None, descriptor_bytes: &mut bytes,
+        push: MappedRange::new(&mapping, 4096 + 64, 512), push_words: &mut push,
+        signal: MappedRange::new(&mapping, 8192, 4), signal_cpu: &signal,
+        value: 1, windows, local, initialize_context: false,
+    };
+    let addresses = SlotAddresses::for_storage(&target);
+    let done = apply(&recorded, &mut target, addresses, (&[], &[]),
+        recorded.relocations, &[], true, false, None).unwrap();
+    assert_eq!((done.kernels, done.roots, done.first_root), (0, 0, 0));
+    assert!(done.words > 0);
+    assert!(target.push_words.windows(6).any(|p|
+        p[..4] == [0, 0x100000, 0, 0x200000] && p[5] == 64));
+}

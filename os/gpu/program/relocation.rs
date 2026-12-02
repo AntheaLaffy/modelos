@@ -329,7 +329,7 @@ pub(super) fn apply(
             )?,
         }
     }
-    if relocated {
+    if relocated && recording.roots != 0 {
         recording.first_root = new.descriptor((recording.first_root - old.descriptors) as usize);
     }
     Ok(recording)

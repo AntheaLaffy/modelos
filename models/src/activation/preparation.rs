@@ -69,31 +69,17 @@ impl StepStorage {
 }
 impl<'a, G: Eq> Preparation<'a, G> {
     pub fn new(preparation: PreparationHandoff<'a>) -> Result<Self> {
-        let PreparationHandoff { template, slots: supplied_slots } = preparation;
-        let TemplateStorage { descriptors, push_words: push, relocations } = template;
-        let template_memory = (
-            core::ptr::slice_from_raw_parts_mut(descriptors.as_mut_ptr(), descriptors.len()),
-            core::ptr::slice_from_raw_parts_mut(push.as_mut_ptr(), push.len()),
-            core::ptr::slice_from_raw_parts_mut(relocations.as_mut_ptr(), relocations.len()),
-        );
-        let template = TemplateStorage {
-            descriptors,
-            push_words: push,
-            relocations,
-        };
-        let mut storage = [None, None];
-        let mut aliases = [None, None];
-        for (index, slot) in supplied_slots.into_iter().enumerate() {
-            let Some(slot) = slot else { continue };
-            storage[index] = Some(slot.storage);
-            aliases[index] = Some(slot);
-        }
-        let slots = BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1]);
+        let PreparationHandoff { template, slots } = preparation;
+        let storage = slots.each_ref().map(|s| s.as_ref().map(|s| s.storage));
         Ok(Self {
+            template_memory: (
+                core::ptr::from_mut(template.descriptors),
+                core::ptr::from_mut(template.push_words),
+                core::ptr::from_mut(template.relocations),
+            ),
             template: UnsafeCell::new(Some(template)),
-            template_memory,
-            slots,
-            aliases: aliases.map(|alias| UnsafeCell::new(alias)),
+            slots: BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1]),
+            aliases: slots.map(UnsafeCell::new),
             cache: UnsafeCell::new(Vec::new()),
         })
     }
@@ -109,54 +95,34 @@ impl<'a, G: Eq> Preparation<'a, G> {
             .find_map(|(shape, installed)| (shape == geometry).then_some(installed))
     }
 
+    /// Stage every retained shape at its own offset in the existing charged
+    /// slot. Shape selection and dynamic ports wait for predecessor Commit.
+    /// # Safety
+    /// The owner holds this idle slot; accepted work uses the other slot.
+    pub(crate) unsafe fn prepare_program_step(
+        &self, slot: &SlotLease<'_, 'a>, windows: DriverWindows, local: LocalStorage,
+    ) -> Result<()> {
+        let free = (&*self.template.get()).as_ref().unwrap();
+        let (descriptors, push, _) = self.template_memory;
+        let (mut storage, _) = self.slot_recording_storage(slot, windows, local)?;
+        slot.prepare_commands(&mut storage,
+            &(&*descriptors)[..descriptors.len() - free.descriptors.len()],
+            &(&*push)[..push.len() - free.push_words.len()]);
+        Ok(())
+    }
+
     /// Borrow one slot's stable CPU aliases while its matching lease is held.
     ///
     /// # Safety
     /// The caller holds `slot` from this frame, owns its idle storage and
     /// keeps the returned aliases inside the lease's lifetime.
-    unsafe fn slot_aliases<'s>(
+    pub(crate) unsafe fn slot_aliases<'s>(
         &'s self,
         slot: &SlotLease<'s, 'a>,
     ) -> Result<&'s mut PreparationSlot<'a>> {
         (&mut *self.aliases[slot.index()].get())
             .as_mut()
             .ok_or(Error::State)
-    }
-
-    /// Borrow the metadata source owned by this exact slot lease.
-    ///
-    /// # Safety
-    /// The caller serializes only while holding `slot`; no other CPU or device
-    /// writer may use this slot until the matching prepared Step retires.
-    pub(crate) unsafe fn slot_rows<'s>(
-        &'s self,
-        slot: &SlotLease<'s, 'a>,
-    ) -> Result<(MappedRange<'a>, &'s [UnsafeCell<u8>])>
-    where
-        'a: 's,
-    {
-        let range = slot.storage().rows;
-        let aliases = self.slot_aliases(slot)?;
-
-        Ok((range, &*aliases.rows))
-    }
-
-    /// Borrow the token cells owned by this exact slot lease.
-    ///
-    /// # Safety
-    /// The returned cells are read only after the matching device Step has
-    /// completed, and remain retained until that Step ticket is retired.
-    pub(crate) unsafe fn slot_readback<'s>(
-        &'s self,
-        slot: &SlotLease<'s, 'a>,
-    ) -> Result<(MappedRange<'a>, &'s [UnsafeCell<i64>])>
-    where
-        'a: 's,
-    {
-        let range = slot.storage().readback;
-        let aliases = self.slot_aliases(slot)?;
-
-        Ok((range, &*aliases.readback))
     }
 
     /// Materialize the original recorder's private storage from one charged
@@ -230,7 +196,7 @@ impl<'a, G: Eq> Preparation<'a, G> {
         let aliases = &mut *self.template.get();
         let mut memory = aliases.take().ok_or(Error::State)?;
         let (descriptors, push, relocations) = (
-            recorded.descriptors.len(), recorded.push_words.len(), recorded.relocations.len(),
+            recorded.descriptors.len().next_multiple_of(256), recorded.push_words.len(), recorded.relocations.len(),
         );
         if descriptors > memory.descriptors.len() || push > memory.push_words.len()
             || relocations > memory.relocations.len() {
@@ -242,6 +208,11 @@ impl<'a, G: Eq> Preparation<'a, G> {
                 relocations: &mut *relocations,
             };
         }
+        self.slots.invalidate_preparations();
+        let offsets = (
+            memory.descriptors.as_ptr() as usize - self.template_memory.0 as *mut u8 as usize,
+            (memory.push_words.as_ptr() as usize - self.template_memory.1 as *mut u32 as usize) / 4,
+        );
         let (descriptors, free_descriptors) = memory.descriptors.split_at_mut(descriptors);
         let (push_words, free_push) = memory.push_words.split_at_mut(push);
         let (relocations, free_relocations) = memory.relocations.split_at_mut(relocations);
@@ -249,7 +220,7 @@ impl<'a, G: Eq> Preparation<'a, G> {
             descriptors: free_descriptors, push_words: free_push, relocations: free_relocations,
         });
         let installed = install(recorded, copy_slots,
-            TemplateStorage { descriptors, push_words, relocations })
+            TemplateStorage { descriptors, push_words, relocations }, offsets)
             .map_err(|(error, _)| retention_error(error))?;
         cache.push((geometry, installed));
         Ok(&cache.last().unwrap().1)

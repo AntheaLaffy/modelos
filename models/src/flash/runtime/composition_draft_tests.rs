@@ -375,7 +375,7 @@ fn bound_e9_matches_fresh(
         let installed = install(&recorded, &ports, TemplateStorage {
                 descriptors: &mut template_descriptors, push_words: &mut template_push,
                 relocations: RelocationSlot::initialize(&mut template_sites),
-            }).ok().unwrap();
+            }, (0, 0)).ok().unwrap();
         let first = unsafe { bind(&installed, slot, commands, (before_copies, &[]), &[]) }.unwrap();
         let id = first.key().program;
         drop(first);

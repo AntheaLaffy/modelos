@@ -649,6 +649,27 @@ pub(super) fn exercise(
                 let short_id = bound.key().program;
                 assert_ne!(short_id, original_id);
                 drop(bound);
+                // Independently record the original kernels at the selected
+                // arena window, then compare every descriptor and push word.
+                let short_commands = installed.commands.clone();
+                let slot = preparation.slots().reserve().unwrap();
+                slot.begin_recording();
+                let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                fresh.value = template.value;
+                fresh.initialize_context = template.initialize_context;
+                fresh.descriptors = fresh.descriptors.sub(short_commands.0.start as u64, short_commands.0.len() as u64).unwrap();
+                fresh.descriptor_bytes = &mut fresh.descriptor_bytes[short_commands.0.clone()];
+                fresh.push = fresh.push.sub((short_commands.1.start * 4) as u64, (short_commands.1.len() * 4) as u64).unwrap();
+                fresh.push_words = &mut fresh.push_words[short_commands.1.clone()];
+                let mut sequence = fresh.record(Some(sites), &[]);
+                model.compile_graph(&[v::Part {
+                    banks: short_groups, rows: 2, graph, layers: 0..g.layers, segments, arena, places,
+                }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },
+                    &mut sequence, &maps, None, None).unwrap();
+                let reference = sequence.finish_template().unwrap();
+                let short_descriptors = reference.descriptors.to_vec();
+                let short_push = reference.push_words.to_vec();
+                drop(slot);
                 for step in 0..32 {
                     let (shape, id, descriptors, push) = if step % 2 == 0 {
                         (shape, original_id, &descriptors, &push)
@@ -663,9 +684,9 @@ pub(super) fn exercise(
                     assert_eq!(unsafe { bound.submission(&maps) }.key(), bound.key());
                     drop(bound);
                     let bytes = unsafe { native.cpu(native.layout.commands[0]) };
-                    assert_eq!(&bytes[..descriptors.len()], descriptors);
+                    assert_eq!(&bytes[installed.commands.0.clone()], descriptors);
                     let bytes = unsafe { native.cpu(native.layout.commands[1]) };
-                    let words = unsafe { core::slice::from_raw_parts(bytes.as_ptr().cast::<u32>(), push.len()) };
+                    let words = unsafe { core::slice::from_raw_parts(bytes.as_ptr().cast::<u32>().add(installed.commands.1.start), push.len()) };
                     assert_eq!(words, push);
                 }
             }

@@ -241,3 +241,8 @@ same aliases. All address resolution uses the OS retained Mapping view.
 The activation factory consumes the admitted Directory directly. Immutable
 initializer and module reads use its original file offsets over retained data;
 Flash's tables and Request reset payloads remain resident under `keep_staging`.
+
+The shared preparation port stages the retained command arena in the owner's
+next binding slot while the current Step runs. Shape selection and all
+dynamic worker, COPY and state ports remain in seal. Templates use disjoint
+offsets inside the same charged command capacity.

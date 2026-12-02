@@ -36,8 +36,8 @@ pub(super) struct SlotCell<'a> {
     /// The installed bytes in CPU memory and on device. Coherent storage is
     /// current at binding; a separate upload becomes current at its Step fence.
     pub(super) bound: Cell<u64>,
-    /// Immutable commands already copied and relocated in the CPU slot.
-    prepared: Cell<u64>,
+    /// The retained immutable arena has been copied into this CPU slot.
+    prepared: Cell<bool>,
 }
 
 impl<'a> SlotCell<'a> {
@@ -46,7 +46,7 @@ impl<'a> SlotCell<'a> {
             storage,
             held: Cell::new(false),
             bound: Cell::new(0),
-            prepared: Cell::new(0),
+            prepared: Cell::new(false),
         }
     }
 }
@@ -63,6 +63,13 @@ impl<'a> BindingSlots<'a> {
         Self {
             first: SlotCell::new(first),
             second: second.map(SlotCell::new),
+        }
+    }
+
+    /// A new recording replaces part of the retained command arena.
+    pub fn invalidate_preparations(&self) {
+        for slot in core::iter::once(&self.first).chain(&self.second) {
+            slot.prepared.set(false);
         }
     }
 
@@ -98,10 +105,22 @@ impl<'a> SlotLease<'_, 'a> {
         self.slot.storage
     }
 
+    /// Copy the retained command arena while the predecessor uses another slot.
+    /// # Safety
+    /// These are this lease's exclusive CPU aliases and retained immutable bytes.
+    pub unsafe fn prepare_commands(&self, storage: &mut Storage<'_>, descriptors: &[u8], push: &[u32]) {
+        if !self.slot.prepared.get() {
+            storage.descriptor_bytes[..descriptors.len()].copy_from_slice(descriptors);
+            storage.push_words[..push.len()].copy_from_slice(push);
+            self.slot.bound.set(0);
+            self.slot.prepared.set(true);
+        }
+    }
+
     /// Discard prior command bytes before the recorder can overwrite them.
     pub fn begin_recording(&self) {
         self.slot.bound.set(0);
-        self.slot.prepared.set(0);
+        self.slot.prepared.set(false);
     }
 }
 
@@ -114,22 +133,8 @@ impl Drop for SlotLease<'_, '_> {
 pub struct InstalledProgram<'a> {
     pub(super) program: u64,
     template: ProgramTemplate<'a>,
-}
-
-impl InstalledProgram<'_> {
-    /// Prepare only immutable commands in this exclusively leased slot.
-    /// # Safety
-    /// `storage` aliases this slot's charged CPU regions, independently of
-    /// all accepted readers. The template and mappings remain retained.
-    pub unsafe fn prepare_slot(&self, slot: &SlotLease<'_, '_>, storage: &mut Storage<'_>) -> Result<()> {
-        if slot.slot.prepared.get() != self.program {
-            slot.begin_recording();
-            self.template.prepare_slot(storage, Some(slot.storage().readback.address()))
-                .map_err(|_| Error::Invalid)?;
-            slot.slot.prepared.set(self.program);
-        }
-        Ok(())
-    }
+    /// Descriptor bytes and push words within each charged binding slot.
+    pub commands: (core::ops::Range<usize>, core::ops::Range<usize>),
 }
 
 /// Retain the recording in the owner's charged template storage.
@@ -137,6 +142,7 @@ pub fn install<'a>(
     recorded: &RecordedProgram<'_>,
     copies: &[CopySlot],
     storage: TemplateStorage<'a>,
+    offsets: (usize, usize),
 ) -> core::result::Result<InstalledProgram<'a>, (crate::gpu::Error, TemplateStorage<'a>)> {
     let program = match next_id(0) {
         Ok(program) => program,
@@ -145,6 +151,8 @@ pub fn install<'a>(
     Ok(InstalledProgram {
         program,
         template: ProgramTemplate::retain(recorded, copies, storage),
+        commands: (offsets.0..offsets.0 + recorded.descriptors.len(),
+            offsets.1..offsets.1 + recorded.push_words.len()),
     })
 }
 
@@ -152,7 +160,8 @@ pub fn install<'a>(
 /// charged slot supported by its relocation manifest.
 /// # Safety
 /// The owner uses a lease from the same preparation that recorded the template.
-/// Storage's CPU aliases are the actual exclusive views of these mapped
+/// Storage's CPU aliases cover the full charged slot; binding applies the
+/// installed template's offsets once. They are exclusive views of these mapped
 /// regions. The template's private CPU buffers are independent of every
 /// writable slot and device QMD. A patched address still names a retained
 /// Mapping with the original parameter's access rights. For relocation,
@@ -169,9 +178,20 @@ pub unsafe fn bind<'s, 'a, 'd>(
     patches: (&[CopyOperands], &[u64]),
     workers: &'d [&'d CoherentFlag<'d>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
+    let window = |range: MappedRange<'d>, at: usize, bytes: usize| MappedRange::over(
+        range.mapping(), range.more(),
+        range.address() - range.mapping().virtual_address() + at as u64,
+        bytes as u64,
+    );
+    let (descriptors, push) = &record.commands;
+    storage.descriptors = window(storage.descriptors, descriptors.start, descriptors.len());
+    storage.descriptor_source = storage.descriptor_source.map(|r| window(r, descriptors.start, descriptors.len()));
+    storage.descriptor_bytes = &mut storage.descriptor_bytes[descriptors.clone()];
+    storage.push = window(storage.push, push.start * 4, push.len() * 4);
+    storage.push_words = &mut storage.push_words[push.clone()];
     let areas = slot.storage();
     let current = slot.slot.bound.replace(0) == record.program;
-    let prepared = slot.slot.prepared.replace(0) == record.program;
+    let prepared = slot.slot.prepared.get() || current;
     let recording = record
         .template
         .prepare(
@@ -183,7 +203,6 @@ pub unsafe fn bind<'s, 'a, 'd>(
             Some(areas.readback),
         )
         .map_err(|_| Error::Invalid)?;
-    slot.slot.prepared.set(record.program);
     if storage.descriptor_source.is_none() { slot.slot.bound.set(record.program); }
     Ok(BoundProgram {
         record,

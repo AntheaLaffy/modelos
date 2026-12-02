@@ -209,10 +209,12 @@ pub trait Runtime<'a> {
         Err(Error::Invalid)
     }
 
-    /// The exact charged Program slots in this activation's stable model frame.
-    fn program_slots(&self) -> Option<&'a BindingSlots<'a>> {
-        None
-    }
+    /// The activation's charged slots; accepted work keeps its actual lease.
+    fn program_slots(&self) -> Option<&'a BindingSlots<'a>> { None }
+
+    /// Prepare immutable commands in the owner's idle slot while its predecessor
+    /// runs. Tokens, state writers and device submission remain in seal.
+    fn prepare_program_step(&self, _slot: &SlotLease<'a, 'a>) -> Result<()> { Ok(()) }
 
     /// Seal the prepared Program and its peers in the owner's reusable Step.
     /// Recheck the selected committed inputs before claiming the model's

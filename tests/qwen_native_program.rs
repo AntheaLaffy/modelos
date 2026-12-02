@@ -761,6 +761,10 @@ fn actual_image_projection(
             &mut preparation_cpu,
         )
     };
+    let commands = (binding_slots == 2).then(|| preparation.slots.each_ref().map(|slot| {
+        let bytes = &*slot.as_ref().unwrap().descriptor_source;
+        (bytes.as_ptr(), bytes.len())
+    }));
     let manual_preparation = if bridge {
         unsafe {
             modelos_core::model::activation::Model::initialize_program_preparation(
@@ -830,6 +834,7 @@ fn actual_image_projection(
             .binding()
     };
     let round = model_owner::Case {
+        commands,
         phase: if phase == 1 {
             modelos_core::Phase::Decode
         } else {

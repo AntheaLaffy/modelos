@@ -54,13 +54,10 @@ After batch planning and before Step preparation, the loaded policy publishes
 one dictionary split using that Program's PCIe and staging limits. Each Step's
 workers borrow the validated Target cells directly; there is no compiled fallback publisher.
 
-The Program binder preserves materialized commands in coherent slots at binding.
-Recorders clear the slot record with `SlotLease::begin_recording` before lowering
-a different shape. Separate descriptor uploads become current at the Step fence.
-While the predecessor runs, the owner reserves the spare charged slot and
-prepares candidate identities and capacities. A known successor Program may
-prepare that slot through `InstalledProgram::prepare_slot`; an unknown shape
-leaves its command bytes alone. After Commit, `seal_program_step` selects the
-current Program and binds inputs, writers and submission. The binder prepares
-only that Program, reusing matching slot bytes. One-slot activations use the
-same interface after drainage.
+The owner reserves the actual charged slot and the Runtime preparation port
+stages its retained immutable commands there. The owner keeps the lease while
+the preceding Step runs and gives it to seal after Commit. Template offsets share the original
+slot capacity; selecting a different retained shape does not recopy commands.
+Recorders clear the slot before overwriting commands; installing a shape clears
+both preparation snapshots. Separate device descriptor uploads become current
+only at the matching Step fence.

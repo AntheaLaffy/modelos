@@ -49,21 +49,6 @@ impl<'a> ProgramTemplate<'a> {
         }
     }
 
-    /// Copy immutable commands and relocate slot-local addresses before the
-    /// predecessor fences. No per-Step input or worker port is read here.
-    pub(crate) fn prepare_slot(&self, storage: &mut Storage<'_>, readback: Option<u64>) -> Result<()> {
-        storage.descriptor_bytes[..self.original.descriptors.len()].copy_from_slice(self.original.descriptors);
-        storage.push_words[..self.original.push_words.len()].copy_from_slice(self.original.push_words);
-        let addresses = relocation::SlotAddresses::for_storage(storage);
-        relocation::apply(
-            &self.original, storage, addresses, (&[], &[]),
-            &self.original.relocations[self.patch_end..], &[],
-            addresses != self.original.addresses, false,
-            readback,
-        )?;
-        Ok(())
-    }
-
     /// Bind the prepared recording's declared COPY and argument ports.
     /// The slot counts as relocated when its addresses differ from the recorded ones.
     /// `current` says the slot, in CPU memory and on the device, already holds
@@ -80,9 +65,17 @@ impl<'a> ProgramTemplate<'a> {
     ) -> Result<Recording> {
         let readback = readback.map(|target| target.address());
         if !prepared {
-            self.prepare_slot(storage, readback)?;
+            storage.descriptor_bytes[..self.original.descriptors.len()].copy_from_slice(self.original.descriptors);
+            storage.push_words[..self.original.push_words.len()].copy_from_slice(self.original.push_words);
         }
         let addresses = relocation::SlotAddresses::for_storage(storage);
+        if !current {
+            relocation::apply(
+                &self.original, storage, addresses, (&[], &[]),
+                &self.original.relocations[self.patch_end..], &[],
+                addresses != self.original.addresses, false, readback,
+            )?;
+        }
         let relocated = addresses != self.original.addresses;
         // The same-slot prefix contains only worker sites and patchable COPY sites.
         relocation::apply(

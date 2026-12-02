@@ -309,7 +309,8 @@ impl<'a> Binding<'a> {
                 .inputs
                 .prepare_assignments(batch, rounds.metadata.kv)?;
             round.assignments = assignments;
-            let (readback, output) = preparation.slot_readback(&slot)?;
+            let aliases = preparation.slot_aliases(&slot)?;
+            let (readback, output) = (aliases.storage.readback, &*aliases.readback);
             let bank = |i: usize| {
                 readback
                     .sub(
@@ -334,7 +335,8 @@ impl<'a> Binding<'a> {
                     previous[i] = (round.states[i].previous != 0).then_some(round.states[i].previous);
                 }
             }
-            let (source, cpu) = preparation.slot_rows(&slot)?;
+            let aliases = preparation.slot_aliases(&slot)?;
+            let (source, cpu) = (aliases.storage.rows, &*aliases.rows);
             let mut layouts = heapless::Vec::new();
             let mut scratch_layout = |rows, prompt| preparation.hybrid_layout(rounds.model.schema(), &mut layouts, rows, prompt);
             let target = rounds

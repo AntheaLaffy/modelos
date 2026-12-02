@@ -182,7 +182,7 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
         &recorded, &[input], TemplateStorage {
             descriptors: &mut retained_descriptors, push_words: &mut retained_push,
             relocations: RelocationSlot::initialize(&mut retained_sites),
-        },
+        }, (0, 0),
     ).ok().unwrap();
     let mut fifo = [0u64; 2];
     let mut userd = [0u32; 0x90 / 4];
@@ -236,6 +236,10 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
 
 #[test]
 fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
+    for offsets in [(0, 0), (512, 16)] { recording_rebinds_at(offsets); }
+}
+
+fn recording_rebinds_at(offsets: (usize, usize)) {
     use crate::{
         gpu::{
             channel::{Aliases, Channel, Pending, Table},
@@ -299,11 +303,15 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             descriptors: &mut retained.0,
             push_words: &mut retained_push,
             relocations: RelocationSlot::initialize(&mut retained_sites),
-        },
+        }, offsets,
     )
     .ok()
     .unwrap();
 
+    let mut arena = Descriptors([0; 8192]);
+    arena.0[offsets.0..offsets.0 + recording.descriptors.len()].copy_from_slice(recording.descriptors);
+    let mut arena_push = [0; 256];
+    arena_push[offsets.1..offsets.1 + recording.push_words.len()].copy_from_slice(recording.push_words);
     let mut successor_descriptors = Descriptors([0; 8192]);
     let mut successor_push = [0; 256];
     let successor_signal = UnsafeCell::new(0);
@@ -339,10 +347,13 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
         } };
         let bound = unsafe { bind(&program, slot, storage, (&[], &[areas.rows.address()]), &[]) }.unwrap();
         if index == 1 {
+            assert!(!bound.storage.descriptor_bytes[..recording.descriptors.len()].windows(8)
+                .any(|b| b == original.readback.address().to_le_bytes()),
+                "the selected template uses no predecessor output address");
             assert_eq!(bound.storage.descriptor_bytes[0x3f0], 0x73,
                 "sealing must retain the commands prepared before the predecessor fence");
         }
-        let bound = if index == 0 {
+        let bound = if index == 0 && offsets == (0, 0) {
             // The native constant bank ends at 0x390, before its aligned
             // QMD at 0x400. This padding sentinel affects no command.
             let BoundProgram { slot, storage, .. } = bound;
@@ -408,15 +419,15 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             assert!(slots.reserve().is_none());
             let next = leases[1].as_ref().unwrap();
             let next_storage = successor_storage.as_mut().unwrap();
-            unsafe { program.prepare_slot(next, next_storage) }.unwrap();
-            assert_eq!(&next_storage.descriptor_bytes[0x380..0x388],
-                &successor_areas.readback.address().to_le_bytes());
-            assert_eq!(&next_storage.descriptor_bytes[0x388..0x390],
+            unsafe { next.prepare_commands(next_storage, &arena.0, &arena_push) };
+            assert_eq!(&next_storage.descriptor_bytes[offsets.0 + 0x380..offsets.0 + 0x388],
+                &original.readback.address().to_le_bytes(), "slot relocation waits for the selected shape");
+            assert_eq!(&next_storage.descriptor_bytes[offsets.0 + 0x388..offsets.0 + 0x390],
                 &(original.rows.address() + 16).to_le_bytes(),
                 "the next row's dynamic argument waits for sealing");
-            next_storage.descriptor_bytes[0x3f0] = 0x73;
-            unsafe { program.prepare_slot(next, next_storage) }.unwrap();
-            assert_eq!(next_storage.descriptor_bytes[0x3f0], 0x73);
+            next_storage.descriptor_bytes[offsets.0 + 0x3f0] = 0x73;
+            unsafe { next.prepare_commands(next_storage, &arena.0, &arena_push) };
+            assert_eq!(next_storage.descriptor_bytes[offsets.0 + 0x3f0], 0x73);
             assert_eq!(gpu.in_flight(), 1);
             assert_eq!(gpu.prepared().unwrap().key(), key);
             assert!(unsafe { flight.retirement() }.is_none());

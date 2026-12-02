@@ -85,6 +85,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         if !reuse { programs.clear(); }
         let held = (requested_slot==1).then(|| preparation.slots().reserve().unwrap());
         let slot=preparation.slots().reserve().unwrap();
+        unsafe { preparation.prepare_program_step(&slot, windows, local) }.unwrap();
         assert_eq!(slot.index(),requested_slot);
         let areas=slot.storage();
         let work:Vec<_> = counts.iter().enumerate().map(|(i,&count)| Work { handle:Handle { slot:i as u32 },request:i as u32+1,position:0,count,token:7 }).collect();
@@ -99,10 +100,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         let width=u64::from(facts.hidden)*2;
         for i in 0..3 { copies[i+1]=CopyOperands { source:forward.hidden+u64::from(last[i])*width,destination:forward.selected+i as u64*width,bytes:width as u32 }; }
         let bound=unsafe {
-            let (mut storage, _) = preparation.slot_recording_storage(&slot,windows,local).unwrap();
-            // Only an explicitly selected successor Program may be copied in
-            // advance. Unknown shapes go directly through the same binder.
-            if reuse { program.prepare_slot(&slot, &mut storage).unwrap(); }
+            let (storage, _) = preparation.slot_recording_storage(&slot,windows,local).unwrap();
             modelos_core::model::program::bind(program,slot,storage,(&copies, &[]),&[])
         }.unwrap();
         original.get_or_insert(bound.key().program);

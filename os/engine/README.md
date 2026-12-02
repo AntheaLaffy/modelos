@@ -30,16 +30,17 @@ Deferred Step records retain successful-post return time. Round profiles keep
 their original wall interval and add the observing pass's start and completed
 poll time, so HTTP completion work is not mistaken for time inside that interval.
 While a Step runs, its accepted Work retains the exact useful row counts.
-The owner reuses the charged ready table to prepare candidate Request identities
-and row capacity upper bounds, paired with the other binding slot and the same
-retained model Programs. It copies the selected template and relocates its fixed
-slot addresses while the predecessor runs, without taking its scratch or writer.
-After predecessor Commit and acknowledgement, it seals
-the batch with current tokens, exact pass costs and state writers, then launches
-in that reserved slot; unchanged shapes reuse the prepared bytes. A different
-selected shape replaces those bytes before sealing. A single-slot activation uses the same preparation after
-its predecessor drains. Admission, cancellation, policy changes and retirement
-drop the unsubmitted lease; the accepted Step retains its own slot through its fence.
+The owner reuses the charged ready table for candidate Request identities and
+row capacity upper bounds. While the predecessor runs, the owner reserves the
+other binding slot and the model copies its retained command arena there.
+Templates have disjoint offsets within the existing charged capacity. No shape
+is guessed from the predecessor, and no token, scratch or writer is borrowed.
+After Commit and acknowledgement the planner selects the actual Program;
+sealing relocates that template in place, fills dynamic ports and claims writers.
+A known template is not copied again. A newly recorded shape invalidates the
+idle snapshots, which are refreshed by the same preparation path. One admitted
+slot runs serially. Admission, cancellation, policy changes and retirement drop
+the unsubmitted lease; accepted work retains its slot through the actual fence.
 
 Mixed Steps place decode Requests before prompt Requests within one Image
 batch bound, reserving a prompt slot when prefill is selected. Decode uses

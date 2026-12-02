@@ -41,8 +41,8 @@ worker dependencies, timing and final release remain in the submitted suffix.
 First use, a different Program or slot, and changed descriptor ports retain
 the upload; ordinary input COPY operands can change without uploading QMDs.
 
-Immutable template copying and fixed slot relocation run before dynamic port
-binding, so the owner can prepare the spare slot while the predecessor executes.
+Immutable template copying runs while the predecessor executes. Fixed slot
+relocation follows shape selection, before dynamic port binding.
 Sealing patches COPY, argument and worker ports without copying that template
 again. CPU preparation records no device completion; descriptor upload reuse
 still requires the slot's actual completed Step.
@@ -64,3 +64,9 @@ complete the original requests and retain prefill intervals of 2,240,480 ns
 and 15,250,336 ns. Teardown truncates the deferred serial records after the
 first fence; these qualify the physical report layout, not decode statistics.
 CPU fixtures separately exercise missing/regressing reports and exact fences.
+
+The binding may receive a pre-copied immutable command arena. Shape selection
+then relocates only that template's window and fills its dynamic ports; it does
+not recopy the selected template. An unchanged bound Program retains its static
+relocations. The preparation owner invalidates snapshots when recording changes
+the arena and excludes all accepted readers from that slot.

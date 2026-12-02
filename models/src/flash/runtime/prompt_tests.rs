@@ -396,8 +396,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             // The encoded COPY stands in only for hardware execution; the
             // preparation, installed Program and continuation are production.
             let preparation = native.preparation();
-            let slots = slot.program_slots().unwrap();
-            assert!(core::ptr::eq(slots, preparation.slots()));
+            let slots = preparation.slots();
             // A pre-post refusal returns the owner's exact slot and never
             // checks out COPY; this fixture has no running CPU/device port.
             use modelos_core::engine::policy::{batch::*, StepRound};
@@ -406,8 +405,10 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 ready_requests: &[], pass_demands: &[],
             }, TokenBudget { round: StepRound::Window, useful_tokens: 1,
                 passes: &[], batch_slots: 1 }).unwrap();
+            let lease = slots.reserve().unwrap();
+            slot.prepare_program_step(&lease).unwrap();
             let refused = slot.seal_program_step(modelos_core::Phase::Decode,
-                Step::open(93, &[]).unwrap(), (intent, slots.reserve()),
+                Step::open(93, &[]).unwrap(), (intent, Some(lease)),
                 &mut || panic!("a refusal must not borrow COPY"));
             assert_eq!(refused.err(), Some(Error::State));
             let lease = slots.reserve().unwrap();

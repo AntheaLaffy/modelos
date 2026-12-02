@@ -385,7 +385,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
             descriptors: &mut retained.0,
             push_words: &mut retained_push,
             relocations: RelocationSlot::initialize(&mut retained_sites),
-        },
+        }, (0, 0),
     ).ok().unwrap();
     drop(recorded);
     let commands = push;

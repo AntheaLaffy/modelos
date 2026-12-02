@@ -23,6 +23,34 @@ mod paths {
 }
 fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(map, 0, map.bytes()) }
 
+// Follow the submitted roots and dependent QMDs. Recorder padding may retain
+// bytes from a wider shape; only each live kernel's declared parameter span
+// can name a device operand.
+fn kernel_parameters<'b>(bytes: &'b [u8], push: &[u32], descriptor_base: u64) -> Vec<&'b [u8]> {
+    let root = gpu::launch::pushbuffer(0);
+    let mut parameters = Vec::new();
+    for packet in push.windows(4).filter(|p| p[0] == root[6] && p[2..] == root[8..]) {
+        let mut address = u64::from(packet[1]) << 8;
+        for _ in 0..bytes.len() / 384 {
+            let at = (address - descriptor_base) as usize;
+            let qmd = &bytes[at..at + 384];
+            let word = |i: usize| u32::from_le_bytes(qmd[4*i..4*i+4].try_into().unwrap());
+            let bank = (u64::from(word(42)) << 6) | (u64::from(word(43) & 0x7ffff) << 38);
+            let bank = (bank - descriptor_base) as usize;
+            let pointer = |offset| u64::from_le_bytes(bytes[bank+offset..bank+offset+8].try_into().unwrap());
+            let begin = (pointer(0x348) - descriptor_base) as usize;
+            let end = (pointer(0x350) - descriptor_base) as usize;
+            parameters.push(&bytes[begin..end]);
+            if word(10) & (1 << 16) == 0 { address = 0; break; }
+            address = u64::from(word(12)) << 8;
+        }
+        assert_eq!(address, 0, "the submitted QMD chain terminates");
+    }
+    assert!(!parameters.is_empty());
+    parameters
+}
+
+
 #[test]
 #[ignore = "sole 27B Image; original CUBIN and production recorder, GPU/MMU emulated"]
 fn gpu_accept_and_drafts_rebind_both_step_slots() {
@@ -123,6 +151,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         native.compiler.inputs.set_speculation(work, speculation);
         let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
         let slot = preparation.slots().reserve().unwrap();
+        modelos_core::model::Runtime::prepare_program_step(&native, &slot).unwrap();
         assert_eq!(slot.index(), requested_slot);
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
@@ -144,14 +173,24 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         assert_eq!(staged, &flight.round.assignments[0].slots()[..staged.len()]);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };
+        let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight") };
+        let signature = flight.round.signature(&[target_rows; ROWS]);
+        let installed = unsafe { preparation.cached(&Geometry::Hybrid(signature.0, signature.1, None, Default::default())) }.unwrap();
+        let bytes = &bytes[installed.commands.0.clone()];
+        let push = unsafe { core::slice::from_raw_parts(
+            (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,
+            areas.push.bytes() as usize / 4) };
+        let parameters = kernel_parameters(bytes, &push[installed.commands.1.clone()],
+            areas.descriptors.address() + installed.commands.0.start as u64);
         for offset in [0, PRIME_BANK * ROWS * 8, SECOND_BANK * ROWS * 8, COLUMN_BANK * ROWS * 8,
             RECURRENT_BANK * ROWS * 8, NEXT_BANK * ROWS * 8, IDENTITY * 8, RECURRENT_TABLE * 8, ACCEPTANCE * 8, METADATA * 8] {
             let address = areas.readback.address() + offset as u64;
-            assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "slot {requested_slot} address {address:x}");
+            assert!(parameters.iter().any(|p| p.windows(8).any(|b| b == address.to_le_bytes())), "slot {requested_slot} address {address:x}");
             if let Some(previous) = previous_readback {
                 if previous != areas.readback.address() {
                     let stale = previous + offset as u64;
-                    assert!(!bytes.windows(8).any(|b| b == stale.to_le_bytes()), "previous slot address {stale:x}");
+                    assert!(!parameters.iter().any(|p| p.windows(8).any(|b| b == stale.to_le_bytes())),
+                        "previous slot address {stale:x}; current slot {requested_slot}, target {target_rows}");
                 }
             }
         }
@@ -166,7 +205,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
             geometry.mtp_hidden(whole(&state), work.handle.slot, 0).unwrap().address()] {
             assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "bound Request state {address:x}");
         }
-        let push = unsafe { core::slice::from_raw_parts((base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32, areas.push.bytes() as usize / 4) };
+        let push = &push[installed.commands.1.clone()];
         assert_eq!(push.windows(4).filter(|w| *w == [(pages.source >> 32) as u32, pages.source as u32,
             (pages.destination >> 32) as u32, pages.destination as u32]).count(), 1,
             "both draft passes share one page-list COPY");
@@ -216,6 +255,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         let demands = demands(&ready);
         let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
         let slot = preparation.slots().reserve().unwrap();
+        modelos_core::model::Runtime::prepare_program_step(&native, &slot).unwrap();
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
@@ -278,6 +318,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let demands = ready.map(|r| PassDemand { request: r.key, pass: 0, target_rows: 4, target_query_work: 4 });
     let target_only = &demands;
     let slot = preparation.slots().reserve().unwrap();
+        modelos_core::model::Runtime::prepare_program_step(&native, &slot).unwrap();
     let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: target_only },
         TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
     let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(next_id(9001).unwrap(), batch).unwrap(), (intent, slot)).unwrap();
@@ -405,6 +446,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
             PassDemand { request: r.key, pass, target_rows: if pass == 2 { 1 } else { count }, target_query_work: u64::from(count) })).collect::<Vec<_>>();
         let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
         let slot = preparation.slots().reserve().unwrap();
+        modelos_core::model::Runtime::prepare_program_step(&native, &slot).unwrap();
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 2, passes: &limits, batch_slots: 16 }).unwrap();
