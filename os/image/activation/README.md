@@ -17,8 +17,9 @@ machine for both catalogue startup and queued runtime creation. Its private
 graph placement data and prefix-medium binding remain in that same owner.
 Body construction/retirement, Upload construction/polling and Code construction/
 resume each have one entry for both formats; format projection supplies their
-parts, mapped banks and Program lists. Room waits snapshot Resources' exact
-ordered asks once, then use the same allocator query as Upload and other stages. Engine boot
+parts, mapped banks and Program lists. Every stage snapshots its exact ordered
+asks at the initial room check; suspension and retry carry that same plan instead
+of reconstructing it from the stage name. Engine boot
 retains disk/System/GPU startup and passes their original ports into it. The
 callback runs every stage each pass in dependency order (`f0babd42`), so a
 stage whose input the one before it just finished starts in the same pass;

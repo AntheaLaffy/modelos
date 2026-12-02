@@ -324,18 +324,6 @@ impl Body {
     fn graph_ram_asks(&self) -> Result<alloc::vec::Vec<(u64, u64)>> {
         graph_ram_requests(self.arenas.iter().map(|a| a.bytes), self.count)
     }
-    /// Same ordered preflight the constructor uses, without accepting I/O.
-    pub(crate) fn graph_ram_needs_room(&self) -> Result<bool> {
-        let asks = self.graph_ram_asks()?;
-        let order = graph_arena_order(&asks)?;
-        unsafe {
-            objects::with_memory(|memory| {
-                memory.needs_room_for_asks(Tier::Ram, order.into_iter().map(|i| Ok(asks[i].into())))
-            })
-        }
-        .map_err(|_| Error::Capacity)
-    }
-
     unsafe fn reserve_pieces(
         held: &mut alloc::vec::Vec<Option<MemoryRegion<CoherentRam>>>,
         waiting: &mut Option<core::alloc::Layout>,

@@ -185,7 +185,7 @@ struct ExpertCharge {
 /// them.  A zero-byte role remains absent and consumes no Object record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Requirements {
-    ram: [Ask; RAM_ROLES],
+    pub(super) ram: [Ask; RAM_ROLES],
     device: [Ask; DEVICE_ROLES],
     pub(super) state: Option<StateRequirements>,
     prepare: Option<PrepareRequirements>,

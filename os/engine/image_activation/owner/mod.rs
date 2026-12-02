@@ -56,7 +56,7 @@ impl Stages {
 type Slot<X, E = crate::engine::objects::Error> = Option<core::result::Result<X, (E, Option<X>)>>;
 
 pub(crate) struct Owner {
-    pending_room: Option<(suspended::Site, crate::memory::Tier)>,
+    pending_room: Option<(suspended::Site, crate::memory::Tier, suspended::Room)>,
     stages: Stages,
     schedule_table: crate::engine::policy::schedule::Table,
     models: &'static dyn crate::model::activation::Factory,
@@ -159,18 +159,23 @@ fn pending_cold_state(
     }
 }
 
-/// Ask the other Instances for `tier` on `asker`'s behalf; when nothing is
-/// reclaimable the activation waits at `site` for room to appear.
+/// Check and retain the same ordered asks for the first wait and its retry.
 unsafe fn wait_room(
     images: Option<&mut crate::engine::image_activation::Retained>,
-    pending: &mut Option<(suspended::Site, crate::memory::Tier)>,
+    pending: &mut Option<(suspended::Site, crate::memory::Tier, suspended::Room)>,
     site: suspended::Site,
-    tier: crate::memory::Tier,
+    records: usize,
+    asks: crate::Result<impl Iterator<Item = (crate::memory::Tier, crate::memory::Ask)> + Clone>,
     asker: u64,
-) {
+) -> bool {
+    let Ok(asks) = asks else { return false };
+    let Ok(Some(tier)) = suspended::short_tier(records, asks.clone()) else { return false };
     if !images.is_some_and(|images| images.request_room(tier, asker)) {
-        *pending = Some((site, tier));
+        if let Ok(room) = suspended::Room::allocations(records, asks) {
+            *pending = Some((site, tier, room));
+        }
     }
+    true
 }
 
 #[cfg(test)]
@@ -1135,23 +1140,12 @@ impl Owner {
         if body.failed_error().is_some() || body.ram_demand().is_none() {
             return false;
         }
-        let short = match body.graph_ram_needs_room() {
-            Ok(short) => short,
-            Err(crate::Error::Capacity) => true,
-            // Malformed geometry still reaches Body's original error receipt.
-            Err(_) => return false,
-        };
-        if !short {
-            if let Some(Ok(body)) = self.body.as_mut() {
-                body.admitted(now);
-            }
-            return false;
+        if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+            suspended::Site::BodyRam, 0, body.staging_room_asks().map(|asks| asks.into_iter()), body.instance()) {
+            return true;
         }
-        let instance = body.instance();
-        if !self.retained_activations.as_mut().is_some_and(|r| r.request_room(crate::memory::Tier::Ram, instance)) {
-            self.pending_room = Some((suspended::Site::BodyRam, crate::memory::Tier::Ram));
-        }
-        true
+        self.body.as_mut().unwrap().as_mut().ok().unwrap().admitted(now);
+        false
     }
 
     /// One Body stage for every source projection. Alias placement waits
@@ -1240,8 +1234,9 @@ impl Owner {
                             } else {
                                 // Nothing was read: retain this same Body and
                                 // control operation in the ordinary room queue.
-                                self.pending_room =
-                                    Some((suspended::Site::BodyRam, crate::memory::Tier::Ram));
+                                self.pending_room = self.body.as_ref().unwrap().as_ref().ok().unwrap()
+                                    .staging_room_asks().and_then(|asks| suspended::Room::allocations(0, asks))
+                                    .ok().map(|room| (suspended::Site::BodyRam, crate::memory::Tier::Ram, room));
                             }
                         }
                         return;
@@ -1450,28 +1445,19 @@ impl Owner {
                         return;
                     }
                 }
-                let admission = body
-                    .is_native()
-                    .then(|| {
-                        image::activation::upload::Upload::room_asks(body).and_then(|asks| {
-                            image::activation::upload::Upload::admission(
-                                body.instance(),
-                                asks.into_iter(),
-                            )
-                        })
-                    })
-                    .and_then(|r| r.ok());
-                if let Some((admission, tier)) =
-                    admission.and_then(|a| a.tier().map(|tier| (a, tier)))
-                {
-                    if !admission.reclaim(|tier| {
-                        self.retained_activations
-                            .as_mut()
-                            .is_some_and(|images| images.request_room(tier, body.instance()))
-                    }) {
-                        self.pending_room = Some((suspended::Site::Upload, tier));
+                if body.is_native() {
+                    if let Ok(asks) = image::activation::upload::Upload::room_asks(body) {
+                        if let Ok(admission) = image::activation::upload::Upload::admission(body.instance(), asks.into_iter()) {
+                            if let Some(tier) = admission.tier() {
+                                if !admission.reclaim(|tier| self.retained_activations.as_mut()
+                                    .is_some_and(|images| images.request_room(tier, body.instance()))) {
+                                    self.pending_room = suspended::Room::allocations(2, asks).ok()
+                                        .map(|room| (suspended::Site::Upload, tier, room));
+                                }
+                                return;
+                            }
+                        }
                     }
-                    return;
                 }
                 self.stages.set(Stage::UploadStarted);
                 let channel = match self.restore_channel.take() {
@@ -1543,7 +1529,9 @@ impl Owner {
                         }
                         Ok(false) => {
                             if let Some(tier) = upload.map_waiting() {
-                                wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Map, tier, body.instance());
+                                if !self.retained_activations.as_mut().is_some_and(|images| images.request_room(tier, body.instance())) {
+                                    self.pending_room = Some((suspended::Site::Map, tier, suspended::Room::changed(tier)));
+                                }
                             }
                         }
                         Err(code) => {
@@ -1598,17 +1586,9 @@ impl Owner {
         } else {
             if !parked {
                 if let Some(Ok(body)) = self.body.as_ref() {
-                    if let Ok(Some(tier)) =
-                        image::activation::code::Code::room_asks(body, self.models)
-                            .and_then(|asks| suspended::short_tier(0, asks.into_iter()))
-                    {
-                        wait_room(
-                            self.retained_activations.as_mut(),
-                            &mut self.pending_room,
-                            suspended::Site::Code,
-                            tier,
-                            body.instance(),
-                        );
+                    if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                        suspended::Site::Code, 0, image::activation::code::Code::room_asks(body, self.models)
+                            .map(|asks| asks.into_iter()), body.instance()) {
                         return;
                     }
                 }
@@ -1730,12 +1710,8 @@ impl Owner {
                 self.gpu_space.as_mut(),
             ) {
                 (Some(Ok(code)), Some(Ok(resources)), Some(Ok(space))) => {
-                    if resources
-                        .restore_room_requests()
-                        .and_then(|asks| suspended::short_tier(0, asks))
-                        .is_ok_and(|short| short.is_some())
-                    {
-                        wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Restore, crate::memory::Tier::Vram, code.instance());
+                    if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                        suspended::Site::Restore, 0, resources.restore_room_requests(), code.instance()) {
                         return;
                     }
                     self.stages.set(Stage::ResourcesStarted);
@@ -1816,7 +1792,10 @@ impl Owner {
                             ) {
                                 Ok(Some(state)) => self.restore_growth = Some(state),
                                 Ok(None) => {
-                                    wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::StateRam, crate::memory::Tier::Ram, code.instance());
+                                    wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                                        suspended::Site::StateRam, 0,
+                                        layout.backing().map(|bytes| [(crate::memory::Tier::Ram,
+                                            crate::memory::Ask::kv(bytes, 2 << 20))].into_iter()), code.instance());
                                     return;
                                 }
                                 Err(error) => {
@@ -1831,15 +1810,10 @@ impl Owner {
                 // The tier preparation cannot place now (RAM for its
                 // buffers, else VRAM) is asked for room before the channel
                 // is taken; a refusal there is a wait, never a failure.
-                if let Some(tier) = image::activation::resources::Resources::room_asks(
-                    code,
-                    self.restore_tokens,
-                    &self.restore_growth,
-                )
-                .and_then(|asks| suspended::short_tier(0, asks))
-                .unwrap_or(None)
-                {
-                    wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Resources, tier, code.instance());
+                if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                    suspended::Site::Resources, 0,
+                    image::activation::resources::Resources::room_asks(code, self.restore_tokens, &self.restore_growth),
+                    code.instance()) {
                     return;
                 }
                 self.stages.set(Stage::ResourcesStarted);
@@ -1883,7 +1857,9 @@ impl Owner {
                         }
                         Ok(false) => {
                             if let Some(tier) = resources.map_waiting() {
-                                wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Map, tier, resources.instance());
+                                if !self.retained_activations.as_mut().is_some_and(|images| images.request_room(tier, resources.instance())) {
+                                    self.pending_room = Some((suspended::Site::Map, tier, suspended::Room::changed(tier)));
+                                }
                             }
                         }
                         Err(error) => {
@@ -1913,11 +1889,9 @@ impl Owner {
                 (self.native_resources.as_ref(), self.gpu_space.as_mut())
             {
                 if resources.completed_step().is_ok() {
-                    if image::activation::acceptance::Acceptance::room_requests(resources)
-                        .and_then(|asks| suspended::short_tier(suspended::ACCEPTANCE_RECORDS, asks))
-                        .is_ok_and(|short| short.is_some())
-                    {
-                        wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Acceptance, crate::memory::Tier::Vram, resources.instance());
+                    if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                        suspended::Site::Acceptance, suspended::ACCEPTANCE_RECORDS,
+                        image::activation::acceptance::Acceptance::room_requests(resources), resources.instance()) {
                         return;
                     }
                     let image_object = match self.native_image.as_ref() {

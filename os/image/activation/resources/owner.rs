@@ -9,7 +9,7 @@ use super::{
     experts::HeldExperts,
     plan::{
         resource_plan, BudgetTable, PlanState, PrepareRequirements,
-        Requirements, ResourcePlan, PREPARE_BACKINGS,
+        Requirements, PREPARE_BACKINGS,
     },
     prepare,
     retirement::Allocation,
@@ -35,7 +35,7 @@ use crate::{
         state::kv::{KvBacking, KvPool, PoolSource, KV_EXTENTS},
         Ask, Kind, Tier,
     },
-    model::activation::{Model, PreparationLayout},
+    model::activation::Model,
     platform::objects,
     Error, Result,
 };
@@ -78,6 +78,36 @@ const fn local_slot(k: usize) -> usize {
 /// Allocation slots: the format roles, the park backup and the KV's
 /// extents after its first.
 const SLOTS: usize = MAPS + KV_EXTENTS + LOCAL_EXTENTS - 1;
+/// The same packed metadata layout for the room query and the allocation.
+struct Metadata {
+    offsets: [usize; 9],
+    ask: Ask,
+}
+impl Metadata {
+    fn new(retained: usize, entries: usize, functions: usize, depth: usize,
+           copies: usize, experts: bool) -> Result<Self> {
+        let regions = [
+            (SLOTS, size_of::<Allocation>(), align_of::<Allocation>()),
+            (retained, size_of::<&Mapping>(), align_of::<&Mapping>()),
+            (entries, size_of::<Entry>(), align_of::<Entry>()),
+            (functions, size_of::<Function>(), align_of::<Function>()),
+            (depth, size_of::<Flight>(), align_of::<Flight>()),
+            (copies, size_of::<DmaCopy>(), align_of::<DmaCopy>()),
+            (1, size_of::<Option<Pool>>(), align_of::<Option<Pool>>()),
+            (1, size_of::<Option<PoolSource>>(), align_of::<Option<PoolSource>>()),
+            (usize::from(experts), size_of::<HeldExperts>(), align_of::<HeldExperts>()),
+        ];
+        let mut offsets = [0; 9];
+        let mut end = 0;
+        let mut alignment = 1;
+        for (offset, (count, size, align)) in offsets.iter_mut().zip(regions) {
+            (*offset, end) = region(end, count, size, align)?;
+            alignment = alignment.max(align);
+        }
+        Ok(Self { offsets, ask: Ask::from((end as u64, alignment as u64)) })
+    }
+}
+
 /// VRAM held by the distinct Objects behind `ids`, each counted once.
 fn held_vram<const O: usize, const R: usize>(
     memory: &memory::ObjectMemory<O, R>,
@@ -757,7 +787,6 @@ pub(crate) struct Resources<'c> {
     tensors: &'static [&'static Mapping],
     entry_count: usize,
     function_count: usize,
-    templates_bytes: usize,
     local_thread: u32,
     local_bytes: u64,
     local_extents: [u64; LOCAL_EXTENTS],
@@ -865,113 +894,20 @@ impl<'c> Resources<'c> {
         Self::device_bytes(KvLayout::of(model, tokens)?, local, false)
     }
 
-    /// Fixed-shape preparation geometry derived only from facts already
-    /// retained by this Code. The ordinary room query and constructor both
-    /// call this before either one translates the layout into charged C7
-    /// backings, so neither path can silently omit a declared preparation.
-    fn preparation_layout(
-        code: &Code<'c>,
-        tokens: u32,
-        reserved: &Option<ReservedState>,
-    ) -> Result<Option<PreparationLayout>> {
-        let model = code.model()?;
-        let Some(shape) = model.eager_preparation_shape() else {
-            return Ok(None);
-        };
-        let state = Self::device_layout(code, tokens, reserved)?.0.state;
-        let uploaded = code.uploaded()?;
-        let mut bank = 0usize;
-        for index in 0..uploaded.layout().modules {
-            bank = bank.max(
-                uploaded
-                    .module(index)
-                    .map_err(|_| Error::Invalid)?
-                    .template_bytes,
-            );
-        }
-        model.preparation_layout(shape, state, bank)
-    }
-
-    /// The one ordered resource demand used by both the room check and the
-    /// constructor's admission seal.
+    /// One physical demand for admission, suspension and construction.
     fn requirements(
         code: &Code<'c>,
-        tokens: u32,
+        kv: KvLayout,
+        local_bytes: u64,
         reserved: &Option<ReservedState>,
-        prepare: Option<PrepareRequirements>,
     ) -> Result<Requirements> {
-        let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
-        let held = match reserved.as_ref() {
-            Some(reserved) => Some(reserved.backing.as_ref().ok_or(Error::State)?),
-            None => None,
-        };
-        let mut requirements = Requirements::new(
-            Self::ram_asks(code, tokens, reserved)?,
-            Self::device_bytes(kv, local, reserved.is_some())?,
-        );
-        requirements.state = Some(kv.requirements(Tier::Vram, held)?);
-        Ok(match prepare {
-            Some(prepare) => requirements.with_prepare(prepare),
-            None => requirements,
-        })
-    }
-
-    fn resource_plan(
-        code: &Code<'c>,
-        tokens: u32,
-        reserved: &Option<ReservedState>,
-        table: &BudgetTable,
-        prepare: Option<PrepareRequirements>,
-        experts: Option<crate::model::experts::ExpertRequirements<'static>>,
-    ) -> Result<ResourcePlan> {
-        let asks = Self::requirements(code, tokens, reserved, prepare)?;
-        unsafe {
-            objects::with_memory(|memory| {
-                let asks = match experts {
-                    Some(geometry) => asks.with_experts_in(geometry, memory)?,
-                    None => asks,
-                };
-                resource_plan(&asks, memory, table)
-            })
-        }
-    }
-
-    /// The constructor's ordered physical asks, also saved once by a room
-    /// wait. Resuming checks the allocator against this exact geometry.
-    pub(crate) fn room_asks(
-        code: &Code<'c>,
-        tokens: u32,
-        reserved: &Option<ReservedState>,
-    ) -> Result<impl Iterator<Item = (Tier, Ask)> + Clone> {
-        let experts = code.model()?.expert_requirements()?;
-        let prepare = Self::preparation_layout(code, tokens, reserved)?
-            .map(PrepareRequirements::from_layout)
-            .transpose()?;
-        let asks = Self::requirements(code, tokens, reserved, prepare)?;
-        let asks = match experts {
-            Some(experts) => unsafe { objects::with_memory(|m| asks.with_experts_in(experts, m))? },
-            None => asks,
-        };
-        Ok(asks.room_asks(Tier::Ram).chain(asks.room_asks(Tier::Vram)))
-    }
-    /// The RAM buffers `prepare` allocates, in its order: metadata, templates,
-    /// zero, commands, the input and native arenas (no bytes when the model
-    /// declares none). Metadata is sized for a channel of
-    /// `DEPTH_BOUND` flights and a KV tail of every extent, so the admission
-    /// may wait early by a few KiB, never late.
-    fn ram_asks(
-        code: &Code<'c>,
-        tokens: u32,
-        reserved: &Option<ReservedState>,
-    ) -> Result<[Ask; 6]> {
-        const DEPTH_BOUND: usize = 256;
         let model = code.model()?;
         let uploaded = code.uploaded()?;
         let layout = uploaded.layout();
+        let experts = model.expert_requirements()?;
         // Layout already inspected these exact immutable modules. A suspended
         // room check must not reparse this and all preceding CUBINs per entry.
         let templates_bytes = layout.template_bytes;
-        let (kv, _, local_bytes) = Self::device_layout(code, tokens, reserved)?;
         let state = kv.state;
         let copy_capacity = local_bytes
             .div_ceil(ZERO_BYTES)
@@ -979,50 +915,10 @@ impl<'c> Resources<'c> {
             .and_then(|n| n.checked_add(state.metadata_bytes.div_ceil(ZERO_BYTES)))
             .and_then(|n| usize::try_from(n).ok())
             .ok_or(Error::Capacity)?;
-        let retained = code
-            .mappings()?
-            .len()
-            .checked_add(code.tensors().len())
-            .and_then(|n| n.checked_add(SLOTS + KV_EXTENTS))
-            .ok_or(Error::Capacity)?;
-        let (_, end) = region(0, SLOTS, size_of::<Allocation>(), align_of::<Allocation>())?;
-        let (_, end) = region(end, retained, size_of::<&Mapping>(), align_of::<&Mapping>())?;
-        let (_, end) = region(end, layout.entries, size_of::<Entry>(), align_of::<Entry>())?;
-        let (_, end) = region(
-            end,
-            layout.functions,
-            size_of::<Function>(),
-            align_of::<Function>(),
-        )?;
-        let (_, end) = region(end, DEPTH_BOUND, size_of::<Flight>(), align_of::<Flight>())?;
-        let (_, end) = region(
-            end,
-            copy_capacity,
-            size_of::<DmaCopy>(),
-            align_of::<DmaCopy>(),
-        )?;
-        let (_, end) = region(
-            end,
-            1,
-            size_of::<Option<Pool>>(),
-            align_of::<Option<Pool>>(),
-        )?;
-        let (_, end) = region(
-            end,
-            1,
-            size_of::<Option<PoolSource>>(),
-            align_of::<Option<PoolSource>>(),
-        )?;
-        let (_, end) = region(
-            end,
-            usize::from(model.expert_requirements()?.is_some()),
-            size_of::<HeldExperts>(),
-            align_of::<HeldExperts>(),
-        )?;
-        let metadata_alignment = align_of::<Allocation>()
-            .max(align_of::<Entry>())
-            .max(align_of::<Function>())
-            .max(align_of::<Flight>()) as u64;
+        let retained = code.mappings()?.len() + code.tensors().len() + SLOTS
+            + kv.tail().map_or(0, |tail| tail.head_pieces(KV_EXTENTS) as usize);
+        let metadata = Metadata::new(retained, layout.entries, layout.functions,
+            code.channel_facts().3, copy_capacity, experts.is_some())?;
         let words = copy_capacity
             .checked_mul(11)
             .and_then(|n| n.checked_add(6))
@@ -1040,14 +936,41 @@ impl<'c> Resources<'c> {
                 .map(|n| n & !(ZERO_BYTES - 1))
                 .ok_or(Error::Capacity)
         };
-        Ok([
-            Ask::from((end as u64, metadata_alignment)),
+        let ram = [
+            metadata.ask,
             Ask::from((page(templates_bytes as u64)?, 4096)),
             Ask::from((ZERO_BYTES, ZERO_BYTES)),
             Ask::from((commands, 4096)),
             Ask::from((arena(state.input_bytes as u64)?, ZERO_BYTES)),
             Ask::from((arena(state.metadata_source_bytes)?, ZERO_BYTES)),
-        ])
+        ];
+        let held = reserved.as_ref()
+            .map(|held| held.backing.as_ref().ok_or(Error::State)).transpose()?;
+        let mut asks = Requirements::new(ram, Self::device_bytes(kv, local_bytes, reserved.is_some())?);
+        asks.state = Some(kv.requirements(Tier::Vram, held)?);
+        if let Some(shape) = model.eager_preparation_shape() {
+            let mut bank = 0;
+            for index in 0..layout.modules {
+                bank = bank.max(uploaded.module(index).map_err(|_| Error::Invalid)?.template_bytes);
+            }
+            if let Some(preparation) = model.preparation_layout(shape, state, bank)? {
+                asks = asks.with_prepare(PrepareRequirements::from_layout(preparation)?);
+            }
+        }
+        match experts {
+            Some(experts) => unsafe { objects::with_memory(|m| asks.with_experts_in(experts, m)) },
+            None => Ok(asks),
+        }
+    }
+    /// Save the constructor's ordered asks at the first room wait.
+    pub(crate) fn room_asks(
+        code: &Code<'c>,
+        tokens: u32,
+        reserved: &Option<ReservedState>,
+    ) -> Result<impl Iterator<Item = (Tier, Ask)> + Clone> {
+        let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
+        let asks = Self::requirements(code, kv, local, reserved)?;
+        Ok(asks.room_asks(Tier::Ram).chain(asks.room_asks(Tier::Vram)))
     }
     /// Rebuild the same Image at its retained capacity. A pre-reserved backing
     /// stays with the caller until all fallible handoff checks have passed.
@@ -1060,15 +983,6 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &mut Option<ReservedState>,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        let experts = code
-            .model()
-            .and_then(Model::expert_requirements)
-            .map_err(|error| (error, None))?;
-        let prepare = Self::preparation_layout(code, tokens, reserved)
-            .map_err(|error| (error, None))?
-            .map(PrepareRequirements::from_layout)
-            .transpose()
-            .map_err(|error| (error, None))?;
         let id = code.next_step_id().map_err(|error| (error, None))?;
         let budget = BudgetTable {
             ram_bytes: u64::MAX,
@@ -1077,7 +991,6 @@ impl<'c> Resources<'c> {
         let model = code.model().map_err(|e| (e, None))?;
         let uploaded = code.uploaded().map_err(|e| (e, None))?;
         let upstream = code.mappings().map_err(|e| (e, None))?;
-        let layout = uploaded.layout();
         let (kv, local_thread, local_bytes) =
             Self::device_layout(code, tokens, reserved).map_err(|e| (e, None))?;
         let state = kv.state;
@@ -1121,7 +1034,8 @@ impl<'c> Resources<'c> {
             .and_then(|held| held.backing.as_ref())
             .map_or(Tier::Vram, KvBacking::tier);
         let native_bytes = state.metadata_bytes;
-        let plan = Self::resource_plan(code, tokens, reserved, &budget, prepare, experts)
+        let asks = Self::requirements(code, kv, local_bytes, reserved).map_err(|e| (e, None))?;
+        let plan = objects::with_memory(|m| resource_plan(&asks, m, &budget))
             .map_err(|e| (e, None))?;
         let requirements = plan.begin_activation().map_err(|e| (e, None))?;
         let copy_count = local_bytes
@@ -1176,7 +1090,6 @@ impl<'c> Resources<'c> {
             tensors: code.tensors(),
             entry_count: 0,
             function_count: 0,
-            templates_bytes: layout.template_bytes,
             local_thread,
             local_bytes,
             local_extents: [0; LOCAL_EXTENTS],
@@ -1235,51 +1148,12 @@ impl<'c> Resources<'c> {
             .and_then(|n| n.checked_add(SLOTS))
             .and_then(|n| n.checked_add(heads))
             .ok_or(Error::Capacity)?;
-        let (slots, end) = region(0, SLOTS, size_of::<Allocation>(), align_of::<Allocation>())?;
-        let (refs, end) = region(end, retained, size_of::<&Mapping>(), align_of::<&Mapping>())?;
-        let (entries, end) = region(end, layout.entries, size_of::<Entry>(), align_of::<Entry>())?;
-        let (functions, end) = region(
-            end,
-            layout.functions,
-            size_of::<Function>(),
-            align_of::<Function>(),
-        )?;
-        let (flights, end) = region(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
-        let (copies, end) = region(
-            end,
-            self.copy_capacity,
-            size_of::<DmaCopy>(),
-            align_of::<DmaCopy>(),
-        )?;
-        let (pool, end) = region(
-            end,
-            1,
-            size_of::<Option<Pool>>(),
-            align_of::<Option<Pool>>(),
-        )?;
-        let (source, end) = region(
-            end,
-            1,
-            size_of::<Option<PoolSource>>(),
-            align_of::<Option<PoolSource>>(),
-        )?;
-        let (held_experts, end) = region(
-            end,
-            usize::from(self.model.expert_requirements()?.is_some()),
-            size_of::<HeldExperts>(),
-            align_of::<HeldExperts>(),
-        )?;
-        self.metadata = Some(
-            MemoryRegion::allocate(
-                4,
-                end as u64,
-                align_of::<Allocation>()
-                    .max(align_of::<Entry>())
-                    .max(align_of::<Function>())
-                    .max(align_of::<Flight>()) as u64,
-            )
-            .map_err(|_| Error::Capacity)?,
-        );
+        let metadata = Metadata::new(retained, layout.entries, layout.functions,
+            self.depth, self.copy_capacity, self.model.expert_requirements()?.is_some())?;
+        let [slots, refs, entries, functions, flights, copies, pool, source, held_experts] = metadata.offsets;
+        let asks = self.requirements.ram;
+        self.metadata = Some(MemoryRegion::allocate(4, asks[0].bytes, asks[0].alignment)
+            .map_err(|_| Error::Capacity)?);
         let base = self.metadata.as_ref().unwrap().pointer();
         self.slots = base.add(slots).cast();
         self.refs = base.add(refs).cast();
@@ -1341,55 +1215,16 @@ impl<'c> Resources<'c> {
                 }
             }
         }
-        self.templates = Some(
-            MemoryRegion::allocate(4, page(self.templates_bytes as u64)?, 4096)
-                .map_err(|_| Error::Capacity)?,
-        );
-        self.zero =
-            Some(MemoryRegion::allocate(4, ZERO_BYTES, ZERO_BYTES).map_err(|_| Error::Capacity)?);
-        ptr::write_bytes(
-            self.zero.as_ref().unwrap().pointer(),
-            0,
-            ZERO_BYTES as usize,
-        );
-        let words = self
-            .copy_capacity
-            .checked_mul(11)
-            .and_then(|n| n.checked_add(6))
-            .filter(|n| *n < (1 << 21))
-            .ok_or(Error::Capacity)?;
-        let command_bytes = page(
-            words
-                .checked_mul(4)
-                .and_then(|n| n.checked_add(4))
-                .ok_or(Error::Capacity)? as u64,
-        )?;
-        self.command =
-            Some(MemoryRegion::allocate(4, command_bytes, 4096).map_err(|_| Error::Capacity)?);
-        let input_backing = self
-            .input_bytes
-            .checked_add(ZERO_BYTES as usize - 1)
-            .map(|n| n & !(ZERO_BYTES as usize - 1))
-            .ok_or(Error::Capacity)?;
-        // A model that declares no native inputs or metadata (Flash: its
-        // argument views are its Live port's own arrays) gets no backing,
-        // mapping or initialization for them; only declared parts exist.
-        if input_backing != 0 {
-            self.input_arena = Some(
-                MemoryRegion::allocate(4, input_backing as u64, ZERO_BYTES)
-                    .map_err(|_| Error::Capacity)?,
-            );
+        for (slot, ask) in [
+            &mut self.templates, &mut self.zero, &mut self.command,
+            &mut self.input_arena, &mut self.native_arena,
+        ].into_iter().zip(&asks[1..]) {
+            if ask.bytes != 0 {
+                *slot = Some(MemoryRegion::allocate(4, ask.bytes, ask.alignment)
+                    .map_err(|_| Error::Capacity)?);
+            }
         }
-        let native_backing = self
-            .native_source_bytes
-            .checked_add(ZERO_BYTES - 1)
-            .map(|n| n & !(ZERO_BYTES - 1))
-            .ok_or(Error::Capacity)?;
-        if native_backing != 0 {
-            self.native_arena = Some(
-                MemoryRegion::allocate(4, native_backing, ZERO_BYTES).map_err(|_| Error::Capacity)?,
-            );
-        }
+        ptr::write_bytes(self.zero.as_ref().unwrap().pointer(), 0, ZERO_BYTES as usize);
         if let Some(arena) = self.input_arena.as_ref() {
             ptr::write_bytes(arena.pointer(), 0, self.input_bytes);
         }
@@ -2778,7 +2613,6 @@ mod mapping_pressure_tests {
                 tensors: &[],
                 entry_count: 0,
                 function_count: 0,
-                templates_bytes: 0,
                 local_thread: 0,
                 local_bytes: 0,
                 local_extents: [0; LOCAL_EXTENTS],

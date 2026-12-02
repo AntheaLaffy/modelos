@@ -2,9 +2,7 @@
 //! Quiet activation owners awaiting physical room, within the one Retained owner.
 use super::{Owner, Stage};
 use crate::engine::image_activation::lifecycle::Resident;
-use crate::image::activation::{
-    acceptance::Acceptance, code::Code, resources::Resources, upload::Upload,
-};
+use crate::image::activation::upload::Upload;
 use crate::{
     memory::{Ask, Tier},
     Error, Result,
@@ -62,6 +60,9 @@ impl Room {
             asks: saved,
         })
     }
+    pub(super) fn changed(tier: Tier) -> Self {
+        Self::Changed { tier, stamp: Self::stamp(tier) }
+    }
     fn stamp(tier: Tier) -> (u64, u64, usize) {
         unsafe {
             crate::platform::objects::with_memory(|m| {
@@ -108,16 +109,10 @@ impl Suspension {
     }
 }
 impl Owner {
-    fn resources_ref(&self) -> Result<&Resources<'static>> {
-        self.native_resources
-            .as_ref()
-            .and_then(|r| r.as_ref().ok())
-            .ok_or(Error::State)
-    }
     /// Called only after all stage borrows end. Real accepted I/O must drain
     /// in the original pipeline; a wait never cancels or rebases its Step.
     pub(super) unsafe fn yield_room(&mut self) -> Result<bool> {
-        let Some((site, tier)) = self.pending_room.take() else {
+        let Some((site, tier, room)) = self.pending_room.take() else {
             return Ok(false);
         };
         if (!self.stages.has(Stage::Body) && site != Site::BodyRam) || self.native_acceptance.is_some() {
@@ -142,45 +137,6 @@ impl Owner {
         {
             return Ok(false);
         }
-        let room = match site {
-            Site::BodyRam => Room::allocations(0, body.staging_room_asks()?)?,
-            Site::Upload => Room::allocations(2, Upload::room_asks(body)?)?,
-            Site::Code => Room::allocations(
-                0,
-                Code::room_asks(body, self.models)?,
-            )?,
-            Site::StateRam => {
-                let code = self
-                    .native_code
-                    .as_ref()
-                    .and_then(|r| r.as_ref().ok())
-                    .ok_or(Error::State)?;
-                let kv = crate::image::activation::resources::KvLayout::of(
-                    code.model()?,
-                    self.restore_tokens,
-                )?;
-                Room::allocations(0, [(Tier::Ram, Ask::kv(kv.backing()?, 2 << 20))])?
-            }
-            Site::Resources => {
-                let code = self
-                    .native_code
-                    .as_ref()
-                    .and_then(|c| c.as_ref().ok())
-                    .ok_or(Error::State)?;
-                Room::allocations(
-                    0,
-                    Resources::room_asks(code, self.restore_tokens, &self.restore_growth)?,
-                )?
-            }
-            Site::Restore => Room::allocations(0, self.resources_ref()?.restore_room_requests()?)?,
-            Site::Acceptance => {
-                Room::allocations(ACCEPTANCE_RECORDS, Acceptance::room_requests(self.resources_ref()?)?)?
-            }
-            Site::Map => Room::Changed {
-                tier,
-                stamp: Room::stamp(tier),
-            },
-        };
         self.suspend_native(room, site, tier)
     }
     pub(super) unsafe fn suspend_native(
@@ -265,6 +221,30 @@ impl Owner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_first_wait_and_its_saved_retry_use_the_same_room_and_record_count() {
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(16 << 20);
+            let filler = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
+            let asks = [(Tier::Ram, Ask::from((12 << 20, 4096)))];
+            let mut retained = crate::engine::image_activation::Retained::evicted_fixture(Vec::new());
+            let mut pending = None;
+            assert!(super::super::wait_room(Some(&mut retained), &mut pending,
+                Site::Resources, 3, Ok(asks.into_iter()), 1));
+            let (site, tier, room) = pending.take().unwrap();
+            assert_eq!((site, tier), (Site::Resources, Tier::Ram));
+            assert!(!room.ready().unwrap());
+            let Room::Allocations { records, asks: saved } = &room else { panic!("saved asks") };
+            assert_eq!(*records, 3);
+            assert_eq!(saved, &asks);
+            filler.retire().ok().unwrap();
+            assert!(room.ready().unwrap());
+            assert!(!super::super::wait_room(Some(&mut retained), &mut pending,
+                site, 3, Ok(asks.into_iter()), 1));
+            assert!(pending.is_none());
+        }
+    }
 
     #[test]
     fn a_saved_room_keeps_its_record_count_and_every_ask_in_order() {
