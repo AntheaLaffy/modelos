@@ -354,6 +354,7 @@ impl<'a> NativeMtpFrame<'a> {
             .map_err(|_| gpu::Error::Invalid)?;
         model.compile_graph(
             &[V::Part {
+                rows: 1, work: self.work(),
                 graph: &self.graph,
                 layers: 0..1,
                 segments: if complete {
@@ -364,7 +365,6 @@ impl<'a> NativeMtpFrame<'a> {
                 arena: self.arena().map_err(|_| gpu::Error::Invalid)?.address(),
                 places: V::PlanPlaces::new(&places),
             }],
-            1,
             &[],
             crate::flash::vocabulary::StateBanks::One(bank),
             None,
@@ -372,7 +372,6 @@ impl<'a> NativeMtpFrame<'a> {
             storage,
             key,
             batch,
-            self.work(),
             operands,
             copied,
         )

@@ -27,7 +27,7 @@ pub struct Program<'a, 'image> {
     pub(super) storage: Storage<'a>,
     recording: Recording,
     key: Key,
-    /// Token and raw-residual COPY ports emitted by the original MTP lowering.
+    /// The last MTP prefix's input COPY ports; native one-row replay rebinds them.
     pub(super) mtp_inputs: [Option<(CopySlot, MappedRange<'a>)>; 2],
 }
 impl<'a, 'image> Program<'a, 'image> {

@@ -171,6 +171,8 @@ pub enum ExpertOp<'plan, 'a, 'image> {
 /// its `segments` (a bit a segment), its buffers in the arena at `arena` and
 /// the places its operands resolve through.
 pub struct Part<'p> {
+    pub rows: u32,
+    pub work: &'p [Work],
     pub graph: &'p Graph<'p>,
     pub layers: core::ops::Range<u32>,
     pub segments: u32,
@@ -644,9 +646,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         copy_range(sources[i].head(lengths[i])?, destination, &mut *sequence)?;
                     if i == 1 {
                         let mut inputs = self.mtp_inputs.get();
-                        if inputs[0].is_some() {
-                            return Err(gpu::Error::Unsupported);
-                        }
                         inputs[0] = Some((port, destination));
                         self.mtp_inputs.set(inputs);
                     }
@@ -663,9 +662,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let destination = range(1)?.head(bytes)?;
                 let port = copy_range(range(0)?.head(bytes)?, destination, &mut *sequence)?;
                 let mut inputs = self.mtp_inputs.get();
-                if inputs[1].is_some() {
-                    return Err(gpu::Error::Unsupported);
-                }
                 inputs[1] = Some((port, destination));
                 self.mtp_inputs.set(inputs);
                 Ok(())
@@ -1493,7 +1489,7 @@ impl<'image> Model<'image> {
     /// PRELUDE takes the exact `tokens` for these rows and the prepared PLE
     /// input through `Places::live` role PLE_INPUT. ROUTE copies ids to
     /// ROUTE_READBACK after the router, before its completion is published.
-    /// `input_work` supplies kernel input metadata; `batch` validates the
+    /// Each part supplies its row count and input Work; `batch` validates the
     /// enclosing Work at recording. The owner retains each actual Step batch.
     /// `copied` is the flag the round's declared COPY Move raises when its copies
     /// are done; the Program waits for it before its first launch.
@@ -1502,7 +1498,6 @@ impl<'image> Model<'image> {
     pub fn compile_graph<'a, 'p>(
         &'a self,
         parts: impl IntoIterator<Item = &'p Part<'p>>,
-        rows: u32,
         plans: &[GroupPlan<'_, 'a, 'image>],
         banks: StateBanks<'_, 'a>,
         positions: Option<PositionRows<'a>>,
@@ -1510,7 +1505,6 @@ impl<'image> Model<'image> {
         storage: &mut Option<Storage<'a>>,
         key: Key,
         batch: &[Work],
-        input_work: &[Work],
         operands: &'a [&'a Mapping],
         copied: Option<&gpu::program::CoherentFlag<'_>>,
     ) -> gpu::Result<Program<'a, 'image>> {
@@ -1533,7 +1527,7 @@ impl<'image> Model<'image> {
                         }
                     }
                     let vocabulary = Vocabulary {
-                        model: self, banks, batch: input_work, operands,
+                        model: self, banks, batch: part.work, operands,
                         registry, plans, positions, mtp_inputs: &mtp_inputs,
                     };
                     sequence.append(|sequence| {
@@ -1542,7 +1536,7 @@ impl<'image> Model<'image> {
                             &PlanPlaces { model: Some(self), places: part.places.places, window: part.places.window, plans },
                             part.layers.clone(),
                             part.segments,
-                            rows,
+                            part.rows,
                             part.arena,
                             gpu::Error::from,
                             |op, layer, rows, operands| vocabulary.emit(sequence, op, layer, rows, operands),

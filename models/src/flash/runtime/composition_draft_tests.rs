@@ -114,6 +114,10 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                         .unwrap()
                         .unwrap();
                 assert_eq!(draft.capacity(), 128);
+                let worker = unsafe { c.host_pointer(HostBuffer::MtpBatch).add(arch::GRAPH_BYTES) };
+                let worker_bytes = core::mem::size_of::<crate::flash::runtime::PromptBody<'_>>();
+                unsafe { core::ptr::write_bytes(worker, 0x73, worker_bytes) };
+                let mut retained = Vec::new();
                 let mut graph_size = None;
                 for (first, rows, setup) in [(1, 128, true), (129, 128, false), (257, 3, false)] {
                     let batch = draft.next().unwrap();
@@ -140,7 +144,9 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                         }]
                     );
                     let slot = layout.host(HostBuffer::MtpBatch);
-                    let work_at = slot.offset as usize + arch::GRAPH_BYTES;
+                    let binding = ((first - 1) / draft.capacity()) as usize;
+                    let work_at = slot.offset as usize + arch::GRAPH_BYTES + worker_bytes
+                        + binding * (core::mem::size_of::<Work>() + 16);
                     assert_eq!(prepared.work.as_ptr() as usize, unsafe { cpu.add(work_at) }
                         as usize);
                     let bounds = unsafe {
@@ -158,10 +164,11 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     );
                     assert_eq!(bytes, u64::from(rows) * 4);
                     let heads = model.geometry().kv_heads as usize;
+                    let record_offset = (first - 1) as usize * (heads + 5) * 4;
                     let records = unsafe { core::slice::from_raw_parts(
-                        c.host_pointer(HostBuffer::MtpRows).cast::<i32>(), rows as usize * (heads + 5),
+                        c.host_pointer(HostBuffer::MtpRows).add(record_offset).cast::<i32>(), rows as usize * (heads + 5),
                     ) };
-                    let record_base = c.host(HostBuffer::MtpRows).unwrap().address();
+                    let record_base = c.host(HostBuffer::MtpRows).unwrap().address() + record_offset as u64;
                     assert_eq!(prepared.live(0, vocabulary::NATIVE_WINDOW_STEPS).unwrap(),
                         (record_base + u64::from(rows) * 4, u64::from(rows) * 16));
                     assert_eq!(prepared.live(0, vocabulary::NATIVE_WINDOW_POSITIONS).unwrap(),
@@ -185,8 +192,9 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     );
                     let size = *graph_size.get_or_insert(prepared.arena.bytes());
                     assert_eq!(size, prepared.arena.bytes());
-                    let mut graph_bytes = vec![0; arch::GRAPH_BYTES];
-                    let graph = prepared.record_graph(layout.units, &mut graph_bytes).unwrap();
+                    let graph_bytes = unsafe { core::slice::from_raw_parts_mut(c.host_pointer(HostBuffer::MtpBatch), arch::GRAPH_BYTES) };
+                    let graph = prepared.record_graph(layout.units, graph_bytes).unwrap();
+                    assert!(unsafe { core::slice::from_raw_parts(worker, worker_bytes) }.iter().all(|&byte| byte == 0x73));
                     let probe = Walk::default();
                     assert_eq!(
                         graph::compose(
@@ -203,10 +211,19 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                         if setup { 13 } else { 12 }
                     );
                     assert_eq!(probe.0.borrow()[0].0, rows);
-                    // prepared is dropped before the owner reuses its Work and
-                    // bounds for the next fenced batch.
+                    retained.push(prepared);
                 }
                 assert!(draft.next().is_none());
+                for (batch, (first, rows)) in retained.iter().zip([(1, 128), (129, 128), (257, 3)]) {
+                    assert_eq!((batch.work[0].position, batch.work[0].count), (17 + first, rows));
+                    let (address, bytes) = batch.live(0, vocabulary::MTP_BOUNDS).unwrap();
+                    assert_eq!(bytes, 16);
+                    let bounds = unsafe { core::slice::from_raw_parts(
+                        cpu.add((address - host.virtual_address()) as usize).cast::<i32>(), 4,
+                    ) };
+                    assert_eq!(bounds, [0, rows as i32, 0, rows as i32 * 4]);
+                }
+                drop(retained);
                 drop(draft);
                 for rows in [1, 7, 63] {
                     unsafe { c.prompt_inputs(&model, &sequence, original.position, rows) }.unwrap();

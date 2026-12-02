@@ -57,7 +57,7 @@ pub enum HostBuffer {
     JoinPublished,
     StateCounts,
     Tokens,
-    /// E-9 graph bytes, one retained Work and four coherent bound integers.
+    /// Recording scratch, the prompt worker and independent E-9 Work/bounds.
     MtpBatch,
     /// Original transfer descriptors, commands and their own release word.
     CopyCommands,
@@ -207,8 +207,8 @@ impl CompositionLayout {
             ]),
             row * 4,
             super::super::arch::GRAPH_BYTES as u64
-                + core::mem::size_of::<modelos_core::Work>() as u64
-                + 16,
+                + core::mem::size_of::<super::PromptBody<'_>>() as u64
+                + u64::from(rows.div_ceil(64)) * (core::mem::size_of::<modelos_core::Work>() as u64 + 16),
             copy.bytes,
             core::mem::size_of::<super::prompt::PreludeCopies>() as u64,
             row * (5 + u64::from(g.kv_heads)) * 4,
@@ -220,7 +220,7 @@ impl CompositionLayout {
         // three launches, embedding/scalar row launches, or captured MTP.
         let kernels = (rows as usize + 64).max(4);
         let copies = (g.experts as usize * 3)
-            .max(rows.min(super::MTP_ROWS) as usize * 4)
+            .max(rows as usize * 4)
             .max(super::MAX_COPIES);
         let kernels = kernels * g.layers as usize;
         let staging = StagingLayout::for_launches(bank, kernels, kernels, copies)

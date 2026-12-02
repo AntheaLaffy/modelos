@@ -381,13 +381,13 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         let p = model
                             .compile_graph(
                                 &[crate::flash::vocabulary::Part {
+                                    rows: 1, work: &batch,
                                     graph: &graph,
                                     layers: 0..1,
                                     segments: mask,
                                     arena: arena.virtual_address(),
                                     places: crate::flash::vocabulary::PlanPlaces::new(&ports),
                                 }],
-                                1,
                                 &[],
                                 crate::flash::vocabulary::StateBanks::One(&bank),
                                 None,
@@ -418,7 +418,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                     bindings: 1,
                                 },
                                 &batch,
-                                &batch,
                                 &maps,
                                 None,
                             )
@@ -435,6 +434,22 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         }
                         assert_eq!(p.recording().copies, if mode == 0 { 0 } else { 3 }, "mode={mode}");
                         assert!(unsafe { p.submission(&maps) }.is_ok());
+                        if mode == 1 {
+                            let parts: Vec<_> = (0..2).map(|_| crate::flash::vocabulary::Part {
+                                rows: 1, work: &batch, graph: &graph, layers: 0..1,
+                                segments: mask, arena: arena.virtual_address(),
+                                places: crate::flash::vocabulary::PlanPlaces::new(&ports),
+                            }).collect();
+                            let combined = model.compile_graph(
+                                &parts, &[], crate::flash::vocabulary::StateBanks::One(&bank), None,
+                                Registry { entries: &entries, functions: &functions },
+                                &mut Some(p.into_storage()), Key { program: 2, segment: mask, bindings: 1 },
+                                &batch, &maps, None,
+                            ).unwrap();
+                            assert_eq!(combined.recording().kernels, 2 * prefix_kernels);
+                            assert_eq!(combined.recording().copies, 6);
+                            assert!(unsafe { combined.submission(&maps) }.is_ok());
+                        }
                     }
                 }
             }
@@ -654,13 +669,13 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 model
                     .compile_graph(
                         &[crate::flash::vocabulary::Part {
+                            rows: 1, work: &selected,
                             graph: mtp.graph(),
                             layers: 0..1,
                             segments: u32::MAX,
                             arena: mtp.arena().unwrap().address(),
                             places: crate::flash::vocabulary::PlanPlaces::new(&places),
                         }],
-                        1,
                         &[],
                         crate::flash::vocabulary::StateBanks::One(&bank),
                         None,
@@ -675,7 +690,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             bindings: 1,
                         },
                         &batch,
-                        &selected,
                         &maps,
                         None,
                     )

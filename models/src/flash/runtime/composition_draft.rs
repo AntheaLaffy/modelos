@@ -8,12 +8,13 @@ use modelos_core::{model::graph::Places, Work};
 #[path = "composition_draft_tests.rs"]
 mod tests;
 
-/// One prompt chunk's E-9 resources. The final Expert work has released
-/// StreamRing/Fixup; the prompt's raw residual stays in its distinct buffer.
+/// One prompt chunk's E-9 resources. Program order reuses StreamRing/Fixup
+/// after the final Expert work; the raw residual stays in its distinct buffer.
+#[derive(Clone)]
 pub struct DraftRound<'a> {
     arena: MappedRange<'a>,
     original: Work,
-    first: u32,
+    pub(in crate::flash::runtime) first: u32,
     capacity: u32,
     row_bytes: u64,
     tokens: MappedRange<'a>,
@@ -41,7 +42,7 @@ pub struct DraftBatch<'a, 'image> {
     pub segments: u32,
     pub capacity: u32,
     options: mtp::Options,
-    pub(in crate::flash::runtime) ports: [MappedRange<'a>; 6],
+    ports: [MappedRange<'a>; 6],
 }
 impl DraftBatch<'_, '_> {
     /// Lower an E-9 shape only when its Program is first recorded. Replays
@@ -88,11 +89,10 @@ impl<'a> Composition<'a> {
     /// source's small-region fallback; None means every cell is unreachable.
     ///
     /// # Safety
-    /// The preceding prompt, Expert source and compute readers have drained.
-    /// prompt_inputs prepared next-token records for exactly original's
-    /// position/count. Keep those records, raw residual and these mappings
-    /// unchanged until this round drains, including cancel/recovery. No
-    /// other use of StreamRing/Fixup or MtpBatch may overlap that lifetime.
+    /// Previous Step readers drained. prompt_inputs prepared next-token
+    /// records for exactly original's position/count. The same Program orders
+    /// Expert work before E-9's StreamRing/Fixup reuse. Keep all row records,
+    /// residuals and mappings pinned through the entire Step, including errors.
     pub unsafe fn draft_round(
         &self,
         model: &Model<'_>,
@@ -134,7 +134,7 @@ impl<'a> Composition<'a> {
         };
         let cpu = self.host_pointer(HostBuffer::MtpBatch);
         let row_bytes = bytes(&[u64::from(g.n), u64::from(g.hc), 4]);
-        let work_offset = arch::GRAPH_BYTES as u64;
+        let work_offset = (arch::GRAPH_BYTES + core::mem::size_of::<super::super::PromptBody<'_>>()) as u64;
         let bounds_offset = work_offset + core::mem::size_of::<Work>() as u64;
         Ok(Some(DraftRound {
             arena: region,
@@ -149,7 +149,7 @@ impl<'a> Composition<'a> {
             )?,
             token_cpu: self.host_pointer(HostBuffer::MtpRecords).cast(),
             residual: self.buffer(arch::buffer::RESIDUAL, original.count)?,
-            bounds: subrange(self.host(HostBuffer::MtpBatch)?, bounds_offset, 16)?,
+            bounds: subrange(self.host(HostBuffer::MtpBatch)?, bounds_offset, self.host(HostBuffer::MtpBatch)?.bytes() - bounds_offset)?,
             bounds_cpu: cpu.add(bounds_offset as usize).cast(),
             work_cpu: cpu.add(work_offset as usize).cast(),
             records: self.host(HostBuffer::MtpRows)?,
@@ -170,9 +170,10 @@ impl<'a> DraftRound<'a> {
     /// reused; a three-row tail never copies or appends the stale fourth row.
     ///
     /// # Safety
-    /// batch came from this iterator, in order. Every preceding E-9 Program
-    /// has drained before reusing its Work/bounds/workspace. The model and
-    /// its operand mappings stay retained through recording and drainage.
+    /// batch came from this iterator. Its Work/bounds/records are disjoint
+    /// from every other batch in this chunk. Previous Step readers drained;
+    /// the model, mappings and row data stay retained through the whole Step.
+    /// The Program orders consecutive batches' shared GPU scratch use.
     pub unsafe fn prepare<'image>(
         &self,
         batch: mtp::Batch,
@@ -208,16 +209,23 @@ impl<'a> DraftRound<'a> {
             ..self.original
         };
         let tokens = core::slice::from_raw_parts(self.token_cpu.add(batch.first as usize).cast::<u32>(), batch.rows as usize);
+        let record_offset = u64::from(batch.first - self.first) * (u64::from(self.heads) + 5) * 4;
+        let records = self.records.sub(record_offset, u64::from(batch.rows) * (u64::from(self.heads) + 5) * 4)
+            .map_err(|_| Error::Invalid)?;
         vocabulary::write_mtp_records(
-            core::slice::from_raw_parts_mut(self.records_cpu, batch.rows as usize * (self.heads as usize + 5)),
+            core::slice::from_raw_parts_mut(self.records_cpu.cast::<u8>().add(record_offset as usize).cast(), batch.rows as usize * (self.heads as usize + 5)),
             tokens, batch.position, self.heads,
         ).map_err(|_| Error::Invalid)?;
-        self.work_cpu.write(work);
-        core::slice::from_raw_parts_mut(self.bounds_cpu, 4).copy_from_slice(&[0, rows, 0, streams]);
+        let index = ((batch.first - self.first) / self.capacity) as usize;
+        let stride = core::mem::size_of::<Work>() + 16;
+        let work_cpu = self.work_cpu.cast::<u8>().add(index * stride).cast::<Work>();
+        let bounds_cpu = self.bounds_cpu.cast::<u8>().add(index * stride).cast::<i32>();
+        work_cpu.write(work);
+        core::slice::from_raw_parts_mut(bounds_cpu, 4).copy_from_slice(&[0, rows, 0, streams]);
         Ok(DraftBatch {
             options: self.options,
             arena: self.arena,
-            work: core::slice::from_raw_parts(self.work_cpu, 1),
+            work: core::slice::from_raw_parts(work_cpu, 1),
             capacity: self.capacity,
             segments: (1 << arch::segment::MTP)
                 | if batch.first == self.first {
@@ -238,10 +246,10 @@ impl<'a> DraftRound<'a> {
                     u64::from(batch.first) * self.row_bytes,
                     u64::from(batch.rows) * self.row_bytes,
                 )?,
-                self.bounds,
+                subrange(self.bounds, (index * stride) as u64, 16)?,
                 self.fixup,
-                subrange(self.records, u64::from(batch.rows) * 20, u64::from(batch.rows) * u64::from(self.heads) * 4)?,
-                subrange(self.records, u64::from(batch.rows) * 4, u64::from(batch.rows) * 16)?,
+                subrange(records, u64::from(batch.rows) * 20, u64::from(batch.rows) * u64::from(self.heads) * 4)?,
+                subrange(records, u64::from(batch.rows) * 4, u64::from(batch.rows) * 16)?,
             ],
         })
     }

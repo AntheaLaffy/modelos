@@ -501,13 +501,13 @@ pub(super) fn exercise(
             let program = model
                 .compile_graph(
                     &[crate::flash::vocabulary::Part {
+                        rows: 3, work: &works,
                         graph: graph,
                         layers: 0..g.layers,
                         segments: segments,
                         arena: arena,
                         places: crate::flash::vocabulary::PlanPlaces::new(places),
                     }],
-                    3,
                     &[],
                     crate::flash::vocabulary::StateBanks::Groups(groups),
                     None,
@@ -521,7 +521,6 @@ pub(super) fn exercise(
                         segment: 1,
                         bindings: 1,
                     },
-                    &works,
                     &works,
                     &maps,
                     None,
@@ -543,20 +542,22 @@ pub(super) fn exercise(
                     unsafe { next.prepare_verdict(false, model.image().description().vocab) };
                     let parts = [
                         v::Part {
+                            rows: 3, work: &works,
                             graph: &head, layers: 0..1, segments: 1 << arch::segment::HEAD,
                             arena: 0, places: next.places(&Base, crate::flash::runtime::Stage::Head { verdict: !banked }),
                         },
                         v::Part {
+                            rows: 3, work: &works,
                             graph: next.commit(), layers: 0..g.layers, segments: 1 << arch::segment::COMMIT,
                             arena: next.inputs().arena().address(),
                             places: next.places(&Base, crate::flash::runtime::Stage::Commit { banked }),
                         },
                     ];
-                    let mut storage = Some(unsafe { native.program_storage(5, &template) }.unwrap());
+                    let mut storage = Some(unsafe { native.program_storage(4, &template) }.unwrap());
                     let compiled = model.compile_graph(
-                        &parts, 3, &[], if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) }, None,
+                        &parts, &[], if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) }, None,
                         crate::flash::program::Registry { entries: &entries, functions: &functions },
-                        &mut storage, Key { program: 3, segment: 1, bindings: 1 }, &works, &works, &maps, None,
+                        &mut storage, Key { program: 3, segment: 1, bindings: 1 }, &works, &maps, None,
                     ).unwrap();
                     let [ready, done] = unsafe { next.verdict_flags() }.unwrap();
                     let wait = modelos_core::gpu::launch::acquire_words(done.range().address(), 1, true);
@@ -583,13 +584,14 @@ pub(super) fn exercise(
                 assert_eq!(&records[stride..stride + 3], &[1, 0, 50]);
                 let second = model.compile_graph(
                     &[crate::flash::vocabulary::Part {
+                        rows: 3, work: &works,
                         graph, layers: 0..g.layers, segments, arena,
                         places,
                     }],
-                    3, &[], crate::flash::vocabulary::StateBanks::Groups(groups), None,
+                    &[], crate::flash::vocabulary::StateBanks::Groups(groups), None,
                     crate::flash::program::Registry { entries: &entries, functions: &functions },
                     &mut spare, Key { program: 2, segment: 1, bindings: 1 },
-                    &works, &works, &maps, None,
+                    &works, &maps, None,
                 ).unwrap();
                 assert!(second.storage.descriptors.address() >= program.storage.descriptors.address() + program.storage.descriptors.bytes());
                 assert!(second.storage.push.address() >= program.storage.push.address() + program.storage.push.bytes());

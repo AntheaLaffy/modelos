@@ -27,10 +27,8 @@ enum Phase {
     NativeComplete,
     NativeRestore,
     NativeSave,
-    /// A prompt chunk's every layer in one Program, beside its worker.
+    /// A prompt chunk and every E-9 batch in one Program beside its worker.
     Prompt,
-    Mtp,
-    Done,
     NativeReset,
 }
 
@@ -39,7 +37,7 @@ pub(super) struct ProgramShape {
     rows: u32,
     self_commit: bool,
     capacity: u32,
-    setup: bool,
+    draft_first: u32,
     groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
 }
 pub(super) struct CachedProgram<'a> {
@@ -60,8 +58,7 @@ impl Phase {
             Self::NativeFront => Some(0),
             Self::NativeDraft => Some(1),
             Self::Body => Some(if device_plan { 3 } else { 2 }),
-            Self::Mtp => Some(4),
-            Self::Prompt => Some(5),
+            Self::Prompt => Some(4),
             _ => None,
         }
     }
@@ -85,11 +82,7 @@ pub(super) struct PromptRound<'a> {
     /// Next reset descriptor to record; readiness still comes from the Step.
     reset_at: usize,
     phase: Phase,
-    layer: u32,
     sequence: u32,
-    /// Active E-9 slice in the current prompt chunk.
-    mtp: u32,
-    mtp_end: u32,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
 }
@@ -331,6 +324,16 @@ impl<'a> FlashSlot<'a> {
             .is_some_and(|p| p.groups[..p.count].iter().flatten().any(|g| !g.known));
         filler.open_round(solo && !prompt, decode, prompt);
         self.serial = serial;
+        let draft = if prompt && self.model().composed_draft_declared()? {
+            let window = self.model().live().window_cells(self.model().slot_data)?;
+            let first_needed = if window > 0 { (retained.count as u64).saturating_sub(window.saturating_add(64)) } else { 0 };
+            unsafe { c.draft_round(self.model(), work, first_needed, self.model().prompt().weights().draft_options().unwrap(), None) }?
+        } else { None };
+        if let Some(draft) = &draft {
+            for batch in draft.clone() {
+                unsafe { draft.prepare(batch, self.model(), operands) }?;
+            }
+        }
         let mut r = PromptRound {
             batch,
             banked: plan.filter(|_| !solo),
@@ -348,12 +351,9 @@ impl<'a> FlashSlot<'a> {
             copies,
             copied,
             reset_at: 0,
-            phase: Phase::Done,
-            layer: 0,
+            phase: Phase::Body,
             sequence: 0,
-            mtp: 0,
-            mtp_end: 0,
-            draft: None,
+            draft,
         };
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
         unsafe { filler.start_prompt_inputs(ple.0, ple.1) }?;
@@ -383,25 +383,6 @@ impl<'a> FlashSlot<'a> {
         }
     }
 
-    /// The chunk's next MTP Program: at most `MTP_ROWS` rows, whole groups,
-    /// in Strata's group order; Done once every needed group has run.
-    fn prompt_mtp(
-        &mut self,
-        r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        if let Some(draft) = r.draft.as_mut() {
-            if let Some(batch) = draft.next() {
-                r.mtp = batch.first;
-                r.mtp_end = batch.first + batch.rows;
-                r.phase = Phase::Mtp;
-                return self.prompt_program(r, 1 << S::MTP, nodes);
-            }
-            r.phase = Phase::Done;
-            return Ok(RoundStage::COMPLETE);
-        }
-        Err(Error::State)
-    }
     /// Called only after the actual GPU prefix fenced (or whole Step drained).
     pub(in crate::flash::runtime) fn reclaim_prompt_program(&mut self) -> Result<()> {
         if self.program.is_some() {
@@ -444,22 +425,11 @@ impl<'a> FlashSlot<'a> {
             return node(nodes, 2, Op::Move { plan: unsafe { &*copy_plan } });
         }
         let copied = Some(&copied);
-        let draft_batch = round.draft.as_ref().map(|draft| unsafe {
-            draft.prepare(
-                crate::flash::mtp::Batch {
-                    first: round.mtp,
-                    rows: round.mtp_end - round.mtp,
-                    position: round.position + round.mtp,
-                },
-                self.model(),
-                round.operands,
-            )
-        }).transpose()?;
         let pass = round.phase.retained(round.device_plan).ok_or(Error::State)?;
         let shape = ProgramShape {
-            rows: draft_batch.as_ref().map_or_else(|| if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) { 1 } else { round.rows }, |batch| batch.work[0].count),
-            capacity: draft_batch.as_ref().map_or(0, |batch| batch.capacity),
-            setup: draft_batch.as_ref().is_some_and(|batch| batch.segments & (1 << S::MTP_SETUP) != 0),
+            rows: if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) { 1 } else { round.rows },
+            capacity: round.draft.as_ref().map_or(0, |draft| draft.capacity()),
+            draft_first: round.draft.as_ref().map_or(0, |draft| draft.first),
             self_commit: (pass >= 2)
                 && round.window.is_some_and(|window| window.self_commits()),
             groups: core::array::from_fn(|i| round.banked.as_ref().filter(|_| pass >= 2).and_then(|plan| {
@@ -495,12 +465,6 @@ impl<'a> FlashSlot<'a> {
             });
             self.cached_program = Some(index);
             self.program = self.retained_programs[index].program.take();
-        }
-        if self.program.is_some() {
-            if let Some(batch) = draft_batch.as_ref() {
-                unsafe { self.program.as_mut().unwrap().rebind_mtp_inputs(batch.ports[0], batch.ports[1]) }
-                    .map_err(|_| Error::Invalid)?;
-            }
         }
         if self.program.is_some() && matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
             // MTP rebinds the existing recorded next-input COPY ports.
@@ -660,14 +624,12 @@ impl<'a> FlashSlot<'a> {
                     };
                     self.model().compile_graph(
                         parts.iter().flatten(),
-                        round.rows,
                         plans,
                         banks,
                         None,
                         registry,
                         &mut storage,
                         key,
-                        round.batch,
                         round.batch,
                         round.operands,
                         copied,
@@ -686,6 +648,7 @@ impl<'a> FlashSlot<'a> {
                     let mut parts: [Option<Part<'_>>; 4 + crate::flash::walk::MAX_LAYERS] =
                         [const { None }; 4 + crate::flash::walk::MAX_LAYERS];
                     parts[0] = Some(Part {
+                        rows: round.rows, work: round.batch,
                         graph: window.inputs().graph(),
                         layers: 0..1,
                         segments: 1 << S::PRELUDE,
@@ -703,6 +666,7 @@ impl<'a> FlashSlot<'a> {
                             .map_err(|_| modelos_core::gpu::Error::Invalid)?;
                         let at = 1 + layer as usize + usize::from(layer > 0);
                         parts[at] = Some(Part {
+                            rows: round.rows, work: round.batch,
                             graph: frame.graph(),
                             layers: layer..layer + 1,
                             segments,
@@ -714,6 +678,7 @@ impl<'a> FlashSlot<'a> {
                         });
                     }
                     parts[2] = Some(Part {
+                        rows: round.rows, work: round.batch,
                         graph: window.ple(),
                         layers: 1..2,
                         segments: 1 << S::ATTENTION,
@@ -721,6 +686,7 @@ impl<'a> FlashSlot<'a> {
                         places: head,
                     });
                     parts[count + 2] = Some(Part {
+                        rows: round.rows, work: round.batch,
                         graph: window.head(),
                         layers: 0..1,
                         segments: 1 << S::HEAD,
@@ -729,6 +695,7 @@ impl<'a> FlashSlot<'a> {
                     });
                     if !window.self_commits() {
                         parts[count + 3] = Some(Part {
+                            rows: round.rows, work: round.batch,
                             graph: window.commit(),
                             layers: 0..count as u32,
                             segments: 1 << S::COMMIT,
@@ -738,71 +705,51 @@ impl<'a> FlashSlot<'a> {
                     }
                     compile(&parts)
                 })()
-            } else if let Some(batch) = draft_batch.as_ref() {
-                (|| {
-                    let c = self.composition.unwrap();
-                    let bytes = unsafe { core::slice::from_raw_parts_mut(
-                        c.host_pointer(HostBuffer::MtpBatch), crate::flash::arch::GRAPH_BYTES,
-                    ) };
-                    let graph = batch.record_graph(c.layout().units, bytes)
-                        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                    self.model().compile_graph(
-                        &[Part {
-                            graph: &graph,
-                            layers: 0..1,
-                            segments: batch.segments,
-                            arena: batch.arena.address(),
-                            places: crate::flash::vocabulary::PlanPlaces::new(batch),
-                        }],
-                        batch.work[0].count,
-                        &[],
-                        crate::flash::vocabulary::StateBanks::One(bank),
-                        None,
-                        registry,
-                        &mut storage,
-                        key,
-                        batch.work,
-                        batch.work,
-                        round.operands,
-                        None,
-                    )
-                })()
             } else {
                 (|| {
                     let inputs = round
                         .inputs
                         .as_ref()
                         .ok_or(modelos_core::gpu::Error::Invalid)?;
-                    // A prompt body is every layer, each its own part; the
-                    // prelude rides in layer 0's.
-                    let layers = 0..self.model().experts().layers();
-                    let mut parts: [Option<Part<'_>>; crate::flash::walk::MAX_LAYERS] =
-                        [const { None }; crate::flash::walk::MAX_LAYERS];
-                    for layer in layers {
-                        *parts
-                            .get_mut(layer as usize)
-                            .ok_or(modelos_core::gpu::Error::Bounds)? = Some(Part {
-                            graph: &c.graph,
-                            layers: layer..layer + 1,
-                            segments: if layer != 0 {
-                                segments & !(1 << S::PRELUDE)
-                            } else {
-                                segments
-                            },
+                    let mut parts = Vec::new();
+                    for layer in 0..self.model().experts().layers() {
+                        parts.push(Part {
+                            rows: round.rows, work: round.batch,
+                            graph: &c.graph, layers: layer..layer + 1,
+                            segments: if layer == 0 { segments } else { segments & !(1 << S::PRELUDE) },
                             arena: c.arena.address(),
                             places: crate::flash::vocabulary::PlanPlaces::new(c),
                         });
                     }
+                    let mut batches = Vec::new();
+                    if let Some(draft) = &round.draft {
+                        for batch in draft.clone() {
+                            batches.push(unsafe { draft.prepare(batch, self.model(), round.operands) }
+                                .map_err(|_| modelos_core::gpu::Error::Invalid)?);
+                        }
+                    }
+                    let graph = batches.first().map(|batch| {
+                        let bytes = unsafe { core::slice::from_raw_parts_mut(
+                            c.host_pointer(HostBuffer::MtpBatch), crate::flash::arch::GRAPH_BYTES,
+                        ) };
+                        batch.record_graph(c.layout().units, bytes)
+                    }).transpose().map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                    for batch in &batches {
+                        parts.push(Part {
+                            rows: batch.work[0].count, work: batch.work,
+                            graph: graph.as_ref().unwrap(), layers: 0..1, segments: batch.segments,
+                            arena: batch.arena.address(),
+                            places: crate::flash::vocabulary::PlanPlaces::new(batch),
+                        });
+                    }
                     self.model().compile_graph(
-                        parts.iter().flatten(),
-                        round.rows,
+                        &parts,
                         plans,
                         crate::flash::vocabulary::StateBanks::One(bank),
                         Some(inputs.positions),
                         registry,
                         &mut storage,
                         key,
-                        round.batch,
                         round.batch,
                         round.operands,
                         copied,
@@ -816,7 +763,6 @@ impl<'a> FlashSlot<'a> {
                         b"ROLE_GRAPH_COMPOSED compile_error serial=",
                         &[
                             (b"", self.serial),
-                            (b" layer=", u64::from(round.layer)),
                             (b" segments=", u64::from(segments)),
                             (b" sequence=", u64::from(round.sequence)),
                             (b" cause=", error as u64),
@@ -844,7 +790,6 @@ impl<'a> FlashSlot<'a> {
                     b"ROLE_GRAPH_COMPOSED submission_error serial=",
                     &[
                         (b"", self.serial),
-                        (b" layer=", u64::from(round.layer)),
                         (b" sequence=", u64::from(round.sequence)),
                         (b" code=", *error as u64),
                     ],
@@ -861,7 +806,6 @@ impl<'a> FlashSlot<'a> {
                 b"ROLE_GRAPH_COMPOSED prepare_error serial=",
                 &[
                     (b"", self.serial),
-                    (b" layer=", u64::from(round.layer)),
                     (b" sequence=", u64::from(round.sequence)),
                     (b" code=", error as u64),
                 ],
@@ -942,34 +886,7 @@ impl<'a> FlashSlot<'a> {
                     self.native_next_mtp(&mut r, nodes)
                 }
                 Phase::NativeComplete => Ok(RoundStage::COMPLETE),
-                Phase::Prompt => {
-                    // The worker's Op completed.
-                        // The draft's prompt rows read the last layer's output.
-                    r.layer = self.model().experts().layers() - 1;
-                    {
-                        if !self.model().composed_draft_declared()? {
-                            r.phase = Phase::Done;
-                            return Ok(RoundStage::COMPLETE);
-                        }
-                        let window = self.model().live().window_cells(self.model().slot_data)?;
-                        let prompt = self.requests[r.request].as_ref().ok_or(Error::State)?.count as u64;
-                        let first_needed = if window > 0 {
-                            prompt.saturating_sub(window.saturating_add(64))
-                        } else { 0 };
-                        // Activation owns a full context-sized draft pool for
-                        // each bank, so every chunk uses the same E-9 recipe.
-                        let options = self.model().prompt().weights().draft_options().ok_or(Error::State)?;
-                        let c = self.composition.ok_or(Error::State)?;
-                        r.draft = unsafe { c.draft_round(self.model(), r.batch[0], first_needed, options, None) }?;
-                        if r.draft.is_none() {
-                            r.phase = Phase::Done;
-                            return Ok(RoundStage::COMPLETE);
-                        }
-                        self.prompt_mtp(&mut r, nodes)
-                    }
-                }
-                Phase::Mtp => self.prompt_mtp(&mut r, nodes),
-                Phase::Done => Ok(RoundStage::COMPLETE),
+                Phase::Prompt => Ok(RoundStage::COMPLETE),
             }
         })();
         if let Err(error) = result {
@@ -978,7 +895,6 @@ impl<'a> FlashSlot<'a> {
                 &[
                     (b"", self.serial),
                     (b" phase=", phase as u64),
-                    (b" layer=", u64::from(r.layer)),
                     (b" code=", error as u64),
                 ],
             );

@@ -71,6 +71,7 @@ pub struct Batch {
     pub position: u32,
 }
 
+#[derive(Clone)]
 pub struct Batches {
     next: u32,
     end: u32,

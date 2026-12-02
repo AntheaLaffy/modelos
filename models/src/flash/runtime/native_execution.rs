@@ -45,7 +45,7 @@ pub struct NativeExecutionLayout {
     window_device: Span,
     mtp_host: Span,
     mtp_device: Span,
-    commands: [[Span; 3]; 6],
+    commands: [[Span; 3]; 5],
     recovery_host: Span,
     versions: Span,
     history_host: Span,
@@ -95,13 +95,12 @@ impl NativeExecutionLayout {
         } else {
             (Span::default(), Span::default())
         };
-        // Front and full MTP Programs outlive individual Steps. Their
-        // coherent command storage is separate from mutable MTP row data and
-        // the shared staging used by body, save and Commit passes.
-        let mut commands = [[Span::default(); 3]; 6];
+        // Front/draft, worker/device body and prompt-plus-E9 recordings each
+        // retain their commands independently of mutable per-Step row data.
+        let mut commands = [[Span::default(); 3]; 5];
         {
             for (pass, commands) in commands.iter_mut().enumerate() {
-                if (pass < 2 || pass == 4) && mtp.is_none() { continue; }
+                if pass < 2 && mtp.is_none() { continue; }
                 commands[0] = append(
                     &mut frame,
                     Layout::from_size_align(composition.staging.descriptors, 256)

@@ -148,7 +148,7 @@ pub(crate) struct FlashSlot<'a> {
     program: Option<Compiled<'a, 'a>>,
     /// Each shape retains only its recorded bytes in the Instance's arenas.
     retained_programs: Vec<prompt::CachedProgram<'a>>,
-    command_pools: [prompt::ProgramCommands<'a>; 6],
+    command_pools: [prompt::ProgramCommands<'a>; 5],
     cached_program: Option<usize>,
     /// The CPU rings the activation gave this slot, device 1 of the round's
     /// Step: the walk's, where each round's per-layer walks run
@@ -250,12 +250,6 @@ impl modelos_core::engine::Device for CpuRings<'_> {
 /// The copies a round can start with: one per VRAM-tier bank (the Image has
 /// 258), or one per slot state range.
 pub const MAX_COPIES: usize = 512;
-
-/// The most chunk rows one composed MTP Program drafts. Strata's drafter runs
-/// its groups one after another on one stream; a 32,768-row chunk's groups do
-/// not fit one Submission's push words, so the owner records them as several
-/// Programs of at most this many rows, in the same order.
-pub(crate) const MTP_ROWS: u32 = 4096;
 
 /// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
 /// mapped there in place (one of `mappings`), through its Object's direct-map
@@ -371,7 +365,7 @@ impl<'a> FlashSlot<'a> {
             pool_mappings: Some(pool_mappings),
             program: None,
             retained_programs: Vec::new(),
-            command_pools: [const { prompt::ProgramCommands::Fresh }; 6],
+            command_pools: [const { prompt::ProgramCommands::Fresh }; 5],
             cached_program: None,
             uploaded: core::cell::Cell::new(false),
             native: None,
