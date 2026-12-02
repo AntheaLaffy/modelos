@@ -428,13 +428,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             )));
             for column in 0..3 {
                 let hidden = state_layout
-                    .mtp_row(
-                        model.schema(),
-                        wave.state,
-                        2,
-                        column,
-                        state::MtpField::TargetHidden,
-                    )
+                    .mtp_hidden(wave.state, 2, column)
                     .unwrap();
                 assert!(copies.contains(&(
                     target.address() + u64::from(column) * state_layout.hidden_row_bytes(),

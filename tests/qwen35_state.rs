@@ -195,7 +195,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW to MTP; real MMU geometry, emulated fences"]
 fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_rows() {
-    use modelos_models::qwen3_5::{commands::Command, image::Layer, state::MtpField};
+    use modelos_models::qwen3_5::{commands::Command, image::Layer};
     let (p, d, s) = input();
     let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
@@ -261,18 +261,18 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     }
     for slot in 0..16 {
         for column in 0..3 {
-            for field in [
-                MtpField::TargetHidden,
-                MtpField::DraftHidden,
-                MtpField::Proposal,
-            ] {
-                let r = small.mtp_row(&schema, range, slot, column, field).unwrap();
-                let g = grown.mtp_row(&schema, range, slot, column, field).unwrap();
-                assert_eq!(r.address(), g.address());
-                spans.push((r.address(), r.address() + r.bytes()));
-            }
+            let r = small.mtp_hidden(range, slot, column).unwrap();
+            let g = grown.mtp_hidden(range, slot, column).unwrap();
+            assert_eq!(r.address(), g.address());
+            assert_eq!(r.bytes(), u64::from(schema.facts().hidden) * 2);
+            spans.push((r.address(), r.address() + r.bytes()));
         }
     }
+    // The persistent MTP tail ends at the target hidden rows. The draft
+    // workspace and proposal ports are already owned by the Step.
+    let last = small.mtp_hidden(range, small.state_slots() - 2, small.mtp_columns() - 1).unwrap();
+    let first_kv = small.kv(&schema, 3, range).unwrap().0;
+    assert_eq!((last.address() + last.bytes()).next_multiple_of(256), first_kv.address());
     spans.sort();
     for pair in spans.windows(2) {
         assert!(
@@ -324,7 +324,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
 fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together() {
-    use modelos_models::qwen3_5::{commands::Command, state::MtpField};
+    use modelos_models::qwen3_5::{commands::Command};
     let (p, d, s) = input();
     let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
@@ -382,11 +382,11 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
         copies[index],
         (
             layout
-                .mtp_row(&schema, state, 2, 2, MtpField::TargetHidden)
+                .mtp_hidden(state, 2, 2)
                 .unwrap()
                 .address(),
             layout
-                .mtp_row(&schema, state, 2, 0, MtpField::TargetHidden)
+                .mtp_hidden(state, 2, 0)
                 .unwrap()
                 .address(),
             layout.hidden_row_bytes() as u32,

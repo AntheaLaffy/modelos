@@ -22,26 +22,13 @@ pub struct Layout {
     history_offset: u64,
     history_layer: u64,
     hidden_offset: u64,
-    hidden_plane: u64,
     hidden_row: u64,
-    proposal_offset: u64,
     kv_offset: u64,
     mtp_kv_offset: u64,
     kv_row: u64,
     kv_plane: u64,
     bytes: u64,
 }
-/// Only TargetHidden is token-prefix independent. DraftHidden/Proposal use
-/// the next token and are regenerated after a prefix Snapshot restore.
-#[derive(Clone, Copy, Debug)]
-pub enum MtpField {
-    TargetHidden,
-    DraftHidden,
-    Proposal,
-}
-
-
-
 impl Layout {
     /// Clear just the newly admitted exclusive GDN rows. Adjacent rows share
     /// one clear run; CAB5 copies double an already zeroed prefix, with an
@@ -133,9 +120,7 @@ impl Layout {
         let hidden_offset = ((history_offset + (history_layer * gdn as u64)) + 255) & !255;
         let hidden_row = f.hidden as u64 * 2;
         let hidden_plane = (slots as u64 * columns as u64) * hidden_row;
-        let proposal_offset = ((hidden_offset + (hidden_plane * 2)) + 255) & !255;
-        let proposals = (slots as u64 * columns as u64) * 8;
-        let kv_offset = ((proposal_offset + proposals) + 255) & !255;
+        let kv_offset = ((hidden_offset + hidden_plane) + 255) & !255;
         let kv_row = f.kv_heads as u64 * f.head_dim as u64; // original FP8 K/V
         let kv_plane = (((tokens as u64 + 1) * kv_row) + 255) & !255; // reserved sink0
         let mtp_kv_offset = kv_offset + ((kv_plane * 2) * attention as u64);
@@ -164,9 +149,7 @@ impl Layout {
             history_offset,
             history_layer,
             hidden_offset,
-            hidden_plane,
             hidden_row,
-            proposal_offset,
             kv_offset,
             mtp_kv_offset,
             kv_row,
@@ -258,8 +241,8 @@ impl Layout {
                     })?;
                 }
             }
-            let source = self.mtp_row(schema, state, lease, keep - 1, MtpField::TargetHidden)?;
-            let target = self.mtp_row(schema, state, lease, 0, MtpField::TargetHidden)?;
+            let source = self.mtp_hidden(state, lease, keep - 1)?;
+            let target = self.mtp_hidden(state, lease, 0)?;
             emit(Command::Copy {
                 source: source.address(),
                 destination: target.address(),
@@ -332,21 +315,16 @@ impl Layout {
             state.sub(self.mtp_kv_offset + self.kv_plane, self.kv_plane)?,
         ))
     }
-    pub fn mtp_row<'a>(
+    /// True-target rows survive Step retirement for accepted-prefix promotion
+    /// and checkpoints. Draft intermediates belong to the Step workspace.
+    pub fn mtp_hidden<'a>(
         &self,
-        schema: &Schema<'_>,
         state: MappedRange<'a>,
         lease: u32,
         column: u32,
-        field: MtpField,
     ) -> Result<MappedRange<'a>> {
         let slot = self.canonical_slot(lease);
         let index = (slot as u64 * self.columns as u64) + column as u64;
-        let (base, width) = match field {
-            MtpField::TargetHidden => (self.hidden_offset, self.hidden_row),
-            MtpField::DraftHidden => ((self.hidden_offset + self.hidden_plane), self.hidden_row),
-            MtpField::Proposal => (self.proposal_offset, 8),
-        };
-        state.sub(base + (index * width), width)
+        state.sub(self.hidden_offset + index * self.hidden_row, self.hidden_row)
     }
 }

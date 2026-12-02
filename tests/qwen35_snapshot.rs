@@ -571,7 +571,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         }
         let last = regions.last().unwrap();
         let hidden = geometry
-            .mtp_row(&schema, range, 3, 0, state::MtpField::TargetHidden)
+            .mtp_hidden(range, 3, 0)
             .unwrap();
         assert_eq!(
             (last.role, last.address, last.bytes),

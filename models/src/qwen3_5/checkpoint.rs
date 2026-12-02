@@ -143,12 +143,10 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                     offset += bytes * 2;
                     (
                         self.geometry
-                            .mtp_row(
-                                self.schema,
+                            .mtp_hidden(
                                 self.range,
                                 self.reservation.handle().slot,
                                 0,
-                                state::MtpField::TargetHidden,
                             )
                             .map_err(invalid)?,
                         self.geometry.hidden_row_bytes(),

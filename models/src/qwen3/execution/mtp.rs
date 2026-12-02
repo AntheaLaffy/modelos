@@ -701,12 +701,10 @@ impl<'a> Native<'a> {
                 };
                 let destination = rounds
                     .geometry()
-                    .mtp_row(
-                        rounds.model.schema(),
+                    .mtp_hidden(
                         rounds.state,
                         w.handle.slot,
                         column,
-                        qwen3_5::state::MtpField::TargetHidden,
                     )
                     .map_err(invalid)?;
                 port_operands[count] = CopyOperands {

@@ -560,13 +560,7 @@ impl Wave<'_, '_> {
                     } else {
                         row + request.tokens - 1
                     };
-                    let target = self.state_layout.mtp_row(
-                        m.schema(),
-                        self.state,
-                        lease,
-                        column,
-                        state::MtpField::TargetHidden,
-                    )?;
+                    let target = self.state_layout.mtp_hidden(self.state, lease, column)?;
                     sink(Command::Copy {
                         source: target_rows.address()
                             + source_row as u64 * self.state_layout.hidden_row_bytes(),
