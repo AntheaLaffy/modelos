@@ -499,6 +499,11 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     &mut sink,
                 )
             }
+            "native_mtp_cache" => self.model.native_mtp_cache_calls(
+                &super::native_mtp_qsa::Cache {
+                    bank: self.banks.one()?, key: range(0)?, value: range(1)?, positions: range(2)?, steps: range(3)?,
+                }, self.operands, &mut sink,
+            ),
             "native_mtp_attention" => {
                 if rows != 1 {
                     return Err(gpu::Error::Invalid);

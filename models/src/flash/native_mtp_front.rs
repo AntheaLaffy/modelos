@@ -92,26 +92,10 @@ pub fn draft_front(
         )?;
     }
 
-    for (op, segment, operands) in [
-        (
-            "mtp_rms",
-            segment::MTP,
-            &[
-                b(15),
-                Operand::weight(W::KEY_NORM),
-                c(g.head_dim),
-                c(g.kv_heads),
-                c(1),
-            ] as &[_],
-        ),
-        (
-            "mtp_cache",
-            segment::MTP,
-            &[b(15), b(16), c(u32::from(options.rotate_cache))],
-        ),
-    ] {
-        w.once(op, 0, segment, operands)?;
-    }
+    w.once(
+        "native_mtp_cache", 0, segment::MTP,
+        &[b(15), b(16), Operand::live(V::NATIVE_WINDOW_POSITIONS), Operand::live(V::NATIVE_WINDOW_STEPS)],
+    )?;
     Ok((
         w.finish(out)?,
         DraftFrontBuffers {

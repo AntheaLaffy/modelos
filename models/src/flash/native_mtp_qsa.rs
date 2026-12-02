@@ -5,6 +5,7 @@ use super::{
     program::{self, Call},
     Model,
 };
+use super::program::Parameters;
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     image::BankBinding,
@@ -28,7 +29,70 @@ pub struct Buffers<'a, 'b> {
     pub attention: MappedRange<'a>,
     pub output: MappedRange<'a>,
 }
+pub(in crate::flash) struct Cache<'a, 'b> {
+    pub bank: &'b BankBinding<'a>,
+    pub key: MappedRange<'a>,
+    pub value: MappedRange<'a>,
+    pub positions: MappedRange<'a>,
+    pub steps: MappedRange<'a>,
+}
 impl<'image> Model<'image> {
+    fn mtp_norm(
+        &self, tensor: u32, input: MappedRange<'_>, output: MappedRange<'_>,
+        input_stride: u32, positions: MappedRange<'_>, operands: &[&Mapping],
+    ) -> Result<Parameters> {
+        let g = self.geometry();
+        let r = self.rotary().map_err(|_| Error::Invalid)?;
+        let weight = self.prompt().weights().draft_tensor(tensor).map_err(|_| Error::Invalid)?;
+        let gamma = program::locate(operands, weight.data, u64::from(g.head_dim) * 4)?;
+        Ok(NormRope {
+            input: input.address(), input_stride, gamma: gamma.address(), output: output.address(),
+            columns: g.head_dim, rotated: g.rope_dims, epsilon: g.eps.to_bits(),
+            scaling: Scaling {
+                theta: r.theta_scale, frequency: r.freq_scale, corr_low: r.corr_low,
+                corr_high: r.corr_high, extrapolation: r.ext_factor, magnitude: r.attn_factor,
+            },
+            positions: positions.address(), mrope: 0,
+            table: RopeTable { cos: r.cos, sin: r.sin, max_pos: r.max_pos },
+        }.parameters())
+    }
+    pub(in crate::flash) fn native_mtp_cache_calls(
+        &self, p: &Cache<'_, '_>, operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let g = self.geometry();
+        let options = self.prompt().weights().draft_options().ok_or(Error::Missing)?;
+        let width = g.kv_heads * g.head_dim;
+        let key = p.key.head(u64::from(width) * 4)?;
+        let value = p.value.head(key.bytes())?;
+        let positions = p.positions.head(u64::from(g.kv_heads) * 4)?;
+        let steps = p.steps.head(16)?;
+        let raw = self.state().map_err(|_| Error::Invalid)?;
+        let pool = super::state::draft_pool(raw).map_err(|_| Error::Invalid)?;
+        let [keys, values, key_scale, value_scale, pages] = self.mtp_bank_ranges(p.bank)?;
+        let role = |key| self.prompt().kernel_role(key).map_err(|_| Error::Invalid)?.ok_or(Error::Missing);
+        let norm_role = role(native_qsa::norm_rope_key(true))?;
+        let fwht_role = if options.rotate_cache { Some(role(native_qsa::FWHT_KEY)?) } else { None };
+        let append_role = role(native_qsa::kv_append_key(true))?;
+        let norm = self.mtp_norm(super::mtp::tensor::KEY_NORM, key, key, g.head_dim, positions, operands)?;
+        sink(norm.call_with(norm_role, [g.kv_heads, 1, 1], [256, 1, 1], 0))?;
+        if let Some(role) = fwht_role {
+            for range in [key, value] {
+                let fwht = Fwht {
+                    input: range.address(), output: range.address(), rows: u64::from(g.kv_heads), scale: 0x3d800000,
+                }.parameters();
+                sink(fwht.call_with(role, [g.kv_heads.div_ceil(4), 1, 1], [32, 4, 1], 0))?;
+            }
+        }
+        let append = native_qsa::KvAppend {
+            key: keys.address(), value: values.address(), key_scale: key_scale.address(), value_scale: value_scale.address(),
+            page_table: pages.address(), steps: steps.address(), current_key: key.address(), current_value: value.address(),
+            heads: g.kv_heads, dimension: g.head_dim, page_size: pool.page_size, host: HostPools::default(),
+            step_stride: 4, current_stride: width,
+        }.parameters();
+        sink(append.call_with(append_role, [g.kv_heads, g.head_dim / 64, 2], [64, 1, 1], 0))
+    }
+
     pub(in crate::flash) fn native_mtp_attention_calls(
         &self,
         p: &Buffers<'_, '_>,
@@ -38,12 +102,6 @@ impl<'image> Model<'image> {
         let w = self.prompt().weights();
         let g = self.geometry();
         let options = w.draft_options().ok_or(Error::Missing)?;
-        let r = self.rotary().map_err(|_| Error::Invalid)?;
-        let gamma = w
-            .draft_tensor(super::mtp::tensor::QUERY_NORM)
-            .map_err(|_| Error::Invalid)?;
-        let gamma = program::locate(operands, gamma.data, u64::from(g.head_dim) * 4)?;
-
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let s = super::state::draft_pool(raw).map_err(|_| Error::Invalid)?;
         let pool_bytes = u64::from(s.physical_slots)
@@ -85,31 +143,9 @@ impl<'image> Model<'image> {
         } else {
             None
         };
-        let norm = NormRope {
-            input: query_gate.address(),
-            input_stride: 2 * g.head_dim,
-            gamma: gamma.address(),
-            output: query.address(),
-            columns: g.head_dim,
-            rotated: g.rope_dims,
-            epsilon: g.eps.to_bits(),
-            scaling: Scaling {
-                theta: r.theta_scale,
-                frequency: r.freq_scale,
-                corr_low: r.corr_low,
-                corr_high: r.corr_high,
-                extrapolation: r.ext_factor,
-                magnitude: r.attn_factor,
-            },
-            positions: positions.address(),
-            mrope: 0,
-            table: RopeTable {
-                cos: r.cos,
-                sin: r.sin,
-                max_pos: r.max_pos,
-            },
-        }
-        .parameters();
+        let norm = self.mtp_norm(
+            super::mtp::tensor::QUERY_NORM, query_gate, query, 2 * g.head_dim, positions, operands,
+        )?;
         sink(norm.call_with(norm_role, [g.heads, 1, 1], [256, 1, 1], 0))?;
         if let Some(role) = fwht_role {
             let a = Fwht {

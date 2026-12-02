@@ -96,7 +96,7 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                 }
                 .unwrap();
                 assert_eq!(frame.work(), &[work]);
-                assert_eq!((frame.graph().buffers(), frame.graph().stages()), (49, 38));
+                assert_eq!((frame.graph().buffers(), frame.graph().stages()), (49, 37));
                 let input = frame.seed_input(full(&raw)).unwrap();
                 let places = frame.places(&model, &maps, input).unwrap();
                 let read = |r: MappedRange<'_>, n: usize| unsafe {

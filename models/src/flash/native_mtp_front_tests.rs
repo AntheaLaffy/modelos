@@ -65,7 +65,7 @@ fn native_front_and_rest_share_workspace_but_preserve_injection_and_cache_order(
                 let graph = Graph::parse(&bytes[..n]).unwrap();
                 assert_eq!(
                     (graph.buffers(), graph.stages()),
-                    if full { (49, 37) } else { (17, 15) }
+                    if full { (49, 36) } else { (17, 14) }
                 );
                 let arena = 0xd000000000;
                 let mut offsets = [0; MAX_BUFFERS];
@@ -102,28 +102,16 @@ fn native_front_and_rest_share_workspace_but_preserve_injection_and_cache_order(
                     assert_eq!(p.1[3].value, u64::from(w.draft_global(role).unwrap()));
                     assert_eq!(p.1[4].value, 1);
                 }
-                assert_eq!(calls[13].0, "mtp_rms");
+                assert_eq!(calls[13].0, "native_mtp_cache");
                 assert_eq!(calls[13].1[0].value, address(front.key));
-                assert_eq!(
-                    calls[13].1[1].value,
-                    Ports.weight(0, W::KEY_NORM).unwrap().0
-                );
-                assert_eq!(
-                    (
-                        calls[13].1[2].value,
-                        calls[13].1[3].value,
-                        calls[13].1[4].value
-                    ),
-                    (256, 2, 1)
-                );
-                assert_eq!(calls[14].0, "mtp_cache");
-                assert_eq!(calls[14].1[0].value, address(front.key));
-                assert_eq!(calls[14].1[1].value, address(front.value));
+                assert_eq!(calls[13].1[1].value, address(front.value));
+                assert_eq!(calls[13].1[2].value, Ports.live(0, V::NATIVE_WINDOW_POSITIONS).unwrap().0);
+                assert_eq!(calls[13].1[3].value, Ports.live(0, V::NATIVE_WINDOW_STEPS).unwrap().0);
                 if let Some(tail) = tail {
-                    assert_eq!(calls[15].0, "native_mmvq");
-                    assert_eq!(calls[15].1[0].value, address(front.quantized));
+                    assert_eq!(calls[14].0, "native_mmvq");
+                    assert_eq!(calls[14].1[0].value, address(front.quantized));
                     assert_eq!(
-                        calls[15].1[3].value,
+                        calls[14].1[3].value,
                         u64::from(w.draft_global(W::QUERY).unwrap())
                     );
                     let hcs: Vec<_> = calls.iter().filter(|c| c.0 == "native_mtp_hc").collect();
@@ -148,7 +136,7 @@ fn native_front_and_rest_share_workspace_but_preserve_injection_and_cache_order(
                     assert_eq!(select[4].value, address(tail.top_scratch));
                     assert_eq!(select[4].bytes, 144);
                 }
-                assert_eq!(calls.iter().filter(|c| c.0 == "mtp_cache").count(), 1);
+                assert_eq!(calls.iter().filter(|c| c.0 == "native_mtp_cache").count(), 1);
                 assert!(!calls.iter().any(|c| c.0 == "mtp_hc"));
             }
         })

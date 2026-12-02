@@ -209,6 +209,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 native_hc::POST_KEY,
                 native_qsa::norm_rope_key(true),
                 native_qsa::FWHT_KEY,
+                native_qsa::kv_append_key(true),
                 native_qsa::chunks_key(1).unwrap(),
                 native_qsa::MERGE_KEY,
                 native_qsa::GATE_KEY,
@@ -360,11 +361,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         (1 << segment::HEAD, 8),
                         (u32::MAX, attention + 24),
                     ];
-                    let front_add = if w.draft_options().unwrap().rotate_cache {
-                        10
-                    } else {
-                        8
-                    };
+                    let front_add = if w.draft_options().unwrap().rotate_cache { 9 } else { 7 };
                     if mode != 0 {
                         cases = std::vec![(
                             u32::MAX,
@@ -476,7 +473,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 token: 7,
                 count: 1,
             };
-            let mtp = unsafe {
+            let mut mtp = unsafe {
                 layout
                     .initialize(
                         &model,
@@ -648,6 +645,14 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 unsafe { program.rebind_mtp_inputs(input.token, input.residual) }.unwrap();
                 assert_eq!(program.push_words(), before);
                 storage = program.into_storage();
+                let advanced = unsafe { mtp.advance(&model, Work { position: 30, ..work }, 0) }.unwrap();
+                let replay = advanced.compile(
+                    &model, input, &bank, registry, &mut Some(storage), key, &batch, &maps, complete, None,
+                ).unwrap();
+                assert_eq!(replay.descriptor_bytes(), if complete { &full_descriptors } else { &front_descriptors });
+                assert_eq!(replay.push_words(), if complete { &full_push } else { &front_push });
+                storage = replay.into_storage();
+                mtp = unsafe { advanced.advance(&model, work, 0) }.unwrap();
             }
             // The input Work loan ends with recording. Only the full engine
             // batch and the original mapped leases outlive this local table.
@@ -694,7 +699,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let stages: Vec<_> = (0..original.stages())
                 .map(|index| original.stage(index).unwrap())
                 .collect();
-            let mtp = unsafe {
+            let mut mtp = unsafe {
                 mtp.advance(
                     &model,
                     Work {
@@ -713,7 +718,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 stages,
                 "advance must not rewrite any retained pass graph"
             );
-            let mtp = unsafe { mtp.advance(&model, work, 3) }.unwrap();
+            let mut mtp = unsafe { mtp.advance(&model, work, 3) }.unwrap();
             assert_eq!(
                 (0..mtp.graph().stages())
                     .map(|index| mtp.graph().stage(index).unwrap())
