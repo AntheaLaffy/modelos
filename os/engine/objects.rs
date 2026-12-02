@@ -1026,20 +1026,12 @@ impl<'a> Instance<'a> {
         // No component measures the host-to-GPU link, so the policy reads 0
         // (not measured) and its PCIe share stays at the Image's.
         let link = 0;
-        // The model's Join bank, borrowed before the object and the engine
-        // are borrowed mutably: publication goes through the same bank, and
-        // its facts through the engine's own source view.
-        let source = |layer, key| native.ok_or(Error::State)?.join_source(layer, key);
-        let join = native.and_then(|native| native.join_policy()).map(|bank| (
-            &source as &dyn Fn(u32, u32) -> Result<crate::model::join::Eligibility>, bank,
-        ));
         if let Some(next) = self.loaded.place(
             self.placement,
             counters,
             link,
             native.map(|native| &**native),
             inputs,
-            join,
         ) {
             self.placement = next;
             self.engine.set_placement(next);
@@ -1772,6 +1764,8 @@ impl<'a> Instance<'a> {
             &mut self.batch[..n],
             &mut self.output[..n],
             &mut self.ready[..n],
+            &mut self.loaded,
+            &self.policy_inputs,
         ) {
             Ok((count, complete)) => {
                 let flight = self.flight.as_mut().unwrap();

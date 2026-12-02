@@ -812,15 +812,24 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn state_counts(&self) -> Option<modelos_core::memory::access::StateCounters<'_>> {
         self.composition.map(Composition::state_counts)
     }
-    fn join_source(&self, layer: u32, key: u32) -> Result<modelos_core::model::join::Eligibility> {
-        let resident = match self.resident.as_ref() {
-            Some(cache) => cache.slot(layer, key)?.is_some(),
-            None => false,
-        };
-        let probe = self.filler.zip(self.composition).is_some_and(|(filler, composition)| {
-            filler.prompt_gpu_source(layer, key, composition.operand_mappings())
-        });
-        Ok(modelos_core::model::join::Eligibility { resident, probe })
+    fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work]) -> Result<()> {
+        let filler = self.filler.ok_or(Error::State)?;
+        let c = self.composition.unwrap();
+        let single = self.single_request(batch);
+        let prompt = self.composed_for(batch, self.planned)?.is_some();
+        let alone = single && self.planned != modelos_core::engine::policy::StepRound::Slots && !prompt;
+        join.pcie = filler.pcie_share(alone, prompt);
+        join.room = self.model().live().plan.staging_cap.min(if prompt { 2 * super::walk::prompt::GROUP as u32 } else { 64 });
+        if !prompt { join.priority_len = filler.join_priority(&mut join.priority) as u32; }
+        for layer in 0..join.layers {
+            for key in 0..join.entries {
+                let resident = match self.resident.as_ref() { Some(cache) => cache.slot(layer, key)?.is_some(), None => false };
+                let probe = filler.prompt_gpu_source(layer, key, c.operand_mappings());
+                modelos_core::engine::policy::abi::Join::set_fact(&mut join.resident, layer, key, resident);
+                modelos_core::engine::policy::abi::Join::set_fact(&mut join.probe, layer, key, probe);
+            }
+        }
+        Ok(())
     }
     fn placement_counters(&self) -> Option<modelos_core::engine::policy::Counters> {
         let filler = self.filler?;

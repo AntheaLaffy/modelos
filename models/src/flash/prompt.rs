@@ -319,8 +319,9 @@ mod capacity_tests {
                             keys.len(),
                         );
                     }
-                    unsafe { c.join_bank().plan_default(0, 0,
-                        |_, _| Ok(modelos_core::model::join::Eligibility::default()), |_, _| 0) }.unwrap();
+                    let strategies = vec![Strategy::Probe as u32; layout.layers as usize];
+                    let targets = vec![2u32; layout.layers as usize * layout.experts as usize];
+                    unsafe { c.join_bank().publish(&strategies, &targets, layout.experts as usize) }.unwrap();
                     let policy = unsafe {
                         c.join_policy(0)
                     }.unwrap();

@@ -63,13 +63,13 @@ fn a_policy_built_in_the_test_loads_relocates_and_writes_its_table() {
     assert!(policy.bytes() >= sample().len(), "its segments cover it");
     let before = crate::engine::policy::abi::Placement::NONE;
     let next = policy
-        .place(before, Default::default(), 0, None, &Inputs::default(), None)
+        .place(before, Default::default(), 0, None, &Inputs::default())
         .expect("the sample writes a different table");
     assert_eq!(next, sample_table());
     // A round that is handed its own output changes nothing, so a
     // mechanism is not rewritten every pass.
     assert_eq!(
-        policy.place(next, Default::default(), 0, None, &Inputs::default(), None),
+        policy.place(next, Default::default(), 0, None, &Inputs::default()),
         None
     );
 }
@@ -135,7 +135,6 @@ fn the_models_counter_inputs_cross_the_abi_boundary() {
             0,
             None,
             &inputs,
-            None,
         )
         .expect("the sample writes a table");
     assert!(next.prefill != 0, "the KV observation reached the object");
@@ -149,7 +148,7 @@ fn the_models_counter_inputs_cross_the_abi_boundary() {
     inputs.refresh(None, None);
     assert_eq!(inputs.states.as_ptr(), retained);
     assert_eq!(policy.place(crate::engine::policy::abi::Placement::NONE,
-        Default::default(), 0, None, &inputs, None), Some(sample_table()),
+        Default::default(), 0, None, &inputs), Some(sample_table()),
         "unbinding clears the previous model's counter inputs");
 }
 
@@ -260,7 +259,7 @@ fn the_default_object_refines_the_one_request_share_and_a_fixed_share_holds() {
         };
         let link = 13_000_000_000;
         assert_eq!(
-            policy.place(table, seen, link, None, &Inputs::default(), None),
+            policy.place(table, seen, link, None, &Inputs::default()),
             None,
             "the first window starts it"
         );
@@ -269,7 +268,7 @@ fn the_default_object_refines_the_one_request_share_and_a_fixed_share_holds() {
             seen.alone_windows += 1;
             seen.pool_ns += 35_000 * 10;
             seen.pool_jobs += 10;
-            let next = policy.place(table, seen, link, None, &Inputs::default(), None);
+            let next = policy.place(table, seen, link, None, &Inputs::default());
             changed = next.or(changed);
         }
         changed

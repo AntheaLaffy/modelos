@@ -712,19 +712,17 @@ impl Filler {
             0
         };
         self.fills.round_tail.store(rank, Ordering::Relaxed);
-        // The PCIe share: the table's when it fixes one; else Strata's
-        // refinement in a one-Request window, the Image's otherwise.
+        self.fills.round_pcie.store(self.pcie_share(alone, pcie), Ordering::Relaxed);
+    }
+    /// The selected Program's PCIe share, read without changing worker state.
+    pub(crate) fn pcie_share(&self, alone: bool, pcie: bool) -> u32 {
         let table = self.fills.pcie_num.load(Ordering::Relaxed);
-        let share = if !pcie {
-            0
-        } else if table != PCIE_IMAGE {
-            table
-        } else if alone {
-            self.fills.pcie_auto.load(Ordering::Relaxed)
-        } else {
-            PCIE_IMAGE
-        };
-        self.fills.round_pcie.store(share, Ordering::Relaxed);
+        let share = if !pcie { 0 } else if table != PCIE_IMAGE { table }
+            else if alone { self.fills.pcie_auto.load(Ordering::Relaxed) } else { PCIE_IMAGE };
+        match share {
+            PCIE_IMAGE => self.fills.pcie_image.load(Ordering::Relaxed).min(256),
+            share => share.min(256),
+        }
     }
     /// Read the Instance's placement table: the RAM tier's eviction order
     /// and the `probe` Join's share over PCIe (the table's fixed one, and
@@ -1957,14 +1955,14 @@ fn routes_only_at_tail(
 }
 
 impl Filler {
-    /// Pending adaptive destinations in policy order, read before the next Step.
-    pub(crate) fn join_priority(&self, layer: u32, out: &mut [u32]) -> usize {
+    /// Pending adaptive destinations in retained policy order, before a Step.
+    pub(crate) fn join_priority(&self, out: &mut [modelos_core::engine::policy::abi::Swap]) -> usize {
         let mut count = 0;
         for entry in &self.fills.pending {
-            if let Some(pending) = Pending::unpack(entry.load(Ordering::Acquire))
-                .filter(|p| p.layer == layer && !p.landed)
-            {
-                out[count] = pending.incoming;
+            if let Some(p) = Pending::unpack(entry.load(Ordering::Acquire)).filter(|p| !p.landed) {
+                out[count] = modelos_core::engine::policy::abi::Swap {
+                    layer: p.layer, incoming: p.incoming, outgoing: p.outgoing, gain: 0.0,
+                };
                 count += 1;
             }
         }

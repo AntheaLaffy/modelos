@@ -2,7 +2,7 @@
 //! A prompt chunk's every layer as one Program beside one CPU worker
 //! (docs/design.md §5 B, "Flash expert dependencies"). Each layer's part
 //! publishes its routing readback and expert input on `seq`. The worker, one
-//! Op on the walk's AP, plans the layer's Join and groups, asks for its
+//! Op on the walk's AP, reads the layer's Join and groups, asks for its
 //! missed blobs, writes the PCIe share's operands for the layer's declared
 //! COPY Move and waits for its release, writes the routed groups' table (blob
 //! address, entry range) and raises `flag_a`, then computes the CPU share; its

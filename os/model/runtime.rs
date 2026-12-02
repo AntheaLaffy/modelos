@@ -161,10 +161,9 @@ pub trait Runtime<'a> {
     fn join_policy(&self) -> Option<super::join::Bank<'_>> {
         None
     }
-    /// Current per-key source facts for a between-Step policy, without
-    /// acquiring/pinning a source or reading the current routed keys.
-    fn join_source(&self, _layer: u32, _key: u32) -> Result<super::join::Eligibility> {
-        Err(Error::Invalid)
+    /// Fill source facts and the selected Program's limits before a Step.
+    fn read_join(&self, _join: &mut crate::engine::policy::abi::Join, _batch: &[Work]) -> Result<()> {
+        Ok(())
     }
     /// Model-declared physical state view for a complete sampled GPU span.
     /// A returned view borrows this runtime's retained selected-bank binding;

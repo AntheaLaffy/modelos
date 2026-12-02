@@ -275,7 +275,6 @@ impl Policy {
         link: u64,
         table: Option<&dyn crate::model::Runtime<'_>>,
         inputs: &Inputs,
-        join: Option<(&dyn Fn(u32, u32) -> crate::Result<crate::model::join::Eligibility>, crate::model::join::Bank<'_>)>,
     ) -> Option<crate::engine::policy::abi::Placement> {
         let mut context = abi::Context {
             placement,
@@ -296,74 +295,52 @@ impl Policy {
             context.hooks |= abi::HOOK_TIER;
             context.swaps = &mut *self.swaps as *mut abi::Swaps;
         }
-        // A model whose Join geometry is wider than the ABI's runs without
-        // the hook rather than with a table a policy would read as whole.
-        let join = match join {
-            Some(join) if self.object.serves(abi::HOOK_JOIN) && self.fill_join(join) => Some(join),
-            _ => None,
-        };
-        context = context.with_inputs(&inputs.states, join.map(|_| &mut *self.join));
+        context = context.with_inputs(&inputs.states, None);
         if (self.object.entry)(&mut context) != abi::OK {
             return None;
         }
         if let Some(table) = table {
             table.write_swaps(&self.swaps);
         }
-        if let Some(join) = join {
-            self.publish_join(join.1);
-        }
         let next = context.placement_out;
         (next != placement).then_some(next)
     }
-    /// Fill the Join scratch with the mechanism's tables and facts.
-    ///
-    /// Only the span the model names is written: a layer past its geometry
-    /// and a key past its dictionary stay zero. `false` means the model's
-    /// geometry is larger than the ABI's, so the round runs without the
-    /// hook rather than with a table a policy would read as whole.
-    fn fill_join(&mut self, (engine, bank): (&dyn Fn(u32, u32) -> crate::Result<crate::model::join::Eligibility>, crate::model::join::Bank<'_>)) -> bool {
-        let (layers, entries) = (bank.layers(), bank.entries());
-        if layers as usize > abi::JOIN_LAYERS || entries as usize > abi::JOIN_ENTRIES {
-            return false;
+    /// Run the loaded Join policy once after batch planning, before any Step
+    /// reader exists. Workers only borrow the resulting per-layer tables.
+    pub(crate) fn join(&mut self, runtime: &dyn crate::model::Runtime<'_>, batch: &[crate::Work], placement: abi::Placement, inputs: &Inputs) -> crate::Result<()> {
+        let Some(bank) = runtime.join_policy().filter(|_| self.object.serves(abi::HOOK_JOIN)) else {
+            return Ok(());
+        };
+        let (layers, entries) = (bank.layers() as usize, bank.entries() as usize);
+        if layers > abi::JOIN_LAYERS || entries > abi::JOIN_ENTRIES {
+            return Err(crate::Error::Capacity);
         }
-        let join_out = &mut *self.join;
-        join_out.layers = layers;
-        join_out.entries = entries;
-        join_out.resident = [0; abi::JOIN_BITS];
-        join_out.probe = [0; abi::JOIN_BITS];
-        join_out.publish = 0;
-        for layer in 0..layers as usize {
-            join_out.strategy[layer] = unsafe { bank.strategies()[layer].get().read_volatile() };
-            // The ABI's targets are layer-major at `JOIN_ENTRIES`, so a
-            // model with a narrower dictionary still names its own keys
-            // last-layer-first-wins and no stale row survives.
-            let at = layer * abi::JOIN_ENTRIES;
-            for key in 0..entries as usize {
-                let facts = engine(layer as u32, key as u32).unwrap_or_default();
-                if facts.resident {
-                    abi::Join::set_fact(&mut join_out.resident, layer as u32, key as u32, true);
-                }
-                if facts.probe {
-                    abi::Join::set_fact(&mut join_out.probe, layer as u32, key as u32, true);
-                }
-                join_out.targets[at + key] = 0;
+        let join = &mut *self.join;
+        join.layers = layers as u32;
+        join.entries = entries as u32;
+        join.resident.fill(0);
+        join.probe.fill(0);
+        join.priority_len = 0;
+        join.pcie = 0;
+        join.room = 0;
+        join.publish = 0;
+        runtime.read_join(join, batch)?;
+        let mut context = abi::Context {
+            hooks: abi::HOOK_JOIN,
+            placement, placement_out: placement,
+            counters: runtime.placement_counters().unwrap_or_default(),
+            kv: inputs.kv.unwrap_or_default(),
+            kv_present: u32::from(inputs.kv.is_some()),
+            ..abi::Context::default()
+        }.with_inputs(&inputs.states, Some(join));
+        if (self.object.entry)(&mut context) == abi::OK && self.join.publish != 0 {
+            if self.join.layers != layers as u32 || self.join.entries != entries as u32 {
+                return Err(crate::Error::Invalid);
             }
+            // External policy output is checked once at publication.
+            unsafe { bank.publish(&self.join.strategy[..layers], &self.join.targets, abi::JOIN_ENTRIES) }?;
         }
-        true
-    }
-    /// Publish incoming policy output only as a complete valid bank.
-    fn publish_join(&mut self, bank: crate::model::join::Bank<'_>) {
-        if self.join.publish == 0
-            || self.join.layers != bank.layers() || self.join.entries != bank.entries()
-        {
-            return;
-        }
-        // The object is an external input. Bank validates every target and
-        // strategy before changing any cell or marking the table as the policy's.
-        unsafe {
-            let _ = bank.publish(&self.join.strategy[..bank.layers() as usize],
-                &self.join.targets, abi::JOIN_ENTRIES);
-        }
+        Ok(())
     }
     /// The `plan` hook: how much of the queue one Step takes, and how far a
     /// newly admitted Request may run.
@@ -482,7 +459,7 @@ fn counts(counts: crate::memory::access::AccessCounts) -> abi::Counts {
 /// cells rather than an array a policy may read. Each row names the exact
 /// Object/version it was reported for.
 #[derive(Default)]
-pub(crate) struct Inputs {
+pub struct Inputs {
     pub kv: Option<abi::KvRow>,
     /// Every row the model published, in its own order.
     pub states: alloc::vec::Vec<abi::StateRow>,

@@ -118,7 +118,6 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
 mod tests {
     extern crate std;
     use super::*;
-    use core::cell::UnsafeCell;
     use modelos_core::model::join::{Bank, Strategy};
     #[test]
     fn probe_tables_preserve_adaptive_emit_order_and_first_occurrence_claims() {
@@ -126,24 +125,15 @@ mod tests {
             let keys = [5, 2, 7, 1];
             let mut strategy = Strategy::Probe as u32;
             let mut targets = [Target::Cpu as u32; 8];
-            let published = UnsafeCell::new(0);
             let bank = unsafe { Bank::from_coherent(
                 1, 8,
                 core::slice::from_raw_parts((&strategy as *const u32).cast(), 1),
                 core::slice::from_raw_parts(targets.as_ptr().cast(), 8),
-                &published,
             ) };
-            if loaded {
-                targets[2] = Target::Probe as u32;
-                targets[7] = Target::Probe as u32;
-                let selected = targets;
-                unsafe { bank.publish(&[Strategy::Probe as u32], &selected, 8) }.unwrap();
-            }
-            let mut warm = [false; 8];
-            for e in [1,2,7] { warm[e]=true; }
-            unsafe { bank.plan_default(256, 2, |_, expert| Ok(modelos_core::model::join::Eligibility {
-                resident: false, probe: warm[expert as usize],
-            }), |_, out| { out[0] = 7; 1 }) }.unwrap();
+            targets[if loaded { 2 } else { 1 }] = Target::Probe as u32;
+            targets[7] = Target::Probe as u32;
+            let selected = targets;
+            unsafe { bank.publish(&[Strategy::Probe as u32], &selected, 8) }.unwrap();
             let join = unsafe { bank.layer(0) };
             let pending = [AtomicU64::new(
                 Pending {

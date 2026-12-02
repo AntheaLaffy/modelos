@@ -45,3 +45,8 @@ count + 1. Model arithmetic and scheduling stay in their existing owners.
 Join tables hold owner-published destinations for each Expert dictionary.
 Prompt grouping admits GPU keys once while building the retained source,
 offset and count rows; CPU consumers reuse those intervals.
+
+`Runtime::join_policy/read_join` expose the retained Join bank and source facts.
+After batch planning and before Step preparation, the loaded policy publishes
+one dictionary split using that Program's PCIe and staging limits. Each Step's
+workers only read those tables; there is no compiled fallback publisher.

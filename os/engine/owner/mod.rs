@@ -91,6 +91,8 @@ impl Gpu<'_> {
         work: &mut [Work],
         _output: &mut [u32],
         ready: &mut [crate::engine::policy::batch::ReadyRequest],
+        policy: &mut crate::engine::policy::loaded::Policy,
+        inputs: &crate::engine::policy::loaded::Inputs,
     ) -> Result<(usize, bool)> {
         // Use the bound native compiler/Channel and the one asynchronous Step.
         let Some(native) = self.native.as_ref() else {
@@ -129,7 +131,7 @@ impl Gpu<'_> {
         self.program_limits = limits;
         planned?;
         let selected = self.program_planner.as_ref().unwrap().intent()?.select(work, ready);
-        self.post_gpu(phase, &work[..selected]).map(|done| (selected, done))
+        self.post_gpu(phase, &work[..selected], policy, inputs).map(|done| (selected, done))
     }
     pub fn release(&mut self, w: Work) -> Result<()> {
         self.native.as_mut().ok_or(Error::State)?.release(w)

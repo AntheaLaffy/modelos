@@ -21,7 +21,6 @@
 pub mod admission;
 pub mod batch;
 pub mod budget;
-pub mod join;
 pub mod kv;
 pub mod loaded;
 pub mod schedule;
@@ -38,7 +37,10 @@ mod draft;
 #[path = "../policy-default/src/pcie.rs"]
 mod pcie;
 
-pub use join::join_split;
+
+#[cfg(test)]
+#[path = "../policy-default/src/join.rs"]
+mod join;
 
 /// The interface a run-time policy is built against and this build loads it
 /// through (`loaded`): the tables, the hooks and the one entry.
@@ -499,89 +501,4 @@ pub enum StepRound {
     /// Several live Requests in one shared round. Their exact useful tokens
     /// and independent physical pass rows come from the supplied facts.
     Slots,
-}
-
-#[cfg(test)]
-mod join_tests {
-    extern crate std;
-    use super::*;
-    use crate::model::join::{Strategy, Target};
-
-    /// The same keys, facts and share the prompt planner is handed.
-    fn split(
-        keys: &[i32],
-        resident: &[bool],
-        probe: &[bool],
-        pcie: u32,
-        room: usize,
-    ) -> (Strategy, std::vec::Vec<u32>) {
-        let mut out = std::vec![0u32; resident.len()];
-        let strategy = join_split(keys, resident, probe, pcie, room, &[], &mut out).unwrap();
-        (strategy, out)
-    }
-
-    #[test]
-    fn a_resident_expert_stays_resident_and_a_miss_goes_to_the_cpu() {
-        let resident = [true, false, true, false];
-        let (strategy, out) = split(&[0, 1, 2, 3], &resident, &[false; 4], 0, 0);
-        assert_eq!(strategy, Strategy::Probe, "a miss leaves the layer to the host");
-        assert_eq!(out[0], Target::Resident as u32);
-        assert_eq!(out[1], Target::Cpu as u32);
-        assert_eq!(out[2], Target::Resident as u32);
-        assert_eq!(out[3], Target::Cpu as u32);
-    }
-
-    #[test]
-    fn a_layer_whose_routed_experts_are_all_resident_is_the_devices() {
-        let resident = [true, false, true, true];
-        let (strategy, out) = split(&[2, 0, 2, 3], &resident, &[false; 4], 256, 4);
-        assert_eq!(strategy, Strategy::Resident);
-        assert_eq!(out[0], Target::Resident as u32);
-        assert_eq!(out[1], Target::Cpu as u32, "an unrouted miss is no miss of the layer");
-        let (strategy, _) = split(&[2, 1], &resident, &[false; 4], 256, 4);
-        assert_eq!(strategy, Strategy::Probe);
-    }
-
-    #[test]
-    fn the_lantern_share_takes_the_last_misses_and_only_a_warm_one() {
-        // Four misses, share 256 (all four), but only the third and fourth
-        // are warm: the share is walked in first-routed order, so the first
-        // warm miss takes the one place `room` allows.
-        let resident = [false; 4];
-        let probe = [false, false, true, true];
-        let (_, out) = split(&[0, 1, 2, 3], &resident, &probe, 256, 1);
-        assert_eq!(out[2], Target::Probe as u32, "the first warm miss");
-        assert_eq!(out[3], Target::Cpu as u32, "room is one");
-        // Share 64 is a quarter of four misses: the last one, expert 3.
-        let (_, out) = split(&[0, 1, 2, 3], &resident, &probe, 64, 4);
-        assert_eq!(out[3], Target::Probe as u32);
-        assert_eq!(out[2], Target::Cpu as u32, "outside the share");
-        let mut out = [0; 4];
-        join_split(&[0, 1, 2, 3], &resident, &[true; 4],
-            64, 1, &[1, 1], &mut out).unwrap();
-        assert_eq!(out, [2, 1, 2, 2], "adaptive priority takes room before the suffix");
-        // The share is over the misses only: a resident Expert never takes a
-        // place in it, and a share of 0 leaves every miss on the CPU.
-        let resident = [true, false, false, false];
-        let (_, out) = split(&[0, 1, 2, 3], &resident, &probe, 0, 4);
-        assert_eq!(out, std::vec![0, 2, 2, 2]);
-    }
-
-    #[test]
-    fn the_first_route_of_a_key_orders_its_miss_and_a_repeat_does_not() {
-        let resident = [true, true, false];
-        // Keys 0, 1 are residents; 2 repeats. Its one miss is the one entry
-        // the share can take, however often it is named.
-        let (_, out) = split(&[2, 0, 2, 1, 2], &resident, &[false, false, true], 256, 1);
-        assert_eq!(out[2], Target::Probe as u32);
-        // A second miss after the first keeps the later place, so with room
-        // for one the later one is not taken.
-        let resident = [false, false];
-        let (_, out) = split(&[1, 0], &resident, &[true, true], 256, 1);
-        assert_eq!(out[0], Target::Cpu as u32, "the last-routed miss");
-        assert_eq!(out[1], Target::Probe as u32);
-        let (_, out) = split(&[1], &[false; 3], &[true; 3], 256, 1);
-        assert_eq!(out, std::vec![2, 1, 2], "excluded nonresident keys stay Cpu");
-    }
-
 }

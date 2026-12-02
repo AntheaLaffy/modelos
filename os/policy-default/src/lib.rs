@@ -13,8 +13,8 @@
 //! - draft: the lookup-or-MTP choice for a lone Request's window (`draft`, F6);
 //! - route: the cheapest measured tier.
 //!
-//! The plan and the Join bank stay the mechanism's own: the object does not
-//! serve those hooks (`mos_policy_hooks`).
+//! - Join: publish the dictionary split before each Step; workers only read it.
+//! The plan stays the mechanism's own.
 //!
 //! What it learns lives in this object's own `.bss`. The loader maps one copy
 //! per Instance and maps it again when a new model binds, so every Instance
@@ -24,12 +24,13 @@
 
 pub mod adapt;
 pub mod draft;
+pub mod join;
 pub mod pcie;
 
 use core::cell::UnsafeCell;
 use modelos_policy_abi::{
     Context, Counters, Drafts, Placement, Swaps, Tier, HOOK_DRAFT, HOOK_PLACEMENT, HOOK_ROUTE,
-    HOOK_TIER, OK, SWAPS,
+    HOOK_TIER, HOOK_JOIN, OK, SWAPS,
 };
 
 #[cfg(not(test))]
@@ -42,10 +43,9 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 #[no_mangle]
 pub static mos_policy_version: u32 = modelos_policy_abi::VERSION;
 
-/// The hooks this object serves. It leaves the Join bank and the plan to
-/// the mechanism, so a round fills neither.
+/// The hooks this object serves; the mechanism retains admission sizing.
 #[no_mangle]
-pub static mos_policy_hooks: u32 = HOOK_PLACEMENT | HOOK_TIER | HOOK_DRAFT | HOOK_ROUTE;
+pub static mos_policy_hooks: u32 = HOOK_PLACEMENT | HOOK_TIER | HOOK_DRAFT | HOOK_ROUTE | HOOK_JOIN;
 
 /// What the object keeps between rounds: `PcieAuto` and the windows it has
 /// read, the decode windows the adaptive tier has counted, and the draft
@@ -83,6 +83,11 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
         };
         context.placement_out =
             state.place(context.placement, context.counters, context.link, swaps);
+    }
+    if context.hooks & HOOK_JOIN != 0 {
+        if let Some(table) = unsafe { context.join.as_mut() } {
+            join::publish(table);
+        }
     }
     if context.hooks & HOOK_DRAFT != 0 {
         if let Some(drafts) = unsafe { context.drafts.as_mut() } {

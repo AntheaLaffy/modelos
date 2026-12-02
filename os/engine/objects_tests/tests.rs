@@ -676,7 +676,10 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
             .expect("the built sample loads"),
     );
     joined.attach_policy(object).unwrap();
-    // Safety: the attachment ran its round, and no Flight is in progress.
+    joined.admit(admission(1, 1), &[1]).unwrap();
+    assert!(joined.submit_step().unwrap());
+    assert_eq!(joined.poll_step(&mut [None; 4]), Ok(Some(1)));
+    // Safety: the Step drained; preparation consumed the loaded policy's table.
     unsafe {
         let bank = joined.engine.model().unwrap().join_policy().unwrap();
         for layer in 0..2 {
@@ -710,6 +713,39 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     );
     plain.attach_policy(object).unwrap();
     assert!(plain.engine.model().unwrap().join_policy().is_none());
+}
+
+#[test]
+fn the_default_loaded_join_publishes_once_before_step_preparation() {
+    let model = host::gpu(false, Some((2, 4, &[(0, 1), (1, 3)])));
+    let knobs = model.1;
+    let bounds = Envelope { host: 64, device: 64, max_batch: 4, ..envelope(4) };
+    let mut joined = load_instance(image(bounds), model, Policy::Deadline).unwrap();
+    let mut request = admission(1, 1);
+    request.output = 2;
+    let handle = joined.admit(request, &[1]).unwrap();
+    assert_eq!(knobs.join_reads.get(), 0);
+    assert!(joined.submit_step().unwrap());
+    let expected = [2, 0, 2, 2, 2, 2, 2, 0];
+    assert_eq!(*knobs.join_at_prepare.borrow(), expected);
+    assert_eq!(knobs.join_reads.get(), 1);
+    for _ in 0..3 {
+        let bank = joined.engine.model().unwrap().join_policy().unwrap();
+        for layer in 0..2 {
+            let table = unsafe { bank.layer(layer) };
+            assert_eq!(table.strategy, crate::model::join::Strategy::Probe);
+            for key in 0..4 {
+                assert_eq!(table.target(key).unwrap() as u32, expected[(layer * 4 + key) as usize]);
+            }
+        }
+    }
+    assert_eq!(knobs.join_reads.get(), 1, "layer reads never rebuild the dictionary");
+    assert_eq!(joined.poll_step(&mut [None; 4]), Ok(Some(1)));
+    assert_eq!(knobs.join_reads.get(), 1, "completion does not republish a second split");
+    joined.acknowledge(1, handle, 1).unwrap();
+    assert!(joined.submit_step().unwrap());
+    assert_eq!(knobs.join_reads.get(), 2, "one publication for the next Step");
+    assert_eq!(joined.poll_step(&mut [None; 4]), Ok(Some(1)));
 }
 
 /// The Step baseline: the first Step sets it, a shorter Step takes it at

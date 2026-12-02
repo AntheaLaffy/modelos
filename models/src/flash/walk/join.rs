@@ -126,7 +126,6 @@ mod tests {
         let keys = [2, 0, 2, 1, 0, 3];
         let mut strategy = [Strategy::Probe as u32; 2];
         let mut split = [Target::Cpu as u32; 8];
-        let published = core::cell::UnsafeCell::new(0);
         let mut pointers = [0; 6];
         let mut starts = [0; 7];
         let mut dst = [0; 6];
@@ -139,7 +138,6 @@ mod tests {
             2, 4,
             core::slice::from_raw_parts(strategy.as_ptr().cast(), 2),
             core::slice::from_raw_parts(split.as_ptr().cast(), 8),
-            &published,
         ) };
         unsafe {
             bank.publish(&[Strategy::Probe as u32; 2], &[2,1,0,2, 2,1,0,2], 4).unwrap();

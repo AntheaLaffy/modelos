@@ -154,6 +154,10 @@ fn drive_observe<'a>(
                 &mut scheduled,
                 &mut out,
                 &mut ready,
+                &mut modelos_core::engine::policy::loaded::Policy::new(
+                    modelos_core::engine::policy::loaded::DEFAULT,
+                ).unwrap(),
+                &modelos_core::engine::policy::loaded::Inputs::default(),
             ),
             Ok((scheduled.len(), false))
         );
@@ -942,6 +946,10 @@ pub fn drive_prefill_replays<'a>(
                 &mut [work],
                 &mut output,
                 &mut ready,
+                &mut modelos_core::engine::policy::loaded::Policy::new(
+                    modelos_core::engine::policy::loaded::DEFAULT,
+                ).unwrap(),
+                &modelos_core::engine::policy::loaded::Inputs::default(),
             ),
             Ok((1, false))
         );

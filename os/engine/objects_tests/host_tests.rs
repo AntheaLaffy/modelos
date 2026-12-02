@@ -28,6 +28,8 @@ pub(crate) struct Knobs {
     pub cap: Cell<u32>,
     pub committed: Cell<Option<(Work, u32)>>,
     pub committed_reads: Cell<u32>,
+    pub join_reads: Cell<u32>,
+    pub join_at_prepare: RefCell<Vec<u32>>,
     /// Every Step's phase and its rows as (request, position).
     pub steps: RefCell<Vec<(Phase, Vec<(u32, u32)>)>>,
     /// The tokens the model's state codec says a request has consumed when a
@@ -71,7 +73,6 @@ struct Join {
     entries: u32,
     strategy: Vec<UnsafeCell<u32>>,
     targets: Vec<UnsafeCell<u32>>,
-    published: UnsafeCell<u32>,
     resident: Vec<bool>,
 }
 struct Host {
@@ -226,20 +227,20 @@ impl Runtime<'static> for Host {
                 join.entries,
                 &join.strategy,
                 &join.targets,
-                &join.published,
             ))
         }
     }
-    fn join_source(&self, layer: u32, key: u32) -> Result<crate::model::join::Eligibility> {
-        let join = self.join.as_ref().ok_or(Error::Invalid)?;
-        if layer >= join.layers || key >= join.entries {
-            return Err(Error::Invalid);
+    fn read_join(&self, out: &mut crate::engine::policy::abi::Join, _: &[Work]) -> Result<()> {
+        let join = self.join.as_ref().unwrap();
+        self.knobs.join_reads.set(self.knobs.join_reads.get() + 1);
+        for layer in 0..join.layers {
+            for key in 0..join.entries {
+                let resident = join.resident[(layer * join.entries + key) as usize];
+                crate::engine::policy::abi::Join::set_fact(&mut out.resident, layer, key, resident);
+                crate::engine::policy::abi::Join::set_fact(&mut out.probe, layer, key, resident);
+            }
         }
-        let resident = join.resident[(layer * join.entries + key) as usize];
-        Ok(crate::model::join::Eligibility {
-            resident,
-            probe: resident,
-        })
+        Ok(())
     }
     fn prepare(
         &mut self,
@@ -249,6 +250,10 @@ impl Runtime<'static> for Host {
         nodes: &mut [Node<'static>],
         _: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'static>>,
     ) -> Result<usize> {
+        if let Some(join) = &self.join {
+            *self.knobs.join_at_prepare.borrow_mut() = join.targets.iter()
+                .map(|cell| unsafe { cell.get().read() }).collect();
+        }
         if let Some(error) = self.knobs.fail_prepare.get() {
             return Err(error);
         }
@@ -327,7 +332,6 @@ pub(crate) fn binding(
             entries,
             strategy: (0..layers).map(|_| UnsafeCell::new(0)).collect(),
             targets: (0..cells).map(|_| UnsafeCell::new(0)).collect(),
-            published: UnsafeCell::new(0),
             resident: facts,
         }
     });

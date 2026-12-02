@@ -608,7 +608,7 @@ impl<'a> Gpu<'a> {
     }
 
     /// Compile and post the owner's current work, consuming its actual planned slot.
-    pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
+    pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work], policy: &mut crate::engine::policy::loaded::Policy, inputs: &crate::engine::policy::loaded::Inputs) -> Result<bool> {
         // Once an idle owner tries this plan, every early failure must give
         // back its unposted slot. An outstanding Step can still defer it.
         let reserved = self.planned_slot.take();
@@ -628,6 +628,7 @@ impl<'a> Gpu<'a> {
             native.normalize(rows, self.quantum)?;
         }
         let batch: &'a [Work] = rows;
+        policy.join(&**native, batch, self.table, inputs)?;
         if let (Some(intent), Some(slot)) = (plan, reserved) {
             let id = StepId::reserve_after(previous_serial)?;
             let serial = id.get();

@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -308,8 +308,13 @@ pub struct Join {
     /// Whether a warm RAM-tier copy of (layer, key) has a retained GPU
     /// alias now.
     pub probe: [u8; JOIN_BITS],
-    /// The policy sets this to 1 to publish its tables; 0 leaves the
-    /// mechanism's own writer selected.
+    /// The next Program's PCIe share and available source staging entries.
+    pub pcie: u32,
+    pub room: u32,
+    /// Pending adaptive destinations, in the owner's retained priority order.
+    pub priority: [Swap; SWAPS],
+    pub priority_len: u32,
+    /// The policy sets this to 1 to publish its tables; 0 keeps the last table.
     pub publish: u32,
 }
 impl Join {

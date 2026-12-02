@@ -54,7 +54,6 @@ pub enum HostBuffer {
     OperandMappings,
     JoinStrategy,
     JoinTable,
-    JoinPublished,
     StateCounts,
     Tokens,
     /// Recording scratch, the prompt worker and independent E-9 Work/bounds.
@@ -82,7 +81,7 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 3],
-    host: [Span; 28],
+    host: [Span; 27],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -153,7 +152,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 28];
+        let mut host = [Span::default(); 27];
         // The shared COPY device also runs the full state prelude.
         let copy_bytes = modelos_core::model::activation::PreparationLayout::worker_copy_bytes(
             super::MAX_COPIES,
@@ -196,7 +195,6 @@ impl CompositionLayout {
             ]),
             u64::from(g.layers) * 4,
             bytes(&[u64::from(g.layers), u64::from(g.experts), 4]),
-            4,
             bytes(&[
                 state_rows,
                 u64::from(model.live().slots.count),
@@ -357,9 +355,6 @@ impl<'a> Composition<'a> {
                         .cast::<UnsafeCell<u32>>(),
                     layout.layers as usize * layout.experts as usize,
                 ),
-                &*self
-                    .host_pointer(HostBuffer::JoinPublished)
-                    .cast::<UnsafeCell<u32>>(),
             )
         }
     }
