@@ -478,50 +478,38 @@ fn counts(counts: crate::memory::access::AccessCounts) -> abi::Counts {
 /// observation and every retained state-view row.
 ///
 /// Both are read-only and optional. The rows are copied into ABI records
-/// here, once per round, because a model's counters are Rust cells rather
-/// than an array a policy may read: the policy sees values, never the
-/// mechanism's owns them, and a row names the exact Object/version it
-/// was reported for.
+/// into retained storage once per round, because a model's counters are Rust
+/// cells rather than an array a policy may read. Each row names the exact
+/// Object/version it was reported for.
 #[derive(Default)]
 pub(crate) struct Inputs {
     pub kv: Option<abi::KvRow>,
     /// Every row the model published, in its own order.
-    pub states: alloc::boxed::Box<[abi::StateRow]>,
+    pub states: alloc::vec::Vec<abi::StateRow>,
 }
 
 impl Inputs {
     /// Read what the Instance's engine kept for a between-Steps round.
-    pub(crate) fn of(kv: Option<crate::memory::access::Usage>, states: Option<crate::memory::access::StateCounters<'_>>) -> Self {
-        let kv = kv.map(|usage| {
-            abi::KvRow {
+    pub(crate) fn refresh(&mut self, kv: Option<crate::memory::access::Usage>, states: Option<crate::memory::access::StateCounters<'_>>) {
+        self.kv = kv.map(|usage| abi::KvRow {
+            object_namespace: usage.object.namespace,
+            object_slot: usage.object.slot,
+            version: usage.version,
+            counts: counts(usage.counts),
+        });
+        self.states.clear();
+        if let Some(rows) = states {
+            self.states.extend(rows.observations().map(|usage| abi::StateRow {
                 object_namespace: usage.object.namespace,
                 object_slot: usage.object.slot,
                 version: usage.version,
+                offset: usage.offset,
+                bytes: usage.bytes,
+                bank: usage.bank,
+                role: usage.role,
+                layer: usage.layer,
                 counts: counts(usage.counts),
-            }
-        });
-        let states: alloc::vec::Vec<abi::StateRow> = match states {
-            Some(rows) => rows
-                .observations()
-                .map(|usage| {
-                    abi::StateRow {
-                        object_namespace: usage.object.namespace,
-                        object_slot: usage.object.slot,
-                        version: usage.version,
-                        offset: usage.offset,
-                        bytes: usage.bytes,
-                        bank: usage.bank,
-                        role: usage.role,
-                        layer: usage.layer,
-                        counts: counts(usage.counts),
-                    }
-                })
-                .collect(),
-            None => alloc::vec::Vec::new(),
-        };
-        Self {
-            kv,
-            states: states.into_boxed_slice(),
+            }));
         }
     }
 }

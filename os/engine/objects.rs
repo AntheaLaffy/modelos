@@ -579,6 +579,7 @@ pub struct Instance<'a> {
     /// between Steps and answers the route and plan hooks; nothing of it
     /// runs on a token path.
     pub(crate) loaded: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
+    policy_inputs: crate::engine::policy::loaded::Inputs,
     requests: Table<Option<Request>>,
     cursor: usize,
     last_phase: Option<Phase>,
@@ -716,6 +717,7 @@ impl<'a> Instance<'a> {
         core::ptr::addr_of_mut!((*storage).costs).write(crate::engine::policy::Costs::default());
         core::ptr::addr_of_mut!((*storage).placement).write(policy.placement());
         core::ptr::addr_of_mut!((*storage).loaded).write(loaded);
+        core::ptr::addr_of_mut!((*storage).policy_inputs).write(Default::default());
         core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
         core::ptr::addr_of_mut!((*storage).last_phase).write(None);
@@ -1042,7 +1044,8 @@ impl<'a> Instance<'a> {
         // policy hooks, never a pin or a placement grant.
         let native = self.engine.native.as_ref();
         let counters = native.and_then(|native| native.placement_counters()).unwrap_or_default();
-        let inputs = crate::engine::policy::loaded::Inputs::of(
+        let inputs = &mut self.policy_inputs;
+        inputs.refresh(
             native.and_then(|native| native.seen.kv),
             native.and_then(|native| native.state_counts()),
         );
@@ -1061,14 +1064,14 @@ impl<'a> Instance<'a> {
             counters,
             link,
             native.map(|native| &**native),
-            &inputs,
+            inputs,
             join,
         ) {
             self.placement = next;
             self.engine.set_placement(next);
         }
         if let Some(native) = self.engine.native.as_mut() {
-            self.loaded.draft(&mut **native, &inputs);
+            self.loaded.draft(&mut **native, inputs);
         }
     }
     /// Park a drained Instance while retaining its existing memory/channels.

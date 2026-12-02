@@ -127,7 +127,7 @@ fn the_models_counter_inputs_cross_the_abi_boundary() {
             counts: abi::Counts::default(),
         });
     }
-    inputs.states = states.into_boxed_slice();
+    inputs.states = states;
     let next = policy
         .place(
             crate::engine::policy::abi::Placement::NONE,
@@ -144,6 +144,13 @@ fn the_models_counter_inputs_cross_the_abi_boundary() {
     let mut drafts = drafts();
     run_drafts(&mut policy, &mut drafts, &inputs);
     assert_eq!(drafts.history_len, 15);
+
+    let retained = inputs.states.as_ptr();
+    inputs.refresh(None, None);
+    assert_eq!(inputs.states.as_ptr(), retained);
+    assert_eq!(policy.place(crate::engine::policy::abi::Placement::NONE,
+        Default::default(), 0, None, &inputs, None), Some(sample_table()),
+        "unbinding clears the previous model's counter inputs");
 }
 
 #[test]
