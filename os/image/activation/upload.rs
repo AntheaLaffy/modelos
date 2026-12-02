@@ -1369,4 +1369,37 @@ mod pressure_tests {
     }
 
 
+    #[test]
+    fn device_parts_round_up_to_the_large_page_and_refuse_overflow() {
+        assert_eq!(Upload::aligned_device_bytes(1, 0).unwrap(), [LARGE, 0]);
+        assert_eq!(Upload::aligned_device_bytes(LARGE, LARGE + 1).unwrap(), [LARGE, 2 * LARGE]);
+        assert_eq!(Upload::aligned_device_bytes(0, u64::MAX), Err(Error::Capacity));
+    }
+
+    #[test]
+    fn parts_go_to_vram_while_the_share_leaves_room_and_to_ram_after() {
+        let (a, b) = (4 * LARGE, 2 * LARGE);
+        // No share: no cap.
+        assert_eq!(Upload::part_tiers([a, b], 0), [Tier::Vram, Tier::Vram]);
+        // The share holds both, exactly.
+        assert_eq!(Upload::part_tiers([a, b], a + b), [Tier::Vram, Tier::Vram]);
+        // The second part no longer fits in what the first leaves.
+        assert_eq!(Upload::part_tiers([a, b], a + b - 1), [Tier::Vram, Tier::Ram]);
+        // A part too big for the share goes to RAM and holds none of it, so a smaller one after it still fits.
+        assert_eq!(Upload::part_tiers([a, b], b), [Tier::Ram, Tier::Vram]);
+        assert_eq!(Upload::part_tiers([a, b], b - 1), [Tier::Ram, Tier::Ram]);
+    }
+
+    #[test]
+    fn only_a_reclaimable_shortage_runs_the_reclaim() {
+        assert_eq!(Admission::Fits.tier(), None);
+        assert_eq!(Admission::Reclaim(Tier::Vram).tier(), Some(Tier::Vram));
+        assert_eq!(Admission::Retain(Tier::Ram).tier(), Some(Tier::Ram));
+        assert!(Admission::Reclaim(Tier::Vram).reclaim(|tier| tier == Tier::Vram));
+        assert!(!Admission::Reclaim(Tier::Vram).reclaim(|_| false));
+        assert!(!Admission::Retain(Tier::Vram).reclaim(|_| panic!("a retained shortage is not reclaimed")));
+        assert!(!Admission::Fits.reclaim(|_| panic!("a fit needs no reclaim")));
+    }
+
+
 }
