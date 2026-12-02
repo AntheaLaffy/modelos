@@ -126,14 +126,16 @@ impl<'image> Model<'image, Hybrid<'image>> {
         } else {
             Some(wave.scratch.get(Buffer::MtpTarget)?)
         };
-        let history_count = if wave.inputs.verification.is_some() {
+        let history_count = if histories.is_none() { 0 } else if wave.inputs.verification.is_some() {
             work.iter().map(|w| w.count as usize).sum()
         } else {
             work.len()
         };
         let patch_state = !copies.is_empty() && wave.inputs.verification.is_some();
         let mut state_copies = 0;
+        let mut convolution = 0;
         let mut clear_count = 0;
+        let mut head_copies = 0;
         let mut record = |sequence: &mut Sequence<'s>, command: Step<'_, (u32, Op)>, op: &str| -> Result<()> {
             let history = if let Step::Copy { source, .. } = command {
                 histories.is_some_and(|range| range.address() <= source && source - range.address() < range.bytes())
@@ -151,7 +153,21 @@ impl<'image> Model<'image, Hybrid<'image>> {
                 copies[1 + clear_count + history_count + state_copies].write(copied.unwrap());
                 state_copies += 1;
             }
+            if op == "sample" && !copies.is_empty() && matches!(command, Step::Copy { source, .. }
+                if wave.scratch.get(Buffer::Hidden)?.address() <= source
+                    && source - wave.scratch.get(Buffer::Hidden)?.address() < wave.scratch.get(Buffer::Hidden)?.bytes()) {
+                copies[copy_count + state_copies + head_copies].write(copied.unwrap());
+                head_copies += 1;
+            }
             if let Step::Kernel { role: (_, op), .. } = command {
+                if patch_state && op == super::Op::Convolution {
+                    let index = convolution % history_count;
+                    let request = work.iter().scan(0, |end, w| { *end += w.count as usize; Some(*end) })
+                        .position(|end| index < end).unwrap();
+                    sequence.argument(64, (1 + crate::qwen3::execution::mtp::ARGUMENTS * work.len() + index) as u16,
+                        wave.inputs.gdn_indices.address() + request as u64 * 4)?;
+                    convolution += 1;
+                }
                 if op == super::Op::ArgMax {
                     sequence.argument(crate::qwen3::native::model::ARGMAX_OUTPUT_OFFSET, 0, readback.address())?;
                 }
@@ -171,6 +187,6 @@ impl<'image> Model<'image, Hybrid<'image>> {
                 wave.lower(op, layer, o, &mut |command| record(sequence, command, op))
             })
         })?;
-        Ok(copy_count + state_copies)
+        Ok(copy_count + state_copies + head_copies)
     }
 }

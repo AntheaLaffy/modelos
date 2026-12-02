@@ -93,11 +93,14 @@ SAVE; RESTORE projects a fresh target's own private slot addresses. The Engine
 now wires these ports to its original RAM transfer/Step and radix service.
 Physical RAM reuse and disk tier remain separately qualified in job records.
 
-MTP promotion, metadata selection and draft token/hidden handoff are recorded
-in the same GPU Program. The Step freezes metadata for each accepted length
-and retains each Request's draft outputs in separate banks. Original PyTorch
-BF16 index-select copies metadata storage and the low int32 word of an int64
-sample through its original source row stride. One CPU peer accepts the target
-samples and publishes logical-column and physical recurrent-slot indices;
-all drafts then run without another peer or owner round trip. The Step slot
-owns both flags and every payload. It reserves no worker COPY channel.
+MTP acceptance, promotion, metadata selection and draft token/hidden handoff
+run in the same GPU Program and retire at its one fence. The Step owns every
+metadata snapshot and output bank. Its argument table binds Request state,
+convolution row indices, sample ranges and metadata banks; COPY ports bind
+hidden transfers and sampled prompt tails. Changing the row distribution
+within the same target/draft shape reuses the recording. Draft kernels retain
+the allocated padded shape while query tables keep their real live rows and
+padded StoreKV indices remain sink zero. Prompt chunk/launch dimensions still
+select distinct shapes. The actual 27B Image fixture compares fresh recordings
+and retained replay byte for byte in both Step slots; it emulates GPU/MMU and
+establishes no device performance result.

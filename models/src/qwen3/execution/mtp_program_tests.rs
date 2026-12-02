@@ -261,3 +261,142 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     drop(bound);
 
 }
+
+#[test]
+#[ignore = "sole 27B Image; compares fresh recording and retained replay, GPU/MMU emulated"]
+fn verification_row_distributions_share_the_original_recording() {
+    for (phase, prompt, a, b) in [(Phase::Decode, 2, [2, 3], [3, 2]),
+        (Phase::Prefill, 8, [2, 3], [3, 2]), (Phase::Prefill, 8, [2, 5], [3, 4]),
+        (Phase::Prefill, 32, [17, 18], [18, 17])] {
+        let cases = [(0, a), (1, b), (0, b), (1, a)];
+        let replayed = row_distributions(&cases, phase, prompt);
+        assert!(replayed.iter().all(|r| r.0 == replayed[0].0), "{phase:?}, {a:?}/{b:?}");
+        for (case, replay) in cases.into_iter().zip(replayed) {
+            let fresh = row_distributions(&[case], phase, prompt).pop().unwrap();
+            let differences = replay.1.chunks_exact(4).zip(fresh.1.chunks_exact(4)).enumerate()
+                .filter(|(_, (a,b))| a != b).map(|(i,(a,b))| (i*4, u32::from_le_bytes(a.try_into().unwrap()), u32::from_le_bytes(b.try_into().unwrap())))
+                .take(32).collect::<Vec<_>>();
+            assert!(differences.is_empty(), "descriptor differences for {phase:?} {case:?}: {differences:?}");
+            let differences = replay.2.iter().zip(&fresh.2).enumerate().filter(|(_, (a,b))| a != b).take(32).collect::<Vec<_>>();
+            assert!(differences.is_empty(), "COPY/release differences for {phase:?} {case:?}: {differences:?}");
+        }
+    }
+}
+fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> Vec<(u64, Vec<u8>, Vec<u32>)> {
+    let image = paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin");
+    let (header, directory, payload_bytes) = support::current(image.to_str().unwrap());
+    let directory = header.bind(&directory).unwrap();
+    let mut owner = support::Owner::new();
+    let weights = owner.map(0x100000000, header.weights().bytes);
+    let rotary = owner.map(0x1000000000, header.rotary().bytes);
+    let parts = [MappedPart { more: &[], source: header.weights(), mapping: &weights },
+        MappedPart { more: &[], source: header.rotary(), mapping: &rotary }];
+    let model = qwen::binding::Model::bind_hybrid_inline(NativeBinding::new(directory, &parts)).unwrap();
+    let payload = ProgramPayload::new(header.programs(), &payload_bytes).unwrap();
+    let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
+        .filter(|p| !p.function_only).collect();
+    let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
+    let mut code = Vec::new();
+    let mut templates = Vec::new();
+    let mut max_local = 16;
+    let mut address = 0x8000000000;
+    for source in &sources {
+        let module = gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();
+        let resources = gpu::entry::requirements(module, core::str::from_utf8(source.entry).unwrap()).unwrap();
+        max_local = max_local.max(resources.local_bytes.div_ceil(16) * 16);
+        templates.push(vec![0; resources.constant0_bytes]);
+        let map = owner.map(address, module.image_bytes().unwrap() as u64);
+        address += map.bytes().next_multiple_of(2 << 20);
+        code.push(map);
+    }
+    let frame = owner.map_in(Tier::Ram, 0x4000000000, 4 << 20);
+    let entries: Vec<_> = sources.iter().zip(&code).zip(&mut templates).map(|((&source, code), template)| unsafe {
+        Entry::after_module_upload(source, payload, code, template, frame.virtual_address(), &windows).unwrap()
+    }).collect();
+    let registry = Registry { entries: &entries, functions: &[] };
+    let local_map = owner.map(0x6000000000, LocalStorage::requirements(max_local, 512).unwrap().1);
+    let local = LocalStorage { address: local_map.virtual_address(), bytes: local_map.bytes(), bytes_per_thread: max_local, tpc_slots: 512 };
+    let geometry = qwen3_5::state::Layout::for_tokens(model.schema(), 256).unwrap();
+    let backing = KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 256, 1).unwrap();
+    let mut pool = KvPool::<{ modelos_core::platform::objects::RANGES }>::from_backing(backing).unwrap();
+    let state = owner.map_object(pool.object(), 0x2000000000);
+    let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 256).unwrap();
+    let metadata_map = owner.map_in(Tier::Ram, 0x3000000000, metadata_layout.bytes());
+    let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state));
+    let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
+    let layers: Vec<_> = (0..model.schema().facts().layers).map(|i| model.layer(i).unwrap()).collect();
+    let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
+        257, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();
+    let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize).unwrap();
+    let input_map = owner.map_in(Tier::Ram, 0xc000000000, input_layout.bytes as u64);
+    let mut input_cpu = vec![0u64; input_layout.bytes.div_ceil(8)];
+    let mut source = unsafe { memory::PoolSource::after_pool_init(&mut owner.memory, &mut pool) };
+    let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&input_map), &mut input_cpu,
+        model.schema().facts().sequence, model.schema().facts().batch as usize, &mut source) }.unwrap();
+    let work = Work { handle: modelos_core::Handle { slot: 0 }, request: 1, position: 2, count: 1, token: 100 };
+    let words = (1..=prompt).collect::<Vec<_>>();
+    inputs.reserve(Work { position: 0, count: prompt, ..work }, &words, 64).unwrap();
+    let sibling = Work { handle: modelos_core::Handle { slot: 1 }, request: 2, ..work };
+    inputs.reserve(Work { position: 0, count: prompt, ..sibling }, &words, 64).unwrap();
+    inputs.set_speculation(sibling, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
+    inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
+    let state_layout = model.state_layout(256).unwrap();
+    let layout = model.preparation_layout(qwen::arch::HYBRID_DECODE_CLASS, state_layout,
+        registry.largest_constant_bank().unwrap()).unwrap().unwrap();
+    assert_eq!(layout.worker_copy_max, 0);
+    let preparation_map = owner.map_in(Tier::Ram, 0xf100000000, preparation::capacity(layout));
+    let alignment = preparation::alignment(layout);
+    let mut preparation_cpu = vec![0u8; preparation_map.bytes() as usize + alignment];
+    let base = (preparation_cpu.as_mut_ptr() as usize + alignment - 1) & !(alignment - 1);
+    let (handoff, _, _, _) = unsafe { preparation::handoff(layout, &preparation_map, &mut preparation_cpu) };
+    let preparation = crate::activation::preparation::Preparation::<Geometry>::new(preparation_map.object(), handoff).unwrap();
+    let mut mappings: Vec<_> = code.iter().collect();
+    mappings.extend([&weights, &rotary, &frame, &local_map, &state, &metadata_map, &workspace, &input_map, &preparation_map]);
+    let mut fifo = [0u64; 4];
+    let mut userd = [0u32; 36];
+    let mut bell = [0u32; 37];
+    let mut pending = [Pending::FREE; 4];
+    let mut flights = [execution::Flight::FREE; 4];
+    let channel = unsafe { Channel::inherit_engine(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
+        userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
+        memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
+    let binding = unsafe { super::super::Binding::after_hybrid_activation(channel, 37, &mut flights, &model,
+        rounds, registry, windows, local, &mappings, inputs, &preparation) };
+    let mut native = binding;
+
+    let original = [work, sibling];
+    let mut result = Vec::new();
+    let limits = [0, 1, 2].map(|pass| PassLimit { pass, physical_rows: 128, query_work: u64::MAX, per_request_rows: 128 });
+    let mut planner = Planner::new(16, 6).unwrap();
+    let batches = cases.iter().map(|(_, counts)| core::array::from_fn::<_, 2, _>(|i| Work {
+        position: if phase == Phase::Prefill { prompt - counts[i] } else { 2 }, ..original[i] })).collect::<Vec<_>>();
+    for (&(requested_slot, counts), batch) in cases.iter().zip(&batches) {
+        let ready = batch.map(|w| ReadyRequest { key: RequestKey { session: 1, request: w.request, handle: w.handle },
+            ready_tokens: 1, proposals: 2 });
+        let demands = ready.iter().zip(counts).flat_map(|(r, count)| [0, 1, 2].map(|pass|
+            PassDemand { request: r.key, pass, target_rows: if pass == 2 { 1 } else { count }, target_query_work: u64::from(count) })).collect::<Vec<_>>();
+        let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
+        let slot = preparation.slots().reserve().unwrap();
+        let areas = slot.storage();
+        let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
+            TokenBudget { round: StepRound::Slots, useful_tokens: 2, passes: &limits, batch_slots: 16 }).unwrap();
+        assert_eq!(intent.target_rows(work.handle, work.request), Ok(counts[0]));
+        assert_eq!(intent.target_rows(sibling.handle, sibling.request), Ok(counts[1]));
+        let mut step = native.prepare_hybrid_program(phase,
+            modelos_core::step::Step::open(StepId::reserve_after(9001).unwrap().get(), batch).unwrap(), (intent, slot)).unwrap();
+        let descriptors = unsafe { core::slice::from_raw_parts(
+            (base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
+            areas.descriptor_source.unwrap().bytes() as usize) }.to_vec();
+        let push = unsafe { core::slice::from_raw_parts(
+            (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,
+            areas.push.bytes() as usize / 4) }.to_vec();
+        step.cancel();
+        unsafe { step.poll(&mut []) }.unwrap();
+        assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
+        let bound = step.retire().ok().unwrap().unwrap();
+        result.push((bound.key().program, descriptors, push));
+        drop(bound);
+        drop(held);
+    }
+    result
+}

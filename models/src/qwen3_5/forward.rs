@@ -413,7 +413,7 @@ impl Wave<'_, '_> {
             "sample" if s.layout().is_prompt() => {
                 let sequences = prompt.map_or(1, |(plan, _)| plan.shape().sequences);
                 let tails = (0..sequences).map(|i| {
-                    prompt.map_or(self.inputs.summary.rows - 1, |(plan, _)| plan.last_row(i))
+                    prompt.map_or_else(|| self.inputs.requests[0].tokens - 1, |(plan, _)| plan.last_row(i))
                 });
                 prompt::gather_head(self.model, s, tails, &mut *sink)?;
                 self.sample_hidden(&s.sample()?, s.get(B::HeadHidden)?, sink)

@@ -98,6 +98,9 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         let (draft, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, r.work[0].count) }.unwrap();
         assert_eq!((input.position, input.count), (4, keep));
         assert_eq!(draft.scratch.rows(), 16);
+        assert_eq!(draft.inputs.summary.rows, 16);
+        assert_eq!(word(draft.inputs.tables.query_indptr, 1, 4), u64::from(keep));
+        for row in keep as usize..16 { assert_eq!(word(draft.inputs.store_indices, row, 8), 0); }
         assert_eq!(draft.scratch.get(Buffer::Hidden).unwrap().address(), retained_hidden);
         let Round::Draft { ids, .. } = draft.round else { panic!("draft") };
         for row in 0..keep as usize {

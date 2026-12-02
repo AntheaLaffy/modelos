@@ -141,8 +141,11 @@ impl<'a> Rounds<'a> {
         // tables select this Step's live split-K work without patching QMDs.
         if draft.is_some() {
             let tile = self.model.compiled()?.attention(true)?.1;
+            // The retained draft shape is padded once. Query tables and
+            // sink StoreKV indices still contain only the accepted live rows.
+            wave.inputs.summary.rows = wave.scratch.rows();
             wave.inputs.summary.blocks =
-                (work[0].count * (f.query_heads / f.kv_heads)).div_ceil(tile);
+                (wave.scratch.rows() * (f.query_heads / f.kv_heads)).div_ceil(tile);
         } else if wave.inputs.summary.partition {
             let tile = self
                 .model

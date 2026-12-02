@@ -16,7 +16,7 @@ use modelos_core::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Geometry {
     Dense(model::ForwardConfig, bool),
-    Hybrid(u32, [u64; 16]),
+    Hybrid(u32, [u64; 16], Option<(u32, u32)>),
 }
 
 #[cfg(test)]
