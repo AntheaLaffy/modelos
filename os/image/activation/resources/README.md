@@ -16,6 +16,8 @@ depth and KV tail references. Construction carries those exact offsets and copy
 capacity into preparation instead of computing them again. Initial copies use
 the descriptor count actually emitted. All six RAM backings allocate directly
 from the same Requirements that admission consumed.
+Typed CPU aliases use the packed layout's offsets, element counts and alignment.
+Empty regions keep their existing empty slice representation.
 The fenced initialization publishes its first Version directly; publication
 has no allocation failure or separate Result wrapper.
 Resources calculates that geometry once, after selecting the retained KV's

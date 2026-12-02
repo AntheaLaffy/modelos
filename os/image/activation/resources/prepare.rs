@@ -240,16 +240,9 @@ unsafe fn alias<T>(
     if region.bytes == 0 {
         return Ok(core::slice::from_raw_parts_mut(ptr::NonNull::<T>::dangling().as_ptr(), 0));
     }
-    if region.bytes % mem::size_of::<T>() as u64 != 0 {
-        return Err(Error::Invalid);
-    }
-    let backing = ram.get_mut(region.backing as usize).ok_or(Error::Invalid)?.as_mut().ok_or(Error::State)?;
+    let backing = ram[region.backing as usize].as_mut().ok_or(Error::State)?;
     let mut region = backing.slice_mut(region.offset, region.bytes);
-    let pointer = region.cpu_mut().cast::<T>();
-    if pointer as usize & (mem::align_of::<T>() - 1) != 0 {
-        return Err(Error::Invalid);
-    }
-    Ok(core::slice::from_raw_parts_mut(pointer, region.bytes() as usize / mem::size_of::<T>()))
+    Ok(core::slice::from_raw_parts_mut(region.cpu_mut().cast(), region.bytes() as usize / mem::size_of::<T>()))
 }
 
 #[cfg(test)]
@@ -316,18 +309,32 @@ mod tests {
     }
 
     #[test]
-    fn alias_accepts_an_empty_region_and_refuses_a_partial_element() {
+    fn alias_borrows_packed_typed_regions_and_keeps_empty_regions() {
         let mut ram = [const { None }; PREPARE_BACKINGS];
-        let empty = unsafe { alias::<u32>(region(0, 0, 0), &mut ram) };
-        assert!(empty.is_ok());
-        assert!(matches!(
-            unsafe { alias::<u32>(region(0, 0, 6), &mut ram) },
-            Err(Error::Invalid)
-        ));
-        assert!(matches!(
-            unsafe { alias::<u32>(region(PREPARE_BACKINGS as u8, 0, 8), &mut ram) },
-            Err(Error::Invalid)
-        ));
+        assert!(unsafe { alias::<u32>(region(0, 0, 0), &mut ram) }.unwrap().is_empty());
+        let requirements = PrepareRequirements::from_layout(crate::model::PreparationLayout {
+            template_descriptors: core::alloc::Layout::array::<u8>(3).unwrap(),
+            template_push: core::alloc::Layout::array::<u32>(3).unwrap(),
+            template_relocations: core::alloc::Layout::array::<RelocationSlot>(0).unwrap(),
+            slots: [None, None],
+            worker_copy_max: 0,
+        }).unwrap();
+        let (_pool, mut owner) = with_ram(4096);
+        owner.requirements = requirements;
+        let base = owner.ram[0].as_ref().unwrap().pointer();
+        unsafe { ptr::write_bytes(base, 0xAA, 4096) };
+        let handoff = unsafe { owner.handoff() }.unwrap();
+        assert_eq!(handoff.template.descriptors.len(), 3);
+        assert_eq!(handoff.template.push_words.len(), 3);
+        assert!(handoff.template.relocations.is_empty());
+        assert_eq!(handoff.template.descriptors.as_ptr(), base.cast_const());
+        assert_eq!(handoff.template.push_words.as_ptr() as usize, base as usize + 4);
+        handoff.template.descriptors.fill(0x11);
+        handoff.template.push_words.fill(0x22334455);
+        let bytes = unsafe { core::slice::from_raw_parts(base, 4096) };
+        assert_eq!(&bytes[..4], &[0x11, 0x11, 0x11, 0xAA]);
+        assert_eq!(&bytes[4..8], &0x22334455u32.to_ne_bytes());
+        assert!(bytes[16..].iter().all(|&byte| byte == 0xAA));
     }
 
     #[test]
