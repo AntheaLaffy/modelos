@@ -61,3 +61,11 @@ regions and fenced mappings; its former raw-address descriptor encoder is gone.
 Its retained RAM, map retirement, original 2 MiB serial CAB5 copies and exact
 Step publication stay owned here. The import-only GPU checkpoint facade keeps
 existing model bindings on the same Mapping types; it is no second state mover.
+
+Preparation Mapping records occupy the same fixed metadata allocation array as
+the other Resources records. Moving Resources into Retained keeps those records
+at their charged addresses; retirement drains preparation before freeing the
+metadata. The fixed VRAM floor counts its preparation records once alongside
+code, tensors and shader-local memory. Qwen and Flash share the slot geometry
+declaration in `models::activation::preparation`; Flash declares its existing
+single-slot template arena through that same layout.

@@ -21,7 +21,7 @@ use core::{mem, ptr};
 pub(super) struct PrepareBackings {
     requirements: PrepareRequirements,
     ram: [Option<MemoryRegion<CoherentRam>>; PREPARE_BACKINGS],
-    allocations: [Allocation; PREPARE_BACKINGS],
+    allocations: &'static mut [Allocation; PREPARE_BACKINGS],
     map: SlotStep,
     relocations_initialized: bool,
 }
@@ -33,14 +33,16 @@ impl PrepareBackings {
     ///
     /// # Safety
     /// The serialized Image owner and its live Space. No Mapping user exists.
+    /// `allocations` is initialized in the same pinned metadata through retirement.
     pub(super) unsafe fn allocate(
         requirements: PrepareRequirements,
         space: &mut Space<'_>,
+        allocations: &'static mut [Allocation; PREPARE_BACKINGS],
     ) -> core::result::Result<(Self, [Option<Object>; PREPARE_BACKINGS]), (Error, Self)> {
         let mut this = Self {
             requirements,
             ram: [const { None }; PREPARE_BACKINGS],
-            allocations: core::array::from_fn(|_| Allocation::new()),
+            allocations,
             map: SlotStep::default(),
             relocations_initialized: false,
         };
@@ -136,11 +138,6 @@ impl PrepareBackings {
                 .map_or(ptr::null(), |mapped| mapped.mapping() as *const _)
         });
         let requirements = self.requirements;
-        let range = |region: RegionRequirement| {
-            crate::memory::state::transfer::MappedRange::new(
-                &*mappings[region.backing as usize], region.offset, region.bytes,
-            )
-        };
         let mut slots = [None, None];
         for (out, declared) in slots.iter_mut().zip(requirements.slots) {
             let Some(declared) = declared else {
@@ -148,13 +145,13 @@ impl PrepareBackings {
             };
             *out = Some(PreparationSlot {
                 storage: SlotStorage {
-                    rows: range(declared.rows),
-                    descriptor_source: mapped_range(declared.descriptor_source, &mappings)?,
-                    descriptors: range(declared.descriptors),
-                    push: range(declared.push),
-                    readback: range(declared.readback),
-                    signal: range(declared.signal),
-                    extra: mapped_range(declared.extra, &mappings)?,
+                    rows: mapped_range(declared.rows, &mappings),
+                    descriptor_source: (declared.descriptor_source.bytes != 0).then(|| mapped_range(declared.descriptor_source, &mappings)),
+                    descriptors: mapped_range(declared.descriptors, &mappings),
+                    push: mapped_range(declared.push, &mappings),
+                    readback: mapped_range(declared.readback, &mappings),
+                    signal: mapped_range(declared.signal, &mappings),
+                    extra: (declared.extra.bytes != 0).then(|| mapped_range(declared.extra, &mappings)),
                 },
                 rows: alias(declared.rows, &mut self.ram)?,
                 descriptor_source: alias(declared.descriptor_source, &mut self.ram)?,
@@ -224,18 +221,10 @@ impl PrepareBackings {
 unsafe fn mapped_range<'a>(
     region: RegionRequirement,
     mappings: &[*const crate::gpu::page_tables::Mapping; PREPARE_BACKINGS],
-) -> Result<Option<crate::memory::state::transfer::MappedRange<'a>>> {
-    if region.bytes == 0 {
-        return Ok(None);
-    }
-    let mapping = *mappings
-        .get(region.backing as usize)
-        .ok_or(Error::Invalid)?;
-    Ok(Some(crate::memory::state::transfer::MappedRange::new(
-        &*mapping,
-        region.offset,
-        region.bytes,
-    )))
+) -> crate::memory::state::transfer::MappedRange<'a> {
+    crate::memory::state::transfer::MappedRange::new(
+        &*mappings[region.backing as usize], region.offset, region.bytes,
+    )
 }
 
 unsafe fn alias<T>(
@@ -273,7 +262,7 @@ mod tests {
         PrepareBackings {
             requirements,
             ram: [const { None }; PREPARE_BACKINGS],
-            allocations: core::array::from_fn(|_| Allocation::new()),
+            allocations: alloc::boxed::Box::leak(alloc::boxed::Box::new(core::array::from_fn(|_| Allocation::new()))),
             map: SlotStep::default(),
             relocations_initialized: false,
         }
@@ -285,6 +274,14 @@ mod tests {
             ask: Ask::from((4096, 4096)),
             held: None,
         })
+    }
+
+    #[test]
+    fn moving_preparation_keeps_the_original_mapping_slots() {
+        let original = owner(requirements([None, None]));
+        let slots = original.allocations.as_ptr();
+        let moved = alloc::boxed::Box::new(original);
+        assert_eq!(moved.allocations.as_ptr(), slots);
     }
 
     #[test]
@@ -304,13 +301,20 @@ mod tests {
     }
 
     #[test]
-    fn absent_regions_need_no_mapping() {
-        let mappings = [ptr::null(); PREPARE_BACKINGS];
-        assert!(unsafe { mapped_range(region(0, 0, 0), &mappings) }.unwrap().is_none());
-        assert!(matches!(
-            unsafe { mapped_range(region(PREPARE_BACKINGS as u8, 0, 64), &mappings) },
-            Err(Error::Invalid)
-        ));
+    fn fenced_regions_keep_empty_tables_and_their_original_backing() {
+        let mut memory = crate::model::program::test_support::Owner::new();
+        let ram = memory.map_in(Tier::Ram, 0x400000000, 4096);
+        let device = memory.map(0x500000000, 4096);
+        let mappings = [&ram as *const _, &device as *const _];
+        let empty = unsafe { mapped_range(RegionRequirement::default(), &mappings) };
+        assert_eq!(empty.bytes(), 0);
+        assert_eq!(empty.mapping().object(), ram.object());
+        let descriptors = unsafe { mapped_range(region(1, 256, 512), &mappings) };
+        assert_eq!(descriptors.address(), device.virtual_address() + 256);
+        assert_eq!(descriptors.bytes(), 512);
+        assert_eq!(descriptors.mapping().object(), device.object());
+        memory.retire(device);
+        memory.retire(ram);
     }
 
     #[test]

@@ -949,7 +949,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         match self.live()? {
             Live::Hybrid(m) => m.preparation_layout(shape, state, bank),
             Live::Dense(_) if shape != common::arch::DENSE_SAMPLE_CLASS => Ok(None),
-            Live::Dense(m) => qwen::activation::preparation_layout(
+            Live::Dense(m) => crate::activation::preparation::preparation_layout(
                 m.native_staging_layout_for_bank(bank)
                     .map_err(|_| Error::Invalid)?,
                 state.metadata_bytes,

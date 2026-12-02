@@ -6,24 +6,64 @@
 //! moving this adapter does not create a self-reference.
 extern crate alloc;
 use alloc::vec::Vec;
-use core::cell::UnsafeCell;
+use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
     gpu::{
         self,
         entry::DriverWindows,
         launch::LocalStorage,
         program::{
-            CopySlot, RecordedProgram, RelocationSlot, Storage,
+            CopySlot, RecordedProgram, RelocationSlot, StagingLayout, Storage,
             TemplateStorage, Timing,
         },
     },
     memory::state::transfer::MappedRange,
     model::{
         program::{install, BindingSlots, InstalledProgram, SlotLease},
-        PreparationHandoff, PreparationSlot, PREPARATION_SLOTS,
+        PreparationHandoff, PreparationLayout, PreparationSlot, PreparationSlotLayout, PREPARATION_SLOTS,
     },
     Error, Result,
 };
+
+fn region(bytes: u64, alignment: usize) -> Result<Layout> {
+    let bytes = usize::try_from(bytes).map_err(|_| Error::Capacity)?;
+    Layout::from_size_align(bytes, alignment).map_err(|_| Error::Capacity)
+}
+
+/// Fixed Program geometry for one architecture-declared recording. The caller
+/// supplies the exact row-table capacity; physical coallocation, tiers and
+/// retained Objects remain properties of the activation owner.
+pub(crate) fn preparation_layout(
+    staging: StagingLayout,
+    row_bytes: u64,
+    output_rows: u32,
+    extra_bytes: u64,
+) -> Result<PreparationLayout> {
+    let extra_bytes = extra_bytes.max(StepStorage::new::<()>(1).bytes as u64);
+    let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
+    let push_words = u64::try_from(staging.push_words).map_err(|_| Error::Capacity)?;
+    let push = push_words * 4;
+    let relocation_count = staging.relocation_slots().map_err(|_| Error::Capacity)? + 1;
+    let relocations =
+        Layout::array::<RelocationSlot>(relocation_count).map_err(|_| Error::Capacity)?;
+    let slot = PreparationSlotLayout {
+        rows: region(row_bytes, 16)?,
+        descriptor_source: region(descriptors, 256)?,
+        descriptors: region(descriptors, 256)?,
+        push: region(push, 4)?,
+        readback: region(u64::from(output_rows) * 8, 8)?,
+        signal: region(4, 4)?,
+        relocations: relocations,
+        extra: region(extra_bytes, 16)?,
+    };
+    Ok(PreparationLayout {
+        template_descriptors: region(descriptors, 256)?,
+        template_push: region(push, 4)?,
+        template_relocations: relocations,
+        slots: [Some(slot), Some(slot)],
+        worker_copy_max: 0,
+    })
+}
 
 /// Stable owner frame for one charged fixed-Program preparation.
 ///
@@ -235,5 +275,41 @@ pub(crate) fn retention_error(error: gpu::Error) -> Error {
         | gpu::Error::Unsupported
         | gpu::Error::Missing
         | gpu::Error::Arguments => Error::Invalid,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dense_prepare_geometry_has_separate_template_and_two_complete_slots() {
+        let staging = StagingLayout {
+            descriptors: 12_288,
+            push_words: 4_096,
+            kernels: 64,
+        };
+        let layout = preparation_layout(staging, 65_536, 16, Timing::BYTES).unwrap();
+        let relocation_bytes = u64::try_from(
+            Layout::array::<RelocationSlot>(staging.relocation_slots().unwrap() + 1)
+                .unwrap()
+                .size(),
+        )
+        .unwrap();
+
+        assert_eq!(layout.template_descriptors, region(12_288, 256).unwrap());
+        assert_eq!(layout.template_push, region(16_384, 4).unwrap());
+        assert_eq!(layout.template_relocations.size() as u64, relocation_bytes);
+        let first = layout.slots[0].unwrap();
+        let second = layout.slots[1].unwrap();
+        assert_eq!(first, second);
+        assert_eq!(first.rows, region(65_536, 16).unwrap());
+        assert_eq!(first.descriptor_source, region(12_288, 256).unwrap());
+        assert_eq!(first.descriptors, region(12_288, 256).unwrap());
+        assert_eq!(first.push, region(16_384, 4).unwrap());
+        assert_eq!(first.readback, region(128, 8).unwrap());
+        assert_eq!(first.signal, region(4, 4).unwrap());
+        assert_eq!(first.relocations.size() as u64, relocation_bytes);
+        assert_eq!(first.extra, region(112, 16).unwrap());
     }
 }

@@ -96,7 +96,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
         let extra = crate::qwen3::execution::mtp::Flight::layout(true).bytes
             + ports * (size_of::<modelos_core::gpu::program::CopyOperands>() + size_of::<modelos_core::gpu::program::CopySlot>())
             + (crate::qwen3::execution::mtp::ARGUMENTS * batch as usize + crate::qwen::arch::MTP_TARGET_ROWS as usize) * size_of::<u64>();
-        let layout = crate::qwen3::execution::activation::preparation_layout(
+        let layout = crate::activation::preparation::preparation_layout(
             self.mtp_program_staging_layout_for_bank(bank).map_err(invalid)?,
             state.metadata_bytes,
             crate::qwen3::execution::mtp::Flight::readback_cells(state.metadata_bytes)?,

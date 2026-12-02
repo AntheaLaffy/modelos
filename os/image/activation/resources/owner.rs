@@ -90,7 +90,7 @@ impl Metadata {
     fn new(retained: usize, entries: usize, functions: usize,
            copies: usize, experts: bool) -> Result<Self> {
         let regions = [
-            (SLOTS, size_of::<Allocation>(), align_of::<Allocation>()),
+            (SLOTS + PREPARE_BACKINGS, size_of::<Allocation>(), align_of::<Allocation>()),
             (retained, size_of::<&Mapping>(), align_of::<&Mapping>()),
             (entries, size_of::<Entry>(), align_of::<Entry>()),
             (functions, size_of::<Function>(), align_of::<Function>()),
@@ -1182,7 +1182,7 @@ impl<'c> Resources<'c> {
         if metadata.experts {
             self.held_experts = base.add(held_experts).cast();
         }
-        for i in 0..SLOTS {
+        for i in 0..SLOTS + PREPARE_BACKINGS {
             self.slots.add(i).write(Allocation::new());
         }
         for i in 0..self.copy_capacity {
@@ -1312,7 +1312,7 @@ impl<'c> Resources<'c> {
             slot.reservation = Some(space.reserve_object(id, align).map_err(|_| Error::Capacity)?);
         }
         if let Some(requirements) = self.requirements.prepare() {
-            match prepare::PrepareBackings::allocate(requirements, space) {
+            match prepare::PrepareBackings::allocate(requirements, space, &mut *self.slots.add(SLOTS).cast()) {
                 Ok((owner, objects)) => {
                     self.prepare_backings = Some(owner);
                     self.requirements
@@ -2161,7 +2161,8 @@ impl<'c> Resources<'c> {
                         .iter()
                         .chain(self.tensors)
                         .map(|mapping| mapping.object())
-                        .chain(self.metadata.as_ref().map(|buffer| buffer.object())),
+                        .chain(self.prepare_backings.iter().flat_map(|_|
+                            (SLOTS..SLOTS + PREPARE_BACKINGS).filter_map(|index| (*self.slots.add(index)).id))),
                     (0..SLOTS).map(|index| (*self.slots.add(index)).id),
                 )
             })

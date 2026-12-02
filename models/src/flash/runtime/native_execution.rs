@@ -49,31 +49,25 @@ impl NativeExecutionLayout {
     pub(crate) fn preparation_layout(
         model: &Model<'_>, staging: gpu::program::StagingLayout,
     ) -> Result<modelos_core::model::PreparationLayout> {
-        use modelos_core::model::{PreparationLayout, PreparationSlotLayout};
-        let native_kernels = ((MAX_WINDOW + 64) * model.experts().layers() as usize)
-            .min(staging.kernels);
+        use modelos_core::gpu::program::{RelocationSlot, Timing};
+        let native_kernels = ((MAX_WINDOW + 64) * model.experts().layers() as usize).min(staging.kernels);
         let native_bytes = staging.descriptors / staging.kernels * native_kernels;
+        let shapes = 3 + usize::from(model.composed_draft_declared()?);
         let sites = staging.relocation_slots().map_err(|_| Error::Capacity)?
             + 3 * super::super::walk::MAX_LAYERS;
-        let shapes = 3 + usize::from(model.composed_draft_declared()?);
-        let descriptors = Layout::from_size_align(staging.descriptors + native_bytes * (shapes - 1), 256)
+        let mut layout = crate::activation::preparation::preparation_layout(staging, 0, 0, Timing::BYTES)?;
+        layout.template_descriptors = Layout::from_size_align(staging.descriptors + native_bytes * (shapes - 1), 256)
             .map_err(|_| Error::Capacity)?;
-        let push = array::<u32>((staging.push_words * shapes) as u64)?;
-        Ok(PreparationLayout {
-            template_descriptors: descriptors,
-            template_push: push,
-            template_relocations: array::<gpu::program::RelocationSlot>((sites * shapes) as u64)?,
-            slots: [Some(PreparationSlotLayout {
-                // Flash's row tables and outputs remain in its model frame.
-                rows: array::<u8>(0)?, readback: array::<i64>(0)?,
-                descriptor_source: descriptors, descriptors, push,
-                signal: array::<u32>(1)?,
-                relocations: array::<gpu::program::RelocationSlot>(sites as u64)?,
-                extra: Layout::from_size_align(gpu::program::Timing::BYTES as usize, 16)
-                    .map_err(|_| Error::Capacity)?,
-            }), None],
-            worker_copy_max: 0,
-        })
+        layout.template_push = array::<u32>((staging.push_words * shapes) as u64)?;
+        layout.template_relocations = array::<RelocationSlot>((sites * shapes) as u64)?;
+        let slot = layout.slots[0].as_mut().unwrap();
+        slot.descriptors = layout.template_descriptors;
+        slot.descriptor_source = slot.descriptors;
+        slot.push = layout.template_push;
+        slot.relocations = array::<RelocationSlot>(sites as u64)?;
+        slot.extra = Layout::from_size_align(Timing::BYTES as usize, 16).map_err(|_| Error::Capacity)?;
+        layout.slots[1] = None;
+        Ok(layout)
     }
     pub fn new(model: &Model<'_>, composition: CompositionLayout) -> Result<Self> {
         let capacity = if model.image().graphs.captured() {
