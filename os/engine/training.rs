@@ -306,14 +306,6 @@ impl<'job, 'graph, 'dev, const P: usize, const O: usize, const R: usize>
         }
         Ok(status)
     }
-    /// Updates whose Ops fenced.
-    pub fn fenced_updates(&self) -> u64 {
-        self.job.fenced_updates()
-    }
-    /// True once any Round ended other than `Complete`.
-    pub fn failed(&self) -> bool {
-        self.job.failed()
-    }
 }
 impl<'graph, const P: usize, const O: usize, const R: usize>
     Training<'_, 'graph, '_, P, O, R>

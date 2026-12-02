@@ -202,9 +202,9 @@ fn the_owner_loop_posts_and_drains_a_training_round() {
             assert_eq!(training.post(1).unwrap(), 0);
             assert!(!training.in_flight(), "the completion drained the Step");
             assert_eq!(training.finish().unwrap(), Status::Complete);
-            assert_eq!(training.fenced_updates(), 1);
         }
     }
+    assert_eq!(job.fenced_updates(), 1);
     let gradient_was_freed = memory.stats(Tier::Ram).allocated_bytes;
     assert_eq!(
         gradient_was_freed,
