@@ -3,7 +3,9 @@
 The module admits immutable model-disk directories and their original Program,
 tensor, state and text descriptions. Native headers and Graph directories are
 borrowed checked data, not model readiness. GraphLoads describes exact bank
-loads without running a device or owning a second activation loop.
+loads without running a device or owning a second activation loop. Directory
+views keep original file offsets over the retained suffix, so model metadata
+and module access do not require a RAM mirror of streamed weight banks.
 
 Graph directories also retain architecture declaration records, independently
 of captured command templates. `Directory::architecture` bounds each requested

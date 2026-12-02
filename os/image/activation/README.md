@@ -1,6 +1,8 @@
 # Image activation
 
-`Activation::open` owns the selected Image reader and metadata. Body, Upload,
+`Activation::open` owns the selected Image reader and metadata. Graph admission
+reads its locator and directory before the retained metadata/module suffix;
+disposable weight payloads stay on disk for Body's bounded stream. Body, Upload,
 Code, Resources and Acceptance retain that Image and Instance through the
 original DiskDevice/Move, MMU and GPU Steps. Failures retain their exact owners;
 no timeout grants release or reset.

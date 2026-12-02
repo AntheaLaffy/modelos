@@ -508,13 +508,11 @@ impl Body {
     }
     /// The original program container for either Image format.
     pub fn program_payload(&self) -> Result<ProgramPayload<'static>> {
-        let input = self.input_bytes()?;
-        let source = if self.is_native() {
-            self.source(NativePart::Programs)
+        if self.is_native() {
+            ProgramPayload::new(self.source(NativePart::Programs), self.part(NativePart::Programs)?.bytes())
         } else {
-            FileRange { offset: 0, bytes: input.len() as u64 }
-        };
-        ProgramPayload::new(source, input).map_err(|_| Error::Invalid)
+            self.directory().program_payload()
+        }.map_err(|_| Error::Invalid)
     }
     /// Logical Instance registered at the one metadata handoff. Identity is
     /// retained on failure; it never supplies a resource or Ready capability.
@@ -690,14 +688,6 @@ impl Body {
     /// Return the original reader and the next Step id after its backing retired.
     pub(crate) fn into_parts(self, next: u64) -> (SourceDisk, u64) {
         (self.disk, next)
-    }
-    /// The program container's own bytes, which Code parses as modules.
-    pub fn input_bytes(&self) -> Result<&'static [u8]> {
-        if self.is_native() {
-            Ok(self.part(NativePart::Programs)?.bytes())
-        } else {
-            Ok(self.directory().input())
-        }
     }
 }
 

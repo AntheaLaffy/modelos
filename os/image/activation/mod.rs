@@ -32,6 +32,7 @@ pub(crate) fn region(at: usize, count: usize, bytes: usize, alignment: usize) ->
 enum Phase {
     Header,
     Directory,
+    Payload,
     Done,
     Taken,
 }
@@ -295,10 +296,8 @@ impl Activation {
         // through the same lanes a weight disk has.
         let reader = (*self.state).reader.as_ref().ok_or(Error::State)?;
         (*self.state).disk = Some(SourceDisk::whole(reader, extents, capacity)?);
-        // A native Image's header is one page at the part's start and names
-        // its directory. A graph Image is a `MOSFLS01` container whose
-        // directory is located from the END of the part, so the whole part is
-        // what its parser admits; the part extent is kept for that phase.
+        // A native header names its directory; a graph Image's final sector
+        // names it. Read metadata before the initializer's streamed payload.
         if graph {
             (*self.state).part = Some(FileRange {
                 offset: part_base,
@@ -307,8 +306,8 @@ impl Activation {
         }
         (*self.state).segment = Some(source);
         self.start_read(FileRange {
-            offset: part_base,
-            bytes: if graph { bytes } else { 4096 },
+            offset: part_base + if graph { bytes.checked_sub(512).ok_or(Error::Invalid)? } else { 0 },
+            bytes: if graph { 512 } else { 4096 },
         })
     }
     unsafe fn start_read(&mut self, source: FileRange) -> Result<()> {
@@ -386,13 +385,12 @@ impl Activation {
                     .map_err(|_| Error::Invalid)?
                     .bytes;
                 state.header_buffer = buffer;
-                if state.part.is_some() {
-                    let directory =
-                        crate::image::Directory::parse(bytes).map_err(|_| Error::Invalid)?;
-                    self.factory.graph_layout(&directory)?;
-                    state.graph = Some(directory);
-                    state.phase = Phase::Done;
-                    return Ok(true);
+                if let Some(part) = state.part {
+                    let range = crate::image::Directory::directory_range(bytes, part.bytes)
+                        .map_err(|_| Error::Invalid)?;
+                    state.phase = Phase::Directory;
+                    self.start_read(FileRange { offset: part.offset + range.offset, bytes: range.bytes })?;
+                    return Ok(false);
                 }
                 let header = NativeHeader::parse(bytes, capacity).map_err(|_| Error::Invalid)?;
                 let directory = header.directory();
@@ -401,7 +399,25 @@ impl Activation {
                 self.start_read(directory)?;
                 Ok(false)
             }
-            Phase::Directory => {
+            Phase::Directory | Phase::Payload => {
+                state.directory_buffer = buffer;
+                if let Some(part) = state.part {
+                    let directory = crate::image::Directory::from_suffix(bytes, part.bytes)
+                        .map_err(|_| Error::Invalid)?;
+                    if state.phase == Phase::Directory {
+                        let range = directory.retained_range().map_err(|_| Error::Invalid)?;
+                        if range.bytes > bytes.len() as u64 {
+                            retirement::buffer(&mut state.directory_buffer)?;
+                            state.phase = Phase::Payload;
+                            self.start_read(FileRange { offset: part.offset + range.offset, bytes: range.bytes })?;
+                            return Ok(false);
+                        }
+                    }
+                    self.factory.graph_layout(&directory)?;
+                    state.graph = Some(directory);
+                    state.phase = Phase::Done;
+                    return Ok(true);
+                }
                 // `bytes` points into this buffer: bind from it before the
                 // buffer moves into the retained owner.
                 let directory = state
@@ -410,7 +426,6 @@ impl Activation {
                     .bind(bytes)
                     .map_err(|_| Error::Invalid)?;
                 self.factory.native_layout(&directory)?;
-                state.directory_buffer = buffer;
                 state.directory = Some(directory);
                 state.phase = Phase::Done;
                 Ok(true)
@@ -459,6 +474,7 @@ impl Activation {
         match unsafe { (*self.state).phase } {
             Phase::Header => "header",
             Phase::Directory => "directory",
+            Phase::Payload => "metadata_payload",
             Phase::Done => "admitted",
             Phase::Taken => "body_handoff",
         }

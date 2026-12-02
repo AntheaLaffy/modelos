@@ -62,7 +62,22 @@ fn the_builds_own_flash_image_is_admitted_body() {
         );
         return;
     };
-    flash::Model::parse(&input).expect("the build's own Flash Image is admitted");
+    let directory = modelos_core::image::Directory::parse(&input).unwrap();
+    let range = directory.retained_range().unwrap();
+    let retained = modelos_core::image::Directory::from_suffix(&input[range.offset as usize..], input.len() as u64).unwrap();
+    let model = flash::Model::from_directory(retained).expect("the retained Flash metadata is admitted");
+    let full = flash::Model::parse(&input).expect("the build's own Flash Image is admitted");
+    assert_eq!(model.facts().key, full.facts().key);
+    for bank in 0..directory.tensors.banks() {
+        let bank = directory.tensors.bank(bank).unwrap();
+        if bank.keep_staging == 0 { continue; }
+        for span in bank.first..bank.first + bank.count {
+            let span = directory.tensors.initialization(span).unwrap();
+            if let modelos_core::image::Initialization::Payload(at) = span.source {
+                assert_eq!(retained.data(at, span.bytes).unwrap(), directory.data(at, span.bytes).unwrap());
+            }
+        }
+    }
     // A single changed byte in the directory's locator is no longer the Image.
     let mut damaged = input.clone();
     let end = damaged.len();

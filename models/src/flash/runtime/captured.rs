@@ -43,9 +43,8 @@ impl Model<'_> {
                             if let modelos_core::image::Initialization::Payload(source) = span.source {
                                 if offset >= span.offset && offset - span.offset <= span.bytes
                                     && bytes <= span.bytes - (offset - span.offset) {
-                                    let at = (source + offset - span.offset) as usize;
-                                    return self.image().input().get(at..at + bytes as usize)
-                                        .ok_or(gpu::Error::Bounds);
+                                    return self.image().data(source + offset - span.offset, bytes)
+                                        .map_err(|_| gpu::Error::Bounds);
                                 }
                             }
                         }

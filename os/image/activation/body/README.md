@@ -35,7 +35,9 @@ While a parked body is being reclaimed, accepted reads continue to be polled;
 the unaccepted target can retry. Fully loaded immutable backings expose actual
 charged bytes and validate their original Object versions before reuse.
 
-Metadata admission still reads the complete graph initializer in
-`activation/mod.rs`; its Directory input and module offsets retain that buffer.
-The bounded Body stream removes its second weight mirror, while total cold-start
-RAM still includes that initializer until metadata admission is separated.
+Metadata admission reads the final sector and directory first, then retains
+only the suffix needed by CPU metadata, retained bank initializers and modules.
+Image offsets remain absolute in Directory and ProgramPayload views. Disposable
+weight and rotary payloads before that suffix stay on disk until Body reads
+them into its two bounded RAM pieces. Flash retains its table and Request reset
+initializers; placement, Copy and MMU retirement use the existing Step path.

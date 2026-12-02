@@ -2,7 +2,7 @@
 //! Initialized Image identity and original Program banks carried by initialized model data.
 //! Every returned table/string borrows that immutable Image through retirement.
 use super::{graphs::Graphs, record, tensors::Tensors};
-use super::{Error, Result};
+use super::{Error, FileRange, Result};
 use core::mem::size_of;
 const ROOT_BYTES: usize = 112;
 const LOCATOR_BYTES: usize = 32;
@@ -73,48 +73,49 @@ pub enum Part {
     Live,
     Experts,
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct TextSource {
-    pub offset: u64,
-    pub bytes: u64,
-}
 /// Checked metadata is independent of transport, allocation and GPU visibility.
 /// Instance publication still requires its initialization and Program fences.
 #[derive(Clone, Copy)]
 pub struct Directory<'a> {
     input: &'a [u8],
+    bytes: u64,
+    directory_offset: u64,
     root: Root,
     directory: &'a [u8],
     name: &'a [u8],
     pub tensors: Tensors<'a>,
     controls: Tensors<'a>,
     pub graphs: Graphs<'a>,
-    text: TextSource,
-    prompt: TextSource,
-    state: TextSource,
-    catalog: TextSource,
-    live: TextSource,
-    experts: TextSource,
+    parts: [FileRange; 6],
 }
 impl<'a> Directory<'a> {
     pub fn parse(input: &'a [u8]) -> Result<Self> {
-        let locator_at = input
-            .len()
-            .checked_sub(LOCATOR_BYTES)
-            .ok_or(Error::Invalid)?;
-        let loc: Locator = record(input, locator_at)?;
+        Self::from_suffix(input, input.len() as u64)
+    }
+    /// Locate the directory from the Image's final sector before reading payload.
+    pub fn directory_range(tail: &[u8], bytes: u64) -> Result<FileRange> {
+        let loc: Locator = record(tail, tail.len().checked_sub(LOCATOR_BYTES).ok_or(Error::Invalid)?)?;
+        let locator_at = bytes.checked_sub(LOCATOR_BYTES as u64).ok_or(Error::Invalid)?;
         if loc.magic != *b"MOSFLEND"
             || loc.version != 1
-            || loc.offset > locator_at as u64
-            || loc.bytes > locator_at as u64 - loc.offset
+            || loc.offset > locator_at
+            || loc.bytes > locator_at - loc.offset
             || loc.bytes < ROOT_BYTES as u64
             || loc.offset & 7 != 0
-            || input.len() & 511 != 0
+            || bytes & 511 != 0
         {
             return Err(Error::Invalid);
         }
-        let directory = &input[loc.offset as usize..(loc.offset + loc.bytes) as usize];
+        Ok(FileRange { offset: loc.offset, bytes: bytes - loc.offset })
+    }
+    /// Parse retained bytes at their original Image offsets. Tensor payloads
+    /// before this suffix remain on disk and are read by the activation Step.
+    pub fn from_suffix(input: &'a [u8], bytes: u64) -> Result<Self> {
+        let input_offset = bytes.checked_sub(input.len() as u64).ok_or(Error::Invalid)?;
+        let range = Self::directory_range(input, bytes)?;
+        let loc: Locator = record(input, input.len() - LOCATOR_BYTES)?;
+        let at = range.offset.checked_sub(input_offset).ok_or(Error::Invalid)? as usize;
+        let directory = input.get(at..at + loc.bytes as usize).ok_or(Error::Invalid)?;
         let r: Root = record(directory, 0)?;
         if r.magic != *b"MOSFLS01" || r.version != 11 {
             return Err(Error::Invalid);
@@ -124,11 +125,11 @@ impl<'a> Directory<'a> {
         let graphs = Graphs::parse(directory, r.graphs)?;
         // One record per part, bounded inside the payload; `aligned` parts
         // are read as u64 words.
-        let part = |at: u32, aligned: bool| -> Result<TextSource> {
+        let part = |at: u32, aligned: bool| -> Result<FileRange> {
             if at == 0 {
-                return Ok(TextSource::default());
+                return Ok(FileRange::default());
             }
-            let part: TextSource = record(directory, at as usize)?;
+            let part: FileRange = record(directory, at as usize)?;
             if part.bytes == 0
                 || aligned && part.offset & 7 != 0
                 || part.offset > r.payload_bytes
@@ -138,25 +139,22 @@ impl<'a> Directory<'a> {
             }
             Ok(part)
         };
-        let state = part(r.state, true)?;
-        let text = part(r.text, false)?;
-        let prompt = part(r.prompt, true)?;
-        let catalog = part(r.catalog, true)?;
         // Live and experts sit inside the directory, up to the next part.
-        let inside = |at: u32, end: u32| -> Result<TextSource> {
+        let inside = |at: u32, end: u32| -> Result<FileRange> {
             if at == 0 {
-                return Ok(TextSource::default());
+                return Ok(FileRange::default());
             }
             if at & 7 != 0 || end <= at {
                 return Err(Error::Invalid);
             }
-            Ok(TextSource {
+            Ok(FileRange {
                 offset: loc.offset + u64::from(at),
                 bytes: u64::from(end - at),
             })
         };
-        let live = inside(r.live, if r.experts == 0 { r.name } else { r.experts })?;
-        let experts = inside(r.experts, r.name)?;
+        let parts = [part(r.state, true)?, part(r.text, false)?, part(r.prompt, true)?,
+            part(r.catalog, true)?, inside(r.live, if r.experts == 0 { r.name } else { r.experts })?,
+            inside(r.experts, r.name)?];
         let strings = directory.get(r.name as usize..).ok_or(Error::Invalid)?;
         let end = strings.iter().position(|&b| b == 0).ok_or(Error::Invalid)?;
         if end == 0 || end + 1 != strings.len() {
@@ -164,18 +162,15 @@ impl<'a> Directory<'a> {
         }
         Ok(Self {
             input,
+            bytes,
+            directory_offset: loc.offset,
             root: r,
             directory,
             name: &strings[..end],
             tensors,
             controls,
             graphs,
-            text,
-            prompt,
-            state,
-            catalog,
-            live,
-            experts,
+            parts,
         })
     }
     pub fn bank(&self, index: u32) -> Result<ProgramBank> {
@@ -208,13 +203,43 @@ impl<'a> Directory<'a> {
         self.root.program_bytes
     }
     pub fn initializer_bytes(&self) -> u64 {
-        self.input.len() as u64
+        self.bytes
     }
-    /// The admitted bytes this directory was parsed from. A graph model's own
-    /// `parse` takes them, so a factory validates the Image the OS admitted
-    /// rather than a second copy of it.
-    pub fn input(&self) -> &'a [u8] {
-        self.input
+    /// Read immutable retained data using its original Image file range.
+    pub fn data(&self, offset: u64, bytes: u64) -> Result<&'a [u8]> {
+        let start = offset.checked_sub(self.bytes - self.input.len() as u64).ok_or(Error::Invalid)?;
+        let end = start.checked_add(bytes).ok_or(Error::Invalid)?;
+        self.input.get(usize::try_from(start).map_err(|_| Error::Invalid)?..
+            usize::try_from(end).map_err(|_| Error::Invalid)?).ok_or(Error::Invalid)
+    }
+    pub fn program_payload(&self) -> Result<super::ProgramPayload<'a>> {
+        super::ProgramPayload::new(FileRange {
+            offset: self.bytes - self.input.len() as u64, bytes: self.input.len() as u64,
+        }, self.input)
+    }
+    /// The CPU metadata, retained bank initializers and module bodies. Other
+    /// bank payloads stay on disk; their RAM copies live only through Copy.
+    pub fn retained_range(&self) -> Result<FileRange> {
+        let mut first = self.directory_offset;
+        for span in self.parts {
+            if span.bytes != 0 { first = first.min(span.offset); }
+        }
+        for tensors in [&self.tensors, &self.controls] {
+            for bank in 0..tensors.banks() {
+                let bank = tensors.bank(bank)?;
+                if bank.keep_staging == 0 { continue; }
+                for span in bank.first..bank.first + bank.count {
+                    if let super::Initialization::Payload(at) = tensors.initialization(span)?.source {
+                        first = first.min(at);
+                    }
+                }
+            }
+        }
+        if let Some(native) = self.native()? {
+            for program in native.programs() { first = first.min(program?.offset); }
+        }
+        let offset = first & !511;
+        Ok(FileRange { offset, bytes: self.bytes - offset })
     }
     /// A declaration graph retained in the Image directory, not GPU commands.
     pub fn architecture(&self, index: u32) -> Result<&'a [u8]> {
@@ -235,7 +260,7 @@ impl<'a> Directory<'a> {
     /// prompt names are at this offset plus their prompt-relative offset;
     /// a constant would only hold for the Image it was measured on.
     pub fn prompt_offset(&self) -> u64 {
-        self.prompt.offset
+        self.parts[Part::Prompt as usize].offset
     }
     /// A native model's own directory, carried as the Live part (its weights and rotary tables are data banks 0 and 1); None for any other Live part.
     pub fn native(&self) -> Result<Option<super::NativeDirectory<'a>>> {
@@ -250,21 +275,11 @@ impl<'a> Directory<'a> {
         .map(Some)
     }
     pub fn part(&self, part: Part) -> Result<Option<&'a [u8]>> {
-        let span = match part {
-            Part::State => self.state,
-            Part::Tokenizer => self.text,
-            Part::Prompt => self.prompt,
-            Part::Catalogue => self.catalog,
-            Part::Live => self.live,
-            Part::Experts => self.experts,
-        };
+        let span = self.parts[part as usize];
         if span.bytes == 0 {
             return Ok(None);
         }
-        let start = usize::try_from(span.offset).map_err(|_| Error::Invalid)?;
-        let end = usize::try_from(span.offset.checked_add(span.bytes).ok_or(Error::Invalid)?)
-            .map_err(|_| Error::Invalid)?;
-        self.input.get(start..end).map(Some).ok_or(Error::Invalid)
+        self.data(span.offset, span.bytes).map(Some)
     }
 }
 #[cfg(test)]
@@ -277,7 +292,7 @@ mod tests {
         assert_eq!(size_of::<Locator>(), LOCATOR_BYTES);
         assert_eq!(size_of::<ProgramBank>(), 24);
         assert_eq!(size_of::<Alias>(), 16);
-        assert_eq!(size_of::<TextSource>(), 16);
+        assert_eq!(size_of::<FileRange>(), 16);
     }
     #[test]
     fn truncated_and_overflowing_directory_ranges_are_rejected() {
@@ -355,6 +370,33 @@ mod tests {
         assert_eq!(directory.part(Part::State).unwrap(), Some(&input[..64]));
         assert_eq!(directory.part(Part::Prompt).unwrap(), None);
         assert_eq!(directory.initializer_bytes(), input.len() as u64);
+    }
+    #[test]
+    fn a_large_image_reads_its_directory_then_only_the_required_suffix() {
+        let base = 32u64 << 30;
+        let mut raw = image(|r, state| {
+            r.payload_bytes = base;
+            state[..8].copy_from_slice(&(base - 512).to_le_bytes());
+        });
+        raw[4584..4592].copy_from_slice(&base.to_le_bytes());
+        let suffix = &raw[4096..];
+        let total = base + suffix.len() as u64;
+        let range = Directory::directory_range(suffix, total).unwrap();
+        assert_eq!((range.offset, range.bytes), (base, 512));
+        let directory = Directory::from_suffix(suffix, total).unwrap();
+        assert!(directory.part(Part::State).is_err());
+        let retained = directory.retained_range().unwrap();
+        assert_eq!((retained.offset, retained.bytes), (base - 512, 1024));
+        let mut loaded = vec![0x6bu8; 512];
+        loaded.extend_from_slice(suffix);
+        let directory = Directory::from_suffix(&loaded, total).unwrap();
+        assert_eq!(directory.part(Part::State).unwrap(), Some(&loaded[..64]));
+        assert_eq!(directory.initializer_bytes(), total);
+        assert!(directory.data(base - 513, 1).is_err());
+        assert!(directory.data(total, 1).is_err());
+        assert!(directory.data(base, u64::MAX).is_err());
+        assert!(Directory::from_suffix(&suffix[8..], total).is_err());
+        assert!(Directory::directory_range(&[0; 31], total).is_err());
     }
     #[test]
     fn a_part_record_outside_the_payload_or_unaligned_is_rejected() {

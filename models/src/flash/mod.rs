@@ -171,19 +171,13 @@ impl<'a> Model<'a> {
     }
     /// The Image bytes every binding's offset is relative to.
     pub fn payload(&self) -> Result<modelos_core::image::ProgramPayload<'a>> {
-        let input = self.image.input();
-        modelos_core::image::ProgramPayload::new(
-            modelos_core::image::FileRange {
-                offset: 0,
-                bytes: input.len() as u64,
-            },
-            input,
-        )
-        .map_err(|_| Error::Invalid)
+        self.image.program_payload().map_err(|_| Error::Invalid)
     }
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        use modelos_core::image::{Directory, Part};
-        let image = Directory::parse(data).map_err(|_| Error::Invalid)?;
+        Self::from_directory(modelos_core::image::Directory::parse(data).map_err(|_| Error::Invalid)?)
+    }
+    pub fn from_directory(image: modelos_core::image::Directory<'a>) -> Result<Self> {
+        use modelos_core::image::Part;
         let prompt = Prompt::parse(
             image
                 .part(Part::Prompt)

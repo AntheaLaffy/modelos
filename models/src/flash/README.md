@@ -234,3 +234,7 @@ and ngram hashing remain covered by host tests.
 Coherent seq/flag CPU aliases are bound once with Live ports and retained
 in the native execution frame; prompt and window preparation reset those
 same aliases. All address resolution uses the OS retained Mapping view.
+
+The activation factory consumes the admitted Directory directly. Immutable
+initializer and module reads use its original file offsets over retained data;
+Flash's tables and Request reset payloads remain resident under `keep_staging`.

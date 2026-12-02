@@ -21,9 +21,8 @@ pub(super) fn reset_spans(model: &Model<'_>, bank: u32,
                 let lo = canonical.max(base + span.offset);
                 let hi = (canonical + bytes).min(base + span.offset + span.bytes);
                 if lo < hi {
-                    let source = (source + lo - base - span.offset) as usize;
-                    let data = model.image().input().get(source..source + (hi - lo) as usize)
-                        .ok_or(Error::Invalid)?;
+                    let data = model.image().data(source + lo - base - span.offset, hi - lo)
+                        .map_err(|_| Error::Invalid)?;
                     emit(selected + lo - canonical, hi - lo, Some(data))?;
                 }
             }

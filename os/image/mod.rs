@@ -505,7 +505,8 @@ pub struct NativeHeader {
     raw: ModelHeader,
     directory: Locator,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FileRange {
     pub offset: u64,
     pub bytes: u64,

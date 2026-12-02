@@ -706,7 +706,7 @@ impl modelos_core::model::Factory for Models {
         if directory.native().map_err(|_| Error::Invalid)?.is_some() {
             return Ok(Layout::new::<Context<'static>>());
         }
-        flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
+        flash::Model::from_directory(*directory).map_err(|_| Error::Invalid)?;
         Ok(Layout::new::<FlashContext<'static>>())
     }
     /// Bind the Flash model into the charged context frame.
@@ -724,7 +724,7 @@ impl modelos_core::model::Factory for Models {
         if let Some(native) = directory.native().map_err(|_| Error::Invalid)? {
             return bind_context(NativeBinding::new(native, &[]), storage);
         }
-        let model = flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
+        let model = flash::Model::from_directory(*directory).map_err(|_| Error::Invalid)?;
         let architecture = modelos_core::model::graph::Graph::parse(model.architecture(0)?)?;
         let state_contract = state_contract(true, model.composed_draft_declared()?);
         let execution_rows = model.execution_rows();

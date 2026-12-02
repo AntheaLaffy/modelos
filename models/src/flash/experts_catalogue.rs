@@ -197,12 +197,8 @@ impl super::Model<'_> {
         let modelos_core::image::Initialization::Payload(at) = span.source else {
             return Err(Error::Invalid);
         };
-        let start = usize::try_from(at + (offset - span.offset)).map_err(|_| Error::Invalid)?;
-        let table = self
-            .image()
-            .input()
-            .get(start..start + entries as usize * 4)
-            .ok_or(Error::Invalid)?;
+        let table = self.image().data(at + offset - span.offset, entries * 4)
+            .map_err(|_| Error::Invalid)?;
         let mut named = 0u32;
         for (entry, word) in table.chunks_exact(4).enumerate() {
             let slot = i32::from_le_bytes(word.try_into().unwrap());

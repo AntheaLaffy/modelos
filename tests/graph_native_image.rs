@@ -3,7 +3,7 @@
 //! factory binds the model from the Live part before any bank is mapped, and
 //! the layout queries the owner makes at that point answer.
 use modelos_core::{image::Directory, model::Factory};
-use std::path::PathBuf;
+use std::{io::{Read, Seek, SeekFrom}, path::PathBuf};
 
 fn staged() -> Option<PathBuf> {
     let path = std::env::var_os("MODELOS_GRAPH_NATIVE_IMAGE")
@@ -24,8 +24,28 @@ fn a_native_model_binds_from_a_graph_directory_before_its_banks_are_mapped() {
 
 fn bind() {
     let Some(path) = staged() else { return };
-    let bytes = std::fs::read(path).unwrap();
-    let directory = Directory::parse(&bytes).unwrap();
+    let mut file = std::fs::File::open(path).unwrap();
+    let total = file.metadata().unwrap().len();
+    file.seek(SeekFrom::End(-512)).unwrap();
+    let mut tail = [0; 512];
+    file.read_exact(&mut tail).unwrap();
+    let range = Directory::directory_range(&tail, total).unwrap();
+    file.seek(SeekFrom::Start(range.offset)).unwrap();
+    let mut metadata = vec![0; range.bytes as usize];
+    file.read_exact(&mut metadata).unwrap();
+    let directory = Directory::from_suffix(&metadata, total).unwrap();
+    let retained = directory.retained_range().unwrap();
+    assert!(retained.bytes < 200 << 20, "no weight or rotary mirror in metadata");
+    assert!(retained.offset > directory.tensors.extent(1).unwrap().offset);
+    file.seek(SeekFrom::Start(retained.offset)).unwrap();
+    let mut bytes = vec![0; retained.bytes as usize];
+    file.read_exact(&mut bytes).unwrap();
+    let directory = Directory::from_suffix(&bytes, total).unwrap();
+    assert_eq!(directory.initializer_bytes(), total);
+    assert!(directory.data(directory.tensors.extent(0).unwrap().offset, 1).is_err());
+    let payload = directory.program_payload().unwrap();
+    println!("initializer_bytes={total} directory_bytes={} retained_bytes={} retained_offset={}",
+        range.bytes, retained.bytes, retained.offset);
     let native = directory.native().unwrap().expect("native directory in the Live part");
     let factory = &modelos_models::activation::FACTORY;
     let layout = factory.graph_layout(&directory).unwrap();
@@ -54,6 +74,9 @@ fn bind() {
     assert_eq!(model.kernel_bindings(Some(&mut listed)).unwrap(), count);
     for (got, want) in listed.iter().zip(native.programs()) {
         assert_eq!(*got, want.unwrap());
+        let module = payload.module(*got).unwrap();
+        assert_eq!(&module[..4], b"\x7fELF");
+        modelos_core::gpu::Cubin::parse(module).unwrap();
     }
     assert!(model.state_layout().is_ok());
 }
