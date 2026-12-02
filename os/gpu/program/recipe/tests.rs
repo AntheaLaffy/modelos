@@ -55,16 +55,38 @@ fn selector(text: &[u8], candidates: &[(u32, i64)]) -> Vec<u32> {
     out
 }
 
+/// A stage of inputs a and b and one operand. Registers: 0 and 1 are the
+/// inputs, 2 the operand, 3 the constant 0 and 4 the constant 1. It runs the
+/// first entry on (a, b) and the operand, copies b bytes from the operand to
+/// itself and runs a launch whose condition is false.
+fn stage() -> Vec<u32> {
+    let mut out = std::vec![0, 2, 2, 1, 2, 0, 3];
+    [0, 1].iter().for_each(|value| wide(&mut out, *value));
+    out.extend([12, 0, 4, 3, 0, 2, 1, 0, 0, 1, 2, 0]);
+    out.extend([12, 2, 4, 0, 0, 1, 2, 0, 1, 2, 2, 0]);
+    out.extend([12, 0, 3, 3, 0, 2, 1, 0, 0, 1, 2, 0]);
+    for input in [b"a", b"b"] {
+        out.push(1);
+        name(&mut out, input);
+    }
+    name(&mut out, b"go");
+    out[0] = out.len() as u32;
+    out
+}
+
 fn record() -> Vec<u8> {
     let entries = [entry(b"first", 0, &[10]), entry(b"second", 0, &[1])];
     let frames = frame();
     let selectors = selector(b"pick", &[(7, 10), (9, 3)]);
+    let stages = stage();
     let entries_at = 7 + frames.len();
     let selectors_at = entries_at + entries.iter().map(Vec::len).sum::<usize>();
     let mut words = std::vec![0, 0, 1, 2, 1, entries_at as u32, selectors_at as u32];
     words.extend(&frames);
     entries.iter().for_each(|item| words.extend(item));
     words.extend(&selectors);
+    words.push(1);
+    words.extend(&stages);
     let mut bytes = b"MOSRCP01".to_vec();
     bytes.extend(words[2..].iter().flat_map(|word| word.to_le_bytes()));
     bytes
@@ -148,4 +170,24 @@ fn a_selector_with_every_split_skipped_is_unsupported() {
     let recipe = Recipe::parse(&bytes).unwrap();
     // Zero cores skips every split, including the first.
     assert!(matches!(recipe.select(b"pick", &[1], 0), Err(Error::Unsupported)));
+}
+
+#[test]
+fn a_stage_runs_its_true_launches_in_order_over_inputs_and_operands() {
+    let bytes = record();
+    let recipe = Recipe::parse(&bytes).unwrap();
+    let input = |name: &[u8]| Ok(if name == b"a" { -3 } else { 9 });
+    let mut seen = std::vec![];
+    recipe
+        .stage(b"go", 8, input, &[0x40], &mut |step| {
+            seen.push(match step {
+                Step::Kernel { role, launch } => (role.to_vec(), launch.grid[0], 0, 0),
+                Step::Copy { source, destination, bytes } => (std::vec![], 0, source + destination, bytes),
+            });
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(seen, [(b"first".to_vec(), 3, 0, 0), (std::vec![], 0, 0x80, 9)]);
+    assert!(matches!(recipe.stage(b"none", 8, input, &[0x40], &mut |_| Ok(())), Err(Error::Missing)));
+    assert!(matches!(recipe.stage(b"go", 8, input, &[], &mut |_| Ok(())), Err(Error::Invalid)));
 }

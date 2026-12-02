@@ -32,7 +32,7 @@ pub trait Places {
 #[allow(clippy::too_many_arguments)]
 pub fn compose<E>(
     graph: &Graph<'_>,
-    places: &dyn Places,
+    places: &(impl Places + ?Sized),
     layers: core::ops::Range<u32>,
     segments: u32,
     rows: u32,

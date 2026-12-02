@@ -1270,3 +1270,103 @@ fn build(
     )
     .map(|_| ())
 }
+
+#[test]
+fn dense_recipe_operations_match_the_original_launch_stream() {
+    let config = ForwardConfig {
+        rows: 1,
+        outputs: 1,
+        down_splits: 8,
+        device_cores: 170,
+        max_sequences: 16,
+        metadata_shared: 16,
+        epsilon_bits: 0x3727c5ac,
+        attention_maximum: 8,
+        phase: 1,
+        max_extend: 1,
+        kv_slots: 8192,
+        ids: 0x100b00000,
+        positions: 0x100c00000,
+        slots: 0x100d00000,
+        lengths: 0x100e00000,
+        indptr: 0x100f00000,
+        indices: 0x101000000,
+        splits: 0x101100000,
+        uneven: 0x101200000,
+        residual: 0x101300000,
+        hidden: 0x101400000,
+        qkv: 0x101500000,
+        attention: 0x101600000,
+        gate_up: 0x101700000,
+        activation: 0x101800000,
+        mid: 0x101900000,
+        lse: 0x101a00000,
+        partial: 0x101b00000,
+        selected: 0x101c00000,
+        logits: 0x101d00000,
+        tokens: 0x101e00000,
+        embedding: 0x101f00000,
+        rope: 0x102000000,
+        final_norm: 0x102100000,
+        head: 0x102200000,
+        logits_f32: 0x102300000,
+        counters: 0x102400000,
+        counter_zero: 0x102500000,
+        qo: 0x102600000,
+        layer_count: 2,
+        hidden_size: 1024,
+        intermediate_size: 2048,
+        query_heads: 16,
+        kv_heads: 8,
+        head_dim: 128,
+        vocab_size: 4096,
+        decode_rows: 1,
+        norm_abi: 1,
+    };
+    let layers = [Layer { input_norm: 0x21000, qkv_weight: 0x22000, q_norm: 0x23000,
+        k_norm: 0x24000, k: 0x25000, v: 0x26000, output_weight: 0x27000,
+        post_norm: 0x28000, gate_up_weight: 0x29000, down_weight: 0x30000 }; 2];
+    // Recorded from the direct lowerer before stage migration. Includes every
+    // role, address, parameter byte, launch shape and ordered COPY.
+    for (rows, decode, phase, sample, expected) in [
+        (1, 0, 1, true, [0x7441c093aa6b3452, 0x275f6b3f00c73076]),
+        (16, 0, 1, true, [0xcef7f77e814f4d2c, 0x421624eddcf292f8]),
+        (128, 0, 0, true, [0x5d906af1b6b82515, 0xfc86abe7d9f2f6c1]),
+        (17, 1, 0, true, [0x64898f58015a7a70, 0xaf987d1763d74a1c]),
+        (4096, 0, 0, false, [0x23fa493cc44ce61f, 0xb477ea67e47bb2eb]),
+    ] {
+        for abi in [0, 1] {
+            let mut config = config;
+            config.rows = rows;
+            config.outputs = if decode == 0 { 1 } else { 2 };
+            config.decode_rows = decode;
+            config.phase = phase;
+            config.max_extend = rows - decode;
+            config.norm_abi = abi;
+            let f = Forward { config, layers: &layers };
+            let last = if decode == 0 { vec![rows - 1] } else { vec![0, rows - 1] };
+            let mut bytes = Vec::new();
+            build(&f, &last, sample, |op| {
+                match op {
+                    Op::Copy { source, destination, bytes: count } => {
+                        bytes.push(0);
+                        bytes.extend(source.to_le_bytes()); bytes.extend(destination.to_le_bytes());
+                        bytes.extend(count.to_le_bytes());
+                    }
+                    Op::Kernel(k) => {
+                        bytes.push(1); bytes.extend((k.role.len() as u32).to_le_bytes());
+                        bytes.extend(k.role); bytes.extend((k.parameters.len() as u32).to_le_bytes());
+                        bytes.extend(k.parameters);
+                        for x in k.grid.into_iter().chain(k.block).chain([k.shared]) { bytes.extend(x.to_le_bytes()); }
+                    }
+                }
+                Ok(())
+            }).unwrap();
+            if let Some(dir) = std::env::var_os("MODELOS_OP_RECORDS") {
+                std::fs::write(std::path::Path::new(&dir).join(format!("dense-{rows}-{decode}-{abi}.bin")), &bytes).unwrap();
+            }
+            let digest = bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3));
+            assert_eq!(digest, expected[abi as usize], "rows={rows} decode={decode} phase={phase} sample={sample} abi={abi}");
+        }
+    }
+}

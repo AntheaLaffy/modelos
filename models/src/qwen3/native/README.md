@@ -7,7 +7,10 @@ Both Qwen sizes use this same forward and Program compiler. Original SGLang
 attention and matrix entries retain their declared specialization limits.
 
 The public interface is `Forward::lower`: the OS `compose_program` walks the
-Image's graph with `Forward` as its `Places` and records each lowered stage
+Image's graph with `Forward` as its placement table and evaluates the stage
+records in `modelos.recipe`. Stages declare arguments, address expressions,
+selectors, launches and counter resets; only the variable-length selected-row
+gather remains in Rust. The composer records each evaluated stage
 into the GPU's sole `Sequence`. These recipes allocate, upload and publish
 nothing. Dependencies are the OS Image, GPU entry and retained Mapping ports.
 The optional adapter tape sizes its per-layer hidden/intermediate storage from

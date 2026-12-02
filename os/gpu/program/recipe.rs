@@ -9,9 +9,14 @@
 //!
 //! The record is little-endian u32 words: the magic, the frame, entry and
 //! selector counts, the word offsets of the entries and the selectors, then
-//! the three sections. Every item starts with its own length in words and ends
-//! with its name. Registers hold the arguments, the selector's cores and
+//! the three sections and, after the selectors, the stage count and the
+//! stages. Every item starts with its own length in words and ends with its name. Registers hold the arguments, the selector's cores and
 //! splits, the entry's constants, the frame's constants, then each result.
+//!
+//! A stage is a graph op's launches: each has a condition and is a kernel (an
+//! entry, or a selector's pick), a copy, or a probe of a launch's sizes, over
+//! the stage's named inputs and resolved operands. `stage` evaluates one and
+//! hands each launch to the caller.
 use crate::gpu::{Error, Result};
 
 const MAGIC: [u8; 8] = *b"MOSRCP01";
@@ -30,6 +35,12 @@ pub struct Launch {
     pub shared: u32,
     pub workspace_bytes: u64,
     pub semaphore_bytes: u64,
+}
+
+/// What a stage evaluated to, for the caller to record.
+pub enum Step<'a> {
+    Kernel { role: &'a [u8], launch: &'a Launch },
+    Copy { source: u64, destination: u64, bytes: u32 },
 }
 
 #[derive(Clone, Copy)]
@@ -203,6 +214,100 @@ impl<'a> Recipe<'a> {
             }
         }
         Ok(launch)
+    }
+
+    /// The text of the `bytes`-long name whose length word is at `at`.
+    fn text(&self, at: usize) -> Result<&'a [u8]> {
+        let bytes = self.word(at)? as usize;
+        self.words.get(at + 1..at + 1 + bytes.div_ceil(4)).ok_or(Error::Invalid)?.as_flattened().get(..bytes).ok_or(Error::Invalid)
+    }
+    /// Evaluate stage `name`: `input` names each value it declares, `operands`
+    /// are the resolved addresses of the graph stage, `cores` the device's
+    /// compute units. Each launch whose condition holds goes to `emit`.
+    pub fn stage(
+        &self,
+        name: &[u8],
+        cores: u32,
+        input: impl Fn(&[u8]) -> Result<i64>,
+        operands: &[u64],
+        emit: &mut impl FnMut(Step<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let mut after = self.word(6)? as usize;
+        for _ in 0..self.word(4)? {
+            after += self.word(after)? as usize;
+        }
+        let s = self.named(after + 1, self.words.get(after).map_or(0, |count| u32::from_le_bytes(*count)), name)?.1;
+        let (inputs, count, constants, instructions, launches) =
+            (self.word(s + 2)? as usize, self.word(s + 3)? as usize, self.word(s + 4)? as usize, self.word(s + 5)?, self.word(s + 6)?);
+        if operands.len() != count || inputs + count + constants > REGISTERS {
+            return Err(Error::Invalid);
+        }
+        let constants_at = s + 7;
+        let program = constants_at + 2 * constants;
+        let mut at = program + 5 * instructions as usize;
+        let mut regs = [0i128; REGISTERS];
+        let mut names = at;
+        for _ in 0..launches {
+            names += self.word(names)? as usize;
+        }
+        for reg in regs.iter_mut().take(inputs) {
+            *reg = i128::from(input(self.text(names)?)?);
+            names += 1 + self.word(names)?.div_ceil(4) as usize;
+        }
+        for (i, address) in operands.iter().enumerate() {
+            regs[inputs + i] = i128::from(*address);
+        }
+        for i in 0..constants {
+            regs[inputs + count + i] = i128::from(self.value(constants_at + 2 * i)?);
+        }
+        self.run(program, instructions, &mut regs)?;
+        for _ in 0..launches {
+            let (end, kind, when, a, b) = (at + self.word(at)? as usize, self.word(at + 1)?, self.word(at + 2)?, self.word(at + 3)?, self.word(at + 4)?);
+            let (n_args, n_addresses, n_instructions) = (self.word(at + 5)? as usize, self.word(at + 6)? as usize, self.word(at + 7)?);
+            // The launch's own instructions run first: they may read what an earlier probe left.
+            self.run(at + 8, n_instructions, &mut regs)?;
+            let (first, role) = (at + 8 + 5 * n_instructions as usize, at + 8 + 5 * n_instructions as usize + n_args + n_addresses);
+            at = end;
+            if register(&regs, when)? == 0 {
+                continue;
+            }
+            let (mut args, mut addresses) = ([0i64; 24], [0u64; 24]);
+            if n_args > args.len() || n_addresses > addresses.len() {
+                return Err(Error::Invalid);
+            }
+            for (i, arg) in args.iter_mut().take(n_args).enumerate() {
+                *arg = i64::try_from(register(&regs, self.word(first + i)?)?).map_err(|_| Error::Bounds)?;
+            }
+            for (i, address) in addresses.iter_mut().take(n_addresses).enumerate() {
+                *address = u64::try_from(register(&regs, self.word(first + n_args + i)?)?).map_err(|_| Error::Bounds)?;
+            }
+            let (args, addresses) = (&args[..n_args], &addresses[..n_addresses]);
+            match kind {
+                // A kernel of the entry in register `a`, run as the launch's role or the entry's name.
+                0 | 3 => {
+                    let entry = u32::try_from(register(&regs, a)?).map_err(|_| Error::Bounds)?;
+                    let launch = self.launch(entry, args, addresses)?;
+                    if kind == 3 {
+                        // A probe records nothing: it leaves the sizes the launch asks for in registers b and b + 1.
+                        regs.get_mut(b as usize..b as usize + 2).ok_or(Error::Invalid)?.copy_from_slice(&[i128::from(launch.workspace_bytes), i128::from(launch.semaphore_bytes)]);
+                        continue;
+                    }
+                    let given = self.text(role)?;
+                    emit(Step::Kernel { role: if given.is_empty() { self.entry_name(entry)? } else { given }, launch: &launch })?;
+                }
+                // The selector `a` over the arguments and the device's cores: its entry in register b, its splits in b + 1.
+                1 => {
+                    let (entry, splits) = self.rank(self.item(self.word(6)? as usize, self.word(4)?, a)?, args, cores)?;
+                    regs.get_mut(b as usize..b as usize + 2).ok_or(Error::Invalid)?.copy_from_slice(&[i128::from(entry), i128::from(splits)]);
+                }
+                2 if args.len() == 1 && addresses.len() == 2 => {
+                    let [source, destination, bytes] = [addresses[0], addresses[1], u64::from(u32::try_from(args[0]).map_err(|_| Error::Bounds)?)];
+                    emit(Step::Copy { source, destination, bytes: bytes as u32 })?;
+                }
+                _ => return Err(Error::Invalid),
+            }
+        }
+        Ok(())
     }
 
     /// The `(entry, splits)` of selector `name` with the lowest key for `args`

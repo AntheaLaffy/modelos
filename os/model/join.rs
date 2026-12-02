@@ -100,7 +100,7 @@ impl Declaration {
 /// Read the declarations emitted by the selected Join segment.
 pub fn resolve(
     graph: &Graph<'_>,
-    places: &dyn Places,
+    places: &(impl Places + ?Sized),
     layers: core::ops::Range<u32>,
     segment: u32,
     rows: u32,

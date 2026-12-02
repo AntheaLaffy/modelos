@@ -16,7 +16,7 @@ mod worker_copy;
 pub use flag::CoherentFlag;
 pub use kernel::{Invocation, KernelBinding, KernelRecipe, ParameterPatch};
 pub use layout::StagingLayout;
-pub use recipe::{Launch, Recipe, MAX_PARAMETERS};
+pub use recipe::{Launch, Recipe, Step, MAX_PARAMETERS};
 use relocation::{KernelSite, RelocationSite};
 pub use relocation::RelocationSlot;
 pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};

@@ -1071,6 +1071,260 @@ fn words_of(name: &str, body: &mut Vec<u32>) {
     }));
 }
 
+/// A graph op's launches. Its registers are the named inputs, then its operands.
+struct Stage {
+    name: &'static str,
+    inputs: Vec<&'static str>,
+    operands: u32,
+    prog: Prog,
+    launches: Vec<StageLaunch>,
+}
+/// Kind 0 runs an entry, 1 runs selector `raw` leaving its entry and splits in the two
+/// registers at `out`, 2 copies `args[0]` bytes from `addrs[0]` to `addrs[1]`, 3 probes an
+/// entry's workspace and semaphore sizes into the two registers at `out`.
+struct StageLaunch {
+    kind: u32,
+    when: R,
+    entry: R,
+    raw: u32,
+    out: R,
+    args: Vec<R>,
+    addrs: Vec<R>,
+    ops: Vec<[u32; 5]>,
+    role: &'static str,
+}
+impl Stage {
+    fn new(name: &'static str, inputs: &[&'static str], operands: u32) -> Self {
+        Self { name, inputs: inputs.to_vec(), operands, prog: Prog::new(inputs.len() as u32 + operands, 0, 0), launches: vec![] }
+    }
+    fn i(&self, name: &str) -> R {
+        R::A(self.inputs.iter().position(|i| *i == name).unwrap() as u32)
+    }
+    fn o(&self, n: u32) -> R {
+        R::A(self.inputs.len() as u32 + n)
+    }
+    /// Two registers a launch leaves its results in.
+    fn pair(&mut self) -> (R, R) {
+        let t = self.prog.temps;
+        self.prog.temps += 2;
+        (R::T(t), R::T(t + 1))
+    }
+    /// The next instruction index: the instructions written after it belong to the next launch.
+    fn mark(&self) -> usize {
+        self.prog.ops.len()
+    }
+    /// Add a launch of `kind`; the instructions written since `mark` become its own.
+    fn launch(&mut self, mark: usize, kind: u32, when: R, entry: R, args: &[R], addrs: &[R], role: &'static str) -> &mut StageLaunch {
+        let ops = self.prog.ops.split_off(mark);
+        self.launches.push(StageLaunch { kind, when, entry, raw: 0, out: R::K(0), args: args.to_vec(), addrs: addrs.to_vec(), ops, role });
+        self.launches.last_mut().unwrap()
+    }
+    /// An always-run launch of `entry`, named by `role`.
+    fn run(&mut self, entry: R, args: &[R], addrs: &[R], role: &'static str) {
+        let (mark, always) = (self.mark(), self.prog.k(1));
+        self.launch(mark, 0, always, entry, args, addrs, role);
+    }
+    fn words(&self) -> Vec<u32> {
+        let p = &self.prog;
+        let r = |x: R| p.reg(Prog::code(x));
+        let ops = |w: &mut Vec<u32>, ops: &[[u32; 5]]| ops.iter().for_each(|op| w.extend([op[0], p.reg(op[1]), p.reg(op[2]), p.reg(op[3]), p.reg(op[4])]));
+        let mut w = vec![0, self.name.len() as u32, self.inputs.len() as u32, self.operands, p.consts.len() as u32, p.ops.len() as u32, self.launches.len() as u32];
+        for c in &p.consts {
+            w.extend([*c as u64 as u32, (*c as u64 >> 32) as u32]);
+        }
+        ops(&mut w, &p.ops);
+        for l in &self.launches {
+            let at = w.len();
+            let entry = if l.kind == 1 { l.raw } else { r(l.entry) };
+            w.extend([0, l.kind, r(l.when), entry, r(l.out), l.args.len() as u32, l.addrs.len() as u32, l.ops.len() as u32]);
+            ops(&mut w, &l.ops);
+            w.extend(l.args.iter().chain(&l.addrs).map(|x| r(*x)));
+            w.push(l.role.len() as u32);
+            words_of(l.role, &mut w);
+            w[at] = (w.len() - at) as u32;
+        }
+        for input in &self.inputs {
+            w.push(input.len() as u32);
+            words_of(input, &mut w);
+        }
+        words_of(self.name, &mut w);
+        w[0] = w.len() as u32;
+        w
+    }
+}
+
+/// The dense graph's ops that are a short fixed run of launches, over the
+/// round's values by name. `entry` gives an entry's index.
+fn stages(entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
+    let mut out = vec![];
+    let e = |s: &mut Stage, name: &str| s.prog.k(entry(name));
+
+    // The sampler's counters are cleared in the embedding's launch run, before compute.
+    let mut s = Stage::new("embedding", &["sample", "outputs", "vocab", "rows", "hidden", "logits_f32", "tokens", "partial", "counters", "counter_zero"], 3);
+    let [sample, outputs, vocab, rows, hidden, l32, tokens, partial, counters, zero] =
+        ["sample", "outputs", "vocab", "rows", "hidden", "logits_f32", "tokens", "partial", "counters", "counter_zero"].map(|n| s.i(n));
+    let (one, c512, eight) = (s.prog.k(1), s.prog.k(512), s.prog.k(8));
+    let argmax = e(&mut s, "argmax");
+    let (_, semaphore) = {
+        let found = s.pair();
+        let mark = s.mark();
+        s.launch(mark, 3, sample, argmax, &[outputs, vocab, one, c512], &[l32, tokens, partial, counters], "").out = found.0;
+        found
+    };
+    let mark = s.mark();
+    let has = s.prog.ltk(0, semaphore);
+    let clear = s.prog.and(sample, has);
+    s.launch(mark, 2, clear, argmax, &[semaphore], &[zero, counters], "");
+    let embedding = e(&mut s, "embedding");
+    let (o0, o1, o2) = (s.o(0), s.o(1), s.o(2));
+    s.run(embedding, &[rows, hidden, vocab, eight], &[o1, o2, o0], "embedding");
+    out.push(s);
+
+    let mut s = Stage::new("metadata", &["phase", "rows", "decode_rows", "query_heads", "kv_heads", "attention_maximum", "device_cores", "metadata_shared"], 3);
+    let [phase, rows, decode_rows, qh, kvh, maximum, cores, shared] =
+        ["phase", "rows", "decode_rows", "query_heads", "kv_heads", "attention_maximum", "device_cores", "metadata_shared"].map(|n| s.i(n));
+    let mark = s.mark();
+    let decoding = s.prog.eqk(phase, 1);
+    let decode = s.prog.sel(decoding, rows, decode_rows);
+    let any = s.prog.ltk(0, decode);
+    let metadata = e(&mut s, "metadata");
+    let (o0, o1, o2) = (s.o(0), s.o(1), s.o(2));
+    s.launch(mark, 0, any, metadata, &[decode, qh, kvh, maximum, cores, shared], &[o1, o0, o2], "metadata");
+    out.push(s);
+
+    out.push(Stage::new("residual", &[], 0));
+
+    // The first layer's input norm starts the residual stream; every other norm adds into it.
+    for name in ["input_norm", "post_norm", "final_norm"] {
+        let mut s = Stage::new(name, &["layer", "rows", "hidden", "epsilon", "norm_abi"], 3);
+        let [layer, rows, hidden, eps, abi] = ["layer", "rows", "hidden", "epsilon", "norm_abi"].map(|n| s.i(n));
+        let mark = s.mark();
+        let upstream = s.prog.eqk(abi, 1);
+        let [plain, plain_upstream, fused, fused_upstream] = ["rms_norm", "rms_norm_upstream", "add_rms_norm", "add_rms_norm_upstream"].map(|n| e(&mut s, n));
+        let add = s.prog.sel(upstream, fused_upstream, fused);
+        let (o0, o1, o2) = (s.o(0), s.o(1), s.o(2));
+        let args = [rows, hidden, eps];
+        if name == "input_norm" {
+            let first = s.prog.eqk(layer, 0);
+            let rest = s.prog.eqk(first, 0);
+            let start = s.prog.sel(upstream, plain_upstream, plain);
+            s.launch(mark, 0, first, start, &args, &[o0, o2, o1], "rms_norm");
+            s.launch(s.mark(), 0, rest, add, &args, &[o1, o0, o2], "add_rms_norm");
+        } else {
+            let always = s.prog.k(1);
+            s.launch(mark, 0, always, add, &args, &[o0, o1, o2], "add_rms_norm");
+        }
+        out.push(s);
+    }
+
+    let mut s = Stage::new("activation", &["rows", "intermediate"], 2);
+    let (rows, intermediate) = (s.i("rows"), s.i("intermediate"));
+    let silu = e(&mut s, "silu");
+    let (o0, o1) = (s.o(0), s.o(1));
+    s.run(silu, &[rows, intermediate], &[o0, o1], "silu");
+    out.push(s);
+
+    let mut s = Stage::new("sample", &["outputs", "vocab", "logits_f32", "tokens", "partial", "counters"], 4);
+    let [outputs, vocab, l32, tokens, partial, counters] = ["outputs", "vocab", "logits_f32", "tokens", "partial", "counters"].map(|n| s.i(n));
+    let (cast, argmax) = (e(&mut s, "cast"), e(&mut s, "argmax"));
+    let (one, c512) = (s.prog.k(1), s.prog.k(512));
+    let (o0, o1) = (s.o(0), s.o(1));
+    s.run(cast, &[outputs, vocab], &[o0, o1], "cast");
+    s.run(argmax, &[outputs, vocab, one, c512], &[l32, tokens, partial, counters], "argmax");
+    out.push(s);
+
+    // Attention: QK norm, rotary, the KV store, then the extend rows' attention and the
+    // decode rows' two-stage attention. Extend rows follow the decode rows in the buffers.
+    let mut s = Stage::new("attention", &["rows", "query_heads", "kv_heads", "head_dim", "epsilon", "kv_slots", "phase", "decode_rows", "config_outputs", "max_extend", "attention_maximum", "scale_bits"], 16);
+    let [rows, qh, kvh, hd, eps, kv_slots, phase, decode_rows, outputs, max_extend, maximum, scale] =
+        ["rows", "query_heads", "kv_heads", "head_dim", "epsilon", "kv_slots", "phase", "decode_rows", "config_outputs", "max_extend", "attention_maximum", "scale_bits"].map(|n| s.i(n));
+    let o: Vec<R> = (0..16).map(|n| s.o(n)).collect();
+    let mark = s.mark();
+    let query = s.prog.mul(qh, hd);
+    let kv = s.prog.mul(kvh, hd);
+    let two_kv = s.prog.mulk(kv, 2);
+    let qkv = s.prog.add(query, two_kv);
+    let decoding = s.prog.eqk(phase, 1);
+    let skip = s.prog.sel(decoding, rows, decode_rows);
+    let query_bytes = s.prog.mulk(query, 2);
+    let (query_kv, qkv_bytes) = (s.prog.add(query, kv), s.prog.mulk(qkv, 2));
+    let query_kv_bytes = s.prog.mulk(query_kv, 2);
+    let key_view = s.prog.add(o[0], query_bytes);
+    let value_view = s.prog.add(o[0], query_kv_bytes);
+    let [qk_norm, rope, kv_store, extend, partial, merge] = ["qk_norm", "rope", "kv_store", "extend", "decode_partial", "decode_merge"].map(|n| e(&mut s, n));
+    let always = s.prog.k(1);
+    s.launch(mark, 0, always, qk_norm, &[rows, qh, kvh, hd, eps], &[o[0], o[1], o[2]], "qk_norm");
+    s.run(rope, &[rows, qh, kvh, hd], &[o[0], o[3], o[4]], "rope");
+    s.run(kv_store, &[rows, qh, kvh, hd, kv_slots], &[key_view, value_view, o[5], o[6], o[7]], "kv_store");
+    let mark = s.mark();
+    let extending = s.prog.eqk(phase, 0);
+    let skipped = s.prog.mul(skip, qkv_bytes);
+    let base = s.prog.add(o[0], skipped);
+    let new_key = s.prog.add(base, query_bytes);
+    let new_value = s.prog.add(base, query_kv_bytes);
+    let skip_query = s.prog.mul(skip, query_bytes);
+    let output = s.prog.add(o[14], skip_query);
+    let skip1 = s.prog.addk(skip, 1);
+    let skip_indptr = s.prog.mulk(skip1, 4);
+    let shifted = s.prog.add(o[8], skip_indptr);
+    let none = s.prog.eqk(skip, 0);
+    let indptr = s.prog.sel(none, o[8], shifted);
+    let (extend_rows, extend_outputs) = (s.prog.sub(rows, skip), s.prog.sub(outputs, skip));
+    s.launch(mark, 0, extending, extend, &[extend_rows, extend_outputs, max_extend, qkv, qh, kvh, hd, scale], &[base, new_key, new_value, output, o[5], o[6], o[15], indptr, o[9]], "prefill_attention");
+    let mark = s.mark();
+    let any = s.prog.ltk(0, skip);
+    s.launch(mark, 0, any, partial, &[skip, qh, kvh, hd, maximum, scale], &[o[0], o[5], o[6], o[8], o[9], o[12], o[13], o[10], o[11]], "attention1");
+    let mark = s.mark();
+    s.launch(mark, 0, any, merge, &[skip, qh, hd], &[o[12], o[13], o[14], o[8], o[10]], "attention2");
+    out.push(s);
+
+    // The matrix ops: m, n, k and the split budget by op. One row runs the GEMV; more run the
+    // selector's pick, then the split-K reduction when it split.
+    for name in ["qkv", "output", "gate_up", "down", "head"] {
+        let mut s = Stage::new(name, &["rows", "outputs", "hidden", "vocab", "intermediate", "query_heads", "kv_heads", "head_dim", "down_splits"], 4);
+        let [rows, outputs, hidden, vocab, intermediate, qh, kvh, hd, down] =
+            ["rows", "outputs", "hidden", "vocab", "intermediate", "query_heads", "kv_heads", "head_dim", "down_splits"].map(|n| s.i(n));
+        let (o0, o1, o2, o3) = (s.o(0), s.o(1), s.o(2), s.o(3));
+        let mark = s.mark();
+        let query = s.prog.mul(qh, hd);
+        let kv = s.prog.mul(kvh, hd);
+        let one = s.prog.k(1);
+        let (m, n, k, budget) = match name {
+            "qkv" => {
+                let two_kv = s.prog.mulk(kv, 2);
+                (rows, s.prog.add(query, two_kv), hidden, one)
+            }
+            "output" => (rows, hidden, query, one),
+            "gate_up" => (rows, s.prog.mulk(intermediate, 2), hidden, one),
+            "down" => (rows, hidden, intermediate, down),
+            _ => (outputs, vocab, hidden, one),
+        };
+        let single = s.prog.eqk(m, 1);
+        let many = s.prog.eqk(single, 0);
+        let wide = s.prog.le(k, n);
+        let (eight, sixteen, sixty_four) = (s.prog.k(8), s.prog.k(16), s.prog.k(64));
+        let lanes = s.prog.sel(wide, eight, sixteen);
+        let rows_per = s.prog.divf(sixty_four, lanes);
+        let gemv = e(&mut s, "gemv");
+        s.launch(mark, 0, single, gemv, &[m, n, k, lanes, rows_per], &[o0, o1, o2], "gemv");
+        let (picked, splits) = s.pair();
+        let mark = s.mark();
+        let l = s.launch(mark, 1, many, R::K(0), &[m, n, k, budget], &[], "");
+        l.out = picked;
+        let mark = s.mark();
+        let multi = s.prog.ltk(1, splits);
+        let dest = s.prog.sel(multi, o3, o2);
+        let zero = s.prog.k(0);
+        s.launch(mark, 0, many, picked, &[m, n, k, splits, zero], &[o0, o1, o2, dest], "");
+        let mark = s.mark();
+        let reduce = s.prog.and(many, multi);
+        let splitk = e(&mut s, "splitk");
+        s.launch(mark, 0, reduce, splitk, &[m, n, k, splits, sixteen], &[dest, o2], "splitk");
+        out.push(s);
+    }
+    out
+}
+
 /// The record for the BF16 matrix family.
 pub fn matrix() -> Vec<u8> {
     let frames = [
@@ -1145,5 +1399,9 @@ pub fn matrix() -> Vec<u8> {
     }
     out[6] = out.len() as u32;
     out.extend(select);
+    let index = |name: &str| entries.iter().position(|e| e.name == name).unwrap() as i64;
+    let stages = stages(&index);
+    out.push(stages.len() as u32);
+    stages.iter().for_each(|s| out.extend(s.words()));
     out.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
