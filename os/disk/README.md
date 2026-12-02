@@ -88,7 +88,14 @@ these mechanisms do not establish physical BAR/NVMe first use.
 the one PageTables implementation, fences and reads back all full-VRAM leaves,
 and binds a distinct BAR virtual offset plus NVMe DMA bus domain. GPU physical
 offsets never become bus addresses without that live Window. Platform route
-handoff and an actual GPU Visibility implementation remain required.
+handoff and an actual GPU Visibility implementation remain required. The
+recorded VFIO guest rejects the GPU BAR DMA map (`-22`):
+`/workspaces/modelos/jobs/gpu-bootstrap-r1/guest/eval-boot.log:1–2` and
+`/workspaces/modelos/jobs/native-channels-r1/guest/eval-boot.log:1–2`. Its
+System NVMe and model virtio disks are file-backed QEMU devices.
+`docs/design-status.md`, “NVMe peer DMA”, records the launcher evidence and
+the missing BAR1 PDB/NVMe-domain route and owner-channel visibility handoff.
+The RAM queue is not a direct disk-to-VRAM runtime connection.
 
 `PrpLists::storage_bytes(page, slots)` is the allocation/admission geometry:
 one controller page per live slot, not one page per queue. The platform reads

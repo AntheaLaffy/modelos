@@ -85,10 +85,44 @@ new measurements.
 | Direct channels, GPFIFO, semaphores | `os/gpu/channel.rs`, execution/device ports and Step tickets are in all successful model runs. | Native one-Program execution works; Flash's many host round trips do not become a device chain merely because every stage has a semaphore. A window's spin waits (Strata's `wait_flag_ge_kernel` on the Live `flag`, `flag_a`, `flag_b`) are device semaphore acquires (`Sequence::wait_external`) in the Program `flash/program.rs::compile_template` records, found from each captured launch's own arguments; the unused `gpu/waits.rs` cut-list patcher is deleted. Gaps: a window with a host rendezvous keeps its waits, and a prefill publication's own waits are still the captured ones. Device check requested in `test-requests.md`. |
 | Multiple copy engines | `gpu/device/channels.rs::take_copy`, activation `owner/copies.rs`, prefix movement and Flash copy pool retain original COPY4/COPY5 contexts; `Pass::free_copy` now feeds `copy_table.preferred`. | A CPU worker holds a lent COPY context for its Step (`WorkerCopy`: Qwen's MTP worker, Flash's prompt worker for its PCIe share) and posts beside compute; the Device's separate prepared-COPY slot and its `ROLE_COPY_OVERLAP` receipt are gone. Earlier receipts showed submission overlap only, not whole-round fill/compute overlap. |
 | Runlist priority and CTA preemption | `policy/schedule.rs`, `owner_loop::schedule_plan`, bootstrap execution/preemption and acknowledged schedules are connected. Cargo ablations select their recorded tables. | RQ3 default/off receipts below do not establish two concurrent business contenders; no hardware scheduling gain can be attributed from those points. |
-| Large pages, BAR and polled NVMe | Page-table leaves, BAR mapping and the common disk queues are used. | NVMe peer-to-peer is unavailable in the VFIO/KVM configuration; do not report the implemented peer API as a measured direct disk-to-VRAM path. `disk/peer.rs::PeerDma` (BAR Window bus mapping and the `Visibility` fence trait) and `tests/disk_peer.rs` are present, but the boot and Step disks still build `NvmeBlockQueue` with the RAM-only mapper and no production `Visibility` exists. Wiring needs a platform where the NVMe can reach the BAR Window, a `Visibility` built on the owner's GPU channel fences, and a Move whose destination is VRAM. |
+| Large pages, BAR and polled NVMe | Large-page leaves, PCI BAR CPU mappings and the System NVMe queue are connected. The peer BAR Window and `PeerDma` have host coverage only. | The recorded guest configuration lacks a usable NVMe-to-GPU BAR DMA mapping: `gpu-bootstrap-r1/guest/eval-boot.log:1–2` and `native-channels-r1/guest/eval-boot.log:1–2` report the VFIO BAR DMA map returning `-22` and unsupported BAR peer transactions. The disks are file-backed emulated NVMe/virtio devices, not a passed-through NVMe. See the exact platform and runtime gaps below; this is a limit of that configuration, not every VFIO/KVM platform. |
 | Replayable GPU faults | `gpu/device/events.rs` drains the ring; `image/activation/resources.rs` lays out an optional declared tail; owner/lifecycle route and replay it on every run (the `demand-faults` feature is gone). | Hybrid recurrent-prefix layouts fall back to fully backed state (`Layout::within`); the existence of a tail test is not full-context hybrid first-touch qualification. |
 | Access counters / KV heat | GPU event drain feeds `memory/access.rs` and `policy/kv.rs`; cold-idle park selection reads the heat table. | Heat currently ranks whole idle Instances rather than producing a per-KV-block tier migration table. No selected receipt here establishes a real nonzero notification-to-useful-eviction benefit. Do not label that absence “the ring is unwired”; item 7 needs a bounded batch checkpoint if still material. |
 | CPU workers and waits | Polled descriptor rings and platform waits are connected; shared AP registrations were fixed in `75186fe94`. | The prior second-Instance State refusal is crossed by count-4 bindings. It does not prove all long requests meet their deadlines. |
+
+### NVMe peer DMA: platform evidence and missing handoff
+
+The retained logs above live under `/workspaces/modelos/jobs/`. In each log,
+line 1 records `vfio_container_dma_map` rejecting GPU BAR range
+`0x380000000000` of length `0x800000000` with `-22`; line 2 identifies GPU
+`0000:02:00.0` and says BAR peer transactions are unsupported. Their sibling
+`guest/launcher.json`, field `command`, shows a file-backed
+`nvme,drive=eval-disk,serial=modelos-image` and file-backed model virtio disks;
+only GPU functions `02:00.0/02:00.1` are passed through. Current construction
+is in `eval/guest.py`: `DEVICES`, the `if self.nvme and self.disk` branch, and
+the `data_disks` loop. The host NVMe `01:00.0` remains bound to `nvme`
+(`/sys/bus/pci/devices/0000:01:00.0/driver`, checked 2026-12-02);
+`docs/history/todo-to-2026-11-22.md`, item 4 at line 943, records that it holds
+host storage. No device was detached or new guest started for this check.
+
+The runtime gaps are separate from that platform refusal.
+`gpu/page_tables/bar.rs::Resource::inherit` requires the actual BAR1 PDB,
+exclusive ownership and a qualified NVMe-domain bus address/route; PCI CPU
+BAR mappings in `gpu/device.rs::Claim` do not supply those. There is no
+production `Resource::inherit` or `PageTables::map_bar` caller.
+`disk/nvme_device.rs::Startup::poll` still creates
+`NvmeBlockQueue<Bar, Ram>`; `disk/peer.rs::Visibility` has no production
+implementation. A supported platform must hand off that BAR1 resource,
+finish the existing `map_bar` MMU/readback fence, and bind `PeerDma` with
+owner-channel cache visibility before/after the NVMe read. The existing
+`DiskDevice`/`ExtentQueue` Move carries a VRAM destination and must retain
+it until both CQ and visibility completion; `tests/disk_peer.rs` covers that
+lifetime, while `tests/gpu_bar.rs` covers the Window/mapper with hardware
+substitutes. Neither supplies the missing platform handoff or a real cache
+fence. Direct NVMe-to-VRAM runtime wiring remains unimplemented; changing
+only the queue type cannot satisfy these prerequisites. Revisit it when a
+platform supplies the qualified resource and route, and exercise that same
+Move on device before reporting direct peer DMA.
 
 ## 2. Execution structure and avoidable complexity
 
