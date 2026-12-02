@@ -86,19 +86,27 @@ impl Layout {
     pub(super) unsafe fn moves<'a, const O: usize, const R: usize>(
         &self,
         memory: &memory::ObjectMemory<O, R>,
-        state: impl Fn(usize) -> Option<MemoryRegion<&'a memory::Lease>>,
-        mut backup: MemoryRegion<&memory::Lease>,
+        state: impl Fn(usize) -> Option<MemoryRegion<&'a Mapping>>,
+        mut backup: MemoryRegion<&Mapping>,
         direction: Direction,
         out: &mut [Option<crate::memory::Move>],
+        copies: &mut [CopyOperands],
     ) -> memory::Result<()> {
+        let mut next = 0;
         for (index, span) in self.spans[..self.count].iter().enumerate() {
             let mut owner = state(span.slot).ok_or(memory::Error::Invalid)?;
             let mut state = owner.slice_mut(0, span.bytes);
             let mut backup = backup.slice_mut(span.offset, span.bytes);
-            *out.get_mut(index).ok_or(memory::Error::Capacity)? = Some(match direction {
-                Direction::Save => memory.copy_range(&state, &mut backup)?,
-                Direction::Restore => memory.copy_range(&backup, &mut state)?,
-            });
+            let (movement, source, destination) = match direction {
+                Direction::Save => (memory.copy_range(&state, &mut backup)?, state.address(), backup.address()),
+                Direction::Restore => (memory.copy_range(&backup, &mut state)?, backup.address(), state.address()),
+            };
+            let start = next;
+            for copy in CopyOperands::chunks(source, destination, span.bytes, ZERO_BYTES) {
+                copies[next] = copy;
+                next += 1;
+            }
+            out[index] = Some(movement.listed(copies.as_ptr().add(start) as u64, (next - start) as u32));
         }
         Ok(())
     }
@@ -444,28 +452,17 @@ impl<'c> Resources<'c> {
         // The backup's Mapping follows the KV's other extents' (`fill_refs`).
         let at = self.own() + MAPS + self.kv_listed() + self.local_listed();
         self.refs.add(at).write(backup);
-        let retained = core::slice::from_raw_parts(self.refs, at + 1);
         let plan = self.state_layout()?;
         let slots = self.slots;
         let moves = &mut self.moves;
         objects::with_memory(|m| {
             plan.moves(m, |slot| {
                 let map = (*slots.add(slot)).mapped.as_ref()?.mapping();
-                Some(m.region(map.owner(), map.object_offset(), map.bytes()))
-            }, m.region(backup.owner(), backup.object_offset(), backup.bytes()), direction, moves)
+                Some(MemoryRegion::mapped(map, 0, map.bytes()))
+            }, MemoryRegion::mapped(backup, 0, backup.bytes()), direction, moves,
+                core::slice::from_raw_parts_mut(self.copies, plan.copies))
         })
         .map_err(|_| Error::Invalid)?;
-        let mut next = 0;
-        for slot in &mut self.moves[..plan.count] {
-            let movement = slot.take().unwrap();
-            let start = next;
-            for copy in CopyOperands::project(&movement, retained.iter().copied(), ZERO_BYTES)
-                .map_err(|_| Error::Invalid)? {
-                self.copies.add(next).write(copy);
-                next += 1;
-            }
-            *slot = Some(movement.listed(self.copies.add(start) as u64, (next - start) as u32));
-        }
         Ok(())
     }
     /// The restore's Moves as nodes of the body's activation Step, after

@@ -173,18 +173,24 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     // completion/data is emulated here; the actual target Copy plans and
     // MMU/PTE walk are the production mechanisms, not a flat fake Mapping.
     let source = memory
-        .allocate(Kind::Tensor, Tier::Ram, 8192, 4096)
+        .allocate(Kind::Tensor, Tier::Ram, 12288, 4096)
         .unwrap();
-    let source_address = memory.get(source).unwrap().location.address;
-    let source_pin = memory.pin(source).unwrap();
-    let mut targets = maps[..ids.len()].iter().map(|m| memory.region(m.owner(), m.object_offset(), m.bytes())).collect::<alloc::vec::Vec<_>>();
-    let moves = target_moves(&memory, &memory.region(&source_pin, 0, 8192), &mut targets, largest - 4096).unwrap();
-    memory.unpin(source_pin).unwrap();
+    let source_address = memory.get(source).unwrap().location.address + 4096;
+    let source_va = addresses.reserve(12288, 4096).unwrap();
+    let source_map = tables.map(&mut memory, &mut hw, source, source_va.range.address, &quiet)
+        .unwrap().finish(&mut tables, &mut hw).ok().unwrap();
+    let mut targets = maps[..ids.len()].iter().map(|m| MemoryRegion::mapped(m, 0, m.bytes())).collect::<alloc::vec::Vec<_>>();
+    let mut moves = target_moves(&memory, &MemoryRegion::mapped(&source_map, 4096, 8192), &mut targets, largest - 4096).unwrap();
     assert_eq!(moves.len(), 2);
-    assert_eq!(moves.iter().map(|m| m.object().bytes).sum::<u64>(), 8192);
+    assert_eq!(moves.iter().map(|m| m.0.object().bytes).sum::<u64>(), 8192);
     let input: std::vec::Vec<u8> = (0..8192).map(|i| (i % 251) as u8).collect();
     let mut device_bytes = BTreeMap::new();
-    for movement in &moves {
+    for (movement, copies) in &mut moves {
+        let copy = copies.next().unwrap();
+        assert_eq!(copy.bytes as u64, movement.object().bytes);
+        assert!(copies.next().is_none());
+        assert_eq!(hw.translate(root, copy.source).unwrap(), movement.object().location);
+        assert_eq!(hw.translate(root, copy.destination).unwrap(), movement.destination());
         let from = (movement.object().location.address - source_address) as usize;
         for i in 0..movement.object().bytes as usize {
             device_bytes.insert(movement.destination().address + i as u64, input[from + i]);
@@ -197,6 +203,8 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
         assert_eq!(device_bytes[&physical.address], *byte);
     }
     assert_eq!(memory.get(neighbor).unwrap().bytes, total - free);
+    tables.unmap(&mut memory, &mut hw, source_map, &quiet).ok().unwrap()
+        .finish(&mut tables, &mut hw).ok().unwrap().release(&mut memory);
     memory.free(source).unwrap();
     drop(binding);
     for mapping in maps.into_iter().rev() {

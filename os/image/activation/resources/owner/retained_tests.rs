@@ -197,12 +197,22 @@ fn a_kv_in_extents_parks_and_restores_one_move_an_extent() {
     };
     let pins = spans.iter().map(|span| memory.pin(ids(span.slot).unwrap()).unwrap()).collect::<alloc::vec::Vec<_>>();
     let backup_pin = memory.pin(backup).unwrap();
+    use crate::gpu::{page_tables::{PageTables, Quiescent}, simulated::Mmu};
+    let root = Location { tier: Tier::Ram, address: 0x1000 };
+    let mut tables = PageTables::<128>::new_in(root, Range { address: 1 << 36, bytes: 1 << 30 }, Tier::Ram);
+    let mut hw = Mmu::default();
+    let quiet = unsafe { Quiescent::after_work_fence() };
+    let maps = spans.iter().map(|s| ids(s.slot).unwrap()).chain([backup]).enumerate().map(|(i, id)| {
+        tables.map(&mut memory, &mut hw, id, (1 << 36) + i as u64 * (32 << 20), &quiet)
+            .unwrap().finish(&mut tables, &mut hw).ok().unwrap()
+    }).collect::<alloc::vec::Vec<_>>();
     for direction in [Direction::Save, Direction::Restore] {
         let mut moves: [Option<crate::memory::Move>; SPANS] = [const { None }; SPANS];
+        let mut copies = alloc::vec![CopyOperands { source: 0, destination: 0, bytes: 0 }; plan.copies];
         unsafe { plan.moves(&memory, |slot| {
             let index = spans.iter().position(|s| s.slot == slot).unwrap();
-            Some(memory.region(&pins[index], 0, spans[index].bytes))
-        }, memory.region(&backup_pin, 0, bytes), direction, &mut moves) }.unwrap();
+            Some(MemoryRegion::mapped(&maps[index], 0, spans[index].bytes))
+        }, MemoryRegion::mapped(maps.last().unwrap(), 0, bytes), direction, &mut moves, &mut copies) }.unwrap();
         for (span, movement) in spans.iter().zip(&moves) {
             let movement = movement.as_ref().unwrap();
             let state = memory.get(ids(span.slot).unwrap()).unwrap().location;
@@ -222,8 +232,23 @@ fn a_kv_in_extents_parks_and_restores_one_move_an_extent() {
                 ),
                 (from, span.bytes, to)
             );
+            let (list, count) = movement.list();
+            let operands = unsafe { core::slice::from_raw_parts(list as *const CopyOperands, count as usize) };
+            assert_eq!(operands.len() as u64, span.bytes.div_ceil(ZERO_BYTES));
+            assert_eq!(operands.iter().map(|c| c.bytes as u64).sum::<u64>(), span.bytes);
+            let mut offset = 0;
+            for copy in operands {
+                assert_eq!(copy.bytes as u64, (span.bytes - offset).min(ZERO_BYTES));
+                assert_eq!(hw.translate(root, copy.source).unwrap(), Location { address: from.address + offset, ..from });
+                assert_eq!(hw.translate(root, copy.destination).unwrap(), Location { address: to.address + offset, ..to });
+                offset += copy.bytes as u64;
+            }
         }
         assert!(moves[spans.len()..].iter().all(Option::is_none));
+    }
+    for map in maps.into_iter().rev() {
+        tables.unmap(&mut memory, &mut hw, map, &quiet).ok().unwrap()
+            .finish(&mut tables, &mut hw).ok().unwrap().release(&mut memory);
     }
     for pin in pins { memory.unpin(pin).unwrap(); }
     memory.unpin(backup_pin).unwrap();

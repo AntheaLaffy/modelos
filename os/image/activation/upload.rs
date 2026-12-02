@@ -36,12 +36,12 @@ fn target_objects<const O: usize, const R: usize>(
 }
 /// Intersections of one fenced staging piece with the original target
 /// extents. Both the source and target are pinned by the caller's Move.
-fn target_moves<const O: usize, const R: usize, S, D>(
+fn target_moves<const O: usize, const R: usize>(
     memory: &memory::ObjectMemory<O, R>,
-    source: &MemoryRegion<S>,
-    targets: &mut [MemoryRegion<D>],
+    source: &MemoryRegion<&Mapping>,
+    targets: &mut [MemoryRegion<&Mapping>],
     destination: u64,
-) -> memory::Result<alloc::vec::Vec<memory::Move>> {
+) -> memory::Result<alloc::vec::Vec<(memory::Move, impl Iterator<Item = CopyOperands>)>> {
     let end = destination + source.bytes();
     let mut base = 0;
     let mut moves = alloc::vec::Vec::new();
@@ -51,10 +51,10 @@ fn target_moves<const O: usize, const R: usize, S, D>(
         let start = destination.max(base);
         let stop = end.min(target_end);
         if start < stop {
-            moves.push(unsafe { memory.copy_range(
+            moves.push((unsafe { memory.copy_range(
                 &source.slice(start - destination, stop - start),
                 &mut target.slice_mut(start - base, stop - start),
-            )? });
+            )? }, CopyOperands::chunks(source.address() + start - destination, target.address() + start - base, stop - start, u32::MAX as u64)));
         }
         base = target_end;
     }
@@ -81,26 +81,26 @@ pub(crate) const MAX_PROGRAM_BANKS: usize = 64;
 
 /// Retained program and bank content, copied with the same Object Moves as
 /// streamed reads. Only banks whose Image retains staging reach this path.
-unsafe fn bank_move(body: &Body, mappings: &[&Mapping], index: usize) -> Result<Option<memory::Move>> {
+unsafe fn bank_move(body: &Body, mappings: &[&Mapping], index: usize) -> Result<Option<(memory::Move, impl Iterator<Item = CopyOperands>)>> {
     let directory = body.directory();
     let mut seen = 0;
     let mut programs = [false; MAX_PROGRAM_BANKS];
-    let mut copy = |slot: usize, offset: u64, target: &Mapping, bytes: u64| {
+    let mut copy = |source: Option<&Mapping>, offset: u64, target: &Mapping, bytes: u64| {
         if !objects::with_memory(|m| m.get(target.object())).is_ok_and(|o| o.location.tier == Tier::Vram) { return Ok(None); }
         let next = seen;
         seen += 1;
         if next != index { return Ok(None); }
-        objects::with_memory(|m| m.copy_range(
-            &body.arena_buffer(slot).slice(offset, bytes),
-            &mut m.region(target.owner(), target.object_offset(), bytes),
-        )).map(Some).map_err(|_| Error::Invalid)
+        let source = MemoryRegion::mapped(source.unwrap(), offset, bytes);
+        let mut target = MemoryRegion::mapped(target, 0, bytes);
+        objects::with_memory(|m| m.copy_range(&source, &mut target))
+            .map(|movement| Some((movement, CopyOperands::chunks(source.address(), target.address(), bytes, u32::MAX as u64)))).map_err(|_| Error::Invalid)
     };
     for a in 0..directory.program_aliases() {
         let alias = directory.alias(a)?;
         let copied = programs.get_mut(alias.bank as usize).ok_or(Error::Capacity)?;
         if *copied { continue; }
         *copied = true;
-        if let Some(movement) = copy(0, crate::image::program_base(&directory, alias.bank)?, mappings[a as usize], directory.bank(alias.bank)?.bytes)? { return Ok(Some(movement)); }
+        if let Some(movement) = copy(mappings.get(directory.program_aliases() as usize).copied(), crate::image::program_base(&directory, alias.bank)?, mappings[a as usize], directory.bank(alias.bank)?.bytes)? { return Ok(Some(movement)); }
     }
     for (control, tensors) in [(false, &directory.tensors), (true, directory.controls())] {
         for b in 0..tensors.banks() {
@@ -108,7 +108,7 @@ unsafe fn bank_move(body: &Body, mappings: &[&Mapping], index: usize) -> Result<
             if bank.tier != 1 || bank.aliases == 0 || bank.keep_staging == 0 { continue; }
             let slot = body.bank_slot(control, b);
             let target = super::residency::bank_mapping(body, mappings, slot);
-            if let Some(movement) = copy(slot, crate::image::BANK_ALIGN, target, bank.bytes)? { return Ok(Some(movement)); }
+            if let Some(movement) = copy(crate::image::staging(&directory, mappings, control, b), crate::image::BANK_ALIGN, target, bank.bytes)? { return Ok(Some(movement)); }
         }
     }
     Ok(None)
@@ -340,7 +340,7 @@ impl<'c> Upload<'c> {
             }
             let mut bank = 0;
             while let Some(movement) = bank_move(body, external, bank)? {
-                count += movement.object().bytes.div_ceil(u32::MAX as u64).saturating_sub(1) as usize;
+                count += movement.0.object().bytes.div_ceil(u32::MAX as u64).saturating_sub(1) as usize;
                 bank += 1;
             }
             count
@@ -615,8 +615,10 @@ impl Upload<'static> {
             if cache.node.is_none() {
                 if !residency.poll(space)? { return Ok(false); }
                 let target = super::residency::bank_mapping(body, cache.mappings, slot);
-                let movement = objects::with_memory(|m| target_moves(m, &source.payload,
-                    &mut [m.region(target.owner(), target.object_offset(), target.bytes())], offset))
+                let staging = residency.mappings()?[0];
+                let movement = objects::with_memory(|m| target_moves(m,
+                    &MemoryRegion::mapped(staging, source.offset(), source.payload.bytes()),
+                    &mut [MemoryRegion::mapped(target, 0, target.bytes())], offset))
                     .map_err(|_| Error::Invalid)?.pop().unwrap();
                 let node = self.append_move(body, movement)?;
                 self.cache.as_mut().unwrap().node = Some(node);
@@ -698,16 +700,12 @@ impl Upload<'static> {
         Ok(true)
     }
     /// One Move of this upload, a node of the body's Step on the copy engine.
-    unsafe fn append_move(&mut self, body: &mut Body, movement: memory::Move) -> Result<u16> {
+    unsafe fn append_move(&mut self, body: &mut Body, (movement, copies): (memory::Move, impl Iterator<Item = CopyOperands>)) -> Result<u16> {
         if self.moves.len() == self.moves.capacity() {
             return Err(Error::Capacity);
         }
-        let live = if self.cache.is_some() { self.cache_mappings()? } else { self.live()? };
-        let extra = self.cache.as_ref().and_then(|c| c.source.as_ref())
-            .map(|source| source.mappings()).transpose()?.unwrap_or(&[]);
         let mut count = 0;
-        for copy in CopyOperands::project(&movement, live.iter().chain(extra).copied(), u32::MAX as u64)
-            .map_err(|_| Error::Invalid)? {
+        for copy in copies {
             self.copies.add(count).write(copy);
             count += 1;
         }
@@ -894,7 +892,7 @@ impl Upload<'static> {
     }
     /// Piece `index` as a Memory Move: from its RAM backing at the piece's
     /// own offset into its VRAM target at the staged destination.
-    unsafe fn piece_moves(&self, index: usize) -> Result<alloc::vec::Vec<memory::Move>> {
+    unsafe fn piece_moves(&self, index: usize) -> Result<alloc::vec::Vec<(memory::Move, impl Iterator<Item = CopyOperands>)>> {
         let part = &*self.sources.add(index);
         let target = usize::from(index >= self.weights_count);
         let base = part.source.offset - self.ranges[target].offset;
@@ -906,9 +904,9 @@ impl Upload<'static> {
             targets.try_reserve_exact(count).map_err(|_| memory::Error::Capacity)?;
             for i in 0..count {
                 let target = (*self.slots.add(start + i)).mapped.as_ref().unwrap().mapping();
-                targets.push(memory.region(target.owner(), target.object_offset(), target.bytes()));
+                targets.push(MemoryRegion::mapped(target, 0, target.bytes()));
             }
-            target_moves(memory, &memory.region(source.owner(), source.object_offset() + part.offset(), part.source.bytes), &mut targets, base)
+            target_moves(memory, &MemoryRegion::mapped(source, part.offset(), part.source.bytes), &mut targets, base)
         })
         .map_err(|_| Error::Invalid)
     }
