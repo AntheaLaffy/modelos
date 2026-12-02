@@ -261,13 +261,13 @@ impl Fills {
         tier: &modelos_core::memory::tier::RamTier,
         layer: u32,
         expert: u32,
-    ) -> Option<u64> {
+    ) -> Option<(u64, u64)> {
         let slot = tier.slot_of(layer, expert)?;
         if !tier.kept(slot) {
             return None;
         }
         let base = self.gpu_chunks.get(slot as usize / POOL_CHUNK)?.load(Ordering::Acquire);
-        (base != 0).then(|| base + (slot as u64 % POOL_CHUNK as u64) * tier.stride())
+        (base != 0).then(|| (base + tier.slot_offset(slot), tier.slot_bytes(slot)))
     }
 }
 
@@ -490,7 +490,7 @@ impl Filler {
             b"ROLE_GRAPH_RAM_TIER slots=",
             &[
                 (b"", u64::from(self.tier.slots())),
-                (b" stride=", self.tier.stride()),
+                (b" largest=", self.tier.slot_bytes(0)),
                 (
                     b" free=",
                     modelos_core::platform::objects::with_memory(|m| {
@@ -832,7 +832,7 @@ impl Filler {
     /// rule the worker's copy reads it by) whose GPU alias `mappings` hold.
     pub(crate) fn prompt_gpu_source(&self, layer: u32, expert: u32, mappings: &[&Mapping]) -> bool {
         self.fills.kept_gpu(&self.tier, layer, expert).is_some_and(|gpu| {
-            super::program::locate(mappings, gpu, self.tier.stride()).is_ok()
+            super::program::locate(mappings, gpu.0, gpu.1).is_ok()
         })
     }
     /// Actual pool backing: chunk indices are the GPU-mappable prefix;
@@ -1530,7 +1530,7 @@ impl<'a> Walk<'a> {
     /// The GPU address of (`layer`, `expert`)'s blob where the pool holds it
     /// in a chunk the GPU maps and keeps it.
     fn pool_gpu(&self, layer: u32, expert: u32) -> Option<u64> {
-        unsafe { (*self.fills).kept_gpu(&*self.tier, layer, expert) }
+        unsafe { (*self.fills).kept_gpu(&*self.tier, layer, expert) }.map(|gpu| gpu.0)
     }
     /// One PCIe group of the plan's second list: `expert`'s rows, its blob
     /// at `blob`, staged into `into` (0: the staging ring). Its rows are the

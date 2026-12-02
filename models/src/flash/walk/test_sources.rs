@@ -48,7 +48,7 @@ impl Filler {
         self.tier
             .adopt(
                 modelos_core::memory::tier::Sizing {
-                    stride,
+                    blobs: [stride as u32; modelos_core::memory::tier::MAX_LAYERS],
                     layers,
                     experts,
                     minimum_slots: 16,
@@ -112,6 +112,6 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     filler.test_serve(1, &[3]);
     assert_eq!(
         filler.fills.kept_gpu(&filler.tier, 1, 3),
-        Some(GPU + u64::from(slot) * STRIDE)
+        Some((GPU + u64::from(slot) * STRIDE, STRIDE))
     );
 }

@@ -319,18 +319,19 @@ impl<'a> Model<'a> {
     pub fn experts(&self) -> &Experts<'a> {
         &self.experts
     }
-    /// The pool this Image's Expert grid sizes: its largest blob sector
-    /// rounded, at the Live plan's maximum miss set. `Filler::adopt` takes
+    /// The pool this Image's Expert grid sizes: each layer's blob, at the
+    /// Live plan's maximum miss set. `Filler::adopt` takes
     /// the same value, so a requirement published from it names the floor
     /// that adoption never goes below.
     pub fn pool_sizing(&self) -> Result<modelos_core::memory::tier::Sizing> {
         let live = self.live();
-        let mut stride = 0u64;
-        for layer in 0..live.residency.layers {
-            stride = stride.max(self.experts.format(layer)?.bytes);
+        let mut blobs = [0u32; modelos_core::memory::tier::MAX_LAYERS];
+        for (layer, blob) in blobs.iter_mut().enumerate().take(live.residency.layers as usize) {
+            *blob = u32::try_from(self.experts.format(layer as u32)?.bytes)
+                .map_err(|_| Error::Invalid)?;
         }
         Ok(modelos_core::memory::tier::Sizing {
-            stride,
+            blobs,
             layers: live.residency.layers,
             experts: live.residency.experts,
             minimum_slots: live.plan.cap,

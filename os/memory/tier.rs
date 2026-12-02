@@ -44,11 +44,8 @@ pub const POOL_CHUNKS: usize = 64;
 pub const MAX_POOL: usize = POOL_CHUNK * POOL_CHUNKS;
 /// RAM the tier leaves free for the other Instances' activations.
 ///
-/// 1 GiB, not 2: on a Flash-only measurement the guest's free RAM is
-/// 2.148 GB, so a 2 GiB reserve left `(free - reserve) / stride` = **0
-/// slots** and every tier was at its `minimum` (0x100-0x400) whatever the
-/// RAM would allow. At 1 GiB the same measurement yields 403 slots besides
-/// the minimum, and the fill each round pays for comes from that.
+/// 1 GiB, not 2: with 2.148 GB free on a Flash-only measurement a 2 GiB
+/// reserve left no slot past the `minimum` (0x100-0x400); at 1 GiB it left 403.
 pub const POOL_RESERVE: u64 = 1 << 30;
 /// The slots a pool takes from `room` (`ram_room`: the free RAM less the
 /// tier's own reserve and the RAM held back for other Images' wakes, within
@@ -63,14 +60,15 @@ pub const POOL_RESERVE: u64 = 1 << 30;
 /// Flash pool adopted every free byte, and the 27B's wake beside it waited
 /// out its 120 s RAM admission (`q27-shared-agent-full-context-functional`,
 /// R5).
-/// The stride every pool Object is allocated at: the largest blob rounded
-/// up to a 4 KiB sector, as `adopt`, `grow`, `slots_at` and `chunks_at`
-/// all use it. `None` when the rounding overflows.
-fn sector_stride(stride: u64) -> Option<u64> {
-    stride.checked_add(4095).map(|n| n & !4095)
-}
-fn pool_slots(room: u64, stride: u64, minimum: usize) -> usize {
-    ((room / stride) as usize).max(minimum).min(MAX_POOL)
+fn pool_slots(sizing: &Sizing, room: u64) -> usize {
+    let mut used = 0;
+    let fit = (0..MAX_POOL)
+        .take_while(|&slot| {
+            used += sizing.slot_bytes(slot);
+            used <= room
+        })
+        .count();
+    fit.max(sizing.minimum_slots as usize).min(MAX_POOL)
 }
 // Keep the original clock classes in the low bits. A profile-resident blob
 // stays in the same slot through ordinary assignment/release, until unload.
@@ -127,36 +125,61 @@ pub fn shrink_step(keep: usize, detached: bool, mapped: usize, present: usize) -
     }
 }
 
-/// What a model's tier is sized from: its largest Expert blob, sector
-/// rounded, and the (layer, Expert) grid its keys are named in.
+pub const MAX_LAYERS: usize = 64;
+/// What a model's tier is sized from: each layer's Expert blob and the
+/// (layer, Expert) grid its keys are named in. A slot is one layer's blob
+/// size, the layers following one another down the pool; the leading
+/// `minimum_slots` slots are the largest, so any miss set fits.
 #[derive(Clone, Copy)]
 pub struct Sizing {
-    pub stride: u64,
+    pub blobs: [u32; MAX_LAYERS],
     pub layers: u32,
     pub experts: u32,
     /// Image plan's maximum simultaneous miss set (plan.cap).
     pub minimum_slots: u32,
 }
 impl Sizing {
-    /// The slots a pool at this sizing guarantees: the Image's own maximum
-    /// miss set, up to the address tables' bound (`MAX_POOL`).
-    pub fn slots(&self) -> u32 {
-        (self.minimum_slots as usize).min(MAX_POOL) as u32
+    const NONE: Self = Self { blobs: [0; MAX_LAYERS], layers: 0, experts: 0, minimum_slots: 0 };
+    /// `layer`'s blob in bytes, rounded up to a 4 KiB sector.
+    pub fn blob(&self, layer: u32) -> u64 {
+        (u64::from(self.blobs[layer as usize % MAX_LAYERS]) + 4095) & !4095
     }
-    /// The slots `adopt` takes from `room`: every slot the room pays for,
-    /// never below a pool's guaranteed `slots` and never past its tables.
-    /// `adopt` sizes its pool with this, at the same sector-rounded stride
-    /// and floor `grow` uses (`pool_slots`), so a room check before
-    /// activation sees the count adoption will take.
-    pub fn slots_at(&self, room: u64) -> u32 {
-        let stride = sector_stride(self.stride).unwrap_or(0);
-        match (stride, self.minimum_slots) {
-            (0, _) | (_, 0) => 0,
-            _ => pool_slots(room, stride, self.slots() as usize) as u32,
+    /// The bytes of pool slot `slot`.
+    pub fn slot_bytes(&self, slot: usize) -> u64 {
+        let layers = self.layers.max(1);
+        if slot < self.minimum_slots as usize {
+            (0..layers).map(|layer| self.blob(layer)).max().unwrap_or(0)
+        } else {
+            self.blob(slot as u32 % layers)
         }
     }
+    /// Name the offsets in one chunk of the slots from `first`, one
+    /// `offsets` entry each; returns the bytes they take, the chunk's Object.
+    fn lay_out(&self, first: usize, offsets: &mut [u32]) -> u64 {
+        let mut at = 0;
+        for (slot, offset) in (first..).zip(offsets) {
+            *offset = at as u32;
+            at += self.slot_bytes(slot);
+        }
+        at
+    }
+    /// The keys the grid names; `None` when this sizing names no pool.
+    fn keys(&self) -> Option<usize> {
+        let keys = (self.layers as usize).checked_mul(self.experts as usize)?;
+        (self.layers as usize <= MAX_LAYERS
+            && self.slot_bytes(0) != 0
+            && keys != 0
+            && self.minimum_slots != 0)
+            .then_some(keys)
+    }
+    /// The slots `adopt` takes from `room`: every slot the room pays for,
+    /// never below the Image's miss set and never past the tables; `adopt`
+    /// and `grow` use the same count (`pool_slots`).
+    pub fn slots_at(&self, room: u64) -> u32 {
+        self.keys().map_or(0, |_| pool_slots(self, room) as u32)
+    }
     /// The chunks `adopt` allocates at this sizing and `room`: each a
-    /// 2 MiB-aligned Object of `stride × slots`, never past `POOL_CHUNK`
+    /// 2 MiB-aligned Object of its slots' bytes, never past `POOL_CHUNK`
     /// slots, plus one page-aligned Object for the key/clock/usage tables.
     /// This is the shape adoption actually holds, so a room check that charges
     /// it sees the same Objects rather than one merged extent.
@@ -165,13 +188,7 @@ impl Sizing {
         room: u64,
     ) -> crate::Result<([crate::model::experts::Backing; POOL_CHUNKS + 1], usize)> {
         use crate::model::experts::Backing;
-        let stride = sector_stride(self.stride).ok_or(crate::Error::Capacity)?;
-        let keys = (self.layers as usize)
-            .checked_mul(self.experts as usize)
-            .ok_or(crate::Error::Capacity)?;
-        if stride == 0 || keys == 0 || self.minimum_slots == 0 {
-            return Err(crate::Error::Invalid);
-        }
+        let keys = self.keys().ok_or(crate::Error::Invalid)?;
         let layout = Tables::new(keys).ok_or(crate::Error::Capacity)?;
         let want = self.slots_at(room) as usize;
         let blobs = Backing {
@@ -184,10 +201,7 @@ impl Sizing {
         let count = want.div_ceil(POOL_CHUNK);
         for index in 0..count {
             let slots = (want - index * POOL_CHUNK).min(POOL_CHUNK);
-            let bytes = stride
-                .checked_mul(slots as u64)
-                .ok_or(crate::Error::Capacity)?;
-            backings[index].bytes = bytes;
+            backings[index].bytes = self.lay_out(index * POOL_CHUNK, &mut [0; POOL_CHUNK][..slots]);
         }
         // The tables the pool names its slots in, in their own page-aligned
         // Object exactly as adoption allocates them.
@@ -230,12 +244,10 @@ impl Tables {
 /// fill pass and the CPU helpers all run on different cores.
 pub struct RamTier {
     pool: UnsafeCell<[Option<MemoryRegion<CoherentRam>>; POOL_CHUNKS]>,
-    /// Bytes between pool slots: the largest blob any layer has.
-    stride: Cell<u64>,
+    sizing: Cell<Sizing>,
+    /// Each slot's byte offset in its chunk.
+    offsets: UnsafeCell<[u32; MAX_POOL]>,
     pool_slots: Cell<u32>,
-    experts: Cell<u32>,
-    key_count: Cell<usize>,
-    minimum_slots: Cell<usize>,
     /// `map`, `keys` and `clock`, in one RAM buffer the adoption allocates.
     tables: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
     hand: Cell<u32>,
@@ -252,11 +264,9 @@ impl RamTier {
     pub const fn new() -> Self {
         Self {
             pool: UnsafeCell::new([const { None }; POOL_CHUNKS]),
-            stride: Cell::new(0),
+            sizing: Cell::new(Sizing::NONE),
+            offsets: UnsafeCell::new([0; MAX_POOL]),
             pool_slots: Cell::new(0),
-            experts: Cell::new(0),
-            key_count: Cell::new(0),
-            minimum_slots: Cell::new(0),
             tables: UnsafeCell::new(None),
             hand: Cell::new(0),
             lru: Cell::new(false),
@@ -282,10 +292,7 @@ impl RamTier {
             MemoryRegion::retire_slot(chunk)?;
         }
         self.pool_slots.set(0);
-        self.stride.set(0);
-        self.experts.set(0);
-        self.key_count.set(0);
-        self.minimum_slots.set(0);
+        self.sizing.set(Sizing::NONE);
         self.hand.set(0);
         self.held.set(0);
         self.evictions.set(0);
@@ -301,11 +308,14 @@ impl RamTier {
     pub fn slots(&self) -> u32 {
         self.pool_slots.get()
     }
-    pub fn stride(&self) -> u64 {
-        self.stride.get()
+    pub fn slot_offset(&self, slot: u32) -> u64 {
+        u64::from(unsafe { (*self.offsets.get())[slot as usize] })
+    }
+    pub fn slot_bytes(&self, slot: u32) -> u64 {
+        self.sizing.get().slot_bytes(slot as usize)
     }
     pub fn experts(&self) -> u32 {
-        self.experts.get()
+        self.sizing.get().experts
     }
     pub fn held(&self) -> u64 {
         self.held.get()
@@ -340,13 +350,9 @@ impl RamTier {
         sizing: Sizing,
         granted: &mut [Option<MemoryRegion<CoherentRam>>],
     ) -> Option<u32> {
-        let stride = sector_stride(sizing.stride)?;
-        let experts = sizing.experts;
-        let keys = (sizing.layers as usize).checked_mul(experts as usize)?;
+        let keys = sizing.keys()?;
         let minimum = sizing.minimum_slots as usize;
-        if stride == 0 || keys == 0 || minimum == 0 {
-            return None;
-        }
+        self.sizing.set(sizing);
         let layout = Tables::new(keys)?;
         let want = sizing.slots_at(ram_room(self.owner(), 0)) as usize;
         let chunks = &mut *self.pool.get();
@@ -356,7 +362,7 @@ impl RamTier {
                 break;
             }
             let slots = (want - have).min(POOL_CHUNK);
-            let bytes = stride * slots as u64;
+            let bytes = sizing.lay_out(have, &mut (&mut *self.offsets.get())[have..have + slots]);
             let taken = match granted.get_mut(have / POOL_CHUNK).and_then(Option::take) {
                 Some(held) => Ok(held),
                 None => MemoryRegion::allocate(2, bytes, 2 << 20),
@@ -381,16 +387,12 @@ impl RamTier {
             core::ptr::write_bytes(tables.pointer(), 0, layout.bytes);
             *self.tables.get() = Some(tables);
         }
-        self.key_count.set(keys);
-        self.minimum_slots.set(minimum);
         let used = have.div_ceil(POOL_CHUNK);
         if let Some((_, _, clock)) = self.tier() {
             clock[have..used * POOL_CHUNK].fill(3);
         }
         let have = used * POOL_CHUNK;
         self.pool_slots.set(have as u32);
-        self.experts.set(experts);
-        self.stride.set(stride);
         Some(have as u32)
     }
     /// Take more of the RAM that has become free since adoption. Returns the
@@ -399,11 +401,11 @@ impl RamTier {
     /// # Safety
     /// Owner core, between Rounds: nothing reads the pool while this runs.
     pub unsafe fn grow(&self) -> u32 {
-        let stride = self.stride.get();
-        if stride == 0 || !self.ready() {
+        let sizing = self.sizing.get();
+        if !self.ready() {
             return 0;
         }
-        let want = pool_slots(ram_room(self.owner(), 0), stride, self.minimum_slots.get());
+        let want = pool_slots(&sizing, ram_room(self.owner(), 0));
         let have = self.pool_slots.get() as usize;
         if want <= have {
             return 0;
@@ -424,7 +426,8 @@ impl RamTier {
         {
             let start = index * POOL_CHUNK;
             let slots = (want - start).min(POOL_CHUNK);
-            let Ok(buffer) = MemoryRegion::allocate(2, stride * slots as u64, 2 << 20) else {
+            let bytes = sizing.lay_out(start, &mut (&mut *self.offsets.get())[start..start + slots]);
+            let Ok(buffer) = MemoryRegion::allocate(2, bytes, 2 << 20) else {
                 break;
             };
             *chunk = Some(buffer);
@@ -444,8 +447,8 @@ impl RamTier {
     /// the Image's miss set and never past a chunk a reader holds. `None`:
     /// nothing to give back.
     pub fn surplus(&self) -> Option<usize> {
-        let stride = self.stride.get();
-        if stride == 0 || !self.ready() {
+        let sizing = self.sizing.get();
+        if !self.ready() {
             return None;
         }
         let (_, _, clock) = self.tier()?;
@@ -460,8 +463,8 @@ impl RamTier {
             };
             let bytes = buffer.bytes();
             held = held.saturating_add(bytes);
-            slots[index] = ((bytes / stride) as usize).min(POOL_CHUNK);
             let states = &clock[index * POOL_CHUNK..(index + 1) * POOL_CHUNK];
+            slots[index] = states.iter().filter(|&&state| state != 3).count();
             if states
                 .iter()
                 .any(|&state| state & CLASS == 2 || state & KEPT != 0)
@@ -469,8 +472,8 @@ impl RamTier {
                 busy = index + 1;
             }
         }
-        let minimum = self.minimum_slots.get();
-        let target = pool_slots(unsafe { ram_room(self.owner(), held) }, stride, minimum);
+        let minimum = sizing.minimum_slots as usize;
+        let target = pool_slots(&sizing, unsafe { ram_room(self.owner(), held) });
         let present = slots.iter().take_while(|&&n| n != 0).count();
         let keep = kept_chunks(&slots[..present], target, minimum, busy);
         (keep < present).then_some(keep)
@@ -529,9 +532,8 @@ impl RamTier {
             return None;
         }
         let chunk = unsafe { &*self.pool.get() }[slot as usize / POOL_CHUNK].as_ref()?;
-        let offset = (slot as u64 % POOL_CHUNK as u64) * self.stride.get();
         chunk
-            .slice(offset, self.stride.get())
+            .slice(self.slot_offset(slot), self.slot_bytes(slot))
             .ok()
             .map(|slot| slot.cpu().cast_mut())
     }
@@ -540,10 +542,11 @@ impl RamTier {
     #[allow(clippy::mut_from_ref)]
     pub fn tier(&self) -> Option<(&mut [u32], &mut [usize], &mut [u8])> {
         let base = unsafe { (*self.tables.get()).as_ref()? }.pointer();
-        let layout = Tables::new(self.key_count.get())?;
+        let keys = self.sizing.get().keys()?;
+        let layout = Tables::new(keys)?;
         unsafe {
             Some((
-                core::slice::from_raw_parts_mut(base.cast::<u32>(), self.key_count.get()),
+                core::slice::from_raw_parts_mut(base.cast::<u32>(), keys),
                 core::slice::from_raw_parts_mut(
                     base.add(layout.key_offset).cast::<usize>(),
                     MAX_POOL,
@@ -593,7 +596,7 @@ impl RamTier {
     pub fn slot_of(&self, layer: u32, expert: u32) -> Option<u32> {
         let (map, _, _) = self.tier()?;
         let key = (layer as usize)
-            .checked_mul(self.experts.get() as usize)?
+            .checked_mul(self.experts() as usize)?
             .checked_add(expert as usize)?;
         let held = *map.get(key)?;
         (held != 0).then(|| held - 1)
@@ -614,11 +617,12 @@ impl RamTier {
     #[allow(clippy::mut_from_ref)]
     pub fn usage(&self) -> Option<&mut [f32]> {
         let base = unsafe { (*self.tables.get()).as_ref()? }.pointer();
-        let layout = Tables::new(self.key_count.get())?;
+        let keys = self.sizing.get().keys()?;
+        let layout = Tables::new(keys)?;
         Some(unsafe {
             core::slice::from_raw_parts_mut(
                 base.add(layout.usage_offset).cast::<f32>(),
-                self.key_count.get(),
+                keys,
             )
         })
     }
@@ -629,25 +633,13 @@ impl RamTier {
     pub fn evictions(&self) -> u64 {
         self.evictions.get()
     }
-    pub fn victim(&self, clock: &mut [u8]) -> Option<u32> {
+    /// The slot is the class `want` and holds `bytes`.
+    fn takes(&self, clock: &[u8], at: usize, want: u8, bytes: u64) -> bool {
+        clock[at] == want && self.sizing.get().slot_bytes(at) >= bytes
+    }
+    pub fn victim(&self, clock: &mut [u8], bytes: u64) -> Option<u32> {
         let slots = self.pool_slots.get();
         if slots == 0 {
-            return None;
-        }
-        if self.lru.get() {
-            // Cursor order: unused, then released. Class2 is pinned by the
-            // current assignment and cannot be a replacement destination.
-            // Exact class matches also exclude the independent kept flag.
-            for want in 0..2u8 {
-                for offset in 0..slots as usize {
-                    let at = (self.hand.get() as usize + offset) % slots as usize;
-                    if clock[at] == want {
-                        self.hand.set(at as u32 + 1);
-                        clock[at] = 0;
-                        return Some(at as u32);
-                    }
-                }
-            }
             return None;
         }
         // Draw from unused(0), then previously released(1) slots. A current
@@ -660,27 +652,31 @@ impl RamTier {
         // of one prompt share most of their experts, so the round the tier
         // just served is the one worth keeping.
         let mut h = self.hand.get();
+        let draws = if self.lru.get() { 0 } else { 2 * slots + 1 };
         for want in 0..2u8 {
-            for _ in 0..2 * slots + 1 {
+            for _ in 0..draws {
                 // xorshift32: no allocator, one multiply-free step.
                 h ^= h << 13;
                 h ^= h >> 17;
                 h ^= h << 5;
                 let at = h % slots;
-                if clock[at as usize] == want {
+                if self.takes(clock, at as usize, want, bytes) {
                     self.hand.set(h);
                     clock[at as usize] = 0;
                     return Some(at);
                 }
             }
         }
-        // A bounded random draw can miss the last available slot, especially
-        // in a partially allocated chunk whose suffix is unavailable(3).
-        // Find a remaining unpinned slot before reporting exhaustion.
+        // The `lru` policy takes the coldest slot in cursor order: unused,
+        // then released. A bounded random draw can miss the last available
+        // slot, especially in a partially allocated chunk whose suffix is
+        // unavailable(3); this scan finds a remaining unpinned slot before
+        // exhaustion is reported. Class 2 is pinned by the current
+        // assignment and is never a replacement destination.
         for want in 0..2u8 {
             for offset in 0..slots {
                 let at = (h.wrapping_add(offset) % slots) as usize;
-                if clock[at] == want {
+                if self.takes(clock, at, want, bytes) {
                     self.hand.set(at as u32 + 1);
                     clock[at] = 0;
                     return Some(at as u32);
@@ -717,7 +713,7 @@ impl RamTier {
         let (map, _, clock) = self.tier().ok_or(crate::Error::State)?;
         let mut room = self.available() as usize;
         for (at, &expert) in entries.iter().enumerate() {
-            let slot = map[layer as usize * self.experts.get() as usize + expert as usize];
+            let slot = map[layer as usize * self.experts() as usize + expert as usize];
             let kept = slot != 0 && clock[slot as usize - 1] & KEPT != 0;
             if !kept && !entries[..at].contains(&expert) {
                 if room == 0 {
@@ -743,7 +739,7 @@ impl RamTier {
         if entries.is_empty() {
             return Ok(0);
         }
-        let experts = self.experts.get() as usize;
+        let experts = self.experts() as usize;
         let first = (layer as usize).checked_mul(experts).ok_or(crate::Error::Capacity)?;
         let mut needed = 0usize;
         for (k, &expert) in entries.iter().enumerate() {
@@ -752,7 +748,9 @@ impl RamTier {
                 self.held.set(self.held.get() + 1);
                 map[key] - 1
             } else {
-                let slot = (needed < need.len()).then(|| self.victim(clock)).flatten();
+                let slot = (needed < need.len())
+                    .then(|| self.victim(clock, self.sizing.get().blob(layer)))
+                    .flatten();
                 let Some(slot) = slot else {
                     self.release(&slots[..k], &need[..needed], true);
                     return Err(crate::Error::Capacity);
@@ -810,8 +808,8 @@ mod tests {
             let free = objects::free_bytes();
             // A minimum larger than available RAM cannot leak unpublished pins.
             let sizing = Sizing {
-                stride: 4096,
-                layers: 129,
+                blobs: [4096; MAX_LAYERS],
+                layers: 64,
                 experts: 512,
                 minimum_slots: 4096,
             };
@@ -832,20 +830,20 @@ mod tests {
             // A refused source claim cannot retain unpublished assignment pins.
             let refused = [500, 501, 502, 503];
             assert_eq!(
-                tier.assign(128, &refused, &mut [0; 4], &mut [0; 4]),
+                tier.assign(63, &refused, &mut [0; 4], &mut [0; 4]),
                 Err(crate::Error::Capacity)
             );
             assert_eq!(tier.available(), 3, "refused claims must release their pins");
-            assert!(refused.iter().all(|&expert| tier.slot_of(128, expert).is_none()));
+            assert!(refused.iter().all(|&expert| tier.slot_of(63, expert).is_none()));
             assert_eq!(tier.available(), 3);
             let mut slots = [0];
             let mut need = [0];
-            assert_eq!(tier.assign(128, &[511], &mut slots, &mut need), Ok(1));
+            assert_eq!(tier.assign(63, &[511], &mut slots, &mut need), Ok(1));
             let hot = slots[0];
             tier.release(&slots, &need, false);
             tier.keep(hot);
             assert!(tier.kept(hot));
-            assert_eq!(tier.assign(128, &[511], &mut slots, &mut need), Ok(0));
+            assert_eq!(tier.assign(63, &[511], &mut slots, &mut need), Ok(0));
             assert_eq!(
                 tier.retire(),
                 Err(crate::Error::State),
@@ -854,23 +852,23 @@ mod tests {
             tier.release(&slots, &[], false);
             assert!(tier.kept(hot));
             for expert in [510, 509] {
-                assert_eq!(tier.assign(128, &[expert], &mut slots, &mut need), Ok(1));
+                assert_eq!(tier.assign(63, &[expert], &mut slots, &mut need), Ok(1));
                 tier.release(&slots, &need, false);
             }
             tier.set_lru(true);
-            assert_eq!(tier.assign(128, &[508], &mut slots, &mut need), Ok(1));
+            assert_eq!(tier.assign(63, &[508], &mut slots, &mut need), Ok(1));
             assert_eq!(tier.evictions(), 1);
             tier.release(&slots, &need, false);
             for lru in [false, true] {
                 tier.set_lru(lru);
                 for expert in 480..508 {
-                    assert_eq!(tier.assign(128, &[expert], &mut slots, &mut need), Ok(1));
+                    assert_eq!(tier.assign(63, &[expert], &mut slots, &mut need), Ok(1));
                     // A failed transient read cannot evict the kept blob.
                     tier.release(&slots, &need, expert % 2 == 0);
-                    assert_eq!(tier.slot_of(128, 511), Some(hot));
+                    assert_eq!(tier.slot_of(63, 511), Some(hot));
                     assert!(tier.kept(hot));
                 }
-                assert_eq!(tier.assign(128, &[511], &mut slots, &mut need), Ok(0));
+                assert_eq!(tier.assign(63, &[511], &mut slots, &mut need), Ok(0));
                 tier.release(&slots, &[], false);
             }
             tier.retire().unwrap();
@@ -891,15 +889,43 @@ mod tests {
             let entries = core::array::from_fn::<_, 512, _>(|i| i as u32);
             let mut slots = [0; 512];
             let mut need = [0usize; 512];
-            assert_eq!(tier.assign(128, &entries, &mut slots, &mut need), Ok(512));
+            assert_eq!(tier.assign(63, &entries, &mut slots, &mut need), Ok(512));
             assert_eq!(need[255], 255);
             assert_eq!(need[256], 256);
             assert_eq!(need[511], 511);
             assert_eq!(tier.retire(), Err(crate::Error::State));
             tier.release(&slots, &need, true);
-            assert!(entries.iter().all(|&e| tier.slot_of(128, e).is_none()));
+            assert!(entries.iter().all(|&e| tier.slot_of(63, e).is_none()));
             tier.retire().unwrap();
             assert_eq!(objects::free_bytes(), free);
+        }
+    }
+    #[test]
+    fn slots_follow_the_layers_blob_sizes_and_hold_more_than_the_largest_stride() {
+        let mut blobs = [0u32; MAX_LAYERS];
+        blobs[..4].copy_from_slice(&[4096, 8192, 12288, 16384]);
+        let sizing = Sizing { blobs, layers: 4, experts: 8, minimum_slots: 4 };
+        let room = 40 * 16384;
+        assert_eq!(sizing.slots_at(room), 4 + (room - 4 * 16384) as u32 / 40960 * 4 + 2);
+        assert!(sizing.slots_at(room) > (room / 16384) as u32);
+        let _pool = objects::HostPool::new(POOL_RESERVE as usize + room as usize);
+        unsafe {
+            let tier = RamTier::new();
+            tier.adopt(sizing, &mut []).unwrap();
+            // The floor is the largest blob; then the layers' sizes in turn.
+            let sizes: std::vec::Vec<u64> = (0..8).map(|slot| tier.slot_bytes(slot)).collect();
+            assert_eq!(sizes, [16384, 16384, 16384, 16384, 4096, 8192, 12288, 16384]);
+            assert_eq!(tier.slot_offset(5), 16384 * 4 + 4096);
+            assert_eq!(tier.slot_address(5).unwrap() as u64 - tier.slot_address(0).unwrap() as u64, 16384 * 4 + 4096);
+            tier.reshuffle(1);
+            // A layer-3 blob only ever takes a slot of 16 KiB.
+            let (mut slots, mut need) = ([0; 1], [0; 1]);
+            for expert in 0..8 {
+                assert_eq!(tier.assign(3, &[expert], &mut slots, &mut need), Ok(1));
+                assert!(tier.slot_bytes(slots[0]) >= 16384);
+                tier.release(&slots, &need, false);
+            }
+            tier.retire().unwrap();
         }
     }
     #[test]
@@ -915,7 +941,7 @@ mod tests {
             let gpu = core::array::from_fn(|_| AtomicU64::new(0));
             let tier = RamTier::new();
             let sizing = Sizing {
-                stride: 4096, layers: 4, experts: 512,
+                blobs: [4096; MAX_LAYERS], layers: 4, experts: 512,
                 minimum_slots: 2 * POOL_CHUNK as u32 + 17,
             };
             let mut grants = [None, Some(grant)];
@@ -928,7 +954,7 @@ mod tests {
             let va = 0x7f00_0000_0000;
             objects::with_memory(|m| m.note_mapped(chunk)).unwrap();
             gpu[1].store(va, Ordering::Release);
-            tier.minimum_slots.set(1);
+            tier.sizing.set(Sizing { minimum_slots: 1, ..tier.sizing.get() });
             tier.tier().unwrap().2[2 * POOL_CHUNK] = 2;
             assert_eq!(tier.surplus(), None);
             assert!(!tier.detach(1, &gpu));
@@ -947,7 +973,7 @@ mod tests {
             tier.give_back(2).unwrap();
             tier.give_back(1).unwrap();
             assert_eq!(shrink_step(1, true, 1, 1), Shrink::Done);
-            tier.minimum_slots.set(POOL_CHUNK + 17);
+            tier.sizing.set(Sizing { minimum_slots: POOL_CHUNK as u32 + 17, ..tier.sizing.get() });
             assert_eq!(tier.grow(), 17);
             assert_eq!(tier.available(), POOL_CHUNK as u32 + 17);
             assert!(tier.tier().unwrap().2[POOL_CHUNK + 17..2 * POOL_CHUNK]

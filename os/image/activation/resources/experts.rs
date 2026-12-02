@@ -84,7 +84,7 @@ mod tests {
         let floor = PoolGeometry::new(
             2,
             &Sizing {
-                stride: 4096,
+                blobs: [4096; crate::memory::tier::MAX_LAYERS],
                 layers: 2,
                 experts: 8,
                 minimum_slots: 2,

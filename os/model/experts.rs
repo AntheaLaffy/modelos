@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn the_pool_publishes_its_real_chunk_floor_tables_and_capacity() {
-        let sizing = Sizing { stride: 4096, layers: 4, experts: 8, minimum_slots: 16 };
+        let sizing = Sizing { blobs: [4096; crate::memory::tier::MAX_LAYERS], layers: 4, experts: 8, minimum_slots: 16 };
         for (room, slots, chunks) in [(0, 16, 1), (600 * 4096, 600, 3)] {
             let pool = PoolGeometry::new(6, &sizing, room).unwrap();
             let req = pool.requirements();
@@ -132,9 +132,7 @@ mod tests {
         }
         assert!(!PoolGeometry::NONE.is_pooled());
         assert!(PoolGeometry::NONE.requirements().backings.is_empty());
-        assert_eq!(PoolGeometry::new(1, &Sizing { stride: 0, ..sizing }, 0),
+        assert_eq!(PoolGeometry::new(1, &Sizing { blobs: [0; crate::memory::tier::MAX_LAYERS], ..sizing }, 0),
             Err(crate::Error::Invalid));
-        assert_eq!(Sizing { minimum_slots: u32::MAX, ..sizing }.slots(),
-            crate::memory::tier::MAX_POOL as u32);
     }
 }

@@ -2044,7 +2044,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             decode_windows: filler.decode_windows(),
             pool_ns,
             pool_jobs,
-            blob_bytes: filler.tier.stride(),
+            blob_bytes: filler.tier.slot_bytes(0),
             pcie_image: filler.pcie_image(),
         })
     }

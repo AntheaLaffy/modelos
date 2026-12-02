@@ -43,7 +43,7 @@ pub fn budget(tier: &RamTier, share: u16) -> usize {
         .filter(|state| **state & CLASS != 3)
         .count();
     (valid * usize::from(share.min(WHOLE)) / usize::from(WHOLE))
-        .min(valid.saturating_sub(tier.minimum_slots.get()))
+        .min(valid.saturating_sub(tier.sizing.get().minimum_slots as usize))
 }
 
 /// The pool's kept blobs now, a pinned one included.
@@ -328,7 +328,7 @@ mod tests {
         unsafe {
             tier.adopt(
                 super::super::Sizing {
-                    stride: 4096,
+                    blobs: [4096; crate::memory::tier::MAX_LAYERS],
                     layers: 1,
                     experts: 512,
                     minimum_slots: minimum,
