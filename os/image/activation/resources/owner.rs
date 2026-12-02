@@ -1673,16 +1673,9 @@ impl<'c> Resources<'c> {
         self.device = Some(device);
         self.activation = Some(step.id());
         self.attach_model_views()?;
-        self.commit_initial()?;
+        crate::memory::state::initialize(&mut self.state_version);
         self.done = true;
         Ok(true)
-    }
-    /// The initial state is the first committed Version of record.
-    fn commit_initial(&mut self) -> Result<()> {
-        if unsafe { crate::memory::state::initialize(&mut self.state_version) } != 0 {
-            return Err(Error::Capacity);
-        }
-        Ok(())
     }
     unsafe fn attach_model_views(&mut self) -> Result<()> {
         // Only this actual whole initialization Step may expose the original
