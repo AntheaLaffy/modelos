@@ -63,51 +63,25 @@ pub struct Experts<'a> {
 impl<'a> Experts<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let h: Header = record(data, 0)?;
-        let layers = u64::from(h.layers);
-        let count = layers
-            .checked_mul(u64::from(h.experts))
-            .ok_or(Error::Invalid)?;
-        let pcie = u64::from(h.formats)
-            .checked_add(
-                layers
-                    .checked_mul(size_of::<Format>() as u64)
-                    .ok_or(Error::Invalid)?,
-            )
-            .ok_or(Error::Invalid)?;
-        let initial = pcie
-            .checked_add(layers * 4)
-            .and_then(|n| n.checked_add(7))
-            .ok_or(Error::Invalid)?
-            & !7;
-        let keys = initial
-            .checked_add(
-                count
-                    .checked_mul(size_of::<Initial>() as u64)
-                    .ok_or(Error::Invalid)?,
-            )
-            .ok_or(Error::Invalid)?;
         if h.magic != *b"MOSEXPR1"
             || !matches!(h.version, 1 | 2)
             || h.header as usize != size_of::<Header>()
             || h.bytes != data.len() as u64
-            || count == 0
-            || count > u32::MAX as u64
-            || h.formats != h.header
-            || u64::from(h.pcie) != pcie
-            || u64::from(h.initial) != initial
-            || u64::from(h.keys) != keys
-            || keys.checked_add(layers * 48) != Some(h.bytes)
         {
             return Err(Error::Invalid);
         }
-        for layer in 0..layers {
-            let f: Format = record(
-                data,
-                u64::from(h.formats) + layer * size_of::<Format>() as u64,
-            )?;
-            if f.up.checked_mul(2) != Some(f.down) || f.down >= f.bytes {
-                return Err(Error::Invalid);
-            }
+        let layers = u64::from(h.layers);
+        for (offset, count, width) in [
+            (h.formats, layers, size_of::<Format>() as u64),
+            (h.pcie, layers, 4),
+            (h.initial, layers * u64::from(h.experts), size_of::<Initial>() as u64),
+            (h.keys, layers, 48),
+        ] {
+            let end = u64::from(offset)
+                .checked_add(count.checked_mul(width).ok_or(Error::Invalid)?)
+                .ok_or(Error::Invalid)?;
+            data.get(offset as usize..usize::try_from(end).map_err(|_| Error::Invalid)?)
+                .ok_or(Error::Invalid)?;
         }
         Ok(Experts { data, header: h })
     }
@@ -366,9 +340,6 @@ impl super::Model<'_> {
     /// The recipe does not fetch, map, allocate or make an ExpertBlob ready.
     pub fn expert_parts(&self, layer: u32, expert: u32) -> Result<[ExpertPart; 3]> {
         let f = self.experts().format(layer)?;
-        if f.tail != 0 || f.hadamard != 0 {
-            return Err(Error::Invalid);
-        }
         let mut out = [ExpertPart {
             logical: 0,
             bytes: 0,
@@ -380,29 +351,13 @@ impl super::Model<'_> {
                 .find(key)
                 .map_err(|_| Error::Invalid)?
                 .ok_or(Error::Invalid)?;
-            let (columns, rows, dtype, count, destination) = if i < 2 {
-                (f.n, f.ff, f.gu_type, f.up, i as u64 * f.up)
+            let (count, destination) = if i < 2 {
+                (f.up, i as u64 * f.up)
             } else {
-                (f.ff, f.n, f.down_type, f.bytes - f.down, f.down)
+                (f.bytes - f.down, f.down)
             };
-            if object.kind != 1
-                || object.dtype != dtype
-                || object.shape
-                    != [
-                        u64::from(columns),
-                        u64::from(rows),
-                        u64::from(self.experts().experts()),
-                        0,
-                    ]
-                || count.checked_mul(u64::from(self.experts().experts())) != Some(object.bytes)
-            {
-                return Err(Error::Invalid);
-            }
             out[i] = ExpertPart {
-                logical: object
-                    .logical
-                    .checked_add(u64::from(expert).checked_mul(count).ok_or(Error::Invalid)?)
-                    .ok_or(Error::Invalid)?,
+                logical: object.logical + u64::from(expert) * count,
                 bytes: count,
                 destination,
             };

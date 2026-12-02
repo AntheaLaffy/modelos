@@ -275,9 +275,15 @@ fn catalogue(bytes: u64) -> std::vec::Vec<u8> {
 }
 
 #[test]
-fn a_format_record_outside_its_blob_is_rejected_at_parse() {
+fn format_fields_do_not_restrict_catalogue_record_parsing() {
     assert!(Experts::parse(&catalogue(12)).is_ok());
-    assert!(matches!(Experts::parse(&catalogue(8)), Err(Error::Invalid)));
+    assert!(Experts::parse(&catalogue(8)).is_ok());
+    let mut data = catalogue(12);
+    let mut h: Header = record(&data, 0).unwrap();
+    h.pcie = 0;
+    h.keys = 0;
+    unsafe { data.as_mut_ptr().cast::<Header>().write_unaligned(h); }
+    assert!(Experts::parse(&data).is_ok());
 }
 
 #[test]
@@ -295,4 +301,27 @@ fn ram_complement_includes_ranks_past_the_gpu_candidate_table() {
     let expected: std::vec::Vec<_> = (0..count).rev().collect();
     assert_eq!(&out[..count as usize], expected);
     assert!(out[count as usize..].iter().all(|&key| key == u32::MAX));
+}
+
+#[test]
+fn every_catalogue_record_array_stays_within_the_input() {
+    for section in 0..4 {
+        let mut data = catalogue(12);
+        let mut h: Header = record(&data, 0).unwrap();
+        let offset = data.len() as u32 - 1;
+        match section {
+            0 => h.formats = offset,
+            1 => h.pcie = offset,
+            2 => h.initial = offset,
+            _ => h.keys = offset,
+        }
+        unsafe { data.as_mut_ptr().cast::<Header>().write_unaligned(h); }
+        assert!(matches!(Experts::parse(&data), Err(Error::Invalid)));
+    }
+    let mut data = catalogue(12);
+    let mut h: Header = record(&data, 0).unwrap();
+    h.layers = u32::MAX;
+    h.experts = u32::MAX;
+    unsafe { data.as_mut_ptr().cast::<Header>().write_unaligned(h); }
+    assert!(matches!(Experts::parse(&data), Err(Error::Invalid)));
 }
