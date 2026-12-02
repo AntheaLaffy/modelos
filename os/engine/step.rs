@@ -600,14 +600,13 @@ impl<'a> Gpu<'a> {
         let passes = entries
             .checked_mul(budget.passes.len())
             .ok_or(Error::Capacity)?;
-        if self.program_planner.as_ref().is_none_or(|planner| {
-            let (old_entries, old_passes) = planner.capacity();
-            old_entries < entries || old_passes < passes
-        }) {
-            self.program_planner = Some(Planner::new(entries, passes)?);
-        }
-        let planner = self.program_planner.as_mut().ok_or(Error::State)?;
-        let intent = planner.plan_next(ready, budget)?;
+        let planner = match self.program_planner.as_mut() {
+            Some(planner) if planner.capacity().0 >= entries && planner.capacity().1 >= passes => {
+                planner
+            }
+            _ => self.program_planner.insert(Planner::new(entries, passes)?),
+        };
+        planner.plan_next(ready, budget)?;
         self.planned_slot = Some(slot);
         Ok(())
     }
