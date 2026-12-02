@@ -237,8 +237,8 @@ pub(in crate::flash::runtime) fn exercise(
         }, budget).unwrap();
         assert_eq!(intent.entries[0].useful_tokens, 1);
         assert_eq!(intent.target_rows(next[0].handle, next[0].request).unwrap(), target_rows);
-        slot.plan_round(intent);
-        let prepared = slot.native_row_plan(&next, !sibling_present, slot.planned_rows).unwrap().unwrap();
+        let prepared = slot.native_row_plan(&next, !sibling_present,
+            intent.target_rows(next[0].handle, next[0].request).unwrap()).unwrap().unwrap();
         assert_eq!(prepared.rows, target_rows);
         assert_eq!(&prepared.tokens[..target_rows as usize], &[105, 201, 202, 203][..target_rows as usize]);
         assert_eq!(prepared.lookup, (target_rows > 1).then_some(3));
@@ -260,8 +260,8 @@ pub(in crate::flash::runtime) fn exercise(
         ready_requests: &ready, pass_demands: &demands[..count_mixed],
     }, budget).unwrap();
     assert_eq!(intent.entries.len(), 2);
-    slot.plan_round(intent);
-    let prepared = slot.native_row_plan(&works_mixed, false, slot.planned_rows).unwrap().unwrap();
+    let prepared = slot.native_row_plan(&works_mixed, false,
+        intent.target_rows(works_mixed[0].handle, works_mixed[0].request).unwrap()).unwrap().unwrap();
     assert_eq!((prepared.count, prepared.rows), (2, 2));
     assert_eq!(&prepared.tokens[..2], &[105, 22]);
     assert_eq!(&prepared.positions[..2], &[2, 1]);

@@ -147,16 +147,17 @@ impl<'a> FlashSlot<'a> {
         batch: &'a [Work],
         serial: u64,
         nodes: &mut [Node<'static>],
-        single: bool,
+        plan: modelos_core::engine::policy::batch::BatchIntent<'_>,
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
     ) -> Result<usize> {
-        let prompt_bank = self.composed_for(batch, self.planned)?;
+        let prompt_bank = self.composed_for(batch, plan.round)?;
         let prompt = prompt_bank.is_some();
-        let solo = single && self.planned != modelos_core::engine::policy::StepRound::Slots;
+        let solo = self.single_request(batch) && plan.round != modelos_core::engine::policy::StepRound::Slots;
         let plan = if prompt {
             None
         } else {
-            Some(self.native_row_plan(batch, solo, self.planned_rows)?.ok_or(Error::Capacity)?)
+            let key = plan.entries[0].request;
+            Some(self.native_row_plan(batch, solo, plan.target_rows(key.handle, key.request).unwrap())?.ok_or(Error::Capacity)?)
         };
         let started = now_ns();
         let work = plan.as_ref().map_or(batch[0], |p| p.groups[0].unwrap().work);

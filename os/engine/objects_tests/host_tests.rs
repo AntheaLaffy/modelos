@@ -230,7 +230,7 @@ impl Runtime<'static> for Host {
             ))
         }
     }
-    fn read_join(&self, out: &mut crate::engine::policy::abi::Join, _: &[Work]) -> Result<()> {
+    fn read_join(&self, out: &mut crate::engine::policy::abi::Join, _: &[Work], _: crate::engine::policy::batch::BatchIntent<'_>) -> Result<()> {
         let join = self.join.as_ref().unwrap();
         self.knobs.join_reads.set(self.knobs.join_reads.get() + 1);
         for layer in 0..join.layers {

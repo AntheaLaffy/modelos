@@ -546,13 +546,12 @@ impl<'a> Gpu<'a> {
         let previous_serial = self.serial;
         self.serial += 1;
         let plan = self.program_planner.as_ref().unwrap().intent();
-        native.plan_round(plan);
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
         for ((row, source), entry) in rows.iter_mut().zip(work).zip(plan.entries) {
             *row = Work { count: entry.useful_tokens, ..*source };
         }
         let batch: &'a [Work] = rows;
-        policy.join(&**native, batch, self.table, inputs)?;
+        policy.join(&**native, batch, plan, self.table, inputs)?;
         let serial = if reserved.is_some() {
             StepId::reserve_after(previous_serial)?.get()
         } else { self.serial };

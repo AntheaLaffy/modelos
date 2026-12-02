@@ -131,9 +131,6 @@ pub(crate) struct FlashSlot<'a> {
     /// wrote for the next window.
     draft_outcome: Option<modelos_core::engine::policy::DraftOutcome>,
     lookup: Option<Lookup>,
-    /// The round the `batch` hook planned for the Step being built.
-    planned: modelos_core::engine::policy::StepRound,
-    planned_rows: u32,
     prefill: bool,
     /// One-Request windows retired, over which the placement policy's
     /// `PcieAuto` reads the CPU pool's rate.
@@ -308,8 +305,6 @@ impl<'a> FlashSlot<'a> {
             native: None,
             draft_outcome: None,
             lookup: None,
-            planned: modelos_core::engine::policy::StepRound::Window,
-            planned_rows: 1,
             prefill: false,
             alone_windows: 0,
             cpu,
@@ -499,12 +494,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.sequences[index] = Some(self.requests[index].take().ok_or(Error::State)?.prompt);
         Ok(())
     }
-    /// The round the `batch` hook planned for the next Step.
-    fn plan_round(&mut self, plan: modelos_core::engine::policy::batch::BatchIntent<'_>) {
-        self.planned = plan.round;
-        let key = plan.entries[0].request;
-        self.planned_rows = plan.target_rows(key.handle, key.request).unwrap();
-    }
     fn set_placement(&mut self, table: modelos_core::engine::policy::abi::Placement) {
         self.prefill = table.prefill != 0;
         if let Some(filler) = self.filler {
@@ -566,11 +555,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn state_counts(&self) -> Option<modelos_core::memory::access::StateCounters<'_>> {
         Some(self.composition.state_counts())
     }
-    fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work]) -> Result<()> {
+    fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work], plan: modelos_core::engine::policy::batch::BatchIntent<'_>) -> Result<()> {
         let filler = self.filler.ok_or(Error::State)?;
         let single = self.single_request(batch);
-        let prompt = self.composed_for(batch, self.planned)?.is_some();
-        let alone = single && self.planned != modelos_core::engine::policy::StepRound::Slots && !prompt;
+        let prompt = self.composed_for(batch, plan.round)?.is_some();
+        let alone = single && plan.round != modelos_core::engine::policy::StepRound::Slots && !prompt;
         join.pcie = filler.pcie_share(alone, prompt);
         join.room = self.model.live().plan.staging_cap.min(if prompt { 2 * super::walk::prompt::GROUP as u32 } else { 64 });
         if !prompt { join.priority_len = filler.join_priority(&mut join.priority) as u32; }
@@ -711,13 +700,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             return Err(Error::State);
         }
         let batch = step.batch();
-        let single = self.single_request(batch);
         self.borrow_copy(checkout).map_err(site(0))?;
         // A retained bank starts with GPU, COPY and workers, like a continuation.
         let mut nodes = [Node {
             device: 0, op: Op::Gpu { program: 0, segment: 0, bindings: 0 }, after: 0,
         }; modelos_core::step::ROUND_NODES];
-        let filled = self.prepare_round(batch, step.id(), &mut nodes, single, plan.1.unwrap())
+        let filled = self.prepare_round(batch, step.id(), &mut nodes, plan.0, plan.1.unwrap())
             .inspect_err(|_| {
                 // No node has been posted by prepare; return the idle checkout.
                 let _ = self.release_copy();

@@ -89,8 +89,6 @@ impl<'a> FlashSlot<'a> {
             native: None,
             draft_outcome: None,
             lookup: None,
-            planned: modelos_core::engine::policy::StepRound::Window,
-            planned_rows: 1,
             prefill: false,
             alone_windows: 0,
             cpu: None,
@@ -278,7 +276,6 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
         let data = physical_parts().expect("Workspace Flash parts");
         let model = crate::flash::Model::parse(&data).unwrap();
         with_committed_slot(&model, 4, |slot| {
-            slot.planned = modelos_core::engine::policy::StepRound::Prefill;
             if model.draft_input().unwrap().is_some() {
                 assert!(
                     model.facts().rows >= model.prompt().chunk(),

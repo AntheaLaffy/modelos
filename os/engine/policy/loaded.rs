@@ -307,7 +307,7 @@ impl Policy {
     }
     /// Run the loaded Join policy once after batch planning, before any Step
     /// reader exists. Workers only borrow the resulting per-layer tables.
-    pub(crate) fn join(&mut self, runtime: &dyn crate::model::Runtime<'_>, batch: &[crate::Work], placement: abi::Placement, inputs: &Inputs) -> crate::Result<()> {
+    pub(crate) fn join(&mut self, runtime: &dyn crate::model::Runtime<'_>, batch: &[crate::Work], plan: super::batch::BatchIntent<'_>, placement: abi::Placement, inputs: &Inputs) -> crate::Result<()> {
         let Some(bank) = runtime.join_policy().filter(|_| self.object.serves(abi::HOOK_JOIN)) else {
             return Ok(());
         };
@@ -324,7 +324,7 @@ impl Policy {
         join.pcie = 0;
         join.room = 0;
         join.publish = 0;
-        runtime.read_join(join, batch)?;
+        runtime.read_join(join, batch, plan)?;
         let mut context = abi::Context {
             hooks: abi::HOOK_JOIN,
             placement, placement_out: placement,

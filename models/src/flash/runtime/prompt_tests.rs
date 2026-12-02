@@ -200,8 +200,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         slot.mappings = &maps;
         slot.device = Some(GpuDevice::new(channels.pop().unwrap(), &mut flights));
         let mut planner = Planner::new(1, 1).unwrap();
-        let intent = planner.plan_next(&ReadySnapshot { ready_requests: &[], pass_demands: &[] },
-            TokenBudget { round: StepRound::Window, useful_tokens: 1, passes: &[], batch_slots: 1 }).unwrap();
         slot.reserve(work, &std::vec![17; 158], 128).unwrap();
         // The real Commit/publication path is covered by native_batch_tests;
         // this fixture enters with exactly its retained-bank result.
@@ -212,7 +210,12 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         for (i, (position, rows)) in [(157, 1), (158, 1), (159, 5)].into_iter().enumerate() {
             let batch = &batches[i];
             assert_eq!(batch[0].position, position);
-            slot.planned_rows = rows;
+            let key = RequestKey { session: 1, handle: batch[0].handle, request: batch[0].request };
+            let ready = [ReadyRequest { key, ready_tokens: 1, proposals: 0 }];
+            let costs = [PassDemand { request: key, pass: 0, target_rows: rows, target_query_work: 0 }];
+            let limits = [PassLimit { pass: 0, physical_rows: rows, query_work: 0, per_request_rows: rows }];
+            let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
+                TokenBudget { round: StepRound::Window, useful_tokens: 1, passes: &limits, batch_slots: 1 }).unwrap();
             let step = Step::open(100 + i as u64, batch).unwrap();
             let lease = native.preparation().slots().reserve();
             slot.prepare_program_step(lease.as_ref().unwrap()).unwrap();

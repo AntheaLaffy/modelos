@@ -149,9 +149,6 @@ pub trait Runtime<'a> {
     fn shape(&self) -> crate::engine::policy::Shape {
         crate::engine::policy::Shape::OPEN
     }
-    /// Freeze the common planner's round and physical row allocation before
-    /// Join policy reads the planned work and the owner prepares the Step.
-    fn plan_round(&mut self, _plan: BatchIntent<'_>) {}
     /// The placement table the Instance's policy writes, for a model that
     /// owns a cache. A model with no cache ignores it.
     fn set_placement(&mut self, _table: crate::engine::policy::abi::Placement) {}
@@ -160,8 +157,8 @@ pub trait Runtime<'a> {
     fn join_policy(&self) -> Option<super::join::Bank<'_>> {
         None
     }
-    /// Fill source facts and the selected Program's limits before a Step.
-    fn read_join(&self, _join: &mut crate::engine::policy::abi::Join, _batch: &[Work]) -> Result<()> {
+    /// Read source facts for the same frozen plan used to prepare the Step.
+    fn read_join(&self, _join: &mut crate::engine::policy::abi::Join, _batch: &[Work], _plan: BatchIntent<'_>) -> Result<()> {
         Ok(())
     }
     /// Model-declared physical state view for a complete sampled GPU span.
