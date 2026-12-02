@@ -22,7 +22,6 @@ pub(super) struct PrepareBackings {
     requirements: PrepareRequirements,
     ram: [Option<MemoryRegion<CoherentRam>>; PREPARE_BACKINGS],
     allocations: [Allocation; PREPARE_BACKINGS],
-    mapped: usize,
     map: SlotStep,
     relocations_initialized: bool,
 }
@@ -42,7 +41,6 @@ impl PrepareBackings {
             requirements,
             ram: [const { None }; PREPARE_BACKINGS],
             allocations: core::array::from_fn(|_| Allocation::new()),
-            mapped: 0,
             map: SlotStep::default(),
             relocations_initialized: false,
         };
@@ -93,12 +91,9 @@ impl PrepareBackings {
     /// Progress at most the owners' existing MMU map Steps. Readiness still
     /// comes only after every map and the Resources initialization fence.
     pub(super) unsafe fn poll(&mut self, space: &mut Space<'_>) -> Result<bool> {
-        if self.mapped < PREPARE_BACKINGS {
-            let batch = SlotBatch::new(self.allocations.as_mut_ptr(), 0, PREPARE_BACKINGS);
-            if !self.map.map(batch, space)? {
-                return Ok(false);
-            }
-            self.mapped = PREPARE_BACKINGS;
+        let batch = SlotBatch::new(self.allocations.as_mut_ptr(), 0, PREPARE_BACKINGS);
+        if !self.map.map(batch, space)? {
+            return Ok(false);
         }
         if !self.relocations_initialized {
             let regions = [
@@ -206,7 +201,6 @@ impl PrepareBackings {
         for slot in &mut self.ram {
             MemoryRegion::retire_slot(slot).map_err(|_| Error::Engine)?;
         }
-        self.mapped = 0;
         self.relocations_initialized = false;
         Ok(true)
     }
@@ -281,7 +275,6 @@ mod tests {
             requirements,
             ram: [const { None }; PREPARE_BACKINGS],
             allocations: core::array::from_fn(|_| Allocation::new()),
-            mapped: 0,
             map: SlotStep::default(),
             relocations_initialized: false,
         }
