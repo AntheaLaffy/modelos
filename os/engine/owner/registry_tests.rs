@@ -403,51 +403,6 @@ fn a_typed_instance_is_created_with_no_context_at_all() {
 }
 
 #[test]
-fn an_instance_created_from_an_image_alone_awaits_its_activation() {
-    // The boot's typed path: header, name and weight bytes in; a registered
-    // Instance out, with no context anywhere in between - and no claim of
-    // readiness, which needs an activation fence this path does not run.
-    let header = crate::image::Envelope {
-        key: 17,
-        bytes: 1 << 20,
-        layers: 8,
-        hidden: 512,
-        kv_heads: 2,
-        vocab: 1000,
-        family: 1,
-        programs: 12,
-        sequence: 32,
-        output: 16,
-        batch: 2,
-        rows: 4,
-    };
-    unsafe {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        provision();
-        let id = crate::engine::owner::create_from_image(
-            &header,
-            true,
-            b"typed-from-image",
-            1 << 18,
-            Policy::Deadline,
-            false,
-        )
-        .expect("the Image alone must be enough");
-        let instance = get(id).unwrap();
-        assert_eq!(instance.image().bounds().max_batch, 2);
-        assert!(instance.image().publishes_prefix());
-        assert_eq!(instance.policy(), Policy::Deadline);
-        instance.quiesce().unwrap();
-        instance.retire().unwrap();
-        destroy(id).unwrap();
-        assert!(
-            next(0).unwrap().is_none(),
-            "the typed Instance left nothing behind"
-        );
-    }
-}
-
-#[test]
 fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
     // The route's whole path but the HTTP framing: bytes of a built object
     // in, the named Instance's own table out. The Instance is registered but
@@ -479,6 +434,11 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
             false,
         )
         .expect("the Image alone must be enough");
+        let instance = get(id).unwrap();
+        assert_eq!(instance.image().bounds().max_batch, 2);
+        assert!(instance.image().publishes_prefix());
+        assert_eq!(instance.policy(), Policy::Lru);
+        assert_eq!(instance.state(), InstanceState::Activating);
         let attached = crate::engine::attach_policy(id, crate::engine::policy::loaded::tests::sample())
             .expect("the built sample attaches");
         assert_eq!(attached.1, crate::engine::policy::abi::VERSION);

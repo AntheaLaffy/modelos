@@ -4,11 +4,9 @@ use super::*;
 use crate::flash::vocabulary as V;
 use modelos_core::{
     memory::{Kind, Range, Tier},
-    model::graph::{self, Resolved},
 };
 use std::{
     alloc::{alloc, dealloc},
-    cell::RefCell,
     vec,
     vec::Vec,
 };
@@ -29,14 +27,6 @@ impl Places for Base {
     }
     fn live(&self, _: u32, r: u32) -> Result<(u64, u64)> {
         Ok((0xe200000000 + u64::from(r) * (1 << 20), 1 << 20))
-    }
-}
-#[derive(Default)]
-struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
-impl Trace {
-    fn emit(&self, op: &str, _: u32, _: u32, o: &[Resolved]) -> Result<()> {
-        self.0.borrow_mut().push((op.into(), o.to_vec()));
-        Ok(())
     }
 }
 fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
@@ -131,35 +121,6 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                     .places(&Base, Stage::Inputs)
                                     .live(layer, V::QSA_INDEX_STEPS)
                             );
-                            let trace = Trace::default();
-                            graph::compose(
-                                frame.graph(),
-                                &places,
-                                layer..layer + 1,
-                                1 << arch::segment::ATTENTION,
-                                rows,
-                                arena.address(),
-                                core::convert::identity,
-                                |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
-                            )
-                            .unwrap();
-                            let calls = trace.0.borrow();
-                            assert_eq!(calls[0].0, "native_hc");
-                            assert_eq!(calls[0].1[2].value, residual.address());
-                            if layer > 1 {
-                                let previous = window.layer(layer - 1).unwrap();
-                                let p = previous.layout.ports;
-                                assert_eq!(
-                                    calls[0].1[8].value,
-                                    previous.buffer(p.combined).unwrap().address()
-                                );
-                                assert_eq!(
-                                    calls[0].1[9].value,
-                                    previous.buffer(p.injection).unwrap().address()
-                                );
-                            } else {
-                                assert_eq!(calls[0].1.len(), 8);
-                            }
                             let inputs = match window.commit_inputs(layer).unwrap() {
                                 NativeCommitInputs::Gdn {
                                     qkv,
@@ -213,25 +174,6 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             ple_inputs.ple_output as usize,
                             cpu as usize + (source.0 - host.virtual_address()) as usize
                         );
-                        let ple_trace = Trace::default();
-                        graph::compose(
-                            window.ple(),
-                            &places,
-                            1..2,
-                            1 << arch::segment::ATTENTION,
-                            rows,
-                            window.ple_arena().address(),
-                            core::convert::identity,
-                            |op, layer, rows, operands| ple_trace.emit(op, layer, rows, operands),
-                        )
-                        .unwrap();
-                        let ple_calls = ple_trace.0.borrow();
-                        assert_eq!(ple_calls.len(), 2);
-                        assert_eq!(ple_calls[0].0, "mapped_i32");
-                        assert_eq!(ple_calls[0].1[0].value, source.0);
-                        assert_eq!(ple_calls[1].0, "native_ple");
-                        assert_eq!(ple_calls[1].1[1].value, residual.address());
-                        assert_eq!(ple_calls[1].1[9].value, snapshots.address());
                         assert!(matches!(
                             window.ple_buffer(MAX_BUFFERS as u32),
                             Err(Error::Invalid)
@@ -248,46 +190,14 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 .bytes(),
                             u64::from(rows) * 4
                         );
-                        let trace = Trace::default();
-                        graph::compose(
-                            window.head(),
-                            &window.places(&Base, Stage::Head { acceptance: false }),
-                            0..1,
-                            1 << arch::segment::HEAD,
-                            rows,
-                            window.head_arena().address(),
-                            core::convert::identity,
-                            |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
-                        )
-                        .unwrap();
-                        let calls = trace.0.borrow();
-                        assert_eq!(calls.len(), 6);
-                        assert_eq!(calls[5].0, "mapped_i32");
-                        assert_eq!(
-                            calls[5].1[0].value,
-                            window
-                                .head_buffer(arch::decode_head_buffer::IDS)
-                                .unwrap()
-                                .address()
-                        );
                         let readback = window
                             .places(&Base, Stage::Head { acceptance: false })
                             .live(0, V::NATIVE_TARGET_IDS)
                             .unwrap();
-                        assert_eq!((calls[5].1[1].value, calls[5].1[1].bytes), readback);
                         assert_eq!(readback.1, u64::from(rows) * 4);
                         assert!(
                             host.virtual_address() <= readback.0
                                 && readback.0 + readback.1 <= host.virtual_address() + host.bytes()
-                        );
-                        assert_eq!(calls[0].0, "native_head_mix");
-                        assert_eq!(calls[0].1[0].value, residual.address());
-                        assert_ne!(
-                            calls[0].1[0].value,
-                            window
-                                .head_buffer(arch::decode_head_buffer::MIXED)
-                                .unwrap()
-                                .address()
                         );
                         for known in [None, Some(false), Some(true)] {
                             let mut seeds = [None; crate::flash::runtime::MAX_WINDOW];

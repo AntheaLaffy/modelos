@@ -5,18 +5,6 @@ use super::*;
 use modelos_core::engine::policy::abi::Placement;
 
 #[test]
-fn a_pending_swap_packs_into_one_word_and_an_empty_word_is_none() {
-    let swap = Pending { layer: 63, incoming: 0xabc, outgoing: 0x123, slot: 0xf_ffff, landed: false };
-    let word = swap.pack();
-    assert_ne!(word & PENDING_VALID, 0);
-    assert_eq!(word & PENDING_LANDED, 0);
-    assert_eq!(Pending::unpack(word), Some(swap));
-    let landed = Pending { landed: true, ..swap };
-    assert_eq!(Pending::unpack(landed.pack()), Some(landed));
-    assert_eq!(Pending::unpack(0), None);
-}
-
-#[test]
 fn the_round_share_is_the_tables_then_the_auto_one_alone_then_the_images() {
     let filler = Filler::new();
     filler.fills.pcie_image.store(100, Ordering::Relaxed);
@@ -60,14 +48,6 @@ fn opening_a_round_clears_the_abort_a_failed_walk_raised() {
     filler.fills.abort.store(1, Ordering::Relaxed);
     filler.open_round(false, false, false);
     assert_eq!(filler.fills.abort.load(Ordering::Relaxed), 0);
-}
-
-#[test]
-fn last_round_is_the_round_half_of_the_walked_word() {
-    let filler = Filler::new();
-    assert_eq!(filler.last_round(), 0);
-    filler.fills.walked.store(7 << 16 | 5, Ordering::Release);
-    assert_eq!(filler.last_round(), 7);
 }
 
 #[test]

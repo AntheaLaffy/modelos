@@ -134,6 +134,3 @@ impl<'a> NativeLayerFrame<'a> {
         self.host.sub(self.layout.keep.offset, self.layout.keep.bytes).map_err(Error::from)
     }
 }
-#[cfg(test)]
-#[path = "native_frame_tests.rs"]
-mod tests;

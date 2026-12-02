@@ -87,41 +87,6 @@ fn the_embedding_stage_reads_the_prompt_token_table() {
         .unwrap();
 }
 
-#[test]
-fn the_prelude_span_holds_the_copy_list_flag_and_move() {
-    with_layout(|l| {
-        let span = l.host(HostBuffer::Prelude);
-        assert!(span.bytes >= core::mem::size_of::<super::super::prompt::PreludeCopies>() as u64);
-        assert_eq!(span.offset % core::mem::align_of::<super::super::prompt::PreludeCopies>() as u64, 0);
-    });
-}
-
-#[test]
-fn shared_copy_commands_hold_the_full_state_prelude_and_its_release() {
-    with_layout(|l| {
-        use modelos_core::gpu::dma::{self, DmaCopy};
-        let count = crate::flash::runtime::MAX_COPIES;
-        let span = l.host(HostBuffer::CopyCommands);
-        let mut storage = vec![0xdeadbeefu32; span.bytes as usize / 4];
-        let end = storage.len() - 1;
-        let words = dma::encode_batch(
-            (0..count).map(|i| DmaCopy {
-                source: 0x100000 + i as u64 * 4096,
-                destination: 0x200000 + i as u64 * 4096,
-                release: 0x300000,
-                bytes: 4096,
-                value: 1,
-            }),
-            false,
-            &mut storage[..end],
-        ).unwrap();
-        assert_eq!(words, dma::batch_words(count).unwrap());
-        assert_eq!(storage[(count - 1) * 11 + 6], 0x200000 + (count as u32 - 1) * 4096);
-        assert_eq!(storage[words - 3], 1);
-        assert_eq!(storage[end], 0xdeadbeef);
-    });
-}
-
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
 

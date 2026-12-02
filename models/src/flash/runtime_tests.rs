@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Flash's OS runtime slot: requests it retains, and the round it publishes.
 use super::*;
-use modelos_core::engine::step::{
-    Completion, Device, Op, Posted, Rows, Status, Step, Ticket,
-};
 use modelos_core::Handle;
 
 extern crate std;
@@ -111,24 +108,6 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
 
 
 
-
-
-struct One {
-    ticket: Option<Ticket>,
-}
-impl Device for One {
-    fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
-        self.ticket = Some(ticket);
-        Ok(Posted::Accepted)
-    }
-    fn poll(&mut self) -> Result<Option<Completion>> {
-        Ok(self.ticket.take().map(|ticket| Completion {
-            ticket,
-            result: Ok(()),
-            busy_ns: 0,
-        }))
-    }
-}
 
 
 /// The parts of the build's `MOSFLC01` container: the directory bytes the
