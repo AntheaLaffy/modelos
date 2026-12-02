@@ -22,9 +22,7 @@ enum Phase {
     /// A window's prelude, every layer, PLE and head in one Program, beside
     /// the walk.
     Body,
-    NativeFront,
-    NativeDraft,
-    NativeComplete,
+    NativeTail,
     NativeRestore,
     NativeSave,
     /// A prompt chunk and every E-9 batch in one Program beside its worker.
@@ -56,10 +54,9 @@ pub(super) enum ProgramCommands<'a> {
 impl Phase {
     fn retained(self, device_plan: bool) -> Option<usize> {
         match self {
-            Self::NativeFront => Some(0),
-            Self::NativeDraft => Some(1),
-            Self::Body => Some(if device_plan { 3 } else { 2 }),
-            Self::Prompt => Some(4),
+            Self::NativeTail => Some(0),
+            Self::Body => Some(if device_plan { 2 } else { 1 }),
+            Self::Prompt => Some(3),
             _ => None,
         }
     }
@@ -288,11 +285,10 @@ impl<'a> FlashSlot<'a> {
         };
         let native_tail = if solo && !prompt {
             Some(window::NativeTail {
-                frame: unsafe { frame.mtp(Work { count: 1, ..work }, 0) }?,
-                input: None,
+                frame: unsafe { frame.mtp(Work { count: 1, ..work }, 0, 0) }?,
+                parts: [const { None }; 2 * MAX_WINDOW],
                 drafts: plan.as_ref().unwrap().drafts,
                 keep: 0,
-                caught: if (work.position as usize) < retained.count { rows } else { 0 },
                 generated: 0,
                 known: (work.position as usize) < retained.count,
                 lookup: plan.as_ref().unwrap().lookup,
@@ -347,7 +343,7 @@ impl<'a> FlashSlot<'a> {
                     } else { group.answer };
                     let Some(frame) = (unsafe { frame.mtp(Work {
                         position, token: known.unwrap_or(group.work.token), count: 1, ..group.work
-                    }, row) })? else { break };
+                    }, row, 0) })? else { break };
                     // Unknown next tokens stay at the valid owner input until
                     // the head-gated worker validates and publishes their IDs.
                     let input = frame.seed_input(input.residual)?;
@@ -427,12 +423,12 @@ impl<'a> FlashSlot<'a> {
         round.sequence += 1;
         let mut staged = [(0u64, 0u64, 0u64); MAX_COPIES];
         let mut count = 0;
-        if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
-            // The complete MTP Program publishes its counter.
-            if round.phase == Phase::NativeDraft {
-                let tail = round.native_tail.as_ref().ok_or(Error::State)?;
-                let frame = tail.frame.as_ref().ok_or(Error::State)?;
-                let counter = frame.counter_copy().map_err(|_| Error::Invalid)?;
+        if round.phase == Phase::NativeTail {
+            // The kernel resets its counter after each row; initialize once
+            // before the entire recorded chain, using the declared COPY Move.
+            let tail = round.native_tail.as_ref().ok_or(Error::State)?;
+            if tail.drafts != 0 {
+                let counter = tail.frame.as_ref().ok_or(Error::State)?.counter_copy()?;
                 staged[..counter.len()].copy_from_slice(&counter);
                 count = counter.len();
             }
@@ -452,13 +448,13 @@ impl<'a> FlashSlot<'a> {
         let copied = Some(&copied);
         let pass = round.phase.retained(round.device_plan).ok_or(Error::State)?;
         let shape = ProgramShape {
-            rows: if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) { 1 } else { round.rows },
-            capacity: round.draft.as_ref().map_or(0, |draft| draft.capacity()),
+            rows: round.rows,
+            capacity: if round.phase == Phase::NativeTail { round.native_tail.as_ref().unwrap().keep } else { round.draft.as_ref().map_or(0, |draft| draft.capacity()) },
             fronts: round.fronts.iter().any(Option::is_some),
-            draft_first: round.draft.as_ref().map_or(0, |draft| draft.first),
-            self_commit: (pass >= 2)
+            draft_first: if round.phase == Phase::NativeTail { round.native_tail.as_ref().unwrap().drafts } else { round.draft.as_ref().map_or(0, |draft| draft.first) },
+            self_commit: (pass >= 1)
                 && round.window.is_some_and(|window| window.self_commits()),
-            groups: core::array::from_fn(|i| round.banked.as_ref().filter(|_| pass >= 2).and_then(|plan| {
+            groups: core::array::from_fn(|i| round.banked.as_ref().filter(|_| pass >= 1).and_then(|plan| {
                 plan.groups[i].map(|group| (group.bank, group.first, group.rows))
             })),
         };
@@ -491,18 +487,6 @@ impl<'a> FlashSlot<'a> {
             });
             self.cached_program = Some(index);
             self.program = self.retained_programs[index].program.take();
-        }
-        if self.program.is_some() && matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
-            // MTP rebinds the existing recorded next-input COPY ports.
-            let tail = round.native_tail.as_ref().ok_or(Error::State)?;
-            let input = tail.input.ok_or(Error::State)?;
-            unsafe {
-                self.program
-                    .as_mut()
-                    .unwrap()
-                    .rebind_mtp_inputs(input.token, input.residual)
-            }
-            .map_err(|_| Error::Invalid)?;
         }
         if self.program.is_none() {
             let c = self.composition.ok_or(Error::State)?;
@@ -616,31 +600,21 @@ impl<'a> FlashSlot<'a> {
             let plans = unsafe {
                 core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
             };
-            let compiled = if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
+            let compiled = if round.phase == Phase::NativeTail {
                 (|| {
-                    let tail = round
-                        .native_tail
-                        .as_ref()
-                        .ok_or(modelos_core::gpu::Error::Invalid)?;
-                    let frame = tail
-                        .frame
-                        .as_ref()
-                        .ok_or(modelos_core::gpu::Error::Invalid)?;
-                    let input = tail.input.ok_or(modelos_core::gpu::Error::Invalid)?;
-                    // The advancing MTP row is recording input metadata. The
-                    // enclosing Step retains its complete batch independently.
-                    frame.compile(
-                        self.model(),
-                        input,
-                        bank,
-                        registry,
-                        &mut storage,
-                        key,
-                        round.batch,
-                        self.mappings,
-                        round.phase == Phase::NativeDraft,
-                        copied,
-                    )
+                    let tail = round.native_tail.as_ref().unwrap();
+                    let places = tail.parts.iter().flatten().map(|(frame, input, _)| {
+                        frame.places(self.model(), round.operands, *input)
+                    }).collect::<Result<Vec<_>>>().map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                    let parts: Vec<_> = tail.parts.iter().flatten().zip(&places).map(|((frame, _, complete), places)| Part {
+                        banks: crate::flash::vocabulary::StateBanks::One(bank),
+                        rows: 1, work: frame.work(), graph: frame.graph(), layers: 0..1,
+                        segments: if *complete { u32::MAX } else { (1 << S::MTP_SETUP) | (1 << S::MTP) },
+                        arena: frame.arena().unwrap().address(),
+                        places: crate::flash::vocabulary::PlanPlaces::new(places),
+                    }).collect();
+                    self.model().compile_graph(&parts, plans, None, registry, &mut storage, key,
+                        round.batch, round.operands, copied)
                 })()
             } else if let Some(window) = round.window {
                 let banks = match groups {
@@ -864,26 +838,7 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let keep_mtp_program = self.native.as_ref().is_some_and(|round| {
-            round.banked.is_none()
-                && round
-                    .native_tail
-                    .as_ref()
-                    .is_some_and(|tail| match round.phase {
-                        Phase::NativeDraft => tail.generated + 1 < tail.drafts,
-                        Phase::NativeFront => {
-                            let fronts = tail.keep - u32::from(tail.drafts != 0);
-                            tail.caught + 1 < fronts
-                        }
-                        _ => false,
-                    })
-        });
-        if keep_mtp_program {
-            // The previous GPU reader completed. MTP rebinds its COPY ports.
-            self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
-        } else {
-            self.reclaim_prompt_program()?;
-        }
+        self.reclaim_prompt_program()?;
         let mut r = self.native.take().ok_or(Error::State)?;
         let phase = r.phase;
         let result = (|| {
@@ -899,22 +854,11 @@ impl<'a> FlashSlot<'a> {
                     }
                     self.native_next_mtp(&mut r, nodes)
                 }
-                Phase::NativeFront => {
-                    r.native_tail.as_mut().ok_or(Error::State)?.caught += 1;
-                    self.native_next_mtp(&mut r, nodes)
+                Phase::NativeTail => {
+                    let tail = r.native_tail.as_mut().unwrap();
+                    tail.generated = tail.drafts;
+                    Ok(RoundStage::COMPLETE)
                 }
-                Phase::NativeDraft => {
-                    let tail = r.native_tail.as_mut().ok_or(Error::State)?;
-                    unsafe {
-                        tail.frame
-                            .as_ref()
-                            .ok_or(Error::State)?
-                            .collect_output(tail.generated)?;
-                    }
-                    tail.generated += 1;
-                    self.native_next_mtp(&mut r, nodes)
-                }
-                Phase::NativeComplete => Ok(RoundStage::COMPLETE),
                 Phase::Prompt => Ok(RoundStage::COMPLETE),
             }
         })();

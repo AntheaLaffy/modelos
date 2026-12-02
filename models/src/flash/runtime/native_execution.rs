@@ -45,7 +45,7 @@ pub struct NativeExecutionLayout {
     window_device: Span,
     mtp_host: Span,
     mtp_device: Span,
-    commands: [[Span; 3]; 5],
+    commands: [[Span; 3]; 4],
     recovery_host: Span,
     versions: Span,
     history_host: Span,
@@ -95,12 +95,12 @@ impl NativeExecutionLayout {
         } else {
             (Span::default(), Span::default())
         };
-        // Front/draft, worker/device body and prompt-plus-E9 recordings each
+        // MTP tail, worker/device body and prompt-plus-E9 recordings each
         // retain their commands independently of mutable per-Step row data.
-        let mut commands = [[Span::default(); 3]; 5];
+        let mut commands = [[Span::default(); 3]; 4];
         {
             for (pass, commands) in commands.iter_mut().enumerate() {
-                if pass < 2 && mtp.is_none() { continue; }
+                if pass == 0 && mtp.is_none() { continue; }
                 commands[0] = append(
                     &mut frame,
                     Layout::from_size_align(composition.staging.descriptors, 256)
@@ -555,7 +555,7 @@ impl<'a> NativeExecutionFrame<'a> {
     /// # Safety
     /// Previous Step readers drained; row selects distinct metadata within
     /// this Step. Keep the shared graph and all row views through drainage.
-    pub(crate) unsafe fn mtp(&self, work: Work, row: u32) -> Result<Option<NativeMtpFrame<'a>>> {
+    pub(crate) unsafe fn mtp(&self, work: Work, row: u32, output: u32) -> Result<Option<NativeMtpFrame<'a>>> {
         self.layout
             .mtp
             .map(|layout| {
@@ -563,6 +563,7 @@ impl<'a> NativeExecutionFrame<'a> {
                     layout,
                     work,
                     row,
+                    output,
                     core::slice::from_raw_parts(
                         self.cpu.as_ptr().add(
                             (self.layout.mtp_host.offset - self.layout.window_host.offset) as usize,

@@ -183,6 +183,24 @@ impl Places for Ports<'_, '_> {
         Ok((self.device.virtual_address() + at, n))
     }
 }
+fn record_mtp<'a, 'image>(
+    model: &'a Model<'image>,
+    mtp: &flash::runtime::NativeMtpFrame<'a>,
+    input: flash::runtime::NativeMtpInput<'a>,
+    bank: &'a BankBinding<'a>, registry: Registry<'a>,
+    storage: &mut Option<Storage<'a>>, key: Key, batch: &[Work],
+    maps: &'a [&'a Mapping], complete: bool,
+    copied: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
+) -> modelos_core::gpu::Result<flash::program::Program<'a, 'image>> {
+    let places = mtp.places(model, maps, input).map_err(|_| modelos_core::gpu::Error::Invalid)?;
+    model.compile_graph(&[flash::vocabulary::Part {
+        banks: flash::vocabulary::StateBanks::One(bank), rows: 1, work: mtp.work(),
+        graph: mtp.graph(), layers: 0..1,
+        segments: if complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) },
+        arena: mtp.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
+        places: flash::vocabulary::PlanPlaces::new(&places),
+    }], &[], None, registry, storage, key, batch, maps, copied)
+}
 #[test]
 fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publications() {
     std::thread::Builder::new()
@@ -497,6 +515,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     layout,
                     work,
                     0,
+                    0,
                     core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
                     MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
                     MappedRange::new(&mtp_device, 0, mtp_device.bytes()),
@@ -514,9 +533,8 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let mut descriptor_bytes = std::vec![0;1<<20];
             let mut push_words = std::vec![0;4096];
             let signal = UnsafeCell::new(0);
-            let p = mtp
-                .compile(
-                    &model,
+            let p = record_mtp(
+                    &model, &mtp,
                     input,
                     &bank,
                     Registry {
@@ -561,9 +579,8 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             } else {
                 33
             };
-            let front = mtp
-                .compile(
-                    &model,
+            let front = record_mtp(
+                    &model, &mtp,
                     input,
                     &bank,
                     Registry {
@@ -612,9 +629,8 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     segment: 2,
                     bindings: 1,
                 };
-                let mut program = mtp
-                    .compile(
-                        &model, input, &bank, registry, &mut Some(storage), key, &batch, &maps, complete, None,
+                let program = record_mtp(
+                        &model, &mtp, input, &bank, registry, &mut Some(storage), key, &batch, &maps, complete, None,
                     )
                     .unwrap();
                 assert_eq!(mtp.work()[0].position, 7);
@@ -631,32 +647,10 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     if complete { &full_push } else { &front_push }
                 );
                 assert!(unsafe { program.submission(&maps) }.is_ok());
-                let before = program.push_words().to_vec();
-                // Owner-built COPY operands patch the retained recording directly.
-                let command_alias = MappedRange::new(&frame, 0, 4);
-                assert!(
-                    unsafe { program.rebind_mtp_inputs(command_alias, input.residual) }.is_ok()
-                );
-                assert_ne!(program.push_words(), before);
-                unsafe { program.rebind_mtp_inputs(input.token, input.residual) }.unwrap();
-                assert_eq!(program.push_words(), before);
-                let chain = mtp.chain_input().unwrap();
-                unsafe { program.rebind_mtp_inputs(chain.token, chain.residual) }.unwrap();
-                assert_ne!(program.push_words(), before);
-                assert_eq!(
-                    program.descriptor_bytes(),
-                    if complete {
-                        &full_descriptors
-                    } else {
-                        &front_descriptors
-                    }
-                );
-                unsafe { program.rebind_mtp_inputs(input.token, input.residual) }.unwrap();
-                assert_eq!(program.push_words(), before);
                 storage = program.into_storage();
                 let advanced = unsafe { mtp.advance(Work { position: 30, ..work }) }.unwrap();
-                let replay = advanced.compile(
-                    &model, input, &bank, registry, &mut Some(storage), key, &batch, &maps, complete, None,
+                let replay = record_mtp(
+                    &model, &advanced, input, &bank, registry, &mut Some(storage), key, &batch, &maps, complete, None,
                 ).unwrap();
                 assert_eq!(replay.descriptor_bytes(), if complete { &full_descriptors } else { &front_descriptors });
                 assert_eq!(replay.push_words(), if complete { &full_push } else { &front_push });
@@ -699,7 +693,51 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             };
             assert_eq!(program.descriptor_bytes(), full_descriptors);
             assert_eq!(program.push_words(), full_push);
-            drop(program);
+            storage = program.into_storage();
+            // One front and two drafts share a recording and GPU scratch.
+            // Every proposal writes its own mapped cell directly.
+            let mut chain = Vec::new();
+            for (row, complete, output) in [(1, false, 0), (2, true, 0), (3, true, 1)] {
+                let bound = unsafe { NativeMtpFrame::bind(
+                    layout, Work { position: work.position + row, ..work }, row, output,
+                    core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
+                    MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
+                    MappedRange::new(&mtp_device, 0, mtp_device.bytes()),
+                ) }.unwrap();
+                let source = if output == 0 { input } else { bound.chain_input().unwrap() };
+                chain.push((bound, source, complete));
+            }
+            let views: Vec<_> = chain.iter().map(|(frame, input, _)| frame.places(&model, &maps, *input).unwrap()).collect();
+            assert_eq!(views[2].live(0, V::NATIVE_MTP_OUTPUT).unwrap().0,
+                views[1].live(0, V::NATIVE_MTP_OUTPUT).unwrap().0 + 4);
+            assert_eq!(views[2].live(0, V::NATIVE_MTP_PROBABILITY).unwrap().0,
+                views[1].live(0, V::NATIVE_MTP_PROBABILITY).unwrap().0 + 4);
+            let parts: Vec<_> = chain.iter().zip(&views).map(|((frame, _, complete), places)| flash::vocabulary::Part {
+                banks: flash::vocabulary::StateBanks::One(&bank), rows: 1, work: frame.work(),
+                graph: frame.graph(), layers: 0..1,
+                segments: if *complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) },
+                arena: frame.arena().unwrap().address(), places: flash::vocabulary::PlanPlaces::new(places),
+            }).collect();
+            let combined = model.compile_graph(&parts, &[], None,
+                Registry { entries: &entries, functions: &functions }, &mut Some(storage),
+                Key { program: 4, segment: 0, bindings: 1 }, &batch, &maps, None,
+            ).unwrap();
+            assert_eq!(combined.recording().copies, 9);
+            assert_eq!(combined.recording().kernels, (full_kernels + 1) * 3 - suffix);
+            assert!(unsafe { combined.submission(&maps) }.is_ok());
+            let recorded = combined.descriptor_bytes().to_vec();
+            let commands = combined.push_words().to_vec();
+            for (row, output) in [(1, 0), (2, 0), (3, 1)] {
+                unsafe { NativeMtpFrame::bind(
+                    layout, Work { position: 30 + row, ..work }, row, output,
+                    core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
+                    MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
+                    MappedRange::new(&mtp_device, 0, mtp_device.bytes()),
+                ) }.unwrap();
+            }
+            assert_eq!(combined.descriptor_bytes(), recorded);
+            assert_eq!(combined.push_words(), commands);
+            drop(combined);
             // A retained graph view must survive selecting another output
             // slot and updating the chain's Work/row records.
             let original = *mtp.graph();
@@ -737,6 +775,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 NativeMtpFrame::bind(
                     layout,
                     Work { token: 11, ..work },
+                    0,
                     0,
                     core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
                     MappedRange::new(&mtp_host, 0, mtp_host.bytes()),

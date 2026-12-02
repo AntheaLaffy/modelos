@@ -497,7 +497,7 @@ pub(super) fn exercise(
                         timing: None,
                         initialize_context: true,
                     };
-            let mut storage = Some(unsafe { native.program_storage(if commit { 3 } else { 2 }, &template) }.unwrap());
+            let mut storage = Some(unsafe { native.program_storage(if commit { 2 } else { 1 }, &template) }.unwrap());
             let program = model
                 .compile_graph(
                     &[crate::flash::vocabulary::Part {
@@ -555,7 +555,7 @@ pub(super) fn exercise(
                             places: next.places(&Base, crate::flash::runtime::Stage::Commit { banked }),
                         },
                     ];
-                    let mut storage = Some(unsafe { native.program_storage(4, &template) }.unwrap());
+                    let mut storage = Some(unsafe { native.program_storage(3, &template) }.unwrap());
                     let compiled = model.compile_graph(
                         &parts, &[], None,
                         crate::flash::program::Registry { entries: &entries, functions: &functions },

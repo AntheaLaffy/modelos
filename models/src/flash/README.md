@@ -47,5 +47,7 @@ and known-input windows append their MTP fronts to the body recording, with
 separate Work, bounds, position and bank bindings for each row. The head
 worker validates sampled IDs before publishing the next-input token cells;
 a failed worker leaves valid owner inputs for drainage. Solo speculative
-windows still continue front/draft Programs after determining their accepted
-prefix, so not every Flash Step is one compute submission yet.
+windows determine their accepted prefix at the body's fence, then replay
+one retained tail containing every catch-up front and draft. Drafts chain on
+device and write separate proposal cells; only the first counter needs its
+COPY reset. These windows still use two compute submissions per Step.

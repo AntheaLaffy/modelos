@@ -88,6 +88,7 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                         l,
                         work,
                         0,
+                        0,
                         core::slice::from_raw_parts(cpu.cast(), l.host.size()),
                         full(&host),
                         full(&device),
@@ -97,14 +98,14 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                 assert_eq!(frame.work(), &[work]);
                 assert_eq!((frame.graph().buffers(), frame.graph().stages()), (49, 37));
                 let mut fronts = Vec::new();
-                for row in 1..super::super::MAX_WINDOW as u32 {
+                for row in 1..(2 * super::super::MAX_WINDOW) as u32 {
                     let selected = Work {
-                        position: position.saturating_sub(8) + row,
+                        position: position.saturating_sub(16) + row,
                         token: 42 + row,
                         ..work
                     };
                     let front = unsafe { NativeMtpFrame::bind(
-                        l, selected, row,
+                        l, selected, row, 0,
                         core::slice::from_raw_parts(cpu.cast(), l.host.size()),
                         full(&host), full(&device),
                     ) }.unwrap();
@@ -226,14 +227,13 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     // Codec sentinels only: no device arithmetic or generated
                     // token is emulated. Advancing preserves earlier slots.
                     unsafe {
-                        cpu.add(l.result.offset as usize)
+                        cpu.add(l.proposals.offset as usize)
                             .cast::<u32>()
                             .write(0xdeadbeef);
-                        cpu.add(l.probability.offset as usize)
+                        cpu.add(l.probabilities.offset as usize)
                             .cast::<u32>()
                             .write(0x3f400000);
                     }
-                    unsafe { frame.collect_output(0) }.unwrap();
                     let next = unsafe {
                         frame.advance(
                             Work {

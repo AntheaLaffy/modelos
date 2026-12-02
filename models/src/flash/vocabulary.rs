@@ -27,7 +27,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{CopySlot, Sequence, Storage},
+        program::{Sequence, Storage},
     },
     Work,
 };
@@ -371,7 +371,6 @@ pub(super) struct Vocabulary<'plan, 'a, 'image> {
     pub(super) plans: &'plan [GroupPlan<'plan, 'a, 'image>],
     /// The round's QSA position records, published by the caller.
     pub(super) positions: Option<PositionRows<'a>>,
-    pub(super) mtp_inputs: &'plan core::cell::Cell<[Option<(CopySlot, MappedRange<'a>)>; 2]>,
 }
 
 fn half(value: u64) -> gpu::Result<Half> {
@@ -643,13 +642,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
 
                 for i in 0..2 {
                     let destination = destinations[i].head(lengths[i])?;
-                    let port =
-                        copy_range(sources[i].head(lengths[i])?, destination, &mut *sequence)?;
-                    if i == 1 {
-                        let mut inputs = self.mtp_inputs.get();
-                        inputs[0] = Some((port, destination));
-                        self.mtp_inputs.set(inputs);
-                    }
+                    copy_range(sources[i].head(lengths[i])?, destination, &mut *sequence)?;
                 }
                 Ok(())
             }
@@ -661,10 +654,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     .and_then(|v| v.checked_mul(4))
                     .ok_or(gpu::Error::Bounds)?;
                 let destination = range(1)?.head(bytes)?;
-                let port = copy_range(range(0)?.head(bytes)?, destination, &mut *sequence)?;
-                let mut inputs = self.mtp_inputs.get();
-                inputs[1] = Some((port, destination));
-                self.mtp_inputs.set(inputs);
+                copy_range(range(0)?.head(bytes)?, destination, &mut *sequence)?;
                 Ok(())
             }
             "mtp_rms" => {
@@ -1337,7 +1327,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "route_readback" if self.plans.iter().any(|p| p.layer == layer && p.device_plan) => Ok(()),
             "route_readback" | "expert_input_readback" => {
-                copy_range(range(0)?, range(1)?, &mut *sequence).map(|_| ())
+                copy_range(range(0)?, range(1)?, &mut *sequence)
             }
 
             "expert_groups" => {
@@ -1510,9 +1500,7 @@ impl<'image> Model<'image> {
     ) -> gpu::Result<Program<'a, 'image>>
     where 'a: 'p, 'image: 'p,
     {
-        let mtp_inputs = core::cell::Cell::new([None; 2]);
-        let mut program = self
-            .record_sequence(registry, storage, key, batch, |sequence| {
+        self.record_sequence(registry, storage, key, batch, |sequence| {
                 if let Some(flag) = copied {
                     sequence.wait_external(flag)?;
                 }
@@ -1530,7 +1518,7 @@ impl<'image> Model<'image> {
                     }
                     let vocabulary = Vocabulary {
                         model: self, banks, batch: part.work, operands,
-                        registry, plans, positions, mtp_inputs: &mtp_inputs,
+                        registry, plans, positions,
                     };
                     sequence.append(|sequence| {
                         compose(
@@ -1551,9 +1539,7 @@ impl<'image> Model<'image> {
                     }
                 }
                 Ok(())
-            })?;
-        program.mtp_inputs = mtp_inputs.get();
-        Ok(program)
+            })
     }
 }
 #[cfg(test)]

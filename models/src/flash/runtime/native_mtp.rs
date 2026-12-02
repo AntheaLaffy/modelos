@@ -7,13 +7,11 @@ use super::{
 };
 use crate::flash::{
     arch, native_mtp_front,
-    program::{Program, Registry},
     vocabulary as V, Model,
 };
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
-    gpu::{self, execution::Key, page_tables::Mapping, program::Storage},
-    image::BankBinding,
+    gpu::page_tables::Mapping,
     memory::state::transfer::MappedRange,
     model::graph::{Graph, Operand, Places, Writer, MAX_BUFFERS},
     Error, Result, Work,
@@ -36,8 +34,6 @@ pub struct NativeMtpLayout {
     zero: Span,
     proposals: Span,
     probabilities: Span,
-    result: Span,
-    probability: Span,
     arena: Span,
     fixup: Span,
     ids: Span,
@@ -65,18 +61,16 @@ impl NativeMtpLayout {
         let mut host = empty;
         let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
         let parsed = append(&mut host, Layout::new::<Graph<'_>>())?;
-        let mut work = append(&mut host, array::<Work>(super::MAX_WINDOW as u64)?)?;
-        work.bytes /= super::MAX_WINDOW as u64;
-        let mut records = append(&mut host, array::<i32>((u64::from(g.heads) + 5) * super::MAX_WINDOW as u64)?)?;
-        records.bytes /= super::MAX_WINDOW as u64;
-        let mut bounds = append(&mut host, array::<[i32; 4]>(super::MAX_WINDOW as u64)?)?;
-        bounds.bytes /= super::MAX_WINDOW as u64;
+        let mut work = append(&mut host, array::<Work>((2 * super::MAX_WINDOW) as u64)?)?;
+        work.bytes /= (2 * super::MAX_WINDOW) as u64;
+        let mut records = append(&mut host, array::<i32>((u64::from(g.heads) + 5) * (2 * super::MAX_WINDOW) as u64)?)?;
+        records.bytes /= (2 * super::MAX_WINDOW) as u64;
+        let mut bounds = append(&mut host, array::<[i32; 4]>((2 * super::MAX_WINDOW) as u64)?)?;
+        bounds.bytes /= (2 * super::MAX_WINDOW) as u64;
         let row = append(&mut host, Layout::new::<i32>())?;
         let zero = append(&mut host, Layout::new::<u32>())?;
         let proposals = append(&mut host, array::<i32>(u64::from(outputs))?)?;
         let probabilities = append(&mut host, array::<f32>(u64::from(outputs))?)?;
-        let result = append(&mut host, Layout::new::<u32>())?;
-        let probability = append(&mut host, Layout::new::<f32>())?;
         let mut device = empty;
         let arena = append(
             &mut device,
@@ -115,8 +109,6 @@ impl NativeMtpLayout {
             zero,
             proposals,
             probabilities,
-            result,
-            probability,
             arena,
             fixup,
             ids,
@@ -189,12 +181,13 @@ pub(crate) struct NativeMtpFrame<'a> {
     cpu: &'a [UnsafeCell<u8>],
     host: MappedRange<'a>,
     device: MappedRange<'a>,
+    output: u32,
 }
 impl<'a> NativeMtpFrame<'a> {
     /// # Safety
     /// CPU and host are the exact exclusive charged coherent RAM; device is
     /// its charged MMU-fenced workspace, for this immutable Model/layout.
-    /// row is below MAX_WINDOW and selects disjoint Work/record/bounds storage.
+    /// row is below 2*MAX_WINDOW and selects disjoint Work/record/bounds storage.
     /// This layout's immutable graphs were initialized at activation. Previous
     /// data readers/writers/Commit have drained; retained graph views may remain.
     /// Keep all storage through accepted uses, including cancellation and
@@ -204,6 +197,7 @@ impl<'a> NativeMtpFrame<'a> {
         mut layout: NativeMtpLayout,
         work: Work,
         row: u32,
+        output: u32,
         cpu: &'a [UnsafeCell<u8>],
         host: MappedRange<'a>,
         device: MappedRange<'a>,
@@ -212,10 +206,10 @@ impl<'a> NativeMtpFrame<'a> {
             span.offset += u64::from(row) * span.bytes;
         }
         let graph = cpu.as_ptr().cast::<u8>().add(layout.parsed.offset as usize).cast::<Graph<'a>>().read();
-        Self { layout, graph, cpu, host, device }.advance(work)
+        Self { layout, graph, cpu, host, device, output }.advance(work)
     }
     /// Stage this input row without touching immutable graphs or earlier outputs.
-    /// The publisher reads only proposal slots collected in this round.
+    /// The publisher reads only proposal cells written by this round.
     ///
     /// # Safety
     /// Prior frame readers drained. Retain the same charged CPU/host/device
@@ -234,8 +228,8 @@ impl<'a> NativeMtpFrame<'a> {
         Ok(self)
     }
 
-    /// Build one fixed graph. The GPU always writes result port zero;
-    /// fenced owner publication chooses the logical proposal slot.
+    /// Build one fixed graph. The head writes row zero of its bound output;
+    /// each recorded part binds that port to its own logical proposal cell.
     fn record_graph(
         model: &Model<'_>,
         units: u32,
@@ -339,79 +333,9 @@ impl<'a> NativeMtpFrame<'a> {
             tensors,
         })
     }
-    /// Record this frame's one-row input; the owner retains the enclosing
-    /// Step batch independently. `complete` includes the drafter head, counter
-    /// publication and Commit; false records only front catch-up without those readers.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile<'image>(
-        &self,
-        model: &'a Model<'image>,
-        input: NativeMtpInput<'a>,
-        bank: &'a BankBinding<'a>,
-        registry: Registry<'a>,
-        storage: &mut Option<Storage<'a>>,
-        key: Key,
-        batch: &[Work],
-        operands: &'a [&'a Mapping],
-        complete: bool,
-        copied: Option<&gpu::program::CoherentFlag<'_>>,
-    ) -> gpu::Result<Program<'a, 'image>> {
-        let places = self
-            .places(model, operands, input)
-            .map_err(|_| gpu::Error::Invalid)?;
-        model.compile_graph(
-            &[V::Part {
-                banks: V::StateBanks::One(bank),
-                rows: 1, work: self.work(),
-                graph: &self.graph,
-                layers: 0..1,
-                segments: if complete {
-                    u32::MAX
-                } else {
-                    (1 << arch::segment::MTP_SETUP) | (1 << arch::segment::MTP)
-                },
-                arena: self.arena().map_err(|_| gpu::Error::Invalid)?.address(),
-                places: V::PlanPlaces::new(&places),
-            }],
-            &[],
-            None,
-            registry,
-            storage,
-            key,
-            batch,
-            operands,
-            copied,
-        )
-    }
-    /// Archive the fixed GPU result port into its logical proposal slot.
-    ///
     /// # Safety
-    /// This draft's actual GPU Op completed and every writer drained. The
-    /// owner excludes a subsequent draft until both values have been copied.
-    /// An ordering flag or a pending/cancelled Op is not a completion proof.
-    pub unsafe fn collect_output(&self, index: u32) -> Result<()> {
-        let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
-        let token = base
-            .add(self.layout.result.offset as usize)
-            .cast::<u32>()
-            .read_volatile();
-        let probability = base
-            .add(self.layout.probability.offset as usize)
-            .cast::<u32>()
-            .read_volatile();
-        base.add(self.layout.proposals.offset as usize)
-            .cast::<u32>()
-            .add(index as usize)
-            .write(token);
-        base.add(self.layout.probabilities.offset as usize)
-            .cast::<u32>()
-            .add(index as usize)
-            .write(probability);
-        Ok(())
-    }
-    /// # Safety
-    /// The exact producer Step completed, its results were archived by
-    /// collect_output, and no writer or reset overlaps these reads. This accessor
+    /// The exact producer Step wrote its logical proposal cells and completed;
+    /// no writer or reset overlaps these reads. This accessor
     /// alone proves neither that a slot was produced nor that it was kept.
     pub unsafe fn output(&self, index: u32) -> Result<(u32, f32)> {
         let base = self.cpu.as_ptr().cast::<u8>();
@@ -464,8 +388,8 @@ impl Places for NativeMtpPlaces<'_, '_> {
             )?,
             V::NATIVE_MTP_NEXT_RESIDUAL => range(f.device, l.next_residual)?,
             V::NATIVE_MTP_NEXT_TOKEN => range(f.device, l.next_token)?,
-            V::NATIVE_MTP_OUTPUT => range(f.host, l.result)?,
-            V::NATIVE_MTP_PROBABILITY => range(f.host, l.probability)?,
+            V::NATIVE_MTP_OUTPUT => range(f.host, Span { offset: l.proposals.offset + u64::from(f.output) * 4, bytes: 4 })?,
+            V::NATIVE_MTP_PROBABILITY => range(f.host, Span { offset: l.probabilities.offset + u64::from(f.output) * 4, bytes: 4 })?,
             _ => return Err(Error::Invalid),
         };
         Ok((r.address(), r.bytes()))

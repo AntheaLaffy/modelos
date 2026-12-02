@@ -11,7 +11,7 @@ use modelos_core::{
         self,
         execution::{Key, Submission},
         page_tables::Mapping,
-        program::{CoherentFlag, CopyOperands, CopySlot, Recording, Sequence, Storage},
+        program::{CoherentFlag, Recording, Sequence, Storage},
     },
     Work,
 };
@@ -27,8 +27,6 @@ pub struct Program<'a, 'image> {
     pub(super) storage: Storage<'a>,
     recording: Recording,
     key: Key,
-    /// The last MTP prefix's input COPY ports; native one-row replay rebinds them.
-    pub(super) mtp_inputs: [Option<(CopySlot, MappedRange<'a>)>; 2],
 }
 impl<'a, 'image> Program<'a, 'image> {
     pub fn release(&self) -> u64 {
@@ -51,49 +49,6 @@ impl<'a, 'image> Program<'a, 'image> {
             segment: self.key.segment,
             bindings: self.key.bindings,
         }
-    }
-    /// Rebind the recorded MTP inputs without lowering any kernels again.
-    ///
-    /// # Safety
-    /// Every prior reader of this Program completed. The actual token and
-    /// residual producers completed or are ordered before their readers by
-    /// this same Step. Retain their Mapping/source leases through drainage;
-    /// exclude unrelated command writers and preserve this bank and context.
-    /// Every other recorded kernel argument remains valid for this input row.
-    pub(crate) unsafe fn rebind_mtp_inputs(
-        &mut self,
-        token: MappedRange<'a>,
-        residual: MappedRange<'a>,
-    ) -> Result<()> {
-        let [(token_port, token_destination), (residual_port, residual_destination)] = [
-            self.mtp_inputs[0].ok_or(gpu::Error::Invalid)?,
-            self.mtp_inputs[1].ok_or(gpu::Error::Invalid)?,
-        ];
-        let sources = [
-            token.head(token_destination.bytes())?,
-            residual.head(residual_destination.bytes())?,
-        ];
-        let destinations = [token_destination, residual_destination];
-
-        // Validate both source leases and all physical aliases before touching
-        // either COPY. The immutable destinations were checked at recording.
-
-        let patch = |port, source: MappedRange<'_>, destination: MappedRange<'_>| {
-            Ok::<_, gpu::Error>((
-                port,
-                CopyOperands {
-                    source: source.address(),
-                    destination: destination.address(),
-                    bytes: u32::try_from(destination.bytes()).map_err(|_| gpu::Error::Bounds)?,
-                },
-            ))
-        };
-        let patches = [
-            patch(token_port, sources[0], destinations[0])?,
-            patch(residual_port, sources[1], destinations[1])?,
-        ];
-        CopySlot::patch(&patches, self.storage.push_words)?;
-        Ok(())
     }
     /// Keep only these recorded commands; the rest of the same charged arena
     /// can record another shape without overwriting any retained reader.
@@ -287,7 +242,7 @@ pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,
     destination: MappedRange<'a>,
     sequence: &mut Sequence<'_>,
-) -> gpu::Result<CopySlot> {
+) -> gpu::Result<()> {
     let destination = destination.head(source.bytes())?;
 
     sequence.copy(
@@ -295,7 +250,7 @@ pub(super) fn copy_range<'a>(
         destination.address(),
         u32::try_from(source.bytes()).map_err(|_| gpu::Error::Bounds)?,
         None,
-    )
+    ).map(|_| ())
 }
 
 impl<'image> Model<'image> {
@@ -375,7 +330,6 @@ impl<'image> Model<'image> {
             storage: storage.take().unwrap(),
             recording,
             key,
-            mtp_inputs: [None; 2],
         })
     }
 }

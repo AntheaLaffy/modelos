@@ -4,10 +4,9 @@
 use super::*;
 pub(super) struct NativeTail<'a> {
     pub(super) frame: Option<NativeMtpFrame<'a>>,
-    pub(super) input: Option<NativeMtpInput<'a>>,
+    pub(super) parts: [Option<(NativeMtpFrame<'a>, NativeMtpInput<'a>, bool)>; 2 * MAX_WINDOW],
     pub(super) drafts: u32,
     pub(super) keep: u32,
-    pub(super) caught: u32,
     pub(super) generated: u32,
     pub(super) known: bool,
     pub(super) lookup: Option<usize>,
@@ -21,63 +20,31 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<RoundStage> {
         let window = r.window.ok_or(Error::State)?;
         let tail = r.native_tail.as_mut().ok_or(Error::State)?;
-        let fronts = if tail.drafts == 0 {
-            tail.keep
-        } else {
-            tail.keep - 1
-        };
-        if tail.frame.is_none() || tail.caught >= fronts && tail.generated >= tail.drafts {
-            r.phase = Phase::NativeComplete;
+        // Known fronts are already in the body. A speculative window's keep
+        // is now fenced, so every remaining front/draft row is known at bind.
+        if tail.frame.is_none() || tail.known {
             return Ok(RoundStage::COMPLETE);
         }
-        let front = tail.caught < fronts;
-        let row = if front { tail.caught } else { tail.keep - 1 };
-        let mut frame = tail.frame.take().ok_or(Error::State)?;
-        let (position, input) = if front || tail.generated == 0 {
-            NativeMtpInput::from_target(&window, row)?
-        } else {
-            (
-                r.position
-                    .checked_add(tail.keep - 1)
-                    .and_then(|p| p.checked_add(tail.generated))
-                    .ok_or(Error::Capacity)?,
-                frame.chain_input()?,
-            )
-        };
-        // Work.token is admission metadata. The explicit GPU target/chain
-        // token view is authoritative for the original embedding branch.
-        let request = self.requests[r.request].as_ref().ok_or(Error::State)?;
-        let next = r
-            .position
-            .checked_add(row)
-            .and_then(|p| p.checked_add(1))
-            .ok_or(Error::Capacity)?;
-        let known_next =
-            (tail.known && (front || tail.generated == 0) && (next as usize) < request.count)
-                .then(|| request.prompt[next as usize]);
-        let token = match known_next {
-            Some(token) => token,
-            None => unsafe { window.target_tokens(self.model().image().description().vocab) }?
-                [row as usize],
-        };
-        let work = Work {
-            position,
-            token,
-            count: 1,
-            ..r.batch[0]
-        };
-        frame = unsafe { frame.advance(work) }?;
-        tail.input = Some(if known_next.is_some() {
-            frame.seed_input(input.residual)?
-        } else {
-            input
-        });
-        tail.frame = Some(frame);
-        r.phase = if front {
-            Phase::NativeFront
-        } else {
-            Phase::NativeDraft
-        };
+        let fronts = tail.keep - u32::from(tail.drafts != 0);
+        let targets = unsafe { window.target_tokens(self.model().image().description().vocab) }?;
+        let execution = self.native_execution.ok_or(Error::State)?;
+        for row in 0..fronts + tail.drafts {
+            let complete = row >= fronts;
+            let draft = row.saturating_sub(fronts);
+            let target = if complete { tail.keep - 1 } else { row };
+            let position = r.position + target + if complete { draft } else { 0 };
+            let frame = unsafe { execution.mtp(Work {
+                position, token: targets[target as usize], count: 1, ..r.batch[0]
+            }, row, draft) }?.ok_or(Error::State)?;
+            let input = if complete && draft != 0 {
+                frame.chain_input()?
+            } else {
+                NativeMtpInput::from_target(&window, target)?.1
+            };
+            tail.parts[row as usize] = Some((frame, input, complete));
+        }
+        if fronts + tail.drafts == 0 { return Ok(RoundStage::COMPLETE); }
+        r.phase = Phase::NativeTail;
         self.prompt_program(r, u32::MAX, nodes)
     }
     /// The window's body as one Program beside the walk (docs/design.md §5,

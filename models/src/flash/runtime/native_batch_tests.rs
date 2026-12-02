@@ -27,7 +27,7 @@ fn round<'a>(
         copies: [(0, 0, 0); MAX_COPIES],
         copied: 0,
         reset_at: 0,
-        phase: Phase::NativeComplete,
+        phase: Phase::Body,
         sequence: 0,
         draft: None,
         fronts: [const { None }; MAX_WINDOW],
