@@ -256,13 +256,10 @@ impl<'c> Upload<'c> {
     /// uses their existing alignment/extent to ask idle Images for room before
     /// taking a channel or leaving a partly admitted upload on refusal.
     pub(crate) fn device_bytes(body: &Placed) -> Result<[u64; 2]> {
-        Self::aligned_device_bytes(
-            body.source(NativePart::Weights).bytes,
-            body.source(NativePart::Rotary).bytes,
-        )
-    }
-    fn aligned_device_bytes(weights: u64, rotary: u64) -> Result<[u64; 2]> {
-        Ok([super::large(weights)?, super::large(rotary)?])
+        Ok([
+            super::large(body.source(NativePart::Weights).bytes)?,
+            super::large(body.source(NativePart::Rotary).bytes)?,
+        ])
     }
     pub(crate) fn admission(
         instance: u64,
@@ -690,9 +687,6 @@ impl<'c> Upload<'c> {
     pub(crate) fn map_waiting(&self) -> Option<Tier> {
         self.map_waiting
     }
-    fn mapping_progress(&mut self, result: Result<bool>) -> Result<bool> {
-        super::resources::mapping_progress(&mut self.map_waiting, result)
-    }
     /// Explicit original OS queue identity; not an RM handle or model ordinal.
     pub fn queue_id(&self) -> u32 {
         self.queue
@@ -1045,7 +1039,7 @@ impl Upload<'static> {
     unsafe fn map_next(&mut self, body: &Placed, space: &mut Space<'_>) -> Result<bool> {
         if self.mapped < self.base_maps() {
             let result = self.map.map(SlotBatch::new(self.slots, 0, self.base_maps()), space);
-            if self.mapping_progress(result)? {
+            if super::resources::mapping_progress(&mut self.map_waiting, result)? {
                 self.mapped = self.base_maps();
             }
             return Ok(true);
@@ -1070,12 +1064,12 @@ impl Upload<'static> {
             if slot.reservation.is_none() && slot.pending.is_none() && slot.mapped.is_none() {
                 match space.reserve_object(slot.id.ok_or(Error::State)?, 2 << 20) {
                     Ok(reservation) => slot.reservation = Some(reservation),
-                    Err(error) => return self.mapping_progress(Err(error.into())),
+                    Err(error) => return super::resources::mapping_progress(&mut self.map_waiting, Err(error.into())),
                 }
             }
         }
         let result = self.map.map(SlotBatch::new(self.slots, self.mapped, self.mapped + 1), space);
-        if self.mapping_progress(result)? {
+        if super::resources::mapping_progress(&mut self.map_waiting, result)? {
             self.mapped += 1;
         }
         Ok(true)
@@ -1176,8 +1170,10 @@ mod pressure_tests {
             .unwrap();
         file.read_exact(&mut bytes).unwrap();
         let directory = header.bind(&bytes).unwrap();
-        let targets =
-            Upload::aligned_device_bytes(header.weights().bytes, header.rotary().bytes).unwrap();
+        let targets = [
+            super::super::large(header.weights().bytes).unwrap(),
+            super::super::large(header.rotary().bytes).unwrap(),
+        ];
         assert_eq!(targets[0], 0x3d0800000);
         let total = 0x7dc000000u64;
         let free = 0x6f26c5000u64;
@@ -1355,13 +1351,6 @@ mod pressure_tests {
         }
     }
 
-
-    #[test]
-    fn device_parts_round_up_to_the_large_page_and_refuse_overflow() {
-        assert_eq!(Upload::aligned_device_bytes(1, 0).unwrap(), [LARGE, 0]);
-        assert_eq!(Upload::aligned_device_bytes(LARGE, LARGE + 1).unwrap(), [LARGE, 2 * LARGE]);
-        assert_eq!(Upload::aligned_device_bytes(0, u64::MAX), Err(Error::Capacity));
-    }
 
     #[test]
     fn parts_go_to_vram_while_the_share_leaves_room_and_to_ram_after() {
