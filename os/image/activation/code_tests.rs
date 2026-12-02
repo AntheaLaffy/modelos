@@ -224,9 +224,11 @@ fn two_entries_of_one_module_ask_for_one_original_cubin_sized_allocation() {
 fn largest_bank_before_code_matches_the_registry_constant0() {
     first_program(|programs, payload, bytes| {
         let program = programs[0];
-        let bank = Code::largest_constant_bank(
+        let mut requests = [memory::Ask::from((0, 4096)); 1];
+        let (_, layout) = Code::device_requests(
             crate::image::Programs { list: programs, key: 9 },
             payload,
+            &mut requests,
         )
         .unwrap();
         // The registry's own path: the entry template Code binds after upload,
@@ -237,8 +239,9 @@ fn largest_bank_before_code_matches_the_registry_constant0() {
         let windows = gpu::entry::DriverWindows { shared: 0, local: 0 };
         let prepared =
             gpu::entry::template(cubin, name, 1 << 20, 2 << 20, &mut template, &windows).unwrap();
-        assert_eq!(bank, prepared.constant0_bytes);
-        assert!(bank > 0);
+        assert_eq!(layout.largest_constant, prepared.constant0_bytes);
+        assert_eq!(layout.local_bytes, (prepared.local_bytes + 15) & !15);
+        assert!(layout.largest_constant > 0);
     });
 }
 

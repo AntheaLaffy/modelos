@@ -208,21 +208,6 @@ fn reserve_ram<T>(
 }
 
 impl<'c> Code<'c> {
-    /// Exact future allocations, not captured source-bank sizes. The same
-    /// owner(module) identity and Cubin image extent drive prepare below.
-    /// The largest constant bank 0 among the Image's dispatchable entries,
-    /// read from the unchanged cubins before any upload: the number Code's
-    /// registry later reports as `Entry::resources().constant0_bytes`.
-    pub(crate) fn largest_constant_bank(
-        programs: crate::image::Programs<'_>,
-        payload: ProgramPayload<'_>,
-    ) -> Result<usize> {
-        let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
-        match layout.largest_constant {
-            0 => Err(Error::Invalid),
-            bytes => Ok(bytes),
-        }
-    }
     /// One VRAM ask per module this Image uploads (modules sharing an owner
     /// upload once), in module order.
     fn module_asks<'a>(
@@ -249,14 +234,14 @@ impl<'c> Code<'c> {
         programs: crate::image::Programs<'_>,
         payload: ProgramPayload<'_>,
         out: &mut [memory::Ask],
-    ) -> Result<(usize, u32)> {
+    ) -> Result<(usize, Layout)> {
         let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
         let mut count = 0;
         for ask in Self::module_asks(&programs, payload, layout.modules) {
             *out.get_mut(count).ok_or(Error::Capacity)? = ask?;
             count += 1;
         }
-        Ok((count, layout.local_bytes))
+        Ok((count, layout))
     }
     /// Consume the exact tensor-initialized owner's channel only after its whole
     /// Step, using the same retained Image bytes and tensor Mapping identities.

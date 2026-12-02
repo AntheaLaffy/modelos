@@ -56,7 +56,7 @@ impl Stages {
 type Slot<X, E = crate::engine::objects::Error> = Option<core::result::Result<X, (E, Option<X>)>>;
 
 pub(crate) struct Owner {
-    pending_room: Option<(suspended::Site, crate::memory::Tier, suspended::Room)>,
+    pending_room: Option<(suspended::Site, suspended::Room)>,
     stages: Stages,
     schedule_table: crate::engine::policy::schedule::Table,
     models: &'static dyn crate::model::activation::Factory,
@@ -162,7 +162,7 @@ fn pending_cold_state(
 /// Check and retain the same ordered asks for the first wait and its retry.
 unsafe fn wait_room(
     images: Option<&mut crate::engine::image_activation::Retained>,
-    pending: &mut Option<(suspended::Site, crate::memory::Tier, suspended::Room)>,
+    pending: &mut Option<(suspended::Site, suspended::Room)>,
     site: suspended::Site,
     records: usize,
     asks: crate::Result<impl Iterator<Item = (crate::memory::Tier, crate::memory::Ask)> + Clone>,
@@ -171,10 +171,10 @@ unsafe fn wait_room(
     let Ok(asks) = asks else { return false };
     let peers = (site == suspended::Site::Upload).then_some(asker);
     let Ok(admission) = suspended::Admission::query(records, peers, asks.clone()) else { return false };
-    let Some(tier) = admission.tier() else { return false };
+    if admission == suspended::Admission::Fits { return false; }
     if !admission.reclaim(|tier| images.is_some_and(|images| images.request_room(tier, asker))) {
         if let Ok(room) = suspended::Room::allocations(records, asks) {
-            *pending = Some((site, tier, room));
+            *pending = Some((site, room));
         }
     }
     true
@@ -1097,7 +1097,7 @@ impl Owner {
                                 // control operation in the ordinary room queue.
                                 self.pending_room = self.body.as_ref().unwrap().as_ref().ok().unwrap()
                                     .staging_room_asks().and_then(|asks| suspended::Room::allocations(0, asks))
-                                    .ok().map(|room| (suspended::Site::BodyRam, crate::memory::Tier::Ram, room));
+                                    .ok().map(|room| (suspended::Site::BodyRam, room));
                             }
                         }
                         return;
@@ -1385,7 +1385,7 @@ impl Owner {
                         Ok(false) => {
                             if let Some(tier) = upload.map_waiting() {
                                 if !self.retained_activations.as_mut().is_some_and(|images| images.request_room(tier, body.instance())) {
-                                    self.pending_room = Some((suspended::Site::Map, tier, suspended::Room::changed(tier)));
+                                    self.pending_room = Some((suspended::Site::Map, suspended::Room::changed(tier)));
                                 }
                             }
                         }
@@ -1702,7 +1702,7 @@ impl Owner {
                         Ok(false) => {
                             if let Some(tier) = resources.map_waiting() {
                                 if !self.retained_activations.as_mut().is_some_and(|images| images.request_room(tier, resources.instance())) {
-                                    self.pending_room = Some((suspended::Site::Map, tier, suspended::Room::changed(tier)));
+                                    self.pending_room = Some((suspended::Site::Map, suspended::Room::changed(tier)));
                                 }
                             }
                         }
@@ -2195,8 +2195,7 @@ mod cold_tests {
                 assert!(owner
                     .suspend_native(
                         Room::allocations(0, [(Tier::Ram, Ask::from((48 << 20, 4096)))]).unwrap(),
-                        site,
-                        Tier::Ram
+                        site
                     )
                     .unwrap());
                 assert!(
@@ -2336,8 +2335,7 @@ mod cold_tests {
         assert!(owner
             .suspend_native(
                 Room::allocations(2, asks).unwrap(),
-                Site::Upload,
-                Tier::Vram
+                Site::Upload
             )
             .unwrap());
         assert!(matches!(
@@ -2388,8 +2386,7 @@ mod cold_tests {
         assert!(owner
             .suspend_native(
                 Room::allocations(0, [(Tier::Vram, Ask::kv(64 << 30, 2 << 20))]).unwrap(),
-                Site::Resources,
-                Tier::Vram
+                Site::Resources
             )
             .unwrap());
         crate::platform::objects::with_memory(|m| m.free(neighbour).unwrap());

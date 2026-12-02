@@ -36,12 +36,6 @@ impl Admission {
         }.map_err(|_| Error::Capacity)
     }
 
-    pub(crate) fn tier(self) -> Option<Tier> {
-        match self {
-            Self::Fits => None,
-            Self::Reclaim(t) | Self::Retain(t) => Some(t),
-        }
-    }
     pub(crate) fn reclaim(self, run: impl FnOnce(Tier) -> bool) -> bool {
         match self {
             Self::Reclaim(tier) => run(tier),
@@ -101,31 +95,24 @@ impl Room {
             })
         }
     }
-    /// The original Upload plan, including RAM targets chosen by an explicit
-    /// share. A suspended retry must not evict peers for an impossible copy.
-    pub(crate) fn upload_admission(
-        &self,
-        instance: u64,
-    ) -> Result<Admission> {
-        let Self::Allocations { records, asks } = self else {
-            return Err(Error::State);
-        };
-        Admission::query(*records, Some(instance), asks.iter().copied())
-    }
-    /// Query errors must reach the original stage and its failure receipt;
-    /// callers resume that owner rather than leaving it in a capacity wait.
-    pub(crate) fn ready(&self) -> Result<bool> {
+    /// Use the original ordered plan for both wake readiness and reclaim.
+    /// Upload alone excludes its own accepted owners from peer reclamation.
+    /// Errors return to the original stage and its failure receipt.
+    pub(crate) fn admission(&self, instance: Option<u64>) -> Result<Admission> {
         match self {
             Self::Allocations { records, asks } => {
-                Ok(Admission::query(*records, None, asks.iter().copied())? == Admission::Fits)
+                Admission::query(*records, instance, asks.iter().copied())
             }
-            Self::Changed { tier, stamp } => Ok(Self::stamp(*tier) != *stamp),
+            Self::Changed { tier, stamp } => Ok(if Self::stamp(*tier) != *stamp {
+                Admission::Fits
+            } else {
+                Admission::Reclaim(*tier)
+            }),
         }
     }
 }
 pub(crate) struct Suspension {
     pub(crate) site: Site,
-    pub(crate) tier: Tier,
     pub(crate) initial: bool,
     pub(crate) operation: Option<u64>,
     pub(super) stages: super::Stages,
@@ -137,7 +124,7 @@ impl Owner {
     /// Called only after all stage borrows end. Real accepted I/O must drain
     /// in the original pipeline; a wait never cancels or rebases its Step.
     pub(super) unsafe fn yield_room(&mut self) -> Result<bool> {
-        let Some((site, tier, room)) = self.pending_room.take() else {
+        let Some((site, room)) = self.pending_room.take() else {
             return Ok(false);
         };
         if (!self.stages.has(Stage::Body) && site != Site::BodyRam) || self.native_acceptance.is_some() {
@@ -162,13 +149,12 @@ impl Owner {
         {
             return Ok(false);
         }
-        self.suspend_native(room, site, tier)
+        self.suspend_native(room, site)
     }
     pub(super) unsafe fn suspend_native(
         &mut self,
         room: Room,
         site: Site,
-        tier: Tier,
     ) -> Result<bool> {
         // A graph past residency owns the same quiet Code/Resources waits
         // as a native Image. Keep its original mappings and program frame
@@ -196,7 +182,6 @@ impl Owner {
         }
         let pause = Suspension {
             site,
-            tier,
             initial,
             operation: self.runtime_operation.take(),
             stages: self.stages,
@@ -258,18 +243,18 @@ mod tests {
                 let mut pending = None;
                 assert!(super::super::wait_room(Some(&mut retained), &mut pending,
                     site, 3, Ok(asks.into_iter()), 1));
-                let (saved_site, tier, room) = pending.take().unwrap();
-                assert_eq!((saved_site, tier), (site, Tier::Ram));
-                assert!(!room.ready().unwrap());
+                let (saved_site, room) = pending.take().unwrap();
+                assert_eq!(saved_site, site);
+                assert_eq!(room.admission(None).unwrap(), Admission::Reclaim(Tier::Ram));
                 let Room::Allocations { records, asks: saved } = &room else { panic!("saved asks") };
                 assert_eq!(*records, 3);
                 assert_eq!(saved, &asks);
                 if site == Site::Upload {
-                    assert_eq!(room.upload_admission(1).unwrap(),
+                    assert_eq!(room.admission(Some(1)).unwrap(),
                         Admission::query(3, Some(1), asks.into_iter()).unwrap());
                 }
                 filler.retire().ok().unwrap();
-                assert!(room.ready().unwrap());
+                assert_eq!(room.admission(None).unwrap(), Admission::Fits);
                 assert!(!super::super::wait_room(Some(&mut retained), &mut pending,
                     site, 3, Ok(asks.into_iter()), 1));
                 assert!(pending.is_none());
@@ -291,18 +276,44 @@ mod tests {
     }
 
     #[test]
-    fn only_a_saved_allocation_plan_can_be_admitted_as_an_upload() {
-        let changed = Room::Changed {
-            tier: Tier::Ram,
-            stamp: (0, 0, 0),
-        };
-        assert_eq!(changed.upload_admission(1).err(), Some(Error::State));
+    fn a_mapping_wait_retries_after_its_original_tier_changes() {
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(16 << 20);
+            let room = Room::changed(Tier::Ram);
+            assert_eq!(room.admission(None).unwrap(), Admission::Reclaim(Tier::Ram));
+            let filler = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
+            assert_eq!(room.admission(Some(1)).unwrap(), Admission::Fits);
+            filler.retire().ok().unwrap();
+        }
     }
+
+    #[test]
+    fn a_saved_plan_reclaims_the_tier_that_is_still_short() {
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(16 << 20);
+            let vram = crate::platform::objects::with_memory(|memory| {
+                memory.add_range(Tier::Vram, crate::memory::Range {
+                    address: 1 << 30, bytes: 16 << 20,
+                }).unwrap();
+                memory.allocate(crate::memory::Kind::Tensor, Tier::Vram, 8 << 20, 4096).unwrap()
+            });
+            let ram = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
+            let room = Room::allocations(0, [
+                (Tier::Ram, Ask::from((12 << 20, 4096))),
+                (Tier::Vram, Ask::from((12 << 20, 4096))),
+            ]).unwrap();
+            assert_eq!(room.admission(None).unwrap(), Admission::Reclaim(Tier::Ram));
+            ram.retire().ok().unwrap();
+            assert_eq!(room.admission(None).unwrap(), Admission::Reclaim(Tier::Vram));
+            // System-owned backing cannot be reclaimed from peers.
+            assert_eq!(room.admission(Some(1)).unwrap(), Admission::Retain(Tier::Vram));
+            crate::platform::objects::with_memory(|memory| memory.free(vram)).unwrap();
+            assert_eq!(room.admission(None).unwrap(), Admission::Fits);
+        }
+    }
+
     #[test]
     fn only_a_reclaimable_shortage_runs_the_reclaim() {
-        assert_eq!(Admission::Fits.tier(), None);
-        assert_eq!(Admission::Reclaim(Tier::Vram).tier(), Some(Tier::Vram));
-        assert_eq!(Admission::Retain(Tier::Ram).tier(), Some(Tier::Ram));
         assert!(Admission::Reclaim(Tier::Vram).reclaim(|tier| tier == Tier::Vram));
         assert!(!Admission::Reclaim(Tier::Vram).reclaim(|_| false));
         assert!(!Admission::Retain(Tier::Vram).reclaim(|_| panic!("a retained shortage is not reclaimed")));

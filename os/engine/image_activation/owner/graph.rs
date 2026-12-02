@@ -37,12 +37,12 @@ unsafe fn remaining_device_requests(
 ) -> crate::Result<usize> {
     let model = body.model();
     let payload = body.program_payload()?;
-    let programs = || image::Programs {
+    let programs = image::Programs {
         list,
         key: model.facts().key,
     };
-    let (code, local) = image::activation::code::Code::device_requests(programs(), payload, out)?;
-    let resources = image::activation::resources::Resources::device_requests(model, local, tokens)?;
+    let (code, layout) = image::activation::code::Code::device_requests(programs, payload, out)?;
+    let resources = image::activation::resources::Resources::device_requests(model, layout.local_bytes, tokens)?;
     let end = code
         .checked_add(resources.len())
         .ok_or(crate::Error::Capacity)?;
@@ -52,8 +52,10 @@ unsafe fn remaining_device_requests(
     let Some(units) = compute_units else {
         return Ok(end);
     };
-    let bank = image::activation::code::Code::largest_constant_bank(programs(), payload)?;
-    let layout = model.execution_layout(bank, units)?;
+    if layout.largest_constant == 0 {
+        return Err(crate::Error::Invalid);
+    }
+    let layout = model.execution_layout(layout.largest_constant, units)?;
     let acceptance = image::activation::acceptance::Acceptance::device_bytes(layout)?;
     let next = end
         .checked_add(acceptance.len())

@@ -29,7 +29,7 @@ pub struct Prepared {
 }
 /// Constant bank 0 an entry needs: its declared bank, at least covering its
 /// parameters. The registry's `Prepared::constant0_bytes` and the activation's
-/// layout before Code (`Code::largest_constant_bank`) both read it here.
+/// layout before Code (`Code::device_requests`) both read it here.
 pub fn constant0_bytes(k: &Kernel<'_>) -> Result<usize> {
     Ok(k.constant(0)?
         .size

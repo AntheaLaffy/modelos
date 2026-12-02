@@ -188,7 +188,7 @@ impl Resident {
     /// pipeline wakes it over whatever its park retained (`take_wake`).
     pub(crate) fn wakeable(&self) -> bool {
         if let Some(pause) = &self.suspended {
-            return pause.room.ready().unwrap_or(true);
+            return pause.room.admission(None).map_or(true, |a| a == super::owner::suspended::Admission::Fits);
         }
         self.down.is_none() && self.shrinking.is_none()
             && self.operation.is_none()
@@ -1580,20 +1580,9 @@ impl Retained {
         let Some(pause) = wake.suspended.as_ref() else {
             return false;
         };
-        if pause.room.ready().unwrap_or(true) {
+        let peers = (pause.site == super::owner::suspended::Site::Upload).then_some(head.instance);
+        let Ok(super::owner::suspended::Admission::Reclaim(tier)) = pause.room.admission(peers) else {
             return false;
-        }
-        let tier = if pause.site == super::owner::suspended::Site::Upload {
-            match pause.room.upload_admission(head.instance) {
-                Ok(super::owner::suspended::Admission::Reclaim(tier)) => tier,
-                Ok(
-                    super::owner::suspended::Admission::Fits
-                    | super::owner::suspended::Admission::Retain(_),
-                ) => return false,
-                Err(_) => pause.tier,
-            }
-        } else {
-            pause.tier
         };
         self.request_room(tier, head.instance)
     }
