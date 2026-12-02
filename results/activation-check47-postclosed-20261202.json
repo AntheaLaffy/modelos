@@ -1,0 +1,234 @@
+{
+  "checks": [
+    {
+      "check": 46,
+      "commit": "1e1b78cee",
+      "job": "/workspaces/modelos/jobs/bench-activation-modelos-qwen-1796227860650855459",
+      "timestamps_s": {
+        "scene_created": 1796227860.6508555,
+        "run_started": 1796227876.3051724,
+        "activation_ready": 1796227883.9059894,
+        "profile_started": 1796227883.908886,
+        "client_ready": 1796227889.7754781,
+        "client_started": 1796227889.8337493,
+        "client_done": 1796227889.90389,
+        "closed_saved": 1796227891.7367406,
+        "activation_cost_saved": 1796227895.6839275,
+        "profile_saved": 1796227895.6863067,
+        "perf_done": 1796227898.8388264
+      },
+      "intervals_s": {
+        "scene_to_run": 15.654316902160645,
+        "run_to_ready": 7.600816965103149,
+        "ready_to_profile": 0.002896547317504883,
+        "client_initialization": 5.866592168807983,
+        "client_release": 0.058271169662475586,
+        "closed_traffic": 0.07014060020446777,
+        "client_exit_to_closed_record": 1.832850694656372,
+        "five_activation_samples": 3.9471869468688965,
+        "final_profile": 0.002379179000854492,
+        "profile_to_perf_done": 3.152519702911377
+      },
+      "activation_samples": [
+        {
+          "sample": 0,
+          "unload_ns": 5340308,
+          "load_to_ready_ns": 490951835,
+          "load_to_first_token_ns": 744002101,
+          "exact_streams": 1,
+          "replay_saved": 1796227892.4873693
+        },
+        {
+          "sample": 1,
+          "unload_ns": 4275258,
+          "load_to_ready_ns": 487050907,
+          "load_to_first_token_ns": 738378395,
+          "exact_streams": 1,
+          "replay_saved": 1796227893.2462618
+        },
+        {
+          "sample": 2,
+          "unload_ns": 4618761,
+          "load_to_ready_ns": 488899284,
+          "load_to_first_token_ns": 738947446,
+          "exact_streams": 1,
+          "replay_saved": 1796227893.9999347
+        },
+        {
+          "sample": 3,
+          "unload_ns": 4866972,
+          "load_to_ready_ns": 648293901,
+          "load_to_first_token_ns": 900707019,
+          "exact_streams": 1,
+          "replay_saved": 1796227894.9162116
+        },
+        {
+          "sample": 4,
+          "unload_ns": 4243610,
+          "load_to_ready_ns": 486678005,
+          "load_to_first_token_ns": 737516553,
+          "exact_streams": 1,
+          "replay_saved": 1796227895.6753817
+        }
+      ],
+      "unload_total_s": 0.023344909,
+      "load_to_ready_total_s": 2.601873932,
+      "launcher_end_ns": 1796227898838360238,
+      "qemu_rss_observations": {
+        "last_positive_monotonic_ns": 337064533512538,
+        "following_sample_monotonic_ns": 337064635021947,
+        "following_processes": [
+          {
+            "pid": 2341434,
+            "parent": 2341429,
+            "start": "33704527",
+            "name": "qemu-system-x86",
+            "rss": 0,
+            "anonymous": 0,
+            "virtual": 0,
+            "guest": true
+          }
+        ],
+        "last_first_token_monotonic_ns": 337064592390737,
+        "following_sample_after_last_first_token_s": 0.04263121
+      },
+      "framework_patch_paths": [
+        "diff --git a/results/index.jsonl b/results/index.jsonl"
+      ]
+    },
+    {
+      "check": 47,
+      "commit": "4539759db",
+      "job": "/workspaces/modelos/jobs/bench-activation-modelos-qwen-1796231472600066696",
+      "timestamps_s": {
+        "scene_created": 1796231472.600067,
+        "run_started": 1796231492.720743,
+        "activation_ready": 1796231503.9870837,
+        "profile_started": 1796231503.9888678,
+        "client_ready": 1796231523.298772,
+        "client_started": 1796231523.3653486,
+        "client_done": 1796231523.4641461,
+        "closed_saved": 1796231526.1689334,
+        "activation_cost_saved": 1796231530.7032435,
+        "profile_saved": 1796231530.7054024,
+        "perf_done": 1796231532.5969937
+      },
+      "intervals_s": {
+        "scene_to_run": 20.120676040649414,
+        "run_to_ready": 11.266340732574463,
+        "ready_to_profile": 0.0017840862274169922,
+        "client_initialization": 19.30990433692932,
+        "client_release": 0.06657648086547852,
+        "closed_traffic": 0.09879755973815918,
+        "client_exit_to_closed_record": 2.704787254333496,
+        "five_activation_samples": 4.5343101024627686,
+        "final_profile": 0.0021588802337646484,
+        "profile_to_perf_done": 1.8915913105010986
+      },
+      "activation_samples": [
+        {
+          "sample": 0,
+          "unload_ns": 4626325,
+          "load_to_ready_ns": 807311482,
+          "load_to_first_token_ns": 1070935203,
+          "exact_streams": 1,
+          "replay_saved": 1796231527.2462177
+        },
+        {
+          "sample": 1,
+          "unload_ns": 4210782,
+          "load_to_ready_ns": 516783476,
+          "load_to_first_token_ns": 781235496,
+          "exact_streams": 1,
+          "replay_saved": 1796231528.0555453
+        },
+        {
+          "sample": 2,
+          "unload_ns": 4338670,
+          "load_to_ready_ns": 520798645,
+          "load_to_first_token_ns": 774101597,
+          "exact_streams": 1,
+          "replay_saved": 1796231528.858001
+        },
+        {
+          "sample": 3,
+          "unload_ns": 4973558,
+          "load_to_ready_ns": 759434090,
+          "load_to_first_token_ns": 1011333018,
+          "exact_streams": 1,
+          "replay_saved": 1796231529.8903744
+        },
+        {
+          "sample": 4,
+          "unload_ns": 5083827,
+          "load_to_ready_ns": 523109363,
+          "load_to_first_token_ns": 775671682,
+          "exact_streams": 1,
+          "replay_saved": 1796231530.6885886
+        }
+      ],
+      "unload_total_s": 0.023233162,
+      "load_to_ready_total_s": 3.127437056,
+      "launcher_end_ns": null,
+      "qemu_rss_observations": {
+        "last_positive_monotonic_ns": 340699616325802,
+        "following_sample_monotonic_ns": 340699720486002,
+        "following_processes": [
+          {
+            "pid": 2481069,
+            "parent": 2481064,
+            "start": "34066170",
+            "name": "qemu-system-x86",
+            "rss": 0,
+            "anonymous": 0,
+            "virtual": 0,
+            "guest": true
+          }
+        ],
+        "last_first_token_monotonic_ns": 340699605446283,
+        "following_sample_after_last_first_token_s": 0.115039719
+      },
+      "framework_patch_paths": [
+        "diff --git a/results/index.jsonl b/results/index.jsonl"
+      ]
+    }
+  ],
+  "check47_minus_check46_interval_s": {
+    "scene_to_run": 4.4663591384887695,
+    "run_to_ready": 3.6655237674713135,
+    "ready_to_profile": -0.0011124610900878906,
+    "client_initialization": 13.443312168121338,
+    "client_release": 0.00830531120300293,
+    "closed_traffic": 0.028656959533691406,
+    "client_exit_to_closed_record": 0.871936559677124,
+    "five_activation_samples": 0.5871231555938721,
+    "final_profile": -0.00022029876708984375,
+    "profile_to_perf_done": -1.2609283924102783
+  },
+  "reviewed_commits": [
+    "4539759db Remove the test-only mapping count accessor",
+    "5a36416a8 Keep timing descriptions to recorded samples and setup",
+    "2f6596259 Remove repeated event compaction and Instance buffer clearing",
+    "f4dff515b Record archive observations alongside earlier measurements",
+    "9593489e4 Keep related result links without replacement status",
+    "7a4635fc5 Record historical measurements without replacement labels",
+    "10a8431c0 Scan range statistics once across physical regions",
+    "59fe453be Skip growth statistics without waiting state demand",
+    "348cd2455 Keep the producer cursor for a sole channel view",
+    "17f00c860 Avoid BAR reads while GPU notification rings are empty"
+  ],
+  "unchanged_host_paths": [
+    "eval/perf.py",
+    "eval/perf_client.py",
+    "eval/guest.py",
+    "eval/process.py"
+  ],
+  "conclusion": "未核实：既有记录不能把检查47的额外耗时归到具体提交。profile之后检查47被SIGTERM中断，1.891591秒不是完整清理耗时。没有据此追加推测修复。",
+  "limits": [
+    "Client ready/done and replay saved timestamps use file mtimes; other wall times are receipt fields. Host wall and monotonic clocks are never subtracted from each other.",
+    "QEMU RSS zero is a sampled memory observation, not a process exit or reaping timestamp. These records contain no process state or cleanup stack.",
+    "ROLE_AP parked is CPU startup; activation_storage=disk selects unload/load. No model park/wake time is measured in these five samples.",
+    "No devices or guests were started, no scenario was rerun, and no deadline or benchmark setting was changed. Original records remain in their jobs.",
+    "Earlier client/guest startup overlap commits 09264951c and bce99a9fa are separate from causal attribution. Their device effect is 未核实."
+  ]
+}
