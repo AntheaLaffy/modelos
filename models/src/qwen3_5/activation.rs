@@ -97,7 +97,8 @@ impl<'a> Model<'a, Hybrid<'a>> {
         let geometry = state::Layout::for_tokens(self.schema(), state.kv_tokens).map_err(invalid)?;
         let ports = crate::qwen3::execution::mtp::Flight::copy_ports(&geometry, batch as usize);
         let extra = crate::qwen3::execution::mtp::Flight::layout(mtp).bytes
-            + ports * (size_of::<modelos_core::gpu::program::CopyOperands>() + size_of::<modelos_core::gpu::program::CopySlot>());
+            + ports * (size_of::<modelos_core::gpu::program::CopyOperands>() + size_of::<modelos_core::gpu::program::CopySlot>())
+            + 4 * batch as usize * size_of::<u64>();
         let layout = crate::qwen3::execution::activation::preparation_layout(
             if mtp {
                 self.mtp_program_staging_layout_for_bank(bank)

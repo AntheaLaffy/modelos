@@ -162,9 +162,8 @@ impl<'a> MtpRound<'a> {
                 | (u64::from(self.pass(i, true) && self.prime_sample(i)) << 33)
                 | (u64::from(self.pass(i, false)) << 34)
                 | (u64::from(self.pass(i, true)) << 35)
-                // Slot-specific draft state remains part of the recording;
-                // previous accepted columns are rebound through COPY ports.
-                | (if self.verify || w.position == 0 {
+                // Fresh-state clear runs still encode their slot selection.
+                | (if w.position == 0 {
                     u64::from(w.handle.slot) + 1
                 } else {
                     0
@@ -442,6 +441,21 @@ impl<'a> Binding<'a> {
             }
         }
         let port_operands = core::slice::from_raw_parts(copy_cpu, count);
+        let arguments = core::slice::from_raw_parts_mut(
+            extra_cpu.add(layout.bytes + capacity * (core::mem::size_of::<CopyOperands>() + core::mem::size_of::<CopySlot>())).cast::<u64>(),
+            if round.verify { 4 * batch.len() } else { 0 },
+        );
+        for (w, addresses) in batch.iter().zip(arguments.chunks_exact_mut(4)) {
+            let geometry = rounds.geometry();
+            let slot = u64::from(geometry.canonical_slot(w.handle.slot));
+            let [conv, recurrent] = geometry.cell_bytes();
+            addresses.copy_from_slice(&[
+                rounds.state.address() + slot * conv,
+                rounds.state.address() + slot * u64::from(geometry.mtp_columns()) * conv,
+                rounds.state.address() + slot * recurrent,
+                if mtp { geometry.mtp_hidden(rounds.state, w.handle.slot, 0).map_err(invalid)?.address() } else { 0 },
+            ]);
+        }
         let signature = round.signature();
         if mtp {
             // Claim all target writers before preparing any declared draft data.
@@ -480,7 +494,7 @@ impl<'a> Binding<'a> {
                     GREEDY.record(self.compiler.registry, sequence,
                         readback.sub((ACCEPTANCE * 8) as u64, (GREEDY.cells()*8) as u64).map_err(invalid)?,
                         bank(0)?, bank(COLUMN_BANK)?, batch.len()).map_err(invalid)?;
-                    for argument in (0..64).step_by(8) { sequence.readback_argument(argument, readback, 8).map_err(invalid)?; }
+                    for argument in (0..64).step_by(8) { sequence.argument(argument, 0, readback.address()).map_err(invalid)?; }
                 }
             }
             if let Some(sequence) = sequence.as_mut() {
@@ -492,7 +506,7 @@ impl<'a> Binding<'a> {
                         else { readback.sub((IDENTITY*8) as u64,8).map_err(invalid)? };
                     let mut emit = |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| -> gpu::Result<()> {
                         qwen3_5::commands::record(&c, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
-                        for argument in [0,216,432] { sequence.readback_argument(argument, readback, 8)?; }
+                        for argument in [0,216,432] { sequence.argument(argument, 0, readback.address())?; }
                         Ok(())
                     };
                     if round.verify {
@@ -536,8 +550,8 @@ impl<'a> Binding<'a> {
                     let recipe = rounds.model.schema().recipe().map_err(invalid)?;
                     let emit = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, slot_source: bool| -> gpu::Result<()> {
                         qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
-                        if slot_source { sequence.readback_argument(216, readback, 8)?; }
-                        sequence.readback_argument(432, readback, 8)
+                        if slot_source { sequence.argument(216, 0, readback.address())?; }
+                        sequence.argument(432, 0, readback.address())
                     };
                     let metadata = readback.sub(first as u64, u64::from(variants) * stride as u64).map_err(invalid)?;
                     qwen3_5::tensor::embedding(&recipe, spec.program, 1, metadata_bytes / 2, variants,
@@ -545,8 +559,20 @@ impl<'a> Binding<'a> {
                         if round.verify { column } else { identity()? }, metadata, rounds.metadata.destination(),
                         &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, true)).map_err(invalid)?;
                     if prime && round.verify {
+                        let mut selected = 0;
                         rounds.model.promote_mtp(rounds.geometry(), rounds.state, input.handle.slot,
-                            [column, recurrent], &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, false)).map_err(invalid)?;
+                            [column, recurrent], &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| {
+                                emit(sequence, c, false)?;
+                                let hidden = selected == 2 * rounds.geometry().layer_counts()[0];
+                                let destination = if hidden { 3 } else if selected % 2 == 0 { 0 } else { 2 };
+                                sequence.argument(0, (1 + 4*i + destination) as u16, arguments[4*i + destination])?;
+                                if hidden || selected % 2 == 0 {
+                                    let source = if hidden { 3 } else { 1 };
+                                    sequence.argument(216, (1 + 4*i + source) as u16, arguments[4*i + source])?;
+                                }
+                                selected += 1;
+                                Ok(())
+                            }).map_err(invalid)?;
                     }
                     let hidden = draft.scratch.get(Buffer::Hidden).map_err(invalid)?;
                     let row_bytes = rounds.geometry().hidden_row_bytes();
@@ -594,7 +620,7 @@ impl<'a> Binding<'a> {
                 else if drafts || !mtp { qwen::arch::HYBRID_DECODE_CLASS }
                 else { qwen::arch::HYBRID_FULL_TARGET_CLASS },
                 qwen::arch::mask(layout.is_prompt(), mtp, round.sampled),
-                &recorded, ports, &slot, Geometry::Hybrid(signature.0, signature.1))?
+                &recorded, ports, Geometry::Hybrid(signature.0, signature.1))?
         } else { cached.unwrap() };
         if !mtp {
             return self.bind_target_step(program, slot, &port_operands[..count], step, output, round.sampled);
@@ -606,7 +632,7 @@ impl<'a> Binding<'a> {
         let bound = preparation.bind_program(
             program,
             slot,
-            &port_operands[..count],
+            (&port_operands[..count], arguments),
             self.compiler.windows, self.compiler.local,
             &[],
         )?;
@@ -759,13 +785,19 @@ mod tests {
         first.accept(&samples);
         assert_eq!((first.keep[0], first.answers[0], first.next[0]), (1, 999, 999));
         assert_eq!(first.states[0].cached(5, 999), None);
-        // These histories are fixed COPY operands in the retained recipe.
+        // Request state bases are bound through the same argument manifest.
         let original = first.signature();
         first.work[0].handle.slot = 5;
-        assert_ne!(first.signature(), original);
+        assert_eq!(first.signature(), original);
         let relocated = first.signature();
         first.states[0].previous = 3;
         assert_eq!(first.signature(), relocated);
+        let mut fresh = round(&batch, 1, 2, 9);
+        fresh.work[0].position = 0;
+        fresh.passes = 1;
+        let initialized = fresh.signature();
+        fresh.work[0].handle.slot = 5;
+        assert_ne!(fresh.signature(), initialized, "fresh clears still name their physical rows");
     }
     #[test]
     fn terminal_budget_omits_a_second_pass_before_recording() {

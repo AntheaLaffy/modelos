@@ -602,7 +602,7 @@ pub(super) fn exercise(
                 let shapes = [modelos_core::model::graph::ShapeClass { id: arch::EXECUTION_CLASS, passes: &passes }];
                 let declared = graph.with_shape_classes(&shapes);
                 let installed = unsafe { preparation.retain_and_install(&declared,
-                    arch::EXECUTION_CLASS, segments, &program.1.recorded(program.0), &[], &slot, (2, shape)) }.unwrap();
+                    arch::EXECUTION_CLASS, segments, &program.1.recorded(program.0), &[], (2, shape)) }.unwrap();
                 let mut spare = Some(program.1);
                 let next = unsafe { native.window_rows(model, &[29, 31, 37], &[50, 51, 11], false) }.unwrap();
                 let (places, _) = unsafe { next.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
@@ -622,7 +622,7 @@ pub(super) fn exercise(
                  None).unwrap();
                 assert!(unsafe { support::submission(&second.1, second.0, &maps) }.is_ok());
                 let bound = unsafe { modelos_core::model::program::bind(
-                    installed, slot, second.1, &[], &[],
+                    installed, slot, second.1, (&[], &[]), &[],
                 ) }.unwrap();
                 assert!(preparation.slots().reserve().is_none());
                 assert!(unsafe { bound.submission(&maps) }.is_ok());
@@ -638,7 +638,7 @@ pub(super) fn exercise(
                     let (mut replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                     replay.value = template.value;
                     replay.initialize_context = template.initialize_context;
-                    let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay, &[], &[]) }.unwrap();
+                    let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay, (&[], &[]), &[]) }.unwrap();
                     assert!(unsafe { bound.submission(&maps) }.is_ok());
                     drop(bound);
                 }
@@ -670,8 +670,8 @@ pub(super) fn exercise(
                 let shapes = [modelos_core::model::graph::ShapeClass { id: arch::EXECUTION_CLASS, passes: &passes }];
                 let declared = graph.with_shape_classes(&shapes);
                 let installed = unsafe { preparation.retain_and_install(&declared,
-                    arch::EXECUTION_CLASS, segments, &short.1.recorded(short.0), &[], &slot, (2, short_shape)) }.unwrap();
-                let bound = unsafe { modelos_core::model::program::bind(installed, slot, short.1, &[], &[]) }.unwrap();
+                    arch::EXECUTION_CLASS, segments, &short.1.recorded(short.0), &[], (2, short_shape)) }.unwrap();
+                let bound = unsafe { modelos_core::model::program::bind(installed, slot, short.1, (&[], &[]), &[]) }.unwrap();
                 let short_id = bound.key().program;
                 assert_ne!(short_id, original_id);
                 drop(bound);
@@ -684,7 +684,7 @@ pub(super) fn exercise(
                     let (mut commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                     commands.value = template.value;
                     commands.initialize_context = template.initialize_context;
-                    let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, &[], &[]) }.unwrap();
+                    let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &[]), &[]) }.unwrap();
                     assert_eq!(bound.key().program, id);
                     assert!(unsafe { bound.submission(&maps) }.is_ok());
                     drop(bound);

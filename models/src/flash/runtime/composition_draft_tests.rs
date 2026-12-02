@@ -371,8 +371,8 @@ fn bound_e9_matches_fresh(
             &commands.recorded(recording), &ports, TemplateStorage {
                 descriptors: &mut template_descriptors, push_words: &mut template_push,
                 relocations: RelocationSlot::initialize(&mut template_sites),
-            }, &slot).ok().unwrap();
-        let first = unsafe { bind(&installed, slot, commands, before_copies, &[]) }.unwrap();
+            }).ok().unwrap();
+        let first = unsafe { bind(&installed, slot, commands, (before_copies, &[]), &[]) }.unwrap();
         let id = first.key().program;
         drop(first);
         for (batch, copies) in [(after, after_copies), (before, before_copies), (after, after_copies)] {
@@ -382,7 +382,7 @@ fn bound_e9_matches_fresh(
                 &mut Some(storage(areas, &mut direct_descriptors, &mut direct_push, &signal, windows, local)), mappings, None, None).unwrap();
             assert_eq!(direct.0, recording);
             let bound = unsafe { bind(&installed, slots.reserve().unwrap(),
-                storage(areas, &mut descriptors, &mut push, &signal, windows, local), copies, &[]) }.unwrap();
+                storage(areas, &mut descriptors, &mut push, &signal, windows, local), (copies, &[]), &[]) }.unwrap();
             assert_eq!(bound.key().program, id);
             assert!(unsafe { bound.submission(mappings) }.is_ok());
             drop(bound);

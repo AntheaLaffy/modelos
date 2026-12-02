@@ -21,7 +21,7 @@ pub(super) struct KernelSite {
 pub(super) enum RelocationSite {
     Kernel(KernelSite),
     Captured { qmd: usize, external_bank: Option<u64>, next: Option<NonZeroUsize> },
-    Readback { parameter: usize, offset: u64 },
+    Argument { parameter: usize, port: u16, offset: u64 },
     Root { words: usize, descriptor: usize, initialize: bool },
     Copy {
         slot: CopySlot,
@@ -105,7 +105,7 @@ pub(super) fn retain_sites(
         return patch_slots.len();
     }
     retained.copy_from_slice(original);
-    // The worker events stay in order even when a worker COPY is patchable.
+    // Slot-varying events stay in order even when a worker COPY is patchable.
     let mut patch_end = worker_sites;
     for (index, declared) in patch_slots.iter().enumerate() {
         let found = retained
@@ -147,7 +147,7 @@ impl<'a> Trace<'a> {
         }
     }
 
-    pub(super) fn readback_parameter(&self, offset: usize) -> usize {
+    pub(super) fn parameter(&self, offset: usize) -> usize {
         let kernel = sites(&self.slots[..self.used]).rev().find_map(|site| match site {
             RelocationSite::Kernel(kernel) => Some(kernel),
             _ => None,
@@ -193,7 +193,8 @@ impl<'a> Trace<'a> {
         let mut worker_sites = 0;
         for index in 0..slots.len() {
             let site = slots[index].0.expect("recorder fills the used prefix");
-            if matches!(site, RelocationSite::WorkerPublish { .. } | RelocationSite::WorkerAcquire { .. } | RelocationSite::Copy { worker: Some(_), .. }) {
+            if matches!(site, RelocationSite::WorkerPublish { .. } | RelocationSite::WorkerAcquire { .. } | RelocationSite::Copy { worker: Some(_), .. })
+                || matches!(site, RelocationSite::Argument { port, .. } if port != 0) {
                 slots.swap(worker_sites, index);
                 worker_sites += 1;
             }
@@ -278,7 +279,7 @@ pub(super) fn apply(
     source: &RecordedProgram<'_>,
     target: &mut Storage<'_>,
     new: SlotAddresses,
-    copies: &[CopyOperands],
+    (copies, arguments): (&[CopyOperands], &[u64]),
     relocations: &[RelocationSlot],
     workers: &[&CoherentFlag<'_>],
     relocated: bool,
@@ -301,10 +302,14 @@ pub(super) fn apply(
                 slot.bind(new.signal, worker.map(|port| workers[port]))
                     .write(patch.map_or(slot.operands, |port| copies[port]), target.push_words);
             }
-            RelocationSite::Readback { parameter, offset } => {
-                let address = readback.unwrap() + offset;
-                target.descriptor_bytes[parameter..parameter + 8]
-                    .copy_from_slice(&address.to_le_bytes());
+            RelocationSite::Argument { parameter, port, offset } => {
+                let address = if port == 0 { readback.unwrap() } else { arguments[port as usize - 1] } + offset;
+                let bytes = &mut target.descriptor_bytes[parameter..parameter + 8];
+                if bytes != address.to_le_bytes() {
+                    bytes.copy_from_slice(&address.to_le_bytes());
+                    first = first.min(parameter);
+                    end = end.max(parameter + 8);
+                }
             }
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes),
             RelocationSite::Captured { qmd, external_bank, next } => {

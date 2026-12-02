@@ -77,7 +77,10 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&input_map), &mut input_cpu,
         model.schema().facts().sequence, model.schema().facts().batch as usize, &mut source) }.unwrap();
     let work = Work { handle: modelos_core::Handle { slot: 0 }, request: 1, position: 2, count: 1, token: 100 };
-    inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 32).unwrap();
+    inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 16).unwrap();
+    let sibling = Work { handle: modelos_core::Handle { slot: 1 }, request: 2, ..work };
+    inputs.reserve(Work { position: 0, count: 2, ..sibling }, &[1, 2], 16).unwrap();
+    inputs.set_speculation(sibling, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     let state_layout = model.state_layout(64).unwrap();
     let layout = model.preparation_layout(qwen::arch::HYBRID_DECODE_CLASS, state_layout,
@@ -102,14 +105,18 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let binding = unsafe { super::super::Binding::after_hybrid_activation(channel, 37, &mut flights, &model,
         rounds, registry, windows, local, &mappings, inputs, &preparation) };
     let mut native = binding;
-    let batch = [work];
+    let batches = [[work], [sibling]];
     let key = RequestKey { session: 1, request: 1, handle: work.handle };
     let ready = [ReadyRequest { key, ready_tokens: 1, proposals: 0 }];
     let limits = [0, 1, 2].map(|pass| PassLimit { pass, physical_rows: 128, query_work: u64::MAX, per_request_rows: 128 });
     let mut planner = Planner::new(16, 3).unwrap();
     let mut programs = Vec::new();
     let mut previous_readback: Option<u64> = None;
-    for (previous, requested_slot, target_rows) in [(0,0,3),(1,1,2),(2,0,3),(3,1,2)] {
+    for (previous, requested_slot, target_rows, request_slot) in [(0,0,3,0),(1,1,2,1),(2,0,3,1),(3,1,2,0),(0,1,3,0)] {
+        let batch = &batches[request_slot];
+        let work = batch[0];
+        let key = RequestKey { request: work.request, handle: work.handle, ..key };
+        let ready = [ReadyRequest { key, ..ready[0] }];
         let demands = [0, 1, 2].map(|pass| PassDemand { request: key, pass,
             target_rows: if pass == 2 { 1 } else { target_rows }, target_query_work: u64::from(target_rows) });
         let mut speculation = native.compiler.inputs.speculation(work);
@@ -121,7 +128,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 1, passes: &limits, batch_slots: 16 }).unwrap();
-        let mut step = native.prepare_hybrid_program(Phase::Decode, modelos_core::step::Step::open(StepId::reserve_after(9001).unwrap().get(), &batch).unwrap(), (intent, slot)).unwrap();
+        let mut step = native.prepare_hybrid_program(Phase::Decode, modelos_core::step::Step::open(StepId::reserve_after(9001).unwrap().get(), batch).unwrap(), (intent, slot)).unwrap();
         let extra = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8 };
         let nodes = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).nodes).cast::<Node<'_>>(), 1) };
         assert!(matches!(nodes[0].op, Op::Gpu { .. }));
@@ -138,6 +145,17 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
                     assert!(!bytes.windows(8).any(|b| b == stale.to_le_bytes()), "previous slot address {stale:x}");
                 }
             }
+        }
+        let first = (0..model.schema().facts().layers).find(|&layer|
+            model.schema().layer(layer).unwrap() == qwen3_5::image::Layer::GatedDelta).unwrap();
+        let (conv, recurrent) = geometry.gdn(model.schema(), first, whole(&state)).unwrap();
+        let histories = geometry.convolution_histories(model.schema(), first, whole(&state)).unwrap();
+        let slot = u64::from(geometry.canonical_slot(work.handle.slot));
+        for address in [conv.address() + slot * geometry.cell_bytes()[0],
+            recurrent.address() + slot * geometry.cell_bytes()[1],
+            histories.address() + slot * u64::from(geometry.mtp_columns()) * geometry.cell_bytes()[0],
+            geometry.mtp_hidden(whole(&state), work.handle.slot, 0).unwrap().address()] {
+            assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "bound Request state {address:x}");
         }
         let push = unsafe { core::slice::from_raw_parts((base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32, areas.push.bytes() as usize / 4) };
         for layer in 0..model.schema().facts().layers {
@@ -166,6 +184,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         drop(held);
     }
     native.compiler.inputs.release(work).unwrap();
+    native.compiler.inputs.release(sibling).unwrap();
     let prefill = Work { request: 2, position: 0, count: 8, token: 1, ..work };
     native.compiler.inputs.reserve(prefill, &[1, 2, 3, 4, 5, 6, 7, 8], 16).unwrap();
     let batch = [Work { count: 4, ..prefill }];

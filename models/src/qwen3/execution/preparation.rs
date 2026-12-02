@@ -95,8 +95,7 @@ impl<'a> Preparation<'a, Geometry> {
                     };
                     entry.launch(sequence, parameters, grid, block, shared, None)?;
                     if role == b"argmax" {
-                        let bytes = u64::from(plan.config.outputs) * 8;
-                        sequence.readback_argument(model::ARGMAX_OUTPUT_OFFSET, readback, bytes)?;
+                        sequence.argument(model::ARGMAX_OUTPUT_OFFSET, 0, readback.address())?;
                     }
                     Ok(())
                 }
@@ -117,7 +116,6 @@ impl<'a> Preparation<'a, Geometry> {
             if sampled { 3 } else { 1 },
             &recorded,
             core::slice::from_raw_parts(copies.as_ptr().cast(), copies.len()),
-            slot,
             geometry,
         )
     }

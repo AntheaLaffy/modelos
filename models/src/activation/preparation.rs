@@ -236,7 +236,6 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         mask: u32,
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
-        slot: &SlotLease<'_, 'a>,
         geometry: G,
     ) -> Result<&InstalledProgram<'a>> {
         let key = graph
@@ -265,7 +264,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
             descriptors: free_descriptors, push_words: free_push, relocations: free_relocations,
         });
         let installed = install(key, recorded, copy_slots,
-            TemplateStorage { descriptors, push_words, relocations }, slot)
+            TemplateStorage { descriptors, push_words, relocations })
             .map_err(|(error, _)| retention_error(error))?;
         cache.push((geometry, installed));
         Ok(&cache.last().unwrap().1)
@@ -282,7 +281,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         &'s self,
         program: &'s InstalledProgram<'a>,
         slot: SlotLease<'s, 'a>,
-        copies: &[CopyOperands],
+        patches: (&[CopyOperands], &[u64]),
         windows: DriverWindows,
         local: LocalStorage,
         workers: &'s [&'s gpu::program::CoherentFlag<'a>],
@@ -296,7 +295,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
             program,
             slot,
             storage,
-            copies,
+            patches,
             workers,
         )
     }

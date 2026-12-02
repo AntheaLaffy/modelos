@@ -393,23 +393,14 @@ impl<'a> Sequence<'a> {
             Ok(())
         })
     }
-    /// Declare the slot-local output address in the preceding native kernel.
-    /// The offset is relative to that kernel's parameter payload. The model
-    /// supplies the full byte footprint written through the encoded address.
-    /// Declare disjoint fields of the same output range consecutively.
-    /// Each declaration uses one entry in the charged relocation table.
-    pub fn readback_argument(
-        &mut self,
-        parameter_offset: usize,
-        range: MappedRange<'_>,
-        _bytes: u64,
-    ) -> Result<()> {
+    /// Bind a pointer in the preceding native kernel. Port zero names the
+    /// slot readback; later ports name the caller's Step address table.
+    pub fn argument(&mut self, parameter_offset: usize, port: u16, base: u64) -> Result<()> {
         self.append(|sequence| {
             let trace = sequence.relocations.as_mut().unwrap();
-            let parameter = trace.readback_parameter(parameter_offset);
-            let address = crate::gpu::gsp::wide(&sequence.stage, parameter);
-            let offset = address - range.address();
-            trace.note(RelocationSite::Readback { parameter, offset });
+            let parameter = trace.parameter(parameter_offset);
+            let offset = crate::gpu::gsp::wide(&sequence.stage, parameter) - base;
+            trace.note(RelocationSite::Argument { parameter, port, offset });
             Ok(())
         })
     }
@@ -931,7 +922,7 @@ struct Invocation {
             bytes: 8192,
         };
         let done = template
-            .prepare(&mut storage, &[operands], false, &[], None)
+            .prepare(&mut storage, (&[operands], &[]), false, &[], None)
             .unwrap();
         assert_eq!(template.key(), key);
         assert_eq!(&storage.descriptor_bytes[..done.bytes], &before[..done.bytes]);
@@ -947,7 +938,7 @@ struct Invocation {
         let mut expected = original_push;
         for (current, bytes, source) in [(false, 4096, 0x420003000), (true, 12, 0x420000004), (true, 4096, 0x420004000)] {
             let operands = CopyOperands { source, bytes, destination: 0x710000000 };
-            let replayed = fixed.prepare(&mut storage, &[operands], current, &[], None).unwrap();
+            let replayed = fixed.prepare(&mut storage, (&[operands], &[]), current, &[], None).unwrap();
             copy.write(operands, &mut expected);
             assert_eq!(&storage.descriptor_bytes[..replayed.bytes], &before[..replayed.bytes]);
             assert_eq!(&storage.push_words[..replayed.words], &expected[..replayed.words]);
@@ -1073,8 +1064,8 @@ struct Invocation {
                 }
                 sequence.kernel(&prepared, &constant, &params, op.grid, op.block, 0, None)?;
                 if name == "tail" {
-                    sequence.readback_argument(1008, readback, 8)?;
-                    sequence.readback_argument(1016, readback, 8)?;
+                    sequence.argument(1008, 1, readback.address())?;
+                    sequence.argument(1016, 0, readback.address())?;
                 }
                 Ok(())
             };
@@ -1193,8 +1184,8 @@ struct Invocation {
         let argument = input.virtual_address().to_le_bytes();
         let old_readback = MappedRange::new(&from.2, 1088, 16);
         let new_readback = MappedRange::new(&to.2, 1104, 16);
-        let same_readback = Some((old_readback, old_readback));
-        let moved_readback = Some((old_readback, new_readback));
+        let same_readback = Some(old_readback);
+        let moved_readback = Some(new_readback);
 
         let second_copy = CopyOperands {
             source: old_copy.source + 4096,
@@ -1241,7 +1232,7 @@ struct Invocation {
         let mut reused = Slot::new();
         let mut original_slot = reused.storage(&from, initialize);
         let replayed = template
-            .prepare(&mut original_slot, &new_copies, false, &workers, same_readback)
+            .prepare(&mut original_slot, (&new_copies, &[old_readback.address()]), false, &workers, same_readback)
             .unwrap();
         let mut direct = Slot::new();
         let mut direct_slot = direct.storage(&from, initialize);
@@ -1265,7 +1256,7 @@ struct Invocation {
         let mut second = Slot::new();
         let mut target = second.storage(&to, initialize);
         let rebound = template
-            .prepare(&mut target, &new_copies, false, &workers, moved_readback)
+            .prepare(&mut target, (&new_copies, &[new_readback.address()]), false, &workers, moved_readback)
             .unwrap();
 
         let mut fresh = Slot::new();
@@ -1298,9 +1289,10 @@ struct Invocation {
         let skip = if upload { CopySlot::WORDS } else { 0 };
         let mut uploaded = 0;
         let mut again = rebound;
-        for (copies, workers) in [(&old_copies, &old_workers[..]), (&new_copies, &workers[..])] {
+        for (copies, workers, base) in [(&old_copies, &old_workers[..], old_readback.address()),
+            (&new_copies, &workers[..], new_readback.address())] {
             again = template
-                .prepare(&mut target, copies, true, workers, moved_readback)
+                .prepare(&mut target, (copies, &[base]), true, workers, moved_readback)
                 .unwrap();
             if upload {
                 // The Step's own COPY moves the changed bytes into the device image.
@@ -1343,7 +1335,7 @@ struct Invocation {
         let mut worker_slot = Slot::new();
         let mut worker_target = worker_slot.storage(&to, initialize);
         let moved = worker_template
-            .prepare(&mut worker_target, &[new_copies[1], worker_data], false, &workers, moved_readback)
+            .prepare(&mut worker_target, (&[new_copies[1], worker_data], &[new_readback.address()]), false, &workers, moved_readback)
             .unwrap();
         let push = &worker_target.push_words[..moved.words];
         assert_written(&ports[2].bind(worker_target.signal.address(), Some(workers[2])), worker_data, push);

@@ -394,7 +394,6 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
             push_words: &mut retained_push,
             relocations: RelocationSlot::initialize(&mut retained_sites),
         },
-        &lease,
     ).ok().unwrap();
     drop(recorded);
     let commands = push;
@@ -435,7 +434,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
             initialize_context: true,
         };
         let bound = unsafe {
-            program::bind(&installed, slots.reserve().unwrap(), storage, &[operands], &[])
+            program::bind(&installed, slots.reserve().unwrap(), storage, (&[operands], &[]), &[])
         }.unwrap();
         let mappings = [&frame, &source, &destination];
         assert!(unsafe { bound.submission(&mappings) }.is_ok());

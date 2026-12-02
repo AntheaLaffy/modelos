@@ -648,12 +648,12 @@ impl<'a> FlashSlot<'a> {
             let graph = c.graph.with_shape_classes(&shapes);
             let installed = unsafe { preparation.retain_and_install(&graph,
                 crate::flash::arch::EXECUTION_CLASS, segments, &compiled.1.recorded(compiled.0),
-                &compiled.2, &slot, (pass, shape)) }?;
+                &compiled.2, (pass, shape)) }?;
             storage = Some(compiled.1);
             installed
         };
         let bound = unsafe {
-            modelos_core::model::program::bind(installed, slot, storage.take().unwrap(), &copies, &[])
+            modelos_core::model::program::bind(installed, slot, storage.take().unwrap(), (&copies, &[]), &[])
         }?;
         self.program = Some(bound);
         let prepared = (|| {

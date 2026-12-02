@@ -72,12 +72,12 @@ impl<'a> ProgramTemplate<'a> {
     pub(crate) fn prepare(
         &self,
         storage: &mut Storage<'_>,
-        copies: &[CopyOperands],
+        patches: (&[CopyOperands], &[u64]),
         current: bool,
         workers: &[&CoherentFlag<'_>],
-        readback: Option<(MappedRange<'_>, MappedRange<'_>)>,
+        readback: Option<MappedRange<'_>>,
     ) -> Result<Recording> {
-        let readback = readback.map(|(_, target)| target.address());
+        let readback = readback.map(|target| target.address());
         let relocations = self.original.relocations;
         if !current {
             self.original.restore(storage);
@@ -89,7 +89,7 @@ impl<'a> ProgramTemplate<'a> {
             &self.original,
             storage,
             addresses,
-            copies,
+            patches,
             if relocated && !current { relocations } else { &relocations[..self.patch_end] },
             workers,
             relocated,

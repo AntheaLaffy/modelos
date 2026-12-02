@@ -156,15 +156,7 @@ impl<'image> Model<'image, Hybrid<'image>> {
             }
             if let Step::Kernel { role: (_, op), .. } = command {
                 if op == super::Op::ArgMax {
-                    sequence.readback_argument(
-                        crate::qwen3::native::model::ARGMAX_OUTPUT_OFFSET,
-                        readback,
-                        u64::from(if wave.scratch.layout().is_prompt() {
-                            wave.scratch.sample()?.rows()
-                        } else {
-                            wave.scratch.rows()
-                        }) * 8,
-                    )?;
+                    sequence.argument(crate::qwen3::native::model::ARGMAX_OUTPUT_OFFSET, 0, readback.address())?;
                 }
             }
             Ok(())

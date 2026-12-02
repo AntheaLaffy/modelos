@@ -286,7 +286,7 @@ impl<'a> Binding<'a> {
         let step_layout = crate::activation::preparation::StepStorage::new::<()>(1);
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
         let bound = unsafe {
-            preparation.bind_program(program, slot, copies, self.compiler.windows, self.compiler.local, &[])
+            preparation.bind_program(program, slot, (copies, &[]), self.compiler.windows, self.compiler.local, &[])
         }
         .map_err(stage(7))?;
 

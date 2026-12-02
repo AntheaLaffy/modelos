@@ -132,11 +132,11 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
                     assert_eq!(compiled.0.copies, if rows == 1 { 6 } else { 7 });
                     let installed = unsafe { preparation.retain_and_install(&graph,
                         crate::flash::arch::EXECUTION_CLASS, 1, &compiled.1.recorded(compiled.0),
-                        &[], &slot, (0, shape)) }.unwrap();
+                        &[], (0, shape)) }.unwrap();
                     (installed, compiled.1)
                 };
                 let push = (storage.push_words.as_ptr(), storage.push_words.len());
-                let bound = unsafe { modelos_core::model::program::bind(installed, slot, storage, &[], &[]) }.unwrap();
+                let bound = unsafe { modelos_core::model::program::bind(installed, slot, storage, (&[], &[]), &[]) }.unwrap();
                 let _submission = unsafe { bound.submission(&mappings) }.unwrap();
                 let words = unsafe { core::slice::from_raw_parts(push.0, push.1) }.to_vec();
                 if let Some(expected) = &expected { assert_eq!(&words, expected); }

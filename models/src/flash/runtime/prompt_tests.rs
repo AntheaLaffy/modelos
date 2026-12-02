@@ -118,10 +118,10 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let shape = ProgramShape { captured: None, bank: 0, rows: 1, self_commit: true,
                 draft: (0, 0), groups: [None; MAX_REQUESTS] };
             let installed = unsafe { preparation.retain_and_install(&graph,
-                crate::flash::arch::EXECUTION_CLASS, 1, &storage.recorded(recorded), &[copy_port], &lease, (0, shape)) }.unwrap();
-            slot.program = Some(unsafe { modelos_core::model::program::bind(installed, lease, storage, &[CopyOperands {
+                crate::flash::arch::EXECUTION_CLASS, 1, &storage.recorded(recorded), &[copy_port], (0, shape)) }.unwrap();
+            slot.program = Some(unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[CopyOperands {
                 source: host.virtual_address(), destination: workspace.virtual_address(), bytes: 4,
-            }], &[]) }.unwrap());
+            }], &[]), &[]) }.unwrap());
             let key = slot.program.as_ref().unwrap().key();
             let mut round = PromptRound {
                 captured: None,

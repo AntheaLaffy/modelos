@@ -111,7 +111,6 @@ impl Drop for SlotLease<'_, '_> {
 pub struct InstalledProgram<'a> {
     pub(super) program: u64,
     template: ProgramTemplate<'a>,
-    readback: MappedRange<'a>,
 }
 
 /// Retain the recording in the owner's charged template storage.
@@ -120,7 +119,6 @@ pub fn install<'a>(
     recorded: &RecordedProgram<'_>,
     copies: &[CopySlot],
     storage: TemplateStorage<'a>,
-    slot: &SlotLease<'_, 'a>,
 ) -> core::result::Result<InstalledProgram<'a>, (crate::gpu::Error, TemplateStorage<'a>)> {
     let program = match next_id(0) {
         Ok(program) => program,
@@ -129,7 +127,6 @@ pub fn install<'a>(
     Ok(InstalledProgram {
         program,
         template: ProgramTemplate::retain(key, recorded, copies, storage),
-        readback: slot.storage().readback,
     })
 }
 
@@ -143,13 +140,15 @@ pub fn install<'a>(
 /// Mapping with the original parameter's access rights. For relocation,
 /// all slot-local addresses in model arguments and data copies have
 /// declared patches. Remaining operands retain their original Mappings.
+/// Patches contain COPY operands and the additional kernel address bases in
+/// declared port order. Port zero uses this slot's own readback Mapping.
 /// Worker flags are supplied in the recorder's declared order; their actual
 /// producers, consumers and Mapping owners stay live through Step drainage.
 pub unsafe fn bind<'s, 'a, 'd>(
     record: &'s InstalledProgram<'a>,
     slot: SlotLease<'s, 'a>,
     mut storage: Storage<'d>,
-    copies: &[CopyOperands],
+    patches: (&[CopyOperands], &[u64]),
     workers: &'d [&'d CoherentFlag<'d>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
     let areas = slot.storage();
@@ -158,10 +157,10 @@ pub unsafe fn bind<'s, 'a, 'd>(
         .template
         .prepare(
             &mut storage,
-            copies,
+            patches,
             current,
             workers,
-            Some((record.readback, areas.readback)),
+            Some(areas.readback),
         )
         .map_err(|_| Error::Invalid)?;
     if storage.descriptor_source.is_none() { slot.slot.bound.set(record.program); }

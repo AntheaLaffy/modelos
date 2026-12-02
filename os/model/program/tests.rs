@@ -191,8 +191,10 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
     };
     let mut parameters = [27; 16];
     parameters[..8].copy_from_slice(&original.readback.address().to_le_bytes());
+    parameters[8..].copy_from_slice(&(original.rows.address() + 16).to_le_bytes());
     recorder.kernel(&kernel, &[0; 0x390], &parameters, [1, 1, 1], [256, 1, 1], 0, None).unwrap();
-    recorder.readback_argument(0, original.readback, original.readback.bytes()).unwrap();
+    recorder.argument(0, 0, original.readback.address()).unwrap();
+    recorder.argument(8, 1, original.rows.address()).unwrap();
     let recording = recorder.finish_template().unwrap();
 
     let mut retained = Descriptors([0; 8192]);
@@ -207,7 +209,6 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             push_words: &mut retained_push,
             relocations: RelocationSlot::initialize(&mut retained_sites),
         },
-        &first,
     )
     .ok()
     .unwrap();
@@ -232,7 +233,7 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             local,
             initialize_context: false,
         };
-        let bound = unsafe { bind(&program, slot, storage, &[], &[]) }.unwrap();
+        let bound = unsafe { bind(&program, slot, storage, (&[], &[areas.rows.address()]), &[]) }.unwrap();
         let bound = if index == 0 {
             // The native constant bank ends at 0x390, before its aligned
             // QMD at 0x400. This padding sentinel affects no command.
@@ -240,7 +241,8 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             storage.descriptor_bytes[0x3f0] = 0x91;
             drop(slot);
             let slot = slots.reserve().unwrap();
-            let rebound = unsafe { bind(&program, slot, storage, &[], &[]) }.unwrap();
+            let rebound = unsafe { bind(&program, slot, storage, (&[], &[areas.rows.address() + 64]), &[]) }.unwrap();
+            assert_eq!(&rebound.storage.descriptor_bytes[0x388..0x390], &(areas.rows.address() + 80).to_le_bytes());
             assert_eq!(rebound.storage.descriptor_bytes[0x3f0], 0x91,
                 "idle coherent rebind preserves the same materialized commands");
             // A recorder can overwrite a prefix and fail before installing.
@@ -250,7 +252,7 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             storage.descriptor_bytes[..recording.descriptors.len()].fill(0xa5);
             drop(slot);
             let slot = slots.reserve().unwrap();
-            let restored = unsafe { bind(&program, slot, storage, &[], &[]) }.unwrap();
+            let restored = unsafe { bind(&program, slot, storage, (&[], &[areas.rows.address()]), &[]) }.unwrap();
             assert_eq!(&restored.storage.descriptor_bytes[..recording.descriptors.len()], recording.descriptors);
             restored
         } else { bound };
@@ -258,6 +260,7 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             &bound.storage.descriptor_bytes[0x380..0x388],
             &areas.readback.address().to_le_bytes(),
         );
+        assert_eq!(&bound.storage.descriptor_bytes[0x388..0x390], &(areas.rows.address() + 16).to_le_bytes());
         let key = bound.key();
         assert_eq!(key.bindings, index as u64);
         let mut fifo = [0u64; 2];
