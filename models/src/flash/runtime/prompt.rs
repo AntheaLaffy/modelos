@@ -401,13 +401,19 @@ impl<'a> FlashSlot<'a> {
         let copied = Some(workers[3 * layers]);
         let cached = unsafe { preparation.cached((pass, shape)) };
         let mut batches = Vec::new();
-        let mut copies = Vec::new();
+        let copies = unsafe { core::slice::from_raw_parts_mut(
+            self.composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(),
+            self.composition.layout().capacity.div_ceil(64) as usize * 2,
+        ) };
+        let mut copy_count = 0;
         if let Some(draft) = &round.draft {
             for batch in draft.batches.clone() {
-                copies.extend_from_slice(&unsafe { draft.prepare(batch) }?);
+                copies[copy_count..copy_count + 2].copy_from_slice(&unsafe { draft.prepare(batch) }?);
+                copy_count += 2;
                 if cached.is_none() { batches.push(draft.record(batch, self.model, round.operands)?); }
             }
         }
+        let copies = &copies[..copy_count];
         let installed = if let Some(installed) = cached {
             installed
         } else {
@@ -630,7 +636,7 @@ impl<'a> FlashSlot<'a> {
                 &compiled[..copies.len()], (pass, shape)) }?
         };
         let bound = unsafe {
-            modelos_core::model::program::bind(installed, slot, commands, (&copies, &[]), workers)
+            modelos_core::model::program::bind(installed, slot, commands, (copies, &[]), workers)
         }?;
         self.program = Some(bound);
         let prepared = (|| {

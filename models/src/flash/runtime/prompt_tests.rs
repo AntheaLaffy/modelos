@@ -152,6 +152,40 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
             previous = Some(installed);
         }
+        let sequence: std::vec::Vec<_> = (0..400).collect();
+        let mut prompt_installed = None;
+        for position in [17, 33] {
+            let rows = 260;
+            let inputs = unsafe { composition.prompt_inputs(&model, &sequence, position, rows) }.unwrap();
+            let work = Work { position, count: rows, token: sequence[position as usize],
+                handle: modelos_core::Handle { slot: 0 }, request: 1 };
+            let draft = unsafe { composition.draft_round(&model, work, u64::from(position + 1),
+                model.prompt().weights().draft_options().unwrap(), Some((65, 4))) }.unwrap().unwrap();
+            let draft_shape = (draft.capacity, draft.rows);
+            let expected: std::vec::Vec<_> = draft.batches.clone()
+                .flat_map(|batch| unsafe { draft.prepare(batch) }.unwrap()).collect();
+            unsafe { core::slice::from_raw_parts_mut(
+                composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(),
+                composition.layout().capacity.div_ceil(64) as usize * 2)
+                .fill(CopyOperands { source: 0, destination: 0, bytes: 0 }); }
+            let mut round = PromptRound {
+                captured: None, batch: &[], banked: None, device_plan: false,
+                operands: &maps, bank: 0, rows, position, inputs: Some(inputs), window: None,
+                native_tail: None, reset: false,
+                copies: [CopyOperands { source: 0, destination: 0, bytes: 0 }; MAX_COPIES],
+                copied: 0, reset_at: 0, phase: Phase::Prompt, sequence: 0,
+                draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
+            };
+            let lease = native.preparation().slots().reserve().unwrap();
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease), Err(Error::State));
+            assert_eq!(unsafe { core::slice::from_raw_parts(
+                composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
+            let shape = ProgramShape { bank: 0, captured: None, rows, draft: draft_shape,
+                self_commit: false, groups: [None; MAX_REQUESTS] };
+            let installed = unsafe { native.preparation().cached((2, shape)) }.unwrap() as *const _;
+            if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
+            prompt_installed = Some(installed);
+        }
         // Exercise the Runtime entry after the prefill has committed a bank:
         // this first stage goes straight to GPU + walk, not a reset Move.
         // Its CPU aliases require the host map, not the kernel direct map.

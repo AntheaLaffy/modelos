@@ -66,6 +66,7 @@ pub enum HostBuffer {
     MtpRows,
     /// Query, KV and index position planes, each at the frame capacity.
     QsaPositions,
+    MtpCopies,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -81,7 +82,7 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 3],
-    host: [Span; 27],
+    host: [Span; 28],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -152,7 +153,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 27];
+        let mut host = [Span::default(); 28];
         // The shared COPY device also runs the full state prelude.
         let copy_bytes = modelos_core::model::activation::PreparationLayout::worker_copy_bytes(
             super::MAX_COPIES,
@@ -207,6 +208,7 @@ impl CompositionLayout {
             core::mem::size_of::<super::prompt::PreludeCopies>() as u64,
             row * (5 + u64::from(g.kv_heads)) * 4,
             row * u64::from(g.heads + g.kv_heads + g.idx_heads) * 4,
+            u64::from(rows.div_ceil(64)) * 2 * core::mem::size_of::<modelos_core::gpu::program::CopyOperands>() as u64,
         ]) {
             *slot = append(&mut frame, size)?;
         }
