@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     qwen3::{native::metadata::KvAssignment, program::InputUpload},
-    qwen3_5::{self, forward::Round, rounds::Rounds, speculation::Speculation, workspace::Buffer},
+    qwen3_5::{self, forward::{Round, Wave}, rounds::Rounds, speculation::Speculation, workspace::Buffer},
 };
 use crate::activation::preparation::StepStorage;
 use core::{
@@ -113,6 +113,49 @@ impl<'a> MtpRound<'a> {
         end < self.capacity[i]
             && ((self.verify && w.count > 1)
                 || (end >= self.prompt[i] && self.capacity[i] - end >= 3))
+    }
+    /// Recording starts with every target row kept; replay uses the accepted
+    /// prefix. Both stage the same shifted tokens into the retained draft shape.
+    unsafe fn draft(
+        &self,
+        rounds: Rounds<'a>,
+        i: usize,
+        prime: bool,
+        output: MappedRange<'a>,
+    ) -> Result<(Wave<'a, 'a>, Work)> {
+        let w = self.work[i];
+        let count = if prime { self.keep[i] } else { 1 };
+        let mut ids = [0; qwen3_5::workspace::PROMPT_WAVE_ROWS as usize];
+        for (t, token) in ids[..count as usize].iter_mut().enumerate() {
+            *token = if !prime {
+                self.first_draft
+            } else if t + 1 < count as usize {
+                unsafe { core::ptr::read_volatile(self.known[i][t + 1].get()) }
+            } else {
+                self.next[i]
+            };
+        }
+        let input = Work {
+            position: w.position + if prime { 0 } else { self.keep[i] },
+            count,
+            token: ids[0],
+            ..w
+        };
+        let bank = if prime { 1 } else { 2 };
+        let output = output.sub(
+            (bank * ROWS * 8) as u64,
+            (ROWS * 8) as u64,
+        ).map_err(invalid)?;
+        let draft = rounds.prepare(
+            core::slice::from_ref(&input),
+            &[],
+            &self.assignments[i..i + 1],
+            0,
+            output,
+            None,
+            Some((&ids[..count as usize], if prime { w.count } else { 1 })),
+        ).map_err(invalid)?;
+        Ok((draft, input))
     }
     fn signature(&self) -> (u32, [u64; ROWS]) {
         let mut rows = [0; ROWS];
@@ -230,19 +273,8 @@ impl<'a> Flight<'a> {
             Pass::Second(i) => (i, false),
             Pass::Target => return Err(Error::State),
         };
-        let w = self.round.work[i];
-        let count = if prime { self.round.keep[i] } else { 1 };
-        let position = w.position + if prime { 0 } else { self.round.keep[i] };
-        let mut ids = [0; qwen3_5::workspace::PROMPT_WAVE_ROWS as usize];
-        for t in 0..count as usize {
-            ids[t] = if !prime {
-                self.round.first_draft
-            } else if t + 1 < count as usize {
-                unsafe { core::ptr::read_volatile(self.round.known[i][t + 1].get()) }
-            } else {
-                self.round.next[i]
-            };
-        }
+        let (draft, input) = unsafe { self.round.draft(self.rounds, i, prime, self.output_range) }?;
+        let count = input.count;
         let source = if prime {
             let first: u64 = self.round.work[..i]
                 .iter()
@@ -259,28 +291,6 @@ impl<'a> Flight<'a> {
         } else {
             self.round.previous.ok_or(Error::State)?
         };
-        let bank = if prime { 1 } else { 2 };
-        let output = self
-            .output_range
-            .sub((bank * ROWS * 8) as u64, (ROWS * 8) as u64)
-            .map_err(invalid)?;
-        let draft = unsafe {
-            self.rounds.prepare(
-                &[Work {
-                    position,
-                    count,
-                    token: ids[0],
-                    ..w
-                }],
-                &[],
-                &self.round.assignments[i..i + 1],
-                0,
-                output,
-                None,
-                Some((&ids[..count as usize], if prime { w.count } else { 1 })),
-            )
-        }
-        .map_err(invalid)?;
         let Round::Draft { hidden, .. } = draft.round else {
             return Err(Error::State);
         };
@@ -326,7 +336,7 @@ impl<'a> Flight<'a> {
                 .promote_mtp(
                     self.rounds.model.schema(),
                     self.rounds.state,
-                    &[(w.handle.slot, self.round.keep[i])],
+                    &[(input.handle.slot, self.round.keep[i])],
                     &mut append,
                 )
                 .map_err(invalid)?;
@@ -574,6 +584,7 @@ impl<'a> Native<'a> {
             }
             let input = Work { count: rows, ..w };
             round.work[i] = input;
+            round.keep[i] = rows;
             if mtp {
                 round.states[i] = self.compiler.inputs.speculation(w);
                 round.known[i] = self.compiler.inputs.round_tokens(input);
@@ -759,27 +770,8 @@ impl<'a> Native<'a> {
                         Pass::Second(i) => (i, false),
                         Pass::Target => unreachable!(),
                     };
-                    let w = round.work[i];
                     let sample = round.prime_sample(i);
-                    let n = if prime { w.count } else { 1 };
-                    let input = Work {
-                        position: w.position + if prime { 0 } else { w.count },
-                        count: n,
-                        token: 0,
-                        ..w
-                    };
-                    let zeros = [0; qwen3_5::workspace::PROMPT_WAVE_ROWS as usize];
-                    let draft = rounds
-                        .prepare(
-                            core::slice::from_ref(&input),
-                            &[],
-                            &assignments[i..i + 1],
-                            0,
-                            bank(if prime { 1 } else { 2 })?,
-                            None,
-                            Some((&zeros[..n as usize], n)),
-                        )
-                        .map_err(invalid)?;
+                    let (draft, input) = round.draft(rounds, i, prime, readback)?;
                     rounds
                         .model
                         .append_recipe(
@@ -992,6 +984,10 @@ impl<'a> Native<'a> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "mtp_draft_tests.rs"]
+mod draft_tests;
 
 #[cfg(test)]
 mod tests {
