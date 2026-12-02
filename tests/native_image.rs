@@ -162,7 +162,7 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
             ];
             let model = qwen3::Model::bind(NativeBinding::new(directory, &parts)).unwrap();
             assert_eq!(
-                (model.facts().hidden, model.facts().layers),
+                (model.binding.directory().metadata().hidden, model.binding.directory().metadata().layers),
                 (hidden, layers)
             );
             assert_eq!(model.layer(layers - 1).unwrap().qkv.source.columns, hidden);
@@ -171,11 +171,11 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
                 model.layer(layers - 1).unwrap().qkv.address
             );
             assert!(model.layer(layers).is_err());
-            assert_eq!(model.embedding().unwrap().source.rows, model.facts().vocab);
+            assert_eq!(model.binding.tensor_named(b"model.embed_tokens.weight").unwrap().source.rows, model.binding.directory().metadata().vocab);
             assert_eq!(owner.memory.free(id), Err(Error::Busy));
             for i in 0..directory.metadata().program_count {
                 let p = directory.program(i).unwrap();
-                assert_eq!(model.program(p.role).unwrap().offset, p.offset);
+                assert_eq!(model.binding.directory().program_named(p.role).unwrap().offset, p.offset);
             }
         }
         // These owners cannot be moved into unmap while the model's borrow

@@ -1016,7 +1016,7 @@ unsafe fn bind_context<'a>(
         } else {
             let m = qwen3::Model::bind(binding).map_err(|_| Error::Invalid)?;
             let architecture = m.architecture();
-            let facts = m.facts();
+            let facts = m.binding.directory().metadata();
             (
                 Live::Dense(m),
                 facts,

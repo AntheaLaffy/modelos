@@ -47,7 +47,7 @@ fn actual() {
         let mut code = Vec::new();
         let mut slot = vec![usize::MAX; layout.modules];
         let mut va = 0x2000000000;
-        for (i, source) in model.programs().enumerate() {
+        for (i, source) in model.binding.directory().programs().enumerate() {
             let source = source.unwrap();
             if owners[i] != i {
                 slot[i] = slot[owners[i]];
@@ -65,10 +65,10 @@ fn actual() {
         assert!(ready.code(layout.modules).is_err());
         assert_ne!(ready.code(distinct[0]).unwrap().object(), ready.code(distinct[1]).unwrap().object());
         assert_eq!(ready.layout(), layout);
-        assert_eq!(ready.image_key(), model.facts().key);
+        assert_eq!(ready.image_key(), model.binding.directory().metadata().key);
         for i in 0..layout.modules {
             let m = ready.module(i).unwrap();
-            assert_eq!(m.source, model.programs().nth(i).unwrap().unwrap());
+            assert_eq!(m.source, model.binding.directory().programs().nth(i).unwrap().unwrap());
             assert_eq!(ready.code(i).unwrap().object(), refs[i].object());
             assert!(m.staging_offset + m.image_bytes <= layout.staging_bytes);
         }

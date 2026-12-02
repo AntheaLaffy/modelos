@@ -62,7 +62,7 @@ impl<'a> NativeRounds<'a> {
         copy: modelos_core::model::runtime::StateCopy,
         prompt: &[u32],
     ) -> Result<qwen3::checkpoint::KvCheckpoint<'r>> {
-        let facts = self.model.facts();
+        let facts = self.model.binding.directory().metadata();
         qwen3::checkpoint::KvCheckpoint::new(
             qwen3::checkpoint::mapping(live, reservation)?,
             self.layers,

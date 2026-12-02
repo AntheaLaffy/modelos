@@ -435,9 +435,9 @@ fn actual_image_projection(
     }
     .unwrap();
     let model = &selected;
-    let facts = model.facts();
+    let facts = model.binding.directory().metadata();
     let payload = ProgramPayload::new(h.programs(), &data).unwrap();
-    let sources: Vec<_> = model.programs().map(Result::unwrap).collect();
+    let sources: Vec<_> = model.binding.directory().programs().map(Result::unwrap).collect();
     let mut code = Vec::new();
     let mut templates = Vec::new();
     let mut max_local = 16;
@@ -636,7 +636,7 @@ fn actual_image_projection(
             down_splits: 1,
             device_cores: 170,
             max_sequences: facts.rows,
-            metadata_shared: model.program(b"metadata").unwrap().dynamic_shared,
+            metadata_shared: model.binding.directory().program_named(b"metadata").unwrap().dynamic_shared,
             epsilon_bits: facts.epsilon_bits,
             attention_maximum: facts.attention_maximum,
             phase,
@@ -683,10 +683,10 @@ fn actual_image_projection(
             selected: scratch.take(u64::from(outputs) * hidden * 2),
             logits: scratch.take(u64::from(outputs) * u64::from(facts.vocab) * 2),
             tokens: token_map.virtual_address(),
-            embedding: model.embedding().unwrap().address,
-            rope: model.rotary().unwrap().address,
-            final_norm: model.final_norm().unwrap().address,
-            head: model.head().unwrap().address,
+            embedding: model.binding.tensor_named(b"model.embed_tokens.weight").unwrap().address,
+            rope: model.binding.tensor_named(b"rotary.cos_sin").unwrap().address,
+            final_norm: model.binding.tensor_named(b"model.norm.weight").unwrap().address,
+            head: model.binding.tensor_named(b"lm_head.weight").unwrap().address,
             logits_f32: scratch.take(u64::from(outputs) * u64::from(facts.vocab) * 4),
             counters: scratch.take(u64::from(outputs) * 8),
             counter_zero: scratch.take(u64::from(outputs) * 8),
@@ -859,9 +859,9 @@ fn actual_image_projection(
         .unwrap();
     }
 
-    let image = modelos_core::Image::declared(&model.envelope(), h.weights().bytes, true)
+    let image = modelos_core::Image::declared(&model.binding.directory().envelope(), h.weights().bytes, true)
         .unwrap()
-        .named(model.name().unwrap())
+        .named(model.binding.directory().name().unwrap())
         .unwrap();
     let recipe = modelos_models::qwen3::execution::activation::ExecutionLayout::for_model(
         &selected,

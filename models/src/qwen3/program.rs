@@ -24,7 +24,7 @@ impl Source<'_, '_> {
     }
     pub(crate) fn facts(&self) -> modelos_core::image::Header {
         match self {
-            Self::Qwen(m) => m.facts(),
+            Self::Qwen(m) => m.binding.directory().metadata(),
             Self::Hybrid(m) => m.facts(),
         }
     }

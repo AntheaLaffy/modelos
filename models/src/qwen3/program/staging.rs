@@ -12,7 +12,7 @@ impl Model<'_> {
     /// add seven. Gather runs are at most the Image batch, plus counter zero.
     /// `bank` is the maximum constant-bank size over the admitted Code entries.
     pub fn native_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
-        let f = self.facts();
+        let f = self.binding.directory().metadata();
         let kernels = f.layers as usize * 17 + 7;
         StagingLayout::for_launches(bank, kernels, kernels, f.batch as usize + 1)
     }

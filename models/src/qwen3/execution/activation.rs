@@ -65,7 +65,7 @@ impl Model<'_> {
     /// immutable Image ceiling rather than by one Request's sequence length.
     /// Slot zero is the native sentinel; this reserves no Request or Version.
     pub fn state_layout(&self, tokens: u32) -> Result<port::StateLayout> {
-        let f = self.facts();
+        let f = self.binding.directory().metadata();
         let kv_tokens = tokens.min(f.kv_slots.saturating_sub(1));
         if kv_tokens == 0 {
             return Err(Error::Capacity);
@@ -115,7 +115,7 @@ pub(super) fn append(at: &mut usize, count: usize, bytes: usize, alignment: usiz
 impl ExecutionLayout {
     /// Read only the actual Image facts and Code's largest constant bank.
     pub fn for_model(model: &Model<'_>, bank: usize) -> Result<Self> {
-        let f = model.facts();
+        let f = model.binding.directory().metadata();
         let staging = model
             .native_staging_layout_for_bank(bank)
             .map_err(|_| Error::Invalid)?;

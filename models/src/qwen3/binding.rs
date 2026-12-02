@@ -32,7 +32,7 @@ impl core::fmt::Write for Name {
 /// A model contains architecture semantics only. The checked Image supplies
 /// its dimensions, selected original Programs and per-Instance tensor VAs.
 pub struct Model<'a> {
-    binding: NativeBinding<'a>,
+    pub binding: NativeBinding<'a>,
     graph: modelos_core::model::graph::Graph<'a>,
 }
 pub struct Layer<'a> {
@@ -61,9 +61,6 @@ impl<'a> Model<'a> {
     pub unsafe fn attach(&self, parts: &'a [modelos_core::image::MappedPart<'a>]) {
         self.binding.attach(parts);
     }
-    pub fn facts(&self) -> modelos_core::image::Header {
-        self.binding.directory().metadata()
-    }
     /// The Image's dense graph record, parsed once at bind: stages, operands
     /// and ports, not sizes.
     pub fn architecture(&self) -> modelos_core::model::graph::Graph<'a> {
@@ -78,34 +75,8 @@ impl<'a> Model<'a> {
             .ok_or(INVALID)?;
         modelos_core::gpu::program::Recipe::parse(bytes).map_err(|_| INVALID)
     }
-    pub fn envelope(&self) -> modelos_core::image::Envelope {
-        self.binding.directory().envelope()
-    }
-    pub fn name(&self) -> Result<&'a [u8]> {
-        self.binding.directory().name()
-    }
 
 
-    pub fn embedding(&self) -> Result<BoundTensor<'a>> {
-        self.binding.tensor_named(b"model.embed_tokens.weight")
-    }
-    pub fn head(&self) -> Result<BoundTensor<'a>> {
-        self.binding.tensor_named(b"lm_head.weight")
-    }
-    pub fn final_norm(&self) -> Result<BoundTensor<'a>> {
-        self.binding.tensor_named(b"model.norm.weight")
-    }
-    pub fn rotary(&self) -> Result<BoundTensor<'a>> {
-        self.binding.tensor_named(b"rotary.cos_sin")
-    }
-    /// Borrow the selected Image's complete Program directory, including
-    /// callable-only dependencies. No compiled-in module or model table.
-    pub fn programs(&self) -> impl Iterator<Item = Result<modelos_core::image::Program<'a>>> + '_ {
-        self.binding.directory().programs()
-    }
-    pub fn program(&self, role: &[u8]) -> Result<modelos_core::image::Program<'a>> {
-        self.binding.directory().program_named(role)
-    }
     pub fn layer(&self, index: u32) -> Result<Layer<'a>> {
         use core::fmt::Write;
         let mut name = Name::layer(index).map_err(|_| INVALID)?;

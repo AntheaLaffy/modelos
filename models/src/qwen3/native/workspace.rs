@@ -42,7 +42,7 @@ fn take(at: &mut u64, count: u64, width: u64) -> u64 {
 impl WorkspaceLayout {
     /// Size the admitted Image envelope, without reserving any Request or KV.
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
-        let f = model.facts();
+        let f = model.binding.directory().metadata();
         if f.rows == 0 || f.batch == 0 {
             return Err(Error::Invalid);
         }
@@ -122,7 +122,7 @@ impl WorkspaceLayout {
         norm_abi: u32,
         last: &mut [u32],
     ) -> Result<Forward<'a>> {
-        let f = model.facts();
+        let f = model.binding.directory().metadata();
 
         let mut rows = 0u32;
         for (i, w) in work.iter().enumerate() {
@@ -148,7 +148,7 @@ impl WorkspaceLayout {
                 device_cores: compute_units,
                 max_sequences: f.rows,
                 metadata_shared: model
-                    .program(b"metadata")
+                    .binding.directory().program_named(b"metadata")
                     .map_err(|_| Error::Missing)?
                     .dynamic_shared,
                 epsilon_bits: f.epsilon_bits,
@@ -183,10 +183,10 @@ impl WorkspaceLayout {
                 },
                 logits: base + self.logits,
                 tokens,
-                embedding: model.embedding().map_err(|_| Error::Missing)?.address,
-                rope: model.rotary().map_err(|_| Error::Missing)?.address,
-                final_norm: model.final_norm().map_err(|_| Error::Missing)?.address,
-                head: model.head().map_err(|_| Error::Missing)?.address,
+                embedding: model.binding.tensor_named(b"model.embed_tokens.weight").map_err(|_| Error::Missing)?.address,
+                rope: model.binding.tensor_named(b"rotary.cos_sin").map_err(|_| Error::Missing)?.address,
+                final_norm: model.binding.tensor_named(b"model.norm.weight").map_err(|_| Error::Missing)?.address,
+                head: model.binding.tensor_named(b"lm_head.weight").map_err(|_| Error::Missing)?.address,
                 logits_f32: base + self.logits_f32,
                 counters: base + self.counters,
                 counter_zero: 0,
