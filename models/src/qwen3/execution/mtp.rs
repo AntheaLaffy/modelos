@@ -170,8 +170,6 @@ struct Flight<'a> {
     pending: Option<usize>,
     stages: [Pass; 1 + 2 * ROWS],
     stage_count: usize,
-    copy_posts: u32,
-    copy_bytes: u64,
 }
 impl<'a> Flight<'a> {
     fn samples(&self, bank: usize, count: usize) -> Result<[u32; ROWS]> {
@@ -391,11 +389,6 @@ impl modelos_core::engine::CpuKernels for MtpKernel<'_> {
                         Err(gpu::Error::Busy) => return Ok(Poll::Pending),
                         Err(error) => return Err(invalid(error)),
                     }
-                    flight.copy_posts += 1;
-                    flight.copy_bytes += operands
-                        .iter()
-                        .map(|copy| u64::from(copy.bytes))
-                        .sum::<u64>();
                     flight.pending = Some(0);
                 }
                 match flight.copy.as_mut().ok_or(Error::State)?.poll() {
@@ -932,8 +925,6 @@ impl<'a> Native<'a> {
             pending: None,
             stages,
             stage_count,
-            copy_posts: 0,
-            copy_bytes: 0,
         });
         let bound = preparation.bind_program(
             program,
