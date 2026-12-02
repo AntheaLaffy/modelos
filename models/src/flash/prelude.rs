@@ -256,7 +256,7 @@ impl<'image> Model<'image> {
                         1,
                         1,
                     ],
-                ),
+                ).state(p.bank, &[0]),
             )?;
             let mut a = Args::new();
             for v in [history.address(), query.address()] {
@@ -270,7 +270,7 @@ impl<'image> Model<'image> {
                     1,
                     1,
                 ],
-            ))?;
+            ).state(p.bank, &[0]))?;
         }
         Ok(())
     }

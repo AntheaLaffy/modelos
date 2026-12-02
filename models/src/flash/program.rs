@@ -22,6 +22,14 @@ pub(super) struct Call<'a> {
     pub block: [u32; 3],
     pub shared: u32,
     pub cluster: Option<gpu::launch::Cluster>,
+    /// Explicit state-pointer parameters in the original kernel ABI.
+    pub state: Option<(&'a modelos_core::image::BankBinding<'a>, &'a [usize])>,
+}
+impl<'a> Call<'a> {
+    pub(super) fn state(mut self, bank: &'a modelos_core::image::BankBinding<'a>, parameters: &'a [usize]) -> Self {
+        self.state = Some((bank, parameters));
+        self
+    }
 }
 pub(super) type Arguments = ArgumentBytes<256>;
 /// Encoded original CUDA arguments, including scalar alignment and padding.
@@ -69,6 +77,7 @@ impl<const N: usize> ArgumentBytes<N> {
             block,
             shared,
             cluster: None,
+            state: None,
             parameters: &self.bytes[..self.used],
         }
     }

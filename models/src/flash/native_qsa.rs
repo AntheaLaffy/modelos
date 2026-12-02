@@ -496,7 +496,7 @@ impl super::Model<'_> {
                 slots: ScoreRows::default(),
             }
             .parameters();
-            sink(score.call_with(roles[3], [256, 1, 1], [256, 1, 1], 0))?;
+            sink(score.call_with(roles[3], [256, 1, 1], [256, 1, 1], 0).state(p.bank, &[0, 8]))?;
             let top = TopK {
                 scores: p.scores.address(),
                 steps: p.steps.address(),
@@ -574,7 +574,7 @@ impl super::Model<'_> {
             [(tail_bytes / 16).div_ceil(256).min(64) as u32, 1, 1],
             [256, 1, 1],
             0,
-        ))?;
+        ).state(p.bank, &[8]))?;
         let append = IndexAppend {
             input: p.key.address(),
             positions: p.steps.address(),
@@ -593,7 +593,7 @@ impl super::Model<'_> {
             table,
         }
         .parameters();
-        sink(append.call_with(roles[1], [1, 1, 1], [256, 1, 1], 0))?;
+        sink(append.call_with(roles[1], [1, 1, 1], [256, 1, 1], 0).state(p.bank, &[48, 56, 64, 72]))?;
         let norm = NormRope {
             input: p.query.address(),
             input_stride: g.idx_dim,
@@ -773,7 +773,7 @@ impl super::Model<'_> {
             [g.kv_heads, g.head_dim / 64, 2 * p.rows],
             [64, 1, 1],
             0,
-        ))
+        ).state(p.bank, &[0, 8, 16, 24, 32]))
     }
     pub(in crate::flash) fn native_qsa_query_calls(
         &self,
@@ -919,7 +919,7 @@ impl super::Model<'_> {
             .parameters();
             sink(
                 part
-                    .call_with(roles[0], [chunks, g.kv_heads, p.rows], [256, 1, 1], 0),
+                    .call_with(roles[0], [chunks, g.kv_heads, p.rows], [256, 1, 1], 0).state(p.bank, &[24, 32, 40, 48, 72]),
             )?;
             let merge = Merge {
                 accumulators,

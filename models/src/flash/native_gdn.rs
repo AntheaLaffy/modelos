@@ -302,7 +302,7 @@ impl super::Model<'_> {
         if phase == Phase::Convolution {
             sink(
                 conv
-                    .call_with(roles[1], [channels / 128, p.rows, 1], [128, 1, 1], 0),
+                    .call_with(roles[1], [channels / 128, p.rows, 1], [128, 1, 1], 0).state(p.bank, &[0]),
             )?;
         }
         let step = Step {
@@ -323,7 +323,7 @@ impl super::Model<'_> {
         }
         .parameters();
         if phase == Phase::Recurrence {
-            sink(step.call_with(roles[2], [g.hv, 1, 1], [128, 4, 1], 0))?;
+            sink(step.call_with(roles[2], [g.hv, 1, 1], [128, 4, 1], 0).state(p.bank, &[0]))?;
         }
         Ok(())
     }

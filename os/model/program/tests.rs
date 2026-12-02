@@ -413,7 +413,9 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             assert!(slots.reserve().is_none());
             let next = leases[1].as_ref().unwrap();
             let next_storage = successor_storage.as_mut().unwrap();
-            unsafe { next.prepare_commands(next_storage, &arena.0, &arena_push) };
+            unsafe { next.prepare_commands(next_storage,
+                &arena.0[..offsets.0 + recording.descriptors.len()],
+                &arena_push[..offsets.1 + recording.push_words.len()]) };
             assert_eq!(&next_storage.descriptor_bytes[offsets.0 + 0x380..offsets.0 + 0x388],
                 &original.readback.address().to_le_bytes(), "slot relocation waits for the selected shape");
             assert_eq!(&next_storage.descriptor_bytes[offsets.0 + 0x388..offsets.0 + 0x390],
@@ -421,7 +423,9 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
                 "the next row's dynamic argument waits for sealing");
             next_storage.descriptor_bytes[offsets.0 + 0x3f0] = 0x73;
             unsafe { next.prepare_commands(next_storage, &arena.0, &arena_push) };
-            assert_eq!(next_storage.descriptor_bytes[offsets.0 + 0x3f0], 0x73);
+            assert_eq!(next_storage.descriptor_bytes[offsets.0 + 0x3f0], 0x73,
+                "appending a template copies only the new arena suffix");
+            assert_eq!(next_storage.descriptor_bytes[8191], arena.0[8191]);
             assert_eq!(gpu.in_flight(), 1);
             assert!(gpu.prepared().unwrap().requires_compute());
             assert!(unsafe { flight.retirement() }.is_none());

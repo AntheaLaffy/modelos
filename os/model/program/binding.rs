@@ -36,8 +36,8 @@ pub(super) struct SlotCell<'a> {
     /// The installed bytes in CPU memory and on device. Coherent storage is
     /// current at binding; a separate upload becomes current at its Step fence.
     pub(super) bound: Cell<u64>,
-    /// The retained immutable arena has been copied into this CPU slot.
-    prepared: Cell<bool>,
+    /// Prefixes of the retained arena copied into this CPU slot.
+    prepared: Cell<(usize, usize)>,
 }
 
 impl<'a> SlotCell<'a> {
@@ -46,7 +46,7 @@ impl<'a> SlotCell<'a> {
             storage,
             held: Cell::new(false),
             bound: Cell::new(0),
-            prepared: Cell::new(false),
+            prepared: Cell::new((0, 0)),
         }
     }
 }
@@ -66,10 +66,10 @@ impl<'a> BindingSlots<'a> {
         }
     }
 
-    /// A new recording replaces part of the retained command arena.
+    /// Reclaiming the retained command arena replaces its prepared prefixes.
     pub fn invalidate_preparations(&self) {
         for slot in core::iter::once(&self.first).chain(&self.second) {
-            slot.prepared.set(false);
+            slot.prepared.set((0, 0));
         }
     }
 
@@ -105,22 +105,23 @@ impl<'a> SlotLease<'_, 'a> {
         self.slot.storage
     }
 
-    /// Copy the retained command arena while the predecessor uses another slot.
+    /// Copy the new arena suffix while the predecessor uses another slot.
     /// # Safety
     /// These are this lease's exclusive CPU aliases and retained immutable bytes.
     pub unsafe fn prepare_commands(&self, storage: &mut Storage<'_>, descriptors: &[u8], push: &[u32]) {
-        if !self.slot.prepared.get() {
-            storage.descriptor_bytes[..descriptors.len()].copy_from_slice(descriptors);
-            storage.push_words[..push.len()].copy_from_slice(push);
+        let (bytes, words) = self.slot.prepared.get();
+        if (bytes, words) != (descriptors.len(), push.len()) {
+            storage.descriptor_bytes[bytes..descriptors.len()].copy_from_slice(&descriptors[bytes..]);
+            storage.push_words[words..push.len()].copy_from_slice(&push[words..]);
             self.slot.bound.set(0);
-            self.slot.prepared.set(true);
+            self.slot.prepared.set((descriptors.len(), push.len()));
         }
     }
 
     /// Discard prior command bytes before the recorder can overwrite them.
     pub fn begin_recording(&self) {
         self.slot.bound.set(0);
-        self.slot.prepared.set(false);
+        self.slot.prepared.set((0, 0));
     }
 }
 
@@ -191,7 +192,8 @@ pub unsafe fn bind<'s, 'a, 'd>(
     storage.push_words = &mut storage.push_words[push.clone()];
     let areas = slot.storage();
     let current = slot.slot.bound.replace(0) == record.program;
-    let prepared = slot.slot.prepared.get() || current;
+    let (bytes, words) = slot.slot.prepared.get();
+    let prepared = (bytes >= descriptors.end && words >= push.end) || current;
     let recording = record
         .template
         .prepare(

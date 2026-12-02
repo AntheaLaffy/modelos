@@ -324,7 +324,7 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
             return Ok(records);
         };
         let stride = u64::from(stride) * 4;
-        let offset = u64::from(group.bank.selected())
+        let offset = (self.groups.iter().position(|g| g.first == group.first).unwrap() as u64)
             .checked_mul(stride)
             .ok_or(gpu::Error::Bounds)?;
         let bytes = (u64::from(group.rows) + 2) * 4;
@@ -387,7 +387,24 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 sequence.wait_external(plan.exchange.as_ref().unwrap().x)?;
             }
         }
-        let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut *sequence, call);
+        let mut sink = |call: Call<'_>| {
+            let state = call.state;
+            let parameters = call.parameters;
+            self.model.record_call(self.registry, &mut *sequence, call)?;
+            if let Some((bank, offsets)) = state {
+                let schema = self.model.slot_schema(bank.selected()).map_err(|_| gpu::Error::Invalid)?;
+                let first = self.banks.groups.iter().find(|g| g.bank.selected() == bank.selected()).unwrap().first;
+                for &offset in offsets.iter().filter(|_| schema.ranges() != 0) {
+                    let address = u64::from_le_bytes(parameters[offset..offset + 8].try_into().unwrap());
+                    let (i, base) = (0..schema.ranges()).find_map(|i| {
+                        let (_, base, bytes) = schema.range(i).unwrap();
+                        (address >= base && address - base < bytes).then_some((i, base))
+                    }).expect("declared state pointer belongs to its bank");
+                    sequence.argument(offset, (1 + first * schema.ranges() + i) as u16, base)?;
+                }
+            }
+            Ok(())
+        };
         match op {
             "native_mtp_hc" => {
                 use super::native_mtp_hc::Phase;
@@ -817,8 +834,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 use super::native_commit as c;
                 let input = c::GdnInput {
                     layer,
-                    rows,
-                    bank: self.banks.primary(),
                     records: range(0)?,
                     qkv: range(1)?,
                     convolved: range(2)?,
@@ -833,8 +848,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 use super::native_commit as c;
                 let input = c::IndexInput {
                     layer,
-                    rows,
-                    bank: self.banks.primary(),
                     records: range(0)?,
                     key: range(1)?,
                     snapshot: range(2)?,
@@ -851,8 +864,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "native_ple_commit" => {
                 use super::native_commit as c;
                 let input = c::PleInput {
-                    rows,
-                    bank: self.banks.primary(),
                     records: range(0)?,
                     snapshots: range(1)?,
                 };

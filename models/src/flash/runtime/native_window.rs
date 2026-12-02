@@ -369,8 +369,8 @@ impl<'a> NativeWindowFrame<'a> {
         let groups = groups.for_commit(self.layout.capacity);
         let positions = self.inputs.positions()?;
         let stride = self.layout.capacity as usize + 2;
-        for (group, &keep) in groups.groups().iter().zip(keeps) {
-            let record = &self.commit_cpu[group.bank.selected() as usize * stride..][..stride];
+        for (index, (group, &keep)) in groups.groups().iter().zip(keeps).enumerate() {
+            let record = &self.commit_cpu[index * stride..][..stride];
             record[0].get().write(keep as i32);
             record[1].get().write(keep as i32 - 1);
             for (row, value) in record[2..].iter().enumerate() {

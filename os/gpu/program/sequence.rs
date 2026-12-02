@@ -408,10 +408,11 @@ impl<'a> Sequence<'a> {
     /// slot readback; later ports name the caller's Step address table.
     pub fn argument(&mut self, parameter_offset: usize, port: u16, base: u64) -> Result<()> {
         self.append(|sequence| {
-            let trace = sequence.relocations.as_mut().unwrap();
-            let parameter = trace.parameter(parameter_offset);
-            let offset = crate::gpu::gsp::wide(&sequence.stage, parameter) - base;
-            trace.note(RelocationSite::Argument { parameter, port, offset });
+            if let Some(trace) = sequence.relocations.as_mut() {
+                let parameter = trace.parameter(parameter_offset);
+                let offset = crate::gpu::gsp::wide(&sequence.stage, parameter) - base;
+                trace.note(RelocationSite::Argument { parameter, port, offset });
+            }
             Ok(())
         })
     }

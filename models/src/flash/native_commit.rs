@@ -29,7 +29,6 @@ use crate::flash::{
 };
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
-    image::BankBinding,
     memory::state::transfer::MappedRange,
 };
 
@@ -178,27 +177,21 @@ impl CopyIndexed {
     }
 }
 
-pub(in crate::flash) struct GdnInput<'a, 'b> {
+pub(in crate::flash) struct GdnInput<'a> {
     pub layer: u32,
-    pub rows: u32,
-    pub bank: &'b BankBinding<'a>,
     pub records: MappedRange<'a>,
     pub qkv: MappedRange<'a>,
     pub convolved: MappedRange<'a>,
     pub gate: MappedRange<'a>,
     pub beta: MappedRange<'a>,
 }
-pub(in crate::flash) struct IndexInput<'a, 'b> {
+pub(in crate::flash) struct IndexInput<'a> {
     pub layer: u32,
-    pub rows: u32,
-    pub bank: &'b BankBinding<'a>,
     pub records: MappedRange<'a>,
     pub key: MappedRange<'a>,
     pub snapshot: MappedRange<'a>,
 }
-pub(in crate::flash) struct PleInput<'a, 'b> {
-    pub rows: u32,
-    pub bank: &'b BankBinding<'a>,
+pub(in crate::flash) struct PleInput<'a> {
     pub records: MappedRange<'a>,
     pub snapshots: MappedRange<'a>,
 }
@@ -208,7 +201,7 @@ fn records(r: MappedRange<'_>, rows: u32) -> Result<MappedRange<'_>> {
 impl Model<'_> {
     pub(in crate::flash) fn native_gdn_banked_commit_calls(
         &self,
-        p: &GdnInput<'_, '_>,
+        p: &GdnInput<'_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         roles: [u32; 2],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
@@ -216,32 +209,22 @@ impl Model<'_> {
         let g = self.geometry();
         let channels = g.channels().ok_or(Error::Bounds)?;
         for group in groups.groups() {
-            let p = GdnInput {
-                layer: p.layer,
-                rows: group.rows,
-                bank: group.bank,
-                records: groups.commit_record(group, p.records)?,
-                qkv: group.slice(p.qkv, u64::from(channels) * 4)?,
-                convolved: group.slice(p.convolved, u64::from(channels) * 4)?,
-                gate: group.slice(p.gate, u64::from(g.hv) * 4)?,
-                beta: group.slice(p.beta, u64::from(g.hv) * 4)?,
-            };
-            let records = records(p.records, p.rows)?;
+            let records = records(groups.commit_record(group, p.records)?, group.rows)?;
             let w = self.prompt().weights();
             let raw = self.state().map_err(|_| Error::Invalid)?;
             let (canonical, bytes) =
                 crate::flash::state::gdn_layer(raw, p.layer - p.layer / g.attention_interval)
                     .map_err(|_| Error::Invalid)?;
-            let state = p.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
+            let state = group.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
             let offset = w.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
             let recurrent = u64::from(g.hv) * u64::from(g.s) * u64::from(g.s) * 4;
             let history_bytes = u64::from(channels) * u64::from(g.conv - 1) * 4;
             let history = state.sub(offset, history_bytes)?;
             let recurrence = state.sub(0, recurrent)?;
-            let qkv = p.qkv.sub(0, u64::from(p.rows) * u64::from(channels) * 4)?;
-            let h = p.convolved.sub(0, qkv.bytes())?;
-            let gate = p.gate.sub(0, u64::from(p.rows) * u64::from(g.hv) * 4)?;
-            let beta = p.beta.sub(0, gate.bytes())?;
+            let qkv = group.slice(p.qkv, u64::from(channels) * 4)?;
+            let h = group.slice(p.convolved, u64::from(channels) * 4)?;
+            let gate = group.slice(p.gate, u64::from(g.hv) * 4)?;
+            let beta = group.slice(p.beta, u64::from(g.hv) * 4)?;
 
             // One actual retained layer per launch. A stride never asserts that
             // other independently charged layer arenas are contiguous with this one.
@@ -270,50 +253,36 @@ impl Model<'_> {
             .parameters();
             sink(
                 conv
-                    .call_with(roles[0], [channels.div_ceil(256), 1, 1], [256, 1, 1], 0),
+                    .call_with(roles[0], [channels.div_ceil(256), 1, 1], [256, 1, 1], 0).state(group.bank, &[0]),
             )?;
-            sink(step.call_with(roles[1], [g.hv, 4, 1], [32, 4, 1], 0))?;
+            sink(step.call_with(roles[1], [g.hv, 4, 1], [32, 4, 1], 0).state(group.bank, &[0]))?;
         }
         Ok(())
     }
     pub(in crate::flash) fn native_qsa_banked_commit_calls(
         &self,
-        p: &IndexInput<'_, '_>,
+        p: &IndexInput<'_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         role: u32,
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
-        let ordinal = p
-            .layer
-            .checked_div(g.attention_interval)
-            .ok_or(Error::Invalid)?;
-        let (block, width, _) = self.index_shape(ordinal).map_err(|_| Error::Invalid)?;
-        let tail = u64::from(block.checked_sub(1).ok_or(Error::Bounds)?) * u64::from(width) * 4;
         for group in groups.groups() {
-            let p = IndexInput {
-                layer: p.layer,
-                rows: group.rows,
-                bank: group.bank,
-                records: groups.commit_record(group, p.records)?,
-                key: group.slice(p.key, u64::from(g.idx_dim) * 4)?,
-                snapshot: group.slice(p.snapshot, tail)?,
-            };
-            let records = records(p.records, p.rows)?;
+            let records = records(groups.commit_record(group, p.records)?, group.rows)?;
             let w = self.prompt().weights();
             let raw = self.state().map_err(|_| Error::Invalid)?;
             let s = crate::flash::state::qsa_layer(raw, p.layer / g.attention_interval)
                 .map_err(|_| Error::Invalid)?;
             let width = u64::from(g.idx_dim);
             let tail_bytes = u64::from(s.index_block - 1) * width * 4;
-            let tail = p.bank.range(s.running.tail, tail_bytes).map_err(|_| Error::Invalid)?;
-            let dead = p.bank.range(s.running.dead, width * 4).map_err(|_| Error::Invalid)?;
-            let pooled = p.bank.range(s.running.pooled, u64::from(s.running.pooled_rows) * width * 4)
+            let tail = group.bank.range(s.running.tail, tail_bytes).map_err(|_| Error::Invalid)?;
+            let dead = group.bank.range(s.running.dead, width * 4).map_err(|_| Error::Invalid)?;
+            let pooled = group.bank.range(s.running.pooled, u64::from(s.running.pooled_rows) * width * 4)
                 .map_err(|_| Error::Invalid)?;
-            let block_positions = p.bank.range(s.running.block_position, 4).map_err(|_| Error::Invalid)?;
-            let key = p.key.sub(0, u64::from(p.rows) * width * 4)?;
-            let snapshot = p.snapshot.sub(0, tail_bytes)?;
+            let block_positions = group.bank.range(s.running.block_position, 4).map_err(|_| Error::Invalid)?;
+            let key = group.slice(p.key, width * 4)?;
+            let snapshot = p.snapshot.sub(u64::from(group.first) * tail_bytes, tail_bytes)?;
             let t = w.tensor(p.layer, 25).map_err(|_| Error::Invalid)?;
             let gamma = modelos_core::image::retained_range(operands, t.data, width * 4)?;
             let rot = self.rotary().map_err(|_| Error::Invalid)?;
@@ -333,7 +302,7 @@ impl Model<'_> {
                 input_stride: key.bytes() / 4,
                 positions: records.address() + 8,
                 position_stride: 1,
-                steps: p.rows,
+                steps: group.rows,
                 first: 0,
                 epsilon: g.eps.to_bits(),
                 layers,
@@ -354,33 +323,24 @@ impl Model<'_> {
                 },
             }
             .parameters();
-            sink(args.call_with(role, [1, 1, 1], [256, 1, 1], 0))?;
+            sink(args.call_with(role, [1, 1, 1], [256, 1, 1], 0).state(group.bank, &[296, 424, 552, 680]))?;
         }
         Ok(())
     }
     pub(in crate::flash) fn native_ple_banked_commit_calls(
         &self,
-        p: &PleInput<'_, '_>,
+        p: &PleInput<'_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         role: u32,
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let (_, history) =
-            crate::flash::state::ple_history(self.state().map_err(|_| Error::Invalid)?)
-                .map_err(|_| Error::Invalid)?;
         for group in groups.groups() {
-            let p = PleInput {
-                rows: group.rows,
-                bank: group.bank,
-                records: groups.commit_record(group, p.records)?,
-                snapshots: group.slice(p.snapshots, history)?,
-            };
-            let records = records(p.records, p.rows)?;
+            let records = records(groups.commit_record(group, p.records)?, group.rows)?;
             let raw = self.state().map_err(|_| Error::Invalid)?;
             let (canonical, bytes) =
                 crate::flash::state::ple_history(raw).map_err(|_| Error::Invalid)?;
-            let history = p.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
-            let snapshots = p.snapshots.sub(0, u64::from(p.rows) * bytes)?;
+            let history = group.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
+            let snapshots = group.slice(p.snapshots, bytes)?;
 
             let args = CopyIndexed {
                 output: history.address(),
@@ -395,7 +355,7 @@ impl Model<'_> {
                 [(bytes / 4).div_ceil(256).min(64) as u32, 1, 1],
                 [256, 1, 1],
                 0,
-            ))?;
+            ).state(group.bank, &[0]))?;
         }
         Ok(())
     }

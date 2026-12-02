@@ -245,6 +245,7 @@ impl<'a> Preparation<'a> {
         if descriptors > memory.descriptors.len() || push > memory.push_words.len()
             || relocations > memory.relocations.len() {
             cache.clear();
+            self.slots.invalidate_preparations();
             let (descriptors, push_words, relocations) = self.template_memory;
             memory = TemplateStorage {
                 descriptors: &mut *descriptors,
@@ -252,7 +253,6 @@ impl<'a> Preparation<'a> {
                 relocations: &mut *relocations,
             };
         }
-        self.slots.invalidate_preparations();
         let offsets = (
             memory.descriptors.as_ptr() as usize - self.template_memory.0 as *mut u8 as usize,
             (memory.push_words.as_ptr() as usize - self.template_memory.1 as *mut u32 as usize) / 4,

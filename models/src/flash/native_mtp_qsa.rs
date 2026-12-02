@@ -91,7 +91,7 @@ impl<'image> Model<'image> {
             heads: g.kv_heads, dimension: g.head_dim, page_size: pool.page_size, host: HostPools::default(),
             step_stride: 4, current_stride: width,
         }.parameters();
-        sink(append.call_with(append_role, [g.kv_heads, g.head_dim / 64, 2 * p.rows], [64, 1, 1], 0))
+        sink(append.call_with(append_role, [g.kv_heads, g.head_dim / 64, 2 * p.rows], [64, 1, 1], 0).state(p.bank, &[0, 8, 16, 24, 32]))
     }
 
     pub(in crate::flash) fn native_mtp_attention_calls(
@@ -187,7 +187,7 @@ impl<'image> Model<'image> {
             scratch_stride: stride,
         }
         .parameters();
-        sink(a.call_with(chunk_role, [chunks, g.kv_heads, 1], [256, 1, 1], 0))?;
+        sink(a.call_with(chunk_role, [chunks, g.kv_heads, 1], [256, 1, 1], 0).state(p.bank, &[24, 32, 40, 48, 72]))?;
         let a = Merge {
             accumulators,
             maxima,

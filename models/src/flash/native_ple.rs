@@ -291,13 +291,13 @@ impl<'image> Model<'image> {
                 result: hidden,
             }
             .parameters();
-            sink(a.call_with(roles[3], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
+            sink(a.call_with(roles[3], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(p.bank, &[0]))?;
             let a = Advance {
                 history: history.address(),
                 normalized: normalized.address(),
             }
             .parameters();
-            sink(a.call_with(roles[4], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
+            sink(a.call_with(roles[4], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(p.bank, &[0]))?;
             let a = crate::flash::native_qsa::Snapshot {
                 output: snapshots.address() + row * history_bytes,
                 input: history.address(),
@@ -309,7 +309,7 @@ impl<'image> Model<'image> {
                 [(history_bytes / 16).div_ceil(256).min(64) as u32, 1, 1],
                 [256, 1, 1],
                 0,
-            ))?;
+            ).state(p.bank, &[8]))?;
         }
         Ok(())
     }

@@ -268,6 +268,10 @@ remain in the model argument/workspace frame. Retirement drops the runtime
 and preparation views before C7 releases their backing Objects.
 
 Flash and Qwen use the same `TemplateKey` cache in the shared preparation frame.
-The original Flash kernels still specialize commands for their bank-group
-layout and exact E-9 widths, which remain distinguished in the key. COPY source
-offsets, token contents, positions and worker flags stay in binding data.
+Original kernel widths, MTP parts and captured graphs distinguish recordings.
+Selected state banks use explicit kernel argument ports; Commit records use group
+order, so bank reassignment reuses the same template. Group widths still select
+original kernel specializations; their prefix offsets are derived, not key fields.
+COPY source offsets, tokens, positions and worker flags stay in binding data.
+Appending a template preserves each slot's prepared prefix and copies only the new
+suffix. Reclaiming the full arena clears those prefixes.

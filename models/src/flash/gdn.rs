@@ -177,14 +177,14 @@ impl<'image> Model<'image> {
                 a.wide(n);
             }
             if p.rows <= 64 {
-                sink(a.call_with(7, [channels / 128, 1, 1], [128, 1, 1], 0))?;
+                sink(a.call_with(7, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
             } else {
-                sink(a.call_with(8, [channels / 128, p.rows.div_ceil(64), 1], [128, 1, 1], 0))?;
+                sink(a.call_with(8, [channels / 128, p.rows.div_ceil(64), 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
                 let mut a = Args::new();
                 for n in [conv, qkv.address(), row] {
                     a.wide(n);
                 }
-                sink(a.call_with(9, [channels / 128, 1, 1], [128, 1, 1], 0))?;
+                sink(a.call_with(9, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
             }
             let mut a = Args::new();
             a.wide(hbuf.address());
@@ -229,7 +229,7 @@ impl<'image> Model<'image> {
                     }
                     a.word(count);
                     a.wide(row);
-                    sink(a.call_with(13, [g.hk, g.s / 16, 1], [128 * heads, 1, 1], scan))?;
+                    sink(a.call_with(13, [g.hk, g.s / 16, 1], [128 * heads, 1, 1], scan).state(p.bank, &[0]))?;
                 }
             } else {
                 let mut a = Args::new();
@@ -243,7 +243,7 @@ impl<'image> Model<'image> {
                 ] {
                     a.wide(n);
                 }
-                sink(a.call_with(11, [g.hk * (g.s / 32), 1, 1], [32, 4, heads], 0))?;
+                sink(a.call_with(11, [g.hk * (g.s / 32), 1, 1], [32, 4, heads], 0).state(p.bank, &[0]))?;
             }
             let mut a = Args::new();
             a.wide(z.address());

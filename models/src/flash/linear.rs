@@ -46,7 +46,7 @@ impl Launch {
             grid: self.grid,
             block: [128, 1, 1],
             shared: self.shared,
-            cluster: None,
+            cluster: None, state: None,
         }
     }
 }
@@ -235,7 +235,7 @@ impl<'image> Model<'image> {
                         grid: [grid, 1, 1],
                         block: [256, 1, 1],
                         shared: 0,
-                        cluster: None,
+                        cluster: None, state: None,
                     })?;
                     sink(gemm.call())
                 }

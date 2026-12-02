@@ -236,7 +236,7 @@ impl<'image> Model<'image> {
                 [reach.div_ceil(128), nq.div_ceil(16), 1],
                 [128, 1, 1],
                 shared,
-            ))?;
+            ).state(p.bank, &[0]))?;
             let mut a = Args::new();
             for n in [
                 pool[5].address(),
@@ -247,7 +247,7 @@ impl<'image> Model<'image> {
             ] {
                 a.wide(n);
             }
-            sink(a.call_with(41, [nq, 1, 1], [32, 1, 1], 0))?;
+            sink(a.call_with(41, [nq, 1, 1], [32, 1, 1], 0).state(p.bank, &[0]))?;
             let mut a = Args::new();
             for n in [
                 scores.address(),
@@ -282,7 +282,7 @@ impl<'image> Model<'image> {
         a.word(g.attn_scale);
         a.wide(attn.address());
         a.word(cap);
-        sink(a.call_with(43, [p.rows, g.kv_heads, 1], [128, 1, 1], 25520))?;
+        sink(a.call_with(43, [p.rows, g.kv_heads, 1], [128, 1, 1], 25520).state(p.bank, &[24, 32, 40, 48, 72]))?;
         fwht(sink, attn.address(), p.rows * g.heads)?;
         let mut a = Args::new();
         for n in [
