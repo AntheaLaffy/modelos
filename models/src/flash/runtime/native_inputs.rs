@@ -128,6 +128,7 @@ impl<'a> NativeInputFrame<'a> {
     /// # Safety
     /// CPU and host alias this exact charged layout, with no earlier readers.
     /// The graph belongs to this Model; retain all mappings through the Step.
+    /// `positions` supplies exactly one position per token.
     pub(super) unsafe fn initialize_positioned(
         layout: NativeInputLayout,
         model: &Model<'_>,
@@ -140,12 +141,9 @@ impl<'a> NativeInputFrame<'a> {
         let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
         if rows == 0
             || rows > layout.capacity
-            || positions.len() != tokens.len()
             || tokens
                 .iter()
                 .any(|&t| i32::try_from(t).is_err() || t >= model.image().description().vocab)
-            || cpu.len() != layout.host.size()
-            || cpu.as_ptr() as usize % layout.host.align() != 0
         {
             return Err(Error::Invalid);
         }

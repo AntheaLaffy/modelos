@@ -416,8 +416,7 @@ impl<'a> FlashSlot<'a> {
         copies: &mut [CopyOperands],
     ) -> Result<usize> {
         let mut n = 0usize;
-        let mut push = |source: Option<u64>, to: u64, bytes: u64| -> Result<()> {
-            let from = source.ok_or(Error::Invalid)?;
+        let mut push = |from: u64, to: u64, bytes: u64| -> Result<()> {
             *copies.get_mut(n).ok_or(Error::Capacity)? = CopyOperands { source: from, destination: to, bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)? };
             n += 1;
             Ok(())
@@ -431,7 +430,7 @@ impl<'a> FlashSlot<'a> {
                         a.range(index).map_err(|_| Error::Invalid)?,
                         b.range(index).map_err(|_| Error::Invalid)?,
                     );
-                    push(Some(source), destination, bytes)?;
+                    push(source, destination, bytes)?;
                 }
             }
             for &bank in reset {
@@ -452,7 +451,7 @@ impl<'a> FlashSlot<'a> {
                     a.range(r).map_err(|_| Error::Invalid)?,
                     b.range(r).map_err(|_| Error::Invalid)?,
                 );
-                push(Some(source), destination, bytes)?;
+                push(source, destination, bytes)?;
             }
         }
         // A range in VRAM (its alias maps VRAM, which no CPU view reaches) is
@@ -460,14 +459,11 @@ impl<'a> FlashSlot<'a> {
         // re-activation's among them.
         for &k in reset {
             model.visit_state_ranges(k as u32, |canonical, selected, bytes| {
-                if ram_view(self.mappings, selected, bytes).is_err()
-                    && staging_address(model, self.mappings, selected, bytes).is_some()
-                {
-                    push(
-                        staging_address(model, self.mappings, selected, bytes),
-                        selected,
-                        bytes,
-                    )?;
+                let staged = if ram_view(self.mappings, selected, bytes).is_err() {
+                    staging_address(model, self.mappings, selected, bytes)
+                } else { None };
+                if let Some(source) = staged {
+                    push(source, selected, bytes)?;
                 } else {
                     self.reset_in_place(selected, canonical, bytes)?;
                 }

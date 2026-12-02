@@ -149,3 +149,7 @@ replay or recording, and a cold recording reuses those prepared batch views.
 The common binder keeps coherent command bytes at binding. Recording a new
 shape clears the slot record first, including when compilation stops early;
 a separate descriptor upload still becomes current only at its Step fence.
+
+Native row filling consumes the Planner's admitted input intervals and row budget.
+Input frames borrow their constructed storage geometry. Captured state reset
+resolves each VRAM range's staging source once before building its copy record.

@@ -37,7 +37,8 @@ impl NativeBatch {
     }
 }
 impl<'a> FlashSlot<'a> {
-    /// Plan one shared native row table for a window or a slots round.
+    /// Fill the owner-planned native row table for a window or slots round.
+    /// The Planner has admitted these input intervals and total row capacity.
     pub(in crate::flash::runtime) fn native_row_plan(
         &self,
         batch: &[Work],
@@ -63,12 +64,6 @@ impl<'a> FlashSlot<'a> {
             drafts: 0,
             lookup: None,
         };
-        let capacity = frame.layout().window.capacity.min(MAX_WINDOW as u32);
-        let capacity = if solo {
-            capacity.min(self.model().live().max_tokens)
-        } else {
-            capacity
-        };
         let mut used = [false; MAX_REQUESTS];
         for r in self.requests.iter().flatten() {
             if let Some(bank) = r.bank {
@@ -79,10 +74,7 @@ impl<'a> FlashSlot<'a> {
             let request = self.slot(work)?;
             let r = self.requests[request].as_ref().ok_or(Error::State)?;
             let known = (work.position as usize) < r.count;
-            let needed = work
-                .position
-                .checked_add(if known { work.count } else { 1 })
-                .ok_or(Error::Capacity)?;
+            let needed = work.position + if known { work.count } else { 1 };
             if self.request_version(r).position >= u64::from(needed) {
                 plan.answers[index] = *r.prompt.get(needed as usize).ok_or(Error::State)?;
                 continue;
@@ -96,11 +88,8 @@ impl<'a> FlashSlot<'a> {
                     .position(|&v| !v)
                     .ok_or(Error::Capacity)?
             };
-            if solo {
-                if self.state_bank(bank).is_none() || work.count == 0
-                {
-                    return Ok(None);
-                }
+            if solo && self.state_bank(bank).is_none() {
+                return Ok(None);
             }
             let lookup = if solo
                 && !known
@@ -113,16 +102,10 @@ impl<'a> FlashSlot<'a> {
                 None
             };
             plan.lookup = lookup.map(|l| l.matched);
-            let end = work.position.checked_add(rows).ok_or(Error::Capacity)?;
-            if solo && known && end as usize > r.count {
-                return Ok(None);
-            }
+            let end = work.position + rows;
             used[bank] = true;
             let first = plan.rows;
-            plan.rows = plan.rows.checked_add(rows).ok_or(Error::Capacity)?;
-            if plan.rows > capacity {
-                return Err(Error::Capacity);
-            }
+            plan.rows += rows;
             let mut previous = core::array::from_fn(|i| {
                 work.position
                     .checked_sub(2 - i as u32)
