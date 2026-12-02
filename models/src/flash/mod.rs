@@ -86,6 +86,8 @@ pub struct Model<'a> {
     experts: Experts<'a>,
     slot_data: &'a [u8],
     sources: modelos_core::image::Sources<'a>,
+    // Parse results borrowed from the immutable E-9 Image declarations.
+    draft_graphs: [Result<modelos_core::model::graph::Graph<'a>>; 4],
     // The record itself is in the activation's charged metadata Object.
     // Erasing its pointer keeps the immutable Image borrow covariant; the
     // unsafe activation bind/retire contract retains the actual record.
@@ -206,7 +208,13 @@ impl<'a> Model<'a> {
                 .ok_or(Error::Invalid)?,
         )
         .map_err(|_| Error::Invalid)?;
+        let draft_graphs = core::array::from_fn(|index| {
+            modelos_core::model::graph::Graph::parse(
+                image.architecture(index as u32 + 1).map_err(|_| Error::Invalid)?,
+            )
+        });
         Ok(Self {
+            draft_graphs,
             sources,
             image,
             prompt,

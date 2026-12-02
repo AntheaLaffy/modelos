@@ -8,6 +8,8 @@ final Channel fence remain distinct results of the original Step.
 Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutable Image
 directory records produced by `tools/arch/flash.py`. Activation borrows the
 prompt graph; E-9 binds capacity and unit-count facts to its recorded template.
+Model initialization parses the four immutable E-9 declarations once; prompt
+chunks and recordings attach their changing facts to those retained views.
 Native fragments retain their declared layer and ports when the common Writer
 assembles a layer/front. These declarations are read from the Image at runtime. Native layer and Commit
 assembly select their Image graph indices directly. Matrix parameter encoding
