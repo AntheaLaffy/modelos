@@ -957,7 +957,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
             &layout,
             &mut out,
             None,
-            Some(&shifted_ids),
+            Some((&shifted_ids, 3)),
         )
         .unwrap();
     let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
@@ -1006,7 +1006,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
             &layout,
             &mut out,
             None,
-            Some(&[202]),
+            Some((&[202], 1)),
         )
         .unwrap();
     assert_eq!((next.summary.rows, next.physical_rows), (1, 1));

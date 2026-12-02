@@ -30,7 +30,8 @@ pub struct Summary {
 pub struct Tables<'a> {
     pub query_indptr: &'a mut [u32],
     pub kv_indptr: &'a mut [u32],
-    pub indices: &'a mut [u32],
+    /// None when this Step already published the reserved page list.
+    pub indices: Option<&'a mut [u32]>,
     pub last_page: &'a mut [u32],
     pub requests: &'a mut [u32],
     pub query_tiles: &'a mut [u32],
@@ -69,7 +70,7 @@ pub fn decode_chunk_size(
 }
 impl Configuration {
     /// Encode the owner's retained sequences into its charged tables.
-    pub fn stage(&self, sequences: &[Sequence<'_>], t: Tables<'_>) -> Result<Summary> {
+    pub fn stage(&self, sequences: &[Sequence<'_>], mut t: Tables<'_>) -> Result<Summary> {
         let mut maximum = 0u64;
         let (mut row, mut index, mut block, mut partial) = (0usize, 0usize, 0usize, 0u32);
         t.query_indptr[0] = 0;
@@ -86,7 +87,9 @@ impl Configuration {
                 Some(k) => len.div_ceil(u64::from(k)) as u32,
                 None => 1,
             };
-            t.indices[index..index + s.pages.len()].copy_from_slice(s.pages);
+            if let Some(indices) = t.indices.as_deref_mut() {
+                indices[index..index + s.pages.len()].copy_from_slice(s.pages);
+            }
             index += s.pages.len();
             t.last_page[request] = s.last_page;
             for tile in 0..tiles {
@@ -167,7 +170,7 @@ mod tests {
             Tables {
                 query_indptr: &mut self.query_indptr,
                 kv_indptr: &mut self.kv_indptr,
-                indices: &mut self.indices,
+                indices: Some(&mut self.indices),
                 last_page: &mut self.last_page,
                 requests: &mut self.requests,
                 query_tiles: &mut self.query_tiles,

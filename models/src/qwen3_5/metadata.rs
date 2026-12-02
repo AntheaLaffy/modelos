@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid wave metadata from the same Qwen prompt arena/Memory reservations.
-//! The existing common serializer validates prompt identity, Version and KV
-//! write ownership; this module stages only the new architecture's operands.
+//! Frozen Work and retained assignments write the kernel operands directly.
 use super::{forward, image::Schema, plan, prompt, prompt_tables, state, workspace};
 use crate::qwen3::native::metadata as common;
 use core::{mem::MaybeUninit, slice};
@@ -47,17 +46,13 @@ struct Span {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     bytes: u64,
-    base: u64,
     spans: [Span; FIELDS],
     rows: u32,
-    prompt_rows: u32,
     gdn_chunk: u32,
     slot_bias: u32,
-    tokens: u32,
     heads: u32,
     kv_heads: u32,
     splits: u32,
-    state_bytes: u64,
     attention_tiles: [u32; 2],
     state: state::Layout,
 }
@@ -91,17 +86,13 @@ impl Layout {
         let chunks = rows.div_ceil(prefill.chunk) + f.batch - 1;
         let mut result = Self {
             bytes: 0,
-            base: 0,
             spans: [Span::default(); FIELDS],
             rows: f.batch,
-            prompt_rows: rows,
             gdn_chunk: prefill.chunk,
             slot_bias: u32::from(state.has_mtp()),
-            tokens,
             heads: f.query_heads,
             kv_heads: f.kv_heads,
             splits: f.attention_maximum,
-            state_bytes: state.bytes(),
             attention_tiles,
             state,
         };
@@ -115,7 +106,6 @@ impl Layout {
             (Field::Expert, 1, 4),
             (Field::QueryIndptr, f.batch as u64 + 1, 4),
             (Field::KvIndptr, f.batch as u64 + 1, 4),
-            (Field::Indices, tokens as u64 + f.batch as u64 - 1, 4),
             (Field::LastPage, f.batch as u64, 4),
             (Field::Requests, blocks, 4),
             (Field::QueryTiles, blocks, 4),
@@ -125,7 +115,6 @@ impl Layout {
             (Field::Valid, blocks, 1),
             (Field::Chunk, 1, 4),
             (Field::Total, 1, 4),
-            (Field::Zeros, 4096, 1),
             (Field::HasInitial, f.batch as u64, 1),
             (Field::GdnIndptr, f.batch as u64 + 1, 4),
             (Field::ChunkIndices, chunks as u64 * 2, 4),
@@ -141,18 +130,22 @@ impl Layout {
                 f.batch as u64,
                 core::mem::size_of::<forward::Request>() as u64,
             ),
+            (Field::Zeros, 4096, 1),
+            (Field::Indices, tokens as u64 + f.batch as u64 - 1, 4),
         ] {
             let offset = result.bytes.next_multiple_of(16);
             let bytes = count * width;
             result.spans[field as usize] = Span { offset, bytes };
             result.bytes = offset + bytes;
         }
-        result.base = result.bytes.next_multiple_of(16);
-        result.bytes = result.base + common::Layout::capacity(rows, f.batch, tokens)?;
         Ok(result)
     }
     pub fn bytes(&self) -> u64 {
         self.bytes
+    }
+    /// Draft variants share the zero page and reserved KV indices after this prefix.
+    pub(crate) fn draft_bytes(&self) -> usize {
+        self.spans[Field::Zeros as usize].offset as usize
     }
     fn view<'a>(&self, range: MappedRange<'a>, field: Field) -> Result<MappedRange<'a>> {
         let s = self.spans[field as usize];
@@ -193,14 +186,15 @@ unsafe fn words<'a>(out: *mut u8, span: Span) -> &'a mut [u32] {
     )
 }
 impl Round<'_> {
-    /// Every validation that can refuse precedes writes. No allocation, GPU
-    /// publication, reservation, writer claim or Version change occurs here.
+    /// Write kernel inputs without publishing or claiming a writer. A draft
+    /// prefix may omit the invariant zero page and KV indices, retained and
+    /// published once by the enclosing Step before selecting its variant.
     pub fn write(
         &self,
         l: &Layout,
         out: &mut [u8],
         verification: Option<Verification<'_>>,
-        draft: Option<&[u32]>,
+        draft: Option<(&[u32], u32)>,
     ) -> Result<Written> {
         let b = &self.common;
         let live = b.work.len();
@@ -210,14 +204,12 @@ impl Round<'_> {
         let drafting = draft.is_some();
         let parallel = !verifying && !drafting && (b.decode_rows as usize) < live;
         let logical = b.work.iter().map(|w| w.count).sum::<u32>();
-        let rows = if parallel || (drafting && logical > 16) {
+        let rows = if let Some((_, rows)) = draft {
+            if rows > 16 { workspace::prompt_rows(rows)? } else { workspace::padded_rows(rows)? }
+        } else if parallel {
             workspace::prompt_rows(logical)?
         } else {
-            workspace::padded_rows(if verifying || drafting {
-                logical
-            } else {
-                live as u32
-            })?
+            workspace::padded_rows(if verifying { logical } else { live as u32 })?
         } as usize;
         let sequences = if parallel || verifying || drafting {
             live
@@ -265,22 +257,31 @@ impl Round<'_> {
         let sequences =
             unsafe { slice::from_raw_parts(seqs.as_ptr().cast::<plan::Sequence<'_>>(), sequences) };
         let span = |f: Field| l.spans[f as usize];
-        // Serialize the same owner-staged tokens into the common table.
-        let base = match (&verification, &draft) {
-            (Some(v), _) => b.write_tokens(&mut out[l.base as usize..], v.tokens)?,
-            (_, Some(d)) => b.write_tokens(&mut out[l.base as usize..], d)?,
-            _ => b.write(&mut out[l.base as usize..])?,
-        };
-        // All architecture-specific spans have canonical disjoint offsets.
-        out[..l.base as usize].fill(0);
+        // Only physical input padding and the shared zero source are read
+        // without a preceding table write. Unused capacity is never consumed.
+        for (field, bytes) in [(Field::Ids, rows * 8), (Field::DraftIds, rows * 4),
+            (Field::Store, rows * 8), (Field::Positions, rows * 24)] {
+            let at = span(field).offset as usize;
+            out[at..at + bytes].fill(0);
+        }
+        let zeros = span(Field::Zeros).offset as usize;
+        if let Some(zeros) = out.get_mut(zeros..zeros + 4096) { zeros.fill(0); }
         let ptr = out.as_mut_ptr();
+        let indices = span(Field::Indices);
+        let indices = out.get_mut(indices.offset as usize..(indices.offset + indices.bytes) as usize)
+            .map(|bytes| unsafe { slice::from_raw_parts_mut(bytes.as_mut_ptr().cast(), bytes.len() / 4) });
+        let valid = if self.chunk.is_some() {
+            rows as u32 * l.splits * (l.heads / l.kv_heads).div_ceil(configuration.query_tile)
+        } else {
+            (rows as u32 * (l.heads / l.kv_heads)).div_ceil(configuration.query_tile) + sequences.len() as u32 - 1
+        };
         let summary = unsafe {
             configuration.stage(
                 sequences,
                 plan::Tables {
                     query_indptr: words(ptr, span(Field::QueryIndptr)),
                     kv_indptr: words(ptr, span(Field::KvIndptr)),
-                    indices: words(ptr, span(Field::Indices)),
+                    indices,
                     last_page: words(ptr, span(Field::LastPage)),
                     requests: words(ptr, span(Field::Requests)),
                     query_tiles: words(ptr, span(Field::QueryTiles)),
@@ -289,7 +290,7 @@ impl Round<'_> {
                     merge_indptr: words(ptr, span(Field::MergeIndptr)),
                     valid: slice::from_raw_parts_mut(
                         ptr.add(span(Field::Valid).offset as usize),
-                        span(Field::Valid).bytes as usize,
+                        valid as usize,
                     ),
                     chunk_size: &mut *ptr.add(span(Field::Chunk).offset as usize).cast(),
                     total_rows: &mut *ptr.add(span(Field::Total).offset as usize).cast(),
@@ -306,7 +307,7 @@ impl Round<'_> {
         }
         let mut initial_count = 0;
         let mut row = 0;
-        for (i, w) in b.work.iter().enumerate() {
+        for (i, (w, a)) in b.work.iter().zip(b.assignments).enumerate() {
             if let Some(v) = &verification {
                 put(out, span(Field::GdnIndptr), i, row as u32);
                 put(out, span(Field::GdnIndptr), i + 1, row as u32 + w.count);
@@ -335,21 +336,21 @@ impl Round<'_> {
                             .unwrap_or(0),
                     });
             }
-            for _ in 0..w.count {
-                for (field, offset) in [(Field::Ids, base.ids), (Field::Store, base.slots)] {
-                    let source = l.base as usize + offset as usize + row * 8;
-                    let value = u64::from_le_bytes(out[source..source + 8].try_into().unwrap());
+            for position in w.position..w.position + w.count {
+                let token = match (&verification, &draft) {
+                    (Some(v), _) => v.tokens[row],
+                    (_, Some((d, _))) => d[row],
+                    _ if i < b.decode_rows as usize => w.token,
+                    _ => b.prompt_words[w.handle.slot as usize * b.prompt_stride as usize + position as usize],
+                };
+                for (field, value) in [(Field::Ids, token), (Field::Store, a.slots()[position as usize])] {
                     let at = span(field).offset as usize + row * 8;
-                    out[at..at + 8].copy_from_slice(&value.to_le_bytes());
-                    if let Field::Ids = field {
-                        put(out, span(Field::DraftIds), row, value as u32);
-                    }
+                    out[at..at + 8].copy_from_slice(&u64::from(value).to_le_bytes());
                 }
-                let source = l.base as usize + base.positions as usize + row * 8;
-                let position = u64::from_le_bytes(out[source..source + 8].try_into().unwrap());
+                put(out, span(Field::DraftIds), row, token);
                 for axis in 0..3 {
                     let at = span(Field::Positions).offset as usize + (axis * rows + row) * 8;
-                    out[at..at + 8].copy_from_slice(&position.to_le_bytes());
+                    out[at..at + 8].copy_from_slice(&u64::from(position).to_le_bytes());
                 }
                 row += 1;
             }
@@ -497,20 +498,11 @@ impl Written {
 }
 /// Coherent metadata port retained by the same activation/round owner.
 pub struct Port<'a> {
-    layout: Layout,
-    destination: MappedRange<'a>,
-    kv: MappedRange<'a>,
+    pub(crate) layout: Layout,
+    pub(crate) destination: MappedRange<'a>,
+    pub(crate) kv: MappedRange<'a>,
 }
 impl<'a> Port<'a> {
-    pub(crate) fn bytes(&self) -> u64 {
-        self.layout.bytes
-    }
-    pub(crate) fn destination(&self) -> MappedRange<'a> {
-        self.destination
-    }
-    pub(crate) fn kv(&self) -> MappedRange<'a> {
-        self.kv
-    }
     /// Retain the destination and KV mappings; each Step supplies its own CPU rows.
     pub fn new(layout: Layout, destination: MappedRange<'a>, kv: MappedRange<'a>) -> Self {
         Self { layout, destination, kv }
@@ -527,7 +519,7 @@ impl<'a> Port<'a> {
         common: common::Metadata<'_>,
         chunk: Option<u32>,
         verification: Option<Verification<'_>>,
-        draft: Option<&[u32]>,
+        draft: Option<(&[u32], u32)>,
     ) -> Result<Bound<'a>> {
         let out =
             slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), cpu.len());

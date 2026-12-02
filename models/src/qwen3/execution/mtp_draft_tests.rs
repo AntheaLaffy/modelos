@@ -109,10 +109,22 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         let Round::Draft { ids, .. } = draft.round else { panic!("draft") };
         for row in 0..keep as usize {
             assert_eq!(word(ids, row, 4), u64::from(if row + 1 < keep as usize { 101 + row as u32 } else { next }));
-            assert_eq!(word(draft.inputs.positions, row, 8), 4 + row as u64);
+        }
+        for axis in 0..3 {
+            for row in 0..16 {
+                assert_eq!(word(draft.inputs.positions, axis * 16 + row, 8),
+                    if row < keep as usize { 4 + row as u64 } else { 0 });
+            }
         }
         assert_eq!(draft.scratch.get(Buffer::Tokens).unwrap().address(), output.virtual_address() + (ROWS * 8) as u64);
         drop(draft);
+        // The production selector stores only this prefix. Its shared zero
+        // page and page list stay byte-identical for every accepted length.
+        let full: Vec<_> = cpu.iter().map(|cell| unsafe { cell.get().read() }).collect();
+        let (sparse, _) = unsafe { r.draft(rounds, 0, true, whole(&output),
+            &cpu[..metadata_layout.draft_bytes()], r.work[0].count) }.unwrap();
+        drop(sparse);
+        assert!(cpu.iter().zip(&full).all(|(cell, value)| unsafe { cell.get().read() == *value }));
         r.first_draft = 777;
         let (second, input) = unsafe { r.draft(rounds, 0, false, whole(&output), &cpu, 1) }.unwrap();
         assert_eq!((input.position, input.count, input.token), (4 + keep, 1, 777));

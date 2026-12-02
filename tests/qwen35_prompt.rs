@@ -553,7 +553,7 @@ fn exercise(record: bool, whole: bool) {
                 attention_plan::Tables {
                     query_indptr: &mut q,
                     kv_indptr: &mut kv,
-                    indices: &mut indices,
+                    indices: Some(&mut indices),
                     last_page: &mut last,
                     requests: &mut rq,
                     query_tiles: &mut qt,

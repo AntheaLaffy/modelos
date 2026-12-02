@@ -202,7 +202,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             plan::Tables {
                 query_indptr: &mut q,
                 kv_indptr: &mut kv,
-                indices: &mut indices,
+                indices: Some(&mut indices),
                 last_page: &mut last,
                 requests: &mut requests,
                 query_tiles: &mut qt,

@@ -106,7 +106,7 @@ impl<'a> Rounds<'a> {
                 self.device.compute_units,
             ))
         };
-        let b = self.metadata.prepare(cpu, common, chunk, verification, draft.map(|d| d.0))?;
+        let b = self.metadata.prepare(cpu, common, chunk, verification, draft)?;
         let (rows, prompt) = if let Some((_, rows)) = draft {
             if rows > 16 {
                 (workspace::prompt_rows(rows)?, Some((1, 1)))

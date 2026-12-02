@@ -225,7 +225,7 @@ impl Flight<'_> {
         // Metadata publishes a 4 KiB zero source; each cell doubles that prefix.
         let clears: usize = geometry.cell_bytes().into_iter()
             .map(|bytes| 1 + bytes.div_ceil(4096).next_power_of_two().ilog2() as usize).sum();
-        1 + batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
+        1 + 2 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
             + if geometry.has_mtp() { ROWS + 2 * batch + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) } else { 0 }
     }
     pub(crate) fn readback_cells(metadata_bytes: u64) -> Result<u32> {
@@ -305,7 +305,7 @@ impl<'a> Binding<'a> {
             let assignments = self
                 .compiler
                 .inputs
-                .prepare_assignments(batch, rounds.metadata.kv())?;
+                .prepare_assignments(batch, rounds.metadata.kv)?;
             round.assignments = assignments;
             let (readback, output) = preparation.slot_readback(&slot)?;
             let bank = |i: usize| {
@@ -349,8 +349,8 @@ impl<'a> Binding<'a> {
                 )
                 .map_err(invalid)?;
             let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget).map_err(invalid)?) } else { None };
-            let metadata_bytes = u32::try_from(rounds.metadata.bytes()).map_err(|_| Error::Capacity)?;
-            let upload = CopyOperands { source: source.address(), destination: rounds.metadata.destination().address(), bytes: metadata_bytes };
+            let metadata_bytes = u32::try_from(rounds.metadata.layout.bytes()).map_err(|_| Error::Capacity)?;
+            let upload = CopyOperands { source: source.address(), destination: rounds.metadata.destination.address(), bytes: metadata_bytes };
             let drafts = round.passes != 0;
             let layout = Flight::layout(mtp);
             let (_, extra_cpu) = preparation.step_storage(&slot)?;
@@ -541,10 +541,24 @@ impl<'a> Binding<'a> {
                 }
             }
             let identity = || readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64).map_err(invalid);
-            let stride = (metadata_bytes as usize).next_multiple_of(8);
+            let stride = rounds.metadata.layout.draft_bytes();
             let mut snapshots = 0;
+            let mut index_offset = METADATA * 8 + 2 * ROWS * stride;
             let mut previous_hidden = None;
             for (i, w) in batch.iter().enumerate() {
+                if round.pass(i, true) {
+                    let end = round.work[i].position + round.work[i].count + u32::from(round.pass(i, false));
+                    let indices = readback.sub(index_offset as u64, u64::from(end) * 4).map_err(invalid)?;
+                    core::ptr::copy_nonoverlapping(round.assignments[i].slots().as_ptr(),
+                        output.as_ptr().cast::<u8>().cast_mut().add(index_offset).cast::<u32>(), end as usize);
+                    let operands = CopyOperands { source: indices.address(), destination: target.inputs.tables.indices.address(), bytes: end * 4 };
+                    copy_cpu.add(count).write(operands);
+                    if let Some(sequence) = sequence.as_mut() {
+                        ports[count].write(sequence.copy(operands.source, operands.destination, operands.bytes, None).map_err(invalid)?);
+                    }
+                    count += 1;
+                    index_offset += end as usize * 4;
+                }
                 for prime in [true, false] {
                     let Some(shape_rows) = intent.pass_rows(w.handle, w.request, if prime { 1 } else { 2 }) else { continue; };
                     let variants = if round.verify { round.work[i].count } else { 1 };
@@ -553,7 +567,7 @@ impl<'a> Binding<'a> {
                     for variant in 0..variants {
                         round.keep[i] = if round.verify { variant + 1 } else { round.work[i].count };
                         let offset = METADATA * 8 + snapshots * stride;
-                        let cells = core::slice::from_raw_parts(output.as_ptr().cast::<UnsafeCell<u8>>().add(offset), metadata_bytes as usize);
+                        let cells = core::slice::from_raw_parts(output.as_ptr().cast::<UnsafeCell<u8>>().add(offset), stride);
                         prepared = Some(round.draft(rounds, i, prime, readback, cells, shape_rows)?);
                         snapshots += 1;
                     }
@@ -586,9 +600,9 @@ impl<'a> Binding<'a> {
                             sequence.argument(432, 0, readback.address())
                         };
                         let metadata = readback.sub(first as u64, u64::from(variants) * stride as u64).map_err(invalid)?;
-                        qwen3_5::tensor::embedding(&recipe, spec.program, 1, metadata_bytes / 2, variants,
+                        qwen3_5::tensor::embedding(&recipe, spec.program, 1, (stride / 2) as u32, variants,
                             spec.launch_witness().0[0], (stride / 2) as u32,
-                            if round.verify { column } else { identity()? }, metadata, rounds.metadata.destination(),
+                            if round.verify { column } else { identity()? }, metadata, rounds.metadata.destination,
                             &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, false)).map_err(invalid)?;
                         let source = ARGUMENTS*i + 6 + usize::from(!prime);
                         sequence.argument(216, (1 + source) as u16, arguments[source]).map_err(invalid)?;

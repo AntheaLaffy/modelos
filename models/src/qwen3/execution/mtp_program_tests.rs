@@ -132,6 +132,16 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         let nodes = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).nodes).cast::<Node<'_>>(), 1) };
         assert!(matches!(nodes[0].op, Op::Gpu { .. }));
         assert_eq!(nodes.len(), 1);
+        let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
+        let copies = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).bytes).cast::<CopyOperands>(),
+            Flight::copy_ports(&geometry, batch.len())) };
+        let index_offset = METADATA * 8 + 2 * ROWS * metadata_layout.draft_bytes();
+        let index_source = areas.readback.address() + index_offset as u64;
+        let pages = copies.iter().find(|c| c.source == index_source).unwrap();
+        assert_eq!(pages.bytes, (work.position + target_rows + 1) * 4);
+        let at = base + (areas.readback.address() - preparation_map.virtual_address()) as usize + index_offset;
+        let staged = unsafe { core::slice::from_raw_parts(at as *const u32, pages.bytes as usize / 4) };
+        assert_eq!(staged, &flight.round.assignments[0].slots()[..staged.len()]);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };
         for offset in [0, PRIME_BANK * ROWS * 8, SECOND_BANK * ROWS * 8, COLUMN_BANK * ROWS * 8,
@@ -157,6 +167,9 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
             assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "bound Request state {address:x}");
         }
         let push = unsafe { core::slice::from_raw_parts((base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32, areas.push.bytes() as usize / 4) };
+        assert_eq!(push.windows(4).filter(|w| *w == [(pages.source >> 32) as u32, pages.source as u32,
+            (pages.destination >> 32) as u32, pages.destination as u32]).count(), 1,
+            "both draft passes share one page-list COPY");
         for layer in 0..model.schema().facts().layers {
             if model.schema().layer(layer).unwrap() != qwen3_5::image::Layer::GatedDelta { continue; }
             let (conv, _) = geometry.gdn(model.schema(), layer, whole(&state)).unwrap();

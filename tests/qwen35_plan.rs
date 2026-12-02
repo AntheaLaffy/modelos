@@ -36,7 +36,7 @@ impl Owned {
         Tables {
             query_indptr: &mut self.q,
             kv_indptr: &mut self.kv,
-            indices: &mut self.indices,
+            indices: Some(&mut self.indices),
             last_page: &mut self.last,
             requests: &mut self.requests,
             query_tiles: &mut self.qt,

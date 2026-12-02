@@ -191,8 +191,8 @@ retained through Step drainage. The common-recording host case additionally
 accepts `MODELOS_QWEN35_IMAGE` for the actual sole model disk; its original
 module relocation is real CPU work, with upload/data/tails emulated.
 
-`metadata::Round` extends the common Qwen known-input/Memory validator with
-hybrid operands and the existing FlashInfer plan serializer. `metadata::Port`
+`metadata::Round` writes frozen Work tokens and retained KV assignments directly
+into hybrid operands and the existing FlashInfer tables. `metadata::Port`
 retains coherent source/destination aliases and emits publication in the same
 Program. Its unsafe prepare contract retains all actual reservations/row
 leases and excludes writers through Step drainage. `state::Layout::initialize_rows`
@@ -352,13 +352,12 @@ small CPU value records, with no allocation or state ownership; Work counts,
 slots, initial-state flags and retained table mappings must agree. The staging
 bound covers both recipes, cold clears and padded matrix/head rows.
 
-The coherent metadata port now serializes multi-token Work through the same
-common reservation/Version/token/write-alias validation. It then stages actual
-GDN chunks, initial-state flags and varlen attention tables, filling only
-matrix ID/position padding with zero. Logical query rows and padded physical
-rows remain distinct. All refusals precede architecture writes. Chunk-offset
-CPU aliases require eight-byte alignment, and the same Program publishes the
-whole metadata prefix before state initialization or compute.
+The coherent metadata port writes multi-token Work, GDN chunks, initial-state
+flags and varlen attention tables without an intermediate dense serialization.
+It clears physical token padding and the current launch's validity range;
+unused table capacity is not consumed. Logical query rows and padded physical
+rows remain distinct. Chunk-offset CPU aliases require eight-byte alignment,
+and the same Program publishes metadata before state initialization or compute.
 
 The SAME Rounds/Compiler/Binding selects decode when every Work count is
 one, and parallel prompt when any count exceeds one. The owner's existing
@@ -431,7 +430,10 @@ MTP accepted-state promotion uses the Image's original BF16 index-select,
 including raw 16-bit halves of FP32 recurrent state. Logical columns and
 physical recurrent slots have separate Step indices because their layout
 is different. The retained GPU Program also selects the preceding draft's
-last hidden row. Metadata snapshots and per-Request draft outputs live in the Step slot.
+last hidden row. Each Request publishes its reserved KV indices once for both
+draft passes. Accepted-length variants retain only the changing table prefix;
+the zero source and page list stay shared through the same fence. These rows
+and per-Request draft outputs live in the Step slot.
 The original SGLang VerifyTreeGreedy entry publishes accepted columns on the
 GPU. Original index-select then chooses physical recurrent slots, pending
 inputs, metadata, tokens and hidden rows. One GPU node covers target and all
