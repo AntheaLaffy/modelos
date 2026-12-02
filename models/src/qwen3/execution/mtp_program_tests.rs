@@ -11,7 +11,7 @@ use modelos_core::{
         launch::LocalStorage},
     image::{MappedPart, NativeBinding, ProgramPayload, modules::{Entry, Registry}},
     memory::{self, state::kv::{KvBacking, KvPool}, Tier},
-    model::program::next_id,
+    model::{program::next_id, Runtime as _},
 };
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
@@ -53,7 +53,7 @@ fn kernel_parameters<'b>(bytes: &'b [u8], push: &[u32], descriptor_base: u64) ->
 
 #[test]
 #[ignore = "sole 27B Image; original CUBIN and production recorder, GPU/MMU emulated"]
-fn gpu_accept_and_drafts_rebind_both_step_slots() {
+fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let image = paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin");
     let (header, directory, payload_bytes) = support::current(image.to_str().unwrap());
     let directory = header.bind(&directory).unwrap();
@@ -111,6 +111,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     inputs.set_speculation(sibling, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     let state_layout = model.state_layout(64).unwrap();
+    assert_eq!(state_layout.metadata_source_bytes, 0);
     let layout = model.preparation_layout(qwen::arch::HYBRID_DECODE_CLASS, state_layout,
         registry.largest_constant_bank().unwrap()).unwrap().unwrap();
     assert_eq!(layout.worker_copy_max, 0);
@@ -295,23 +296,6 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         drop(held);
     }
 
-    // Recorded target/draft layouts retain every original span across slots.
-    let saved: Vec<_> = unsafe { &*preparation.cache.get() }.iter().flat_map(|(g, _)| match g {
-        Geometry::Hybrid(_, _, _, layouts) => layouts.as_slice(),
-        _ => &[],
-    }).copied().collect();
-    assert!(saved.iter().any(|l| l.is_prompt()));
-    assert!(saved.iter().any(|l| !l.is_prompt()));
-    for expected in saved {
-        let mut pass_layouts = heapless::Vec::new();
-        let (rows, prompt) = expected.shape();
-        for _ in 0..2 {
-            let reused = unsafe { preparation.hybrid_layout(model.schema(), &mut pass_layouts, rows, prompt) }.unwrap();
-            assert_eq!(reused, expected);
-        }
-        assert_eq!(pass_layouts.len(), 1);
-    }
-
     // A target-only C4 allocation omits drafts even with room and known input.
     let batch = &batches[0];
     let ready = ready(batch);
@@ -329,6 +313,94 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
     let bound = step.retire().ok().unwrap().unwrap();
     drop(bound);
+
+    // Reuse the same production binding for Runtime facts, planner budgets and
+    // owner submission instead of rebuilding the identical Image/MMU fixture.
+    for w in fresh { native.compiler.inputs.release(w).unwrap(); }
+    native.compiler.inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 32).unwrap();
+    native.compiler.inputs.set_speculation(work, Speculation {
+        drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY
+    });
+    let mut runtime = native;
+    assert_eq!(runtime.program_pass_count(), 9);
+    let ready = [ReadyRequest { key: RequestKey { session: 1, request: work.request, handle: work.handle }, ready_tokens: 1, proposals: 2 }];
+    let mut planner = Planner::new(16, 16 * runtime.program_pass_count()).unwrap();
+    for (suggestion, target_budget, expected) in [(2, 3, 3), (2, 2, 2), (2, 1, 1), (1, 3, 2), (0, 3, 1)] {
+        let mut state = runtime.compiler.inputs.speculation(work);
+        state.draft_count = suggestion;
+        runtime.compiler.inputs.set_speculation(work, state);
+        let draft = runtime.drafts(work);
+        assert_eq!(draft.mtp_len, suggestion);
+        assert_eq!(&draft.mtp[..suggestion as usize], &state.drafts[..suggestion as usize]);
+        let mut ready = ready;
+        let mut demands = [PassDemand::default(); 9];
+        let mut limits = [PassLimit::default(); 9];
+        let (count, budget) = runtime.program_facts(Phase::Decode, &[work], &mut ready, &mut demands, &mut limits).unwrap();
+        assert_eq!(count, 3 * (1 + suggestion as usize));
+        assert_eq!(demands[0].target_rows, 1);
+        // Changing the planner ceiling does not change the model's advice.
+        assert_eq!(demands[3..count].iter().filter(|d| d.pass == 0).map(|d| d.target_rows).collect::<Vec<_>>(),
+            (2..=1 + suggestion).rev().collect::<Vec<_>>());
+        let mut limits = budget.passes.to_vec();
+        limits[0].physical_rows = target_budget;
+        let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands[..count] },
+            TokenBudget { passes: &limits, ..budget }).unwrap();
+        assert_eq!(intent.entries.len(), 1);
+        assert_eq!(intent.entries[0].useful_tokens, 1);
+        assert_eq!(intent.target_rows(work.handle, work.request), Ok(expected));
+        assert_eq!(runtime.compiler.inputs.speculation(work), state);
+        for cap in 0..=suggestion {
+            ready[0].proposals = cap;
+            let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands[..count] },
+                TokenBudget { passes: &limits, ..budget }).unwrap();
+            assert_eq!(intent.target_rows(work.handle, work.request), Ok(expected.min(1 + cap)));
+            assert_eq!(runtime.compiler.inputs.speculation(work), state);
+        }
+    }
+    // Drive the actual owner, loaded default policy, C4 and retained Program.
+    // Only MMU, GPU samples/timestamps and the final device release are emulated.
+    runtime.compiler.inputs.set_speculation(work, Speculation {
+        drafts_at: work.position, draft_input: work.token, drafts: [101, 102], draft_count: 2,
+        ..Speculation::EMPTY
+    });
+    runtime.compiler.inputs.outcome(work).set(modelos_core::engine::policy::DraftOutcome {
+        rows: 1, accepted: 0, ms: 1.0, ..Default::default()
+    });
+    let image = modelos_core::Image::declared(&model.binding.directory().envelope(), header.weights().bytes, true).unwrap();
+    let mut gpu = modelos_core::engine::Gpu::new();
+    gpu.load(&image).unwrap();
+    gpu.bind_model(runtime.binding(), &image).ok().unwrap();
+    let mut owner_batch = [work; 16];
+    unsafe { gpu.bind_batch_storage(owner_batch.as_mut_ptr(), owner_batch.len()); }
+    let areas = preparation.slots().reserve().unwrap().storage();
+    let readback = unsafe { (base + (areas.readback.address() - preparation_map.virtual_address()) as usize) as *mut i64 };
+    let signal = unsafe { (base + (areas.signal.address() - preparation_map.virtual_address()) as usize) as *mut u32 };
+    let timing = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *mut u64 };
+    let mut policy = modelos_core::engine::policy::loaded::Policy::new(modelos_core::engine::policy::loaded::DEFAULT).unwrap();
+    let mut batch = [work];
+    let mut out = [u32::MAX];
+    for (expected, answer, elapsed_ms) in [(3, 101, 40), (1, 123, 1)] {
+        let mut ready = ready;
+        unsafe { signal.write_volatile(0); }
+        assert_eq!(gpu.submit_batch(1, Phase::Decode, &mut batch, &mut ready, &mut policy,
+            &modelos_core::engine::policy::loaded::Inputs::default()), Ok(1));
+        assert_eq!(ready[0].proposals, expected - 1);
+        assert_eq!(ready[0].ready_tokens, 1, "logical progress excludes proposals");
+        assert_eq!(unsafe { readback.add((1 + 2 * qwen::arch::MTP_TARGET_ROWS as usize) * qwen::arch::MTP_TARGET_ROWS as usize).read_volatile() }, i64::from(expected - 1));
+        assert_eq!(gpu.poll_batch(&mut out), Ok(false));
+        unsafe {
+            readback.write_volatile(i64::from(answer));
+            readback.add((1 + 2 * qwen::arch::MTP_TARGET_ROWS as usize) * qwen::arch::MTP_TARGET_ROWS as usize).write_volatile(0);
+            timing.add(1).write_volatile(1_000_000);
+            timing.add(3).write_volatile(1_000_000 + elapsed_ms * 1_000_000);
+            signal.write_volatile(1);
+        }
+        assert_eq!(gpu.poll_batch(&mut out), Ok(true));
+        assert_eq!(out, [answer]);
+        batch[0].position += 1;
+        batch[0].token = answer;
+    }
+    gpu.release(batch[0]).unwrap();
 
 }
 

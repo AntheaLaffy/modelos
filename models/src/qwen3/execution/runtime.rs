@@ -380,11 +380,8 @@ impl<'a> Runtime<'a> for Binding<'a> {
             }
         }
     }
+
     fn is_idle(&self) -> bool {
         Binding::is_idle(self)
     }
 }
-
-#[cfg(test)]
-#[path = "mtp_policy_tests.rs"]
-mod tests;

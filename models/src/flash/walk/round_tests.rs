@@ -52,6 +52,12 @@ fn opening_a_round_clears_the_abort_a_failed_walk_raised() {
 
 #[test]
 fn a_landed_swap_moves_its_slot_in_the_residency_table_and_others_stay_pending() {
+    let edge = Pending { layer: 63, incoming: 0xabc, outgoing: 0x123, slot: 0xf_ffff, landed: false };
+    for landed in [false, true] {
+        let edge = Pending { landed, ..edge };
+        assert_eq!(Pending::unpack(edge.pack()), Some(edge));
+    }
+    assert_eq!(Pending::unpack(0), None);
     const EXPERTS: u32 = 4;
     let mut table = [-1i32; 8];
     table[1] = 5; // layer 0: Expert 1 is resident in VRAM slot 5.
