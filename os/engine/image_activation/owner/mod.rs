@@ -29,8 +29,8 @@ const STAGES: [unsafe fn(&mut Owner); 11] = [
 /// order `STAGES` runs them.
 #[derive(Clone, Copy, Default)]
 struct Stages(u32);
-#[derive(Clone, Copy)]
-enum Stage {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stage {
     Image,
     Body,
     Residency,
@@ -56,7 +56,7 @@ impl Stages {
 type Slot<X, E = crate::engine::objects::Error> = Option<core::result::Result<X, (E, Option<X>)>>;
 
 pub(crate) struct Owner {
-    pending_room: Option<(suspended::Site, suspended::Room)>,
+    pending_room: Option<(Stage, suspended::Room)>,
     stages: Stages,
     schedule_table: crate::engine::policy::schedule::Table,
     models: &'static dyn crate::model::activation::Factory,
@@ -123,19 +123,19 @@ pub(crate) struct Owner {
 /// Check and retain the same ordered asks for the first wait and its retry.
 unsafe fn wait_room(
     images: Option<&mut crate::engine::image_activation::Retained>,
-    pending: &mut Option<(suspended::Site, suspended::Room)>,
-    site: suspended::Site,
+    pending: &mut Option<(Stage, suspended::Room)>,
+    stage: Stage,
     records: usize,
     asks: crate::Result<impl Iterator<Item = (crate::memory::Tier, crate::memory::Ask)> + Clone>,
     asker: u64,
 ) -> bool {
     let Ok(asks) = asks else { return false };
-    let peers = (site == suspended::Site::Upload).then_some(asker);
+    let peers = (stage == Stage::UploadStarted).then_some(asker);
     let Ok(admission) = suspended::Admission::query(records, peers, asks.clone()) else { return false };
     if admission == suspended::Admission::Fits { return false; }
     if !admission.reclaim(|tier| images.is_some_and(|images| images.request_room(tier, asker))) {
         if let Ok(room) = suspended::Room::allocations(records, asks) {
-            *pending = Some((site, room));
+            *pending = Some((stage, room));
         }
     }
     true
@@ -470,7 +470,7 @@ impl Owner {
             self.native_resources = wake.resources.map(Ok);
             self.resident_graph = pause.resident_graph;
             self.stages = pause.stages;
-            self.body_admitted = pause.site != suspended::Site::BodyRam;
+            self.body_admitted = pause.stage != Stage::Body;
             if let Some(graph) = wake.graph { self.graph = graph; }
             self.began = pause.began;
             return;
@@ -923,101 +923,36 @@ impl Owner {
             return;
         }
         if let Some(Ok(body)) = self.body.as_mut() {
-            if !body.is_native() && body.failed().is_none() {
-                if body.ram_demand().is_some() {
-                    if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                        suspended::Site::BodyRam, 0,
-                        body.staging_room_asks().map(|asks| asks.into_iter()), body.instance()) {
-                        return;
-                    }
-                    body.admitted(envelope::role_now_ns());
-                }
-                if self.retained_activations.as_mut().is_some_and(|images| {
-                    images.request_graph_aliases(body.instance(), &body.directory())
-                }) {
-                    return;
-                }
-            }
-        }
-        // A catalogue Image's first activation reads its whole native body
-        // into RAM. That need is admitted before the first read, by the rule
-        // a wake's is (`policy::budget::admit_ram`): it starts when it fits,
-        // waits while lower-value RAM is reclaimed for it, held out of the
-        // RAM caches meanwhile (`Retained::hold_activation`), and, when
-        // nothing is reclaimable, the Instance is deferred
-        // (`defer_unread`) instead of waiting out its 120 s admission in
-        // the one pipeline, which no wake could then use (rq1-count-2's
-        // fourth Image, `ROLE_NATIVE_BODY_ERROR code=5 phase=ram_admission`).
-        if !self.body_admitted && self.restoring.is_none() && self.runtime_operation.is_none() {
-            if let Some(Ok(body)) = self.body.as_ref() {
-                if let (Some(need), None) = (body.ram_need(), body.failed()) {
-                    use crate::engine::policy::budget::{admit_ram, RamAdmission};
-                    let instance = body.instance();
-                    let free = crate::platform::objects::free_bytes();
-                    if let Some(images) = self.retained_activations.as_mut() {
-                        images.hold_activation(instance, need);
-                    }
-                    match admit_ram(need, free, || self.retained_activations.as_mut().is_some_and(|r| r.request_room(crate::memory::Tier::Ram, instance))) {
-                        RamAdmission::Start => {}
-                        RamAdmission::Wait => return,
-                        RamAdmission::Refuse => {
-                            self.defer_unread(instance, need, free);
+            if body.failed().is_none() {
+                // Body's idempotent reservation keeps already held backing
+                // out of admission. Both formats suspend the same original
+                // reader and ordered asks only after an allocation refusal.
+                if !self.body_admitted {
+                    match body.reserve_ram() {
+                        Ok(true) => {
+                            body.admitted(envelope::role_now_ns());
+                            self.body_admitted = true;
+                        }
+                        Ok(false) => {
+                            wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                                Stage::Body, 0,
+                                body.staging_room_asks().map(|asks| asks.into_iter()), body.instance());
                             return;
                         }
-                    }
-                    if let Some(Ok(body)) = self.body.as_mut() {
-                        body.admitted(envelope::role_now_ns());
-                    }
-                }
-            }
-            if let Some(Ok(body)) = self.body.as_ref() {
-                self.body_admitted = !body.is_native();
-            }
-        }
-        // Admit the actual native backing geometry before the first disk
-        // read, for a cold wake as well as a first activation. A query/hold
-        // alone cannot keep another Instance's growth out of those extents.
-        if !self.body_admitted {
-            let admission = match self.body.as_mut() {
-                Some(Ok(body)) if body.is_native() => Some((
-                    body.instance(),
-                    body.ram_need().unwrap_or(0),
-                    body.reserve_native_ram(),
-                )),
-                _ => None,
-            };
-            if let Some((instance, need, admission)) = admission {
-                match admission {
-                    Ok(true) => {
-                        if let Some(Ok(body)) = self.body.as_mut() {
-                            body.admitted(envelope::role_now_ns());
-                        }
-                        self.body_admitted = true;
-                    }
-                    Ok(false) => {
-                        if !self.retained_activations.as_mut().is_some_and(|r| r.request_room(crate::memory::Tier::Ram, instance)) {
-                            let free = crate::platform::objects::free_bytes();
-                            if let Some(images) = self.retained_activations.as_mut() {
-                                images.refusal(b"ROLE_RAM_REFUSED native_staging instance=", instance, need, free);
-                            }
-                            if self.restoring.is_some() || self.runtime_operation.is_none() {
-                                self.defer_unread(instance, need, free);
-                            } else {
-                                // Nothing was read: retain this same Body and
-                                // control operation in the ordinary room queue.
-                                self.pending_room = self.body.as_ref().unwrap().as_ref().ok().unwrap()
-                                    .staging_room_asks().and_then(|asks| suspended::Room::allocations(0, asks))
-                                    .ok().map(|room| (suspended::Site::BodyRam, room));
-                            }
-                        }
-                        return;
-                    }
-                    Err(error) => {
-                        if let Some(Ok(body)) = self.body.take() {
+                        Err(error) => {
+                            let Some(Ok(body)) = self.body.take() else { unreachable!() };
                             self.body = Some(Err((error, body)));
                         }
                     }
                 }
+            }
+        }
+        if let Some(Ok(body)) = self.body.as_ref() {
+            if !body.is_native() && body.failed().is_none()
+                && self.retained_activations.as_mut().is_some_and(|images| {
+                    images.request_graph_aliases(body.instance(), &body.directory())
+                }) {
+                return;
             }
         }
         let Some(result) = self.body.as_mut() else {
@@ -1085,114 +1020,6 @@ impl Owner {
         }
     }
 
-    /// An activation or a cold wake whose RAM nothing reclaimable can
-    /// provide, before its first read: its body gives its reader back to
-    /// the Image and the Instance is held as a fully evicted one with its
-    /// need as its hold (`Retained::keep`). A wake's placement is withdrawn
-    /// (`refuse_wake`) and keeps its channel and grown capacity; a first
-    /// activation is deferred (`Retained` with nothing placed) and the
-    /// catalogue goes on. Its next request wakes it through the one pipeline
-    /// once RAM frees. One `ROLE_RAM_REFUSED` line names it; a refusal
-    /// before the body was given back leaves the activation waiting.
-    unsafe fn defer_unread(&mut self, instance: u64, need: u64, free: u64) {
-        let wake = self.restoring;
-        let deferred = (|| -> crate::Result<()> {
-            let registered = super::super::owner::registry::get(instance)?;
-            if wake.is_none()
-                && (registered.state() != crate::InstanceState::Activating
-                    || registered.holds_requests())
-            {
-                return Err(crate::Error::State);
-            }
-            let source = self.current_source.ok_or(crate::Error::State)?;
-            self.retained_activations
-                .as_mut()
-                .ok_or(crate::Error::State)?
-                .reserve()?;
-            let mut body = match self.body.take() {
-                Some(Ok(body)) => body,
-                other => {
-                    self.body = other;
-                    return Err(crate::Error::State);
-                }
-            };
-            // Nothing was read: only its read table goes, then the reader.
-            let next = match body.next_step_id() {
-                Ok(next) => next.max(self.next_activation_step),
-                Err(error) => {
-                    self.body = Some(Ok(body));
-                    return Err(error);
-                }
-            };
-            match body.retire() {
-                Ok(true) => {}
-                Ok(false) => {
-                    self.body = Some(Ok(body));
-                    return Err(crate::Error::State);
-                }
-                Err(error) => {
-                    self.body = Some(Ok(body));
-                    return Err(error);
-                }
-            }
-            let (disk, next) = body.into_parts(next);
-            let Some(Ok(image)) = self.native_image.as_mut() else {
-                return Err(crate::Error::State);
-            };
-            image.return_parts(disk, next);
-            self.next_activation_step = next;
-            match wake {
-                Some(_) => registered.refuse_wake(),
-                None => {
-                    registered.state = crate::InstanceState::Retained;
-                    registered.placement_weights(0, 0)?
-                }
-            }
-            let Some(Ok(image)) = self.native_image.take() else {
-                return Err(crate::Error::State);
-            };
-            let images = self
-                .retained_activations
-                .as_mut()
-                .ok_or(crate::Error::State)?;
-            images.keep(
-                image,
-                source,
-                instance,
-                need,
-                next,
-                (None, None, None),
-                self.restore_channel.take(),
-                self.restore_growth.take(),
-                if wake.is_some() { self.restore_tokens } else { 0 },
-            );
-            let _ = images.refusal(b"ROLE_RAM_REFUSED activation instance=", instance, need, free);
-            if wake.is_some() {
-                self.restoring = None;
-                self.restore_failed = false;
-                self.current_source = None;
-                self.reset_image_stages();
-                return Ok(());
-            }
-            self.start_next_image(self.next_activation_step + 1)?;
-            if !self.native_catalogue_done {
-                self.reset_image_stages();
-            }
-            Ok(())
-        })();
-        if let Err(code) = deferred {
-            let named = self
-                .retained_activations
-                .as_mut()
-                .is_some_and(|images| images.refusal(b"ROLE_RAM_REFUSED activation_kept instance=", instance, need, free));
-            if named {
-                crate::log::note(b"ROLE_IMAGE activation_defer_refused code=", &[
-                    (b"", code as u64),
-                ]);
-            }
-        }
-    }
-
     unsafe fn native_upload_start(&mut self) {
         if !self.stages.has(Stage::UploadStarted) {
             if let (Some(Ok(body)), Some(Ok(space)), Some(Ok(channels))) = (
@@ -1218,7 +1045,7 @@ impl Owner {
                 }
                 if body.is_native() && wait_room(
                     self.retained_activations.as_mut(), &mut self.pending_room,
-                    suspended::Site::Upload, 2,
+                    Stage::UploadStarted, 2,
                     image::activation::upload::Upload::room_asks(body).map(|asks| asks.into_iter()),
                     body.instance(),
                 ) {
@@ -1295,7 +1122,7 @@ impl Owner {
                         Ok(false) => {
                             if let Some(tier) = upload.map_waiting() {
                                 if !self.retained_activations.as_mut().is_some_and(|images| images.request_room(tier, body.instance())) {
-                                    self.pending_room = Some((suspended::Site::Map, suspended::Room::changed(tier)));
+                                    self.pending_room = Some((Stage::Uploaded, suspended::Room::changed(tier)));
                                 }
                             }
                         }
@@ -1386,7 +1213,7 @@ impl Owner {
         } else {
             image::activation::code::Code::new(body, tensors, space, self.models,
                 |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                    suspended::Site::Code, 0, Ok(asks.iter().copied()), body.instance()))
+                    Stage::CodeStarted, 0, Ok(asks.iter().copied()), body.instance()))
         };
         if let Ok(None) = result {
             return;
@@ -1450,7 +1277,7 @@ impl Owner {
             ) {
                 (Some(Ok(code)), Some(Ok(resources)), Some(Ok(space))) => {
                     if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                        suspended::Site::Restore, 0, resources.restore_room_requests(), code.instance()) {
+                        Stage::ResourcesStarted, 0, resources.restore_room_requests(), code.instance()) {
                         return;
                     }
                     self.stages.set(Stage::ResourcesStarted);
@@ -1486,7 +1313,7 @@ impl Owner {
                     pending,
                     &mut self.restore_growth,
                     |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                        suspended::Site::Resources, 0,
+                        Stage::ResourcesStarted, 0,
                         Ok(asks.room_asks(crate::memory::Tier::Ram)
                             .chain(asks.room_asks(crate::memory::Tier::Vram))), instance),
                 );
@@ -1522,7 +1349,7 @@ impl Owner {
                         Ok(false) => {
                             if let Some(tier) = resources.map_waiting() {
                                 if !self.retained_activations.as_mut().is_some_and(|images| images.request_room(tier, resources.instance())) {
-                                    self.pending_room = Some((suspended::Site::Map, suspended::Room::changed(tier)));
+                                    self.pending_room = Some((Stage::Resourced, suspended::Room::changed(tier)));
                                 }
                             }
                         }
@@ -1554,7 +1381,7 @@ impl Owner {
             {
                 if resources.completed_step().is_ok() {
                     if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                        suspended::Site::Acceptance, suspended::ACCEPTANCE_RECORDS,
+                        Stage::AcceptanceStarted, suspended::ACCEPTANCE_RECORDS,
                         image::activation::acceptance::Acceptance::room_requests(resources), resources.instance()) {
                         return;
                     }
@@ -1940,7 +1767,8 @@ mod cold_tests {
 
     #[test]
     fn a_runtime_copy_wait_keeps_its_control_operation_while_another_image_wakes() {
-        use super::suspended::{Room, Site};
+        use super::suspended::Room;
+        use super::Stage as WaitStage;
         use crate::engine::owner::{
             loading::{Queue, State},
             registry,
@@ -1966,11 +1794,11 @@ mod cold_tests {
             };
             queue.publish(2797, 17, b"runtime-image").unwrap();
             for site in [
-                Site::BodyRam,
-                Site::Upload,
-                Site::Code,
-                Site::Resources,
-                Site::Acceptance,
+                WaitStage::Body,
+                WaitStage::UploadStarted,
+                WaitStage::CodeStarted,
+                WaitStage::ResourcesStarted,
+                WaitStage::AcceptanceStarted,
             ] {
                 let op = queue
                     .copy_configured(
@@ -2004,16 +1832,16 @@ mod cold_tests {
                 owner.current_source = Some(2797);
                 owner.runtime_operation = Some(op.operation);
                 owner.stages.set(super::Stage::Image);
-                if site != Site::BodyRam {
+                if site != WaitStage::Body {
                     owner.stages.set(super::Stage::Body);
                 }
-                owner.body_admitted = site != Site::BodyRam;
+                owner.body_admitted = site != WaitStage::Body;
                 owner.retained_activations =
                     Some(super::super::Retained::evicted_fixture(vec![small]));
                 let filler =
                     crate::memory::MemoryRegion::allocate(4, 32 << 20, 4096).unwrap();
                 assert!(owner
-                    .suspend_native(
+                    .suspend(
                         Room::allocations(0, [(Tier::Ram, Ask::from((48 << 20, 4096)))]).unwrap(),
                         site
                     )
@@ -2072,8 +1900,8 @@ mod cold_tests {
                     owner.restoring, None,
                     "the copy keeps its original first-binding path"
                 );
-                assert_eq!(owner.body_admitted, site != Site::BodyRam);
-                assert_eq!(owner.stages.has(super::Stage::Body), site != Site::BodyRam);
+                assert_eq!(owner.body_admitted, site != WaitStage::Body);
+                assert_eq!(owner.stages.has(super::Stage::Body), site != WaitStage::Body);
                 assert!(owner.completed_creation().is_none());
                 assert_eq!(queue.get(op.operation).unwrap().status, 0);
                 assert_eq!(
@@ -2088,6 +1916,109 @@ mod cold_tests {
         }
     }
     #[test]
+    fn cold_body_ram_waits_keep_the_original_read_table_and_wake_ticket() {
+        mod paths {
+            extern crate std;
+            include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/support/paths.rs"));
+        }
+        use crate::engine::owner::registry;
+        use crate::memory::{Kind, Range, Tier};
+        use std::io::{Read, Seek, SeekFrom};
+        for stage in [Stage::Registered, Stage::Waking] {
+            unsafe {
+                let _host = crate::platform::objects::HostPool::new(64 << 20);
+                let mut entries = Entries(vec![]);
+                let mut file = std::fs::File::open(paths::present(paths::native_image("8b"))).unwrap();
+                let disk_bytes = file.metadata().unwrap().len();
+                let mut page = [0; 4096];
+                file.read_exact(&mut page).unwrap();
+                let header = crate::image::NativeHeader::parse(&page, disk_bytes).unwrap();
+                let span = header.directory();
+                let mut bytes = vec![0; span.bytes as usize];
+                file.seek(SeekFrom::Start(span.offset)).unwrap();
+                file.read_exact(&mut bytes).unwrap();
+                let directory = header.bind(Box::leak(bytes.into_boxed_slice())).unwrap();
+                let (source, neighbour) = crate::platform::objects::with_memory(|memory| {
+                    memory.add_range(Tier::Disk, Range { address: 0, bytes: disk_bytes }).unwrap();
+                    let disk = memory.allocate(Kind::Tensor, Tier::Disk, disk_bytes, 512).unwrap();
+                    // Host substitute for physical RAM. No disk Move is posted
+                    // and no tensor bytes in this range are accessed.
+                    memory.add_range(Tier::Ram, Range { address: 1 << 40, bytes: 32 << 30 }).unwrap();
+                    let neighbour = memory.allocate(Kind::Tensor, Tier::Ram, 32 << 30, 2 << 20).unwrap();
+                    (Box::into_raw(Box::new(memory.pin(disk).unwrap())), neighbour)
+                });
+                let mut big = fixture(3031, 32768, &mut entries, stage);
+                let id = big.instance;
+                let small = wake(3032, 8192, &mut entries);
+                let small_id = small.instance;
+                let request = registry::get(id).unwrap().placement_request();
+                let body = match image::activation::body::Body::new(image::activation::Parts {
+                    disk: crate::disk::weights::SourceDisk::without_io_fixture(disk_bytes),
+                    source: &*source,
+                    directory: image::activation::ParsedParts::Native(header, directory),
+                    next_step: big.next,
+                    instance: id,
+                }, 10) {
+                    Ok(body) => body,
+                    Err((error, _)) => panic!("original read table must fit: {error:?}"),
+                };
+                let programs = body.programs().unwrap().list.as_ptr();
+                let cursor = body.next_step_id().unwrap();
+                big.body = Some(body);
+                let channel = big.channel.as_ref().unwrap().id;
+                let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+                owner.native_catalogue_done = true;
+                owner.retained_activations = Some(super::super::Retained::evicted_fixture(vec![small]));
+                owner.resume_wake(big);
+                if stage == Stage::Registered { owner.restoring = None; }
+                owner.body_step();
+                assert!(!owner.body_admitted);
+                assert!(matches!(owner.pending_room, Some((super::Stage::Body, _))));
+                assert!(owner.yield_room().unwrap());
+                let saved = owner.retained_activations.as_ref().unwrap().suspended_wake(id).unwrap();
+                assert_eq!(saved.body.as_ref().unwrap().programs().unwrap().list.as_ptr(), programs);
+                assert_eq!(saved.body.as_ref().unwrap().next_step_id().unwrap(), cursor);
+                assert_eq!(registry::get(id).unwrap().placement_request(), request);
+                assert!(!saved.wakeable());
+                assert!(crate::engine::image_activation::service_creation(&mut owner));
+                assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(), Some(small_id));
+                let other = owner.native_image.take();
+                let other_channel = owner.restore_channel.take();
+                owner.body = None;
+                owner.restoring = None;
+                owner.reset_image_stages();
+                crate::platform::objects::with_memory(|memory| memory.free(neighbour)).unwrap();
+                assert!(crate::engine::image_activation::service_creation(&mut owner));
+                assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(), Some(id));
+                assert!(!owner.body_admitted);
+                assert_eq!(owner.restore_channel.as_ref().unwrap().id, channel);
+                assert_eq!(owner.restore_tokens, 32768);
+                assert_eq!(registry::get(id).unwrap().placement_request(), request);
+                let body = owner.body.as_mut().unwrap().as_mut().ok().unwrap();
+                assert_eq!(body.programs().unwrap().list.as_ptr(), programs);
+                assert_eq!(body.next_step_id().unwrap(), cursor);
+                assert!(!body.disk_in_flight());
+                assert!(body.reserve_ram().unwrap());
+                let held = crate::platform::objects::with_memory(|memory| (memory.stats(Tier::Ram), memory.occupancy()));
+                // A fast wake asks for no second set of the held pieces,
+                // even when another allocation consumes the remaining RAM.
+                let peer = crate::platform::objects::with_memory(|memory| {
+                    memory.allocate(Kind::Tensor, Tier::Ram, memory.stats(Tier::Ram).largest_free, 4096)
+                }).unwrap();
+                assert!(body.reserve_ram().unwrap());
+                crate::platform::objects::with_memory(|memory| memory.free(peer)).unwrap();
+                assert_eq!(crate::platform::objects::with_memory(|memory| (memory.stats(Tier::Ram), memory.occupancy())), held);
+                while !body.retire().unwrap() {}
+                drop(owner);
+                drop(other);
+                drop(other_channel);
+                drop(entries);
+                crate::platform::objects::with_memory(|memory| memory.unpin(*Box::from_raw(source))).unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn suspended_activations_resume_their_original_ticket_and_reader_after_room_returns() {
         unsafe {
             suspended_geometry(Stage::Registered, 3001);
@@ -2101,7 +2032,8 @@ mod cold_tests {
     }
 
     unsafe fn suspended_geometry(stage: Stage, source: u64) {
-        use super::suspended::{Room, Site};
+        use super::suspended::Room;
+        use super::Stage as WaitStage;
         use crate::engine::owner::registry;
         use crate::memory::{Ask, Kind, Range, Tier};
         let _pool = crate::platform::objects::HostPool::new(64 << 20);
@@ -2153,9 +2085,9 @@ mod cold_tests {
         owner.body_admitted = true;
         let asks = [(Tier::Vram, Ask::kv(WEIGHTS, 2 << 20))];
         assert!(owner
-            .suspend_native(
+            .suspend(
                 Room::allocations(2, asks).unwrap(),
-                Site::Upload
+                WaitStage::UploadStarted
             )
             .unwrap());
         assert!(matches!(
@@ -2204,9 +2136,9 @@ mod cold_tests {
         // then release exactly the neighbour's charged object as retirement
         // does after a real park fence. No fixture invents that GPU fence.
         assert!(owner
-            .suspend_native(
+            .suspend(
                 Room::allocations(0, [(Tier::Vram, Ask::kv(64 << 30, 2 << 20))]).unwrap(),
-                Site::Resources
+                WaitStage::ResourcesStarted
             )
             .unwrap());
         crate::platform::objects::with_memory(|m| m.free(neighbour).unwrap());

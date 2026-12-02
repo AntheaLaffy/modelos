@@ -210,21 +210,18 @@ impl Body {
         let backing = (transfer + alignment - 1) & !(alignment - 1);
         (leading, transfer, backing, alignment)
     }
-    /// The RAM a native body reads its Image into: every staging piece's
-    /// backing (`staging`), as its reads allocate them. `None` for a graph
-    /// body, whose arenas its directory sizes.
-    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
-    pub(crate) fn ram_need(&self) -> Option<u64> {
-        Self::native_staging_asks(self.bag_header?)
-            .try_fold(0u64, |need, ask| need.checked_add(ask.ok()?.0))
-    }
-    /// Reserve the original native staging geometry before accepting I/O.
+    /// Reserve this Body's original staging geometry before accepting I/O.
     /// A byte-only hold does not protect aligned extents or Object records.
     /// On refusal, every unposted backing goes back; an existing read's
     /// targets are never replaced or released by this admission.
-    pub(crate) unsafe fn reserve_native_ram(&mut self) -> Result<bool> {
-        if !self.is_native()
-            || self.prepared != 0
+    pub(crate) unsafe fn reserve_ram(&mut self) -> Result<bool> {
+        if let Some(directory) = self.directory {
+            if self.waiting_ram.is_some() {
+                self.prepare(&directory)?;
+            }
+            return Ok(self.waiting_ram.is_none());
+        }
+        if self.prepared != 0
             || self.step.is_some()
             || !self.reserved_ram.is_empty()
         {
@@ -324,9 +321,8 @@ impl Body {
         *waiting = None;
         Ok(true)
     }
-    /// The RAM budget admitted this body's whole need before its first read
-    /// (`policy::budget::admit_ram`): its admission deadline counts from
-    /// here, not from the wait before it.
+    /// The original staging geometry is reserved before the first read;
+    /// count its deadline from that boundary, after the RAM wait.
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
     pub(crate) fn admitted(&mut self, now: u64) {
         if self.prepared == 0 && self.step.is_none() {
@@ -405,7 +401,7 @@ impl Body {
             return Ok(true);
         }
         // Admission has posted no read and owns no read table yet. The
-        // owner reclaims/reserves via reserve_native_ram before its watchdog
+        // owner reclaims/reserves via reserve_ram before its watchdog
         // starts (admitted resets started at that boundary).
         if self.is_native() && self.metadata.is_none() && self.waiting_ram.is_some() {
             return Ok(false);
@@ -2373,7 +2369,7 @@ mod metadata_admission_tests {
             assert_eq!(body.source.object(), source_id);
             assert_eq!(body.instance(), 2);
             assert!(body.waiting_ram.is_some());
-            assert!(!body.reserve_native_ram().unwrap());
+            assert!(!body.reserve_ram().unwrap());
             let asks = body.staging_room_asks().unwrap();
             assert_eq!(
                 asks.len(),
@@ -2402,7 +2398,7 @@ mod metadata_admission_tests {
             let peer = peers.pop().unwrap();
             objects::with_memory(|m| m.free(peer)).unwrap();
             assert!(
-                !body.reserve_native_ram().unwrap(),
+                !body.reserve_ram().unwrap(),
                 "this small host fixture still cannot stage the real 16GB model"
             );
             let metadata = body.metadata.as_ref().unwrap();

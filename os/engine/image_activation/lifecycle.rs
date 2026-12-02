@@ -227,10 +227,9 @@ impl Resident {
             ..Self::deferred(image, 0, instance, 0, 0)
         }
     }
-    /// A first activation the RAM budget could not admit, held as a fully
-    /// evicted Image is: its Image with the reader returned, no stage, no
-    /// channel (`unbound`), and `need`, the RAM its body reads into, held
-    /// back for its wake (`Retained::write_holds`).
+    /// Start an owner over its original Image, with no stage or channel.
+    /// A pressure eviction supplies the RAM held for its wake; a quiet
+    /// admission suspension fills in the stages it already owns.
     pub(crate) fn deferred(image: Activation, source: u64, instance: u64, need: u64, next: u64) -> Self {
         Self {
             image,
@@ -1012,9 +1011,8 @@ impl Retained {
     /// Hold an Image whose activation or wake stopped as a fully evicted
     /// one: the stages it took retire in its own passes (`evict_ram`), its
     /// channel and grown capacity stay for its wake, and `need` is the RAM
-    /// held back for that wake (`write_holds`). A first activation the RAM
-    /// budget deferred and a cold wake returned before its first read keep
-    /// no stage; a failed or refused wake keeps the partial ones it built.
+    /// held back for that wake (`write_holds`). A failed or refused wake
+    /// keeps the partial stages it built.
     /// `reserve` came first, so this cannot fail.
     pub(crate) fn keep(
         &mut self,
@@ -1082,21 +1080,9 @@ impl Retained {
         );
         true
     }
-    /// Room for one more owner, asked before a first activation is deferred
-    /// so the deferral cannot fail once its body is given back.
+    /// Reserve the retained slot before releasing any pipeline handle.
     pub(crate) fn reserve(&mut self) -> Result<()> {
         self.slots.try_reserve(1).map_err(|_| Error::Capacity)
-    }
-    /// Hold `need`, the RAM a first activation's body reads into, out of the
-    /// RAM caches while its admission waits and its body reads, as a wake's
-    /// is (`write_holds`), until it returns here (`push`, `keep`).
-    pub(crate) fn hold_activation(&mut self, instance: u64, need: u64) {
-        if need != 0
-            && !self.waking.iter().any(|&(id, _)| id == instance)
-            && self.waking.try_reserve(1).is_ok()
-        {
-            self.waking.push((instance, need));
-        }
     }
     /// The VRAM share table (experiments.md RQ1, `policy::budget::divide`):
     /// the device's VRAM divided among the Instances whose state is active
@@ -1575,7 +1561,7 @@ impl Retained {
         let Some(pause) = wake.suspended.as_ref() else {
             return false;
         };
-        let peers = (pause.site == super::owner::suspended::Site::Upload).then_some(head.instance);
+        let peers = (pause.stage == super::owner::Stage::UploadStarted).then_some(head.instance);
         let Ok(super::owner::suspended::Admission::Reclaim(tier)) = pause.room.admission(peers) else {
             return false;
         };

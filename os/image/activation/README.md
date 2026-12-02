@@ -39,11 +39,21 @@ owners directly into Resident before the same owner advances the catalogue.
 Code and Resources borrow Body's Step and Mover directly for node submission;
 the retained lifecycle maps and publishes the model's RamTier directly. Room
 readiness belongs to the saved allocation plan across suspension and wake.
+The pending wait and Suspension name the same Stage that drives the pipeline;
+there is no second set of wait-site identities.
 Engine boot
 retains disk/System/GPU startup and passes their original ports into it. The
 callback runs every stage each pass in dependency order (`f0babd42`), so a
 stage whose input the one before it just finished starts in the same pass;
 completion is the fenced activation Step id the Instance receives.
+
+Body RAM admission uses the same ordered Room plan for both formats, including
+catalogue activation and cold wake. A shortage suspends the original Body,
+reader, read-table frame, channel and placement ticket in Resident; another
+fitting Image may proceed. No byte-only admission or pre-read reader return
+creates a second deferred activation. Native staging reserves the exact pieces
+before the first disk read and channel handoff; graph arenas retain their
+largest-first order.
 
 Native activation asks for room using the upload's actual aligned weight and
 rotary extents before consuming its channel. On RAM refusal or insufficient

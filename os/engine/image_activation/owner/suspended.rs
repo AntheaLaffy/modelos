@@ -46,16 +46,6 @@ impl Admission {
 /// Acceptance's prepare also takes metadata, descriptor source and
 /// push/signal RAM records before its two VRAM arenas.
 pub(crate) const ACCEPTANCE_RECORDS: usize = 3;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Site {
-    Upload,
-    Code,
-    Resources,
-    Restore,
-    Map,
-    Acceptance,
-    BodyRam,
-}
 /// Code cubins are inspected once to retain the exact allocation asks, never
 /// parsed again by the retained-owner poll while a neighbour parks.
 pub(crate) enum Room {
@@ -111,7 +101,7 @@ impl Room {
     }
 }
 pub(crate) struct Suspension {
-    pub(crate) site: Site,
+    pub(crate) stage: Stage,
     pub(crate) initial: bool,
     pub(crate) operation: Option<u64>,
     pub(super) stages: super::Stages,
@@ -123,10 +113,10 @@ impl Owner {
     /// Called only after all stage borrows end. Real accepted I/O must drain
     /// in the original pipeline; a wait never cancels or rebases its Step.
     pub(super) unsafe fn yield_room(&mut self) -> Result<bool> {
-        let Some((site, room)) = self.pending_room.take() else {
+        let Some((stage, room)) = self.pending_room.take() else {
             return Ok(false);
         };
-        if (!self.stages.has(Stage::Body) && site != Site::BodyRam) || self.native_acceptance.is_some() {
+        if (!self.stages.has(Stage::Body) && stage != Stage::Body) || self.native_acceptance.is_some() {
             return Ok(false);
         }
         let Some(Ok(body)) = self.body.as_ref() else {
@@ -148,17 +138,17 @@ impl Owner {
         {
             return Ok(false);
         }
-        self.suspend_native(room, site)
+        self.suspend(room, stage)
     }
-    pub(super) unsafe fn suspend_native(
+    pub(super) unsafe fn suspend(
         &mut self,
         room: Room,
-        site: Site,
+        stage: Stage,
     ) -> Result<bool> {
         // A graph past residency owns the same quiet Code/Resources waits
         // as a native Image. Keep its original mappings and program frame
         // while the common pipeline wakes the neighbour holding its room.
-        let graph_body_ram = self.graph_body() && site == Site::BodyRam
+        let graph_body_ram = self.graph_body() && stage == Stage::Body
             && !self.stages.has(Stage::Residency) && self.graph.residency.is_none()
             && self.graph.memory.is_empty();
         if self.graph_body() && !graph_body_ram
@@ -179,7 +169,7 @@ impl Owner {
             crate::engine::owner::registry::get(instance)?.state = crate::InstanceState::Retained;
         }
         let pause = Suspension {
-            site,
+            stage,
             initial,
             operation: self.runtime_operation.take(),
             stages: self.stages,
@@ -232,7 +222,7 @@ mod tests {
 
     #[test]
     fn a_first_wait_and_its_saved_retry_use_the_same_room_and_record_count() {
-        for site in [Site::Resources, Site::Code, Site::Upload] {
+        for stage in [Stage::ResourcesStarted, Stage::CodeStarted, Stage::UploadStarted] {
             unsafe {
                 let _pool = crate::platform::objects::HostPool::new(16 << 20);
                 let filler = crate::memory::MemoryRegion::allocate(4, 8 << 20, 4096).unwrap();
@@ -240,21 +230,21 @@ mod tests {
                 let mut retained = crate::engine::image_activation::Retained::evicted_fixture(Vec::new());
                 let mut pending = None;
                 assert!(super::super::wait_room(Some(&mut retained), &mut pending,
-                    site, 3, Ok(asks.into_iter()), 1));
-                let (saved_site, room) = pending.take().unwrap();
-                assert_eq!(saved_site, site);
+                    stage, 3, Ok(asks.into_iter()), 1));
+                let (saved_stage, room) = pending.take().unwrap();
+                assert_eq!(saved_stage, stage);
                 assert_eq!(room.admission(None).unwrap(), Admission::Reclaim(Tier::Ram));
                 let Room::Allocations { records, asks: saved } = &room else { panic!("saved asks") };
                 assert_eq!(*records, 3);
                 assert_eq!(saved, &asks);
-                if site == Site::Upload {
+                if stage == Stage::UploadStarted {
                     assert_eq!(room.admission(Some(1)).unwrap(),
                         Admission::query(3, Some(1), asks.into_iter()).unwrap());
                 }
                 filler.retire().ok().unwrap();
                 assert_eq!(room.admission(None).unwrap(), Admission::Fits);
                 assert!(!super::super::wait_room(Some(&mut retained), &mut pending,
-                    site, 3, Ok(asks.into_iter()), 1));
+                    stage, 3, Ok(asks.into_iter()), 1));
                 assert!(pending.is_none());
             }
         }
