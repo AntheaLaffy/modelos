@@ -48,7 +48,7 @@ from models.flash.live import native
 geometry=json.loads(sys.argv[1]);encode=flash_image.directory
 def configured(**fields):
  fields['context']=32768
- fields['live']=native(geometry,['--max-context','32768','--batch','2'],cache_blob=int(sys.argv[2]))
+ fields['live']=native(geometry,['--max-context','32768','--batch','2','--spec','4','--suffix-draft','0'],cache_blob=int(sys.argv[2]))
  return encode(**fields)
 prompt=sys.stdin.buffer.read()
 with patch.object(flash_image,'directory',configured):

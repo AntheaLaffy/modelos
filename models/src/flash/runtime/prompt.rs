@@ -180,7 +180,7 @@ impl<'a> FlashSlot<'a> {
         let plan = if prompt {
             None
         } else {
-            Some(self.native_row_plan(batch, solo)?.ok_or(Error::Capacity)?)
+            Some(self.native_row_plan(batch, solo, self.planned_rows)?.ok_or(Error::Capacity)?)
         };
         let started = now_ns();
         let work = plan.as_ref().map_or(batch[0], |p| p.first().work);

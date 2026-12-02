@@ -149,9 +149,10 @@ pub trait Runtime<'a> {
     fn shape(&self) -> crate::engine::policy::Shape {
         crate::engine::policy::Shape::OPEN
     }
-    /// The round the `batch` hook planned for the next Step; a model with
-    /// one kind of round ignores it.
-    fn plan_round(&mut self, _round: crate::engine::policy::StepRound) {}
+    /// Freeze the common planner's round and physical row allocation before
+    /// preparing the Step. Models with no incremental peers consume it in
+    /// `prepare_program_step` instead.
+    fn plan_round(&mut self, _plan: BatchIntent<'_>) {}
     /// The placement table the Instance's policy writes, for a model that
     /// owns a cache. A model with no cache ignores it.
     fn set_placement(&mut self, _table: crate::engine::policy::abi::Placement) {}

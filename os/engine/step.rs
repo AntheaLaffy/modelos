@@ -617,7 +617,7 @@ impl<'a> Gpu<'a> {
         let previous_serial = self.serial;
         self.serial += 1;
         let plan = self.program_planner.as_ref().map(|planner| planner.intent()).transpose()?;
-        if let Some(intent) = plan { native.plan_round(intent.round); }
+        if let Some(intent) = plan { native.plan_round(intent); }
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
         if let Some(intent) = &plan {
             for ((row, source), entry) in rows.iter_mut().zip(work).zip(intent.entries) {

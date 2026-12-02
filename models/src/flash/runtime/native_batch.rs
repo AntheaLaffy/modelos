@@ -46,6 +46,7 @@ impl<'a> FlashSlot<'a> {
         &self,
         batch: &[Work],
         solo: bool,
+        target_rows: u32,
     ) -> Result<Option<NativeBatch>> {
         if batch.is_empty()
             || batch.len() > MAX_REQUESTS
@@ -90,7 +91,7 @@ impl<'a> FlashSlot<'a> {
                 plan.answers[index] = *r.prompt.get(needed as usize).ok_or(Error::State)?;
                 continue;
             }
-            let mut rows = if known { work.count } else { 1 };
+            let rows = if known { work.count } else if solo { target_rows } else { 1 };
             let bank = if let Some(bank) = r.bank {
                 bank
             } else {
@@ -110,26 +111,12 @@ impl<'a> FlashSlot<'a> {
                 && u64::from(work.position) + 2 * MAX_WINDOW as u64
                     <= self.model().image().description().context
             {
-                let drafts = self.model().live().draft.max_drafts as usize;
-                if drafts >= capacity as usize
-                    || drafts > frame.layout().mtp.map_or(0, |mtp| mtp.outputs) as usize
-                {
-                    return Err(Error::Invalid);
-                }
-                plan.drafts = drafts as u32;
-                if r.draft_count == drafts && r.drafts_at == work.position {
-                    rows += drafts as u32;
-                }
-                self.lookup.filter(|l| {
-                    l.request == request && l.at == work.position && l.count < capacity as usize
-                })
+                plan.drafts = self.model().live().draft.max_drafts;
+                self.lookup.filter(|l| l.request == request && l.at == work.position && rows > 1)
             } else {
                 None
             };
-            if let Some(lookup) = lookup {
-                rows = 1 + lookup.count as u32;
-                plan.lookup = Some(lookup.matched);
-            }
+            plan.lookup = lookup.map(|l| l.matched);
             let end = work.position.checked_add(rows).ok_or(Error::Capacity)?;
             if solo && known && end as usize > r.count {
                 return Ok(None);

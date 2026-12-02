@@ -148,6 +148,7 @@ pub(crate) struct FlashSlot<'a> {
     lookup: Option<Lookup>,
     /// The round the `batch` hook planned for the Step being built.
     planned: modelos_core::engine::policy::StepRound,
+    planned_rows: u32,
     prefill: bool,
     /// One-Request windows retired, over which the placement policy's
     /// `PcieAuto` reads the CPU pool's rate.
@@ -345,6 +346,7 @@ impl<'a> FlashSlot<'a> {
             draft_outcome: None,
             lookup: None,
             planned: modelos_core::engine::policy::StepRound::Window,
+            planned_rows: 1,
             prefill: false,
             alone_windows: 0,
             cpu,
@@ -739,8 +741,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(())
     }
     /// The round the `batch` hook planned for the next Step.
-    fn plan_round(&mut self, round: modelos_core::engine::policy::StepRound) {
-        self.planned = round;
+    fn plan_round(&mut self, plan: modelos_core::engine::policy::batch::BatchIntent<'_>) {
+        self.planned = plan.round;
+        let key = plan.entries[0].request;
+        self.planned_rows = plan.target_rows(key.handle, key.request).unwrap();
     }
     fn set_placement(&mut self, table: modelos_core::engine::policy::abi::Placement) {
         self.prefill = table.prefill != 0;
@@ -845,7 +849,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn write_swaps(&self, swaps: &modelos_core::engine::policy::abi::Swaps) {
         if let Some(filler) = self.filler { filler.write_swaps(swaps); }
     }
-    fn program_pass_count(&self) -> usize { 2 }
+    fn program_pass_count(&self) -> usize { 2 * MAX_WINDOW }
     fn program_facts<'p>(
         &self, _phase: Phase, work: &[Work],
         ready: &mut [modelos_core::engine::policy::batch::ReadyRequest],
@@ -854,7 +858,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     ) -> Result<(usize, modelos_core::engine::policy::batch::TokenBudget<'p>)> {
         use modelos_core::engine::policy::{batch::*, StepRound};
         let single = self.single_request(work);
-        let window = self.window_rows();
+        let window = self.window_rows().min(if single { self.model().live().max_tokens } else { MAX_WINDOW as u32 });
         let mut round = if single { StepRound::Window } else { StepRound::Slots };
         let mut capacity = window;
         if single && self.prefill {
@@ -885,24 +889,31 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     .min(if round == StepRound::Prefill { left - 1 } else { left })
             };
             ready.ready_tokens = useful;
-            let candidate = Work { count: useful, ..*item };
-            let rows = if single && round != StepRound::Prefill && self.native_execution.is_some() {
-                self.native_row_plan(&[candidate], true)?.ok_or(Error::Capacity)?.rows
-            } else { useful };
-            demands[used] = PassDemand {
-                request: ready.key, pass: 0, target_rows: rows,
-                target_query_work: u64::from(rows) * (u64::from(item.position) + u64::from(rows)),
-            };
-            used += 1;
-            if mtp {
-                let rows = if single && left == 0 {
-                    rows + self.model().live().draft.max_drafts
-                } else { rows };
-                demands[used] = PassDemand {
-                    request: ready.key, pass: 1, target_rows: rows,
-                    target_query_work: u64::from(rows) * context,
-                };
-                used += 1;
+            // C4 chooses proposals after it has admitted each Request's next
+            // useful input. Advice names available tokens, never spare rows.
+            let (drafts, proposals) = if single && left == 0
+                && u64::from(item.position) + 2 * MAX_WINDOW as u64 <= context
+            {
+                let drafts = self.model().live().draft.max_drafts;
+                let proposals = self.lookup.filter(|l| l.request == self.slot(*item).unwrap()
+                    && l.at == item.position).map_or_else(|| {
+                        if request.draft_count == drafts as usize && request.drafts_at == item.position {
+                            drafts
+                        } else { 0 }
+                    }, |l| l.count as u32);
+                (drafts, proposals)
+            } else { (0, 0) };
+            for rows in core::iter::once(useful).chain((2..=1 + proposals).rev()) {
+                for pass in 0..passes {
+                    let physical = rows + if pass == 1 { drafts } else { 0 };
+                    demands[used] = PassDemand {
+                        request: ready.key, pass: pass as u16, target_rows: physical,
+                        target_query_work: u64::from(physical) * if pass == 0 {
+                            u64::from(item.position) + u64::from(rows)
+                        } else { context },
+                    };
+                    used += 1;
+                }
             }
         }
         for (pass, limit) in limits[..passes].iter_mut().enumerate() {

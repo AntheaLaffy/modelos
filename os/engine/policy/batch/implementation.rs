@@ -85,7 +85,7 @@ pub struct PlanEntry {
 /// An immutable view of a planner result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BatchIntent<'a> {
-    pub(crate) round: StepRound,
+    pub round: StepRound,
     pub entries: &'a [PlanEntry],
     pub(crate) passes: &'a [PassDemand],
 }

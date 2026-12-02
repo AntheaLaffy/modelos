@@ -69,6 +69,12 @@ impl NativeExecutionLayout {
         } else {
             None
         };
+        let drafts = model.live().draft.max_drafts;
+        if drafts >= window.capacity.min(model.live().max_tokens)
+            || drafts > mtp.map_or(0, |mtp| mtp.outputs)
+        {
+            return Err(Error::Invalid);
+        }
         let (count, payload_bytes) = model.running_space()?;
         let recovery = frame_layout(SchemaWorkspace {
             bytes: u64::from(count) * size_of::<Region>() as u64,

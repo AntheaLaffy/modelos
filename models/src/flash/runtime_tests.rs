@@ -52,6 +52,7 @@ impl<'a> FlashSlot<'a> {
             draft_outcome: None,
             lookup: None,
             planned: modelos_core::engine::policy::StepRound::Window,
+            planned_rows: 1,
             prefill: false,
             alone_windows: 0,
             cpu: None,
@@ -174,7 +175,7 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
             "v5 admission charges the graph's widest supported prompt"
         );
     }
-    assert_eq!(slot.program_pass_count(), 2);
+    assert_eq!(slot.program_pass_count(), 2 * MAX_WINDOW);
     // The already committed row is answered from the retained sequence.
     let cached = Work { position: 3, token: 17, count: 1, ..work(1, 1) };
     slot.reserve(cached, &[5, 6, 7], 4).unwrap();

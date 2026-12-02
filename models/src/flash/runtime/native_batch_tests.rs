@@ -82,7 +82,7 @@ pub(in crate::flash::runtime) fn exercise(
         .unwrap();
     slot.reserve(works[0], &[11, 12, 13, 14], 3).unwrap();
     slot.reserve(works[1], &[21, 22], 3).unwrap();
-    let plan = slot.native_row_plan(&works, false).unwrap().unwrap();
+    let plan = slot.native_row_plan(&works, false, 1).unwrap().unwrap();
     assert_eq!((plan.count, plan.rows), (2, 3));
     assert_eq!(&plan.tokens[..3], &[11, 12, 21]);
     assert_eq!(&plan.positions[..3], &[0, 1, 0]);
@@ -90,7 +90,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(plan.groups[0].unwrap().bank, 0);
     assert_eq!(plan.groups[1].unwrap().bank, 1);
     // Solo windows and slots write the same token/position/history records.
-    let solo = slot.native_row_plan(&works[..1], true).unwrap().unwrap();
+    let solo = slot.native_row_plan(&works[..1], true, 1).unwrap().unwrap();
     assert_eq!((solo.count, solo.rows, solo.drafts, solo.lookup), (1, 2, 0, None));
     assert_eq!(&solo.tokens[..2], &plan.tokens[..2]);
     assert_eq!(&solo.positions[..2], &plan.positions[..2]);
@@ -187,33 +187,50 @@ pub(in crate::flash::runtime) fn exercise(
     slot.lookup = Some(Lookup {
         request: 0, at: 2, tokens: [201, 0, 0, 0, 0, 0, 0, 0], count: 1, matched: 3,
     });
-    let solo = slot.native_row_plan(&next, true).unwrap().unwrap();
+    let solo = slot.native_row_plan(&next, true, 2).unwrap().unwrap();
     assert_eq!((solo.rows, solo.drafts, solo.lookup), (2, 0, Some(3)));
     assert_eq!(&solo.tokens[..2], &[105, 201]);
     assert_eq!(&solo.positions[..2], &[2, 3]);
     assert_eq!(&solo.previous[..2], &[[11, 12], [12, 105]]);
-    let slots = slot.native_row_plan(&next, false).unwrap().unwrap();
+    let slots = slot.native_row_plan(&next, false, 1).unwrap().unwrap();
     assert_eq!((slots.rows, slots.drafts, slots.lookup), (1, 0, None));
     assert_eq!(slots.tokens[0], 105);
     assert_eq!(frame.version(0).unwrap().position, 2);
-    // The public C4 planner charges lookup rows independently of one useful token.
+    // C4 can reduce the policy's lookup proposal independently of useful
+    // progress. Preparation consumes that frozen width, without selecting again.
+    slot.lookup.as_mut().unwrap().tokens[..3].copy_from_slice(&[201, 202, 203]);
+    slot.lookup.as_mut().unwrap().count = 3;
     let mut sibling = slot.requests[1].take();
-    for (sibling_present, target_rows) in [(false, 2), (true, 1)] {
+    for (sibling_present, physical_rows, query_work, target_rows) in [
+        (false, 8, u64::MAX, 4), (false, 3, u64::MAX, 3),
+        (false, 2, u64::MAX, 2), (false, 1, u64::MAX, 1),
+        (false, 8, 8, 2), (true, 8, u64::MAX, 1),
+    ] {
         if sibling_present { slot.requests[1] = sibling.take(); }
         use modelos_core::engine::policy::batch::*;
         let mut ready = [ReadyRequest { key: RequestKey {
             session: 1, request: next[0].request, handle: next[0].handle,
         }, ready_tokens: 1 }];
-        let mut demands = [PassDemand::default(); 2];
+        let mut demands = [PassDemand::default(); 2 * MAX_WINDOW];
         let mut limits = [PassLimit::default(); 2];
         let (count, budget) = slot.program_facts(modelos_core::Phase::Decode,
             &next, &mut ready, &mut demands, &mut limits).unwrap();
+        let (round, useful_tokens, batch_slots, passes) =
+            (budget.round, budget.useful_tokens, budget.batch_slots, budget.passes.len());
+        limits[0].physical_rows = physical_rows;
+        limits[0].query_work = query_work;
+        let budget = TokenBudget { round, useful_tokens, batch_slots, passes: &limits[..passes] };
         let mut planner = Planner::new(1, 2).unwrap();
         let intent = planner.plan_next(&ReadySnapshot {
             ready_requests: &ready, pass_demands: &demands[..count],
         }, budget).unwrap();
         assert_eq!(intent.entries[0].useful_tokens, 1);
         assert_eq!(intent.target_rows(next[0].handle, next[0].request).unwrap(), target_rows);
+        slot.plan_round(intent);
+        let prepared = slot.native_row_plan(&next, !sibling_present, slot.planned_rows).unwrap().unwrap();
+        assert_eq!(prepared.rows, target_rows);
+        assert_eq!(&prepared.tokens[..target_rows as usize], &[105, 201, 202, 203][..target_rows as usize]);
+        assert_eq!(prepared.lookup, (target_rows > 1).then_some(3));
     }
     let request = slot.requests[0].as_mut().unwrap();
     assert_eq!(request.frontier, 2);
@@ -222,7 +239,7 @@ pub(in crate::flash::runtime) fn exercise(
 
     // A held sibling needs no physical row. Release/reuse after planning may
     // drop its answer, while the old bank must still publish consumed inputs.
-    let plan = slot.native_row_plan(&mixed, false).unwrap().unwrap();
+    let plan = slot.native_row_plan(&mixed, false, 1).unwrap().unwrap();
     assert_eq!((plan.count, plan.rows), (1, 1));
     assert_eq!(plan.groups[0].unwrap().bank, 1);
     assert_eq!(plan.groups[0].unwrap().index, 1);
