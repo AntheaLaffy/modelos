@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: MIT
+//! Actual MTP Program recording and slot rebinding. GPU upload, aliases and
+//! completions are emulated; no GPU arithmetic or performance is asserted.
+extern crate std;
+use super::*;
+use self::std::{vec, vec::Vec};
+use modelos_core::{
+    engine::policy::{batch::*, StepRound},
+    gpu::{channel::{Aliases, Channel, Pending}, entry::DriverWindows, execution,
+        launch::LocalStorage, program::Storage},
+    image::{MappedPart, NativeBinding, ProgramPayload, modules::{Entry, Registry}},
+    memory::{self, state::kv::{KvBacking, KvPool}, Tier},
+};
+#[path = "../../../../tests/support/gpu_program.rs"]
+mod support;
+#[path = "../../../../tests/support/preparation.rs"]
+mod preparation;
+mod paths {
+    extern crate std;
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/support/paths.rs"));
+}
+fn whole(map: &gpu::page_tables::Mapping) -> MappedRange<'_> { MappedRange::new(map, 0, map.bytes()) }
+
+#[test]
+#[ignore = "sole 27B Image; original CUBIN and production recorder, GPU/MMU emulated"]
+fn one_accept_peer_and_gpu_drafts_rebind_both_step_slots() {
+    let image = paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin");
+    let (header, directory, payload_bytes) = support::current(image.to_str().unwrap());
+    let directory = header.bind(&directory).unwrap();
+    let mut owner = support::Owner::new();
+    let weights = owner.map(0x100000000, header.weights().bytes);
+    let rotary = owner.map(0x1000000000, header.rotary().bytes);
+    let parts = [MappedPart { more: &[], source: header.weights(), mapping: &weights },
+        MappedPart { more: &[], source: header.rotary(), mapping: &rotary }];
+    let model = qwen3_5::Model::bind_inline(NativeBinding::new(directory, &parts)).unwrap();
+    let payload = ProgramPayload::new(header.programs(), &payload_bytes).unwrap();
+    let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap)
+        .filter(|p| !p.function_only).collect();
+    let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
+    let mut code = Vec::new();
+    let mut templates = Vec::new();
+    let mut max_local = 16;
+    let mut address = 0x8000000000;
+    for source in &sources {
+        let module = gpu::Cubin::parse(payload.module(*source).unwrap()).unwrap();
+        let resources = gpu::entry::requirements(module, core::str::from_utf8(source.entry).unwrap()).unwrap();
+        max_local = max_local.max(resources.local_bytes.div_ceil(16) * 16);
+        templates.push(vec![0; resources.constant0_bytes]);
+        let map = owner.map(address, module.image_bytes().unwrap() as u64);
+        address += map.bytes().next_multiple_of(2 << 20);
+        code.push(map);
+    }
+    let frame = owner.map_in(Tier::Ram, 0x4000000000, 4 << 20);
+    let entries: Vec<_> = sources.iter().zip(&code).zip(&mut templates).map(|((&source, code), template)| unsafe {
+        Entry::after_module_upload(source, payload, code, template, frame.virtual_address(), &windows).unwrap()
+    }).collect();
+    let registry = Registry { entries: &entries, functions: &[] };
+    let local_map = owner.map(0x6000000000, LocalStorage::requirements(max_local, 512).unwrap().1);
+    let local = LocalStorage { address: local_map.virtual_address(), bytes: local_map.bytes(), bytes_per_thread: max_local, tpc_slots: 512 };
+    let geometry = qwen3_5::state::Layout::for_tokens(model.schema(), 64).unwrap();
+    let backing = KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 64, 1).unwrap();
+    let mut pool = KvPool::<{ modelos_core::platform::objects::RANGES }>::from_backing(backing).unwrap();
+    let state = owner.map_object(pool.object(), 0x2000000000);
+    let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 64).unwrap();
+    let metadata_map = owner.map_in(Tier::Ram, 0x3000000000, metadata_layout.bytes());
+    let metadata_cpu: Vec<_> = (0..metadata_layout.bytes()).map(|_| UnsafeCell::new(0)).collect();
+    let metadata = unsafe { qwen3_5::metadata::Port::after_mapping(metadata_layout, whole(&metadata_map), &metadata_cpu, whole(&metadata_map), whole(&state)) };
+    let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
+    let layers: Vec<_> = (0..model.facts().layers).map(|i| model.layer(i).unwrap()).collect();
+    let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
+        65, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();
+    let input_layout = super::super::InputsLayout::new(model.facts().sequence, model.facts().batch as usize).unwrap();
+    let input_map = owner.map_in(Tier::Ram, 0xc000000000, input_layout.bytes as u64);
+    let mut input_cpu = vec![0u64; input_layout.bytes.div_ceil(8)];
+    let mut source = unsafe { memory::PoolSource::after_pool_init(&mut owner.memory, &mut pool) };
+    let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&input_map), &mut input_cpu,
+        model.facts().sequence, model.facts().batch as usize, &mut source) }.unwrap();
+    let work = Work { handle: modelos_core::Handle { slot: 0 }, request: 1, position: 2, count: 1, token: 100 };
+    inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 32).unwrap();
+    inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
+    let state_layout = model.state_layout(64).unwrap();
+    let layout = model.preparation_layout(qwen3_5::arch::HYBRID_DECODE_CLASS, state_layout,
+        registry.largest_constant_bank().unwrap()).unwrap().unwrap();
+    assert_eq!(layout.worker_copy_max, 0);
+    let preparation_map = owner.map_in(Tier::Ram, 0xf100000000, preparation::capacity(layout));
+    let alignment = preparation::alignment(layout);
+    let mut preparation_cpu = vec![0u8; preparation_map.bytes() as usize + alignment];
+    let base = (preparation_cpu.as_mut_ptr() as usize + alignment - 1) & !(alignment - 1);
+    let (handoff, _, _, _) = unsafe { preparation::handoff(layout, &preparation_map, &mut preparation_cpu) };
+    let preparation = crate::activation::preparation::Preparation::<Geometry>::new(preparation_map.object(), handoff).unwrap();
+    let mut descriptors = vec![0u8; 256];
+    let mut push = vec![0u32; 256];
+    let signal = UnsafeCell::new(0);
+    let storage = Storage { descriptors: whole(&frame), descriptor_source: None, descriptor_bytes: &mut descriptors,
+        push: whole(&frame), push_words: &mut push, signal: whole(&frame), signal_cpu: &signal,
+        value: 1, windows, local, timing: None, initialize_context: true };
+    let mut mappings: Vec<_> = code.iter().collect();
+    mappings.extend([&weights, &rotary, &frame, &local_map, &state, &metadata_map, &workspace, &input_map, &preparation_map]);
+    let mut fifo = [0u64; 4];
+    let mut userd = [0u32; 36];
+    let mut bell = [0u32; 37];
+    let mut pending = [Pending::FREE; 4];
+    let mut flights = [execution::Flight::FREE; 4];
+    let channel = unsafe { Channel::inherit_fenced(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
+        userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
+        memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4)) }.unwrap();
+    let mut binding = unsafe { super::super::Binding::after_hybrid_activation(channel, 37, &mut flights, &model,
+        rounds, registry, storage, &mappings, inputs, &preparation) }.ok().unwrap();
+    let worker = MtpWorker::new();
+    binding.compiler.mtp_worker = Some(&worker);
+    let mut native = binding.load();
+    let batch = [work];
+    let key = RequestKey { session: 1, request: 1, handle: work.handle };
+    let ready = [ReadyRequest { key, ready_tokens: 1 }];
+    let demands = [PassDemand { request: key, pass: 0, target_rows: 3, target_query_work: 3 }];
+    let limits = [PassLimit { pass: 0, physical_rows: 16, query_work: u64::MAX, per_request_rows: 16 }];
+    let mut planner = Planner::new(16, 3).unwrap();
+    let mut program_id = None;
+    let mut previous_readback: Option<u64> = None;
+    for requested_slot in [0, 1, 0, 1] {
+        let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
+        let slot = preparation.slots().reserve().unwrap();
+        assert_eq!(slot.index(), requested_slot);
+        let areas = slot.storage();
+        let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
+            TokenBudget { round: StepRound::Slots, useful_tokens: 1, passes: &limits, batch_slots: 16 }).unwrap();
+        let mut step = native.prepare_hybrid_program(Phase::Decode, &batch, StepId::reserve_after(9001).unwrap(), (intent, slot)).unwrap();
+        let extra = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8 };
+        let nodes = unsafe { core::slice::from_raw_parts(extra.add(MtpFrame::layout(true).unwrap().nodes).cast::<Node<'_>>(), 2) };
+        assert!(matches!(nodes[0].op, Op::Gpu { .. }));
+        assert!(matches!(nodes[1].op, Op::Cpu { kernel: 1, .. }));
+        let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
+            areas.descriptor_source.unwrap().bytes() as usize) };
+        for offset in [0, PRIME_BANK * ROWS * 8, SECOND_BANK * ROWS * 8, COLUMN_BANK * ROWS * 8,
+            RECURRENT_BANK * ROWS * 8, IDENTITY * 8, METADATA * 8] {
+            let address = areas.readback.address() + offset as u64;
+            assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "slot {requested_slot} address {address:x}");
+            if let Some(previous) = previous_readback {
+                if previous != areas.readback.address() {
+                    let stale = previous + offset as u64;
+                    assert!(!bytes.windows(8).any(|b| b == stale.to_le_bytes()), "previous slot address {stale:x}");
+                }
+            }
+        }
+        step.cancel();
+        assert_eq!(native.retire_mtp(unsafe { step.poll(&mut []) }.unwrap().unwrap(), &mut [0]), Err(Error::State));
+        let (bound, ()) = step.retire().ok().unwrap();
+        assert_eq!(bound.key().bindings, requested_slot as u64);
+        assert_eq!(*program_id.get_or_insert(bound.key().program), bound.key().program);
+        previous_readback = Some(areas.readback.address());
+        drop(bound);
+        drop(held);
+    }
+    native.compiler.inputs.release(work).unwrap();
+    let prefill = Work { request: 2, position: 0, count: 8, token: 1, ..work };
+    native.compiler.inputs.reserve(prefill, &[1, 2, 3, 4, 5, 6, 7, 8], 16).unwrap();
+    let batch = [Work { count: 4, ..prefill }];
+    let key = RequestKey { session: 1, request: 2, handle: work.handle };
+    let ready = [ReadyRequest { key, ready_tokens: 4 }];
+    let demands = [PassDemand { request: key, pass: 0, target_rows: 4, target_query_work: 4 }];
+    let mut program_id = None;
+    for requested_slot in [0, 1] {
+        let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
+        let slot = preparation.slots().reserve().unwrap();
+        let areas = slot.storage();
+        let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
+            TokenBudget { round: StepRound::Prefill, useful_tokens: 4, passes: &limits, batch_slots: 16 }).unwrap();
+        let mut step = native.prepare_hybrid_program(Phase::Prefill, &batch, StepId::reserve_after(9001).unwrap(), (intent, slot)).unwrap();
+        let flight = unsafe { (&*worker.mailbox.get()).as_ref().unwrap() };
+        assert!(!flight.round.sampled);
+        let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
+            areas.descriptor_source.unwrap().bytes() as usize) };
+        for offset in [IDENTITY * 8, METADATA * 8] {
+            let address = areas.readback.address() + offset as u64;
+            assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "hidden-only slot {requested_slot} address {address:x}");
+        }
+        step.cancel();
+        assert_eq!(native.retire_mtp(unsafe { step.poll(&mut []) }.unwrap().unwrap(), &mut [0]), Err(Error::State));
+        let (bound, ()) = step.retire().ok().unwrap();
+        assert_eq!(*program_id.get_or_insert(bound.key().program), bound.key().program);
+        drop(bound);
+        drop(held);
+    }
+
+}

@@ -292,7 +292,7 @@ impl super::Model<'_> {
         let mut select = |source: MappedRange<'_>, destination: MappedRange<'_>, rows, index| {
             let columns = (destination.bytes() / 2) as u32;
             super::tensor::embedding(&recipe, spec.program, 1, columns, rows,
-                columns.div_ceil(128).min(spec.launch_witness().0[0]), indices[index], source, destination, &mut sink)
+                columns.div_ceil(128).min(spec.launch_witness().0[0]), columns, indices[index], source, destination, &mut sink)
         };
         let slot = layout.canonical_slot(lease);
         for layer in 0..self.schema().layers()? {

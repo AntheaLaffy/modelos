@@ -26,6 +26,7 @@ pub struct SlotStorage<'a> {
     pub descriptor_source: Option<MappedRange<'a>>,
     pub descriptors: MappedRange<'a>,
     pub push: MappedRange<'a>,
+    /// Slot-local tables and GPU outputs relocate together, including hidden-only Steps.
     pub readback: MappedRange<'a>,
     pub signal: MappedRange<'a>,
     pub extra: Option<MappedRange<'a>>,
@@ -106,7 +107,7 @@ impl Drop for SlotLease<'_, '_> {
 pub struct InstalledProgram<'a> {
     pub(super) program: u64,
     template: ProgramTemplate<'a>,
-    readback: Option<MappedRange<'a>>,
+    readback: MappedRange<'a>,
 }
 
 /// Retain the recording in the owner's charged template storage.
@@ -116,7 +117,6 @@ pub fn install<'a>(
     copies: &[CopySlot],
     storage: TemplateStorage<'a>,
     slot: &SlotLease<'_, 'a>,
-    sampled: bool,
 ) -> core::result::Result<InstalledProgram<'a>, (crate::gpu::Error, TemplateStorage<'a>)> {
     let program = match next_id(0) {
         Ok(program) => program,
@@ -125,7 +125,7 @@ pub fn install<'a>(
     Ok(InstalledProgram {
         program,
         template: ProgramTemplate::retain(key, recorded, copies, storage)?,
-        readback: sampled.then(|| slot.storage().readback),
+        readback: slot.storage().readback,
     })
 }
 
@@ -157,7 +157,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
             copies,
             current,
             workers,
-            record.readback.map(|source| (source, areas.readback)),
+            Some((record.readback, areas.readback)),
         )
         .map_err(|_| Error::Invalid)?;
     Ok(BoundProgram {

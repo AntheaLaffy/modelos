@@ -93,7 +93,7 @@ impl<'a> Model<'a> {
             return Ok(None);
         }
         let batch = self.facts().batch;
-        let extra = crate::qwen3::execution::mtp::MtpFrame::layout(mtp, batch as usize)?.bytes;
+        let extra = crate::qwen3::execution::mtp::MtpFrame::layout(mtp)?.bytes;
         let layout = crate::qwen3::execution::activation::preparation_layout(
             if mtp {
                 self.mtp_program_staging_layout_for_bank(bank)
@@ -102,7 +102,7 @@ impl<'a> Model<'a> {
             }
             .map_err(invalid)?,
             state.metadata_bytes,
-            batch * if mtp { 5 } else { 1 },
+            if mtp { crate::qwen3::execution::mtp::MtpFrame::readback_cells(state.metadata_bytes)? } else { batch },
             extra as u64,
         )?;
         Ok(Some(layout))

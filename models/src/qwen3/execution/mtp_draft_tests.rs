@@ -56,7 +56,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         metadata_layout, whole(&metadata_map), &cpu, whole(&metadata_map), whole(&state),
     ) };
     let workspace = owner.map(0x6000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
-    let output = owner.map_in(Tier::Ram, 0x7000000000, (5 * ROWS * 8) as u64);
+    let output = owner.map_in(Tier::Ram, 0x7000000000, u64::from(MtpFrame::readback_cells(metadata_layout.bytes()).unwrap()) * 8);
     let rounds = unsafe { Rounds::after_mapping(
         &model, &layers, whole(&workspace), whole(&state), &metadata, 513,
         qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 },
@@ -111,7 +111,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         assert_eq!((input.position, input.count, input.token), (4 + keep, 1, 777));
         let Round::Draft { ids, .. } = second.round else { panic!("draft") };
         assert_eq!(word(ids, 0, 4), 777);
-        assert_eq!(second.scratch.get(Buffer::Tokens).unwrap().address(), output.virtual_address() + (2 * ROWS * 8) as u64);
+        assert_eq!(second.scratch.get(Buffer::Tokens).unwrap().address(), output.virtual_address() + (SECOND_BANK * ROWS * 8) as u64);
     }
     // A short live prefix retains its recorded prompt shape and tail sampler.
     r.work[0] = Work { position: 0, count: 128, ..work };
@@ -132,7 +132,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     ) }.unwrap();
     assert_ne!(target.scratch.get(Buffer::MtpTarget).unwrap().address(), target.scratch.get(Buffer::Hidden).unwrap().address());
     drop(target);
-    let output_cells: Vec<_> = (0..5 * ROWS).map(|_| UnsafeCell::new(0i64)).collect();
+    let output_cells: Vec<_> = (0..MtpFrame::readback_cells(metadata_layout.bytes()).unwrap()).map(|_| UnsafeCell::new(0i64)).collect();
     let receipt = [UnsafeCell::new(0)];
     for (samples, keep) in [([999, 102, 103], 1), ([101, 999, 103], 2), ([101, 102, 103], 3)] {
         r.work[0] = work;
@@ -143,12 +143,12 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
             unsafe { *cell.get() = i64::from(token) };
         }
         let mut flight = Flight {
-            round: r, rounds, output: &output_cells, output_range: whole(&output), receipt: &receipt,
-            selected: &output_cells[3 * ROWS..5 * ROWS],
+            round: r, rounds, output: &output_cells, receipt: &receipt,
+            selected: &output_cells[COLUMN_BANK * ROWS..IDENTITY],
             stages: [Pass::Target; 1 + 2 * ROWS], stage_count: 2,
         };
         flight.stages[1] = Pass::Prime(0);
-        flight.data(0).unwrap();
+        flight.collect(0).unwrap();
         assert_eq!(flight.round.keep[0], keep);
         assert_eq!(unsafe { *receipt[0].get() }, i64::from(flight.round.next[0]));
         assert_eq!(unsafe { *flight.selected[0].get() }, i64::from(keep - 1));
@@ -156,7 +156,32 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
             i64::from(rounds.geometry().recurrent_slot(work.handle.slot, keep - 1)));
         r = flight.round;
     }
-    drop(r);
+    // All draft outputs remain distinct until the enclosing Step retires.
+    // These cells stand in for device returns; no completion is invented.
+    let two = [work, Work { handle: modelos_core::Handle { slot: 1 }, request: 2, ..work }];
+    let mut both = MtpRound { batch: &two, ..r };
+    both.work[..2].copy_from_slice(&two);
+    both.keep[..2].copy_from_slice(&[3, 3]);
+    both.prompt[..2].copy_from_slice(&[2, 2]);
+    both.capacity[..2].copy_from_slice(&[32, 32]);
+    both.states[..2].fill(Speculation { drafts_at: 4, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
+    for (cell, token) in output_cells.iter().zip([101, 102, 103, 101, 999, 103]) {
+        unsafe { cell.get().write(token); }
+    }
+    for (bank, values) in [(PRIME_BANK, &[111, 112, 113][..]), (PRIME_BANK + 1, &[222, 223][..]),
+        (SECOND_BANK, &[333][..]), (SECOND_BANK + 1, &[444][..])] {
+        for (cell, &token) in output_cells[bank * ROWS..].iter().zip(values) { unsafe { cell.get().write(token); } }
+    }
+    let receipts = [UnsafeCell::new(0), UnsafeCell::new(0)];
+    let mut flight = Flight { round: both, rounds, output: &output_cells, receipt: &receipts,
+        selected: &output_cells[COLUMN_BANK * ROWS..IDENTITY],
+        stages: [Pass::Target; 1 + 2 * ROWS], stage_count: 5 };
+    flight.stages[..5].copy_from_slice(&[Pass::Target, Pass::Prime(0), Pass::Second(0), Pass::Prime(1), Pass::Second(1)]);
+    for index in 0..5 { flight.collect(index).unwrap(); }
+    assert_eq!(&flight.round.keep[..2], &[3, 2]);
+    assert_eq!(flight.round.states[0].proposals(7, 103), &[113, 333]);
+    assert_eq!(flight.round.states[1].proposals(6, 999), &[223, 444]);
+    drop(flight);
     drop(assignments);
     pool.release(&mut owner.memory, lease).ok().unwrap();
     owner.retire(output);

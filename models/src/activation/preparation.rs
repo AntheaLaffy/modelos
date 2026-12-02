@@ -288,14 +288,13 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         copy_slots: &[CopySlot],
         slot: &SlotLease<'_, 'a>,
         geometry: G,
-        sampled: bool,
     ) -> Result<&InstalledProgram<'a>> {
         let key = graph
             .template_key(self.image, shape, None, mask)
             .ok_or(Error::Invalid)?;
         let aliases = &mut *self.template.get();
         let storage = aliases.take().ok_or(Error::State)?;
-        let installed = match install(key, recorded, copy_slots, storage, slot, sampled) {
+        let installed = match install(key, recorded, copy_slots, storage, slot) {
             Ok(installed) => installed,
             Err((error, storage)) => {
                 *aliases = Some(storage);

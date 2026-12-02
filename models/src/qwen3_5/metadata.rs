@@ -503,15 +503,12 @@ impl Written {
 /// Coherent metadata port retained by the same activation/round owner.
 pub struct Port<'a> {
     layout: Layout,
-    source: MappedRange<'a>,
+    _source: MappedRange<'a>,
     destination: MappedRange<'a>,
     cpu: &'a [core::cell::UnsafeCell<u8>],
     kv: MappedRange<'a>,
 }
 impl<'a> Port<'a> {
-    pub(crate) fn source(&self) -> MappedRange<'a> {
-        self.source
-    }
     /// Copy the current serialized input data into the caller's charged slot.
     /// CPU request identities remain in this activation's stable metadata frame.
     /// The caller excludes every old reader until the matching Step drains.
@@ -552,7 +549,7 @@ impl<'a> Port<'a> {
     ) -> Self {
         Self {
             layout,
-            source,
+            _source: source,
             destination,
             cpu,
             kv,

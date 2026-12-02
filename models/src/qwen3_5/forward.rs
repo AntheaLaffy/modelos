@@ -391,6 +391,7 @@ impl Wave<'_, '_> {
             f.hidden,
             f.vocab,
             grid[0],
+            f.hidden,
             self.inputs.ids,
             m.tensor(b"model.embed_tokens.weight")?.range(),
             residual,

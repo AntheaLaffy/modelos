@@ -213,7 +213,6 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             relocations: RelocationSlot::initialize(&mut retained_sites),
         },
         &first,
-        true,
     )
     .ok()
     .unwrap();

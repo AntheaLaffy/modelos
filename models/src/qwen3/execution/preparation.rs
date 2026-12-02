@@ -88,7 +88,6 @@ impl<'a> Preparation<'a, Geometry> {
             &[copy_slot],
             slot,
             geometry,
-            sampled,
         )
     }
 

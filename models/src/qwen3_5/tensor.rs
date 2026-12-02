@@ -25,6 +25,7 @@ pub fn embedding(
     columns: u32,
     vocab: u32,
     blocks: u32,
+    source_stride: u32,
     indices: MappedRange<'_>,
     weight: MappedRange<'_>,
     output: MappedRange<'_>,
@@ -32,7 +33,10 @@ pub fn embedding(
 ) -> Result<()> {
     let args = [rows.into(), columns.into(), vocab.into(), blocks.into()];
     let addresses = [output.address(), weight.address(), indices.address()];
-    record(program, Op::Embedding, &recipe.launch(recipe.entry(b"embedding")?, &args, &addresses)?, sink)
+    let mut launch = recipe.launch(recipe.entry(b"embedding")?, &args, &addresses)?;
+    // Original TensorInfo source row stride, measured in BF16 storage elements.
+    launch.parameters[324..328].copy_from_slice(&source_stride.to_le_bytes());
+    record(program, Op::Embedding, &launch, sink)
 }
 
 /// Original MTP embedding lookup, two Gemma norms and hidden concatenation.
