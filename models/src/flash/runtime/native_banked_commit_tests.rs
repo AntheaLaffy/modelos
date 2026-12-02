@@ -526,7 +526,7 @@ pub(super) fn exercise(
                     &mut storage,
                     &maps,
                     None,
-                )
+                 None)
                 .unwrap();
             assert_eq!(program.0.kernels, if commit { 171 } else { 29 });
             if commit {
@@ -572,7 +572,7 @@ pub(super) fn exercise(
                         &parts, &[], None,
                         crate::flash::program::Registry { entries: &entries, functions: &functions },
                         &mut storage, &maps, None,
-                    ).unwrap();
+                     None).unwrap();
                     let address = seed.virtual_address();
                     let source = next.places(&Base,crate::flash::runtime::Stage::Head { acceptance:false }).live(0,v::NATIVE_TARGET_IDS).unwrap().0;
                     let mut prefix = Vec::new();
@@ -593,6 +593,7 @@ pub(super) fn exercise(
                 let push = (&program.1.push_words[..program.0.words]).to_vec();
                 let slot = frame_slot;
                 let shape = crate::flash::runtime::prompt::ProgramShape {
+                    captured: None,
                     bank: 0, rows: 3, self_commit: true,
                     capacity: 0, draft_first: 0,
                     groups: [None; crate::flash::runtime::MAX_REQUESTS],
@@ -618,7 +619,7 @@ pub(super) fn exercise(
                     &[], None,
                     crate::flash::program::Registry { entries: &entries, functions: &functions },
                     &mut spare, &maps, None,
-                ).unwrap();
+                 None).unwrap();
                 assert!(unsafe { support::submission(&second.1, second.0, &maps) }.is_ok());
                 let bound = unsafe { modelos_core::model::program::bind(
                     installed, slot, second.1, &[], &[],
@@ -660,7 +661,7 @@ pub(super) fn exercise(
                     graph, layers: 0..g.layers, segments, arena,
                     places,
                 }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },
-                    &mut commands, &maps, None).unwrap();
+                    &mut commands, &maps, None, None).unwrap();
                 let short_descriptors = short.1.descriptor_bytes[..short.0.bytes].to_vec();
                 let short_push = short.1.push_words[..short.0.words].to_vec();
                 assert_ne!(short_descriptors, descriptors);

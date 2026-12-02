@@ -5,6 +5,7 @@ use super::{
     composition::Span,
     history::{History, HistoryLayout},
     native_frame::{append, array},
+    reset::{reset_spans, ZERO_BYTES},
     Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
     NativeWindowFrame, NativeWindowLayout, MAX_REQUESTS, MAX_WINDOW,
 };
@@ -53,10 +54,14 @@ pub struct NativeExecutionLayout {
     history_host: Span,
     ports_host: Span,
     sequences: Span,
+    pub(super) reset: Span,
 }
 impl NativeExecutionLayout {
     pub fn new(model: &Model<'_>, composition: CompositionLayout) -> Result<Self> {
-        let window = NativeWindowLayout::new(model, MAX_WINDOW as u32)?;
+        let capacity = if model.image().graphs.captured() {
+            model.live().max_tokens.min(MAX_WINDOW as u32)
+        } else { MAX_WINDOW as u32 };
+        let window = NativeWindowLayout::new(model, capacity)?;
         let context =
             u32::try_from(model.image().description().context).map_err(|_| Error::Capacity)?;
         let mtp = if model.composed_draft_declared()? {
@@ -157,6 +162,15 @@ impl NativeExecutionLayout {
             &mut frame,
             array::<u32>(u64::from(sequence_capacity) * u64::from(banks))?,
         )?;
+        let mut reset_bytes = 0;
+        if model.image().graphs.count() != 0 {
+            reset_bytes = ZERO_BYTES;
+            reset_spans(model, 0, |_, _, data| {
+                reset_bytes += data.map_or(0, |data| data.len() as u64);
+                Ok(())
+            })?;
+        }
+        let reset = append(&mut frame, array::<u8>(reset_bytes)?)?;
         Ok(Self {
             composition,
             window,
@@ -180,6 +194,7 @@ impl NativeExecutionLayout {
             history_host,
             ports_host,
             sequences,
+            reset,
         })
     }
 }
@@ -230,6 +245,18 @@ impl<'a> NativeExecutionArguments<'a> {
         model: &Model<'_>,
         cpu: &'a mut [u8],
     ) -> Result<Self> {
+        if layout.reset.bytes != 0 {
+            let reset = &mut cpu[layout.reset.offset as usize..][..layout.reset.bytes as usize];
+            reset[..ZERO_BYTES as usize].fill(0);
+            let mut at = ZERO_BYTES as usize;
+            reset_spans(model, 0, |_, _, data| {
+                if let Some(data) = data {
+                    reset[at..at + data.len()].copy_from_slice(data);
+                    at += data.len();
+                }
+                Ok(())
+            })?;
+        }
         layout.window.initialize_graphs(
             model,
             &mut cpu[layout.window_host.offset as usize..][..layout.window_host.bytes as usize],
@@ -346,7 +373,7 @@ impl<'a> NativeExecutionArguments<'a> {
 pub struct NativeExecutionFrame<'a> {
     layout: NativeExecutionLayout,
     cpu: &'a [UnsafeCell<u8>],
-    host: MappedRange<'a>,
+    pub(super) host: MappedRange<'a>,
     workspace: MappedRange<'a>,
     history: History<'a>,
     saved: Cell<[Option<SavedBank>; MAX_REQUESTS]>,

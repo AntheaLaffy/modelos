@@ -46,7 +46,6 @@ impl<'a> FlashSlot<'a> {
             storage: None,
             mappings: &[],
             program: None,
-            uploaded: core::cell::Cell::new(false),
             native: None,
             draft_outcome: None,
             lookup: None,

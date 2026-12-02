@@ -112,6 +112,19 @@ geometries remain available until the idle owner reclaims that arena. All
 passes lease the same writable command slot after the preceding GPU fence.
 Retiring the native frame drops the shared preparation after its readers drain.
 
+Flash graph configuration defaults to `producer: "composition"`. A captured
+package can select `producer: "captured"` for exact solo-window templates in
+bank zero. Prompt chunks, banked batches and unavailable captured shapes use
+composition. Both producers feed the same Preparation slot, Program binding,
+Step and Join. Captured head IDs enter the existing readback and GPU acceptance;
+the declared window residual feeds native MTP, and the GPU-selected Commit
+record feeds the original captured suffix in that same Program.
+
+Both producers reset through Image initialization descriptors and the same
+bounded COPY Step. Captured table payloads come from the immutable Image into
+the charged argument frame before execution; no first-round table backup or
+CPU reset of running state remains.
+
 The compiled Join policy publishes its destinations over each full Expert
 dictionary before the Step, using resident and kept mapped RAM sources and
 pending adaptive priorities. Workers validate routed IDs and read this table;

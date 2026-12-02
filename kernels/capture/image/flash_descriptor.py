@@ -69,7 +69,8 @@ def _graphs(source, at, controls, initialization, payload_bytes):
     templates = source['templates']
     context_at = at + GRAPH_HEADER.size
     templates_at = context_at + GRAPH_CONTEXT.size
-    blob = bytearray(GRAPH_HEADER.pack(len(templates),templates_at,context_at,0))
+    producer = {"composition": 0, "captured": 1}[source.get("producer", "composition")]
+    blob = bytearray(GRAPH_HEADER.pack(len(templates),templates_at,context_at,producer))
     context = source.get('context')
     blob += (bytes(GRAPH_CONTEXT.size) if context is None and not templates else
              GRAPH_CONTEXT.pack(*(context[key] for key in CONTEXT_FIELDS)))

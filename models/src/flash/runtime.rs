@@ -20,6 +20,8 @@ use modelos_core::{
     Error, Image, Phase, Result, Work,
 };
 
+mod captured;
+mod reset;
 mod composition;
 mod history;
 mod native_execution;
@@ -125,9 +127,6 @@ pub(crate) struct FlashSlot<'a> {
     walk_round: u32,
     /// The context's reader of missed Expert blobs, served once a pass.
     filler: Option<&'a super::walk::Filler>,
-    /// Whether a round has run since the activation: the first keeps the
-    /// captured slot tables (`round_copies`) and clears the round flags.
-    uploaded: core::cell::Cell<bool>,
     native: Option<prompt::PromptRound<'a>>,
     /// The draft table (draft policy): the last one-Request
     /// window's outcome for the draft policy, and the lookup drafts it
@@ -231,48 +230,29 @@ pub(super) fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mu
     Ok(unsafe { base.add(offset as usize) })
 }
 
-/// For `bytes` at `va` inside a VRAM-tier bank (`tier` 1), the GPU address of
-/// that bank's initial content in its staging arena; `None` for any other VA.
-fn staging_address(
-    model: &super::Model<'_>,
-    mappings: &[&Mapping],
-    va: u64,
-    bytes: u64,
-) -> Option<u64> {
-    let image = model.image();
-    for (control, tensors) in [(false, &image.tensors), (true, image.controls())] {
-        for b in 0..tensors.banks() {
-            let bank = tensors.bank(b).ok()?;
-            if bank.tier != 1 {
-                continue;
-            }
-            for a in 0..bank.aliases {
-                let alias = tensors.alias(bank.alias + a).ok()?;
-                if va >= alias.va && bytes <= bank.bytes && va - alias.va <= bank.bytes - bytes {
-                    let staged = modelos_core::image::staging(image, mappings, control, b)?;
-                    return Some(
-                        staged.virtual_address() + modelos_core::image::BANK_ALIGN + (va - alias.va),
-                    );
+/// A RAM bank's CPU view, or its retained initialization staging when the
+/// actual bank is in VRAM. Activation writes residency before uploading it.
+pub(crate) fn host_view(
+    model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64,
+) -> Result<*mut u8> {
+    ram_view(mappings, va, bytes).or_else(|_| {
+        let image = model.image();
+        for (control, tensors) in [(false, &image.tensors), (true, image.controls())] {
+            for b in 0..tensors.banks() {
+                let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
+                if bank.tier != 1 { continue; }
+                for a in 0..bank.aliases {
+                    let alias = tensors.alias(bank.alias + a).map_err(|_| Error::Invalid)?;
+                    if va >= alias.va && bytes <= bank.bytes && va - alias.va <= bank.bytes - bytes {
+                        let staged = modelos_core::image::staging(image, mappings, control, b)
+                            .ok_or(Error::Invalid)?;
+                        return ram_view(mappings, staged.virtual_address()
+                            + modelos_core::image::BANK_ALIGN + va - alias.va, bytes);
+                    }
                 }
             }
         }
-    }
-    None
-}
-
-/// A CPU pointer to `bytes` at `va`: the bank itself where it is in RAM, the
-/// RAM copy of a bank the activation placed in VRAM. Only the walk's
-/// residency table is written through a copy, before the activation
-/// copies it up (`walk::mark_misses`).
-pub(crate) fn host_view(
-    model: &super::Model<'_>,
-    mappings: &[&Mapping],
-    va: u64,
-    bytes: u64,
-) -> Result<*mut u8> {
-    ram_view(mappings, va, bytes).or_else(|_| {
-        let at = staging_address(model, mappings, va, bytes).ok_or(Error::Invalid)?;
-        ram_view(mappings, at, bytes)
+        Err(Error::Invalid)
     })
 }
 
@@ -328,7 +308,6 @@ impl<'a> FlashSlot<'a> {
             storage: Some(storage),
             mappings,
             program: None,
-            uploaded: core::cell::Cell::new(false),
             native: None,
             draft_outcome: None,
             lookup: None,
@@ -358,174 +337,6 @@ impl<'a> FlashSlot<'a> {
             || self.model.map_or(MAX_REQUESTS as u32, |model| model.live().max_tokens.min(MAX_WINDOW as u32)),
             |frame| frame.layout().window.capacity,
         )
-    }
-    /// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
-    /// mapped there in place, through its Object's direct-map alias.
-    fn port(&self, va: u64, bytes: u64) -> Result<*mut u8> {
-        host_view(self.model(), self.mappings, va, bytes)
-    }
-    /// The Image's payload spans inside slot 0's state ranges, each as its
-    /// VA and length, in one fixed order (bank, span, range).
-    fn slot_payload(&self, mut each: impl FnMut(u64, u64) -> Result<()>) -> Result<()> {
-        use modelos_core::image::Initialization;
-        let tensors = &self.model().image().tensors;
-        for b in 0..tensors.banks() {
-            let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
-            let base = tensors.alias(bank.alias).map_err(|_| Error::Invalid)?.va;
-            for s in bank.first..bank.first + bank.count {
-                let span = tensors.initialization(s).map_err(|_| Error::Invalid)?;
-                if !matches!(span.source, Initialization::Payload(_)) {
-                    continue;
-                }
-                self.model().visit_state_ranges(0, |canonical, _, bytes| {
-                    let lo = (base + span.offset).max(canonical);
-                    let hi = (base + span.offset + span.bytes).min(canonical + bytes);
-                    if lo < hi {
-                        each(lo, hi - lo)?;
-                    }
-                    Ok(())
-                })?;
-            }
-        }
-        Ok(())
-    }
-    /// The copies a round starts with, into `copies`, and how many.
-    ///
-    /// The activation copied the VRAM-tier banks it placed in VRAM up from
-    /// their initial content in the staging arena (tier 1: the capture's
-    /// device allocations, 6.5 GiB in all; `Upload::new_cache`). A
-    /// `moved` Request's state goes from one state slot to another (a slot's
-    /// ranges to another's, the Image's own slot layout). A state slot a
-    /// Request starts in (`reset`) is put back to its initial content: zero,
-    /// plus the captured tables inside its ranges (ranges 1 to 3 hold 2.4 MiB,
-    /// such as the `[0, 1, 2, ...]` map at the start of range 1; every slot's
-    /// are the same). A range in VRAM is copied from the staging arena; a
-    /// range in RAM is zeroed and gets its tables back from the copy the
-    /// first round kept. Zeroing those tables too made two runs of one prompt
-    /// differ from the first QSA layer on (`graph-native-route-r63` to `r72`).
-    fn round_copies(
-        &self,
-        moved: Option<(usize, usize)>,
-        reset: &[usize],
-        copies: &mut [CopyOperands],
-    ) -> Result<usize> {
-        let mut n = 0usize;
-        let mut push = |from: u64, to: u64, bytes: u64| -> Result<()> {
-            *copies.get_mut(n).ok_or(Error::Capacity)? = CopyOperands { source: from, destination: to, bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)? };
-            n += 1;
-            Ok(())
-        };
-        let model = self.model();
-        if let Some(state) = model.native_state() {
-            if let Some((from, to)) = moved {
-                let (a, b) = (state.bank(from as u32)?, state.bank(to as u32)?);
-                for index in 0..a.ranges() {
-                    let ((_, source, bytes), (_, destination, _)) = (
-                        a.range(index).map_err(|_| Error::Invalid)?,
-                        b.range(index).map_err(|_| Error::Invalid)?,
-                    );
-                    push(source, destination, bytes)?;
-                }
-            }
-            for &bank in reset {
-                n += state.reset_copies(bank as u32, &mut copies[n..])?;
-            }
-            return Ok(n);
-        }
-        if !self.uploaded.get() {
-            self.keep_tables()?;
-        }
-        if let Some((from, to)) = moved {
-            let (a, b) = (
-                model.slot_schema(from as u32)?,
-                model.slot_schema(to as u32)?,
-            );
-            for r in 0..a.ranges() {
-                let ((_, source, bytes), (_, destination, _)) = (
-                    a.range(r).map_err(|_| Error::Invalid)?,
-                    b.range(r).map_err(|_| Error::Invalid)?,
-                );
-                push(source, destination, bytes)?;
-            }
-        }
-        // A range in VRAM (its alias maps VRAM, which no CPU view reaches) is
-        // copied back from its staging; a range in RAM is reset in place, a
-        // re-activation's among them.
-        for &k in reset {
-            model.visit_state_ranges(k as u32, |canonical, selected, bytes| {
-                let staged = if ram_view(self.mappings, selected, bytes).is_err() {
-                    staging_address(model, self.mappings, selected, bytes)
-                } else { None };
-                if let Some(source) = staged {
-                    push(source, selected, bytes)?;
-                } else {
-                    self.reset_in_place(selected, canonical, bytes)?;
-                }
-                Ok(())
-            })?;
-        }
-        Ok(n)
-    }
-    /// Keep the captured tables inside slot 0's ranges, before any round
-    /// writes them, for the ranges a Request's start resets in place.
-    fn keep_tables(&self) -> Result<()> {
-        {
-            use modelos_core::memory::MemoryRegion;
-            let filler = self.filler.ok_or(Error::State)?;
-            let tables = unsafe { &mut *filler.tables.get() };
-            if tables.is_some() {
-                return Ok(());
-            }
-            let mut total = 0u64;
-            self.slot_payload(|_, bytes| {
-                total += bytes;
-                Ok(())
-            })?;
-            let buffer =
-                unsafe { MemoryRegion::allocate(2, total.max(1).next_multiple_of(4096), 4096) }
-                    .map_err(|_| Error::Capacity)?;
-            let mut at = 0u64;
-            self.slot_payload(|va, bytes| {
-                let from = self.port(va, bytes)?;
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        from,
-                        buffer.pointer().add(at as usize),
-                        bytes as usize,
-                    )
-                };
-                at += bytes;
-                Ok(())
-            })?;
-            *tables = Some(buffer);
-        }
-        Ok(())
-    }
-    /// Zero one state slot's range in RAM (at `va`; slot 0's is at
-    /// `canonical`) and put its captured tables back.
-    fn reset_in_place(&self, va: u64, canonical: u64, bytes: u64) -> Result<()> {
-        let at = self.port(va, bytes)?;
-        unsafe { core::ptr::write_bytes(at, 0, bytes as usize) };
-        {
-            let filler = self.filler.ok_or(Error::State)?;
-            let tables = unsafe { &*filler.tables.get() }
-                .as_ref()
-                .ok_or(Error::State)?
-                .pointer();
-            let mut kept = 0u64;
-            self.slot_payload(|span, n| {
-                if span >= canonical && span + n <= canonical + bytes {
-                    let to = self.port(va + (span - canonical), n)?;
-                    unsafe {
-                        core::ptr::copy_nonoverlapping(tables.add(kept as usize), to, n as usize)
-                    };
-                }
-                kept += n;
-                Ok(())
-            })?;
-        }
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok(())
     }
     pub(crate) fn binding(&'a mut self) -> os_model::Binding<'a> {
         os_model::Binding::after_retention(self)

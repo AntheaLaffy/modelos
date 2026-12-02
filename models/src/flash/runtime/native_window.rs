@@ -475,6 +475,29 @@ impl<'a> NativeWindowFrame<'a> {
         self.head.layout(self.inputs.rows(), &mut offsets)?;
         self.head_arena.sub(*offsets.get(index as usize).ok_or(Error::Invalid)?, self.head.buffer_bytes(index, self.inputs.rows())?).map_err(Error::from)
     }
+    /// Bind the captured head and Commit to this window's existing readback,
+    /// acceptance and MTP frames, within the same recorded Program.
+    pub(super) fn captured_outputs(&self, model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sequence: &mut modelos_core::gpu::program::Sequence<'_>) -> modelos_core::gpu::Result<()> {
+        use crate::flash::program::copy_range;
+        let port = |va, bytes| modelos_core::image::retained_range(operands, va, bytes)
+            .map_err(|_| modelos_core::gpu::Error::Invalid);
+        let output = port(model.live().roles.out.va, u64::from(self.inputs.rows()) * 4)?;
+        copy_range(output, self.target_host, sequence)?;
+        copy_range(output, self.head_buffer(arch::decode_head_buffer::IDS)
+            .map_err(|_| modelos_core::gpu::Error::Invalid)?, sequence)?;
+        if model.live().draft.window != 0 {
+            let residual = self.inputs.residual().map_err(|_| modelos_core::gpu::Error::Invalid)?;
+            copy_range(port(model.live().draft.window, residual.bytes())?, residual, sequence)?;
+        }
+        self.record_acceptance(model, registry, sequence)?;
+        if !self.self_commit {
+            let commit = self.commit_host.head(u64::from(self.inputs.rows() + 2) * 4)?;
+            copy_range(commit, port(model.live().roles.commit.va, commit.bytes())?, sequence)?;
+        }
+        Ok(())
+    }
     /// Shadow inputs retained for the existing state owner. This is no Commit.
     pub fn commit_inputs(&self, layer: u32) -> Result<NativeCommitInputs<'a>> {
         let frame = self.layer(layer)?;

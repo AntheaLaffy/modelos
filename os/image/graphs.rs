@@ -12,7 +12,7 @@ struct Header {
     count: u32,
     templates: u32,
     context: u32,
-    reserved: u32,
+    producer: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -127,6 +127,7 @@ impl<'a> Graphs<'a> {
     pub fn parse(data: &'a [u8], at: u32) -> Result<Self> {
         let h: Header = record(data, at as usize)?;
         record::<Context>(data, h.context as usize)?;
+        if h.producer > 1 { return Err(Error::Invalid); }
         let mut g = Self {
             data,
             header: h,
@@ -180,6 +181,8 @@ impl<'a> Graphs<'a> {
             w.pushes as usize + i as usize * size_of::<WirePush>(),
         )
     }
+    /// Image configuration: composition by default, captured windows when selected.
+    pub fn captured(&self) -> bool { self.header.producer == 1 }
     pub fn count(&self) -> u32 {
         self.header.count
     }
@@ -298,7 +301,7 @@ mod tests {
                 count: 1,
                 templates: TEMPLATE as u32,
                 context: CONTEXT as u32,
-                reserved: 0,
+                producer: 0,
             },
         );
         put(
@@ -428,7 +431,7 @@ mod tests {
                 count: 0,
                 templates: TEMPLATE as u32,
                 context: CONTEXT as u32,
-                reserved: 0,
+                producer: 0,
             },
         );
         put(&mut d, CONTEXT, Context::default());

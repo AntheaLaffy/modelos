@@ -106,13 +106,14 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let passes = [modelos_core::model::graph::PassShape { id: 0, rows: 1, segments: 1 }];
             let shapes = [modelos_core::model::graph::ShapeClass { id: crate::flash::arch::EXECUTION_CLASS, passes: &passes }];
             let graph = composition.graph.with_shape_classes(&shapes);
-            let shape = ProgramShape { bank: 0, rows: 1, self_commit: true, capacity: 0,
+            let shape = ProgramShape { captured: None, bank: 0, rows: 1, self_commit: true, capacity: 0,
                 draft_first: 0, groups: [None; MAX_REQUESTS] };
             let installed = unsafe { preparation.retain_and_install(&graph,
                 crate::flash::arch::EXECUTION_CLASS, 1, &storage.recorded(recorded), &[], &lease, (0, shape)) }.unwrap();
             slot.program = Some(unsafe { modelos_core::model::program::bind(installed, lease, storage, &[], &[]) }.unwrap());
             let key = slot.program.as_ref().unwrap().key();
             let mut round = PromptRound {
+                captured: None,
                 batch: &[], banked: None, device_plan: false, operands: &[],
                 request: 0, bank: 0, rows: 1, position: 0, inputs: None, window: None,
                 native_tail: None, reset: false, copies, copied: 1, reset_at: 0,

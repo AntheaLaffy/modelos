@@ -12,6 +12,7 @@ fn round<'a>(
 ) -> PromptRound<'a> {
     let g = plan.groups[0].unwrap();
     PromptRound {
+        captured: None,
         batch,
         banked: Some(plan),
         device_plan: false,

@@ -207,7 +207,7 @@ fn record_mtp<'a, 'image>(
         segments: if complete { u32::MAX } else { (1 << segment::MTP_SETUP) | (1 << segment::MTP) },
         arena: mtp.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
         places: flash::vocabulary::PlanPlaces::new(&places),
-    }], &[], None, registry, storage, maps, copied)
+    }], &[], None, registry, storage, maps, copied, None)
 }
 #[test]
 fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publications() {
@@ -429,7 +429,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                 }),
                                 &maps,
                                 None,
-                            )
+                             None)
                             .unwrap_or_else(|e| {
                                 panic!("mode={mode} capacity={capacity} mask={mask}: {e:?}")
                             });
@@ -455,7 +455,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                 &parts, &[], None,
                                 Registry { entries: &entries, functions: &functions },
                                 &mut Some(p.1), &maps, None,
-                            ).unwrap();
+                             None).unwrap();
                             assert_eq!(combined.0.kernels, 2 * prefix_kernels);
                             assert_eq!(combined.0.copies, 6);
                             assert!(unsafe { support::submission(&combined.1, combined.0, &maps) }.is_ok());
@@ -641,7 +641,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         &mut Some(storage),
                         &maps,
                         None,
-                    )
+                     None)
                     .unwrap()
             };
             assert_eq!((&program.1.descriptor_bytes[..program.0.bytes]), full_descriptors);
@@ -675,7 +675,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let combined = model.compile_graph(&parts, &[], None,
                 Registry { entries: &entries, functions: &functions }, &mut Some(storage),
                 &maps, None,
-            ).unwrap();
+             None).unwrap();
             assert_eq!(combined.0.copies, 9);
             assert_eq!(combined.0.kernels, (full_kernels + 1) * 3 - suffix);
             assert!(unsafe { support::submission(&combined.1, combined.0, &maps) }.is_ok());
@@ -771,7 +771,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         arena: frame.arena().unwrap().address(), places: flash::vocabulary::PlanPlaces::new(places),
                     }));
                     let registry = Registry { entries: &entries, functions: &functions };
-                    let prefix = model.compile_graph(&parts[..1], &[], None, registry, &mut Some(storage), &maps, None).unwrap();
+                    let prefix = model.compile_graph(&parts[..1], &[], None, registry, &mut Some(storage), &maps, None, None).unwrap();
                     let prefix_kernels = prefix.0.kernels;
                     storage = prefix.1;
                     let commit = window.places(&Addresses, Stage::Commit { banked: false }).live(0, V::NATIVE_COMMIT_HOST).unwrap().0;
@@ -780,7 +780,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         // token arithmetic or model outputs are emulated.
                         unsafe { window_cpu.add((commit - window_host.virtual_address()) as usize)
                             .cast::<i32>().add(1).write(keep as i32 - 1); }
-                        let program = model.compile_graph(&parts, &[], None, registry, &mut Some(storage), &maps, None).unwrap();
+                        let program = model.compile_graph(&parts, &[], None, registry, &mut Some(storage), &maps, None, None).unwrap();
                         assert_eq!(program.0.kernels, prefix_kernels + (rows - 1) * (full_kernels + 1 - suffix) + 4 * (full_kernels + 1));
                         assert_eq!(program.0.copies, 3 * (rows - 1 + 4));
                         assert!(unsafe { support::submission(&program.1, program.0, &maps) }.is_ok());

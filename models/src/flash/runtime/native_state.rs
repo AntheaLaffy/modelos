@@ -49,11 +49,8 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        r.copied = match self.model().native_state() {
-            Some(state) => state.reset_copies_from(r.bank as u32, r.reset_at, &mut r.copies)?,
-            None if r.reset_at == 0 => self.round_copies(None, &[r.bank], &mut r.copies)?,
-            None => 0,
-        };
+        r.copied = self.native_execution.ok_or(Error::State)?
+            .reset_copies(self.model(), r.bank as u32, r.reset_at, &mut r.copies)?;
         if r.copied == 0 {
             return self.native_save(r, nodes);
         }
@@ -77,7 +74,6 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        self.uploaded.set(true);
         let frame = self.native_execution.ok_or(Error::State)?;
         let record = unsafe { frame.version_record(r.bank as u32) };
         if r.reset && unsafe { state::initialize(record) } != 0 {

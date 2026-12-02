@@ -1406,6 +1406,7 @@ impl<'image> Model<'image> {
         storage: &mut Option<Storage<'a>>,
         operands: &'a [&'a Mapping],
         copied: Option<&gpu::program::CoherentFlag<'_>>,
+        captured: Option<(u32, &super::runtime::NativeWindowFrame<'a>)>,
     ) -> gpu::Result<(gpu::program::Recording, Storage<'a>)>
     where 'a: 'p, 'image: 'p,
     {
@@ -1416,7 +1417,11 @@ impl<'image> Model<'image> {
         if let Some(flag) = copied {
             sequence.wait_external(flag)?;
         }
+        if let Some((index, window)) = captured {
+            self.record_captured(index, window, registry, operands, sequence)?;
+        }
         for part in parts {
+            if captured.is_some() && part.places.window.is_some() { continue; }
             let mut banks = part.banks;
             if let Some((window, super::runtime::Stage::Commit { banked: true })) = part.places.window {
                 banks = banks.for_commit(window.layout().capacity);

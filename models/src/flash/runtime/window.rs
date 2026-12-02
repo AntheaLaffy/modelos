@@ -38,17 +38,9 @@ impl<'a> FlashSlot<'a> {
         let word = |va| -> Result<&'a AtomicU32> {
             Ok(unsafe { &*ram_view(mappings, va, 4)?.cast::<AtomicU32>() })
         };
-        self.uploaded.set(true);
         // Every reader of the last body fenced; the walk counts from zero.
         for va in [roles.seq.va, roles.flag.va, roles.flag_a.va, roles.flag_b.va] {
             word(va)?.store(0, Ordering::Release);
-        }
-        let window = r.window.ok_or(Error::State)?;
-        let known = r.native_tail.as_ref().map(|tail| tail.known);
-        let seeds = core::array::from_fn(|row| r.fronts[row].as_ref().map(|front| (front.1.token, front.3)));
-        unsafe { window.prepare_acceptance(known, seeds) };
-        if let Some(tail) = &r.native_tail {
-            unsafe { window.prepare_tail(&tail.parts) }?;
         }
         r.phase = Phase::Body;
         let mut stage = self.prompt_program(r, nodes)?;

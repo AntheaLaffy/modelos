@@ -506,32 +506,12 @@ impl<'a> StateFrame<'a> {
         };
         modelos_core::memory::Bank::new(bytes, self.layout.banks, bank).map_err(|_| Error::Invalid)
     }
-    /// Copy records only. The existing Program/Step must post, drain and fence.
-    pub fn reset_copies(&self, bank: u32, out: &mut [CopyOperands]) -> Result<usize> {
-        if out.len() < self.reset_copy_count() {
-            return Err(Error::Capacity);
-        }
-        self.reset_copies_from(bank, 0, out)
-    }
-    pub fn reset_copy_count(&self) -> usize {
-        self.layout.bank_bytes.div_ceil(ZERO_BYTES) + 1 + usize::from(self.layout.rotary.bytes != 0)
-    }
-    /// One bounded prefix of the original reset recipe, in its original order.
-    /// The caller requests the next prefix only after this prefix's real fence.
-    pub fn reset_copies_from(
-        &self,
-        bank: u32,
-        first: usize,
-        out: &mut [CopyOperands],
-    ) -> Result<usize> {
+    /// Image initialization descriptors; the common reset Step consumes and fences
+    /// bounded prefixes. Enumerating them grants no initialized-state receipt.
+    pub fn reset(&self, bank: u32) -> impl Iterator<Item = Result<CopyOperands>> + '_ {
         let n = self.layout.bank_bytes.div_ceil(ZERO_BYTES);
-        let total = self.reset_copy_count();
-        if first < total && out.is_empty() {
-            return Err(Error::Capacity);
-        }
-        let count = out.len().min(total - first);
-        for (index, copy) in (first..total).zip(&mut out[..count]) {
-            *copy = if index < n {
+        let total = n + 1 + usize::from(self.layout.rotary.bytes != 0);
+        (0..total).map(move |index| Ok(if index < n {
                 let at = index * ZERO_BYTES;
                 CopyOperands {
                     source: self.source.address() + self.layout.zero.at as u64,
@@ -551,9 +531,7 @@ impl<'a> StateFrame<'a> {
                     destination: self.destination.address() + self.layout.rotary.at as u64,
                     bytes: u32::try_from(self.layout.rotary.bytes).map_err(|_| Error::Capacity)?,
                 }
-            };
-        }
-        Ok(count)
+            }))
     }
 }
 impl Model<'_> {

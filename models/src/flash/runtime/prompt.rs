@@ -33,6 +33,7 @@ enum Phase {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct ProgramShape {
     pub(super) bank: usize,
+    pub(super) captured: Option<u32>,
     pub(super) rows: u32,
     pub(super) self_commit: bool,
     pub(super) capacity: u32,
@@ -41,6 +42,7 @@ pub(super) struct ProgramShape {
 }
 pub(super) struct PromptRound<'a> {
     batch: &'a [Work],
+    captured: Option<u32>,
     banked: Option<native_batch::NativeBatch>,
     device_plan: bool,
     operands: &'a [&'a Mapping],
@@ -126,13 +128,12 @@ impl<'a> FlashSlot<'a> {
             .as_ref()
             .ok_or(Error::State)?;
         let bank = match r.bank {
-            Some(bank) if self.uploaded.get() => bank,
+            Some(bank) => bank,
             None => match (0..self.request_capacity).find(|&bank|
                 self.requests.iter().flatten().all(|r| r.bank != Some(bank))) {
                 Some(bank) => bank,
                 None => return Ok(None),
             },
-            _ => return Ok(None),
         };
         let Some(binding) = self.state_bank(bank) else {
             return Ok(None);
@@ -269,10 +270,16 @@ impl<'a> FlashSlot<'a> {
                 tail.generated += 1;
             }
         }
+        let graphs = &self.model().image().graphs;
+        let captured = if solo && bank == 0 && graphs.captured() && self.model().live().max_tokens <= MAX_WINDOW as u32 {
+            (0..graphs.count()).find(|&index| graphs.get(index).is_ok_and(|t|
+                t.kind() == modelos_core::image::TEMPLATE_WINDOW && t.rows() == rows))
+        } else { None };
         let mut r = PromptRound {
             batch,
+            captured,
             banked: plan.filter(|_| !solo),
-            device_plan: !prompt && self.filler.is_some_and(|filler|
+            device_plan: captured.is_none() && !prompt && self.filler.is_some_and(|filler|
                 filler.resident.get() == self.model().experts().layers() * self.model().experts().experts())
                 && (0..self.model().experts().layers()).all(|layer| unsafe {
                     c.join_bank().layer(layer).strategy == modelos_core::model::join::Strategy::Resident
@@ -296,8 +303,12 @@ impl<'a> FlashSlot<'a> {
         };
         filler.open_round(solo && !prompt, decode, prompt);
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
-        unsafe { filler.start_prompt_inputs(ple.0, ple.1) }?;
-        // All compute recording and binding precedes the Step's first COPY.
+        let ple_output = if captured.is_some() {
+            let role = self.model().live().roles.ple;
+            host_view(self.model(), operands, role.va, role.bytes)?.cast()
+        } else { ple.1 };
+        unsafe { filler.start_prompt_inputs(ple.0, ple_output) }?;
+        // Both producers are bound before the Step's first COPY.
         let stage = self.prepare_prompt_program(&mut r)
             .and_then(|()| self.native_begin_state(&mut r, nodes));
         match stage {
@@ -337,6 +348,7 @@ impl<'a> FlashSlot<'a> {
         let context = self.storage.as_ref().ok_or(Error::State)?;
         let shape = ProgramShape {
             bank: round.bank,
+            captured: round.captured,
             rows: round.rows,
             capacity: round.native_tail.as_ref().map_or_else(|| round.draft.as_ref().map_or(0, |draft| draft.capacity()), |tail| tail.generated),
             draft_first: round.draft.as_ref().map_or(0, |draft| draft.first),
@@ -356,6 +368,14 @@ impl<'a> FlashSlot<'a> {
         }
         let banks = BankGroups::new(&group_table[..round.banked.as_ref().map_or(1, |p| p.count)], round.rows);
         let front_groups = round.fronts.each_ref().map(|front| front.as_ref().map(|(_, _, bank, _)| BankGroup { bank, first: 0, rows: 1 }));
+        if let Some(window) = round.window {
+            let known = round.native_tail.as_ref().map(|tail| tail.known);
+            let seeds = core::array::from_fn(|row| round.fronts[row].as_ref().map(|front| (front.1.token, front.3)));
+            unsafe { window.prepare_acceptance(known, seeds) };
+            if let Some(tail) = &round.native_tail {
+                unsafe { window.prepare_tail(&tail.parts) }?;
+            }
+        }
         // Slots consume their full rows; solo GPU acceptance precedes the
         // same Program's Commit suffix.
         if let (Some(window), Some(plan)) = (round.window, round.banked.as_ref().filter(|_| round.phase == Phase::Body)) {
@@ -566,7 +586,7 @@ impl<'a> FlashSlot<'a> {
                     }
                     self.model().compile_graph(
                         parts.iter().flatten(), plans, None, registry, &mut storage,
-                        round.operands, copied,
+                        round.operands, copied, round.captured.map(|index| (index, &window)),
                     )
                 })()
             } else {
@@ -605,6 +625,7 @@ impl<'a> FlashSlot<'a> {
                         &mut storage,
                         round.operands,
                         copied,
+                        None,
                     )
                 })()
             };

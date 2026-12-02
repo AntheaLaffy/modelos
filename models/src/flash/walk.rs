@@ -331,9 +331,6 @@ pub struct Filler {
     /// What the read in flight is for: 1 a round's PLE row, 2 an Expert
     /// part, 3 the probe.
     inflight: Cell<u8>,
-    /// The captured tables inside slot 0's ranges, kept by the first round
-    /// for the ranges a Request's start resets in RAM (`reset_in_place`).
-    pub(super) tables: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
 }
 
 impl Filler {
@@ -398,7 +395,6 @@ impl Filler {
             ple_pending: [const { Cell::new(None) }; PLE_LANES],
             ple_out: Cell::new(core::ptr::null_mut()),
             ple_raw: UnsafeCell::new([[0; 128]; PLE_LANES]),
-            tables: UnsafeCell::new(None),
             probe_out: UnsafeCell::new([0.; super::ple::HEAD_DIM]),
             probe_pending: Cell::new(false),
             inflight: Cell::new(0),

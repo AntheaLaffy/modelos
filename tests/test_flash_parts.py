@@ -18,6 +18,17 @@ def inputs(root,physical=512):
     return pack,code,init
 
 class StagingPolicy(unittest.TestCase):
+    def test_program_producer_defaults_to_composition_and_preserves_explicit_capture(self):
+        from kernels.capture.image.flash_descriptor import ROOT, GRAPH_HEADER
+        for producer, expected in ((None, 0), ('composition', 0), ('captured', 1)):
+            graphs = dict(templates=[])
+            if producer is not None:
+                graphs['producer'] = producer
+            footer = encode(payload_bytes=4096, name='Flash', context=8192, vocab=100,
+                            programs=None, data=tensors(0x100000), controls=None, graphs=graphs)
+            root = ROOT.unpack_from(footer)
+            self.assertEqual(GRAPH_HEADER.unpack_from(footer, root[15])[3], expected)
+
     def test_publication_keeps_flash_staging_and_accepts_explicit_release(self):
         from kernels.capture.image.flash_descriptor import ROOT, DATA_SOURCE, DATA_BANK
         for keep in (None, False, True):

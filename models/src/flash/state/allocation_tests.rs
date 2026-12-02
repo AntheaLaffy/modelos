@@ -15,7 +15,7 @@ use std::{
     alloc::{alloc, dealloc},
     boxed::Box,
     string::ToString,
-    vec,
+    vec, vec::Vec,
 };
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
@@ -338,29 +338,15 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         .mapping().object(),
                         destination.object()
                     );
-                    let mut copies = vec![modelos_core::gpu::program::CopyOperands { source: 9, destination: 9, bytes: 9 }; state.reset_copy_count()];
-                    let n = state.reset_copies(selected, &mut copies).unwrap();
-                    assert!(state.reset_copies(selected, &mut copies[..n - 1]).is_err());
-                    if context == 262144 {
-                        assert!(n > crate::flash::runtime::MAX_COPIES);
-                        assert!(state.reset_copies(selected, &mut copies[..512]).is_err());
+                    let copies: Vec<_> = state.reset(selected).collect::<Result<_>>().unwrap();
+                    let n = copies.len();
+                    if context == 262144 { assert!(n > crate::flash::runtime::MAX_COPIES); }
+                    for (first, expected) in copies.chunks(17).enumerate() {
+                        let chunk: Vec<_> = state.reset(selected).skip(first * 17).take(17)
+                            .collect::<Result<_>>().unwrap();
+                        assert_eq!(chunk, expected);
                     }
-                    let mut first = 0;
-                    while first < n {
-                        let mut chunk = [modelos_core::gpu::program::CopyOperands { source: 9, destination: 9, bytes: 9 }; 17];
-                        let copied = state
-                            .reset_copies_from(selected, first, &mut chunk)
-                            .unwrap();
-                        assert!(copied > 0);
-                        assert_eq!(&chunk[..copied], &copies[first..first + copied]);
-                        assert!(chunk[copied..].iter().all(|copy| *copy == modelos_core::gpu::program::CopyOperands { source: 9, destination: 9, bytes: 9 }));
-                        first += copied;
-                    }
-                    assert_eq!(state.reset_copies_from(selected, n, &mut []).unwrap(), 0);
-                    assert_eq!(
-                        state.reset_copies_from(selected, 0, &mut []),
-                        Err(Error::Capacity)
-                    );
+                    assert_eq!(state.reset(selected).skip(n).count(), 0);
                     assert!(copies[..n - 1]
                         .iter()
                         .all(|copy| copy.source == source.virtual_address() + layout.zero.at as u64));
