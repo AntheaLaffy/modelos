@@ -96,7 +96,7 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(range.address(), host.virtual_address() + layout.timing.offset);
             assert_eq!(range.address() % 16, 0);
             assert_eq!(range.bytes(), gpu::program::Timing::BYTES);
-            assert_eq!(range.mapping_at(range.address()).unwrap().object(), object);
+            assert_eq!(range.mapping().object(), object);
             for commands in [storage.descriptors, storage.push, storage.signal] {
                 assert!(commands.address() + commands.bytes() <= range.address()
                     || range.address() + range.bytes() <= commands.address());

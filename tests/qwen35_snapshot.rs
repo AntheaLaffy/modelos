@@ -581,16 +581,15 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         let payload = MappedRange::new(&mirror, 0, l.space.payload_bytes);
         println!("old_tokens={} new_tokens={} prefix={} old_bytes={} new_bytes={} old_extents={} new_extents={}", geometry.kv_tokens(), grown.kv_tokens(), tokens, geometry.bytes(), grown.bytes(), source_pool.extents().len(), target_pool.extents().len());
         if full {
-            assert!(target_regions.iter().any(|region| {
-                target_range.mapping_at(region.address).is_some_and(|m| {
-                    owner.memory.get(m.object()).unwrap().location.tier == Tier::Ram
-                })
-            }));
-            assert!(target_regions.iter().any(|region| target_range
-                .mapping_at(region.address)
-                .is_some_and(
-                    |m| owner.memory.get(m.object()).unwrap().location.tier == Tier::Vram
-                )));
+            for tier in [Tier::Ram, Tier::Vram] {
+                assert!(target_range.mappings().any(|m| {
+                    owner.memory.get(m.object()).unwrap().location.tier == tier
+                        && target_regions.iter().any(|region| {
+                            region.address >= m.virtual_address()
+                                && region.address - m.virtual_address() < m.bytes()
+                        })
+                }));
+            }
         }
         let save = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
         let load = CopyPlan::new(&target_regions, payload, Direction::Restore).unwrap();

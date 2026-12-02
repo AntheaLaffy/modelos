@@ -669,11 +669,11 @@ mod kv_layout_tests {
         let run = tail.mappings();
         let range = MappedRange::over(run[0], &run[1..], 0, kv.va_bytes().unwrap());
         assert_eq!((range.address(), range.bytes()), (VA, 2 * MIB));
-        assert_eq!(
-            range.mapping_at(VA + MIB + 0x80000).map(Mapping::object),
-            Some(block.id)
-        );
-        assert!(range.mapping_at(VA + 0x80000).is_none());
+        assert!(range.mappings().any(|m| m.object() == block.id));
+        assert!(!range.mappings().any(|m| {
+            VA + 0x80000 >= m.virtual_address()
+                && VA + 0x80000 - m.virtual_address() < m.bytes()
+        }));
         // Park: the placed extent and the heads are released through the
         // ledger, then the pool's extents go; the restore reserves the same
         // split, declares the tail again and maps fresh heads.

@@ -1071,11 +1071,8 @@ mod tests {
         // resolves to nothing, a head's to its Mapping.
         let range = MappedRange::over(heads[0], &heads[1..], 0, f.tail.range().bytes());
         assert_eq!((range.address(), range.bytes()), (VA, 0x20000));
-        assert!(range.mapping_at(VA + 0x18123).is_none());
-        assert_eq!(
-            range.mapping_at(VA + 0x10010).map(Mapping::virtual_address),
-            Some(VA + 0x10000)
-        );
+        assert_eq!(f.translate(VA + 0x18123), None);
+        assert_eq!(f.translate(VA + 0x10010), at(0x3010));
         // A fault in plane 1's tail is placed and replayed, and the range
         // taken afterwards covers it.
         assert_eq!(f.fault(VA + 0x18123), Ok(Served::Mapped));
@@ -1086,7 +1083,7 @@ mod tests {
         let run = f.tail.mappings();
         assert_eq!(run.len(), 3);
         let range = MappedRange::over(run[0], &run[1..], 0, f.tail.range().bytes());
-        let placed = range.mapping_at(VA + 0x18123).unwrap();
+        let placed = range.mappings().find(|m| m.object() == block.id).unwrap();
         assert_eq!(
             (placed.object(), placed.virtual_address(), placed.bytes()),
             (block.id, VA + 0x17000, 0x4000)

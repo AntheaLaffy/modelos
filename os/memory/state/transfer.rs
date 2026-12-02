@@ -58,13 +58,6 @@ impl<'a> MappedRange<'a> {
             bytes,
         }
     }
-    /// The Mapping of this range that holds `address`, if one does.
-    pub fn mapping_at(&self, address: u64) -> Option<&'a Mapping> {
-        if address < self.address() || address - self.address() >= self.bytes {
-            return None;
-        }
-        self.mappings().find(|m| contains(m, address))
-    }
     pub fn address(&self) -> u64 {
         self.mapping.virtual_address() + self.offset
     }
