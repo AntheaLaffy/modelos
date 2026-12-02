@@ -1,0 +1,197 @@
+# Short-request receipts and startup accounting, 2026-12-02
+
+All times are milliseconds. Each CSV row is one recorded request; original job directories and results are unchanged. Empty timing cells mean the receipt has no such field. `ordinal` is the original closed-loop array index. Profiles are paired only when their count equals the closed-loop count. The commit column uses configuration.build.source_identity.commit (or build.repo) where present; framework_commit retains the job commit. In the 2026-11-28 21:36 job these are 3a61509bf and 69402d300 respectively. The CSV includes every 64/1, 512/1 and 1024/1 B1 request, including the first request. This table lists the four later 64/1 requests separately from that first request; no observation is removed from the CSV.
+
+`5554cafc0` is the README approval commit. The 2.279918 ms record in results/tables/q1-serving.json (`perfaudit-20261106-closed-main-64-1-1`) names measured source `a885b90824bf721ca6366e281ada0320d4fe2344`, date 2026-11-06T12:43:11.902149+00:00; its five requests are 2.702463, 2.181716, 2.077914, 2.279918 and 2.315186 ms. It has no per-request client_ttft_s field. The approval commit and measured commit remain distinct Git identities. The original job names framework commit bd30dc5ec7a09bacb58fa0b134f1a302236714f9 and configuration.build.source_identity.commit names measured source a885b90824bf721ca6366e281ada0320d4fe2344; the CSV records both, choosing the build source for commit.
+
+| Date UTC | Commit | 64/1 later request latency ms | 64/1 later TTFT ms | First 64/1 request latency / TTFT ms | Job |
+|---|---|---|---|---|---|
+| 2026-11-06T12:43 | a885b9082 | 2.702, 2.182, 2.078, 2.280, 2.315 | —, —, —, —, — | 2.702 / — | perfaudit-2026-11-06-matrix-final-r1 |
+| 2026-11-28T21:36 | 3a61509bf | 10.147, 58950.588, 4242.764, 4078.324 | 10.104, 58950.510, 4242.688, 4078.240 | 3052.774 / 3052.602 | bench-short-requests-modelos-1795901776378146839 |
+| 2026-11-28T21:56 | b9f06c4a7 | 10.405, 10.118, 10.138, 10.078 | 10.360, 10.070, 10.103, 10.041 | 3227.186 / 3226.938 | bench-short-requests-modelos-1795902954685030029 |
+| 2026-11-29T09:12 | 5e09f408f | 10.591, 10.183, 10.089, 10.058 | 10.550, 10.114, 10.047, 10.003 | 3084.878 / 3084.630 | bench-short-requests-modelos-1795943505644033076 |
+| 2026-11-29T10:00 | 6e3d3ec7c | 8.138, 8.006, 8.286, 8.425 | 8.101, 7.974, 8.257, 8.378 | 3418.670 / 3418.421 | bench-short-requests-modelos-1795946411390763776 |
+| 2026-11-29T10:27 | 2bf02f6ff | 7.549, 5.573, 7.515, 7.460 | 7.506, 5.541, 7.476, 7.424 | 3170.468 / 3170.401 | bench-short-requests-modelos-1795948038568008423 |
+| 2026-11-29T11:11 | 0d8bdc695 | 6.221, 7.289, 7.307, 7.337 | 6.179, 7.260, 7.244, 7.270 | 3113.402 / 3113.330 | bench-short-requests-modelos-1795950636258186995 |
+| 2026-11-29T11:56 | ff25ecc78 | 9.085, 8.632, 8.626, 8.618 | 9.038, 8.581, 8.569, 8.585 | 3117.956 / 3117.711 | bench-short-requests-modelos-1795953367302800013 |
+| 2026-11-29T12:07 | 5eb6a8bd7 | 8.708, 8.783, 8.969, 8.918 | 8.665, 8.741, 8.926, 8.873 | 3086.947 / 3086.705 | bench-short-requests-modelos-1795954009188834163 |
+| 2026-11-29T12:52 | 6500349df | 7.082, 7.751, 7.779, 7.761 | 7.046, 7.716, 7.743, 7.701 | 2923.726 / 2923.658 | bench-short-requests-modelos-1795956704366288234 |
+| 2026-11-29T13:04 | adb80e131 | 8.510, 6.940, 8.663, 8.574 | 8.437, 6.840, 8.593, 8.475 | 2273.750 / 2273.645 | bench-short-requests-modelos-1795957454582416025 |
+| 2026-11-29T13:17 | f39bf15ec | 6.782, 6.614, 6.719, 6.516 | 6.727, 6.564, 6.647, 6.475 | 3403.727 / 3403.524 | bench-short-requests-modelos-1795958234963810487 |
+| 2026-11-29T13:59 | 9b5cae9f5 | 6.652, 6.520, 6.518, 6.707 | 6.611, 6.487, 6.487, 6.679 | 3074.765 / 3074.690 | bench-short-requests-modelos-1795960736750242072 |
+| 2026-11-29T14:44 | e4048e537 | 5.899, 6.400, 6.277, 6.265 | 5.862, 6.370, 6.243, 6.236 | 3377.210 / 3377.115 | bench-short-requests-modelos-1795963456860677572 |
+| 2026-11-29T15:12 | 15098d8f4 | 4.099, 3.737, 3.825, 3.798 | 4.059, 3.708, 3.779, 3.764 | 3419.456 / 3419.385 | bench-short-requests-modelos-1795965106505733299 |
+| 2026-11-30T01:04 | 2f90ae532 | 4.132, 3.868, 3.887, 3.900 | 4.097, 3.832, 3.857, 3.872 | 3266.072 / 3265.993 | bench-short-requests-modelos-1796000627268217271 |
+| 2026-11-30T21:04 | 1b7a09a75 | 15.281, 15.107, 15.219, 15.440 | 15.221, 15.063, 15.151, 15.390 | 2993.711 / 2993.574 | bench-short-requests-modelos-1796072641047897692 |
+| 2026-11-30T22:31 | f8360987c | 15.314, 15.297, 15.332, 15.325 | 15.241, 15.235, 15.264, 15.249 | 3113.777 / 3113.526 | bench-short-requests-modelos-1796077886823307100 |
+| 2026-12-01T00:36 | 63aa0fe93 | 15.491, 15.381, 15.155, 15.155 | 15.433, 15.352, 15.102, 15.119 | 3033.603 / 3033.534 | bench-short-requests-modelos-1796085392917847677 |
+| 2026-12-01T03:07 | 836b32973 | 13.879, 14.902, 14.956, 14.760 | 13.820, 14.842, 14.880, 14.717 | 2363.246 / 2363.177 | bench-short-requests-modelos-1796094413190098759 |
+| 2026-12-01T04:33 | 72700a6e9 | 13.948, 13.688, 13.603, 13.510 | 13.888, 13.650, 13.548, 13.468 | 2927.431 / 2927.327 | bench-short-requests-modelos-1796099607689344406 |
+| 2026-12-01T08:02 | 6955f6ea9 | 3.506, 3.507, 3.523, 3.632 | 3.471, 3.474, 3.494, 3.560 | 2921.693 / 2921.623 | bench-short-requests-modelos-1796112111971943392 |
+| 2026-12-01T09:18 | 4f3fd4582 | 3.754, 3.646, 3.589, 3.704 | 3.697, 3.588, 3.561, 3.651 | 2817.692 / 2817.626 | bench-short-requests-modelos-1796116702461277557 |
+| 2026-12-01T10:06 | 64492a93e | 3.736, 3.642, 3.694, 3.642 | 3.701, 3.597, 3.654, 3.602 | 2870.496 / 2870.417 | bench-short-requests-modelos-1796119545657565534 |
+| 2026-12-01T12:25 | 574636034 | 3.786, 3.569, 3.458, 3.592 | 3.752, 3.537, 3.424, 3.565 | 2868.602 / 2868.514 | bench-short-requests-modelos-1796127914693665343 |
+| 2026-12-01T13:06 | 25ca75347 | 3.684, 3.677, 4.907, 3.699 | 3.636, 3.625, 4.831, 3.651 | 7.887 / 7.792 | bench-short-requests-modelos-1796130348139823432 |
+| 2026-12-01T16:42 | dabbd0c70 | 3.879, 4.110, 4.103, 3.445 | 3.824, 4.066, 4.063, 3.409 | 9.155 / 9.071 | bench-short-requests-modelos-1796143341716234324 |
+| 2026-12-01T17:13 | 334f8edf2 | 3.742, 3.761, 3.851, 3.834 | 3.697, 3.705, 3.800, 3.773 | 7.830 / 7.770 | bench-short-requests-modelos-1796145201550532746 |
+| 2026-12-01T18:53 | a6783ac07 | 3.478, 3.487, 3.530, 3.506 | 3.443, 3.453, 3.498, 3.471 | 7.597 / 7.553 | bench-short-requests-modelos-1796151213788645633 |
+| 2026-12-01T19:03 | 1edb69811 | 3.648, 3.639, 3.306, 3.641 | 3.572, 3.593, 3.225, 3.581 | 7.872 / 7.820 | bench-short-requests-modelos-1796151815718626971 |
+| 2026-12-01T20:04 | ecea16b41 | 3.586, 3.539, 3.591, 3.520 | 3.548, 3.477, 3.545, 3.492 | 7.473 / 7.427 | bench-short-requests-modelos-1796155422892050798 |
+| 2026-12-01T21:03 | db911a90f | 3.447, 3.507, 3.555, 3.524 | 3.411, 3.443, 3.502, 3.480 | 7.715 / 7.669 | bench-short-requests-modelos-1796159015678697042 |
+| 2026-12-01T23:13 | c295ca6b7 | 3.748, 3.530, 3.451, 3.376 | 3.693, 3.460, 3.416, 3.339 | 7.180 / 7.132 | bench-short-requests-modelos-1796166788616480606 |
+| 2026-12-02T00:09 | a6af646b6 | 3.566, 3.489, 3.545, 3.535 | 3.533, 3.435, 3.480, 3.505 | 7.466 / 7.415 | bench-short-requests-modelos-1796170125882766694 |
+| 2026-12-02T01:09 | 71889f4db | 3.657, 3.565, 3.477, 3.522 | 3.622, 3.510, 3.410, 3.487 | 7.668 / 7.619 | bench-short-requests-modelos-1796173723078629186 |
+| 2026-12-02T05:08 | 2da7591dc | 3.472, 3.512, 3.205, 3.551 | 3.439, 3.456, 3.124, 3.501 | 7.868 / 7.814 | bench-short-requests-modelos-1796188110700037383 |
+| 2026-12-02T07:17 | 632e454fb | 3.626, 3.368, 3.443, 3.496 | 3.583, 3.325, 3.395, 3.468 | 7.579 / 7.534 | bench-short-requests-modelos-1796195813653889774 |
+| 2026-12-02T08:08 | fdfc1d611 | 3.549, 3.472, 3.156, 3.580 | 3.516, 3.425, 3.128, 3.532 | 7.646 / 7.594 | bench-short-requests-modelos-1796198901060735301 |
+
+| 2026-12-02T10:45 | cc13b9bf6 | 3.713, 3.782, 3.477, 3.514 | 3.662, 3.730, 3.449, 3.485 | 7.799 / 7.754 | bench-short-requests-modelos-1796208331964168729 |
+| 2026-12-02T12:02 | fb4f8a6f2 | 3.697, 3.749, 3.548, 3.664 | 3.618, 3.678, 3.491, 3.597 | 8.290 / 8.214 | bench-short-requests-modelos-1796212926256188950 |
+
+## Failed scenes
+
+The companion receipts-without-loops.csv records each job that has no closed-loop array, with its original commit, date and error. These job directories and logs remain available.
+
+Generated from 51 job directories: 585 individual short-request observations; 11 receipts without closed-loop arrays.
+
+
+## Request path and completed deletions
+
+The README approval commit is 5554cafc0; its 2.279918 ms result names measured
+source a885b9082. These are separate commit identities. The 10.137581 ms
+request belongs to b9f06c4a7, 2026-11-28 21:56. The requested 92 ms first-token
+number has no matching 64/1 row in the inspected receipts; the CSV retains the
+actual available first-token fields, without substituting another scene's data.
+
+The request path was compared at 5554cafc0 and 6086a9fe4. The following are
+source changes along that path, not independent allocations of the measured
+latency difference to individual commits.
+
+| Stage | Confirmed work and present implementation |
+|---|---|
+| HTTP receive | `os/server/serve.rs::read` grows the connection buffer as needed. d0fcd1248 removed its release on an empty nonblocking read, avoiding allocation on every empty poll. Fragmented reads, restart and reset retirement have a TCP regression test. |
+| Tokenize and admit | `retain_wire` invokes the bound tokenizer once and retains the encoded wire across capacity retries. `admit_body` reserves the prompt/KV and calls the existing admission policy. f204a1c45 deferred the admission serial record into RAM. |
+| Prompt and prefix | 6e3d3ec7c stopped dividing a complete dense prompt before its final token merely to save a shorter prefix. 2bf02f6ff and 0d8bdc695 removed output's wait for prefix snapshot preparation while retaining the snapshot reader/fence. |
+| Step construction | `models/src/qwen3/execution/mod.rs` prepares the metadata, binds a retained Program and creates one GPU node; the owner retains its actual Step ticket and completion proof. |
+| Program recording | e4048e537 retained fixed single-request prefill encoding. The current `Preparation::record_dense` checks its geometry cache before recording; repeated same-shape requests use that cache. |
+| Upload and launch | The current metadata COPY contains the live rows, positions and KV indices. 449839f16 shrank same-slot descriptor publication; 925ff9e6f also retains coherent command bytes in the shared binding slot. The remaining four-byte descriptor COPY carries the existing submission ordering. No replacement kernel or alternate submission path was added. |
+| GPU completion and sampling | The same Program runs the original sampler and publishes readback. Retirement validates the GPU's token values before KV Commit, then releases the retained ticket. Device-return validation remains at this boundary. |
+| Serial | FIFO batching, deferred admission and removal of per-round synchronous diagnostics are already on main. The current round profile is recorded in RAM; serving sends the terminal frame and flushes the transport before flushing remaining diagnostic bytes. |
+| Response | 576986bd6 removed the final token's repeated decode and serialization. The budget-ending op16 returns the final frame once. Partial writes, render retry, UTF-8 completion and decoder/Request release remain covered. |
+
+The last two confirmed deletions were already pushed before this continuation:
+576986bd6 (Decode and serialize the final SSE token once, +667/-75,
+production -11) and d0fcd1248 (Keep HTTP input storage across empty socket polls,
++59/-1, production -1). Both issues also existed at the approval version, so
+neither is assigned as the sole cause of the historical 2.28 to 10 ms change.
+Their earlier physical check requests remain in the existing device ledger.
+
+Check 42 at fb4f8a6f2 includes both changes and completed all 15 requests.
+Its first 64/1 latency/TTFT was 8.289678/8.213876 ms; the next four latencies
+were 3.697272, 3.748915, 3.547789 and 3.663563 ms (median 3.680417 ms), with
+TTFT median 3.607584 ms. Owner wall median was 2.291094 ms; the device interval
+median was 1.879552 ms. These are overlapping intervals, not an additive CPU/GPU
+partition. Other mainline changes are present in the same check; this receipt
+alone does not isolate the effect of either deletion. The recorded latency is
+still above the approved 2.279918 ms. This continuation changes data/reporting
+only; it introduces no further runtime change or repeat measurement.
+
+## Check 41: accounting for the 60-second termination
+
+Sources: `results/short-requests-startup-20261202.json` records the selected
+original timestamps, memory receipt and process observations. The underlying
+jobs are `/workspaces/modelos/jobs/bench-short-requests-modelos-1796209714208153465`
+(check 41, b5695dd69) and
+`/workspaces/modelos/jobs/bench-short-requests-modelos-1796212926256188950`
+(check 42, fb4f8a6f2). Their confirmation directories are
+`confirmation.GJHp4zwH` and `confirmation.GIWxf9Qc` under
+`/workspaces/.agent-state/lanes/ws/codex/design-review/checkpoints-530`.
+All times below are UTC on 2026-12-02. Artifact times are recorded write times,
+which bracket stages; they are not per-function CPU timers.
+
+| Stage / observed endpoints | Check 41 | Check 42 |
+|---|---|---|
+| Scene/job name allocated -> CPU math object written | 11:08:34.208 -> 11:08:59.195; 24.987 s | 12:02:06.256 -> 12:02:14.153; 7.897 s |
+| Math object -> merged role object | 0.119 s | 0.109 s |
+| Merged role -> bzImage written | 13.120 s | 10.293 s |
+| bzImage -> boot disk written | 0.514 s | 0.404 s |
+| Total name allocation -> boot disk written | 38.739 s | 18.703 s |
+| Boot disk -> submission.json saved | 0.861 s | 0.787 s |
+| submission.json -> inputs.json saved | 7.741 s | 0.864 s |
+| inputs.json -> job.json saved / client start boundary | 0.145 s | 0.131 s |
+| job.json -> perf-done.json | 12.286 s, ending with SIGTERM | 37.324 s, including completed client initialization, guest launch and requests |
+| perf-done.json -> done.json | 0.640 s | 1.672 s |
+
+Check 41's Rust role archive timestamp is 11:00:28.866, before this job was
+named. The boot-build receipt and log do contain CPU math production, merged
+role linking, Linux image linking and disk packaging. The build bracket does
+not provide separate start/end timers for Cargo-slot acquisition, host-memory
+admission, CPU scheduling or each producer. Its 38.739 s cannot be divided
+further into those causes using the retained records. It must not be described
+as 38.739 s of fresh Rust compilation.
+
+The RSS trace begins only after submission, so it does not observe the preceding
+boot-build bracket. In its 20.197-second observation window, the preparation
+worker is present from offset 0; a Git child is observed at 7.469-7.676 s;
+`perf.py` and its Python benchmark child are observed from 7.882 s. Their
+recorded process birth times are 7.770 and 7.830 s after the first sample.
+The 100 ms polling interval bounds observation precision. `client.log` is empty;
+there is no `client-ready.json`, `client-start.json`, guest directory or QEMU
+process. The sampled job-tree peak is 725843968 bytes (692.219 MiB), below its
+8589934592-byte host budget, and `memory.json` records no budget-exceeded error.
+The `cgroup_error=EBUSY` selects the RSS watchdog; it does not record a guest
+memory admission wait or a memory-limit kill.
+
+At the measured commit, `eval/perf.py` starts `perf_client.py` and waits for
+`client-ready.json` **before** calling `launch`. `eval/perf_client.py` writes
+that marker only after importing the upstream harness and Torch. Therefore the
+last approximately 12.3 s were in client initialization before guest launch;
+the records do not identify the particular import or its CPU/I/O split. Guest
+memory admission, QEMU initialization and GPU boot had not started. No request
+latency or first token was produced by check 41.
+
+The wrapper log explicitly says `11:09:33 run20: 60 s reached, SIGTERM perf.py
+549733`. `perf-done.json` at 11:09:33.981 records that signal; it is 59.773 s
+after the job-name timestamp, followed by cleanup to 11:09:34.621. The wrapper's
+60 s is its early-termination threshold, not a guest boot duration. The retained
+`run20.sh` applies that threshold at `LIMIT - 120` to allow teardown. No timeout
+or benchmark setting was changed during this analysis.
+
+## Check 42: recorded continuation through startup
+
+This existing successful check supplies the following stage observations;
+it was not rerun. `job.json` was saved at 12:02:26.741 and `client-ready.json`
+was written at approximately 12:02:40.926 (file mtime), a 14.185 s bracket.
+The launch object then records `start_ns=1796212960980668139`, 12:02:40.981.
+Its guest memory receipt records **5.017290 s** of acquisition wait for
+34816 MiB (32768 MiB RAM plus overhead). QEMU is first observed 20.225 s after
+the RSS trace's first sample. QEMU's own start-to-resume interval is
+**4.721548 s**: socket wait 0.030883 s, greeting wait 2.773669 s, capabilities
+wait 1.914985 s, with the remaining milliseconds including pinning and resume.
+The client is released at 12:02:55.855; client-done is written at approximately
+12:02:56.398 and perf-done at 12:03:04.066 after guest teardown.
+
+Thus check 41 spent about 20.036 s more in the name-to-disk build/preparation
+bracket and 6.877 s more freezing inputs than check 42. At the termination point
+it had reached client initialization. The records do not establish that
+concurrent compilation took its CPU time, and that earlier explanation has no
+measured attribution. Check 42's explicit guest-memory wait belongs to check 42;
+it is not transferred to check 41.
+
+## Validation and scope
+
+The CSV now holds 600 individual requests, preserving all previous 585 rows and
+adding check 42's 15 rows. Existing raw results, job outputs and measurements
+remain intact. Startup records link both jobs to their measured commits.
+No device/guest was started, and the benchmark, README, paper and design were
+left as supplied. Existing four-byte descriptor publication, actual GPU return
+checks, KV/prefix fences and hardware mechanisms were retained.
+
+At 6086a9fe4, all four os/models plain/kernel `cargo test --no-run --lib --tests`
+checks, the x86_64-unknown-none release role build, and plain/kernel server tests
+passed (37 tests in each server configuration). The first models-kernel compile
+was terminated by SIGKILL while building core in the default-policy dependency;
+the same check subsequently passed without any source change. Both logs are
+retained in `coordinator/pod-agents/short-perf/verification/timeline-41/` in the
+local workspace state. This continuation has production delta 0; the two prior
+runtime fixes together removed 12 production lines, excluding tests.
