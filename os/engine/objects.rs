@@ -1579,8 +1579,9 @@ impl<'a> Instance<'a> {
         budget.decode_batch = budget.decode_batch.min(self.image.bounds.max_batch);
         self.budget = budget;
     }
-    /// Prepare candidate identities, capacities and immutable Program commands
-    /// in the unused charged slot. No token, scratch, writer or submission is taken from N.
+    /// Prepare candidate identities and capacities in the unused charged slot.
+    /// No token, scratch, writer or submission is taken from N. Until the
+    /// successor's shape is known, its slot keeps its own command bytes.
     /// The accepted Work already holds N's useful counts, freeing this table.
     pub(crate) fn prepare_step(&mut self) -> Result<()> {
         if self.engine.planned_slot.is_some() { return Ok(()); }
@@ -1597,9 +1598,6 @@ impl<'a> Instance<'a> {
                     ready_tokens: r.prompt.saturating_sub(r.position).max(1),
                     proposals: 0,
                 }).unwrap_or_default();
-        }
-        if let Some(slot) = slot.as_ref() {
-            self.engine.native.as_ref().unwrap().prepare_program_step(slot)?;
         }
         self.engine.planned_slot = slot;
         Ok(())
@@ -1635,6 +1633,7 @@ impl<'a> Instance<'a> {
         };
         let (mut first, mut prompt, mut alternate) = (None, None, None);
         for i in rotation(self.cursor, self.request_slots) {
+            self.output[i] = i as u32;
             let Some(r) = self.requests[i] else { continue };
             if self.ready[i].ready_tokens == 0 || !self.request_ready(&r) {
                 self.ready[i].ready_tokens = 0;
@@ -1697,21 +1696,21 @@ impl<'a> Instance<'a> {
                 }
             }
         }
-        self.output[..n].fill(u32::MAX);
+        // Pack the prepared records in Work order. The idle output table holds
+        // each candidate's current index through rotations and displaced rows.
         for index in 0..n {
             let work = self.batch[index];
             let request = self.requests[work.handle.slot as usize].as_ref().unwrap();
-            self.ready[index] = crate::engine::policy::batch::ReadyRequest {
-                key: crate::engine::policy::batch::RequestKey {
-                    session: request.admission.session,
-                    request: request.admission.request,
-                    handle: request.handle,
-                },
-                ready_tokens: work.count.min(request.prompt.saturating_sub(work.position).max(1)),
-                proposals: 0,
-            };
+            let at = self.output[work.handle.slot as usize] as usize;
+            if self.ready[index].ready_tokens != 0 {
+                self.output[self.ready[index].key.handle.slot as usize] = at as u32;
+            }
+            self.ready.swap(index, at);
+            self.output[work.handle.slot as usize] = index as u32;
+            self.ready[index].ready_tokens = work.count.min(request.prompt.saturating_sub(work.position).max(1));
             self.batch[index].count = request.prompt;
         }
+        self.output[..n].fill(u32::MAX);
         if phase == Phase::Prefill {
             // Dynamic snapshots need a consumed prefix shorter than the
             // prompt, so a later hit can run its last input and output head.

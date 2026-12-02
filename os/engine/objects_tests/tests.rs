@@ -337,6 +337,35 @@ fn delayed() -> TestInstance {
     c
 }
 #[test]
+fn rotated_candidates_keep_their_identity_and_capacity_across_a_cancelled_hole() {
+    let mut c = instance(Policy::Deadline, 4);
+    let mut handles = self::std::vec::Vec::new();
+    for i in 0..6 {
+        handles.push(c.admit(Admission { session: 10 + i as u64, sharing_scope: 0,
+            ..admission(i + 1, 6 - i as u64) }, &[1; 8][..(i + 2) as usize]).unwrap());
+    }
+    c.cancel(11, handles[1]).unwrap();
+    let mut events = [None; TEST_ROWS];
+    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    c.acknowledge(11, handles[1], 0).unwrap();
+    c.cursor = 4;
+    assert_eq!(c.submit_step(), Ok(true));
+    let expected = [5, 0, 2, 3];
+    let intent = c.engine.program_planner.as_ref().unwrap().intent();
+    for (entry, &i) in intent.entries.iter().zip(&expected) {
+        assert_eq!(entry.request.handle, handles[i]);
+        assert_eq!(entry.request.session, 10 + i as u64);
+        assert_eq!(entry.request.request, i as u32 + 1);
+        assert_eq!(entry.useful_tokens, i as u32 + 2);
+    }
+    assert_eq!(intent.entries.len(), expected.len());
+    assert_eq!(c.poll_step(&mut events), Ok(Some(4)));
+    for (event, &i) in events.iter().flatten().zip(&expected) {
+        assert_eq!(event.handle, handles[i]);
+        assert_eq!(event.session, 10 + i as u64);
+    }
+}
+#[test]
 fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
     let mut c = delayed();
     let mut events = [None; TEST_ROWS];

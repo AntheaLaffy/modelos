@@ -94,15 +94,15 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
             &mut forward.config.indptr,&mut forward.config.indices,&mut forward.config.qo,&mut forward.config.counter_zero] { *address=metadata.virtual_address(); }
         let upload=CopyOperands { source:areas.rows.address(),destination:whole(&metadata).address(),bytes:512 };
         let mut ports=[MaybeUninit::<CopySlot>::uninit();4];
-        // The owner prepares the predecessor's selected template before the
-        // next shape is sealed, including a cache hit on an older geometry.
-        unsafe { preparation.prepare_program_step(&slot, windows, local) }.unwrap();
         let program=unsafe { preparation.record_dense(&model,&forward,&last,registry,&slot,&upload,windows,local,true,&mut ports) }.unwrap();
         let mut copies=[upload;4];
         let width=u64::from(facts.hidden)*2;
         for i in 0..3 { copies[i+1]=CopyOperands { source:forward.hidden+u64::from(last[i])*width,destination:forward.selected+i as u64*width,bytes:width as u32 }; }
         let bound=unsafe {
-            let (storage, _) = preparation.slot_recording_storage(&slot,windows,local).unwrap();
+            let (mut storage, _) = preparation.slot_recording_storage(&slot,windows,local).unwrap();
+            // Only an explicitly selected successor Program may be copied in
+            // advance. Unknown shapes go directly through the same binder.
+            if reuse { program.prepare_slot(&slot, &mut storage).unwrap(); }
             modelos_core::model::program::bind(program,slot,storage,(&copies, &[]),&[])
         }.unwrap();
         original.get_or_insert(bound.key().program);

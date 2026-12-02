@@ -241,11 +241,6 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
         Some(self.compiler.stable_preparation.slots())
     }
-    fn prepare_program_step(&self, slot: &os_model::program::SlotLease<'a, 'a>) -> Result<()> {
-        unsafe { self.compiler.stable_preparation.prepare_program_step(
-            slot, self.compiler.windows, self.compiler.local,
-        ) }
-    }
     fn seal_program_step(
         &mut self,
         phase: Phase,

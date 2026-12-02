@@ -218,7 +218,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 TokenBudget { round: StepRound::Window, useful_tokens: 1, passes: &limits, batch_slots: 1 }).unwrap();
             let step = Step::open(100 + i as u64, batch).unwrap();
             let lease = native.preparation().slots().reserve();
-            slot.prepare_program_step(lease.as_ref().unwrap()).unwrap();
             let prepared = slot.seal_program_step(modelos_core::Phase::Decode, step,
                 (intent, lease),
                 &mut || unsafe { pool.take(false) }).unwrap();

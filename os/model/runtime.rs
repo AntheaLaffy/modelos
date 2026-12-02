@@ -234,10 +234,6 @@ pub trait Runtime<'a> {
         None
     }
 
-    /// Prepare immutable Program commands in the successor's independent slot
-    /// while its predecessor runs. No token, writer, scratch or device changes.
-    fn prepare_program_step(&self, _slot: &SlotLease<'a, 'a>) -> Result<()> { Ok(()) }
-
     /// Seal the prepared Program and its peers in the owner's reusable Step.
     /// Recheck the selected committed inputs before claiming the model's
     /// state writers.

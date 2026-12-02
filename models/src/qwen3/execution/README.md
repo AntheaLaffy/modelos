@@ -14,11 +14,13 @@ Changing shape/phase discards the encoding. Each Step validates current Work,
 owns its KV writers and drains before canonical Commit/readback; cancellation
 aborts publication. There is no second scheduler or execution loop.
 
-While a Step runs, `Runtime::prepare_program_step` copies its selected immutable
-template and relocates fixed addresses into the other charged binding slot.
-After predecessor Commit, `seal_program_step` fills current inputs and dynamic
-ports and claims writers. The same shape reuses the prepared commands; a newly
-selected shape replaces them before sealing. One slot uses the same path after drainage.
+While a Step runs, the owner reserves the other charged binding slot and
+prepares candidate identities and row capacities. A known successor Program
+can prepare that slot through `InstalledProgram::prepare_slot`. When the shape
+depends on predecessor Commit or policy, no old template is guessed: the seal
+selects the current Program and the binder prepares it once, fills dynamic
+ports and claims writers. Unchanged shapes retain their slot's commands.
+One slot uses the same interface after drainage.
 
 After the device fence, sampled tokens are read and validated once into the
 caller's output scratch. The entire batch must pass before Commit; the owner
