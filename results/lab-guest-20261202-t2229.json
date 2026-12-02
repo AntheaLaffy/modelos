@@ -1,0 +1,173 @@
+{
+  "date": "2026-12-02",
+  "status": "in_progress",
+  "evidence": "/workspaces/modelos/evidence/lab-guest-20261202-t2229",
+  "cpu_mask": "0-7,20-23",
+  "guest_memory_mib": 32768,
+  "scenes": [
+    "short-requests-modelos:180",
+    "qwen38-27b-nvfp4-modelos:300"
+  ],
+  "activation": "g485 only; unchanged offload profile requires 20 vCPUs",
+  "source_changes": false,
+  "raw_captures_retained": true,
+  "findings": [
+    {
+      "stage": "initial GPU bootstrap polling",
+      "register": "0x92274",
+      "expected": "0x740c000c",
+      "actual": "0x840c000c",
+      "pci_config": "0x274",
+      "evidence": "27b-stack.json"
+    },
+    {
+      "stage": "FSP device information",
+      "offset": 121875606,
+      "reply_kind": "0x26",
+      "bytes": 928,
+      "evidence": "bootstrap-failure.json"
+    },
+    {
+      "stage": "INTERNAL_STATIC_KGR_GET_FLOORSWEEPING_MASKS",
+      "offset": 123179951,
+      "reply_kind": "0x25",
+      "rpc_result": 0,
+      "bytes": 10920,
+      "evidence": "short-device-input-failure.json"
+    }
+  ],
+  "timeout": {
+    "short": {
+      "total_seconds": 180,
+      "signal_seconds": 60
+    },
+    "qwen27": {
+      "total_seconds": 300,
+      "signal_seconds": 180
+    },
+    "relationship": "Both small profiles use eight vCPUs and four I/O CPUs; the launcher subtracts a fixed 120 seconds, independent of allocated CPU count."
+  },
+  "batches": [
+    {
+      "gpu": "lab group 15",
+      "commit": "9bcd14a4a686c42727fb25d0e51ea3a82781f730",
+      "receipt": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/lab-20261202T22",
+      "scenes": [
+        {
+          "scene": "short-requests-modelos",
+          "job_id": "bench-short-requests-modelos-1796250644441332138",
+          "commit": "9bcd14a4a686c42727fb25d0e51ea3a82781f730",
+          "run20_exit": "1",
+          "groups": [],
+          "pass": false,
+          "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+          "requested_guest_memory_mib": 32768,
+          "guest_started": true,
+          "measurements": null,
+          "activation": null
+        },
+        {
+          "scene": "qwen38-27b-nvfp4-modelos",
+          "job_id": "bench-qwen38-27b-nvfp4-modelos-1796250725590727056",
+          "commit": "9bcd14a4a686c42727fb25d0e51ea3a82781f730",
+          "run20_exit": "1",
+          "groups": [],
+          "pass": false,
+          "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+          "requested_guest_memory_mib": 32768,
+          "guest_started": true,
+          "measurements": null,
+          "activation": null
+        }
+      ]
+    },
+    {
+      "gpu": "lab group 15",
+      "commit": "564860ef05d1df7744d65a8b4fdcc018c1715d46",
+      "receipt": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/lab-t2229-vfbar0-20261202T22",
+      "scenes": [
+        {
+          "scene": "short-requests-modelos",
+          "job_id": "bench-short-requests-modelos-1796250947407710111",
+          "commit": "564860ef05d1df7744d65a8b4fdcc018c1715d46",
+          "run20_exit": "1",
+          "groups": [],
+          "pass": false,
+          "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+          "requested_guest_memory_mib": 32768,
+          "guest_started": true,
+          "measurements": null,
+          "activation": null
+        },
+        {
+          "scene": "qwen38-27b-nvfp4-modelos",
+          "job_id": "bench-qwen38-27b-nvfp4-modelos-1796251028894009086",
+          "commit": "564860ef05d1df7744d65a8b4fdcc018c1715d46",
+          "run20_exit": "1",
+          "groups": [],
+          "pass": false,
+          "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+          "requested_guest_memory_mib": 32768,
+          "guest_started": true,
+          "measurements": null,
+          "activation": null
+        }
+      ]
+    }
+  ],
+  "bindings": {
+    "vf-bar0-binding.json": {
+      "register": "0x92274",
+      "pci_config": "0x274",
+      "old_value": 1946943500,
+      "value": 2215378956,
+      "source": "PCI SR-IOV at 0x250 + PCI_SRIOV_BAR (0x24); live lab config equals the observed MMIO value",
+      "original_capture": "/workspaces/mirror/assets/native-capacity-boot-r3/input/tape-0.bin"
+    },
+    "fsp-device-binding.json": {
+      "before": [
+        "5:verify.NOP",
+        38,
+        0,
+        [
+          "rpc",
+          "",
+          {
+            "version": 16842753,
+            "signature": 888,
+            "length": 0,
+            "result": 0,
+            "private_result": 0,
+            "sequence": 0,
+            "gfid": 0
+          },
+          [
+            "blob",
+            89709800,
+            896
+          ]
+        ]
+      ],
+      "after": [
+        "5:verify.NOP",
+        38,
+        0,
+        [
+          "hex",
+          "0100010178030000000000000000000000000000000000000000000000000000000000000000000000200030180000004e5649444941204765466f72636520525458203530393000012000300800000047423230322d410002200030100000007eb74118ee9099c76567e2d50fdf1d5a0100001003000000d2060000160000002300000000000000040000100200000001000000000000000320003009000000333030000000000000000000000000000420003005000000300000000000000005200030050000004731343500000000062000300500000030303330000000000720003002000000000000000000000008200030060000000000000000000000f00f001003000000060000c28000cdab8020cdab000000000010002003000000000000000000000018000000000000000c000000000000003000001002000000e40c000088130000100200000000062f80100020020000000000c2e907000000000044f407000000201000200200000000209be9070000000020bce90700000010100020010000000000f0f5070000004010005002000000e10d81d03d00000000012001000000005010002001000000000000020000000000110150130000000100000000000000f12408000000000021000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000200000000000000100000000500000011100020030000000000000000000000ffff030000000000000004000000000011000010030000000000000000000000000000000000000011100120030000000000040000000000ffffb9e607000000000000000000000011000110030000001000000003000000000000000000000011100220030000000000bae607000000ffffbbe907000000000002030000000011000210030000001000000003000000050000000000000011100320030000000000bce907000000ffffc1e907000000000006000000000011000310030000000000000000000000040000000000000011100420030000000000c2e907000000ffffeff50700000000002e0c0000000011000410030000000000000000000000010000000000000020000020010000005cdc5ae3dd91c80b5000001004000000504d000049440000802e02982f000000"
+        ]
+      ],
+      "source": "/workspaces/modelos/evidence/lab-guest-20261202-t2229/bootstrap-failure.json"
+    }
+  },
+  "validation": {
+    "host_compile": [
+      "os plain",
+      "os kernel",
+      "models plain",
+      "models kernel"
+    ],
+    "kernel_role": "x86_64-unknown-none release; core,alloc,compiler_builtins",
+    "focused_tests": "test_source_control.py: 5/5; no production source changes relative to origin/main"
+  }
+}
