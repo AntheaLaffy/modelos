@@ -205,9 +205,9 @@ impl Resident {
             }
         }
         if matches!(self.down, None | Some(Down::Draining)) {
-            self.map_pool(space);
+            let boundary = at_step_boundary(instance.step_in_flight(), instance.state());
+            self.map_pool(space, boundary);
             if self.operation.is_none() && !self.growing {
-                let boundary = at_step_boundary(instance.step_in_flight(), instance.state());
                 self.shrink_pool(space, boundary, instance.engine.serial)?;
             }
         }
@@ -384,7 +384,7 @@ impl Resident {
     /// pass, and give the model each chunk's address once every map
     /// fenced. A refusal leaves the share over PCIe off; the CPU workers
     /// still compute every miss.
-    unsafe fn map_pool(&mut self, space: &mut crate::gpu::device::space::Space<'_>) {
+    unsafe fn map_pool(&mut self, space: &mut crate::gpu::device::space::Space<'_>, boundary: bool) {
         let Some(body) = self.body.as_mut().filter(|body| !body.is_native()) else {
             return;
         };
@@ -417,7 +417,9 @@ impl Resident {
             return;
         };
         match pool.poll(space) {
-            Ok(true) => {
+            // The mapped aliases replace the owner's retained operand list;
+            // publish only after the current Step's readers have drained.
+            Ok(true) if boundary => {
                 let Ok(mappings) = pool.mappings() else {
                     return;
                 };
@@ -430,7 +432,7 @@ impl Resident {
                 memory.pool_published = true;
                 memory.pool_settled = true;
             }
-            Ok(false) => {}
+            Ok(_) => {}
             Err(error) => {
                 memory.pool_settled = true;
                 crate::log::note(b"ROLE_GRAPH_RAM_TIER_MAP failed=", &[(b"", error as u64)]);
