@@ -38,14 +38,6 @@ const EMPTY: Work = Work {
     token: 0,
 };
 use qwen3_5::invalid;
-fn shape_rows(n: u32) -> Result<u32> {
-    if n > 16 {
-        qwen3_5::workspace::prompt_rows(n)
-    } else {
-        qwen3_5::workspace::padded_rows(n)
-    }
-    .map_err(invalid)
-}
 struct MtpRound<'a> {
     batch: &'a [Work],
     work: [Work; ROWS],
@@ -273,17 +265,19 @@ impl<'a> Flight<'a> {
             .sub((bank * ROWS * 8) as u64, (ROWS * 8) as u64)
             .map_err(invalid)?;
         let draft = unsafe {
-            self.rounds.prepare_draft(
-                Work {
+            self.rounds.prepare(
+                &[Work {
                     position,
                     count,
                     token: ids[0],
                     ..w
-                },
+                }],
+                &[],
                 &self.round.assignments[i..i + 1],
-                &ids[..count as usize],
+                0,
                 output,
-                shape_rows(if prime { w.count } else { 1 })?,
+                None,
+                Some((&ids[..count as usize], if prime { w.count } else { 1 })),
             )
         }
         .map_err(invalid)?;
@@ -620,7 +614,7 @@ impl<'a> Native<'a> {
             }
         }
         let target = rounds
-            .prepare_target(
+            .prepare(
                 &round.work[..batch.len()],
                 self.compiler.inputs.words(),
                 assignments,
@@ -630,6 +624,7 @@ impl<'a> Native<'a> {
                     tokens: &tokens[..rows],
                     previous: &previous[..batch.len()],
                 }),
+                None,
             )
             .map_err(invalid)?;
         if mtp {
@@ -774,25 +769,17 @@ impl<'a> Native<'a> {
                         ..w
                     };
                     let zeros = [0; qwen3_5::workspace::PROMPT_WAVE_ROWS as usize];
-                    let mut draft = rounds
-                        .prepare_draft(
-                            input,
+                    let draft = rounds
+                        .prepare(
+                            core::slice::from_ref(&input),
+                            &[],
                             &assignments[i..i + 1],
-                            &zeros[..n as usize],
+                            0,
                             bank(if prime { 1 } else { 2 })?,
-                            shape_rows(n)?,
+                            None,
+                            Some((&zeros[..n as usize], n)),
                         )
                         .map_err(invalid)?;
-                    let tile = rounds
-                        .model
-                        .compiled()
-                        .map_err(invalid)?
-                        .attention(true)
-                        .map_err(invalid)?
-                        .1;
-                    draft.inputs.summary.blocks = (n
-                        * (rounds.model.facts().query_heads / rounds.model.facts().kv_heads))
-                        .div_ceil(tile);
                     rounds
                         .model
                         .append_recipe(

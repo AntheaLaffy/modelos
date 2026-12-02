@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid live operands for the existing native compiler. No execution owner.
 use super::{
-    binding::Layer, forward::{Inputs, Round, Wave}, layers::Scratch, metadata::Port, sampling, state,
+    binding::Layer, forward::{Round, Wave}, layers::Scratch, metadata::Port, sampling, state,
     workspace, Model,
 };
 use crate::qwen3::native::metadata::{KvAssignment, Metadata};
@@ -48,25 +48,12 @@ impl<'a> Rounds<'a> {
             device,
         })
     }
-    fn wave(&self, scratch: Scratch<'a>, inputs: Inputs<'a>, initialize_slots: &'a [u32], round: Round<'a>) -> Wave<'a, 'a> {
-        Wave {
-            model: self.model,
-            layers: self.layers,
-            scratch,
-            state_layout: self.layout,
-            state: self.state,
-            inputs,
-            device: self.device,
-            initialize_slots,
-            round,
-        }
-    }
     pub(crate) fn geometry(&self) -> state::Layout {
         self.layout
     }
-    /// Same retained owner; verification IDs are already known
-    /// proposals for these exact reservations, not another Work/Step owner.
-    pub(crate) unsafe fn prepare_target(
+    /// Target, verification and shifted draft rows use the same retained
+    /// metadata and Wave. A draft keeps its recorded shape as live rows shrink.
+    pub(crate) unsafe fn prepare(
         &self,
         work: &[Work],
         prompt_words: &[u32],
@@ -74,11 +61,12 @@ impl<'a> Rounds<'a> {
         decode_rows: u32,
         output: MappedRange<'a>,
         verification: Option<super::metadata::Verification<'_>>,
+        draft: Option<(&[u32], u32)>,
     ) -> Result<Wave<'a, 'a>> {
         let f = self.model.facts();
         let common = Metadata {
             work,
-            decode_rows: if verification.is_some() {
+            decode_rows: if verification.is_some() || draft.is_some() {
                 0
             } else {
                 decode_rows
@@ -90,7 +78,7 @@ impl<'a> Rounds<'a> {
         // Prompt retains the original direct EXTEND recipe. Generated Decode
         // uses the original graph planner's split-KV and merge, including its
         // single-chunk case; direct full-context reduction rounds differently.
-        let chunk = if (decode_rows as usize) < work.len() {
+        let chunk = if draft.is_some() || (decode_rows as usize) < work.len() {
             None
         } else {
             let tile = self.model.compiled()?.attention(verification.is_some())?.1;
@@ -116,26 +104,44 @@ impl<'a> Rounds<'a> {
                 self.device.compute_units,
             ))
         };
-        let b = self.metadata.prepare(common, chunk, verification, None)?;
-        let scratch = match b.prompt.as_ref() {
-            Some(p) => Scratch::bind_prompt(
-                self.model,
-                b.physical_rows,
-                p.plan.shape().sequences,
-                p.plan.shape().chunks,
-                self.workspace,
-            )?,
-            None => Scratch::bind(self.model, b.physical_rows, self.workspace)?,
+        let b = self.metadata.prepare(common, chunk, verification, draft.map(|d| d.0))?;
+        let (rows, prompt) = if let Some((_, rows)) = draft {
+            if rows > 16 {
+                (workspace::prompt_rows(rows)?, Some((1, 1)))
+            } else {
+                (workspace::padded_rows(rows)?, None)
+            }
+        } else {
+            (b.physical_rows, b.prompt.as_ref().map(|p| (p.plan.shape().sequences, p.plan.shape().chunks)))
+        };
+        let scratch = match prompt {
+            Some((sequences, chunks)) => Scratch::bind_prompt(self.model, rows, sequences, chunks, self.workspace)?,
+            None => Scratch::bind(self.model, rows, self.workspace)?,
         }
         .with_auxiliary(b.zeros, output);
-        let round = match b.prompt {
-            Some(p) => Round::Prompt(p.plan, p.tables),
-            None => Round::Decode,
+        let round = match (draft, b.prompt) {
+            (Some(_), _) => Round::Draft { ids: b.draft_ids, hidden: scratch.get(workspace::Buffer::Hidden)? },
+            (_, Some(p)) => Round::Prompt(p.plan, p.tables),
+            _ => Round::Decode,
         };
-        let mut wave = self.wave(scratch, b.inputs, b.initial_slots, round);
+        let mut wave = Wave {
+            model: self.model,
+            layers: self.layers,
+            scratch,
+            state_layout: self.layout,
+            state: self.state,
+            inputs: b.inputs,
+            device: self.device,
+            initialize_slots: if draft.is_some() { &[] } else { b.initial_slots },
+            round,
+        };
         // One retained launch bound; the original valid/total_rows and chunk
         // tables select this Step's live split-K work without patching QMDs.
-        if wave.inputs.summary.partition {
+        if draft.is_some() {
+            let tile = self.model.compiled()?.attention(true)?.1;
+            wave.inputs.summary.blocks =
+                (work[0].count * (f.query_heads / f.kv_heads)).div_ceil(tile);
+        } else if wave.inputs.summary.partition {
             let tile = self
                 .model
                 .compiled()?
@@ -148,33 +154,5 @@ impl<'a> Rounds<'a> {
             wave.inputs.summary.blocks = blocks;
         }
         Ok(wave)
-    }
-    /// Shifted MTP inputs between successful fences of the existing Step.
-    pub(crate) unsafe fn prepare_draft(
-        &self,
-        work: Work,
-        assignment: &[KvAssignment<'a>],
-        tokens: &[u32],
-        output: MappedRange<'a>,
-        shape_rows: u32,
-    ) -> Result<Wave<'a, 'a>> {
-        let f = self.model.facts();
-        let common = Metadata {
-            work: core::slice::from_ref(&work),
-            decode_rows: 0,
-            prompt_words: &[],
-            prompt_stride: f.sequence,
-            assignments: assignment,
-        };
-        let b = self.metadata.prepare(common, None, None, Some(tokens))?;
-
-        let scratch = if shape_rows > 16 {
-            Scratch::bind_prompt(self.model, shape_rows, 1, 1, self.workspace)?
-        } else {
-            Scratch::bind(self.model, shape_rows, self.workspace)?
-        }
-        .with_auxiliary(b.zeros, output);
-        let hidden = scratch.get(workspace::Buffer::Hidden)?;
-        Ok(self.wave(scratch, b.inputs, &[], Round::Draft { ids: b.draft_ids, hidden }))
     }
 }
