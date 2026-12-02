@@ -358,6 +358,8 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
         for scatter in (0, 1):
             kernels.append((f'quantize_{layout}_{scatter}', '',
                             f'_Z17quantize_mmq_q8_1IL18mmq_q8_1_ds_layout{layout}ELb{scatter}EE', ''))
+    if kernel_modules:
+        found.append((paths['build']/'speculation/greedy.cubin').read_bytes())
     # NVIDIA's vprintf and __assertfail, with the syscall table they call, from libcuda.
     found.extend(nvidia_device(device))
     names = [functions(m) for m in found]
@@ -366,6 +368,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
         kernels += PARALLEL_KERNELS
     if kernel_modules:
         kernels += NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS+NATIVE_MTP_EXPERT_KERNELS+NATIVE_PLE_KERNELS+NATIVE_MTP_HEAD_KERNELS+NATIVE_PLAN_KERNELS
+        kernels.append(('native_accept', '', '_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj', ''))
     chosen, entries = [], []
     for kernel, space, ident, targs, *source in kernels:
         # A namespaced kernel by its identifier (and its source file where

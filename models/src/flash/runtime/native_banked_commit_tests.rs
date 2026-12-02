@@ -163,6 +163,7 @@ pub(super) fn exercise(
         c::STEP_KEY,
         c::index_key(true),
         c::COPY_KEY,
+        "_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj",
     ]
     .map(|name| model.prompt().kernel_role(name).unwrap().unwrap());
     let registry::Modules {
@@ -174,6 +175,7 @@ pub(super) fn exercise(
     } = registry::modules_with(model, owner, &roles);
     let command = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 8192);
     let prompt_data = owner.map(0x8000000000, 1 << 30);
+    let seed = owner.map_in(Tier::Ram, 0x8500000000, 4096);
     let windows = DriverWindows {
         shared: 0x5000000000,
         local: 0x5800000000,
@@ -198,6 +200,7 @@ pub(super) fn exercise(
             native.workspace.mapping(),
             &command,
             &local,
+            &seed,
         ]);
         // The production prompt QSA keeps its TC scorer for >8 rows and its
         // complete recording unchanged when the coherent positions advance.
@@ -528,7 +531,7 @@ pub(super) fn exercise(
             assert_eq!(program.recording().kernels, if commit { 171 } else { 29 });
             if commit {
                 // The original head's final mapped readback and the real Commit
-                // suffix share one recording and one worker rendezvous.
+                // suffix share one recording with GPU acceptance.
                 let mut raw = [0; 1024];
                 let mut writer = modelos_core::model::graph::Writer::<0, 0, 1, 64>::new([]);
                 let live = |index| modelos_core::model::graph::Operand { kind: modelos_core::model::graph::Operand::LIVE, index };
@@ -538,13 +541,15 @@ pub(super) fn exercise(
                 let head = modelos_core::model::graph::Graph::parse(&raw[..used]).unwrap();
                 for banked in [false, true] {
                     let next = unsafe { native.window_rows(model, &[17, 19, 23], &[30, 31, 32], false) }.unwrap();
-                    unsafe { next.prepare_verdict(if banked { None } else { Some(false) }, model.image().description().vocab, [None; crate::flash::runtime::MAX_WINDOW]) };
+                    let mut seeds = [None; crate::flash::runtime::MAX_WINDOW];
+                    seeds[0] = Some(full(&seed).sub(0,4).unwrap());
+                    unsafe { next.prepare_acceptance(if banked { None } else { Some(false) }, seeds) };
                     let parts = [
                         v::Part {
                             banks: if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) },
                             rows: 3, work: &works,
                             graph: &head, layers: 0..1, segments: 1 << arch::segment::HEAD,
-                            arena: 0, places: next.places(&Base, crate::flash::runtime::Stage::Head { verdict: true }),
+                            arena: 0, places: next.places(&Base, crate::flash::runtime::Stage::Head { acceptance: true }),
                         },
                         v::Part {
                             banks: if banked { v::StateBanks::Groups(groups) } else { v::StateBanks::One(&banks[0]) },
@@ -560,18 +565,12 @@ pub(super) fn exercise(
                         crate::flash::program::Registry { entries: &entries, functions: &functions },
                         &mut storage, Key { program: 3, segment: 1, bindings: 1 }, &maps, None,
                     ).unwrap();
-                    let [ready, done] = unsafe { next.verdict_flags() }.unwrap();
-                    let wait = modelos_core::gpu::launch::acquire_words(done.range().address(), 1, true);
-                    let wait_at = compiled.push_words().windows(wait.len()).position(|words| words == wait);
-                    let head_release = [ready.range().address() as u32, (ready.range().address() >> 32) as u32, 1, 0];
-                    let releases = compiled.descriptor_bytes().windows(16).filter(|bytes| {
-                        *bytes == head_release.map(u32::to_le_bytes).concat()
-                    }).count();
-                    assert!(wait_at.is_some());
-                    assert_eq!(releases, 1);
-                    // Commit's root follows the worker acquire in the same pushbuffer.
-                    if let Some(at) = wait_at { assert!(at > 0 && at + wait.len() < compiled.push_words().len()); }
-                    assert_eq!(compiled.recording().kernels, if banked { 172 } else { 87 });
+                    let address = seed.virtual_address();
+                    let source = next.places(&Base,crate::flash::runtime::Stage::Head { acceptance:false }).live(0,v::NATIVE_TARGET_IDS).unwrap().0;
+                    assert!(compiled.push_words().windows(4).any(|w| w == [(source>>32) as u32,source as u32,(address>>32) as u32,address as u32]));
+                    // Head, GPU acceptance, token COPY and Commit stay in one Program.
+                    assert_eq!(compiled.recording().kernels, if banked { 172 } else { 89 });
+
                 }
             }
             if commit {
@@ -607,6 +606,7 @@ pub(super) fn exercise(
     assert_eq!(native.version(0), version0);
     assert_eq!(native.version(1), version1);
     owner.retire(local);
+    owner.retire(seed);
     owner.retire(prompt_data);
     owner.retire(command);
     for m in code {

@@ -17,6 +17,8 @@ use support::Owner;
 mod banked_commit;
 #[path = "../../../../tests/support/flash_registry.rs"]
 mod registry;
+#[path = "../../../../tests/support/flash_catalogue.rs"]
+mod catalogue;
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
 
@@ -36,7 +38,7 @@ fn native_context_sized_requests_keep_disjoint_tokens_past_16k_and_reuse_storage
             "idx_heads":g.idx_heads,"idx_dim":g.idx_dim,"idx_top_k":g.idx_top_k});
         // Existing directory/Live producers declare 32K and two requests.
         // Borrowed immutable modules/weights are not executed by this test.
-        let output=std::process::Command::new("python3")
+        let mut child=std::process::Command::new("python3")
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"),"/.."))
             .arg("-c").arg(r#"
 import json,sys
@@ -48,9 +50,13 @@ def configured(**fields):
  fields['context']=32768
  fields['live']=native(geometry,['--max-context','32768','--batch','2'],cache_blob=int(sys.argv[2]))
  return encode(**fields)
+prompt=sys.stdin.buffer.read()
 with patch.object(flash_image,'directory',configured):
- sys.stdout.buffer.write(flash_image.registered_footer(geometry,int(sys.argv[2]),mtp=False))
-"#).arg(geometry.to_string()).arg(original.live().plan.cache_blob.to_string()).output().unwrap();
+ sys.stdout.buffer.write(flash_image.registered_footer(geometry,int(sys.argv[2]),mtp=False,prompt=prompt,head=False))
+"#).arg(geometry.to_string()).arg(original.live().plan.cache_blob.to_string())
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(),catalogue::load()).unwrap();
+        let output=child.wait_with_output().unwrap();
         assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
         let payload=u64::from_le_bytes(output.stdout[..8].try_into().unwrap()) as usize;
         drop(original);

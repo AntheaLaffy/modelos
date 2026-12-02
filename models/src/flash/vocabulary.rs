@@ -96,7 +96,7 @@ pub const NATIVE_MTP_OUTPUT: u32 = 59;
 pub const NATIVE_MTP_PROBABILITY: u32 = 60;
 /// The front pass's plain Q8_1 mixed row, after K/V projection consumers.
 pub const NATIVE_MTP_QUANTIZED: u32 = 61;
-/// Retained host verdict, device records, and native window Commit inputs.
+/// Retained accepted-prefix records, device records, and native window Commit inputs.
 pub const NATIVE_COMMIT_HOST: u32 = 62;
 pub const NATIVE_COMMIT_RECORDS: u32 = 63;
 pub const NATIVE_COMMIT_QKV: u32 = 64;
@@ -1502,12 +1502,7 @@ impl<'image> Model<'image> {
                 if let Some(flag) = copied {
                     sequence.wait_external(flag)?;
                 }
-                let mut head: Option<&super::runtime::NativeWindowFrame<'_>> = None;
                 for part in parts {
-                    if let Some(window) = head.take() {
-                        let [_, done] = unsafe { window.verdict_flags() }?;
-                        sequence.wait_external(&done)?;
-                    }
                     let mut banks = part.banks;
                     if let Some((window, super::runtime::Stage::Commit { .. })) = part.places.window {
                         if let StateBanks::Groups(groups) = banks {
@@ -1530,10 +1525,8 @@ impl<'image> Model<'image> {
                             |op, layer, rows, operands| vocabulary.emit(sequence, op, layer, rows, operands),
                         )
                     })?;
-                    if let Some((window, super::runtime::Stage::Head { verdict: true })) = part.places.window {
-                        let [ready, _] = unsafe { window.verdict_flags() }?;
-                        sequence.publish(&ready)?;
-                        head = Some(window);
+                    if let Some((window, super::runtime::Stage::Head { acceptance: true })) = part.places.window {
+                        window.record_acceptance(self, registry, sequence)?;
                     }
                 }
                 Ok(())

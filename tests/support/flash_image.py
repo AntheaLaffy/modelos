@@ -53,7 +53,7 @@ def source_weights(payload=None, *, context=8192):
         native_rotary=True,payload=payload)
 
 
-def registered_footer(geometry, cache_blob, *, mtp=True, prompt=None):
+def registered_footer(geometry, cache_blob, *, mtp=True, prompt=None, head=True):
     """Real native metadata over the retained initializer's borrowed prefix.
 
     Return a payload length and directory suffix, optionally appending the
@@ -80,8 +80,11 @@ def registered_footer(geometry, cache_blob, *, mtp=True, prompt=None):
     if prompt is not None:
         import io
         payload=io.BytesIO()
-        _,report=source_weights(payload,context=int(arguments[arguments.index('--max-context')+1]))
-        tensor_source=report['source']
+        if head:
+            _,report=source_weights(payload,context=int(arguments[arguments.index('--max-context')+1]))
+            tensor_source=report['source']
+        else:
+            tensor_source=data['source']
         head_at=(payload_bytes+7)&~7
         head=payload.getvalue()
         for span in tensor_source['spans']:

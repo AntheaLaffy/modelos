@@ -14,6 +14,7 @@ use crate::flash::{
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
 use modelos_core::{
     gpu::program::{CoherentFlag, CopyOperands},
+    memory::state::transfer::MappedRange,
     resources::{Move, Producer, Release}, model::RoundStage,
 };
 pub(crate) use prompt_body::PromptBody;
@@ -35,7 +36,7 @@ pub(super) struct ProgramShape {
     rows: u32,
     self_commit: bool,
     capacity: u32,
-    fronts: bool,
+    fronts: [Option<bool>; MAX_WINDOW],
     draft_first: u32,
     groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
 }
@@ -83,7 +84,7 @@ pub(super) struct PromptRound<'a> {
     sequence: u32,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
-    fronts: [Option<(NativeMtpFrame<'a>, NativeMtpInput<'a>, &'a modelos_core::image::BankBinding<'a>, Option<*mut u32>)>; MAX_WINDOW],
+    fronts: [Option<(NativeMtpFrame<'a>, NativeMtpInput<'a>, &'a modelos_core::image::BankBinding<'a>, Option<MappedRange<'a>>)>; MAX_WINDOW],
 }
 /// A stage's prelude COPY, in the host frame: the operands the owner writes
 /// (a zero-byte entry ends them), the flag the declared Move raises when they
@@ -344,10 +345,10 @@ impl<'a> FlashSlot<'a> {
                         position, token: known.unwrap_or(group.work.token), count: 1, ..group.work
                     }, row, 0) })? else { break };
                     // Unknown next tokens stay at the valid owner input until
-                    // the head-gated worker validates and publishes their IDs.
+                    // the GPU head publishes their IDs into the retained token bank.
                     let input = frame.seed_input(input.residual)?;
                     let seed = if known.is_none() {
-                        Some(ram_view(operands, input.token.address(), 4)?.cast::<u32>())
+                        Some(input.token)
                     } else { None };
                     fronts[row as usize] = Some((frame, input, self.state_bank(group.bank).unwrap(), seed));
                 }
@@ -450,7 +451,7 @@ impl<'a> FlashSlot<'a> {
         let shape = ProgramShape {
             rows: round.rows,
             capacity: if round.phase == Phase::NativeTail { round.native_tail.as_ref().unwrap().keep } else { round.draft.as_ref().map_or(0, |draft| draft.capacity()) },
-            fronts: round.fronts.iter().any(Option::is_some),
+            fronts: core::array::from_fn(|i| round.fronts[i].as_ref().map(|front| front.3.is_some())),
             draft_first: if round.phase == Phase::NativeTail { round.native_tail.as_ref().unwrap().drafts } else { round.draft.as_ref().map_or(0, |draft| draft.first) },
             self_commit: (pass >= 1)
                 && round.window.is_some_and(|window| window.self_commits()),
@@ -468,8 +469,8 @@ impl<'a> FlashSlot<'a> {
             }
             crate::flash::vocabulary::BankGroups::new(&group_table[..plan.count], round.rows)
         });
-        // Slots consume their full rows. Solo acceptance is written by the
-        // head-gated worker before this same Program's Commit suffix.
+        // Slots consume their full rows; solo GPU acceptance precedes the
+        // same Program's Commit suffix.
         if let (Some(window), Some(plan), Some(groups)) = (round.window, round.banked.as_ref().filter(|_| round.phase == Phase::Body), groups) {
             let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| plan.groups[i].map_or(0, |g| g.rows));
             unsafe { window.prepare_banked_commit(groups, &keeps[..plan.count], self.composition.unwrap()) }?;
@@ -628,7 +629,7 @@ impl<'a> FlashSlot<'a> {
                             ids: (roles.ids.va, roles.ids.bytes),
                         },
                     );
-                    let head = window.places(c, Stage::Head { verdict: false });
+                    let head = window.places(c, Stage::Head { acceptance: false });
                     let prelude = window.places(c, Stage::Inputs);
                     let front_places = round.fronts.iter().flatten().map(|(frame, input, _, _)| {
                         frame.places(self.model(), round.operands, *input)
@@ -683,7 +684,7 @@ impl<'a> FlashSlot<'a> {
                         layers: 0..1,
                         segments: 1 << S::HEAD,
                         arena: window.head_arena().address(),
-                        places: window.places(c, Stage::Head { verdict: !window.self_commits() || round.fronts.iter().any(Option::is_some) }),
+                        places: window.places(c, Stage::Head { acceptance: !window.self_commits() || round.fronts.iter().any(Option::is_some) }),
                     });
                     if !window.self_commits() {
                         parts[count + 3] = Some(Part {
@@ -848,7 +849,7 @@ impl<'a> FlashSlot<'a> {
                 Phase::Body => {
                     let window = r.window.ok_or(Error::State)?;
                     if !window.self_commits() {
-                        r.native_tail.as_mut().ok_or(Error::State)?.keep = window.verdict_keep();
+                        r.native_tail.as_mut().ok_or(Error::State)?.keep = window.accepted_keep()?;
                     }
                     self.native_next_mtp(&mut r, nodes)
                 }

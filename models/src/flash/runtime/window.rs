@@ -89,11 +89,11 @@ impl<'a> FlashSlot<'a> {
             let tail = r.native_tail.as_mut().ok_or(Error::State)?;
             tail.keep = r.rows;
         }
-        let verdict = !window.self_commits() || r.fronts.iter().any(Option::is_some);
-        if verdict {
+        let acceptance = !window.self_commits() || r.fronts.iter().any(Option::is_some);
+        if acceptance {
             let known = r.native_tail.as_ref().map(|tail| tail.known);
             let seeds = core::array::from_fn(|row| r.fronts[row].as_ref().and_then(|front| front.3));
-            unsafe { window.prepare_verdict(known, model.image().description().vocab, seeds) };
+            unsafe { window.prepare_acceptance(known, seeds) };
         }
         r.phase = Phase::Body;
         let mut stage = self.prompt_program(
@@ -136,19 +136,6 @@ impl<'a> FlashSlot<'a> {
             };
         }
         stage.nodes = 2 + helpers;
-        if verdict {
-            let [head, _] = unsafe { window.verdict_flags() }.map_err(|_| Error::Invalid)?;
-            nodes[stage.nodes] = Node {
-                device: 1,
-                op: Op::Cpu {
-                    kernel: crate::flash::walk::VERDICT, args: window.verdict_args(), rows,
-                    producer: unsafe { head.cpu_producer() }?,
-                    release: Release::NONE,
-                },
-                after: 0,
-            };
-            stage.nodes += 1;
-        }
         Ok(stage)
     }
 }

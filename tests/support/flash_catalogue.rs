@@ -15,7 +15,7 @@ pub fn relative() -> &'static [u8] {
     CATALOGUE.get_or_init(|| build(true))
 }
 fn build(relative: bool) -> Vec<u8> {
-    let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
+    let output=std::process::Command::new("python3").current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).arg("-c").arg(r#"
 import json,re,sys
 from pathlib import Path
 from models.flash.prompt import HEADER,MODULE,ENTRY,MMQ,QUANTIZE,NATIVE_HEADER,NATIVE_MMVQ,encode
@@ -44,6 +44,9 @@ entries=[]
 for i in range(h[5]):
  m,n=ENTRY.unpack_from(raw,h[9]+i*ENTRY.size)
  entries.append((m,None if m==0xffffffff else raw[n:raw.index(b'\0',n)].decode('ascii')))
+name='_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj'
+if not any(n==name for _,n in entries):
+ modules.append((paths['build']/'speculation/greedy.cubin').read_bytes());entries.append((len(modules)-1,name))
 names={n for _,n in entries}
 found=None
 for _,space,ident,targs,source in NATIVE_COMMIT_KERNELS+NATIVE_MMVQ_KERNELS+NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS+NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS+NATIVE_MTP_EXPERT_KERNELS+NATIVE_PLE_KERNELS+NATIVE_MTP_HEAD_KERNELS:

@@ -45,9 +45,22 @@ device-side row composer of its own.
 Prompt bodies and all E-9 batches share one retained compute Program. Slots
 and known-input windows append their MTP fronts to the body recording, with
 separate Work, bounds, position and bank bindings for each row. The head
-worker validates sampled IDs before publishing the next-input token cells;
-a failed worker leaves valid owner inputs for drainage. Solo speculative
+publishes sampled IDs into the next-input token cells with GPU copies. Solo speculative
 windows determine their accepted prefix at the body's fence, then replay
 one retained tail containing every catch-up front and draft. Drafts chain on
 device and write separate proposal cells; only the first counter needs its
 COPY reset. These windows still use two compute submissions per Step.
+
+Window acceptance uses the same OS `speculation::Greedy` recorder as Qwen.
+The original SGLang kernel writes the accepted count, and Strata's unchanged
+indexed-copy kernel selects the keep/keep-1/positions record before Commit.
+Head IDs feed retained draft token cells through recorded GPU copies. The
+window retains all chain tables and seed Mappings through its GPU fence; no
+verdict CPU Op, head flag or release flag remains. Return IDs/counts are
+admitted when the owner retires the GPU work. Cached geometry distinguishes
+known seeds from head-produced seeds for every row.
+
+Native prompt catalogues append the original SGLang greedy-chain verifier
+from the canonical `speculation/greedy.cubin`, before the final NVIDIA
+function-provider modules. Existing role IDs remain in place. Both int32 and
+int64 target variants come from the same unchanged upstream template.
