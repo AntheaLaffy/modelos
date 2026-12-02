@@ -73,16 +73,15 @@ impl<'a> MtpRound<'a> {
     fn proposes(&self, i: usize) -> bool {
         self.work[i].position + self.keep[i] >= self.prompt[i] && self.room(i) >= 2
     }
-    fn accept(&mut self, samples: &[u32; ROWS]) -> Result<()> {
+    fn accept(&mut self, samples: &[u32; ROWS]) {
         let mut row = 0;
         for i in 0..self.batch.len() {
             let w = self.work[i];
             let keep = if self.verify {
-                crate::verify::accepted_prefix(
+                modelos_core::memory::state::Commit::accepted_prefix(
                     &self.states[i].proposals(w.position, w.token)[..w.count as usize - 1],
                     &samples[row..row + w.count as usize],
                 )
-                .map_err(invalid)?
             } else {
                 w.count
             };
@@ -104,7 +103,6 @@ impl<'a> MtpRound<'a> {
             }
             row += w.count as usize;
         }
-        Ok(())
     }
     fn second(&mut self, i: usize, sample: u32) {
         if self.proposes(i) {
@@ -195,7 +193,7 @@ impl<'a> Flight<'a> {
                 } else {
                     [0; ROWS]
                 };
-                self.round.accept(&samples)?;
+                self.round.accept(&samples);
                 // The target's initial COPY is fenced before this peer. Its
                 // now-unused row snapshot becomes the batch-ordered pending
                 // input receipt. Later passes upload from the metadata port,
@@ -1060,7 +1058,7 @@ mod tests {
         r.states[0].draft_count = 2;
         let mut samples = [0; ROWS];
         samples[..3].copy_from_slice(&[101, 999, 103]);
-        r.accept(&samples).unwrap();
+        r.accept(&samples);
         assert_eq!((r.keep[0], r.answers[0], r.next[0]), (2, 101, 999));
         assert_eq!(r.states[0].cached(5, 101), Some(999));
         assert_eq!(r.states[0].cached(5, 102), None);
@@ -1075,7 +1073,7 @@ mod tests {
         first.states[0].drafts = [101, 102];
         first.states[0].draft_count = 2;
         samples[..3].copy_from_slice(&[999, 102, 103]);
-        first.accept(&samples).unwrap();
+        first.accept(&samples);
         assert_eq!((first.keep[0], first.answers[0], first.next[0]), (1, 999, 999));
         assert_eq!(first.states[0].cached(5, 999), None);
         // These histories are fixed COPY operands in the retained recipe.
@@ -1117,7 +1115,7 @@ mod tests {
         r.next[0] = 55;
         assert!(!r.prime_sample(0));
         assert!(!r.second_pass(0));
-        r.accept(&[0; ROWS]).unwrap();
+        r.accept(&[0; ROWS]);
         assert_eq!((r.keep[0], r.next[0], r.states[0].keep), (128, 55, 0));
         assert!(!r.proposes(0));
     }

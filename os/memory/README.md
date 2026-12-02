@@ -8,7 +8,8 @@ Devices own mapping, DMA and completion; Memory owns publication and reuse.
 `begin_move_from_lease_within` exchanges the sole drained pin for a destination
 reservation without an unpinned interval or access to another disk namespace.
 
-`state` contains generic Version/Commit, model-declared Regions and bank projection. `state::kv`
+`state` contains generic Version/Commit, including the accepted-prefix count
+shared by model runtimes, model-declared Regions and bank projection. `state::kv`
 owns one actual KV Object and private Request spans, using the existing broker
 and original Object pins. It tracks pending appends without early Version
 publication. It allocates no second page table, cache or transport. Metadata

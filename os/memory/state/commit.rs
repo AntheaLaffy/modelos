@@ -14,6 +14,18 @@ pub struct Commit {
     pub keep: u32,
     pub position: u64,
 }
+impl Commit {
+    /// Greedy verification keeps matching drafts and the input at column zero.
+    /// Callers supply one validated target sample per input: one more than drafts.
+    pub fn accepted_prefix(drafts: &[u32], samples: &[u32]) -> u32 {
+        drafts
+            .iter()
+            .zip(samples)
+            .take_while(|(draft, sample)| draft == sample)
+            .count() as u32
+            + 1
+    }
+}
 impl Version {
     /// Only a contiguous committed bank can be reused as a prefix.
     pub fn checkpoint(&self) -> Result<Self, i32> {

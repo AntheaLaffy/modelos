@@ -153,10 +153,10 @@ impl<'a> FlashSlot<'a> {
         } else {
             // Target readback is fenced; the inputs are one target input then the verified drafts.
             let vocab = self.model().image().description().vocab;
-            crate::verify::accepted_prefix(&window.inputs().tokens()[1..], unsafe {
-                window.target_tokens(vocab)
-            }?)
-            .map_err(|_| Error::Invalid)?
+            modelos_core::memory::state::Commit::accepted_prefix(
+                &window.inputs().tokens()[1..],
+                unsafe { window.target_tokens(vocab) }?,
+            )
         };
         if window.self_commits() {
             self.native_next_mtp(r, nodes)
