@@ -178,14 +178,6 @@ impl<'c> Resources<'c> {
     pub(crate) fn retained_state_bytes(&self) -> u64 {
         self.backup.as_ref().map_or(0, |r| r.physical().bytes)
     }
-    unsafe fn map_spans(
-        &mut self,
-        indices: impl Iterator<Item = usize> + Clone,
-        space: &mut Space<'_>,
-    ) -> Result<bool> {
-        let result = self.map_slots(indices, space);
-        result.map_err(|(_, _, _)| Error::Engine)
-    }
     /// Park, after Engine detach and Model::retire. The same
     /// channel stays in Image/Resources through actual save and map drainage.
     pub(crate) unsafe fn park_state(
@@ -222,7 +214,7 @@ impl<'c> Resources<'c> {
             self.state_restored = false;
         }
         if self.state_phase == Phase::SaveMap {
-            if !self.map_spans(MAPS..MAPS + 1, space)? {
+            if !self.map.map(SlotBatch::new(self.slots, MAPS, MAPS + 1), space).map_err(|_| Error::Engine)? {
                 return Ok(false);
             }
             self.mapped = MAPS + 1;
@@ -249,8 +241,8 @@ impl<'c> Resources<'c> {
             self.state_phase = Phase::Detach;
         }
         let plan = self.state_layout()?;
-        let spans = plan.spans[..plan.count].iter().map(|span| span.slot);
-        if !super::super::retirement::retire_all(self.slots, spans, space)? {
+        let spans = SlotBatch::of(self.slots, plan.spans[..plan.count].iter().map(|span| span.slot));
+        if !self.map.unmap(spans, space)? {
             return Ok(false);
         }
         if !self.park_tail(space)? {
@@ -280,7 +272,7 @@ impl<'c> Resources<'c> {
             self.tail = None;
             super::super::retirement::buffer(&mut self.tail_buffer)?;
         }
-        super::super::retirement::retire_all(self.slots, (0..self.kv_count).map(kv_slot), space)
+        self.map.unmap(SlotBatch::of(self.slots, (0..self.kv_count).map(kv_slot)), space)
     }
     /// Rebind fresh immutable tensor views, then allocate only the VRAM
     /// extents that park freed. Original templates/windows/RAM data stay held.
@@ -371,15 +363,14 @@ impl<'c> Resources<'c> {
     ) -> Result<bool> {
         if self.state_phase == Phase::RestoreMap {
             let plan = self.state_layout()?;
-            if !self.map_spans(plan.spans[..plan.count].iter().map(|span| span.slot), space)? {
+            let batch = SlotBatch::of(self.slots, plan.spans[..plan.count].iter().map(|span| span.slot));
+            if !self.map.map(batch, space).map_err(|_| Error::Engine)? {
                 return Ok(false);
             }
             // A declared tail's heads map over the KV's extents.
             if self.tail.is_some() {
-                match self.map_kv(space) {
-                    Ok(true) => {}
-                    Ok(false) => return Ok(false),
-                    Err((_, _, _)) => return Err(Error::Engine),
+                if !self.map_kv(space)? {
+                    return Ok(false);
                 }
             }
             self.append_state_moves(body.as_deref_mut().ok_or(Error::State)?)?;

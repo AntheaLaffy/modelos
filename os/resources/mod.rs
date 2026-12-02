@@ -76,5 +76,5 @@ pub use placement::{Kind, Location, Move, Object, Tier, TIERS};
 /// One shared contract for device work and its exact completion.
 pub(crate) mod execution;
 pub use execution::{
-    Completion, Device, Frame, Op, Posted, Producer, Release, Rows, Status, Ticket, Work,
+    Completion, Device, Frame, Op, Posted, Producer, Release, Rows, SlotBatch, Status, Ticket, Work,
 };

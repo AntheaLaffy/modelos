@@ -3,10 +3,11 @@
 //! with the one loader, then upload through the SAME GpuDevice and whole Step.
 use crate::memory::{CoherentRam, MemoryRegion};
 use super::{region, retirement::Allocation};
+use crate::resources::SlotBatch;
 use super::{body::Placed, upload::Upload};
 use crate::memory::state::transfer::MappedRange;
 use crate::{
-    gpu::device::{channels::Taken, space::Space},
+    gpu::device::{channels::Taken, slots::SlotStep, space::Space},
     gpu::{
         self,
         execution::{GpuDevice, Key},
@@ -88,6 +89,7 @@ pub struct Code<'c> {
     operands: &'static [&'static gpu::page_tables::Mapping],
     layout: Layout,
     mapped: usize,
+    map: SlotStep,
     depth: usize,
     id: u64,
     queue: u32,
@@ -382,6 +384,7 @@ impl<'c> Code<'c> {
             operands,
             layout,
             mapped: 0,
+            map: SlotStep::default(),
             depth,
             id,
             queue,
@@ -712,7 +715,7 @@ impl<'c> Code<'c> {
         if self.failed.is_some() && !self.slots.is_null() && !self.appended {
             self.mapped = self.layout.modules + STAGING_MAPS;
         }
-        if !super::retirement::retire_all(self.slots, 0..self.mapped, space)? {
+        if !self.map.unmap(SlotBatch::new(self.slots, 0, self.mapped), space)? {
             return Ok(false);
         }
         self.mapped = 0;
@@ -783,10 +786,11 @@ impl Code<'static> {
         // A shared module's slot holds nothing: it maps through its first
         // program's slot.
         let count = self.layout.modules + STAGING_MAPS;
-        match super::retirement::map_all(self.slots, 0..count, space) {
-            Ok(true) => self.mapped = count,
-            Ok(false) => return Ok(false),
-            Err(_) => return Err(Error::Engine),
+        if self.mapped != count {
+            if !self.map.map(SlotBatch::new(self.slots, 0, count), space)? {
+                return Ok(false);
+            }
+            self.mapped = count;
         }
         let body = body.as_deref_mut().ok_or(Error::State)?;
         if !self.appended {

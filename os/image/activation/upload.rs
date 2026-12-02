@@ -5,7 +5,8 @@ use crate::memory::{CoherentRam, MemoryRegion};
 use super::body::{LoadedPart, Placed};
 use super::{region, retirement::Allocation};
 use crate::{
-    gpu::device::{channels::Taken, space::Space},
+    gpu::device::{channels::Taken, slots::SlotStep, space::Space},
+    resources::SlotBatch,
     gpu::{
         dma::DmaCopy,
         execution::{Flight, GpuDevice, Key},
@@ -209,6 +210,7 @@ pub struct Upload<'c> {
     compute: Option<crate::gpu::bootstrap::topology::Compute>,
     failed: Option<Error>,
     map_waiting: Option<Tier>,
+    map: SlotStep,
     done: bool,
     started: u64,
     first_post: Option<u64>,
@@ -398,6 +400,7 @@ impl<'c> Upload<'c> {
             compute,
             failed: None,
             map_waiting: None,
+            map: SlotStep::default(),
             done: false,
             started: now,
             first_post: None,
@@ -687,20 +690,8 @@ impl<'c> Upload<'c> {
     pub(crate) fn map_waiting(&self) -> Option<Tier> {
         self.map_waiting
     }
-    fn mapping_progress(
-        &mut self,
-        result: core::result::Result<bool, (memory::Error, bool)>,
-    ) -> Result<bool> {
-        let result = super::resources::mapping_progress(
-            &mut self.map_waiting,
-            result.map_err(|(error, finish)| (error, finish, self.mapped)),
-        );
-        match result {
-            Ok(done) => {
-                Ok(done)
-            }
-            Err((_, _, _)) => Err(Error::Engine),
-        }
+    fn mapping_progress(&mut self, result: Result<bool>) -> Result<bool> {
+        super::resources::mapping_progress(&mut self.map_waiting, result)
     }
     /// Explicit original OS queue identity; not an RM handle or model ordinal.
     pub fn queue_id(&self) -> u32 {
@@ -755,7 +746,7 @@ impl<'c> Upload<'c> {
         space: &mut Space<'_>,
     ) -> Result<bool> {
         self.done = false;
-        if !super::retirement::retire_all(self.slots, 0..self.mapped, space)? {
+        if !self.map.unmap(SlotBatch::new(self.slots, 0, self.mapped), space)? {
             return Ok(false);
         }
         self.mapped = 0;
@@ -840,14 +831,10 @@ impl Upload<'static> {
         now: u64,
     ) -> Result<bool> {
         if self.mapped == 0 {
-            match super::retirement::map_all(self.slots, 0..1, space) {
-                Ok(true) => {
-                    self.refs
-                        .write((*self.slots).mapped.as_ref().ok_or(Error::State)?.mapping());
-                    self.mapped = 1;
-                }
-                Ok(false) => {}
-                Err((_, _)) => return Err(Error::Engine),
+            if self.map.map(SlotBatch::new(self.slots, 0, 1), space)? {
+                self.refs
+                    .write((*self.slots).mapped.as_ref().ok_or(Error::State)?.mapping());
+                self.mapped = 1;
             }
             return Ok(false);
         }
@@ -1057,7 +1044,7 @@ impl Upload<'static> {
     /// first, then each source once its own load fenced.
     unsafe fn map_next(&mut self, body: &Placed, space: &mut Space<'_>) -> Result<bool> {
         if self.mapped < self.base_maps() {
-            let result = super::retirement::map_all(self.slots, 0..self.base_maps(), space);
+            let result = self.map.map(SlotBatch::new(self.slots, 0, self.base_maps()), space);
             if self.mapping_progress(result)? {
                 self.mapped = self.base_maps();
             }
@@ -1083,11 +1070,11 @@ impl Upload<'static> {
             if slot.reservation.is_none() && slot.pending.is_none() && slot.mapped.is_none() {
                 match space.reserve_object(slot.id.ok_or(Error::State)?, 2 << 20) {
                     Ok(reservation) => slot.reservation = Some(reservation),
-                    Err(error) => return self.mapping_progress(Err((error, false))),
+                    Err(error) => return self.mapping_progress(Err(error.into())),
                 }
             }
         }
-        let result = super::retirement::map_all(self.slots, self.mapped..self.mapped + 1, space);
+        let result = self.map.map(SlotBatch::new(self.slots, self.mapped, self.mapped + 1), space);
         if self.mapping_progress(result)? {
             self.mapped += 1;
         }

@@ -12,7 +12,7 @@ pub mod worker;
 
 pub mod policy;
 
-pub use step::{Completion, Device, Frame, Node, Op, Posted, Rows, Status, Step, Ticket};
+pub use step::{Completion, Device, Frame, Node, Op, Posted, Rows, SlotBatch, Status, Step, Ticket};
 #[cfg(target_arch = "x86_64")]
 pub use worker::enable_role_fpu;
 pub use worker::{CpuDevice, CpuKernels, CpuQueue, Worker};

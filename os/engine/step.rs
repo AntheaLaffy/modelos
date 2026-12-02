@@ -16,7 +16,7 @@ use crate::model::{
     runtime::{Binding, Native, RoundStage},
 };
 pub use crate::resources::{
-    Completion, Device, Frame, Op, Posted, Producer, Release, Rows, Status, Ticket,
+    Completion, Device, Frame, Op, Posted, Producer, Release, Rows, SlotBatch, Status, Ticket,
 };
 use crate::Phase;
 use crate::{Error, Result, Work};
@@ -316,7 +316,7 @@ impl<'a> Step<'a> {
             Op::Gpu { .. } => self.busy.kernel_ns = self.busy.kernel_ns.saturating_add(completion.busy_ns),
             Op::Move { .. } => self.busy.copy_ns = self.busy.copy_ns.saturating_add(completion.busy_ns),
             Op::Cpu { .. } => self.busy.cpu_ns = self.busy.cpu_ns.saturating_add(completion.busy_ns),
-            Op::Network { .. } => {}
+            Op::Network { .. } | Op::Map { .. } | Op::Unmap { .. } => {}
         }
         // A failed Op never releases its consumer: its output may be
         // unfinished, so the Step fails and the owner resets the Instance.

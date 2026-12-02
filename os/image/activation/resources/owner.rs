@@ -16,9 +16,10 @@ use super::{
 };
 use crate::memory::state::transfer::MappedRange;
 use crate::{
-    engine::{Device, Node, Op, Status, Step},
+    engine::{Device, Node, Op, SlotBatch, Status, Step},
     gpu::device::{
         channels::Taken,
+        slots::SlotStep,
         space::{Reservation, Space},
     },
     gpu::{
@@ -627,11 +628,11 @@ mod kv_layout_tests {
 /// error, never a new fence or a completed mapping.
 pub(crate) fn mapping_progress(
     waiting: &mut Option<Tier>,
-    result: core::result::Result<bool, (memory::Error, bool, usize)>,
-) -> core::result::Result<bool, (memory::Error, bool, usize)> {
+    result: Result<bool>,
+) -> Result<bool> {
     *waiting = None;
     match result {
-        Err((memory::Error::Capacity, false, _)) => {
+        Err(Error::Capacity) => {
             *waiting = Some(Tier::Ram);
             Ok(false)
         }
@@ -800,6 +801,7 @@ pub(crate) struct Resources<'c> {
     appended: bool,
     failed: Option<Error>,
     map_waiting: Option<Tier>,
+    map: SlotStep,
     done: bool,
     started: u64,
 }
@@ -1213,6 +1215,7 @@ impl<'c> Resources<'c> {
             appended: false,
             failed: None,
             map_waiting: None,
+            map: SlotStep::default(),
             done: false,
             started: now,
         };
@@ -1530,22 +1533,10 @@ impl<'c> Resources<'c> {
         );
         Ok(())
     }
-    unsafe fn map_local(
-        &mut self,
-        space: &mut Space<'_>,
-    ) -> core::result::Result<bool, (memory::Error, bool, usize)> {
-        self.map_slots((0..self.local_count).map(local_slot), space)
-    }
-    /// Map the slots at `indices` as one batch (`retirement::map_all`);
-    /// an error names the first of them.
-    unsafe fn map_slots(
-        &mut self,
-        indices: impl Iterator<Item = usize> + Clone,
-        space: &mut Space<'_>,
-    ) -> core::result::Result<bool, (memory::Error, bool, usize)> {
-        let first = indices.clone().next().unwrap_or(0);
-        super::retirement::map_all(self.slots, indices, space)
-            .map_err(|(error, finish)| (error, finish, first))
+    unsafe fn map_local(&mut self, space: &mut Space<'_>) -> Result<bool> {
+        let first = MAPS + KV_EXTENTS;
+        let batch = SlotBatch::new(self.slots, first, first + self.local_count.saturating_sub(1));
+        self.map.map(batch.headed(local_slot(0)), space)
     }
     fn local_listed(&self) -> usize {
         self.local_count.saturating_sub(1)
@@ -1692,19 +1683,13 @@ impl<'c> Resources<'c> {
     /// slot whose map, or its finish, the MMU refused. A declared tail maps
     /// the pool's extents as each plane's head instead
     /// (`Space::map_tail_heads`).
-    unsafe fn map_kv(
-        &mut self,
-        space: &mut Space<'_>,
-    ) -> core::result::Result<bool, (memory::Error, bool, usize)> {
+    unsafe fn map_kv(&mut self, space: &mut Space<'_>) -> Result<bool> {
         if let Some(tail) = self.tail.as_deref_mut() {
-            let pool = (&*self.pool)
-                .as_ref()
-                .ok_or((memory::Error::Invalid, false, 4))?;
-            return space
-                .map_tail_heads(tail, pool)
-                .map_err(|error| (error, false, 4));
+            let pool = (&*self.pool).as_ref().ok_or(Error::Invalid)?;
+            return Ok(space.map_tail_heads(tail, pool)?);
         }
-        self.map_slots((0..self.kv_count).map(kv_slot), space)
+        let batch = SlotBatch::new(self.slots, MAPS + 1, MAPS + self.kv_count);
+        self.map.map(batch.headed(kv_slot(0)), space)
     }
     /// How many of the KV's Mappings `fill_refs` lists after the format
     /// roles: its extents' after the first, or with a declared tail its
@@ -1823,13 +1808,12 @@ impl<'c> Resources<'c> {
             } else if index == 4 {
                 self.map_kv(space)
             } else {
-                self.map_slots(index..index + 1, space)
+                self.map.map(SlotBatch::new(self.slots, index, index + 1), space)
             };
-            match mapping_progress(&mut self.map_waiting, step) {
-                Ok(true) => self.mapped += 1,
-                Ok(false) => return Ok(false),
-                Err((_, _, _)) => return Err(Error::Engine),
+            if !mapping_progress(&mut self.map_waiting, step)? {
+                return Ok(false);
             }
+            self.mapped += 1;
         }
         let body = body.ok_or(Error::State)?;
         if !self.appended { self.prepare_step(Some(&mut *body))?; }
@@ -2644,7 +2628,7 @@ impl<'c> Resources<'c> {
             }
         }
         // Every slot, with the KV's and local extents after their first.
-        if !super::retirement::retire_all(self.slots, 0..SLOTS, space)? {
+        if !self.map.unmap(SlotBatch::new(self.slots, 0, SLOTS), space)? {
             return Ok(false);
         }
         self.mapped = 0;
@@ -2839,6 +2823,7 @@ mod mapping_pressure_tests {
                 appended: true,
                 failed: None,
                 map_waiting: None,
+                map: SlotStep::default(),
                 done: true,
                 started: 0,
             }
@@ -2894,8 +2879,8 @@ mod mapping_pressure_tests {
                 &quiet,
             )
             .map(|_| true)
-            .map_err(|error| (error, false, 4));
-        assert_eq!(refused, Err((memory::Error::Capacity, false, 4)));
+            .map_err(Error::from);
+        assert_eq!(refused, Err(Error::Capacity));
         let mut waiting = None;
         assert_eq!(mapping_progress(&mut waiting, refused), Ok(false));
         assert_eq!(waiting, Some(Tier::Ram));
@@ -2950,15 +2935,10 @@ mod mapping_pressure_tests {
     }
 
     #[test]
-    fn a_refused_finish_or_uncertain_map_never_becomes_a_capacity_wait() {
-        for (error, finish) in [
-            (memory::Error::Capacity, true),
-            (memory::Error::Uncertain, false),
-        ] {
-            let mut waiting = Some(Tier::Ram);
-            let refused = Err((error, finish, 4));
-            assert_eq!(mapping_progress(&mut waiting, refused), refused);
-            assert_eq!(waiting, None);
-        }
+    fn a_failed_map_never_becomes_a_capacity_wait() {
+        let mut waiting = Some(Tier::Ram);
+        let failed = Err(Error::Engine);
+        assert_eq!(mapping_progress(&mut waiting, failed), failed);
+        assert_eq!(waiting, None);
     }
 }

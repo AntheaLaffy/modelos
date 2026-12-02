@@ -6,7 +6,8 @@ use super::resources::Resources;
 use super::{region, retirement::Allocation};
 use crate::memory::state::transfer::MappedRange;
 use crate::{
-    gpu::device::{channels::Taken, space::Space},
+    gpu::device::{channels::Taken, slots::SlotStep, space::Space},
+    resources::SlotBatch,
     gpu::{
         execution::Flight,
         page_tables::Mapping,
@@ -72,6 +73,7 @@ pub(crate) struct Acceptance {
     depth: usize,
     compute_units: u32,
     mapped: usize,
+    map: SlotStep,
     prepare_mappings: usize,
     preparation_initialized: bool,
     upstream: &'static [&'static Mapping],
@@ -168,6 +170,7 @@ impl Acceptance {
             depth,
             compute_units,
             mapped: 0,
+            map: SlotStep::default(),
             prepare_mappings,
             preparation_initialized: false,
             upstream,
@@ -359,10 +362,12 @@ impl Acceptance {
         space: &mut Space<'_>,
     ) -> Result<bool> {
         resources.realize_experts()?;
-        match super::retirement::map_all(self.slots, 0..self.map_count(), space) {
-            Ok(true) => self.mapped = self.map_count(),
-            Ok(false) => return Ok(false),
-            Err((_, _)) => return Err(Error::Engine),
+        let count = self.map_count();
+        if self.mapped != count {
+            if !self.map.map(SlotBatch::new(self.slots, 0, count), space)? {
+                return Ok(false);
+            }
+            self.mapped = count;
         }
         for (i, m) in self.upstream.iter().enumerate() {
             self.refs.add(i).write(*m);
@@ -547,7 +552,7 @@ impl Acceptance {
         space: &mut Space<'_>,
     ) -> Result<bool> {
         self.done = false;
-        if !super::retirement::retire_all(self.slots, 0..self.mapped, space)? {
+        if !self.map.unmap(SlotBatch::new(self.slots, 0, self.mapped), space)? {
             return Ok(false);
         }
         self.mapped = 0;

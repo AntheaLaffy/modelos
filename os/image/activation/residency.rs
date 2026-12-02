@@ -8,7 +8,11 @@
 //! other activation stages use, in one charged frame sized by the part count.
 use super::{region, retirement::Allocation};
 use crate::{
-    gpu::{device::space::Space, page_tables::Mapping},
+    gpu::{
+        device::{slots::SlotStep, space::Space},
+        page_tables::Mapping,
+    },
+    resources::SlotBatch,
     memory::{self, ObjectId},
     memory::{CoherentRam, MemoryRegion},
     Error, Result,
@@ -46,6 +50,7 @@ pub struct Residency {
     refs: *mut &'static Mapping,
     count: usize,
     mapped: usize,
+    map: SlotStep,
     failed: Option<Error>,
 }
 impl Residency {
@@ -89,6 +94,7 @@ impl Residency {
             _frame: Some(frame),
             count,
             mapped: 0,
+            map: SlotStep::default(),
             failed: None,
         };
         for i in 0..count {
@@ -182,7 +188,7 @@ impl Residency {
         Ok(true)
     }
     /// Retire the mappings of parts `keep..` as one batch under one MMU
-    /// fence (`retirement::retire_all`), while the first `keep` stay mapped
+    /// fence (`SlotStep::unmap`), while the first `keep` stay mapped
     /// for their readers: a live pool giving chunks back. True once only
     /// those remain, which are then this owner's whole count.
     /// # Safety
@@ -194,7 +200,7 @@ impl Residency {
         space: &mut Space<'_>,
     ) -> Result<bool> {
         if self.mapped > keep {
-            if !super::retirement::retire_all(self.slots, keep..self.mapped, space)? {
+            if !self.map.unmap(SlotBatch::new(self.slots, keep, self.mapped), space)? {
                 return Ok(false);
             }
             self.mapped = keep;

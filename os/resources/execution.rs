@@ -183,6 +183,63 @@ pub enum Op<'a> {
     Move { plan: &'a Move },
     /// Transmit or receive work, as the selected device queue defines it.
     Network { frames: &'a [Frame] },
+    /// Map the batch's slots in the GPU MMU. It completes once every map's
+    /// MMU fence has; nothing uses a slot's VA before that.
+    Map { batch: SlotBatch },
+    /// Unmap the batch's slots and release their VA and backing, last slot
+    /// first. It completes once every unmap's MMU fence has.
+    Unmap { batch: SlotBatch },
+}
+/// The Image slots of one array a Map names: an optional first slot, then the
+/// run `start..end`. The owner keeps the array stationary and untouched until
+/// the Op's completion.
+#[derive(Clone, Copy, Debug)]
+pub struct SlotBatch {
+    slots: *mut crate::image::activation::retirement::Allocation,
+    head: Option<usize>,
+    start: usize,
+    end: usize,
+    /// Further slots below 64, one bit each.
+    mask: u64,
+}
+impl SlotBatch {
+    /// # Safety
+    /// `slots` has an element at every index of `start..end`, each a distinct
+    /// live slot nothing else touches until the Op completes.
+    pub(crate) unsafe fn new(
+        slots: *mut crate::image::activation::retirement::Allocation,
+        start: usize,
+        end: usize,
+    ) -> Self {
+        Self { slots, head: None, start, end, mask: 0 }
+    }
+    /// The same batch with slot `head` before its run, under the same contract.
+    pub(crate) fn headed(mut self, head: usize) -> Self {
+        self.head = Some(head);
+        self
+    }
+    /// The slots at `indices` (each below 64) as one batch, under the same contract.
+    pub(crate) unsafe fn of(
+        slots: *mut crate::image::activation::retirement::Allocation,
+        indices: impl Iterator<Item = usize>,
+    ) -> Self {
+        Self { slots, head: None, start: 0, end: 0, mask: indices.fold(0, |m, i| m | 1 << i) }
+    }
+    pub(crate) fn parts(
+        &self,
+    ) -> (
+        *mut crate::image::activation::retirement::Allocation,
+        impl DoubleEndedIterator<Item = usize> + Clone,
+    ) {
+        let mask = self.mask;
+        (
+            self.slots,
+            self.head
+                .into_iter()
+                .chain(self.start..self.end)
+                .chain((0..64).filter(move |i| mask >> i & 1 == 1)),
+        )
+    }
 }
 impl Op<'_> {
     /// The flag this Op waits for before the owner posts it, and the flag

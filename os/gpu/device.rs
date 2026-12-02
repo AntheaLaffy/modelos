@@ -242,3 +242,4 @@ pub mod channels;
 
 /// Original access-counter clear Step over a retained native channel.
 pub(crate) mod counter_clear;
+pub(crate) mod slots;

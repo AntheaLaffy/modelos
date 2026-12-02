@@ -4,11 +4,15 @@
 //! Object/VA/MMU capability through completion, refusal, or real retirement.
 use super::plan::{PrepareRequirements, RegionRequirement, PREPARE_BACKINGS};
 use crate::{
-    gpu::{device::space::Space, program::RelocationSlot},
+    gpu::{
+        device::{slots::SlotStep, space::Space},
+        program::RelocationSlot,
+    },
     image::activation::retirement::Allocation,
     memory::{CoherentRam, Kind, MemoryRegion, Object, Tier},
     model::{PreparationAlias, PreparationHandoff, PreparationSlot, PreparationTemplate},
     platform::objects,
+    resources::SlotBatch,
     Error, Result,
 };
 use core::{mem, ptr};
@@ -19,6 +23,7 @@ pub(super) struct PrepareBackings {
     ram: [Option<MemoryRegion<CoherentRam>>; PREPARE_BACKINGS],
     allocations: [Allocation; PREPARE_BACKINGS],
     mapped: usize,
+    map: SlotStep,
     relocations_initialized: bool,
 }
 
@@ -38,6 +43,7 @@ impl PrepareBackings {
             ram: [const { None }; PREPARE_BACKINGS],
             allocations: core::array::from_fn(|_| Allocation::new()),
             mapped: 0,
+            map: SlotStep::default(),
             relocations_initialized: false,
         };
         let mut objects = [None::<Object>; PREPARE_BACKINGS];
@@ -88,15 +94,11 @@ impl PrepareBackings {
     /// comes only after every map and the Resources initialization fence.
     pub(super) unsafe fn poll(&mut self, space: &mut Space<'_>) -> Result<bool> {
         if self.mapped < PREPARE_BACKINGS {
-            match super::super::retirement::map_all(
-                self.allocations.as_mut_ptr(),
-                0..PREPARE_BACKINGS,
-                space,
-            ) {
-                Ok(true) => self.mapped = PREPARE_BACKINGS,
-                Ok(false) => return Ok(false),
-                Err(_) => return Err(Error::Engine),
+            let batch = SlotBatch::new(self.allocations.as_mut_ptr(), 0, PREPARE_BACKINGS);
+            if !self.map.map(batch, space)? {
+                return Ok(false);
             }
+            self.mapped = PREPARE_BACKINGS;
         }
         if !self.relocations_initialized {
             let regions = [
@@ -197,11 +199,8 @@ impl PrepareBackings {
         &mut self,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        if !super::super::retirement::retire_all(
-            self.allocations.as_mut_ptr(),
-            0..PREPARE_BACKINGS,
-            space,
-        )? {
+        let batch = SlotBatch::new(self.allocations.as_mut_ptr(), 0, PREPARE_BACKINGS);
+        if !self.map.unmap(batch, space)? {
             return Ok(false);
         }
         for slot in &mut self.ram {
@@ -283,6 +282,7 @@ mod tests {
             ram: [const { None }; PREPARE_BACKINGS],
             allocations: core::array::from_fn(|_| Allocation::new()),
             mapped: 0,
+            map: SlotStep::default(),
             relocations_initialized: false,
         }
     }

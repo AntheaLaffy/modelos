@@ -23,7 +23,7 @@ use crate::{
     },
     model::{runtime::Native, CheckpointLayout, StateCopy},
     platform::objects,
-    resources::{Completion, Device, Op, Status, Ticket},
+    resources::{Completion, Device, Op, SlotBatch, Status, Ticket},
     step::{Node, Step},
     Error, Identity, Result, Work,
 };
@@ -34,7 +34,10 @@ mod movement;
 pub(crate) use medium::Medium;
 
 use crate::{
-    gpu::device::space::Space,
+    gpu::device::{
+        slots::SlotStep,
+        space::Space,
+    },
     image::activation::retirement::Allocation,
 };
 
@@ -49,6 +52,8 @@ struct Frame {
     frame: crate::memory::state::abi::FrameLayout,
     buffer: Option<MemoryRegion<CoherentRam>>,
     mapping: Allocation,
+    /// The Step mapping the buffer, with the MMU device's hold on its Op.
+    map: SlotStep,
     regions: Vec<crate::memory::Region>,
     schema: Vec<u8>,
     refs: Vec<&'static Mapping>,
@@ -95,10 +100,7 @@ impl Frame {
     unsafe fn retire_mapping(&mut self, space: &mut Space<'_>) -> Result<bool> {
         // Cancellation can precede the first copy but follow a map post.
         // Join that exact MMU ticket before attempting its unmap.
-        if self.mapping.pending.is_some()
-            && !crate::image::activation::retirement::map_all(&mut self.mapping, 0..1, space)
-                .map_err(|(error, _)| error)?
-        {
+        if self.mapping.pending.is_some() && !self.mapped(space)? {
             return Ok(false);
         }
         self.mapping.retire(space)
@@ -175,8 +177,7 @@ impl Frame {
                 self.mapping.id = Some(object);
             }
         }
-        Ok(crate::image::activation::retirement::map_all(&mut self.mapping, 0..1, space)
-            .map_err(|(error, _)| error)?)
+        self.map.map(SlotBatch::new(&mut self.mapping, 0, 1), space)
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -552,6 +553,7 @@ impl Store {
                     frame,
                     buffer: None,
                     mapping: Allocation::new(),
+                    map: SlotStep::default(),
                     regions,
                     schema,
                     refs: Vec::new(),
@@ -764,6 +766,7 @@ impl Store {
                     && op.completion.is_none() =>
             {
                 f.planned = false;
+                f.map = SlotStep::default();
                 if op.kind == Kind::Restore {
                     op.cancelled = true;
                     unsafe { op.finish_restore(f, Ok(())) }?;
@@ -1142,6 +1145,7 @@ mod tests {
                 frame,
                 buffer: Some(buffer),
                 mapping: Allocation::new(),
+                map: SlotStep::default(),
                 regions: Vec::new(),
                 schema: alloc::vec![5; 32],
                 refs: Vec::new(),
@@ -1356,6 +1360,7 @@ mod tests {
                 frame,
                 buffer: None,
                 mapping: Allocation::new(),
+                map: SlotStep::default(),
                 regions: Vec::new(),
                 schema,
                 refs: Vec::new(),

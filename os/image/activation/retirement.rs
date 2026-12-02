@@ -17,7 +17,7 @@ pub(crate) struct Allocation {
     pub reservation: Option<Reservation>,
     pub pending: Option<Pending>,
     pub mapped: Option<Mapped>,
-    retiring: Option<Unmapping>,
+    pub(crate) retiring: Option<Unmapping>,
     /// Release keeps this KV extent charged instead of freeing it: a growth
     /// that extends the KV adopts it (`Resources::keep_kv`).
     keep: bool,
@@ -135,107 +135,6 @@ impl Allocation {
     }
 }
 
-/// Map the `slots` at `indices` that hold an Object and its VA as one
-/// batch: all PTE writes, then one MMU invalidate of all VA that fences them
-/// together (the MMU runs one invalidate at a time), then their fences
-/// polled in one pass. Slots already mapped or holding nothing are passed
-/// over. `Ok(true)` once every slot is fenced. An error is the MMU's, `true`
-/// when it came from a finish, with that slot's capabilities back in place.
-/// # Safety
-/// As for `Space::map`: nothing uses a slot's VA until it is fenced. Each
-/// index names a distinct live slot.
-pub(crate) unsafe fn map_all(
-    slots: *mut Allocation,
-    indices: impl Iterator<Item = usize> + Clone,
-    space: &mut Space<'_>,
-) -> core::result::Result<bool, (crate::memory::Error, bool)> {
-    for slot in indices.clone().map(|i| &mut *slots.add(i)) {
-        if slot.pending.is_some() || slot.mapped.is_some() {
-            continue;
-        }
-        let Some(id) = slot.id else { continue };
-        let Some(reservation) = slot.reservation.take() else { continue };
-        match space.map(id, reservation) {
-            Ok(pending) => slot.pending = Some(pending),
-            Err((error, reservation)) => {
-                slot.reservation = Some(reservation);
-                return Err((error, false));
-            }
-        }
-    }
-    share_fence(slots, indices.clone(), space).map_err(|error| (error, true))?;
-    let mut done = true;
-    for slot in indices.map(|i| &mut *slots.add(i)) {
-        let Some(pending) = slot.pending.take() else { continue };
-        match pending.finish(space) {
-            Ok(mapped) => slot.mapped = Some(mapped),
-            Err((error, pending)) => {
-                slot.pending = Some(pending);
-                if error != crate::memory::Error::Busy {
-                    return Err((error, true));
-                }
-                done = false;
-            }
-        }
-    }
-    Ok(done)
-}
-/// One invalidate for every map or unmap of the batch still without its own
-/// fence; while the MMU runs an earlier one they stay unfenced.
-unsafe fn share_fence(
-    slots: *mut Allocation,
-    indices: impl Iterator<Item = usize> + Clone,
-    space: &mut Space<'_>,
-) -> crate::memory::Result<()> {
-    let unfenced = |i: usize| {
-        let slot = &*slots.add(i);
-        slot.pending.as_ref().is_some_and(Pending::unfenced)
-            || slot.retiring.as_ref().is_some_and(Unmapping::unfenced)
-    };
-    if !indices.clone().any(unfenced) {
-        return Ok(());
-    }
-    if let Some(fence) = space.invalidate()? {
-        for slot in indices.map(|i| &mut *slots.add(i)) {
-            if let Some(pending) = slot.pending.as_mut() {
-                pending.adopt(fence);
-            }
-            if let Some(retiring) = slot.retiring.as_mut() {
-                retiring.adopt(fence);
-            }
-        }
-    }
-    Ok(())
-}
-/// Retire the `slots` at `indices` as one batch: all unmaps, one shared MMU
-/// fence, then each slot's VA and backing released, last slot first.
-/// `Ok(true)` once all of them hold nothing.
-/// # Safety
-/// The caller detached every old model reader. `slots` remains in its original
-/// charged frame through all MMU operations and uncertain completions.
-pub(crate) unsafe fn retire_all(
-    slots: *mut Allocation,
-    indices: impl DoubleEndedIterator<Item = usize> + Clone,
-    space: &mut Space<'_>,
-) -> Result<bool> {
-    for slot in indices.clone().map(|i| &mut *slots.add(i)) {
-        if let Some(mapped) = slot.mapped.take() {
-            match mapped.unmap(space) {
-                Ok(unmapping) => slot.retiring = Some(unmapping),
-                Err((_, mapped)) => {
-                    slot.mapped = Some(mapped);
-                    return Err(Error::Engine);
-                }
-            }
-        }
-    }
-    share_fence(slots, indices.clone(), space).map_err(|_| Error::Engine)?;
-    let mut done = true;
-    for i in indices.rev() {
-        done &= (*slots.add(i)).retire(space)?;
-    }
-    Ok(done)
-}
 /// # Safety
 /// Every original CPU/device/mapping user has actually drained or retired.
 pub(crate) unsafe fn buffer(slot: &mut Option<MemoryRegion<CoherentRam>>) -> Result<()> {
