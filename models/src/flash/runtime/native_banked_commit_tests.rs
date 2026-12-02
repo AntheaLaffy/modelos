@@ -221,16 +221,11 @@ pub(super) fn exercise(
                 if let Some(first) = &first { assert_eq!(&calls, first); } else { first = Some(calls); }
             }
         }
-        let arguments = |groups: v::BankGroups<'_, '_>| {
-            let mut ports = Vec::new();
-            for group in groups.groups() {
-                let schema = model.slot_schema(group.bank.selected()).unwrap();
-                ports.resize(((group.first + 1) * schema.ranges()) as usize, 0);
-                for i in 0..schema.ranges() {
-                    ports[(group.first * schema.ranges() + i) as usize] = schema.range(i).unwrap().1;
-                }
-            }
-            ports
+        let arguments = |groups: v::BankGroups<'_, '_>, port: usize| {
+            let schema = model.slot_schema(0).unwrap();
+            let ranges = schema.ranges() as usize;
+            let group = groups.groups().iter().find(|g| g.first as usize == port / ranges).unwrap();
+            schema.select(group.bank.selected()).unwrap().range((port % ranges) as u32).unwrap().1
         };
         let mut calls = Vec::new();
         let role = |name| model.prompt().kernel_role(name).unwrap().unwrap();
@@ -583,7 +578,7 @@ pub(super) fn exercise(
                     }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions }, sequence, &maps, None, None)).unwrap();
                 assert!(unsafe { support::submission(&second.1, second.0, &maps) }.is_ok());
                 let bound = unsafe { modelos_core::model::program::bind(
-                    installed, slot, second.1, (&[], &arguments(groups)), &[],
+                    installed, slot, second.1, (&[], &|port| arguments(groups, port)), &[],
                 ) }.unwrap();
                 assert!(preparation.slots().reserve().is_none());
                 assert!(unsafe { bound.submission(&maps) }.requires_compute());
@@ -595,7 +590,7 @@ pub(super) fn exercise(
                     assert_eq!(&replay.push_words[..push.len()], push);
                     replay.value = template.value;
                     replay.initialize_context = template.initialize_context;
-                    let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay, (&[], &arguments(groups)), &[]) }.unwrap();
+                    let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay, (&[], &|port| arguments(groups, port)), &[]) }.unwrap();
                     assert!(unsafe { bound.submission(&maps) }.requires_compute());
                     drop(bound);
                 }
@@ -627,7 +622,7 @@ pub(super) fn exercise(
                 replay.value = template.value;
                 replay.initialize_context = template.initialize_context;
                 let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay,
-                    (&[], &arguments(swapped)), &[]) }.unwrap();
+                    (&[], &|port| arguments(swapped, port)), &[]) }.unwrap();
                 drop(bound);
                 let slot = preparation.slots().reserve().unwrap();
                 let (replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
@@ -660,7 +655,7 @@ pub(super) fn exercise(
                 let mut short_key = key;
                 short_key.dimensions[0] = 2;
                 let installed = unsafe { preparation.retain_and_install(&short, &[], short_key, Default::default()) }.unwrap();
-                let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &arguments(short_groups)), &[]) }.unwrap();
+                let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &|port| arguments(short_groups, port)), &[]) }.unwrap();
                 drop(bound);
                 // Independently record the original kernels at the selected
                 // arena window, then compare every descriptor and push word.
@@ -694,7 +689,7 @@ pub(super) fn exercise(
                     let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                     commands.value = template.value;
                     commands.initialize_context = template.initialize_context;
-                    let ports = arguments(if step % 2 == 0 { groups } else { short_groups });
+                    let ports = |port| arguments(if step % 2 == 0 { groups } else { short_groups }, port);
                     let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &ports), &[]) }.unwrap();
                     assert!(unsafe { bound.submission(&maps) }.requires_compute());
                     drop(bound);

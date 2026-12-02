@@ -510,7 +510,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                     LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
                 let push = storage.push_words.as_ptr();
-                let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &[]), workers) }.unwrap();
+                let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &|port| [][port]), workers) }.unwrap();
                 assert_eq!(unsafe { core::slice::from_raw_parts(push.add(acquire_at), 6) },
                     modelos_core::gpu::launch::acquire_words(flag_range.address(), value, true));
                 drop(bound);
@@ -520,7 +520,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let (storage, _) = unsafe { preparation.slot_recording_storage(&lease,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
-            let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &[]), workers) }.unwrap();
+            let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &|port| [][port]), workers) }.unwrap();
             let mut flags = core::array::from_fn::<_, 4, _>(|_| core::sync::atomic::AtomicU32::new(1));
             native.flags.set(flags.each_mut().map(|flag| flag as *mut _));
             let mut round = PromptRound {

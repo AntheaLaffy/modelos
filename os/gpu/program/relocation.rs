@@ -270,7 +270,7 @@ pub(super) fn apply(
     source: &RecordedProgram<'_>,
     target: &mut Storage<'_>,
     new: SlotAddresses,
-    (copies, arguments): (&[CopyOperands], &[u64]),
+    (copies, arguments): (&[CopyOperands], &impl Fn(usize) -> u64),
     relocations: &[RelocationSlot],
     workers: &[&CoherentFlag<'_>],
     relocated: bool,
@@ -295,7 +295,7 @@ pub(super) fn apply(
                     .write(patch.map_or(slot.operands, |port| copies[port]), target.push_words);
             }
             RelocationSite::Argument { parameter, port, offset } => {
-                let address = if port == 0 { readback.unwrap() } else { arguments[port as usize - 1] } + offset;
+                let address = if port == 0 { readback.unwrap() } else { arguments(port as usize - 1) } + offset;
                 let bytes = &mut target.descriptor_bytes[parameter..parameter + 8];
                 bytes.copy_from_slice(&address.to_le_bytes());
                 first = first.min(parameter);

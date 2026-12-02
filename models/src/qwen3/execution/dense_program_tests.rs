@@ -100,7 +100,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         for i in 0..3 { copies[i+1]=CopyOperands { source:forward.config.hidden+u64::from(last[i])*width,destination:forward.config.selected+i as u64*width,bytes:width as u32 }; }
         let bound=unsafe {
             let (storage, _) = preparation.slot_recording_storage(&slot,windows,local).unwrap();
-            modelos_core::model::program::bind(program,slot,storage,(&copies, &[]),&[])
+            modelos_core::model::program::bind(program,slot,storage,(&copies, &|port| [][port]),&[])
         }.unwrap();
         peak = peak.max(unsafe { &*preparation.cache.get() }.len());
         let shape = forward.config.rows;

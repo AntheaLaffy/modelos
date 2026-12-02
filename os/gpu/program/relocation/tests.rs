@@ -115,7 +115,7 @@ fn a_copy_only_recording_keeps_no_compute_root_in_another_window() {
         value: 1, windows, local, initialize_context: false,
     };
     let addresses = SlotAddresses::for_storage(&target);
-    let done = apply(&recorded, &mut target, addresses, (&[], &[]),
+    let done = apply(&recorded, &mut target, addresses, (&[], &|port| [][port]),
         recorded.relocations, &[], true, false, None).unwrap();
     assert_eq!((done.kernels, done.roots, done.first_root), (0, 0, 0));
     assert!(done.words > 0);

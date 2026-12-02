@@ -50,11 +50,11 @@ impl PromptRound<'_> {
             self.captured.map_or(0, |entry| u64::from(entry.0) + 1),
             u64::from(self.window.is_some_and(|w| w.self_commits())) | (mode << 1)
                 | (u64::from(self.native_tail.is_some()) << 3)]);
-        for (i, group) in self.groups.iter().enumerate().filter_map(|(i, g)| Some((i, g.as_ref()?))) {
+        // The total determines the first group's width. Remaining widths select
+        // the original per-group MMVF ABI and PLE/recurrence command topology.
+        for (i, group) in self.groups.iter().enumerate().skip(1).filter_map(|(i, g)| Some((i, g.as_ref()?))) {
             key.dimensions[4 + i] = u64::from(group.rows);
         }
-        key.dimensions[12] = self.fronts.iter().enumerate().fold(0, |mask, (row, front)|
-            mask | (u64::from(front.is_some()) << row));
         key
     }
 }
@@ -328,17 +328,12 @@ impl<'a> FlashSlot<'a> {
             };
         }
         let banks = BankGroups::new(&group_table[..count], round.rows);
-        let front_groups = round.fronts.each_ref().map(|front| front.as_ref().map(|(_, _, bank, _)| BankGroup {
-            bank, first: round.groups.iter().flatten().find(|g| g.bank as u32 == bank.selected()).unwrap().first, rows: 1,
-        }));
-        let mut arguments = Vec::new();
-        for group in round.groups.iter().flatten() {
-            let schema = self.model.slot_schema(group.bank as u32)?;
-            arguments.resize(((group.first + 1) * schema.ranges()) as usize, 0);
-            for i in 0..schema.ranges() {
-                arguments[(group.first * schema.ranges() + i) as usize] = schema.range(i).unwrap().1;
-            }
-        }
+        let schema = self.model.slot_schema(0)?;
+        let arguments = |port: usize| {
+            let ranges = schema.ranges() as usize;
+            let group = round.groups.iter().flatten().find(|g| g.first as usize == port / ranges).unwrap();
+            schema.select(group.bank as u32).unwrap().range((port % ranges) as u32).unwrap().1
+        };
         if let Some(window) = round.window {
             let known = round.native_tail.as_ref().map(|tail| tail.known);
             let seeds = core::array::from_fn(|row| round.fronts[row].as_ref().map(|front| (front.1.token, front.3)));
@@ -458,6 +453,9 @@ impl<'a> FlashSlot<'a> {
             let plans = unsafe {
                 core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
             };
+            let front_groups = round.fronts.each_ref().map(|front| front.as_ref().map(|(_, _, bank, _)| BankGroup {
+                bank, first: round.groups.iter().flatten().find(|g| g.bank as u32 == bank.selected()).unwrap().first, rows: 1,
+            }));
             let mut sequence = commands.record(Some(relocations), workers);
             let compiled = if let Some(window) = round.window {
                 (|| {

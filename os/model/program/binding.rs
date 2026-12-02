@@ -167,14 +167,15 @@ pub fn install<'a>(
 /// all slot-local addresses in model arguments and data copies have
 /// declared patches. Remaining operands retain their original Mappings.
 /// Patches contain COPY operands and the additional kernel address bases in
-/// declared port order. Port zero uses this slot's own readback Mapping.
+/// declared port order. The address lookup borrows the current projection and
+/// receives the recorded port minus one. Port zero uses this slot's readback.
 /// Worker flags are supplied in the recorder's declared order; their actual
 /// producers, consumers and Mapping owners stay live through Step drainage.
 pub unsafe fn bind<'s, 'a, 'd>(
     record: &'s InstalledProgram<'a>,
     slot: SlotLease<'s, 'a>,
     mut storage: Storage<'d>,
-    patches: (&[CopyOperands], &[u64]),
+    patches: (&[CopyOperands], &impl Fn(usize) -> u64),
     workers: &'d [&'d CoherentFlag<'d>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
     let window = |range: MappedRange<'d>, at: usize, bytes: usize| MappedRange::over(

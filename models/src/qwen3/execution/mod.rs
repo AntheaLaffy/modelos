@@ -156,7 +156,7 @@ impl<'a> Binding<'a> {
             preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)
         }.map_err(stage(7))?;
         let bound = unsafe {
-            modelos_core::model::program::bind(program, slot, storage, (copies, &[]), &[])
+            modelos_core::model::program::bind(program, slot, storage, (copies, &|port| [][port]), &[])
         }.map_err(stage(7))?;
 
         let output = &output[..batch.len()];

@@ -204,7 +204,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         let slot = slots.reserve().unwrap();
         if round == 2 { slot.begin_recording(&programs); storage.descriptor_bytes.fill(0xa5); }
         let bound = unsafe { bind(program, slot, storage,
-            (&[operands], &[areas.rows.address() + patch]), &[]) }.unwrap();
+            (&[operands], &|port| [areas.rows.address() + patch][port]), &[]) }.unwrap();
         assert_eq!(bound.recording.start, skip);
         if skip == 0 {
             let words = &bound.storage.push_words;
@@ -351,7 +351,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             local,
             initialize_context: false,
         } };
-        let bound = unsafe { bind(&program, slot, storage, (&[], &[areas.rows.address()]), &[]) }.unwrap();
+        let bound = unsafe { bind(&program, slot, storage, (&[], &|port| [areas.rows.address()][port]), &[]) }.unwrap();
         if index == 1 {
             assert!(!bound.storage.descriptor_bytes[..recording.descriptors.len()].windows(8)
                 .any(|b| b == original.readback.address().to_le_bytes()),
@@ -366,7 +366,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             storage.descriptor_bytes[0x3f0] = 0x91;
             drop(slot);
             let slot = slots.reserve().unwrap();
-            let rebound = unsafe { bind(&program, slot, storage, (&[], &[areas.rows.address() + 64]), &[]) }.unwrap();
+            let rebound = unsafe { bind(&program, slot, storage, (&[], &|port| [areas.rows.address() + 64][port]), &[]) }.unwrap();
             assert_eq!(&rebound.storage.descriptor_bytes[0x388..0x390], &(areas.rows.address() + 80).to_le_bytes());
             assert_eq!(rebound.storage.descriptor_bytes[0x3f0], 0x91,
                 "idle coherent rebind preserves the same materialized commands");
@@ -377,7 +377,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             storage.descriptor_bytes[..recording.descriptors.len()].fill(0xa5);
             drop(slot);
             let slot = slots.reserve().unwrap();
-            let restored = unsafe { bind(&program, slot, storage, (&[], &[areas.rows.address()]), &[]) }.unwrap();
+            let restored = unsafe { bind(&program, slot, storage, (&[], &|port| [areas.rows.address()][port]), &[]) }.unwrap();
             assert_eq!(&restored.storage.descriptor_bytes[..recording.descriptors.len()], recording.descriptors);
             restored
         } else { bound };

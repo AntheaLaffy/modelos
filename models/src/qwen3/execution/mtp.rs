@@ -686,7 +686,7 @@ impl<'a> Binding<'a> {
             let (storage, _) = preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)?;
             frame.write(Flight { round, rounds, output, timing: storage.timing });
             let bound = modelos_core::model::program::bind(
-                program, slot, storage, (&port_operands[..count], arguments), &[],
+                program, slot, storage, (&port_operands[..count], &|port| arguments[port]), &[],
             )?;
             let submission = bound.submission(self.compiler.mappings);
             self.device.as_mut().unwrap().prepare(submission)?;

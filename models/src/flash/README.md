@@ -151,7 +151,11 @@ KV and attention calls consume each exact group view without slicing it again.
 Native port aliases use their initialized argument-frame offsets.
 
 Flash controller passes use the same `activation::preparation::Preparation`
-as Qwen. The original charged template capacity is one shared arena; distinct
+as Qwen. Binding reads state addresses directly from the round's bank projection
+at the original sparse row ports. Program keys omit the redundant first-group
+width and MTP front bitmap; the remaining group widths distinguish the original
+MMVF ABIs and PLE/recurrence command topology.
+The original charged template capacity is one shared arena; distinct
 geometries remain available until the idle owner reclaims that arena. While a
 Step runs, the owner prepares immutable commands in the other charged slot.
 The shared Step ticket owns each bound Program and its slot through drainage;

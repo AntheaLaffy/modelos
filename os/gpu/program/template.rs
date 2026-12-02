@@ -56,7 +56,7 @@ impl<'a> ProgramTemplate<'a> {
     pub(crate) fn prepare(
         &self,
         storage: &mut Storage<'_>,
-        patches: (&[CopyOperands], &[u64]),
+        patches: (&[CopyOperands], &impl Fn(usize) -> u64),
         uploaded: bool,
         materialized: bool,
         prepared: bool,
@@ -71,7 +71,7 @@ impl<'a> ProgramTemplate<'a> {
         let addresses = relocation::SlotAddresses::for_storage(storage);
         if !materialized {
             relocation::apply(
-                &self.original, storage, addresses, (&[], &[]),
+                &self.original, storage, addresses, (&[], &|port| [][port]),
                 &self.original.relocations[self.patch_end..], &[],
                 addresses != self.original.addresses, false, readback,
             )?;

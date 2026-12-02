@@ -426,7 +426,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
             initialize_context: true,
         };
         let bound = unsafe {
-            program::bind(&installed, slots.reserve().unwrap(), storage, (&[operands], &[]), &[])
+            program::bind(&installed, slots.reserve().unwrap(), storage, (&[operands], &|port| [][port]), &[])
         }.unwrap();
         let mappings = [&frame, &source, &destination];
         assert!(unsafe { bound.submission(&mappings) }.requires_compute());
