@@ -132,13 +132,13 @@ fn dynamic_shared_prompts_expose_current_state_before_the_last_input() {
     let h = c.admit(a, &[17; 128]).unwrap();
     c.submit_step().unwrap();
     // The first Step stops one input short, so a later hit can run it.
-    assert_eq!(c.knobs.quanta.borrow().last(), Some(&127));
+    assert_eq!(c.engine.posted_rows()[0].count, 127);
     let mut events = [None; TEST_ROWS];
     assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
     assert!(events.iter().all(Option::is_none));
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 127);
     c.submit_step().unwrap();
-    assert_eq!(c.knobs.quanta.borrow().last(), Some(&128));
+    assert_eq!(c.engine.posted_rows()[0].count, 1);
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert_eq!(events[0].unwrap().handle, h);
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 128);

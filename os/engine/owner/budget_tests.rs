@@ -1,75 +1,44 @@
 // SPDX-License-Identifier: MIT
-//! Row budgets are shared by all Requests selected for one native Step.
-use super::*;
+//! C4 alone allocates the rows shared by one native Step.
+use crate::engine::policy::{batch::*, StepRound};
+use crate::Handle;
 extern crate std;
-fn gpu() -> Gpu<'static> {
-    let mut gpu = Gpu::new();
-    gpu.bounds = Some(Envelope {
-        host: 100,
-        device: 100,
-        weights_host: 20,
-        weights_device: 20,
-        request_host: 10,
-        request_device: 10,
-        max_prompt: 8192,
-        max_output: 128,
-        max_sequence: 8320,
-        vocab: 152064,
-        max_batch: 16,
-        prefill_quantum: 128,
-    });
-    gpu
-}
-fn work(slot: u32, position: u32) -> Work {
-    Work {
-        handle: Handle { slot },
-        request: slot + 1,
-        position,
-        count: 128,
-        token: 17,
-    }
-}
-fn quantum(gpu: &mut Gpu<'static>, requested: u32, work: &[Work]) -> crate::Result<u32> {
-    Gpu::prefill_quantum(gpu, requested, 128, work)
+use std::vec::Vec;
+
+fn plan(tokens: &[u32], rows: u32) -> Vec<u32> {
+    let ready: Vec<_> = tokens.iter().enumerate().map(|(slot, &ready_tokens)| ReadyRequest {
+        key: RequestKey { handle: Handle { slot: slot as u32 }, request: slot as u32 + 1, session: 1 },
+        ready_tokens, proposals: 0,
+    }).collect();
+    let demands: Vec<_> = ready.iter().map(|request| PassDemand {
+        request: request.key, pass: 0, target_rows: request.ready_tokens,
+        target_query_work: u64::from(request.ready_tokens),
+    }).collect();
+    let limits = [PassLimit { pass: 0, physical_rows: rows,
+        query_work: u64::from(rows), per_request_rows: rows }];
+    let mut planner = Planner::new(ready.len(), ready.len()).unwrap();
+    planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
+        TokenBudget { round: StepRound::Slots, useful_tokens: u64::from(rows),
+            passes: &limits, batch_slots: ready.len() as u32 }).unwrap()
+        .entries.iter().map(|entry| entry.useful_tokens).collect()
 }
 
 #[test]
-fn prompts_share_the_images_total_rows() {
-    let mut gpu = gpu();
-    for batch in [1, 2, 3, 15, 16] {
-        let work: std::vec::Vec<_> = (0..batch).map(|slot| work(slot, 0)).collect();
-        assert_eq!(quantum(&mut gpu, u32::MAX, &work), Ok(128 / batch));
-        assert!(work.iter().all(|w| w.count == 128));
-    }
+fn prompts_share_the_images_total_rows_without_a_preliminary_division() {
+    assert_eq!(plan(&[100, 28, 1], 128), [100, 28]);
+    assert_eq!(plan(&[32, 32, 32, 32, 32], 128), [32; 4]);
 }
 #[test]
-fn decode_rows_leave_the_remainder_for_prompts() {
-    let mut gpu = gpu();
-    let mut batch: std::vec::Vec<_> = (0..15).map(|slot| work(slot, 128)).collect();
-    batch.push(work(15, 0));
-    assert_eq!(quantum(&mut gpu, u32::MAX, &batch), Ok(113));
-    assert_eq!(quantum(&mut gpu, 8, &batch), Ok(8));
-    batch[14].position = 0;
-    assert_eq!(quantum(&mut gpu, u32::MAX, &batch), Ok(57));
+fn decode_rows_and_prompt_rows_share_one_pass_budget() {
+    assert_eq!(plan(&[1, 1, 126, 1], 128), [1, 1, 126]);
+    assert_eq!(plan(&[1, 1, 127, 8], 128), [1, 1, 8]);
 }
 #[test]
-fn a_zero_request_or_more_decode_rows_than_the_budget_is_invalid() {
-    let mut gpu = gpu();
-    let prompt = [work(0, 0)];
-    assert_eq!(quantum(&mut gpu, 0, &prompt), Err(crate::Error::Invalid));
-    // 129 decode rows leave the image's 128 rows no room.
-    let decodes: std::vec::Vec<_> = (0..129).map(|slot| work(slot, 128)).collect();
-    assert_eq!(quantum(&mut gpu, 1, &decodes), Err(crate::Error::Invalid));
-    // Sixteen decode rows leave 112 of the 128.
-    let decodes: std::vec::Vec<_> = (0..16).map(|slot| work(slot, 128)).collect();
-    assert_eq!(quantum(&mut gpu, u32::MAX, &decodes), Ok(112));
+fn a_zero_budget_or_an_oversized_action_admits_no_rows() {
+    assert!(plan(&[1], 0).is_empty());
+    assert!(plan(&[129], 128).is_empty());
 }
 #[test]
-fn the_granted_quantum_is_kept_and_never_exceeds_the_request() {
-    let mut gpu = gpu();
-    let prompt = [work(0, 0)];
-    assert_eq!(quantum(&mut gpu, 32, &prompt), Ok(32));
-    assert_eq!(gpu.quantum, 32);
-    assert_eq!(quantum(&mut gpu, u32::MAX, &prompt), Ok(128));
-    assert_eq!(gpu.quantum, 128);
+fn the_granted_rows_never_exceed_the_request() {
+    assert_eq!(plan(&[32], 128), [32]);
 }

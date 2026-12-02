@@ -8,7 +8,6 @@ impl Gpu<'_> {
     pub fn load(&mut self, image: &Image) -> Result<()> {
         self.image_key = image.identity().layout;
         self.bounds = Some(image.bounds());
-        self.quantum = image.bounds().prefill_quantum;
         Ok(())
     }
     pub fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
@@ -22,76 +21,6 @@ impl Gpu<'_> {
         if let Some(native) = self.native.as_mut() {
             native.set_placement(table)
         }
-    }
-    pub fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
-        // One row budget belongs to the entire Step. Decode consumes one row
-        // per Request; divide the remaining rows among the prompt Requests.
-        // The round's own bound comes first: a round advances a Request by
-        // the quantum, so it must be what the round consumes. The round is
-        // the selected model round for this Step.
-        let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
-        let decodes = work.len() as u32 - prompts;
-        let left = work
-            .iter()
-            .filter(|w| w.position < w.count)
-            .map(|w| w.count - w.position)
-            .max()
-            .unwrap_or(0);
-        let shape = self
-            .native
-            .as_ref()
-            .map_or(crate::engine::policy::Shape::OPEN, |native| native.shape());
-        let (rows, each) = if work.len() > 1 && shape.slots > 0 {
-            (shape.slots, 1)
-        } else {
-            match crate::engine::policy::prompt_round(
-                self.table,
-                shape.window,
-                shape.prefill,
-                prompts,
-                decodes,
-                left,
-            ) {
-                crate::engine::policy::StepRound::Prefill => (shape.prefill, shape.prefill),
-                crate::engine::policy::StepRound::Window
-                | crate::engine::policy::StepRound::Slots => (shape.window, shape.each),
-            }
-        };
-        let rows = self
-            .bounds
-            .map(|b| b.prefill_quantum)
-            .unwrap_or(0)
-            .min(rows);
-        let available = rows.saturating_sub(decodes);
-        let quantum = if prompts == 0 {
-            available
-        } else {
-            available / prompts
-        };
-        // A round takes no more of one Request's prompt than the plan's
-        // `each` (one a Request in a slot round).
-        let quantum = quantum.min(each);
-        if requested == 0 || quantum == 0 {
-            return Err(Error::Invalid);
-        }
-        let mut quantum = requested.min(quantum);
-        if let Some(native) = self.native.as_ref() {
-            let rows = unsafe {
-                core::ptr::copy_nonoverlapping(work.as_ptr(), self.batch, work.len());
-                core::slice::from_raw_parts_mut(self.batch, work.len())
-            };
-            native.normalize(rows, quantum)?;
-            let requested = quantum;
-            for (original, normalized) in work.iter().zip(rows.iter()) {
-                if original.position < original.count
-                    && normalized.count < requested.min(original.count - original.position)
-                {
-                    quantum = quantum.min(normalized.count);
-                }
-            }
-        }
-        self.quantum = quantum;
-        Ok(quantum)
     }
     pub fn submit_batch(
         &mut self,

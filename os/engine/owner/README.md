@@ -49,3 +49,7 @@ it with the original logical Instance Object; no cache exists before binding.
 SAVE/RESTORE return exact pending tickets and retain the producing Flight or
 target admission through their real copy Steps. References in those hooks are
 metadata only until Image services the original Space and Device.
+
+C4 `Planner::plan_next` owns row allocation. The Instance supplies per-request
+progress and prefix split caps; Runtime facts supply physical pass limits.
+There is no preliminary phase/quantum division or normalization pass.

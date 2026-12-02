@@ -37,8 +37,6 @@ pub(crate) struct Knobs {
     pub consumed: Cell<u64>,
     /// The model has no preferred block boundary for a prefix split.
     pub plain: Cell<bool>,
-    /// The quantum each Step's rows were bounded by.
-    pub quanta: RefCell<Vec<u32>>,
 }
 struct HostCpu {
     knobs: &'static Knobs,
@@ -177,21 +175,6 @@ impl Runtime<'static> for Host {
                 payload_bytes: 16,
             },
         }))
-    }
-    fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
-        self.knobs.quanta.borrow_mut().push(quantum);
-        let cap = match self.knobs.cap.get() {
-            0 => u32::MAX,
-            cap => cap,
-        };
-        for w in batch {
-            w.count = if w.position < w.count {
-                (w.count - w.position).min(quantum).min(cap)
-            } else {
-                1
-            };
-        }
-        Ok(())
     }
     fn program_facts<'p>(
         &self, phase: Phase, work: &[Work],

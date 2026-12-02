@@ -63,30 +63,6 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn release(&mut self, w: Work) -> Result<()> {
         self.compiler.inputs.release(w)
     }
-    fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
-        for w in batch {
-            w.count = self.compiler.inputs.round_rows(*w, quantum);
-        }
-        Ok(())
-    }
-    fn shape(&self) -> modelos_core::engine::policy::Shape {
-        if self.compiler.model.hybrid() {
-            let rows = self.prompt_rows();
-            // One original prompt wave is the shared row budget, including
-            // decode rows in mixed batches. The owner divides it before
-            // freezing each Request's ready_tokens.
-            return modelos_core::engine::policy::Shape {
-                window: rows,
-                each: rows,
-                prefill: rows,
-                slots: 0,
-            };
-        }
-        modelos_core::engine::policy::Shape {
-            each: self.prompt_rows(),
-            ..modelos_core::engine::policy::Shape::OPEN
-        }
-    }
     fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
         if let Some(rounds) = self.compiler.hybrid.as_ref() {
             let chunk = rounds
@@ -204,7 +180,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             request.ready_tokens = if !prompt || remaining == 0 {
                 1
             } else {
-                request.ready_tokens.min(remaining)
+                request.ready_tokens.min(remaining).min(self.compiler.model.facts().rows)
             };
         }
         let rows = ready
@@ -224,9 +200,9 @@ impl<'a> Runtime<'a> for Binding<'a> {
         }
         *limit = PassLimit {
             pass: 0,
-            physical_rows: rows,
+            physical_rows: self.compiler.model.facts().rows,
             query_work,
-            per_request_rows: if prompt { rows } else { 1 },
+            per_request_rows: if prompt { self.compiler.model.facts().rows } else { 1 },
         };
         Ok((
             work.len(),

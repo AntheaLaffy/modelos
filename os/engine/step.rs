@@ -410,7 +410,6 @@ pub struct Gpu<'a> {
     pub(super) planned_slot: Option<SlotLease<'a, 'a>>,
     pub(crate) serial: u64,
     count: usize,
-    pub(crate) quantum: u32,
     pub(super) batch: *mut Work,
     pub(super) capacity: usize,
 }
@@ -440,7 +439,6 @@ impl<'a> Gpu<'a> {
             planned_slot: None,
             serial: 0,
             count: 0,
-            quantum: 0,
             batch: core::ptr::null_mut(),
             capacity: 0,
         }

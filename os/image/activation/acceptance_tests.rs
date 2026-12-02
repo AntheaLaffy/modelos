@@ -112,9 +112,6 @@ impl<'a> Runtime<'a> for Port<'_> {
     fn release(&mut self, _: Work) -> Result<()> {
         Err(Error::State)
     }
-    fn normalize(&self, _: &mut [Work], _: u32) -> Result<()> {
-        Err(Error::State)
-    }
     fn mixed(&self) -> bool {
         false
     }

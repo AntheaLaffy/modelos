@@ -121,13 +121,6 @@ fn drive_observe<'a>(
         assert_ne!(gpu.model().unwrap().prompt(*w).unwrap(), prompt.as_slice());
     }
 
-    if round.phase == modelos_core::Phase::Prefill {
-        assert_eq!(
-            gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &scheduled),
-            Ok(quantum)
-        );
-    }
-
     let unrelated = (image.bounds().max_batch > round.work.len()).then_some(Work {
         handle: modelos_core::Handle {
             slot: (image.bounds().max_batch - 1) as u32,
@@ -957,10 +950,6 @@ pub fn drive_prefill_replays<'a>(
             .unwrap_or_else(|e| panic!("replay {index}, {count} prompt tokens: {e:?}"));
         assert_eq!(gpu.model().unwrap().prompt(work).unwrap(), prompt.as_slice());
         let before = gpu.model().unwrap().version(work).unwrap();
-        assert_eq!(
-            gpu.prefill_quantum(count, image.bounds().prefill_quantum, &[work]),
-            Ok(count)
-        );
         let mut output = [u32::MAX];
         let mut ready = ready_batch(&[work], count);
         assert_eq!(
@@ -976,6 +965,7 @@ pub fn drive_prefill_replays<'a>(
             ),
             Ok((1, false))
         );
+        assert_eq!(ready[0].ready_tokens, count);
         assert_eq!(gpu.poll_batch(&mut output), Ok(false));
         assert_eq!(output, [u32::MAX]);
         assert_eq!(gpu.model().unwrap().version(work).unwrap(), before);

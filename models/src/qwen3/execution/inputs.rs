@@ -212,14 +212,6 @@ impl<'a> Inputs<'a> {
             ptr::copy_nonoverlapping(proposals.as_ptr(), tokens.add(1), count as usize - 1);
         }
     }
-    pub(super) fn round_rows(&self, w: Work, quantum: u32) -> u32 {
-        let slot = &self.slots()[w.handle.slot as usize];
-        if w.position < slot.prompt {
-            quantum.min(slot.prompt - w.position)
-        } else {
-            1
-        }
-    }
     pub(super) fn needs_sample(&self, w: Work) -> bool {
         (w.position + w.count) as usize >= self.prompt(w).len()
     }

@@ -143,13 +143,6 @@ pub trait Runtime<'a> {
     }
     /// Retire a drained request's original prompt and KV ownership.
     fn release(&mut self, work: Work) -> Result<()>;
-    /// Bound current Work to actual input phase, causal prefix and quantum.
-    fn normalize(&self, _batch: &mut [Work], _quantum: u32) -> Result<()> { Ok(()) }
-    /// What this model's rounds hold, as data the `batch` hook plans each
-    /// Step from (`policy::Shape` and the selected ready batch).
-    fn shape(&self) -> crate::engine::policy::Shape {
-        crate::engine::policy::Shape::OPEN
-    }
     /// The placement table the Instance's policy writes, for a model that
     /// owns a cache. A model with no cache ignores it.
     fn set_placement(&mut self, _table: crate::engine::policy::abi::Placement) {}

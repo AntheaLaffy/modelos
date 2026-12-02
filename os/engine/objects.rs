@@ -90,8 +90,8 @@ impl Policy {
     /// it"). The control port reports it as the run's record.
     ///
     /// Every policy lets the owner run a Step's prompt rows on the prefill
-    /// round when the Step's shape calls for it (`policy::prompt_round`:
-    /// one prompt, no decodes, longer than the window); the owner reads the
+    /// round when the Step's shape calls for it (one prompt, no decodes,
+    /// longer than the window); the owner reads the
     /// bit for each Step (quote 377: "走 prefill 还是 window，由 owner 每个
     /// Step 选").
     ///
@@ -1711,38 +1711,18 @@ impl<'a> Instance<'a> {
             self.batch[index].count = request.prompt;
         }
         self.output[..n].fill(u32::MAX);
-        if phase == Phase::Prefill {
-            // Dynamic snapshots need a consumed prefix shorter than the
-            // prompt, so a later hit can run its last input and output head.
-            // Let the model prefer its original numerical block boundary.
-            // Pass the cap into the provider so its retained quantum and
-            // this Flight advance by the same amount. Private/no-cache work
-            // and a fixed-prefix policy keep their original budget.
-            let mut requested = self.budget.prefill_tokens;
-            if self.engine.prefix.enabled() {
-                for w in &self.batch[..n] {
-                    let r = self.requests[w.handle.slot as usize].as_ref().unwrap();
-                    let remaining = r.prompt.saturating_sub(r.position);
-                    if r.cacheable && remaining > 1 {
-                        if let Some(tokens) = self
-                            .engine
-                            .preferred_prefix_tokens(r.position, remaining - 1)?
-                        {
-                            requested = requested.min(tokens);
-                        }
+        for index in 0..n {
+            let w = self.batch[index];
+            if w.position < w.count {
+                let r = self.requests[w.handle.slot as usize].as_ref().unwrap();
+                let mut cap = self.budget.prefill_tokens;
+                let remaining = r.prompt - r.position;
+                if self.engine.prefix.enabled() && r.cacheable && remaining > 1 {
+                    if let Some(tokens) = self.engine.preferred_prefix_tokens(r.position, remaining - 1)? {
+                        cap = cap.min(tokens);
                     }
                 }
-            }
-            let chosen = self.engine.prefill_quantum(
-                requested,
-                self.image.bounds.prefill_quantum,
-                &self.batch[..n],
-            )?;
-            for index in 0..n {
-                let work = self.batch[index];
-                if work.position < work.count {
-                    self.ready[index].ready_tokens = self.ready[index].ready_tokens.min(chosen);
-                }
+                self.ready[index].ready_tokens = self.ready[index].ready_tokens.min(cap);
             }
         }
         self.flight = Some(Flight {

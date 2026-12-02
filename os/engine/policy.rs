@@ -376,47 +376,6 @@ mod hook_tests {
     }
 
     #[test]
-    fn a_long_lone_prompt_takes_the_prefill_when_the_table_allows_it() {
-        let on = abi::Placement {
-            prefill: 1,
-            ..abi::Placement::NONE
-        };
-        assert_eq!(prompt_round(on, 8, 505, 1, 0, 158), StepRound::Prefill);
-        assert_eq!(
-            prompt_round(abi::Placement::NONE, 8, 505, 1, 0, 158),
-            StepRound::Window
-        );
-    }
-
-    #[test]
-    fn a_short_shared_or_mixed_step_stays_on_the_window() {
-        let on = abi::Placement {
-            prefill: 1,
-            ..abi::Placement::NONE
-        };
-        assert_eq!(
-            prompt_round(on, 8, 505, 1, 0, 8),
-            StepRound::Window,
-            "fits the window"
-        );
-        assert_eq!(
-            prompt_round(on, 8, 505, 2, 0, 158),
-            StepRound::Window,
-            "two prompts"
-        );
-        assert_eq!(
-            prompt_round(on, 8, 505, 1, 1, 158),
-            StepRound::Window,
-            "a decode row"
-        );
-        assert_eq!(
-            prompt_round(on, 8, 0, 1, 0, 158),
-            StepRound::Window,
-            "no prefill template"
-        );
-    }
-
-    #[test]
     fn an_empty_queue_plans_nothing() {
         let plan = plan(&queue(0, 0, 8), &Request::default(), 512, 512);
         assert_eq!(plan, Plan::default());
@@ -446,50 +405,6 @@ mod hook_tests {
 ///   so they take none of it; the kept quarter is Strata's pinned set for
 ///   the GPU's in-place reads.
 pub const RAM_KEEP: u32 = 64;
-
-/// Which round the owner runs a Step's prompt rows as, picked for each
-/// Step (design.md: the owner picks window or prefill per Step at run
-/// time; both paths stay): the prefill when the table allows it, the model
-/// has one wider than its window, and the Step is one prompt Request alone
-/// with more left than that window holds; the window otherwise. A prefill
-/// runs one Request's own rows, so a Step with decode rows or several
-/// prompts stays on the window.
-pub fn prompt_round(
-    table: abi::Placement,
-    window: u32,
-    prefill: u32,
-    prompts: u32,
-    decodes: u32,
-    left: u32,
-) -> StepRound {
-    if table.prefill != 0 && prefill > window && prompts == 1 && decodes == 0 && left > window {
-        StepRound::Prefill
-    } else {
-        StepRound::Window
-    }
-}
-
-/// What a model's rounds hold, declared as data the `batch` hook plans each
-/// Step from: `window` is the most rows one window round runs, `each` the
-/// most of one Request's prompt rows in it, `prefill` the prefill
-/// template's rows (0: none), and `slots` how many Requests a shared round
-/// holds, a row each (0: none).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Shape {
-    pub window: u32,
-    pub each: u32,
-    pub prefill: u32,
-    pub slots: u32,
-}
-impl Shape {
-    /// A model that declares no bound of its own.
-    pub const OPEN: Self = Self {
-        window: u32::MAX,
-        each: u32::MAX,
-        prefill: 0,
-        slots: 0,
-    };
-}
 
 /// The round the `batch` hook planned for a Step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
