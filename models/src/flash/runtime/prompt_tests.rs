@@ -89,7 +89,22 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             // The encoded COPY stands in only for hardware execution; the
             // preparation, installed Program and continuation are production.
             let preparation = native.preparation();
-            let lease = preparation.slots().reserve().unwrap();
+            let slots = slot.program_slots().unwrap();
+            assert!(core::ptr::eq(slots, preparation.slots()));
+            // A pre-post refusal returns the owner's exact slot and never
+            // checks out COPY; this fixture has no running CPU/device port.
+            use modelos_core::engine::policy::{batch::*, StepRound};
+            let mut planner = Planner::new(1, 1).unwrap();
+            let intent = planner.plan_next(&ReadySnapshot {
+                ready_requests: &[], pass_demands: &[],
+            }, TokenBudget { round: StepRound::Window, useful_tokens: 1,
+                passes: &[], batch_slots: 1 }).unwrap();
+            let refused = slot.prepare_program_step(modelos_core::Phase::Decode,
+                Step::open(93, &[]).unwrap(), (intent, slots.reserve()),
+                &mut || panic!("a refusal must not borrow COPY"));
+            assert_eq!(refused.err(), Some(Error::State));
+            let lease = slots.reserve().unwrap();
+            assert!(slots.reserve().is_none(), "the owner holds the recorder's charged slot");
             let (mut storage, _) = unsafe { preparation.slot_recording_storage(&lease,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
@@ -134,7 +149,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert_eq!(slot.program.as_ref().unwrap().key(), key);
             slot.native = None;
             slot.program = None;
-            assert!(preparation.slots().reserve().is_some());
+            assert!(slots.reserve().is_some(), "drain returns the same slot to the owner");
             for count in [0, 1, MAX_COPIES, 0, 1] {
                 let (flag, plan) = slot.prelude_copies(&copies[..count]).unwrap();
                 assert_eq!(plan, &prelude.declared as *const Move);

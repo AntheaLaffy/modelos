@@ -8,7 +8,7 @@ use crate::memory::Version;
 use crate::model::runtime::{Binding as ModelBinding, Runtime};
 use crate::{
     Envelope, Identity, Image, Instance, InstanceState,
-    InstanceWorkspace, InstanceWorkspaceLayout, Phase, Policy, Work,
+    InstanceWorkspace, InstanceWorkspaceLayout, Policy, Work,
 };
 extern crate std;
 use std::{boxed::Box, cell::Cell, vec};
@@ -117,16 +117,6 @@ impl<'a> Runtime<'a> for Port<'_> {
     }
     fn mixed(&self) -> bool {
         false
-    }
-    fn prepare(
-        &mut self,
-        _: Phase,
-        _: &'a [Work],
-        _: u64,
-        _: &mut [crate::step::Node<'static>],
-        _: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
-    ) -> Result<usize> {
-        Err(Error::State)
     }
     fn retire(&mut self, _: crate::model::program::CompletedStep<'_>, _: &mut [u32]) -> Result<()> {
         Err(Error::State)

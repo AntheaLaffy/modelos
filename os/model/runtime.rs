@@ -150,8 +150,7 @@ pub trait Runtime<'a> {
         crate::engine::policy::Shape::OPEN
     }
     /// Freeze the common planner's round and physical row allocation before
-    /// preparing the Step. Models with no incremental peers consume it in
-    /// `prepare_program_step` instead.
+    /// Join policy reads the planned work and the owner prepares the Step.
     fn plan_round(&mut self, _plan: BatchIntent<'_>) {}
     /// The placement table the Instance's policy writes, for a model that
     /// owns a cache. A model with no cache ignores it.
@@ -240,7 +239,8 @@ pub trait Runtime<'a> {
     /// Prepare one retained Program and its peers in the owner's reusable Step.
     /// Recheck the selected committed inputs before claiming the model's
     /// state writers.
-    /// On success the Step owns the Program, dependencies and charged slot.
+    /// A slot is absent only for a Step without a retained GPU Program.
+    /// On success the Step retains its Program, dependencies and charged slot.
     /// Only the engine launches or polls
     /// it. The model keeps its Work/readback/state owners through `retire`,
     /// which receives the actual drainage proof before the ticket is retired.
@@ -251,32 +251,10 @@ pub trait Runtime<'a> {
         &mut self,
         _phase: Phase,
         _step: crate::step::Step<'a>,
-        _plan: (BatchIntent<'_>, SlotLease<'a, 'a>),
+        _plan: (BatchIntent<'_>, Option<SlotLease<'a, 'a>>),
         _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
     ) -> Result<ProgramStep<'a>> {
         Err(Error::State)
-    }
-    /// Prepare the round's initial original Programs for immutable
-    /// retained Work, into the caller's buffer, and return how many nodes it
-    /// filled. A native round is one node; a graph round is every Op its
-    /// stages emit. The buffer is sized from the model's own `staging`.
-    /// Unless `round_open` says otherwise, these nodes are the whole Step.
-    /// Zero nodes represent an already computed result: the closed empty
-    /// Step retires normally without posting work to a device.
-    /// `checkout_worker_copy` lends an idle COPY channel to a CPU peer the
-    /// nodes declare, as `prepare_program_step` does.
-    fn prepare(
-        &mut self,
-        phase: Phase,
-        batch: &'a [Work],
-        serial: u64,
-        nodes: &mut [Node<'static>],
-        checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
-    ) -> Result<usize>;
-    /// Whether the just-prepared round has more stages to discover from
-    /// its results. Ordinary complete prepared graphs use the default.
-    fn round_open(&self) -> bool {
-        false
     }
     /// Continue the same Step after every node currently appended completed
     /// successfully. The owner alone calls this, once per pass, with no device

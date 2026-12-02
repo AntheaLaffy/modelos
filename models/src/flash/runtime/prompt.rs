@@ -150,6 +150,7 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
         single: bool,
+        slot: modelos_core::model::program::SlotLease<'a, 'a>,
     ) -> Result<usize> {
         let prompt_bank = self.composed_for(batch, self.planned)?;
         let prompt = prompt_bank.is_some();
@@ -308,7 +309,7 @@ impl<'a> FlashSlot<'a> {
         } else { ple.1 };
         unsafe { filler.start_prompt_inputs(ple.0, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
-        let stage = self.prepare_prompt_program(&mut r)
+        let stage = self.prepare_prompt_program(&mut r, slot)
             .and_then(|()| self.native_begin_state(&mut r, nodes));
         match stage {
             Ok(stage) => {
@@ -336,7 +337,7 @@ impl<'a> FlashSlot<'a> {
     }
     /// Record and bind the compute while the owner still prepares the Step.
     /// State COPY continuations retain it and only declare its launch later.
-    fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>) -> Result<()> {
+    fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>) -> Result<()> {
         let segments = (1 << S::PRELUDE) | (1 << S::ATTENTION) | (1 << S::ROUTE)
             | (1 << S::SHARED) | (1 << S::GROUPS) | (1 << S::EXPERTS);
         let counter = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref())
@@ -382,7 +383,6 @@ impl<'a> FlashSlot<'a> {
         }
         let frame = self.native_execution;
         let preparation = frame.preparation();
-        let slot = preparation.slots().reserve().ok_or(Error::State)?;
         let (mut commands, _) = unsafe { preparation.slot_recording_storage(&slot, context.windows, context.local) }?;
         commands.value = context.value;
         commands.initialize_context = context.initialize_context;

@@ -688,15 +688,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// Each bank group carries its own known prompt or sampled decode input.
     fn mixed(&self) -> bool { true }
-    /// Prepare only from the actual activation-bound recorder and device.
-    fn prepare(
+    fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
+        Some(self.native_execution.preparation().slots())
+    }
+    /// Prepare the owner's Step with its already reserved charged slot.
+    fn prepare_program_step(
         &mut self,
-        phase: Phase,
-        batch: &'a [Work],
-        serial: u64,
-        nodes: &mut [Node<'static>],
+        _phase: Phase,
+        mut step: modelos_core::step::Step<'a>,
+        plan: (modelos_core::engine::policy::batch::BatchIntent<'_>, Option<os_model::program::SlotLease<'a, 'a>>),
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
-    ) -> Result<usize> {
+    ) -> Result<os_model::program::ProgramStep<'a>> {
         // A refusal names its site and code in the log ring, once.
         let site = |site: u64| {
             move |error: Error| {
@@ -704,21 +706,23 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 error
             }
         };
-        if self.native.is_some()
-            || self.cpu.is_none()
-            || self.filler.is_none()
-        {
+        if self.native.is_some() || self.cpu.is_none() || self.filler.is_none() {
             return Err(Error::State);
         }
+        let batch = step.batch();
         let single = self.single_request(batch);
         self.borrow_copy(checkout).map_err(site(0))?;
-        self.prepare_round(batch, serial, nodes, single).inspect_err(|_| {
-            // No node has been posted by prepare; return the idle checkout.
-            let _ = self.release_copy();
-        }).map_err(site(1))
-    }
-    fn round_open(&self) -> bool {
-        self.native.is_some()
+        // The first stage is one restore/reset/save Move; peers follow its fence.
+        let mut nodes = [Node {
+            device: 0, op: Op::Gpu { program: 0, segment: 0, bindings: 0 }, after: 0,
+        }; 1];
+        let filled = self.prepare_round(batch, step.id(), &mut nodes, single, plan.1.unwrap())
+            .inspect_err(|_| {
+                // No node has been posted by prepare; return the idle checkout.
+                let _ = self.release_copy();
+            }).map_err(site(1))?;
+        for node in &nodes[..filled] { step.append(*node)?; }
+        Ok(os_model::program::ProgramStep::new(step, None, None))
     }
     fn continue_round(
         &mut self,

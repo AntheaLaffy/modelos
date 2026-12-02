@@ -242,14 +242,14 @@ impl Runtime<'static> for Host {
         }
         Ok(())
     }
-    fn prepare(
+    fn prepare_program_step(
         &mut self,
         phase: Phase,
-        batch: &'static [Work],
-        _: u64,
-        nodes: &mut [Node<'static>],
+        mut step: crate::step::Step<'static>,
+        _: (crate::engine::policy::batch::BatchIntent<'_>, Option<crate::model::program::SlotLease<'static, 'static>>),
         _: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'static>>,
-    ) -> Result<usize> {
+    ) -> Result<crate::model::program::ProgramStep<'static>> {
+        let batch = step.batch();
         if let Some(join) = &self.join {
             *self.knobs.join_at_prepare.borrow_mut() = join.targets.iter()
                 .map(|cell| unsafe { cell.get().read() }).collect();
@@ -262,7 +262,7 @@ impl Runtime<'static> for Host {
             batch.iter().map(|w| (w.request, w.position)).collect(),
         ));
         self.batch = batch.to_vec();
-        nodes[0] = Node {
+        step.append(Node {
             device: 1,
             op: Op::Cpu {
                 kernel: 0,
@@ -275,8 +275,9 @@ impl Runtime<'static> for Host {
                 release: Release::NONE,
             },
             after: 0,
-        };
-        Ok(1)
+        })?;
+        step.seal();
+        Ok(crate::model::program::ProgramStep::new(step, None, None))
     }
     fn retire(
         &mut self,

@@ -21,7 +21,6 @@ pub use crate::resources::{
 use crate::Phase;
 use crate::{Error, Result, Work};
 use alloc::vec::Vec;
-use core::mem::MaybeUninit;
 
 /// Nodes one service or continuation callback may add at a time.
 pub const ROUND_NODES: usize = 514;
@@ -564,37 +563,11 @@ impl<'a> Gpu<'a> {
             StepId::reserve_after(previous_serial)?.get()
         } else { self.serial };
         self.serial = serial;
-        let mut step = Step::open_in(serial, batch, core::mem::take(&mut self.spare))?;
+        let step = Step::open_in(serial, batch, core::mem::take(&mut self.spare))?;
         let mut pool = self.copy_pool;
-        let task = if let Some(slot) = reserved {
-            native.prepare_program_step(
-                phase, step, (plan, slot), &mut || worker_copy(&mut pool),
-            )?
-        } else {
-            // A native round fills one node; a graph round fills every Op its
-            // stages emit. The buffer is at the model-visible bound, and only
-            // the filled prefix is read.
-            let mut buffer: [MaybeUninit<Node<'static>>; ROUND_NODES] =
-                [const { MaybeUninit::uninit() }; ROUND_NODES];
-            let filled = {
-                // Safety: `prepare` writes initialized Nodes into the prefix and
-                // reports how many; only that prefix is read below.
-                let nodes: &mut [Node<'static>] = unsafe {
-                    core::slice::from_raw_parts_mut(
-                        buffer.as_mut_ptr().cast::<Node<'static>>(),
-                        ROUND_NODES,
-                    )
-                };
-                native.prepare(phase, batch, serial, nodes, &mut || worker_copy(&mut pool))?
-            };
-            // A model can answer already verified output without device work.
-            // The ordinary empty Step still owns this batch through retirement.
-            let nodes: &[Node<'static>] =
-                unsafe { core::slice::from_raw_parts(buffer.as_ptr().cast::<Node<'static>>(), filled) };
-            for node in nodes { step.append(*node)?; }
-            if !native.round_open() { step.seal(); }
-            ProgramStep::new(step, None, None)
-        };
+        let task = native.prepare_program_step(
+            phase, step, (plan, reserved), &mut || worker_copy(&mut pool),
+        )?;
         self.count = batch.len();
         (self.busy, self.wait_ns, self.wait_since, self.fill_base) =
             (Busy::default(), 0, 0, native.fill());

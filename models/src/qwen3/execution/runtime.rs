@@ -11,7 +11,6 @@ use modelos_core::{
     gpu::execution::GpuDevice,
     memory::Version,
     model::{self as os_model, Runtime},
-    step::Node,
     Error, Image, Phase, Result, Work,
 };
 
@@ -248,23 +247,12 @@ impl<'a> Runtime<'a> for Binding<'a> {
         step: modelos_core::step::Step<'a>,
         plan: (
             modelos_core::engine::policy::batch::BatchIntent<'_>,
-            os_model::program::SlotLease<'a, 'a>,
+            Option<os_model::program::SlotLease<'a, 'a>>,
         ),
         _checkout_worker_copy: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
-        self.prepare_program_step(phase, step, plan)
+        self.prepare_program_step(phase, step, (plan.0, plan.1.unwrap()))
     }
-    fn prepare(
-        &mut self,
-        _: Phase,
-        _: &'a [Work],
-        _: u64,
-        _: &mut [Node<'static>],
-        _: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
-    ) -> Result<usize> {
-        Err(Error::Invalid)
-    }
-
     fn retire(&mut self, proof: os_model::program::CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         if matches!(self.retained, Some(RetainedRound::Mtp(_))) { return self.retire_mtp(proof, out); }
         let Some(RetainedRound::Target { sampled, output }) = self.retained.as_ref() else { return Err(Error::State); };

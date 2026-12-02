@@ -87,7 +87,7 @@ pub struct StepTicket<'a, R> {
 }
 
 impl<'a, R> StepTicket<'a, R> {
-    pub(crate) fn new(
+    pub fn new(
         step: Step<'a>,
         resources: R,
         output: Option<&'a [UnsafeCell<i64>]>,
