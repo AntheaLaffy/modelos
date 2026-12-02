@@ -278,3 +278,44 @@ single requested physical scenario is short-requests-modelos, comparing this
 change with its parent while retaining headers, TTFT, all round fields and
 serial record order. No benchmark setting, README, paper, design, kernel or
 Image is changed by this continuation.
+
+
+## Empty output passes and repeated TCP polling
+
+At e150d9103 the serving pass already calls `Net::flush` before admitting
+requests and polling the Step. `serve::drain` then unconditionally calls it
+again, including every GPU-busy pass with no output. Each call services the
+NIC, bounded ingress and egress, socket retirement and listener provisioning.
+The approved measured source a885b9082 calls its second `mos_net_flush` only
+on receive, output or Step completion (`serve/core/http-owner.c:755-757`).
+This repeated work is confirmed by source and a host hardware-seam regression;
+its device duration is not present in the existing round fields.
+
+Drain now returns when it wrote zero bytes and has no unacknowledged terminal
+rows. The next serving pass advances TCP as before. Initial SSE headers,
+partial writes and terminal acknowledgements retain their flush. In particular,
+a terminal flush failure leaves the exact handle pending, and its retry still
+flushes even when the frame was already queued by the previous call.
+
+The new regression fails on the unmodified implementation: after serving has
+polled the fake NIC nine times in total, an empty drain increments it to ten.
+With the change, eight waiting passes make eight NIC polls instead of sixteen;
+initial headers still cause the output poll. Ordinary and kernel configurations
+each pass 38 server tests and one network test, compared with 37 and one on
+e150d9103 before the regression. Existing terminal-flush failure, release retry,
+partial-write, framing and decoder-lifetime tests retain their results.
+The NIC substitute counts calls; the production TCP implementation is used.
+
+The early return adds three production lines (90,409 -> 90,412); the task's
+four runtime changes together remove 20 production lines, excluding tests.
+The subset's validation records are in
+`coordinator/pod-agents/short-perf/verification/tcp-poll-20261202/`, and
+`results/short-requests-tcp-poll-20261202.json` records the call counts.
+No device was started, and no new latency is assigned to either this deletion
+of work or the preceding UART retirement change. The existing 630 request
+observations, the 2.279918 ms record, benchmark settings and raw logs remain
+as recorded. The requested short-request device check and attribution of the
+remaining latency outside the owner window are still outstanding.
+
+All four os/models ordinary/kernel `cargo test --no-run --lib --tests`
+checks and the x86_64-unknown-none release role build passed before delivery.

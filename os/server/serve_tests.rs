@@ -6,6 +6,43 @@ use crate::net::stack::tests::Peer;
 use crate::server::stage::{Connection, Phase};
 
 #[test]
+fn waiting_for_output_does_not_poll_tcp_again_after_serving() {
+    let mut p = Peer::new(4);
+    let (_, index) = p.connect();
+    assert_eq!(index, 0);
+    let mut connections = [Connection::EMPTY];
+    let c = &mut connections[0];
+    c.used = true;
+    c.phase = Phase::Stream;
+    c.head_sent = true;
+    c.live = 1;
+    let mut output = std::vec![0; 1024];
+    for _ in 0..8 {
+        // The serving pass has already progressed TCP before polling the Step.
+        p.net().flush().unwrap();
+        let polls = p.polls();
+        assert_eq!(drain(
+            &mut p.net(), &mut connections, &[], &mut output,
+            |_, _| panic!("no terminal output"),
+            |_, _, _, _, _| panic!("no token"),
+            |_| panic!("live decoder"),
+        ), Ok(0));
+        assert_eq!(p.polls(), polls);
+        assert_eq!(connections[0].live, 1);
+    }
+    // Initial headers remain an immediate write and flush before GPU output.
+    connections[0].head_sent = false;
+    let polls = p.polls();
+    assert_eq!(drain(
+        &mut p.net(), &mut connections, &[], &mut output,
+        |_, _| panic!("no terminal output"),
+        |_, _, _, _, _| panic!("no token"),
+        |_| panic!("live decoder"),
+    ), Ok(http::SSE_HEAD.len()));
+    assert_eq!(p.polls(), polls + 1);
+}
+
+#[test]
 fn idle_reads_keep_the_connection_buffer_until_the_request_retires() {
     let mut p = Peer::new(4);
     let (client, _) = p.connect();

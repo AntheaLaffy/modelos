@@ -1,0 +1,70 @@
+{
+  "date_utc": "2026-12-02T15:13:43.484161+00:00",
+  "source_parent": "e150d9103fddfc9b67af47e326cc5dbdf3a8114a",
+  "scenario": "short-requests-modelos",
+  "finding": "The serving pass polls TCP before the Step, then drain polls TCP again even when it wrote no bytes and owes no terminal acknowledgement.",
+  "approved_source_comparison": {
+    "commit": "a885b90824bf721ca6366e281ada0320d4fe2344",
+    "file": "serve/core/http-owner.c",
+    "lines": [
+      755,
+      757
+    ],
+    "behavior": "The second network flush is conditional on receive, output, or Step completion."
+  },
+  "host_regression": {
+    "test": "server::serve::tests::waiting_for_output_does_not_poll_tcp_again_after_serving",
+    "baseline_exit": 101,
+    "baseline_first_iteration_nic_polls_before_drain": 9,
+    "baseline_first_iteration_nic_polls_after_drain": 10,
+    "waiting_iterations": 8,
+    "nic_polls_in_serving_plus_empty_drain_after": 8,
+    "initial_headers_still_flush": true,
+    "existing_terminal_flush_failure_and_release_retry_test": "passed in ordinary and kernel configurations",
+    "existing_partial_write_tests": "passed in ordinary and kernel configurations",
+    "nic_polls_in_serving_plus_empty_drain_before_source_count": 16
+  },
+  "focused_tests": {
+    "baseline_plain_and_kernel": {
+      "server": 37,
+      "net": 1
+    },
+    "modified_plain_and_kernel": {
+      "server": 38,
+      "net": 1
+    },
+    "new_failures": 0
+  },
+  "production_lines": {
+    "before": 90409,
+    "after": 90412,
+    "delta": 3,
+    "task_cumulative_delta": -20
+  },
+  "timing_scope": "NIC call counts are host fixture observations. No elapsed-time speedup or allocation of the 2.279918-to-3.5 ms difference is measured by this change.",
+  "remaining": "Obtain the already requested short-request receipt for the named UART retirement and duplicate TCP poll changes, and finish attributing the residual outside the owner profile window.",
+  "device_runs_started": 0,
+  "evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/short-perf/verification/tcp-poll-20261202",
+  "compile_checks": [
+    {
+      "name": "os-plain",
+      "rc": 0
+    },
+    {
+      "name": "os-kernel",
+      "rc": 0
+    },
+    {
+      "name": "models-plain",
+      "rc": 0
+    },
+    {
+      "name": "models-kernel",
+      "rc": 0
+    },
+    {
+      "name": "role",
+      "rc": 0
+    }
+  ]
+}

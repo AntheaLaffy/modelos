@@ -572,6 +572,9 @@ pub fn drain(
             }
         }
     }
+    if written == 0 && connections.iter().all(|c| c.released == c.ended) {
+        return Ok(0);
+    }
     t.flush()?;
     // The owner already acknowledged the token publication.
     for connection in connections.iter_mut() {

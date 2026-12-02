@@ -3,11 +3,15 @@
 extern crate std;
 use super::*;
 use std::{collections::VecDeque, sync::Mutex, vec, vec::Vec};
+use core::sync::atomic::{AtomicUsize, Ordering};
+static POLLS: AtomicUsize = AtomicUsize::new(0);
 static SERVER_RX: Mutex<VecDeque<Vec<u8>>> = Mutex::new(VecDeque::new());
 static CLIENT_RX: Mutex<VecDeque<Vec<u8>>> = Mutex::new(VecDeque::new());
 static mut SERVER_TX: [u8; FRAME] = [0; FRAME];
 #[no_mangle]
-extern "C" fn mos_nic_poll() {}
+extern "C" fn mos_nic_poll() {
+    POLLS.fetch_add(1, Ordering::Relaxed);
+}
 #[no_mangle]
 unsafe extern "C" fn mos_nic_receive(out: *mut u8, capacity: usize) -> i32 {
     let Some(frame) = SERVER_RX.lock().unwrap().pop_front() else {
@@ -141,6 +145,9 @@ impl Peer {
     /// fails its flush, as a stack that cannot advance does.
     pub(crate) fn net(&self) -> Net {
         Net { now: self.now }
+    }
+    pub(crate) fn polls(&self) -> usize {
+        POLLS.load(Ordering::Relaxed)
     }
     /// Move frames both ways until both sides are idle, and collect what each
     /// client has received.
