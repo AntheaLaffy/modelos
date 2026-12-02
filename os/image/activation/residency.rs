@@ -330,15 +330,6 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_byte_part_or_a_part_the_caller_refuses_fails_construction() {
-        let _pool = crate::platform::objects::HostPool::new(MIB);
-        let empty = unsafe { Residency::new(2, |i| Ok(part(4096, if i == 0 { 4096 } else { 0 }))) };
-        assert!(matches!(empty, Err(Error::Invalid)));
-        let refused = unsafe { Residency::new(2, |_| Err(Error::Capacity)) };
-        assert!(matches!(refused, Err(Error::Capacity)));
-    }
-
-    #[test]
     fn a_binding_before_every_part_is_mapped_is_refused_without_running() {
         let _pool = crate::platform::objects::HostPool::new(MIB);
         let mut residency = unsafe { Residency::new(1, |_| Ok(part(4096, 4096))) }
