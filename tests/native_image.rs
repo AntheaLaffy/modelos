@@ -161,7 +161,7 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
                     mapping: &rotary,
                 },
             ];
-            let model = qwen::binding::Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap();
+            let model = qwen::binding::Model::new(NativeBinding::new(directory, &parts), ()).unwrap();
             assert_eq!(
                 (model.binding.directory().metadata().hidden, model.binding.directory().metadata().layers),
                 (hidden, layers)

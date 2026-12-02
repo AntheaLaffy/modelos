@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Dense Qwen tensor semantics over the shared Image binding.
 use crate::qwen::binding::{layer_name, Model};
-use modelos_core::image::{BoundTensor, Error, NativeBinding, Result};
+use modelos_core::image::{BoundTensor, Error, Result};
 const INVALID: Error = Error::Invalid;
 pub struct Layer<'a> {
     pub input_norm: BoundTensor<'a>,
@@ -14,9 +14,6 @@ pub struct Layer<'a> {
     pub gate_up: BoundTensor<'a>,
 }
 impl<'a> Model<'a> {
-    pub fn bind_dense(binding: NativeBinding<'a>) -> Result<Self> {
-        Self::new(binding, ()).map_err(|_| INVALID)
-    }
     /// The Image's kernel launch recipes for the BF16 matrix family.
     pub fn recipe(&self) -> Result<modelos_core::gpu::program::Recipe<'a>> {
         let bytes = self

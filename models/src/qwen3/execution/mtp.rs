@@ -3,7 +3,7 @@
 use crate::qwen;
 use super::{
     preparation::Geometry,
-    read_cells, validate_cells, Native, RetainedRound,
+    read_cells, validate_cells, Binding, RetainedRound,
 };
 use crate::{
     qwen3::{native::metadata::KvAssignment, program::InputUpload},
@@ -266,7 +266,7 @@ impl Flight<'_> {
         else { StepStorage::new::<()>(1) }
     }
 }
-impl<'a> Native<'a> {
+impl<'a> Binding<'a> {
     pub(super) fn uses_mtp(&self) -> bool {
         self.compiler.hybrid.is_some_and(|r| r.geometry().has_mtp())
     }
@@ -283,8 +283,8 @@ impl<'a> Native<'a> {
     ) -> Result<ProgramStep<'a>> {
         let serial = id.get();
         let result = unsafe { self.prepare_hybrid_program_inner(phase, batch, id, plan) };
-        if result.is_err() && self.retained.is_none() && self.device.in_flight() == 0 {
-            self.device.clear_prepared()?;
+        if result.is_err() && self.retained.is_none() && self.device.as_ref().unwrap().in_flight() == 0 {
+            self.device.as_mut().unwrap().clear_prepared()?;
             for a in self.compiler.inputs.assignments() {
                 if a.reservation().writer() == Some(serial) {
                     unsafe { a.reservation().release_writer_after_fence() };
@@ -653,7 +653,7 @@ impl<'a> Native<'a> {
             &[],
         )?;
         let submission = bound.submission(self.compiler.mappings)?;
-        self.device.prepare(submission)?;
+        self.device.as_mut().unwrap().prepare(submission)?;
         let key = bound.key();
         let destination = extra_cpu.add(layout.nodes).cast::<Node<'a>>();
         destination.write(Node {
@@ -690,7 +690,7 @@ impl<'a> Native<'a> {
             for a in self.compiler.inputs.assignments() {
                 unsafe { a.reservation().release_writer_after_fence() };
             }
-            self.device.clear_prepared()?;
+            self.device.as_mut().unwrap().clear_prepared()?;
             self.retained = None;
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::State);
@@ -713,7 +713,7 @@ impl<'a> Native<'a> {
                 .inputs
                 .set_speculation(work, flight.round.states[i]);
         }
-        self.device.clear_prepared()?;
+        self.device.as_mut().unwrap().clear_prepared()?;
         out.copy_from_slice(&flight.round.answers[..batch.len()]);
         self.retained = None;
         unsafe { self.compiler.inputs.clear_assignments() };

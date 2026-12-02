@@ -101,7 +101,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
     let binding = unsafe { super::super::Binding::after_hybrid_activation(channel, 37, &mut flights, &model,
         rounds, registry, windows, local, &mappings, inputs, &preparation) };
-    let mut native = binding.load();
+    let mut native = binding;
     let batch = [work];
     let key = RequestKey { session: 1, request: 1, handle: work.handle };
     let ready = [ReadyRequest { key, ready_tokens: 1 }];

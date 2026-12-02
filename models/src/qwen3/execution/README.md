@@ -1,8 +1,10 @@
 # Qwen3 execution adapter
 
 `Binding::after_activation` binds the Image's fenced code/tensors, charged
-commands, coherent output, prompts/KV and actual Channel. `RuntimeSlot`
-implements the OS model port in the existing charged Image frame.
+commands, coherent output, prompts/KV and actual Channel. The same `Binding`
+implements the OS model port in the charged Image frame, with execution fields
+initialized at construction. OS admission retains that frame without moving
+its contents. Detach returns the drained Channel and restores it on refusal.
 
 `NativeRounds` prepares fresh Work/causal metadata and KV assignments for both
 Images. One compiler builds the forward from original operator factories.

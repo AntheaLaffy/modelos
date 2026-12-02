@@ -8,7 +8,7 @@ use super::{
     image::Schema,
     metadata, state, workspace,
 };
-use crate::qwen3::execution::{InputsLayout, RuntimeSlot};
+use crate::qwen3::execution::{InputsLayout, Binding};
 use core::{
     alloc::Layout,
     mem::{align_of, size_of},
@@ -34,11 +34,11 @@ pub(crate) fn validate(d: &NativeDirectory<'_>) -> Result<bool> {
 
 fn frame_layout(m: &Model<'_, Hybrid<'_>>) -> Result<(Layout, usize)> {
     let end = m.schema().facts().layers as usize * size_of::<Layer<'_>>();
-    let runtime = (end + align_of::<Option<RuntimeSlot<'_>>>() - 1)
-        & !(align_of::<Option<RuntimeSlot<'_>>>() - 1);
+    let runtime = (end + align_of::<Option<Binding<'_>>>() - 1)
+        & !(align_of::<Option<Binding<'_>>>() - 1);
     let layout = Layout::from_size_align(
-        runtime + size_of::<Option<RuntimeSlot<'_>>>(),
-        align_of::<Layer<'_>>().max(align_of::<Option<RuntimeSlot<'_>>>()),
+        runtime + size_of::<Option<Binding<'_>>>(),
+        align_of::<Layer<'_>>().max(align_of::<Option<Binding<'_>>>()),
     )
     .map_err(|_| Error::Capacity)?;
     Ok((layout, runtime))
@@ -47,7 +47,7 @@ fn frame_layout(m: &Model<'_, Hybrid<'_>>) -> Result<(Layout, usize)> {
 /// The layer table and runtime slot in the owner's argument frame.
 pub(crate) struct Arguments<'a> {
     pub(crate) layers: &'a [Layer<'a>],
-    pub(crate) runtime: *mut Option<RuntimeSlot<'a>>,
+    pub(crate) runtime: *mut Option<Binding<'a>>,
     pub(crate) state: MappedRange<'a>,
 }
 
@@ -136,7 +136,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
         let runtime = frame
             .as_mut_ptr()
             .add(runtime)
-            .cast::<Option<RuntimeSlot<'a>>>();
+            .cast::<Option<Binding<'a>>>();
         runtime.write(None);
         Ok((
             Arguments {

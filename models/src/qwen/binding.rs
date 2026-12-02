@@ -22,7 +22,7 @@ pub struct Model<'a, Family = ()> {
     graph: Graph<'a>,
 }
 impl<'a, Family> Model<'a, Family> {
-    pub(crate) fn new(binding: NativeBinding<'a>, family: Family) -> Result<Self> {
+    pub fn new(binding: NativeBinding<'a>, family: Family) -> Result<Self> {
         let bytes = binding
             .directory()
             .tensor_inline_named(b"modelos.arch")

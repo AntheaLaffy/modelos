@@ -853,7 +853,7 @@ unsafe fn bind_context<'a>(
                 common::arch::HYBRID_DECODE_CLASS,
             )
         } else {
-            let m = common::binding::Model::bind_dense(binding).map_err(|_| Error::Invalid)?;
+            let m = common::binding::Model::new(binding, ()).map_err(|_| Error::Invalid)?;
             let architecture = m.architecture();
             let facts = m.binding.directory().metadata();
             (
@@ -1133,8 +1133,8 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             ),
         };
         // Qwen3 and Qwen3.5 share this runtime slot type and owner path.
-        let slot: &'a mut Option<qwen::RuntimeSlot<'a>> = &mut *slot;
-        let runtime = slot.insert(qwen::RuntimeSlot::new(binding));
+        let slot: &'a mut Option<qwen::Binding<'a>> = &mut *slot;
+        let runtime = slot.insert(binding);
         Ok(runtime.binding())
     }
 }

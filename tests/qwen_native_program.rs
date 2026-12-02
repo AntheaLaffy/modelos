@@ -232,7 +232,7 @@ fn actual_image_projection(
         },
     ];
     let selected =
-        modelos_models::qwen::binding::Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap();
+        modelos_models::qwen::binding::Model::new(NativeBinding::new(directory, &parts), ()).unwrap();
     use modelos_core::model::activation::Factory;
     let context_layout = modelos_models::activation::FACTORY
         .native_layout(&directory)
@@ -836,7 +836,7 @@ fn actual_image_projection(
             )
         };
         manual_runtime
-            .write(qwen3::execution::RuntimeSlot::new(native))
+            .write(native)
             .binding()
     };
     let round = model_owner::Case {

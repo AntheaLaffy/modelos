@@ -221,7 +221,7 @@ GPU initialization before it can execute requests.
 `activation::FACTORY` supplies the existing OS model ports over one charged
 context and parameter frame. It borrows directory metadata, keeps the owner's
 actual state stride, and retains prebound layers beside the common native
-`RuntimeSlot`. The executable factory can delegate this checked schema to it;
+`Binding`. The executable factory can delegate this checked schema to it;
 the OS selects no architecture by model name. Metadata alias initialization
 precedes parameter initialization in the actual Resources/Acceptance path,
 so the context constructs its serializer once the actual token count is known.
@@ -363,7 +363,7 @@ rows remain distinct. All refusals precede architecture writes. Chunk-offset
 CPU aliases require eight-byte alignment, and the same Program publishes the
 whole metadata prefix before state initialization or compute.
 
-The SAME Rounds/Compiler/RuntimeSlot selects decode when every Work count is
+The SAME Rounds/Compiler/Binding selects decode when every Work count is
 one, and parallel prompt when any count exceeds one. The owner's existing
 row-budget division supplies quantum; the former per-Request one-token clamp
 is removed, with the total actual rows bounded by Image.rows. Sample selection

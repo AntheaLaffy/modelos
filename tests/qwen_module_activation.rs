@@ -39,7 +39,7 @@ fn actual() {
         let model = directory
             .tensor_named(b"modelos.qwen3_5")
             .is_err()
-            .then(|| Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap());
+            .then(|| Model::new(NativeBinding::new(directory, &parts), ()).unwrap());
         let payload = ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
         let layout =
             Layout::for_image(&modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key }, payload).unwrap();

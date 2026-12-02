@@ -119,14 +119,14 @@ class IdleNativeObservationTests(unittest.TestCase):
             def dereference(self): return self
         idle = Value(address=23)
         model = Value(current=idle, address=19)
-        slot = Value(state=Value(Native=Value(__0=model)), address=17)
+        slot = model
         if runtime == 'flash':
             frontier = Value(number=33644); frontier.type.code=3
             count = Value(number=33645); count.type.code=3
             requests=Value({0:Value(Some=Value(__0=Value(frontier=frontier,count=count)))})
             requests.type.code=7; requests.type.range=lambda:(0,0)
             slot=Value(requests=requests,program=Value({'None':Value()}),address=17)
-        typename = dict(qwen='modelos_models::qwen3::execution::runtime::RuntimeSlot',
+        typename = dict(qwen='modelos_models::qwen3::execution::Binding',
             flash='modelos_models::flash::runtime::FlashSlot',
             unknown='future_models::Runtime')[runtime]
         vtable=Value({3:Value(number=4096)},number=8192)
@@ -173,7 +173,7 @@ class IdleNativeObservationTests(unittest.TestCase):
         def lookup_type(name):
             if name=='modelos_core::server::stage::Connection':
                 return connection_kind
-            if 'RuntimeSlot' in name or 'FlashSlot' in name:
+            if name == typename or 'FlashSlot' in name:
                 self.assertEqual(name,typename,'only the actual Runtime may be cast')
                 self.assertNotEqual(runtime,'unknown','unknown runtimes are not cast')
             return types.SimpleNamespace(pointer=lambda:None)

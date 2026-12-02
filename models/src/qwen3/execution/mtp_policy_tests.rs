@@ -103,14 +103,14 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
     let binding = unsafe { super::super::Binding::after_hybrid_activation(channel, 37, &mut flights, &model,
         rounds, registry, windows, local, &mappings, inputs, &preparation) };
-    let mut runtime = RuntimeSlot { state: State::Native(binding.load()) };
+    let mut runtime = binding;
     assert_eq!(runtime.program_pass_count(), 9);
     let ready = [ReadyRequest { key: RequestKey { session: 1, request: work.request, handle: work.handle }, ready_tokens: 1 }];
     let mut planner = Planner::new(16, 16 * runtime.program_pass_count()).unwrap();
     for (suggestion, target_budget, expected) in [(2, 3, 3), (2, 2, 2), (2, 1, 1), (1, 3, 2), (0, 3, 1)] {
-        let mut state = runtime.native().compiler.inputs.speculation(work);
+        let mut state = runtime.compiler.inputs.speculation(work);
         state.draft_count = suggestion;
-        runtime.native_mut().compiler.inputs.set_speculation(work, state);
+        runtime.compiler.inputs.set_speculation(work, state);
         let mut ready = ready;
         let mut demands = [PassDemand::default(); 9];
         let mut limits = [PassLimit::default(); 9];
@@ -127,6 +127,6 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
         assert_eq!(intent.entries.len(), 1);
         assert_eq!(intent.entries[0].useful_tokens, 1);
         assert_eq!(intent.target_rows(work.handle, work.request), Ok(expected));
-        assert_eq!(runtime.native().compiler.inputs.speculation(work), state);
+        assert_eq!(runtime.compiler.inputs.speculation(work), state);
     }
 }

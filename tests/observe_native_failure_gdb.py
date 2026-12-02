@@ -33,7 +33,7 @@ def runtime_type(method):
         raise ValueError('Runtime activation_id has no concrete self parameter')
     concrete = receiver.target().strip_typedefs().name
     for kind, typename in (
-            ('qwen', 'modelos_models::qwen3::execution::runtime::RuntimeSlot'),
+            ('qwen', 'modelos_models::qwen3::execution::Binding'),
             ('flash', 'modelos_models::flash::runtime::FlashSlot')):
         if concrete == typename:
             slot_type = gdb.lookup_type(typename)
@@ -194,7 +194,7 @@ def observe(directory):
                         row['flash'] = flash_metadata(slot)
                         entry = current['next']
                         continue
-                    model = slot['state']['Native']['__0']
+                    model = slot
                     row['model'] = fields(model, ('queue_id','current','in_place_failed'), 1)
                     inputs = model['compiler']['inputs']
                     row['inputs'] = fields(inputs, ('layout','assigned','source'))
@@ -336,7 +336,7 @@ def observe(directory):
                 if runtime == 'flash':
                     return dict(instance=int(current['id']), image=target,
                         runtime=identity, **flash_metadata(slot))
-                model = slot['state']['Native']['__0']
+                model = slot
                 # Keep an idle runtime as evidence rather than losing every
                 # owner fact by assuming Some. Other observers run separately.
                 try:

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Qwen implementation of the OS runtime port in caller-retained storage.
-//! These states own the original binding/device/compiler, never another Step
+//! The binding owns the original device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
-use super::{read_cells, validate_cells, Binding, Native, RetainedRound};
+use super::{read_cells, validate_cells, Binding, RetainedRound};
 use modelos_core::{
     engine::policy::{
         batch::{PassDemand, PassLimit, ReadyRequest, TokenBudget},
@@ -15,71 +15,33 @@ use modelos_core::{
     Error, Image, Phase, Result, Work,
 };
 
-enum State<'a> {
-    Binding(Binding<'a>),
-    Native(Native<'a>),
-    Moving,
-}
-/// Exact model-owned storage requirement, included in the charged argument
-/// frame at activation. No allocator, global table or fixed capacity is added.
-pub struct RuntimeSlot<'a> {
-    state: State<'a>,
-}
-impl<'a> RuntimeSlot<'a> {
-    pub fn new(binding: Binding<'a>) -> Self {
-        Self {
-            state: State::Binding(binding),
-        }
-    }
-    /// Borrow only an initial/refused binding; a loaded owner cannot be rebound.
+impl<'a> Binding<'a> {
+    /// Retain the initialized execution frame through OS admission and retirement.
     pub fn binding(&'a mut self) -> os_model::Binding<'a> {
         os_model::Binding::after_retention(self)
     }
-    fn native(&self) -> &Native<'a> {
-        match &self.state {
-            State::Native(n) => n,
-            _ => panic!("loaded model handle"),
-        }
-    }
-    fn native_mut(&mut self) -> &mut Native<'a> {
-        match &mut self.state {
-            State::Native(n) => n,
-            _ => panic!("loaded model handle"),
-        }
-    }
 }
-impl<'a> Runtime<'a> for RuntimeSlot<'a> {
+impl<'a> Runtime<'a> for Binding<'a> {
     fn load(&mut self, _: &Image) -> Result<()> {
-        let state = core::mem::replace(&mut self.state, State::Moving);
-        match state {
-            State::Binding(b) => {
-                self.state = State::Native(b.load());
-                Ok(())
-            }
-            other => {
-                self.state = other;
-                Err(Error::State)
-            }
-        }
+        Ok(())
     }
     fn queue_id(&self) -> u32 {
-        self.native().queue_id
+        self.queue_id
     }
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
-        &mut self.native_mut().device
+        self.device.as_mut().unwrap()
     }
     fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
-        let native = self.native_mut();
-        native.compiler.inputs.reserve(w, p, b)
+        self.compiler.inputs.reserve(w, p, b)
     }
     fn prompt(&self, w: Work) -> Result<&[u32]> {
-        Ok(self.native().compiler.inputs.prompt(w))
+        Ok(self.compiler.inputs.prompt(w))
     }
     fn consumed(&self, w: Work) -> Result<&[u32]> {
-        self.native().compiler.inputs.consumed(w)
+        self.compiler.inputs.consumed(w)
     }
     fn committed_output(&self, w: Work) -> Result<Option<u32>> {
-        let inputs = &self.native().compiler.inputs;
+        let inputs = &self.compiler.inputs;
         Ok(if inputs.reservation(w).writer().is_some() || w.count != 1 {
             None
         } else {
@@ -87,18 +49,17 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         })
     }
     fn release(&mut self, w: Work) -> Result<()> {
-        self.native_mut().compiler.inputs.release(w)
+        self.compiler.inputs.release(w)
     }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
-        let this = self.native();
         for w in batch {
-            w.count = this.compiler.inputs.round_rows(*w, quantum);
+            w.count = self.compiler.inputs.round_rows(*w, quantum);
         }
         Ok(())
     }
     fn shape(&self) -> modelos_core::engine::policy::Shape {
-        if self.native().compiler.model.hybrid() {
-            let rows = self.native().prompt_rows();
+        if self.compiler.model.hybrid() {
+            let rows = self.prompt_rows();
             // One original prompt wave is the shared row budget, including
             // decode rows in mixed batches. The owner divides it before
             // freezing each Request's ready_tokens.
@@ -110,13 +71,12 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             };
         }
         modelos_core::engine::policy::Shape {
-            each: self.native().prompt_rows(),
+            each: self.prompt_rows(),
             ..modelos_core::engine::policy::Shape::OPEN
         }
     }
     fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
-        let this = self.native();
-        if let Some(rounds) = this.compiler.hybrid.as_ref() {
+        if let Some(rounds) = self.compiler.hybrid.as_ref() {
             let chunk = rounds
                 .model
                 .compiled()
@@ -134,13 +94,12 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         }
     }
     fn mixed(&self) -> bool {
-        let model = self.native().compiler.model;
+        let model = self.compiler.model;
         model.facts().family == 0 || model.hybrid()
     }
     fn program_pass_count(&self) -> usize {
-        let native = self.native();
-        let shapes = if native.compiler.model.hybrid() {
-            crate::qwen::arch::hybrid_shapes(native.uses_mtp())
+        let shapes = if self.compiler.model.hybrid() {
+            crate::qwen::arch::hybrid_shapes(self.uses_mtp())
         } else {
             crate::qwen::arch::dense_shapes()
         };
@@ -148,7 +107,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             .iter()
             .map(|shape| shape.passes.len())
             .max()
-            .unwrap_or(0) * if native.uses_mtp() { 3 } else { 1 }
+            .unwrap_or(0) * if self.uses_mtp() { 3 } else { 1 }
     }
     fn program_facts<'p>(
         &self,
@@ -158,24 +117,23 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         demands: &mut [PassDemand],
         limits: &'p mut [PassLimit],
     ) -> Result<(usize, TokenBudget<'p>)> {
-        let native = self.native();
-        if native.compiler.model.hybrid() {
-            let passes = if native.uses_mtp() { 3 } else { 1 };
+        if self.compiler.model.hybrid() {
+            let passes = if self.uses_mtp() { 3 } else { 1 };
 
             let ceiling = if phase == Phase::Decode {
                 16
             } else {
-                native.prompt_rows()
+                self.prompt_rows()
             };
             let mut used = 0;
             for (w, request) in work.iter().zip(ready.iter_mut()) {
-                let prompt = native.compiler.inputs.prompt(*w).len() as u32;
+                let prompt = self.compiler.inputs.prompt(*w).len() as u32;
                 request.ready_tokens = if w.position < prompt {
                     request.ready_tokens.min(prompt - w.position).min(ceiling)
                 } else { 1 };
-                let capacity = native.compiler.inputs.reservation(*w).capacity();
-                let proposals = if phase == Phase::Decode && native.uses_mtp() {
-                    (native.compiler.inputs.speculation(*w).proposals(w.position, w.token).len() as u32)
+                let capacity = self.compiler.inputs.reservation(*w).capacity();
+                let proposals = if phase == Phase::Decode && self.uses_mtp() {
+                    (self.compiler.inputs.speculation(*w).proposals(w.position, w.token).len() as u32)
                         .min(capacity.saturating_sub(w.position + 2))
                 } else { 0 };
                 // The planner admits the target-only action for every Request,
@@ -206,7 +164,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 *limit = PassLimit {
                     pass: i as u16,
                     physical_rows: rows,
-                    query_work: u64::from(rows) * u64::from(native.compiler.model.facts().sequence),
+                    query_work: u64::from(rows) * u64::from(self.compiler.model.facts().sequence),
                     per_request_rows: rows,
                 };
             }
@@ -230,7 +188,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         let prompt = phase == Phase::Prefill;
         for (item, request) in work.iter().zip(ready.iter_mut()) {
             let remaining =
-                (native.compiler.inputs.prompt(*item).len() as u32).saturating_sub(item.position);
+                (self.compiler.inputs.prompt(*item).len() as u32).saturating_sub(item.position);
             request.ready_tokens = if !prompt || remaining == 0 {
                 1
             } else {
@@ -269,7 +227,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         ))
     }
     fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
-        Some(self.native().compiler.stable_preparation.slots())
+        Some(self.compiler.stable_preparation.slots())
     }
     fn prepare_program_step(
         &mut self,
@@ -282,8 +240,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         ),
         _checkout_worker_copy: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
-        self.native_mut()
-            .prepare_program_step(phase, batch, id, plan)
+        self.prepare_program_step(phase, batch, id, plan)
     }
     fn prepare(
         &mut self,
@@ -297,16 +254,15 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     }
 
     fn retire(&mut self, proof: os_model::program::CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
-        let native = self.native_mut();
-        if matches!(native.retained, Some(RetainedRound::Mtp(_))) { return native.retire_mtp(proof, out); }
-        let Some(RetainedRound::Target { sampled, output }) = native.retained.as_ref() else { return Err(Error::State); };
+        if matches!(self.retained, Some(RetainedRound::Mtp(_))) { return self.retire_mtp(proof, out); }
+        let Some(RetainedRound::Target { sampled, output }) = self.retained.as_ref() else { return Err(Error::State); };
         let (sampled, output) = (*sampled, *output);
         let (step_id, step_batch) = (proof.id(), proof.batch());
         let publish = proof.succeeded();
         let validation = if !publish {
             Err(Error::State)
         } else if sampled {
-            validate_cells(output, native.compiler.model.facts().vocab)
+            validate_cells(output, self.compiler.model.facts().vocab)
         } else {
             Ok(())
         };
@@ -314,14 +270,14 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         // roll that row back. Keep the same Program/writer/pins for recovery;
         // do not expose the preceding Version or let a new round reuse it.
         // A withdrawn preparation accepted no Op and changed no GDN bytes.
-        if native.compiler.model.hybrid() && proof.was_accepted() && validation.is_err() {
-            native.in_place_failed = true;
+        if self.compiler.model.hybrid() && proof.was_accepted() && validation.is_err() {
+            self.in_place_failed = true;
             return Err(Error::Engine);
         }
         let state = if validation.is_ok() {
-            unsafe { native.compiler.inputs.commit_work(&proof, step_batch, &[]) }
+            unsafe { self.compiler.inputs.commit_work(&proof, step_batch, &[]) }
         } else {
-            native.compiler.inputs.assignments().iter()
+            self.compiler.inputs.assignments().iter()
                 .for_each(|a| unsafe { a.reservation().release_writer_after_fence() });
             Ok(())
         };
@@ -333,8 +289,8 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 b"ROLE_NATIVE_RETIRE commit_failed serial=",
                 &[(b"", step_id), (b" code=", error as u64)],
             );
-            if native.compiler.model.hybrid() {
-                native.in_place_failed = true;
+            if self.compiler.model.hybrid() {
+                self.in_place_failed = true;
             }
             return Err(error);
         }
@@ -345,9 +301,9 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 out.fill(0);
             }
         });
-        native.device.clear_prepared()?;
-        native.retained = None;
-        unsafe { native.compiler.inputs.clear_assignments() };
+        self.device.as_mut().unwrap().clear_prepared()?;
+        self.retained = None;
+        unsafe { self.compiler.inputs.clear_assignments() };
         result
     }
     unsafe fn restore(
@@ -356,23 +312,21 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         version: &Version,
         done: &os_model::program::CompletedStep<'_>,
     ) -> Result<()> {
-        self.native().compiler.inputs.restore(work, version, done)
+        self.compiler.inputs.restore(work, version, done)
     }
     fn version(&self, work: Work) -> Result<Version> {
-        let this = self.native();
-        if this.in_place_failed {
+        if self.in_place_failed {
             return Err(Error::Engine);
         }
-        Ok(this.compiler.inputs.reservation(work).version())
+        Ok(self.compiler.inputs.reservation(work).version())
     }
     fn checkpoint_layout(
         &self,
         w: Work,
         copy: os_model::StateCopy,
     ) -> Result<Option<os_model::CheckpointLayout>> {
-        let native = self.native();
-        let (reservation, prompt) = native.checkpoint_inputs(w, copy)?;
-        let compiler = &native.compiler;
+        let (reservation, prompt) = self.checkpoint_inputs(w, copy)?;
+        let compiler = &self.compiler;
         if compiler.model.hybrid() {
             let hybrid = compiler.hybrid.as_ref().ok_or(Error::State)?;
             let view = hybrid.checkpoint(reservation, compiler.mappings, copy, prompt)?;
@@ -388,9 +342,8 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         schema: &mut [u8],
         regions: &mut [modelos_core::memory::Region],
     ) -> Result<os_model::CheckpointLayout> {
-        let native = self.native();
-        let (reservation, prompt) = native.checkpoint_inputs(w, copy)?;
-        let compiler = &native.compiler;
+        let (reservation, prompt) = self.checkpoint_inputs(w, copy)?;
+        let compiler = &self.compiler;
         if compiler.model.hybrid() {
             let hybrid = compiler.hybrid.as_ref().ok_or(Error::State)?;
             let view = hybrid.checkpoint(reservation, compiler.mappings, copy, prompt)?;
@@ -401,26 +354,20 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             .encode(schema, regions)
     }
     fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
-        if !matches!(&self.state, State::Native(native) if native.is_idle()) {
+        if !self.is_idle() {
             return Err(Error::State);
         }
-        let state = core::mem::replace(&mut self.state, State::Moving);
-        match state {
-            State::Native(native) => match native.detach() {
-                Ok(channel) => Ok(channel),
-                Err((error, native)) => {
-                    self.state = State::Native(native);
-                    Err(error)
-                }
-            },
-            other => {
-                self.state = other;
-                Err(Error::State)
+        let device = self.device.take().unwrap();
+        match device.into_channel() {
+            Ok(channel) => Ok(channel),
+            Err(device) => {
+                self.device = Some(device);
+                Err(Error::Engine)
             }
         }
     }
     fn is_idle(&self) -> bool {
-        self.native().is_idle()
+        Binding::is_idle(self)
     }
 }
 

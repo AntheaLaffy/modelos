@@ -134,14 +134,14 @@ impl ExecutionLayout {
         let runtime = append(
             &mut at,
             1,
-            size_of::<Option<super::RuntimeSlot>>(),
-            align_of::<Option<super::RuntimeSlot>>(),
+            size_of::<Option<super::Binding>>(),
+            align_of::<Option<super::Binding>>(),
         )?;
         let frame = Layout::from_size_align(
             at,
             align_of::<Layer>()
                 .max(align_of::<u32>())
-                .max(align_of::<Option<super::RuntimeSlot>>()),
+                .max(align_of::<Option<super::Binding>>()),
         )
         .map_err(|_| Error::Capacity)?;
         Ok(Self {
@@ -190,7 +190,7 @@ impl ExecutionLayout {
         ptr::write_bytes(last, 0, self.batch);
         let runtime = cpu
             .add(self.runtime)
-            .cast::<Option<super::RuntimeSlot<'a>>>();
+            .cast::<Option<super::Binding<'a>>>();
         runtime.write(None);
         Ok(Arguments {
             runtime,
@@ -202,7 +202,7 @@ impl ExecutionLayout {
 /// Views into one owner-retained model argument frame, never owned allocations.
 /// Only the idle Native owner mutates final rows between accepted Steps.
 pub struct Arguments<'a> {
-    pub(crate) runtime: *mut Option<super::RuntimeSlot<'a>>,
+    pub(crate) runtime: *mut Option<super::Binding<'a>>,
     pub layers: &'a [Layer],
     pub last: &'a mut [u32],
 }

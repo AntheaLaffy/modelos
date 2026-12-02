@@ -19,7 +19,6 @@ use modelos_core::{
 pub(crate) mod mtp;
 pub mod preparation;
 mod runtime;
-pub use runtime::RuntimeSlot;
 /// Model requirements and argument initialization for the single Image activation.
 pub mod activation;
 mod inputs;
@@ -49,8 +48,10 @@ fn read_cells(cells: &[UnsafeCell<i64>], out: &mut [u32]) {
 /// envelope or a non-null context.
 pub struct Binding<'a> {
     queue_id: u32,
-    device: GpuDevice<'a, 'a>,
+    device: Option<GpuDevice<'a, 'a>>,
     compiler: Compiler<'a>,
+    retained: Option<RetainedRound<'a>>,
+    in_place_failed: bool,
 }
 struct Compiler<'a> {
     model: Source<'a, 'a>,
@@ -62,13 +63,6 @@ struct Compiler<'a> {
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     stable_preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
     inputs: Inputs<'a>,
-}
-pub(crate) struct Native<'a> {
-    pub(crate) queue_id: u32,
-    pub(crate) device: GpuDevice<'a, 'a>,
-    compiler: Compiler<'a>,
-    retained: Option<RetainedRound<'a>>,
-    in_place_failed: bool,
 }
 enum RetainedRound<'a> {
     Target { sampled: bool, output: &'a [UnsafeCell<i64>] },
@@ -165,7 +159,9 @@ impl<'a> Binding<'a> {
         let device = GpuDevice::new(channel, flights);
         Self {
             queue_id,
-            device,
+            device: Some(device),
+            retained: None,
+            in_place_failed: false,
             compiler: Compiler {
                 model,
                 registry,
@@ -177,15 +173,6 @@ impl<'a> Binding<'a> {
                 stable_preparation: preparation,
                 inputs,
             },
-        }
-    }
-    pub(crate) fn load(self) -> Native<'a> {
-        Native {
-            queue_id: self.queue_id,
-            device: self.device,
-            compiler: self.compiler,
-            retained: None,
-            in_place_failed: false,
         }
     }
 }
@@ -202,45 +189,7 @@ fn stage(stage: u64) -> impl Fn(Error) -> Error {
     }
 }
 
-impl<'a> Native<'a> {
-    fn detach(self) -> core::result::Result<Channel<'a>, (Error, Self)> {
-        let Native {
-            queue_id,
-            device,
-            compiler,
-            retained,
-            in_place_failed,
-        } = self;
-        match device.into_channel() {
-            Ok(channel) => {
-                drop(compiler);
-                Ok(channel)
-            }
-            Err(device) => Err((
-                Error::Engine,
-                Native {
-                    queue_id,
-                    device,
-                    compiler,
-                    retained,
-                    in_place_failed,
-                },
-            )),
-        }
-    }
-
-    /// Recover the original binding if Instance admission refuses a fresh load.
-    /// This path has not prepared or submitted any model Program.
-    pub(crate) fn into_binding(self) -> Binding<'a> {
-        debug_assert!(self.is_idle());
-        Binding {
-            queue_id: self.queue_id,
-            device: self.device,
-            compiler: self.compiler,
-        }
-    }
-
-
+impl<'a> Binding<'a> {
     pub(crate) fn prompt_rows(&self) -> u32 {
         if self.compiler.model.hybrid() {
             self.compiler
@@ -353,7 +302,7 @@ impl<'a> Native<'a> {
                 .reservation()
                 .begin_write(serial, work.position, work.count);
         }
-        if let Err(error) = self.device.prepare(submission) {
+        if let Err(error) = self.device.as_mut().unwrap().prepare(submission) {
             for assignment in assignments {
                 unsafe { assignment.reservation().release_writer_after_fence() };
             }
@@ -377,7 +326,7 @@ impl<'a> Native<'a> {
         } {
             Ok(step) => step,
             Err((error, _, bound, _)) => {
-                self.device.clear_prepared()?;
+                self.device.as_mut().unwrap().clear_prepared()?;
                 for assignment in assignments {
                     unsafe { assignment.reservation().release_writer_after_fence() };
                 }
@@ -408,8 +357,8 @@ impl<'a> Native<'a> {
     pub(crate) fn is_idle(&self) -> bool {
         self.retained.is_none()
             && !self.in_place_failed
-            && self.device.in_flight() == 0
-            && !self.device.channel().in_flight()
+            && self.device.as_ref().is_some_and(|device|
+                device.in_flight() == 0 && !device.channel().in_flight())
     }
 }
 
