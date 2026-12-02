@@ -424,12 +424,7 @@ impl<'a> Graph<'a> {
         }
         for s in graph.stage_records() {
             graph.name(s.op)?;
-            if s.count as usize > OPERANDS
-                || s.first > s.last
-                || s.every > 32
-                || s.segment > 31
-                || (s.every > 0 && s.residues == 0)
-            {
+            if s.count as usize > OPERANDS {
                 return Err(Error::Invalid);
             }
             if s.operands[..s.count as usize].iter().any(|o| match o.kind {

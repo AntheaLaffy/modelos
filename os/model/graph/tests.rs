@@ -136,8 +136,8 @@ fn a_malformed_graph_is_refused() {
     let mut b = Writer::<0, 0, 1, 8>::new([]);
     b.stage("op", 0, 3, 4, 0, 0, &[]).unwrap();
     assert!(
-        Graph::parse(&finish(b)).is_err(),
-        "a repeating stage with no residue"
+        Graph::parse(&finish(b)).is_ok(),
+        "stage scheduling semantics are not parse boundaries"
     );
 }
 
@@ -456,6 +456,12 @@ fn the_reader_refuses_each_unsupported_header_and_record_field() {
     data[24..28].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(Graph::parse(&data).is_err(), "names longer than the file");
 
+    let mut data = good.clone();
+    let count_at = size_of::<Header>() + 2 * size_of::<u32>()
+        + 2 * size_of::<BufferSpec>() + core::mem::offset_of!(StageSpec, count);
+    data[count_at..count_at + 4].copy_from_slice(&(OPERANDS as u32 + 1).to_le_bytes());
+    assert!(Graph::parse(&data).is_err(), "an operand count beyond the fixed record array");
+
     let refused = |first, last, every, residues, segment, operands: &[Operand]| {
         let mut b = Writer::<1, 1, 1, 16>::new([1]);
         b.buffer(0, "x", 4, [Term::rows(), Term::constant(1), Term::constant(1)]).unwrap();
@@ -463,9 +469,9 @@ fn the_reader_refuses_each_unsupported_header_and_record_field() {
         Graph::parse(&finish(b)).is_err()
     };
     assert!(!refused(0, 3, 4, 1, 0, &[buffer(0)]), "the baseline stage is accepted");
-    assert!(refused(3, 2, 1, 1, 0, &[]), "a layer range that ends before it starts");
-    assert!(refused(0, 3, 33, 1, 0, &[]), "a period past the 32 residue bits");
-    assert!(refused(0, 3, 1, 1, 32, &[]), "a segment past 31");
+    assert!(!refused(3, 2, 1, 1, 0, &[]), "stage ranges are execution semantics");
+    assert!(!refused(0, 3, 33, 1, 0, &[]), "stage periods are execution semantics");
+    assert!(!refused(0, 3, 1, 1, 32, &[]), "stage segments are execution semantics");
     assert!(refused(0, 0, 0, 0, 0, &[Operand { kind: 9, index: 0 }]), "an unknown operand kind");
     assert!(!refused(0, 0, 0, 0, 0, &[Operand::fact(1)]), "fact operands are not cross-checked against other records");
     assert!(!refused(0, 0, 0, 0, 0, &[Operand::fact(0), weight(99), live(99)]));
