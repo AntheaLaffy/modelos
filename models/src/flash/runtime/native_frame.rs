@@ -42,9 +42,6 @@ pub(super) fn array<T>(n: u64) -> Result<Layout> {
     Layout::array::<T>(usize::try_from(n).map_err(|_| Error::Capacity)?)
         .map_err(|_| Error::Capacity)
 }
-pub(super) fn range<'a>(base: MappedRange<'a>, span: Span) -> Result<MappedRange<'a>> {
-    base.sub(span.offset, span.bytes).map_err(|_| Error::Invalid)
-}
 impl NativeLayerLayout {
     pub fn new(model: &Model<'_>, layer: u32, capacity: u32) -> Result<Self> {
         crate::flash::native_hc::down_key(capacity).map_err(|_| Error::Invalid)?;
@@ -119,30 +116,24 @@ impl<'a> NativeLayerFrame<'a> {
         &self.graphs[usize::from(self.self_commit)]
     }
     pub fn arena(&self) -> Result<MappedRange<'a>> {
-        range(self.device, self.layout.arena)
+        self.device.sub(self.layout.arena.offset, self.layout.arena.bytes).map_err(Error::from)
     }
     pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
         let bytes = self.graph().buffer_bytes(index, self.rows)?;
-        range(
-            self.arena()?,
-            Span {
-                offset: self.offsets[index as usize],
-                bytes,
-            },
-        )
+        self.arena()?.sub(self.offsets[index as usize], bytes).map_err(Error::from)
     }
     /// The layer's grouped Experts, writing their routed rows to `output`.
     pub(crate) fn group_work(&self, output: MappedRange<'a>) -> Result<GroupWork<'a>> {
         Ok(GroupWork {
             mixed: self.buffer(self.layout.ports.expert_q81)?,
-            hidden: range(self.device, self.layout.hidden)?,
+            hidden: self.device.sub(self.layout.hidden.offset, self.layout.hidden.bytes)?,
             output,
             staged: false,
             sub16: true,
         })
     }
     pub fn keep(&self) -> Result<MappedRange<'a>> {
-        range(self.host, self.layout.keep)
+        self.host.sub(self.layout.keep.offset, self.layout.keep.bytes).map_err(Error::from)
     }
 }
 #[cfg(test)]

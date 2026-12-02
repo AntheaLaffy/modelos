@@ -305,8 +305,7 @@ mod capacity_tests {
                         frame.bind_mapping(
                             MappedRange::new(&host, 0, layout.frame.size() as u64),
                         )
-                    }
-                    .unwrap();
+                    };
                     let mut c = frame
                         .finish(
                             graph,

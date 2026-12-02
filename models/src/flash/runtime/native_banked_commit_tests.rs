@@ -60,8 +60,8 @@ pub(super) fn exercise(
             [30, 31, 7].into_iter(),
             false,
             native.cpu(layout.window_host),
-            range(native.host, layout.window_host).unwrap(),
-            range(native.workspace, layout.window_device).unwrap(),
+            native.host.sub(layout.window_host.offset, layout.window_host.bytes).unwrap(),
+            native.workspace.sub(layout.window_device.offset, layout.window_device.bytes).unwrap(),
         )
     }
     .unwrap();

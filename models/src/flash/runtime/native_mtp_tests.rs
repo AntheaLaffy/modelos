@@ -132,13 +132,7 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                         n,
                     )
                 };
-                let steps = range(
-                    frame.host,
-                    Span {
-                        offset: l.records.offset + 4,
-                        bytes: 16,
-                    },
-                )
+                let steps = frame.host.sub(l.records.offset + 4, 16).map_err(Error::from)
                 .unwrap();
                 assert_eq!(
                     read(steps, 4),
@@ -149,18 +143,12 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                         (position + 1) as i32
                     ]
                 );
-                let positions = range(
-                    frame.host,
-                    Span {
-                        offset: l.records.offset + 20,
-                        bytes: u64::from(g.heads) * 4,
-                    },
-                )
+                let positions = frame.host.sub(l.records.offset + 20, u64::from(g.heads) * 4).map_err(Error::from)
                 .unwrap();
                 assert!(read(positions, g.heads as usize)
                     .iter()
                     .all(|&n| n == position as i32));
-                assert_eq!(read(range(frame.host, l.bounds).unwrap(), 4), &[0, 1, 0, 4]);
+                assert_eq!(read(frame.host.sub(l.bounds.offset, l.bounds.bytes).unwrap(), 4), &[0, 1, 0, 4]);
                 assert_eq!(
                     places.live(0, V::MTP_NEXT_TOKENS).unwrap(),
                     (input.token.address(), 4)

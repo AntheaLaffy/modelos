@@ -3,7 +3,7 @@
 //! the head. The owner supplies storage and orders the existing Step fences.
 use super::{
     composition::Span,
-    native_frame::{append, array, range},
+    native_frame::{append, array},
     NativeInputFrame, NativeInputLayout, NativeLayerFrame, NativeLayerLayout,
 };
 use crate::flash::{arch, native_commit, native_ple, Model};
@@ -253,7 +253,7 @@ impl<'a> NativeWindowFrame<'a> {
         let inputs = NativeInputFrame::initialize_positioned(
             layout.inputs, model, tokens, positions,
             core::slice::from_raw_parts_mut(base.add(layout.input_host.offset as usize), layout.input_host.bytes as usize),
-            range(host, layout.input_host)?, range(device, layout.input_device)?,
+            host.sub(layout.input_host.offset, layout.input_host.bytes)?, device.sub(layout.input_device.offset, layout.input_device.bytes)?,
         )?;
         let mut device_at = layout.input_device.offset + layout.input_device.bytes;
         let mut consumed = layout.input_host.offset + layout.input_host.bytes;
@@ -270,7 +270,7 @@ impl<'a> NativeWindowFrame<'a> {
             base.add((h.offset + part.keep().offset) as usize).cast::<u32>().write(1);
             frame.write(NativeLayerFrame {
                 layout: part, rows: inputs.rows(), graphs, self_commit, offsets,
-                host: range(host, h)?, device: range(device, d)?,
+                host: host.sub(h.offset, h.bytes)?, device: device.sub(d.offset, d.bytes)?,
             });
         }
         let [ple, head, commit] = base.add(layout.parsed.offset as usize).cast::<[Graph<'a>; 3]>().read();
@@ -286,18 +286,18 @@ impl<'a> NativeWindowFrame<'a> {
             inputs,
             layers: core::slice::from_raw_parts(frames, layout.layers as usize),
             head,
-            head_arena: range(device, layout.head_device)?,
+            head_arena: device.sub(layout.head_device.offset, layout.head_device.bytes)?,
             ple,
-            ple_arena: range(device, layout.ple_device)?,
+            ple_arena: device.sub(layout.ple_device.offset, layout.ple_device.bytes)?,
             commit,
             commit_cpu,
-            commit_host: range(host, layout.commit_host)?,
-            commit_device: range(device, layout.commit_device)?,
+            commit_host: host.sub(layout.commit_host.offset, layout.commit_host.bytes)?,
+            commit_device: device.sub(layout.commit_device.offset, layout.commit_device.bytes)?,
             self_commit,
             targets,
-            target_host: range(host, layout.target_host)?,
+            target_host: host.sub(layout.target_host.offset, layout.target_host.bytes)?,
             acceptance: base.add(layout.acceptance.offset as usize).cast(),
-            acceptance_host: range(host, layout.acceptance)?,
+            acceptance_host: host.sub(layout.acceptance.offset, layout.acceptance.bytes)?,
         })
     }
     /// # Safety
@@ -405,13 +405,7 @@ impl<'a> NativeWindowFrame<'a> {
     pub fn ple_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
         let mut offsets = [0; MAX_BUFFERS];
         self.ple.layout(self.inputs.rows(), &mut offsets)?;
-        range(
-            self.ple_arena,
-            Span {
-                offset: *offsets.get(index as usize).ok_or(Error::Invalid)?,
-                bytes: self.ple.buffer_bytes(index, self.inputs.rows())?,
-            },
-        )
+        self.ple_arena.sub(*offsets.get(index as usize).ok_or(Error::Invalid)?, self.ple.buffer_bytes(index, self.inputs.rows())?).map_err(Error::from)
     }
     /// Per-row post-advance PLE histories. The owner keeps these frozen until
     /// its accepted-prefix Commit drains; this view publishes no Commit.
@@ -427,13 +421,7 @@ impl<'a> NativeWindowFrame<'a> {
     pub fn head_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
         let mut offsets = [0; MAX_BUFFERS];
         self.head.layout(self.inputs.rows(), &mut offsets)?;
-        range(
-            self.head_arena,
-            Span {
-                offset: *offsets.get(index as usize).ok_or(Error::Invalid)?,
-                bytes: self.head.buffer_bytes(index, self.inputs.rows())?,
-            },
-        )
+        self.head_arena.sub(*offsets.get(index as usize).ok_or(Error::Invalid)?, self.head.buffer_bytes(index, self.inputs.rows())?).map_err(Error::from)
     }
     /// Shadow inputs retained for the existing state owner. This is no Commit.
     pub fn commit_inputs(&self, layer: u32) -> Result<NativeCommitInputs<'a>> {
@@ -540,8 +528,8 @@ impl NativeWindowFrame<'_> {
             (u64::from(window.inputs.rows()) + 2) * 4
         };
         let view = match role {
-            V::NATIVE_COMMIT_HOST => range(window.commit_host, Span { offset: 0, bytes })?,
-            V::NATIVE_COMMIT_RECORDS => range(window.commit_device, Span { offset: 0, bytes })?,
+            V::NATIVE_COMMIT_HOST => window.commit_host.sub(0, bytes)?,
+            V::NATIVE_COMMIT_RECORDS => window.commit_device.sub(0, bytes)?,
             V::NATIVE_COMMIT_PLE => window.ple_snapshots()?,
             V::NATIVE_COMMIT_QKV
             | V::NATIVE_COMMIT_CONVOLVED

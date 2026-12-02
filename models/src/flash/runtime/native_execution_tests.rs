@@ -121,7 +121,7 @@ with patch.object(flash_image,'directory',configured):
         }
         // A committed consumed prefix and its retained key extend beyond the
         // old inline limit. No state tensor or GPU completion is emulated.
-        let record=unsafe { slot.native_execution.unwrap().version_record(0) }.unwrap();
+        let record=unsafe { slot.native_execution.unwrap().version_record(0) };
         assert_eq!(unsafe { modelos_core::memory::state::initialize(record) },0);
         let inputs:Vec<_>=slot.prompt(work(1)).unwrap()[..16384].iter().map(|&t|t as i32).collect();
         let commit=modelos_core::memory::state::Commit {version:record,tokens:inputs.as_ptr(),rows:16384,keep:16384,position:0};
@@ -167,7 +167,7 @@ with patch.object(flash_image,'directory',configured):
                 assert_eq!(plan.copy_count(),if direction==Direction::Save {38}else{50});
                 let payload=snapshot.address()+layout.recovery.payload;
                 let mut copies:Vec<_>=(0..plan.copy_count()).map(|_|gpu::dma::DmaCopy {source:0,destination:0,release:0,bytes:0,value:0}).collect();
-                let release=range(*snapshot,Span {offset:layout.recovery.release,bytes:4}).unwrap();
+                let release=(*snapshot).sub(layout.recovery.release, 4).unwrap();
                 plan.descriptors(&mut copies,release,1).unwrap();
                 for descriptor in copies {
                     let address=if direction==Direction::Save {descriptor.destination}else{descriptor.source};
@@ -175,12 +175,12 @@ with patch.object(flash_image,'directory',configured):
                 }
             }
         }
-        let first=unsafe { native.version_record(0).unwrap().read() };
-        let second_record=unsafe { native.version_record(1) }.unwrap();
+        let first=unsafe { native.version_record(0).read() };
+        let second_record=unsafe { native.version_record(1) };
         assert_eq!(unsafe { modelos_core::memory::state::initialize(second_record) },0);
         native.published(1);
         let second=unsafe { second_record.read() };
-        native.remember(0,first).unwrap();native.remember(1,second).unwrap();
+        native.remember(0,first);native.remember(1,second);
         assert!(native.version(0).is_none() && native.version(1).is_none());
         assert_eq!(native.saved_for(0).unwrap().version,first);
         assert_eq!(native.saved_for(1).unwrap().version,second);

@@ -43,7 +43,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
         let workspace = owner.map(0xb400000000, layout.arena_bytes);
         let mut frame = unsafe { CompositionFrame::initialize(layout,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
-        unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
+        unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) };
         {
             let composition = frame.finish(graph, MappedRange::new(&workspace, 0, layout.arena_bytes)).unwrap();
             let mut slot = FlashSlot::device_less(Some(&model));

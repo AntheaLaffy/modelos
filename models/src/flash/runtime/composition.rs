@@ -276,9 +276,8 @@ impl<'a> CompositionFrame<'a> {
     }
     /// # Safety
     /// This MMU-fenced range aliases exactly this frame's exclusive RAM bytes.
-    pub unsafe fn bind_mapping(&mut self, range: MappedRange<'a>) -> Result<()> {
+    pub unsafe fn bind_mapping(&mut self, range: MappedRange<'a>) {
         self.mapped = Some(range);
-        Ok(())
     }
     /// Read-only per-view inputs in the original charged frame. Empty rows
     /// have no attribution; callers order their reads at the policy hook.
@@ -306,10 +305,6 @@ impl<'a> CompositionFrame<'a> {
         })
     }
 }
-fn subrange<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    range.sub(offset, bytes).map_err(|_| Error::Invalid)
-}
-
 /// Initialized coherent metadata for prompt cells whose next tokens are
 /// known. The PLE table reader still has to fill `ple_output` from `ple_rows`
 /// before PRELUDE; preparing these records starts no I/O.
@@ -341,16 +336,8 @@ impl<'a> Composition<'a> {
     pub fn join_ranges(&self, layer: u32) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
         let entries = u64::from(self.frame.layout.experts);
         Ok((
-            subrange(
-                self.host(HostBuffer::JoinStrategy)?,
-                u64::from(layer) * 4,
-                4,
-            )?,
-            subrange(
-                self.host(HostBuffer::JoinTable)?,
-                u64::from(layer) * entries * 4,
-                entries * 4,
-            )?,
+            self.host(HostBuffer::JoinStrategy)?.sub(u64::from(layer) * 4, 4)?,
+            self.host(HostBuffer::JoinTable)?.sub(u64::from(layer) * entries * 4, entries * 4)?,
         ))
     }
     /// Borrow the generic OS policy-bank port over this charged frame.
@@ -400,7 +387,7 @@ impl<'a> Composition<'a> {
     pub(super) fn stream_ring(&self, interval: usize) -> Result<MappedRange<'a>> {
         let ring = self.device(DeviceBuffer::StreamRing)?;
         let bytes = ring.bytes() / 2;
-        subrange(ring, interval as u64 * bytes, bytes)
+        ring.sub(interval as u64 * bytes, bytes).map_err(Error::from)
     }
     /// The prompt worker's COPY over this frame's charged commands and
     /// release word, on the idle channel `taken`.

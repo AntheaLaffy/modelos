@@ -87,6 +87,8 @@ int64 target variants come from the same unchanged upstream template.
 Every Request owns a disjoint context-sized slice of the activation's charged
 token bank. Releasing a Request returns its slice to the vacant request entry;
 all Image formats use the same storage, including captured-kernel Images.
+Internal views slice their retained Mappings directly; bank metadata writes
+and pointer access return their values without a fallible adapter.
 
 Flash installs its controller passes with the shared Program binder. Each pass
 retains one bounded immutable template; all passes lease the same writable

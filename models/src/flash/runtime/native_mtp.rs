@@ -2,7 +2,7 @@
 //! Charged one-row MTP arguments over the common graph/Program/copy path.
 use super::{
     composition::Span,
-    native_frame::{append, array, range},
+    native_frame::{append, array},
     NativeWindowFrame,
 };
 use crate::flash::{
@@ -158,20 +158,8 @@ impl<'a> NativeMtpInput<'a> {
         let position = window.inputs().position_at(row)?;
         let residual = window.inputs().residual()?;
         let stride = residual.bytes() / u64::from(rows);
-        let residual = range(
-            residual,
-            Span {
-                offset: u64::from(row) * stride,
-                bytes: stride,
-            },
-        )?;
-        let token = range(
-            window.head_buffer(arch::decode_head_buffer::IDS)?,
-            Span {
-                offset: u64::from(row) * 4,
-                bytes: 4,
-            },
-        )?;
+        let residual = residual.sub(u64::from(row) * stride, stride)?;
+        let token = window.head_buffer(arch::decode_head_buffer::IDS)?.sub(u64::from(row) * 4, 4)?;
         Ok((position, Self { residual, token }))
     }
 }
@@ -271,7 +259,7 @@ impl<'a> NativeMtpFrame<'a> {
         &self.graph
     }
     pub fn arena(&self) -> Result<MappedRange<'a>> {
-        range(self.device, self.layout.arena)
+        self.device.sub(self.layout.arena.offset, self.layout.arena.bytes).map_err(Error::from)
     }
     pub fn work(&self) -> &'a [Work] {
         unsafe {
@@ -287,15 +275,15 @@ impl<'a> NativeMtpFrame<'a> {
     }
     pub fn counter_copy(&self) -> Result<[(u64, u64, u64); 1]> {
         Ok([(
-            range(self.host, self.layout.zero)?.address(),
-            range(self.device, self.layout.counter)?.address(),
+            self.host.sub(self.layout.zero.offset, self.layout.zero.bytes)?.address(),
+            self.device.sub(self.layout.counter.offset, self.layout.counter.bytes)?.address(),
             4,
         )])
     }
     pub fn chain_input(&self) -> Result<NativeMtpInput<'a>> {
         Ok(NativeMtpInput {
-            residual: range(self.device, self.layout.next_residual)?,
-            token: range(self.device, self.layout.next_token)?,
+            residual: self.device.sub(self.layout.next_residual.offset, self.layout.next_residual.bytes)?,
+            token: self.device.sub(self.layout.next_token.offset, self.layout.next_token.bytes)?,
         })
     }
     /// Use the admitted CPU token for a known-input row; the raw hidden
@@ -303,13 +291,7 @@ impl<'a> NativeMtpFrame<'a> {
     pub fn seed_input(&self, residual: MappedRange<'a>) -> Result<NativeMtpInput<'a>> {
         Ok(NativeMtpInput {
             residual,
-            token: range(
-                self.host,
-                Span {
-                    offset: self.layout.records.offset,
-                    bytes: 4,
-                },
-            )?,
+            token: self.host.sub(self.layout.records.offset, 4)?,
         })
     }
     pub fn places<'p, 'image>(
@@ -368,28 +350,16 @@ impl Places for NativeMtpPlaces<'_, '_> {
         let r = match role {
             V::MTP_NEXT_TOKENS => self.input.token,
             V::MTP_RESIDUAL => self.input.residual,
-            V::MTP_BOUNDS => range(f.host, l.bounds)?,
-            V::MTP_MMQ_FIXUP => range(f.device, l.fixup)?,
-            V::NATIVE_MTP_IDS => range(f.device, l.ids)?,
-            V::NATIVE_MTP_ROW => range(f.host, l.row)?,
-            V::NATIVE_WINDOW_STEPS => range(
-                f.host,
-                Span {
-                    offset: l.records.offset + 4,
-                    bytes: 16,
-                },
-            )?,
-            V::NATIVE_WINDOW_POSITIONS => range(
-                f.host,
-                Span {
-                    offset: l.records.offset + 20,
-                    bytes: u64::from(l.heads) * 4,
-                },
-            )?,
-            V::NATIVE_MTP_NEXT_RESIDUAL => range(f.device, l.next_residual)?,
-            V::NATIVE_MTP_NEXT_TOKEN => range(f.device, l.next_token)?,
-            V::NATIVE_MTP_OUTPUT => range(f.host, Span { offset: l.proposals.offset + u64::from(f.output) * 4, bytes: 4 })?,
-            V::NATIVE_MTP_PROBABILITY => range(f.host, Span { offset: l.probabilities.offset + u64::from(f.output) * 4, bytes: 4 })?,
+            V::MTP_BOUNDS => f.host.sub(l.bounds.offset, l.bounds.bytes)?,
+            V::MTP_MMQ_FIXUP => f.device.sub(l.fixup.offset, l.fixup.bytes)?,
+            V::NATIVE_MTP_IDS => f.device.sub(l.ids.offset, l.ids.bytes)?,
+            V::NATIVE_MTP_ROW => f.host.sub(l.row.offset, l.row.bytes)?,
+            V::NATIVE_WINDOW_STEPS => f.host.sub(l.records.offset + 4, 16)?,
+            V::NATIVE_WINDOW_POSITIONS => f.host.sub(l.records.offset + 20, u64::from(l.heads) * 4)?,
+            V::NATIVE_MTP_NEXT_RESIDUAL => f.device.sub(l.next_residual.offset, l.next_residual.bytes)?,
+            V::NATIVE_MTP_NEXT_TOKEN => f.device.sub(l.next_token.offset, l.next_token.bytes)?,
+            V::NATIVE_MTP_OUTPUT => f.host.sub(l.proposals.offset + u64::from(f.output) * 4, 4)?,
+            V::NATIVE_MTP_PROBABILITY => f.host.sub(l.probabilities.offset + u64::from(f.output) * 4, 4)?,
             _ => return Err(Error::Invalid),
         };
         Ok((r.address(), r.bytes()))

@@ -145,7 +145,7 @@ fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplic
         let pool = owner.map(0xd900000000, 4096);
         let mut frame = unsafe { CompositionFrame::initialize(*layout,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
-        unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
+        unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) };
         let composition = frame.finish(graph, MappedRange::new(&arena, 0, layout.arena_bytes)).unwrap();
         let base = [&host, &arena];
         unsafe { composition.publish_mappings(&base, &[]) };

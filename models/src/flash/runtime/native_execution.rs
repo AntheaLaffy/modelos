@@ -4,7 +4,7 @@
 use super::{
     composition::Span,
     history::{History, HistoryLayout},
-    native_frame::{append, array, range},
+    native_frame::{append, array},
     Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
     NativeWindowFrame, NativeWindowLayout, MAX_REQUESTS, MAX_WINDOW,
 };
@@ -286,13 +286,7 @@ impl<'a> NativeExecutionArguments<'a> {
         if self.host.is_some() || host.bytes() != self.layout.frame.size() as u64 {
             return Err(Error::Invalid);
         }
-        self.composition.bind_mapping(range(
-            host,
-            Span {
-                offset: 0,
-                bytes: self.layout.composition.frame.size() as u64,
-            },
-        )?)?;
+        self.composition.bind_mapping(host.sub(0, self.layout.composition.frame.size() as u64)?);
         self.host = Some(host);
         Ok(())
     }
@@ -304,21 +298,15 @@ impl<'a> NativeExecutionArguments<'a> {
         let host = self.host.ok_or(Error::State)?;
         let composition = self.composition.finish(
             graph,
-            range(
-                workspace,
-                Span {
-                    offset: 0,
-                    bytes: self.layout.composition.arena_bytes,
-                },
-            )?,
+            workspace.sub(0, self.layout.composition.arena_bytes)?,
         )?;
         let commands = self.layout.commands;
         let slots = modelos_core::model::program::BindingSlots::new(
             modelos_core::model::program::SlotStorage {
-                rows: range(host, self.layout.window_host)?, descriptor_source: None,
-                descriptors: range(host, commands[0])?, push: range(host, commands[1])?,
+                rows: host.sub(self.layout.window_host.offset, self.layout.window_host.bytes)?, descriptor_source: None,
+                descriptors: host.sub(commands[0].offset, commands[0].bytes)?, push: host.sub(commands[1].offset, commands[1].bytes)?,
                 readback: composition.host(super::HostBuffer::Tokens)?,
-                signal: range(host, commands[2])?, extra: None,
+                signal: host.sub(commands[2].offset, commands[2].bytes)?, extra: None,
             }, None,
         );
         Ok((
@@ -392,7 +380,7 @@ impl<'a> NativeExecutionFrame<'a> {
         }
         let ports = layout.initialize_with(
             self.cpu(self.layout.ports_host),
-            range(self.host, self.layout.ports_host)?,
+            self.host.sub(self.layout.ports_host.offset, self.layout.ports_host.bytes)?,
             |_, _| Ok(-1),
         )?;
         let residency = ports.residency();
@@ -452,7 +440,7 @@ impl<'a> NativeExecutionFrame<'a> {
             return Ok(None);
         }
         let span = self.layout.ports_host;
-        let mapped = range(self.host, span)?;
+        let mapped = self.host.sub(span.offset, span.bytes)?;
         let offset = role
             .va
             .checked_sub(mapped.address())
@@ -480,11 +468,10 @@ impl<'a> NativeExecutionFrame<'a> {
     pub(super) fn saved_for(&self, bank: u32) -> Option<SavedBank> {
         self.saved.get().get(bank as usize).copied().flatten()
     }
-    pub(super) fn remember(&self, bank: u32, version: Version) -> Result<()> {
+    pub(super) fn remember(&self, bank: u32, version: Version) {
         let mut saved = self.saved.get();
         saved[bank as usize] = Some(SavedBank { bank, version });
         self.saved.set(saved);
-        Ok(())
     }
     pub(super) fn release_saved(&self, bank: u32) {
         let mut saved = self.saved.get();
@@ -500,7 +487,7 @@ impl<'a> NativeExecutionFrame<'a> {
     /// drained. No other writer changes its saved record or Version here.
     pub(super) unsafe fn restore_version_after_fence(&self, bank: u32) -> Result<()> {
         let saved = self.saved_for(bank).ok_or(Error::State)?;
-        modelos_core::memory::state::copy_version(self.version_record(bank)?, &saved.version);
+        modelos_core::memory::state::copy_version(self.version_record(bank), &saved.version);
         self.release_saved(bank);
         Ok(())
     }
@@ -523,7 +510,7 @@ impl<'a> NativeExecutionFrame<'a> {
         {
             return None;
         }
-        let version = unsafe { self.version_record(bank).ok()?.read() };
+        let version = unsafe { self.version_record(bank).read() };
         version.checkpoint().ok()
     }
     unsafe fn cpu(&self, span: Span) -> &'a mut [u8] {
@@ -554,8 +541,8 @@ impl<'a> NativeExecutionFrame<'a> {
             positions.iter().copied(),
             self_commit,
             self.cpu(self.layout.window_host),
-            range(self.host, self.layout.window_host)?,
-            range(self.workspace, self.layout.window_device)?,
+            self.host.sub(self.layout.window_host.offset, self.layout.window_host.bytes)?,
+            self.workspace.sub(self.layout.window_device.offset, self.layout.window_device.bytes)?,
         )
     }
     /// # Safety
@@ -576,8 +563,8 @@ impl<'a> NativeExecutionFrame<'a> {
                         ),
                         self.layout.mtp_host.bytes as usize,
                     ),
-                    range(self.host, self.layout.mtp_host)?,
-                    range(self.workspace, self.layout.mtp_device)?,
+                    self.host.sub(self.layout.mtp_host.offset, self.layout.mtp_host.bytes)?,
+                    self.workspace.sub(self.layout.mtp_device.offset, self.layout.mtp_device.bytes)?,
                 )
             })
             .transpose()
@@ -636,12 +623,12 @@ impl<'a> NativeExecutionFrame<'a> {
         let signal = self.cpu(commands[2]);
         signal.fill(0);
         Ok(modelos_core::gpu::program::Storage {
-            descriptors: range(self.host, commands[0])?,
+            descriptors: self.host.sub(commands[0].offset, commands[0].bytes)?,
             descriptor_source: None,
             descriptor_bytes: descriptors,
-            push: range(self.host, commands[1])?,
+            push: self.host.sub(commands[1].offset, commands[1].bytes)?,
             push_words: core::slice::from_raw_parts_mut(push.as_mut_ptr().cast(), push.len() / 4),
-            signal: range(self.host, commands[2])?,
+            signal: self.host.sub(commands[2].offset, commands[2].bytes)?,
             signal_cpu: &*signal.as_ptr().cast::<UnsafeCell<u32>>(),
             value: template.value,
             windows: modelos_core::gpu::entry::DriverWindows {
@@ -657,23 +644,22 @@ impl<'a> NativeExecutionFrame<'a> {
     /// # Safety
     /// The caller excludes all metadata users and invokes Memory's canonical
     /// initialize/commit only after the matching actual state/Step fence.
-    pub unsafe fn version_record(&self, bank: u32) -> Result<*mut Version> {
-        Ok(self
-            .cpu(self.layout.versions)
+    pub unsafe fn version_record(&self, bank: u32) -> *mut Version {
+        self.cpu(self.layout.versions)
             .as_mut_ptr()
             .cast::<Version>()
-            .add(bank as usize))
+            .add(bank as usize)
     }
     /// Each bank retains a distinct running-state snapshot until its exact
     /// restore or whole-Step publication. This is storage, not a save receipt.
     pub(crate) fn recovery_range_for(&self, bank: u32) -> Result<MappedRange<'a>> {
-        range(self.host, self.recovery_span(bank)?)
+        self.host.sub(self.recovery_span(bank).offset, self.recovery_span(bank).bytes).map_err(Error::from)
     }
-    fn recovery_span(&self, bank: u32) -> Result<Span> {
-        Ok(Span {
+    fn recovery_span(&self, bank: u32) -> Span {
+        Span {
             offset: self.layout.recovery_host.offset + u64::from(bank) * self.layout.recovery.bytes,
             bytes: self.layout.recovery.bytes,
-        })
+        }
     }
     /// # Safety
     /// Previous recovery metadata readers drained. Retain the exact bank and
@@ -687,10 +673,8 @@ impl<'a> NativeExecutionFrame<'a> {
         direction: Direction,
     ) -> gpu::Result<CopyPlan<'p>> {
         let layout = self.layout.recovery;
-        let span = self
-            .recovery_span(bank.selected())
-            .map_err(|_| gpu::Error::Bounds)?;
-        let frame = range(self.host, span).map_err(|_| gpu::Error::Bounds)?;
+        let span = self.recovery_span(bank.selected());
+        let frame = self.host.sub(span.offset, span.bytes).map_err(|_| gpu::Error::Bounds)?;
         let cpu = self.cpu(Span {
             offset: span.offset + layout.space.regions,
             bytes: u64::from(layout.space.region_capacity) * size_of::<Region>() as u64,
@@ -699,14 +683,7 @@ impl<'a> NativeExecutionFrame<'a> {
             cpu.as_mut_ptr().cast::<Region>(),
             layout.space.region_capacity as usize,
         );
-        let payload = range(
-            frame,
-            Span {
-                offset: layout.payload,
-                bytes: layout.space.payload_bytes,
-            },
-        )
-        .map_err(|_| gpu::Error::Bounds)?;
+        let payload = frame.sub(layout.payload, layout.space.payload_bytes)?;
         CopyPlan::new(model.bank_regions(position, bank, regions)?, payload, direction)
     }
     /// Translate Memory's descriptors to the existing Program copy
@@ -744,13 +721,7 @@ impl<'a> NativeExecutionFrame<'a> {
             cpu.as_mut_ptr().cast::<gpu::dma::DmaCopy>(),
             layout.copy_capacity as usize,
         );
-        let release = range(
-            self.recovery_range_for(0)?,
-            Span {
-                offset: layout.release,
-                bytes: 4,
-            },
-        )?;
+        let release = self.recovery_range_for(0)?.sub(layout.release, 4)?;
         let n = plan
             .descriptors(copies, release, 1)
             .map_err(|_| Error::Invalid)?;

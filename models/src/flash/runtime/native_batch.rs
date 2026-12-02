@@ -174,9 +174,9 @@ impl<'a> FlashSlot<'a> {
         let frame = self.native_execution.ok_or(Error::State)?;
         let mut plan = r.banked.ok_or(Error::State)?;
         let group = plan.groups[plan.cursor].unwrap();
-        let version = unsafe { frame.version_record(group.bank as u32)?.read() };
+        let version = unsafe { frame.version_record(group.bank as u32).read() };
         version.checkpoint().map_err(|_| Error::State)?;
-        frame.remember(group.bank as u32, version)?;
+        frame.remember(group.bank as u32, version);
         plan.cursor += 1;
         if plan.cursor < plan.count {
             plan.select(r, plan.cursor);
@@ -207,7 +207,7 @@ impl<'a> FlashSlot<'a> {
         // Validate every destination and live Request before Memory's single
         // all-record validation/write. Released Requests still consume inputs.
         for (index, group) in plan.groups[..plan.count].iter().flatten().enumerate() {
-            let record = unsafe { frame.version_record(group.bank as u32) }?;
+            let record = unsafe { frame.version_record(group.bank as u32) };
             let end = group
                 .work
                 .position

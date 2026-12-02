@@ -79,7 +79,7 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<RoundStage> {
         self.uploaded.set(true);
         let frame = self.native_execution.ok_or(Error::State)?;
-        let record = unsafe { frame.version_record(r.bank as u32) }?;
+        let record = unsafe { frame.version_record(r.bank as u32) };
         if r.reset && unsafe { state::initialize(record) } != 0 {
             return Err(Error::Invalid);
         }
@@ -107,10 +107,10 @@ impl<'a> FlashSlot<'a> {
             return self.native_batch_saved(r, nodes);
         }
         let frame = self.native_execution.ok_or(Error::State)?;
-        let version = unsafe { frame.version_record(r.bank as u32)?.read() };
+        let version = unsafe { frame.version_record(r.bank as u32).read() };
         version.checkpoint().map_err(|_| Error::State)?;
         // Keep the real saved payload until publication OR a later restore.
-        frame.remember(r.bank as u32, version)?;
+        frame.remember(r.bank as u32, version);
         // The body's Program carries PRELUDE, which binds the round's
         // copies; the save copies already ran.
         r.copied = 0;
@@ -266,7 +266,7 @@ fn commit_inputs(
     tokens: &[u32],
     keep: u32,
 ) -> Result<()> {
-    let record = unsafe { frame.version_record(r.bank as u32) }?;
+    let record = unsafe { frame.version_record(r.bank as u32) };
     let item = Commit {
         version: record,
         tokens: tokens.as_ptr().cast(),

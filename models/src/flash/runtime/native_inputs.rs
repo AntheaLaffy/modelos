@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Native window records in charged storage, independent of captured ports.
 use super::composition::Span;
-use super::native_frame::{append, array, range};
+use super::native_frame::{append, array};
 use crate::flash::{arch, qsa::PositionRows, Model};
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
@@ -245,13 +245,7 @@ impl<'a> NativeInputFrame<'a> {
     }
     pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
         let bytes = self.graph.buffer_bytes(index, self.rows)?;
-        range(
-            self.device,
-            Span {
-                offset: self.offsets[index as usize],
-                bytes,
-            },
-        )
+        self.device.sub(self.offsets[index as usize], bytes).map_err(Error::from)
     }
     pub fn residual(&self) -> Result<MappedRange<'a>> {
         self.buffer(arch::window_input::RESIDUAL)
@@ -328,14 +322,14 @@ impl<'a> NativeInputFrame<'a> {
         use crate::flash::vocabulary as V;
         let (f, l) = (self, &self.layout);
         let r = match role {
-            V::NATIVE_WINDOW_TOKENS => range(f.host, l.tokens)?,
-            V::NATIVE_WINDOW_STEPS => range(f.host, l.steps)?,
-            V::NATIVE_WINDOW_POSITIONS => range(f.host, l.positions)?,
-            V::PLE_INPUT => range(f.host, l.ple)?,
+            V::NATIVE_WINDOW_TOKENS => f.host.sub(l.tokens.offset, l.tokens.bytes)?,
+            V::NATIVE_WINDOW_STEPS => f.host.sub(l.steps.offset, l.steps.bytes)?,
+            V::NATIVE_WINDOW_POSITIONS => f.host.sub(l.positions.offset, l.positions.bytes)?,
+            V::PLE_INPUT => f.host.sub(l.ple.offset, l.ple.bytes)?,
             V::QSA_INDEX_STEPS => f.buffer(arch::window_input::STEPS)?,
-            V::QSA_QUERY_POSITIONS => range(f.buffer(arch::window_input::POSITIONS)?, l.planes[0])?,
-            V::QSA_KEY_POSITIONS => range(f.buffer(arch::window_input::POSITIONS)?, l.planes[1])?,
-            V::QSA_INDEX_POSITIONS => range(f.buffer(arch::window_input::POSITIONS)?, l.planes[2])?,
+            V::QSA_QUERY_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[0].offset, l.planes[0].bytes)?,
+            V::QSA_KEY_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[1].offset, l.planes[1].bytes)?,
+            V::QSA_INDEX_POSITIONS => f.buffer(arch::window_input::POSITIONS)?.sub(l.planes[2].offset, l.planes[2].bytes)?,
             V::NATIVE_RESIDUAL | V::MTP_RESIDUAL => f.residual()?,
             _ => return Ok(None),
         };

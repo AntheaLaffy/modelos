@@ -73,7 +73,7 @@ pub(in crate::flash::runtime) fn exercise(
     let layout = native.layout().composition;
     let mut arguments = unsafe { CompositionFrame::initialize(layout,
         core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
-    unsafe { arguments.bind_mapping(host.head(layout.frame.size() as u64).unwrap()) }.unwrap();
+    unsafe { arguments.bind_mapping(host.head(layout.frame.size() as u64).unwrap()) };
     let composition = arguments.finish(Graph::parse(model.architecture(0).unwrap()).unwrap(),
         arena.head(layout.arena_bytes).unwrap()).unwrap();
     let mut slot = FlashSlot::device_less(Some(model));
@@ -116,9 +116,9 @@ pub(in crate::flash::runtime) fn exercise(
         unsafe { frame.window_rows(model, &plan.tokens[..3], &plan.positions[..3], false) }
             .unwrap();
     for bank in 0..2 {
-        let record = unsafe { frame.version_record(bank) }.unwrap();
+        let record = unsafe { frame.version_record(bank) };
         assert_eq!(unsafe { state::initialize(record) }, 0);
-        frame.remember(bank, unsafe { record.read() }).unwrap();
+        frame.remember(bank, unsafe { record.read() });
     }
     let first = frame.saved_for(0).unwrap().version;
     let second = frame.saved_for(1).unwrap().version;
@@ -159,20 +159,20 @@ pub(in crate::flash::runtime) fn exercise(
         ..second
     };
     unsafe {
-        frame.version_record(1).unwrap().write(bad);
+        frame.version_record(1).write(bad);
     }
-    frame.remember(1, bad).unwrap();
+    frame.remember(1, bad);
     slot.native = Some(round(&works, maps, plan, window));
     let mut output = [0xdeadbeef; 2];
     assert_eq!(slot.publish_native_batch(&mut output), Err(Error::Invalid));
     assert_eq!(output, [0xdeadbeef; 2]);
     let frame = slot.native_execution.unwrap();
-    assert_eq!(unsafe { frame.version_record(0).unwrap().read() }, first);
+    assert_eq!(unsafe { frame.version_record(0).read() }, first);
     assert!(frame.saved_for(0).is_some() && frame.saved_for(1).is_some());
     unsafe {
-        frame.version_record(1).unwrap().write(second);
+        frame.version_record(1).write(second);
     }
-    frame.remember(1, second).unwrap();
+    frame.remember(1, second);
     slot.publish_native_batch(&mut output).unwrap();
     assert_eq!(output, [13, 22]);
     assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 2);
@@ -302,7 +302,7 @@ pub(in crate::flash::runtime) fn exercise(
             .unwrap();
     assert!(!window.self_commits());
     sample(&window, cpu, host_va, &[777]);
-    frame.remember(1, frame.version(1).unwrap()).unwrap();
+    frame.remember(1, frame.version(1).unwrap());
     slot.native = Some(round(&mixed, maps, plan, window));
     slot.release(mixed[1]).unwrap();
     let replacement = Work {
@@ -340,7 +340,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::SavePrefix(1)), Err(Error::Capacity));
     let layout = slot.checkpoint_layout(works[0], StateCopy::Save).unwrap().unwrap();
     assert_eq!((layout.version, layout.frozen), (held, held));
-    frame.remember(0, held).unwrap();
+    frame.remember(0, held);
     assert_eq!(slot.snapshot_bank(works[0], StateCopy::Save), Err(Error::Capacity));
     assert_eq!(slot.checkpoint_layout(works[0], StateCopy::Save), Ok(None));
     frame.release_saved(0);

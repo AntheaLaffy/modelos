@@ -142,16 +142,12 @@ impl<'a> Composition<'a> {
             first: first.first,
             capacity,
             row_bytes,
-            tokens: subrange(
-                self.host(HostBuffer::MtpRecords)?,
-                0,
-                u64::from(original.count) * 4,
-            )?,
+            tokens: self.host(HostBuffer::MtpRecords)?.sub(0, u64::from(original.count) * 4)?,
             token_cpu: self.host_pointer(HostBuffer::MtpRecords).cast(),
             // Residual is buffer zero, so its offset is always zero.
             residual: self.arena.sub(0, self.graph.buffer_bytes(arch::buffer::RESIDUAL, original.count)?)
                 .map_err(|_| Error::Invalid)?,
-            bounds: subrange(self.host(HostBuffer::MtpBatch)?, bounds_offset, self.host(HostBuffer::MtpBatch)?.bytes() - bounds_offset)?,
+            bounds: self.host(HostBuffer::MtpBatch)?.sub(bounds_offset, self.host(HostBuffer::MtpBatch)?.bytes() - bounds_offset)?,
             bounds_cpu: cpu.add(bounds_offset as usize).cast(),
             work_cpu: cpu.add(work_offset as usize).cast(),
             records: self.host(HostBuffer::MtpRows)?,
@@ -240,20 +236,12 @@ impl<'a> DraftRound<'a> {
             model,
             operands,
             ports: [
-                subrange(
-                    self.tokens,
-                    u64::from(batch.first) * 4,
-                    u64::from(batch.rows) * 4,
-                )?,
-                subrange(
-                    self.residual,
-                    u64::from(batch.first) * self.row_bytes,
-                    u64::from(batch.rows) * self.row_bytes,
-                )?,
-                subrange(self.bounds, (index * stride) as u64, 16)?,
+                self.tokens.sub(u64::from(batch.first) * 4, u64::from(batch.rows) * 4)?,
+                self.residual.sub(u64::from(batch.first) * self.row_bytes, u64::from(batch.rows) * self.row_bytes)?,
+                self.bounds.sub((index * stride) as u64, 16)?,
                 self.fixup,
-                subrange(records, u64::from(batch.rows) * 20, u64::from(batch.rows) * u64::from(self.heads) * 4)?,
-                subrange(records, u64::from(batch.rows) * 4, u64::from(batch.rows) * 16)?,
+                records.sub(u64::from(batch.rows) * 20, u64::from(batch.rows) * u64::from(self.heads) * 4)?,
+                records.sub(u64::from(batch.rows) * 4, u64::from(batch.rows) * 16)?,
             ],
         })
     }

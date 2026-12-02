@@ -92,7 +92,7 @@ with patch.object(flash_image,'directory',configured):
             // Exercise the canonical metadata owner only. No tensor payload
             // or hardware completion is inferred from this control fixture.
             let frame=slot.native_execution.unwrap();
-            let record=unsafe {frame.version_record(i as u32)}.unwrap();
+            let record=unsafe {frame.version_record(i as u32)};
             assert_eq!(unsafe {modelos_core::memory::state::initialize(record)},0);
             let request=slot.requests[i].as_ref().unwrap();
             let commit=modelos_core::memory::state::Commit {

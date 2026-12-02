@@ -71,8 +71,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     frame.bind_mapping(
                         MappedRange::new(&host, 0, layout.frame.size() as u64),
                     )
-                }
-                .unwrap();
+                };
                 let c = frame
                     .finish(
                         graph,
