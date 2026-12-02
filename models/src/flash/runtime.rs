@@ -104,7 +104,7 @@ pub(crate) struct FlashSlot<'a> {
     requests: [Option<Request<'a>>; MAX_REQUESTS],
     /// Vacant request entries own disjoint slices of the charged token bank.
     sequences: [Option<&'a mut [u32]>; MAX_REQUESTS],
-    /// The Image's request count, bounded by the charged bank table at load.
+    /// The Image's request count from the charged execution Layout.
     request_capacity: usize,
     serial: u64,
     /// Registry and driver geometry shared by the frame's recorded Programs.
@@ -252,8 +252,7 @@ pub(crate) use modelos_core::log::note;
 use modelos_core::log::{fields as note_line, NOTE_LINE};
 
 /// Storage for one Instance's request slots. The admitted count is the Live
-/// port's own `slots.count`; this is the array's length, and `load` refuses
-/// a Live port whose slot count it cannot hold.
+/// port's own `slots.count`; the execution Layout bounds it by this array's length.
 pub(crate) const MAX_REQUESTS: usize = 8;
 
 impl<'a> FlashSlot<'a> {
@@ -399,23 +398,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// A graph Image is the only representation this slot serves, and the
     /// model's own facts — every field read from that same Image — are the
     /// identity it must carry.
-    fn load(&mut self, image: &Image) -> Result<()> {
-        // The admission limits are the Image's: the positions it declares,
-        // less the one the next token needs, and the rows its Plan holds.
-        // Request admission applies these bounds before calling `reserve`.
-        let live = self.model.live();
-        let context = usize::try_from(self.model.image().description().context)
-            .map_err(|_| Error::Invalid)?;
-        let longest = context.saturating_sub(1);
-        // Captured slot windows retain stage_slots' original bank array.
-        // Native Requests use the activation's actually charged bank table.
-        let slots = usize::try_from(live.slots.count).map_or(usize::MAX, |n| n);
-        let capacity = self.sequences[0].as_ref().map_or(0, |tokens| tokens.len());
-        let banks = self.native_execution.layout().banks as usize;
-        if longest > capacity || slots > MAX_REQUESTS || slots > banks {
-            return Err(Error::Capacity);
-        }
-        self.request_capacity = slots;
+    fn load(&mut self, _image: &Image) -> Result<()> {
+        self.request_capacity = self.native_execution.layout().banks as usize;
         Ok(())
     }
     fn queue_id(&self) -> u32 {

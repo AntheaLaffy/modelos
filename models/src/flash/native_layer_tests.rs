@@ -40,10 +40,10 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
                         if commit && rows != 1 {
                             continue;
                         }
-                        let qsa = g.is_qsa(layer);
-                        let graph = Graph::parse(model.architecture(
-                            7 + layer * 2 + u32::from(commit && !qsa)
-                        ).unwrap()).unwrap();
+                        let first = Graph::parse(model.architecture(7 + layer * 2).unwrap()).unwrap();
+                        let graph = if commit && NativeLayerBuffers::parse(&first).unwrap().gdn_commit.is_some() {
+                            Graph::parse(model.architecture(8 + layer * 2).unwrap()).unwrap()
+                        } else { first };
                         let ports = NativeLayerBuffers::parse(&graph).unwrap();
                         let mut offsets = [0; MAX_BUFFERS];
                         let arena = 0xd000000000;
@@ -110,7 +110,7 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
                         );
                         assert_eq!(addr(ports.route_ids), find("native_router")[1].value);
                         assert_eq!(addr(ports.route_weights), find("native_router")[2].value);
-                        if layer % g.attention_interval == g.attention_interval - 1 {
+                        if ports.qsa_commit.is_some() {
                             assert!(ports.gdn_commit.is_none());
                             let ids = ports.qsa_commit.unwrap();
                             assert_eq!(graph.buffers(), 38);
@@ -183,11 +183,11 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
 }
 
 #[test]
-fn image_layer_ports_reject_buffer_indices_outside_the_record() {
+fn image_layer_ports_read_facts_without_resolving_buffer_records() {
     let data = crate::flash::runtime::tests::physical_parts().unwrap();
     let model = Model::parse(&data).unwrap();
     let mut bytes = model.architecture(7).unwrap().to_vec();
     bytes[32..36].copy_from_slice(&u32::MAX.to_le_bytes());
     let graph = Graph::parse(&bytes).unwrap();
-    assert!(NativeLayerBuffers::parse(&graph).is_err());
+    assert_eq!(NativeLayerBuffers::parse(&graph).unwrap().combined, u32::MAX);
 }

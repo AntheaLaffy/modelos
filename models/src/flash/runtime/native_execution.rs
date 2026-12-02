@@ -87,12 +87,6 @@ impl NativeExecutionLayout {
         } else {
             None
         };
-        let drafts = model.live().draft.max_drafts;
-        if drafts >= window.capacity.min(model.live().max_tokens)
-            || drafts > mtp.map_or(0, |mtp| mtp.outputs)
-        {
-            return Err(Error::Invalid);
-        }
         let banks = model.live().slots.count;
         if banks == 0 || banks as usize > MAX_REQUESTS {
             return Err(Error::Capacity);

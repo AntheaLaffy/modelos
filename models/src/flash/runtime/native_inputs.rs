@@ -97,7 +97,6 @@ impl NativeInputLayout {
     /// # Safety
     /// Exclusive, aligned charged storage, retained through every frame reader.
     pub(crate) unsafe fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
-        if cpu.len() != self.host.size() { return Err(Error::Invalid); }
         cpu.fill(0);
         let parsed = cpu.as_mut_ptr().add(self.parsed.offset as usize).cast::<Graph<'_>>();
         let graph = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];

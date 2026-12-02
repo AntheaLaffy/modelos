@@ -3,6 +3,7 @@
 //! this module only lays out and borrows their model buffers.
 use super::super::{arch, Model};
 use super::{NativeInputFrame, NativeInputLayout};
+use super::native_frame::{append, array};
 use core::{
     alloc::Layout,
     cell::{Cell, UnsafeCell},
@@ -82,16 +83,6 @@ pub struct CompositionLayout {
     input_host: Span,
     input_device: Span,
 }
-fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
-    let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
-        .map_err(|_| Error::Capacity)?;
-    let (next, at) = layout.extend(part).map_err(|_| Error::Capacity)?;
-    *layout = next;
-    Ok(Span {
-        offset: at as u64,
-        bytes,
-    })
-}
 fn bytes(parts: &[u64]) -> u64 {
     parts.iter().product()
 }
@@ -150,7 +141,7 @@ impl CompositionLayout {
             // The next copies never overwrite the interval compute still reads.
             stream_bytes * 2,
         ]) {
-            *slot = append(&mut device_layout, size)?;
+            *slot = append(&mut device_layout, array::<u8>(size)?)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut host = [Span::default(); 23];
@@ -214,7 +205,7 @@ impl CompositionLayout {
             row * (5 + u64::from(g.kv_heads)) * 4,
             u64::from(rows.div_ceil(64)) * 2 * core::mem::size_of::<modelos_core::gpu::program::CopyOperands>() as u64,
         ]) {
-            *slot = append(&mut frame, size)?;
+            *slot = append(&mut frame, array::<u8>(size)?)?;
         }
         let input_host = super::native_frame::append(&mut frame, inputs.host)?;
         let staging = Self::staging(model, bank)?;

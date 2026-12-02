@@ -60,10 +60,6 @@ impl Geometry {
     pub fn index_capacity(&self) -> Option<u32> {
         self.idx_top_k.checked_add(3)
     }
-    /// The last layer of every attention interval is QSA; the rest are GDN.
-    pub fn is_qsa(&self, layer: u32) -> bool {
-        layer % self.attention_interval == self.attention_interval - 1
-    }
 }
 #[repr(C)]
 #[derive(Clone, Copy)]

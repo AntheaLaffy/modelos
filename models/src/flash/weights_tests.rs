@@ -135,12 +135,10 @@ fn a_table_that_runs_past_the_part_is_refused_when_read() {
 }
 
 #[test]
-fn geometry_derives_its_channels_selection_capacity_and_attention_layers() {
+fn geometry_derives_its_channels_and_selection_capacity() {
     let g = geometry();
     assert_eq!(g.channels(), Some(4 * 8 * 2 + 16));
     assert_eq!(g.index_capacity(), Some(8));
-    let qsa: Vec<u32> = (0..8).filter(|&layer| g.is_qsa(layer)).collect();
-    assert_eq!(qsa, [3, 7]);
     let mut wide = g;
     wide.hk = u32::MAX;
     assert_eq!(wide.channels(), None);

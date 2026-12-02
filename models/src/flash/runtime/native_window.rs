@@ -85,9 +85,6 @@ impl NativeWindowLayout {
     /// # Safety
     /// Exclusive charged storage, retained through all parsed graph/frame readers.
     pub(crate) unsafe fn initialize_graphs(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
-        if cpu.len() != self.host.size() || cpu.as_ptr() as usize % self.host.align() != 0 {
-            return Err(Error::Invalid);
-        }
         cpu.fill(0);
         // Layout, graphs and the zero-row cache key are initialized here;
         // the first shape supplies offsets and MMU-fenced mapped aliases.

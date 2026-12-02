@@ -19,20 +19,15 @@ pub struct NativeLayerBuffers {
 impl NativeLayerBuffers {
     /// Buffer ports supplied with the Image's connected layer graph.
     pub(crate) fn parse(graph: &Graph<'_>) -> Result<Self> {
-        let port = |index| -> Result<u32> {
-            let id = graph.fact(index)?;
-            graph.buffer(id)?;
-            Ok(id)
-        };
         let (gdn_commit, qsa_commit) = match graph.facts() {
-            11 => (Some([port(5)?, port(6)?, port(7)?,
-                port(8)?, port(9)?, port(10)?]), None),
-            7 => (None, Some([port(5)?, port(6)?])),
+            11 => (Some([graph.fact(5)?, graph.fact(6)?, graph.fact(7)?,
+                graph.fact(8)?, graph.fact(9)?, graph.fact(10)?]), None),
+            7 => (None, Some([graph.fact(5)?, graph.fact(6)?])),
             _ => return Err(modelos_core::Error::Invalid),
         };
         Ok(Self {
-            combined: port(0)?, injection: port(1)?,
-            expert_q81: port(2)?, route_ids: port(3)?, route_weights: port(4)?,
+            combined: graph.fact(0)?, injection: graph.fact(1)?,
+            expert_q81: graph.fact(2)?, route_ids: graph.fact(3)?, route_weights: graph.fact(4)?,
             gdn_commit, qsa_commit,
         })
     }
