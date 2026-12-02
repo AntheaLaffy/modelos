@@ -130,6 +130,7 @@ pub fn pass<'a>(
         };
         let was_in_flight = instance.step_in_flight();
         if instance.needs_poll() {
+            let poll_ns = crate::platform::envelope::now_ns();
             let emitted = poll(instance, &mut events[pass.events..], now)?;
             pass.polled += emitted;
             pass.events += emitted;
@@ -153,6 +154,7 @@ pub fn pass<'a>(
                             (b" tokens=", emitted as u64),
                             (b" wall_ns=", now.saturating_sub(since)),
                             (b" pass_ns=", now),
+                            (b" poll_ns=", poll_ns),
                             (b" polled_ns=", crate::platform::envelope::now_ns()),
                             (b" fill_ns=", read_ns),
                             (b" copy_ns=", busy.copy_ns.saturating_add(filled_ns)),
@@ -212,6 +214,7 @@ pub fn pass<'a>(
                 let Some(instance) = instances[index].as_deref_mut() else {
                     return Ok(0);
                 };
+                let post_ns = crate::platform::envelope::now_ns();
                 let posted = post(instance, now)?;
                 // A synchronous submit may already have retired its Step; a
                 // post counter is not authoritative channel ownership.
@@ -220,6 +223,7 @@ pub fn pass<'a>(
                     posted_at[index] = now;
                     crate::log::defer_note(b"ROLE_STEP_POSTED instance=", &[
                         (b"", candidate.id), (b" pass_ns=", now),
+                        (b" post_ns=", post_ns),
                         (b" submitted_ns=", crate::platform::envelope::now_ns()),
                     ]);
                 }

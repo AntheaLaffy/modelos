@@ -112,13 +112,12 @@ impl Metadata {
 /// VRAM held by the distinct Objects behind `ids`, each counted once.
 fn held_vram<const O: usize, const R: usize>(
     memory: &memory::ObjectMemory<O, R>,
-    ids: &[memory::ObjectId],
+    ids: impl Iterator<Item = memory::ObjectId>,
 ) -> u64 {
-    ids.iter()
-        .enumerate()
-        .filter(|&(i, id)| !ids[..i].contains(id))
-        .filter_map(|(_, &id)| memory.get(id).ok())
-        .filter(|object| object.location.tier == Tier::Vram)
+    let mut seen = [false; O];
+    ids.filter_map(|id| memory.get(id).ok())
+        .filter(|object| object.location.tier == Tier::Vram
+            && !core::mem::replace(&mut seen[object.id.slot as usize], true))
         .fold(0u64, |sum, object| sum.saturating_add(object.bytes))
 }
 
@@ -337,7 +336,7 @@ mod pressure_tests {
             .allocate(Kind::Tensor, Tier::Ram, 4 << 20, ZERO_BYTES)
             .unwrap();
         // One Object behind two mappings counts once; RAM counts nothing.
-        assert_eq!(held_vram(&memory, &[weights, rotary, weights]), 16 << 20);
+        assert_eq!(held_vram(&memory, [weights, rotary, weights].into_iter()), 16 << 20);
         // A 24 MiB share less 16 MiB held and 2 + 2 MiB still needed: 4 MiB.
         let others = [16 << 20, 2 << 20, 2 << 20];
         assert!(kv_over_room(8 << 20, others, 24 << 20));
@@ -964,9 +963,8 @@ impl<'c> Resources<'c> {
         let (local_thread, local_bytes) = Self::local_layout(model, uploaded.layout().local_bytes)
             .map_err(|e| (e, None))?;
         let share = crate::engine::owner::registry::vram_share(code.instance()).unwrap_or(0);
-        let ids: alloc::vec::Vec<_> = upstream.iter().chain(code.tensors())
-            .map(|mapping| mapping.object()).collect();
-        let held = objects::with_memory(|memory| held_vram(memory, &ids));
+        let held = objects::with_memory(|memory| held_vram(memory,
+            upstream.iter().chain(code.tensors()).map(|mapping| mapping.object())));
         let first = |state: KvLayout| -> Result<Tier> {
             let [kv, local, metadata] = Self::device_bytes(state, local_bytes, false)?;
             Ok(if kv_over_room(kv.bytes, [held, local.bytes, metadata.bytes], share) {
@@ -2181,15 +2179,9 @@ impl<'c> Resources<'c> {
         kept: impl Iterator<Item = memory::ObjectId>,
         slots: impl Iterator<Item = Option<memory::ObjectId>>,
     ) -> u64 {
-        // `kept` (the code's mappings and buffers) and every slot but the KV's.
-        let held: alloc::vec::Vec<_> = kept
-            .chain(
-                slots
-                    .enumerate()
-                    .filter_map(|(slot, id)| id.filter(|_| !is_kv_slot(slot))),
-            )
-            .collect();
-        held_vram(memory, &held)
+        held_vram(memory, kept.chain(slots.enumerate().filter_map(|(slot, id)| {
+            id.filter(|_| !is_kv_slot(slot))
+        })))
     }
     /// Whether this live activation's KV grown to `state` goes straight to
     /// RAM: its Instance's VRAM `share` (design.md 6, quote 186), less the

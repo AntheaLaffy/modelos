@@ -15,6 +15,10 @@ These types live in `engine::image_activation`. The serialized owner pass advanc
 only the original fenced Binding to the registered Engine. Moving handles does
 not transfer or release their resource pins.
 
+VRAM floor accounting walks the retained mappings and non-KV slots directly.
+Aliases of the same Object count once, without allocating a temporary list in
+each serving pass or during cold resource admission.
+
 `owner` holds the same directory/body/upload/code/resources/acceptance stage
 machine for both catalogue startup and queued runtime creation. Body retains
 its bank placement and mappings; the pipeline keeps prefix-medium binding.

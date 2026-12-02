@@ -664,3 +664,113 @@ started and no approved measurement or benchmark setting is changed.
 
 The production change removes seven lines, excluding tests; the complete
 short-request task is down 25 production lines.
+
+
+## Check 47 and allocation in the per-pass VRAM floor
+
+The existing check 47 job `bench-short-requests-modelos-1796231332674076115` measured
+`4539759db9b9e69952420dd7360bc51042b0e628` at 2026-12-02T17:09:15.431675+00:00. All 15 requests completed. Its 15 observations
+were appended to the CSV (660 -> 675); the first 660 rows are byte-for-byte
+unchanged. The full measurements, original log line numbers, endpoints and
+per-request arithmetic are in `results/short-requests-check47-20261202.json`.
+No guest was launched and no scene was repeated for this analysis.
+
+| Check | Source commit | Date UTC | Later-four 64/1 latency | TTFT | Server P-W | GPU interval |
+|---|---|---|---:|---:|---:|---:|
+| 46 | 1e1b78cee | 2026-12-02T16:09 | 3.571972 ms | 3.530459 ms | 2.579432 ms | 1.885104 ms |
+| 47 | 4539759db | 2026-12-02T17:09 | 3.496080 ms | 3.438623 ms | 2.665507 ms | 1.884672 ms |
+
+The approved source a885b9082 remains 2.279918 ms. The approval commit is
+5554cafc0. Its receipt has no separate TTFT or corresponding server endpoints;
+neither those fields nor a numerical per-function attribution can be supplied
+from that receipt. Its five measurements remain in the CSV and were not rerun.
+
+| Measured segment in check 47 | Later-four median | Source path and boundary |
+|---|---:|---|
+| P-R | 0.011968 ms | Completion of the receive pass prefix through the admission-entry timestamp; excludes an earlier TCP handshake. |
+| R-A | 0.124657 ms | HTTP body decode, tokenize/adopt, policy admission, KV reservation and prefix lookup. |
+| A-S | 0.392505 ms | Remaining serving work, activation callback, planner, metadata preparation, retained Program binding and Channel submission. |
+| S-O | 1.782234 ms | Submission return to start of the completion pass; includes GPU progress and intervening owner passes. |
+| O-F | 0.351347 ms | Serving/activation before Instance poll, device fence collection, readback validation, Commit, event accounting. |
+| F-T | 0.005432 ms | Complete the engine pass, decode the final token once and frame its SSE. |
+| T-W | 0.002678 ms | Original TCP transport flush. |
+
+Every individual request's seven segments add to its W-P exactly; medians of
+segments need not add to the median of their sum. The device interval overlaps
+CPU/submission intervals and is not an additional summand. The later-four
+client-minus-P-W median is 0.837333 ms, measured between
+different client and server endpoints; it cannot be assigned wholly to TCP.
+This version includes 17f00c860, 348cd2455, 59fe453be and 10a8431c0 together
+with other mainline changes. Record the version and numbers without assigning
+the change to any one of those commits.
+
+One additional operation is explicit in current source: every activation
+callback runs `Retained::poll -> write_vram_shares -> fixed_vram_bytes ->
+fixed_vram_in -> held_vram`. The old `fixed_vram_in` collected mappings,
+metadata and non-KV slots into a fresh Vec, then `held_vram` searched its entire
+previous prefix for each ID. The same temporary list was separately allocated
+by cold `Resources::new_for_tokens`. The measured-source a885b9082 HTTP owner
+has no per-pass retained VRAM-share callback. This establishes additional work
+on A-S and O-F; it does not establish that its runtime equals either full
+segment or the whole latency difference.
+
+The replacement feeds those same retained IDs directly to one accounting
+walk. A local boolean per Object slot records which successfully resolved
+VRAM Object has already been counted; it is reset on every call. The live
+ObjectMemory lookup still supplies the current namespace, presence, tier and
+byte count. Duplicate aliases count once; RAM and KV slots remain excluded.
+No persistent counters, alternate admission rule, hardware operation, fence,
+or new internal validity check is introduced. Existing fixed-footprint tests
+exercise duplicate mappings, split local/KV extents, RAM metadata, explicit
+shares and unchanged ledger state.
+
+
+The existing footprint fixture was temporarily timed in an optimized host
+build: 100,000 calls per sample, 64 kept-ID positions from its original five
+IDs, with the same real ledger, slots and public accounting function on both
+versions. Before: [342, 338, 338] ns/call; after:
+[183, 162, 124] ns/call. This is a host accounting-fixture measurement,
+not a device request latency or an attribution of the 0.351348 ms completion
+segment. The timing loop was removed; its exact source and both raw logs remain
+in workspace verification/retained-budget-20261202. The production function
+now takes a single pass over the supplied IDs after initializing O local seen
+bytes, rather than allocating a list and searching an increasing prefix.
+
+For the next already-requested short-request receipt, existing deferred
+round/submission records additionally retain `poll_ns` immediately before
+Instance poll and `post_ns` immediately before Instance post. Then O->poll_ns
+separates pre-poll serve/activation from actual fence collection/retirement,
+and A->post_ns separates the activation/planner prefix from post_ns->S's
+Step construction/submission. The original seven endpoints and GPU interval
+remain. Records stay within the original 352-byte note buffer (round 297 bytes
+including newline; submission 123). No connection state, new logger or timer
+based completion was added. The two timestamp reads do not identify the
+accounting function's independent device time; they narrow the unresolved
+intervals without discarding the prior records.
+
+The full remaining 3.496080-to-2.279918 ms attribution is still outstanding.
+There is no receipt containing this accounting change or the two inner
+boundaries yet. In the available log, `os/engine/owner_loop.rs` records pass_ns
+and polled_ns around an interval that also includes the earlier activation
+callback in pass_once; it cannot identify which inner function took the
+0.351348 ms. No restored-to-2.28 ms claim is made. Only the named allocation
+and repeated-prefix-scan deletion is sent to the existing short-request queue;
+benchmark settings, Image, Linux kernel, top-level README, paper and design
+remain as supplied.
+
+
+Validation before synchronization: both ordinary and kernel configurations
+pass all 48 focused tests (the same 33 resource/lifecycle/owner tests as the
+base, plus 15 existing log tests). The footprint fixture additionally covers
+an alias across upstream mappings and slots and a real Object Move to RAM
+and back, so each accounting call observes the current placement. All four
+os/models no-run checks and the real x86_64-unknown-none release role build
+pass. The initial attempt to inline fixed_vram_in missed its existing
+lifecycle-test caller and failed compilation; the shared production helper
+was retained and its allocation removed instead. That original diagnostic
+and all subsequent test/build logs remain in workspace verification.
+
+At the initial cb1e82750 base, production lines are 88,793 -> 88,789: accounting
+-8, two existing-record boundaries +4, net -4 excluding tests. This task's
+previous recorded deletions totaled 25 production lines. No other lane's
+changes are counted as this task's reduction.

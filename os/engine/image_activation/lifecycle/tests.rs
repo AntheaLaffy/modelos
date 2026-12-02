@@ -65,6 +65,7 @@ mod vram_footprint_tests {
                 - 1];
         slots[0] = Some(metadata);
         slots[1] = Some(local_a);
+        slots[2] = Some(code); // Alias already present in the upstream mappings.
         slots[4] = Some(kv_a);
         slots[maps + 1] = Some(kv_b);
         slots[maps + memory::state::kv::KV_EXTENTS] = Some(local_b);
@@ -137,5 +138,15 @@ mod vram_footprint_tests {
             ),
             before
         );
+        // Each query resolves the current placement; no seen bits survive it.
+        for (tier, expected) in [(Tier::Ram, 22 * MIB), (Tier::Vram, 24 * MIB)] {
+            let movement = memory.begin_move(rotary, tier, 2 * MIB).unwrap();
+            memory.commit_move(movement).unwrap();
+            assert_eq!(Resources::fixed_vram_in(
+                &memory,
+                [weights, rotary, code, weights, metadata].into_iter(),
+                slots.into_iter(),
+            ), expected);
+        }
     }
 }
