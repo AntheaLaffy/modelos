@@ -61,7 +61,7 @@ fn execute(
     let mut pending = [Pending::FREE; 3];
     let mut flights = [Flight::FREE; 3];
     let channel = unsafe {
-        Channel::inherit_fenced(
+        Channel::inherit_engine(
             Aliases {
                 fifo: fifo.as_mut_ptr(),
                 entries: 4,
@@ -72,6 +72,7 @@ fn execute(
                 token: 9,
             },
             memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+            modelos_core::gpu::channel::Engine::Compute,
         )
     }
     .unwrap();

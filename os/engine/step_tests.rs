@@ -388,7 +388,7 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         pending: [Pending::FREE; 7],
     }));
     let channel = unsafe {
-        Channel::inherit_fenced(
+        Channel::inherit_engine(
             Aliases {
                 fifo: memory.fifo.as_mut_ptr(),
                 entries: 8,
@@ -399,6 +399,7 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
                 token: 7,
             },
             Table::from_raw_parts(memory.pending.as_mut_ptr(), memory.pending.len()),
+            crate::gpu::channel::Engine::Compute,
         )
         .unwrap()
     };

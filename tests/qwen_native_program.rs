@@ -587,7 +587,7 @@ fn actual_image_projection(
     let mut flights_for_owner = [Flight::FREE; 3];
     let mut channel_for_owner = || {
         unsafe {
-            Channel::inherit_fenced(
+            Channel::inherit_engine(
                 Aliases {
                     fifo: fifo_for_owner.as_mut_ptr(),
                     entries: 4,
@@ -598,6 +598,7 @@ fn actual_image_projection(
                     token: 9,
                 },
                 memory::table::Table::from_raw_parts(pending_for_owner.as_mut_ptr(), 3),
+                modelos_core::gpu::channel::Engine::Compute,
             )
         }
         .unwrap()

@@ -73,9 +73,9 @@ pub struct Channel<'a> {
 }
 impl<'a> Channel<'a> {
     /// # Safety
-    /// Bring-up and every previously submitted Op have completed through actual
-    /// GPU completion/release fences. The caller holds an exclusive owner lease
-    /// and these correctly attributed mappings for this Channel's lifetime.
+    /// engine is the channel's actual capability. Bring-up and prior Ops have
+    /// completed through GPU completion/release fences. The caller holds an
+    /// exclusive owner lease and these mappings for this Channel's lifetime.
     /// Reading a producer/consumer cursor is not proof of this precondition.
     /// Blackwell does not publish GPGet at USERD+0x88. The owner must not submit
     /// elsewhere until this channel's last release completes and it is returned.
@@ -83,11 +83,7 @@ impl<'a> Channel<'a> {
     /// and retained until the empty Channel is handed back after its last fence.
     /// It is the second argument alone: the table carries its own address and
     /// length, so `Aliases` does not repeat them.
-    pub unsafe fn inherit_fenced(a: Aliases, pending: Table<Pending>) -> Result<Self> {
-        Self::inherit_engine(a, pending, Engine::Compute)
-    }
-    /// The typed bootstrap is the other caller; it has decoded the actual role.
-    pub(crate) unsafe fn inherit_engine(
+    pub unsafe fn inherit_engine(
         a: Aliases,
         mut pending: Table<Pending>,
         engine: Engine,
@@ -270,7 +266,7 @@ mod overlap_tests {
             }
         }
         unsafe fn channel(&mut self) -> Channel<'_> {
-            Channel::inherit_fenced(
+            Channel::inherit_engine(
                 Aliases {
                     fifo: self.fifo.as_mut_ptr(),
                     entries: 8,
@@ -281,6 +277,7 @@ mod overlap_tests {
                     token: 7,
                 },
                 Table::from_raw_parts(self.pending.as_mut_ptr(), self.pending.len()),
+                crate::gpu::channel::Engine::Compute,
             )
             .unwrap()
         }

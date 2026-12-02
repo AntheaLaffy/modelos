@@ -95,9 +95,9 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let mut bell = [0u32; 37];
     let mut pending = [Pending::FREE; 4];
     let mut flights = [execution::Flight::FREE; 4];
-    let channel = unsafe { Channel::inherit_fenced(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
+    let channel = unsafe { Channel::inherit_engine(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
-        memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4)) }.unwrap();
+        memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
     let binding = unsafe { super::super::Binding::after_hybrid_activation(channel, 37, &mut flights, &model,
         rounds, registry, windows, local, &mappings, inputs, &preparation) };
     let mut native = binding.load();

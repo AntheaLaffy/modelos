@@ -298,7 +298,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let mut compute_bell = [0u32; 37];
     let mut compute_pending = [Pending::FREE; 3];
     let compute = unsafe {
-        Channel::inherit_fenced(
+        Channel::inherit_engine(
             Aliases {
                 fifo: compute_fifo.as_mut_ptr(),
                 entries: 4,
@@ -309,6 +309,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
                 token: 29,
             },
             Table::from_raw_parts(compute_pending.as_mut_ptr(), 3),
+            modelos_core::gpu::channel::Engine::Compute,
         )
     }
     .unwrap();

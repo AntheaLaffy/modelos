@@ -167,9 +167,8 @@ pub(super) fn flag_of<'m>(operands: &[&'m Mapping], va: u64, value: u32) -> gpu:
         .find(|m| va >= m.virtual_address() && va - m.virtual_address() + 4 <= m.bytes())
         .ok_or(gpu::Error::Invalid)?;
     let range = MappedRange::new(mapping, va - mapping.virtual_address(), 4);
-    let cpu = super::runtime::ram_view(operands, va, 4).map_err(|_| gpu::Error::Invalid)?;
     // Safety: the Live flag is SYS-coherent RAM in this Program's operands,
     // which the slot keeps mapped through every round; the walk is its one
     // producer and writes it after its rows.
-    unsafe { CoherentFlag::after_prepare(range, &*cpu.cast::<core::sync::atomic::AtomicU32>(), value) }
+    Ok(unsafe { CoherentFlag::after_prepare(range, value) })
 }

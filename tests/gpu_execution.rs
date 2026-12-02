@@ -140,7 +140,7 @@ impl Registers {
     // borrow permits volatile observations without aliasing a live &mut owner.
     unsafe fn inherit(&self) -> Channel<'_> {
         let r = &mut *self.data.get();
-        Channel::inherit_fenced(
+        Channel::inherit_engine(
             Aliases {
                 fifo: r.fifo.as_mut_ptr(),
                 entries: 4,
@@ -151,6 +151,7 @@ impl Registers {
                 token: 7,
             },
             Table::from_raw_parts(r.pending.as_mut_ptr(), 3),
+            modelos_core::gpu::channel::Engine::Compute,
         )
         .unwrap()
     }

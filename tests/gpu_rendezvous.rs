@@ -9,7 +9,6 @@ use modelos_core::{
         entry::{DriverWindows, Prepared},
         launch::{self, ConstantBank, LocalStorage},
         program::{CoherentFlag, CopyOperands, Sequence},
-        Error,
     },
     memory::{self, Tier},
 };
@@ -63,11 +62,9 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     let x_cpu = AtomicU32::new(2);
     // The exact CPU alias is emulated, not hardware-qualified by this fixture.
     let h =
-        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 0, 4), &h_cpu, 7) }
-            .unwrap();
+        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 0, 4), 7) };
     let x =
-        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 4, 4), &x_cpu, 9) }
-            .unwrap();
+        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 4, 4), 9) };
     assert_eq!(owner.memory.free(flags.object()), Err(memory::Error::Busy));
     let mut stage = Stage([0; 8192]);
     let mut push = [0u32; 128];
@@ -137,12 +134,10 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
         assert_eq!(q[10] & (1 << 16), 0);
     }
     // The worker sees the exact flags through CPU aliases of the GPU words.
-    assert_eq!(unsafe { h.cpu_producer() }, unsafe {
-        Producer::after_prepare(&h_cpu, 7)
-    });
-    assert_eq!(unsafe { x.cpu_release() }, unsafe {
-        Release::after_prepare(&x_cpu, 9)
-    });
+    let producer = unsafe { Producer::after_prepare(&h_cpu, 7) }.unwrap();
+    let release = unsafe { Release::after_prepare(&x_cpu, 9) }.unwrap();
+    assert!(!producer.is_none());
+    assert!(!release.is_none());
     drop((h, x));
     owner.retire(flags);
 }
@@ -151,10 +146,8 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
     let mut owner = support::Owner::new();
     let flags = owner.map_in(Tier::Ram, 0x1fff00001000, 4096);
     let collision = owner.map_in(Tier::Ram, 0x60000a000, 4096);
-    let cpu = AtomicU32::new(0);
     let flag =
-        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 0, 4), &cpu, 7) }
-            .unwrap();
+        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 0, 4), 7) };
     let mut stage = Stage([0; 8192]);
     let mut push = [0; 128];
     let w = windows();
@@ -235,13 +228,6 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
         // kernel, packet or copy, and a state a hook already failed, is unterminated.
         let terminated = true;
         assert_eq!(seq.finish().is_err(), !terminated, "case {case}");
-    }
-    for (bytes, value, initial) in [(4, 7, 0), (4, 8, 7), (4, 9, 8), (4, 0x7fffffff, 0)    ] {
-        let word = AtomicU32::new(initial);
-        assert!(unsafe {
-            CoherentFlag::after_prepare(MappedRange::new(&flags, 0, bytes), &word, value)
-        }
-        .is_ok());
     }
     drop(flag);
     owner.retire(flags);

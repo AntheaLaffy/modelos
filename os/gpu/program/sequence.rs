@@ -756,7 +756,7 @@ struct Invocation {
             memory::{state::transfer::MappedRange, Tier},
             model::graph::{compose, Graph, Operand, Places, ShapeClassId, TemplateKey, Writer},
         };
-        use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
+        use core::{cell::UnsafeCell, mem::MaybeUninit};
 
         #[repr(align(16))]
         struct Reports([UnsafeCell<u64>; 4]);
@@ -904,38 +904,30 @@ struct Invocation {
         );
         let original_flags = owner.map_in(Tier::Ram, 0x660000000, 4096);
         let rebound_flags = owner.map_in(Tier::Ram, 0x680000000, 4096);
-        let original_h = AtomicU32::new(0);
-        let original_x = AtomicU32::new(0);
-        let original_copy_h = AtomicU32::new(0);
-        let rebound_h = AtomicU32::new(0);
-        let rebound_x = AtomicU32::new(0);
-        let rebound_copy_h = AtomicU32::new(0);
         let old_h = unsafe {
-            CoherentFlag::after_prepare(MappedRange::new(&original_flags, 0, 4), &original_h, 3)
-        }.unwrap();
+            CoherentFlag::after_prepare(MappedRange::new(&original_flags, 0, 4), 3)
+        };
         let old_x = unsafe {
-            CoherentFlag::after_prepare(MappedRange::new(&original_flags, 4, 4), &original_x, 3)
-        }.unwrap();
+            CoherentFlag::after_prepare(MappedRange::new(&original_flags, 4, 4), 3)
+        };
         let new_h = unsafe {
-            CoherentFlag::after_prepare(MappedRange::new(&rebound_flags, 8, 4), &rebound_h, 9)
-        }.unwrap();
+            CoherentFlag::after_prepare(MappedRange::new(&rebound_flags, 8, 4), 9)
+        };
         let new_x = unsafe {
-            CoherentFlag::after_prepare(MappedRange::new(&rebound_flags, 12, 4), &rebound_x, 9)
-        }.unwrap();
+            CoherentFlag::after_prepare(MappedRange::new(&rebound_flags, 12, 4), 9)
+        };
         let old_copy_h = unsafe {
             CoherentFlag::after_prepare(
                 MappedRange::new(&original_flags, 8, 4),
-                &original_copy_h,
                 3,
             )
-        }.unwrap();
+        };
         let new_copy_h = unsafe {
             CoherentFlag::after_prepare(
                 MappedRange::new(&rebound_flags, 16, 4),
-                &rebound_copy_h,
                 9,
             )
-        }.unwrap();
+        };
         let old_workers = [&old_h, &old_x, &old_copy_h];
         let workers = [&new_h, &new_x, &new_copy_h];
         let input = owner.map_in(Tier::Ram, 0x460000000, 8192);

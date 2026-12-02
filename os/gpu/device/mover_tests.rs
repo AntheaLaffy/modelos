@@ -97,7 +97,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
 
         let (mut fifo, mut userd, mut bell, mut pending) =
             ([0u64; 4], [0u32; 36], [0u32; 37], [Pending::FREE; 3]);
-        let channel = Channel::inherit_fenced(
+        let channel = Channel::inherit_engine(
             Aliases {
                 fifo: fifo.as_mut_ptr(),
                 entries: 4,
@@ -108,6 +108,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
                 token: 7,
             },
             crate::memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+            crate::gpu::channel::Engine::Compute,
         )
         .unwrap();
         let mut flights = [crate::gpu::execution::Flight::FREE; 3];

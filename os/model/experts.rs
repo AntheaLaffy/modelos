@@ -13,18 +13,8 @@
 //! `Producer` and `Release`. This module is the value seam between them.
 use crate::memory::tier::Sizing;
 use crate::memory::ObjectId;
-use crate::resources::{Producer, Release, Rows, Tier};
+use crate::resources::Tier;
 use crate::Result;
-
-/// What a worker publishes so the GPU consumer in the same Program can
-/// acquire it: exactly the dependency fields of `Op::Cpu`, plus the rows it
-/// covered. Recording this is C2's job; interpreting it is C3's.
-#[derive(Clone, Copy, Debug)]
-pub struct ReadyDependency {
-    pub producer: Producer,
-    pub release: Release,
-    pub rows: Rows,
-}
 
 /// One physical backing, charged once even when named more than once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

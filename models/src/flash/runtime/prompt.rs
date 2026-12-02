@@ -126,10 +126,8 @@ impl<'a> FlashSlot<'a> {
             CoherentFlag::after_prepare(
                 span.sub(core::mem::offset_of!(PreludeCopies, done) as u64, 4)
                     .map_err(|_| Error::Invalid)?,
-                done,
                 1,
             )
-            .map_err(|_| Error::Invalid)?
         };
         Ok((flag, unsafe { core::ptr::addr_of!((*at).declared) }))
     }

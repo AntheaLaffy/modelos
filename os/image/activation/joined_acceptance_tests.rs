@@ -186,7 +186,7 @@ pub(crate) unsafe fn accept(
     let userd = Box::leak(Box::new([0u32; 36]));
     let bell = Box::leak(Box::new([0u32; 37]));
     let pending = Box::leak(Box::new([Pending::FREE; 7]));
-    let channel = Channel::inherit_fenced(
+    let channel = Channel::inherit_engine(
         Aliases {
             fifo: fifo.as_mut_ptr(),
             entries: 8,
@@ -197,6 +197,7 @@ pub(crate) unsafe fn accept(
             token: 7,
         },
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 7),
+        crate::gpu::channel::Engine::Compute,
     )
     .unwrap();
     let flights = Box::leak(Box::new([Flight::FREE; 7]));

@@ -249,13 +249,14 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
         let mut doorbell = [0u32; 0x94 / 4];
         let mut pending = [Pending::FREE];
         let channel = unsafe {
-            Channel::inherit_fenced(
+            Channel::inherit_engine(
                 Aliases {
                     fifo: fifo.as_mut_ptr(), entries: 2,
                     userd: userd.as_mut_ptr(), userd_bytes: 0x90,
                     doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 0x94, token: 7,
                 },
                 Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
+                crate::gpu::channel::Engine::Compute,
             )
         }.unwrap();
         let mut gpu_flights = [Flight::FREE];
