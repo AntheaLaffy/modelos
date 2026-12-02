@@ -636,8 +636,8 @@ impl<'a> Instance<'a> {
     /// through the ordinary cancel path, and admission closes. Once the last
     /// one is acknowledged the Image owner parks the drained Instance with its
     /// device state released (`Retained::poll`), and the next Request wakes it
-    /// from its Image.
-    pub(crate) fn reset(&mut self, label: &[u8], error: Error) {
+    /// from its Image. Returns the engine failure reported to the caller.
+    pub(crate) fn reset(&mut self, label: &[u8], error: Error) -> Error {
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         crate::log::note(
             label,
@@ -670,6 +670,7 @@ impl<'a> Instance<'a> {
         } else {
             InstanceState::Quiescing
         };
+        Error::Engine
     }
     /// A failed placement leaves the Instance `Retained` with nothing placed:
     /// its next Request wakes it from its Image.
@@ -1412,17 +1413,12 @@ impl<'a> Instance<'a> {
                 .start_prefix_restore(r.work(), prompt, a.sharing_scope);
             match result {
                 Ok(result) => self.accept_prefix_restore(slot, result),
-                Err(_) => return Err(self.reset_restore()),
+                Err(_) => return Err(self.reset(
+                    b"ROLE_INSTANCE_FAILED step=prefix_restore image_layout=", Error::Engine,
+                )),
             }
         }
         Ok(handle)
-    }
-    fn reset_restore(&mut self) -> Error {
-        self.reset(
-            b"ROLE_INSTANCE_FAILED step=prefix_restore image_layout=",
-            Error::Engine,
-        );
-        Error::Engine
     }
     fn accept_prefix_restore(&mut self, slot: usize, result: PrefixRestore) {
         let r = self.requests[slot].as_mut().unwrap();
@@ -1455,7 +1451,9 @@ impl<'a> Instance<'a> {
             if let Some(ticket) = self.requests[slot].and_then(|r| r.restoring) {
                 match self.engine.prefix.poll_restore(ticket) {
                     Ok(result) => self.accept_prefix_restore(slot, result),
-                    Err(_) => return Err(self.reset_restore()),
+                    Err(_) => return Err(self.reset(
+                        b"ROLE_INSTANCE_FAILED step=prefix_restore image_layout=", Error::Engine,
+                    )),
                 }
             }
         }
@@ -1485,7 +1483,9 @@ impl<'a> Instance<'a> {
             self.requests[slot].as_mut().unwrap().state = RequestState::Cancelling;
             if let Some(ticket) = self.requests[slot].unwrap().restoring {
                 if self.engine.prefix.cancel(ticket).is_err() {
-                    return Err(self.reset_restore());
+                    return Err(self.reset(
+                        b"ROLE_INSTANCE_FAILED step=prefix_restore image_layout=", Error::Engine,
+                    ));
                 }
             }
         }
@@ -1547,11 +1547,10 @@ impl<'a> Instance<'a> {
             return Ok(());
         }
         if self.engine.release(r.work()).is_err() {
-            self.reset(
+            return Err(self.reset(
                 b"ROLE_INSTANCE_FAILED step=acknowledge image_layout=",
                 Error::Engine,
-            );
-            return Err(Error::Engine);
+            ));
         }
         // The terminal transport reference has been acknowledged and the
         // engine released its actual reservation. Not an inferred completion
@@ -1615,12 +1614,6 @@ impl<'a> Instance<'a> {
         budget.prefill_batch = budget.prefill_batch.min(self.image.bounds.max_batch);
         budget.decode_batch = budget.decode_batch.min(self.image.bounds.max_batch);
         self.budget = budget;
-    }
-    /// Reset after a failed batch step; the log line names the failing call
-    /// and the underlying error.
-    fn reset_batch(&mut self, label: &[u8], cause: Error) -> Error {
-        self.reset(label, cause);
-        Error::Engine
     }
     /// Publish one step. Admission may continue while its fence is outstanding.
     pub fn submit_step(&mut self) -> Result<bool> {
@@ -1799,7 +1792,7 @@ impl<'a> Instance<'a> {
                 if count != n { flight.first = self.batch[0].handle.slot as usize; }
                 flight.complete = complete;
             },
-            Err(error) => return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_submit image_layout=", error)),
+            Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_submit image_layout=", error)),
         }
         Ok(true)
     }
@@ -1865,7 +1858,7 @@ impl<'a> Instance<'a> {
                     return Ok(false);
                 }
                 Ok(PrefixPublish::Published | PrefixPublish::Skipped) => {}
-                Err(_) => return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_publish image_layout=", Error::Engine)),
+                Err(_) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_publish image_layout=", Error::Engine)),
             }
             flight.publish_cursor += 1;
             flight.publish_ticket = None;
@@ -1921,7 +1914,7 @@ impl<'a> Instance<'a> {
                     continue;
                 };
                 if token >= self.image.bounds.vocab {
-                    return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_committed image_layout=", Error::Engine));
+                    return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_committed image_layout=", Error::Engine));
                 }
                 let r = self.requests[slot].as_mut().unwrap();
                 r.position += 1;
@@ -1957,7 +1950,7 @@ impl<'a> Instance<'a> {
                     return Ok(None);
                 }
                 Ok(true) => {}
-                Err(error) => return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_poll image_layout=", error)),
+                Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_poll image_layout=", error)),
             }
             flight.complete = true;
             self.flight = Some(flight);
@@ -1966,7 +1959,7 @@ impl<'a> Instance<'a> {
             .iter()
             .any(|t| *t >= self.image.bounds.vocab)
         {
-            return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_output image_layout=", Error::Engine));
+            return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_output image_layout=", Error::Engine));
         }
         // The Step answers at its compute fence. The prompt checkpoints it
         // publishes (design.md: "prompt checkpoints ... use `Commit`") copy
