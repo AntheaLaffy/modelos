@@ -710,7 +710,7 @@ impl Code<'static> {
     /// A timer cannot complete or retire code/DMA ownership.
     pub fn poll(
         &mut self,
-        body: Option<&mut Placed>,
+        body: &mut Placed,
         space: &mut Space<'_>,
     ) -> Result<bool> {
         if let Some(e) = self.failed {
@@ -727,7 +727,7 @@ impl Code<'static> {
     }
     unsafe fn advance(
         &mut self,
-        mut body: Option<&mut Placed>,
+        body: &mut Placed,
         space: &mut Space<'_>,
     ) -> Result<bool> {
         // A shared module's slot holds nothing: it maps through its first
@@ -739,9 +739,8 @@ impl Code<'static> {
             }
             self.mapped = count;
         }
-        let body = body.as_deref_mut().ok_or(Error::State)?;
         if !self.appended {
-            self.prepare_step(Some(&mut *body))?;
+            self.prepare_step(body)?;
         }
         body.step_pass()?;
         if !body.gpu_node_done(self.node) {
@@ -757,7 +756,7 @@ impl Code<'static> {
         self.done = true;
         return Ok(true);
     }
-    unsafe fn prepare_step(&mut self, body: Option<&mut Placed>) -> Result<()> {
+    unsafe fn prepare_step(&mut self, body: &mut Placed) -> Result<()> {
         let count = self.layout.modules + STAGING_MAPS;
         let programs = self.programs;
         for i in 0..count {
@@ -817,7 +816,6 @@ impl Code<'static> {
         self.prepared.write(Some(prepared));
         let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();
         let submission = prepared.submission()?;
-        let body = body.ok_or(Error::State)?;
         body.prepare_gpu(submission)?;
         self.node = body.append_gpu_op(prepared.node(body.gpu_device()))?;
         self.appended = true;

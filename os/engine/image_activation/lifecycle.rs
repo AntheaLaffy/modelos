@@ -1584,10 +1584,10 @@ impl Retained {
         }
         let tier = if pause.site == super::owner::suspended::Site::Upload {
             match pause.room.upload_admission(head.instance) {
-                Ok(crate::image::activation::upload::Admission::Reclaim(tier)) => tier,
+                Ok(super::owner::suspended::Admission::Reclaim(tier)) => tier,
                 Ok(
-                    crate::image::activation::upload::Admission::Fits
-                    | crate::image::activation::upload::Admission::Retain(_),
+                    super::owner::suspended::Admission::Fits
+                    | super::owner::suspended::Admission::Retain(_),
                 ) => return false,
                 Err(_) => pause.tier,
             }

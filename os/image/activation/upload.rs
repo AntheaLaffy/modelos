@@ -233,28 +233,6 @@ pub struct Upload<'c> {
     /// The fence the next stage continues after, once every Move fenced.
     fence: Option<u64>,
 }
-/// A shortage is reclaimable only if peer eviction can satisfy the same
-/// original target plan while its source Body and system owners stay held.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Admission {
-    Fits,
-    Reclaim(Tier),
-    Retain(Tier),
-}
-impl Admission {
-    pub(crate) fn tier(self) -> Option<Tier> {
-        match self {
-            Self::Fits => None,
-            Self::Reclaim(t) | Self::Retain(t) => Some(t),
-        }
-    }
-    pub(crate) fn reclaim(self, run: impl FnOnce(Tier) -> bool) -> bool {
-        match self {
-            Self::Reclaim(tier) => run(tier),
-            _ => false,
-        }
-    }
-}
 impl<'c> Upload<'c> {
     /// The two aligned native target parts; each may span physical extents. The owner
     /// uses their existing alignment/extent to ask idle Images for room before
@@ -264,27 +242,6 @@ impl<'c> Upload<'c> {
             super::large(body.source(NativePart::Weights).bytes)?,
             super::large(body.source(NativePart::Rotary).bytes)?,
         ])
-    }
-    pub(crate) fn admission(
-        instance: u64,
-        asks: impl Iterator<Item = (Tier, memory::Ask)> + Clone,
-    ) -> Result<Admission> {
-        let (short, retain) = unsafe {
-            objects::with_memory(|memory| {
-                let Some(tier) = memory.short_tier(2, asks.clone().map(Ok))? else {
-                    return Ok((None, false));
-                };
-                memory
-                    .needs_room_after_peers(instance, 2, asks.map(Ok))
-                    .map(|retain| (Some(tier), retain))
-            })
-        }
-        .map_err(|_| Error::Capacity)?;
-        Ok(match (short, retain) {
-            (None, _) => Admission::Fits,
-            (Some(tier), true) => Admission::Retain(tier),
-            (Some(tier), false) => Admission::Reclaim(tier),
-        })
     }
     pub(crate) fn room_asks(body: &Placed) -> Result<[(Tier, memory::Ask); 2]> {
         let bytes = Self::device_bytes(body)?;
@@ -1298,16 +1255,7 @@ mod pressure_tests {
         assert_eq!(Upload::part_tiers([a, b], b - 1), [Tier::Ram, Tier::Ram]);
     }
 
-    #[test]
-    fn only_a_reclaimable_shortage_runs_the_reclaim() {
-        assert_eq!(Admission::Fits.tier(), None);
-        assert_eq!(Admission::Reclaim(Tier::Vram).tier(), Some(Tier::Vram));
-        assert_eq!(Admission::Retain(Tier::Ram).tier(), Some(Tier::Ram));
-        assert!(Admission::Reclaim(Tier::Vram).reclaim(|tier| tier == Tier::Vram));
-        assert!(!Admission::Reclaim(Tier::Vram).reclaim(|_| false));
-        assert!(!Admission::Retain(Tier::Vram).reclaim(|_| panic!("a retained shortage is not reclaimed")));
-        assert!(!Admission::Fits.reclaim(|_| panic!("a fit needs no reclaim")));
-    }
+
 
 
 }

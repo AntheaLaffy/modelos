@@ -2,22 +2,52 @@
 //! Quiet activation owners awaiting physical room, within the one Retained owner.
 use super::{Owner, Stage};
 use crate::engine::image_activation::lifecycle::Resident;
-use crate::image::activation::upload::Upload;
 use crate::{
     memory::{Ask, Tier},
     Error, Result,
 };
 use alloc::vec::Vec;
 
-/// The tier `asks` cannot be placed in now, after `preceding` Object records
-/// other allocations of the same stage take first: the one room count every
-/// wait site and its resume use (`ObjectMemory::short_tier`).
-pub(crate) fn short_tier(
-    preceding: usize,
-    asks: impl Iterator<Item = (Tier, Ask)> + Clone,
-) -> Result<Option<Tier>> {
-    unsafe { crate::platform::objects::with_memory(|m| m.short_tier(preceding, asks.map(Ok))) }
-        .map_err(|_| Error::Capacity)
+/// A shortage is reclaimable only if peer eviction can satisfy the same
+/// original target plan while its source Body and system owners stay held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Admission {
+    Fits,
+    Reclaim(Tier),
+    Retain(Tier),
+}
+impl Admission {
+    pub(super) fn query(
+        records: usize,
+        instance: Option<u64>,
+        asks: impl Iterator<Item = (Tier, Ask)> + Clone,
+    ) -> Result<Admission> {
+        unsafe {
+            crate::platform::objects::with_memory(|memory| -> crate::memory::Result<_> {
+                let Some(tier) = memory.short_tier(records, asks.clone().map(Ok))? else {
+                    return Ok(Admission::Fits);
+                };
+                let retain = match instance {
+                    Some(instance) => memory.needs_room_after_peers(instance, records, asks.map(Ok))?,
+                    None => false,
+                };
+                Ok(if retain { Admission::Retain(tier) } else { Admission::Reclaim(tier) })
+            })
+        }.map_err(|_| Error::Capacity)
+    }
+
+    pub(crate) fn tier(self) -> Option<Tier> {
+        match self {
+            Self::Fits => None,
+            Self::Reclaim(t) | Self::Retain(t) => Some(t),
+        }
+    }
+    pub(crate) fn reclaim(self, run: impl FnOnce(Tier) -> bool) -> bool {
+        match self {
+            Self::Reclaim(tier) => run(tier),
+            _ => false,
+        }
+    }
 }
 /// Acceptance's prepare also takes metadata, descriptor source and
 /// push/signal RAM records before its two VRAM arenas.
@@ -76,16 +106,16 @@ impl Room {
     pub(crate) fn upload_admission(
         &self,
         instance: u64,
-    ) -> Result<crate::image::activation::upload::Admission> {
-        let Self::Allocations { asks, .. } = self else {
+    ) -> Result<Admission> {
+        let Self::Allocations { records, asks } = self else {
             return Err(Error::State);
         };
-        Upload::admission(instance, asks.iter().copied())
+        Admission::query(*records, Some(instance), asks.iter().copied())
     }
     fn ready(&self) -> Result<bool> {
         match self {
             Self::Allocations { records, asks } => {
-                Ok(short_tier(*records, asks.iter().copied())?.is_none())
+                Ok(Admission::query(*records, None, asks.iter().copied())? == Admission::Fits)
             }
             Self::Changed { tier, stamp } => Ok(Self::stamp(*tier) != *stamp),
         }
@@ -267,4 +297,15 @@ mod tests {
         };
         assert_eq!(changed.upload_admission(1).err(), Some(Error::State));
     }
+    #[test]
+    fn only_a_reclaimable_shortage_runs_the_reclaim() {
+        assert_eq!(Admission::Fits.tier(), None);
+        assert_eq!(Admission::Reclaim(Tier::Vram).tier(), Some(Tier::Vram));
+        assert_eq!(Admission::Retain(Tier::Ram).tier(), Some(Tier::Ram));
+        assert!(Admission::Reclaim(Tier::Vram).reclaim(|tier| tier == Tier::Vram));
+        assert!(!Admission::Reclaim(Tier::Vram).reclaim(|_| false));
+        assert!(!Admission::Retain(Tier::Vram).reclaim(|_| panic!("a retained shortage is not reclaimed")));
+        assert!(!Admission::Fits.reclaim(|_| panic!("a fit needs no reclaim")));
+    }
+
 }

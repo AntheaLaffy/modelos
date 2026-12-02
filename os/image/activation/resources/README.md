@@ -12,8 +12,10 @@ Only after the complete initialization fence may PoolSource, owned Inputs,
 NativeInputs and coherent Readback (-1 initially) pass to the Binding factory.
 Metadata sizing and serialization share one ABI layout implementation. The room
 query and allocation use one packed metadata layout with the actual channel
-depth and KV tail references. All six RAM backings allocate directly from the
-same Requirements that admission consumed.
+depth and KV tail references. Construction carries those exact offsets and copy
+capacity into preparation instead of computing them again. Initial copies use
+the descriptor count actually emitted. All six RAM backings allocate directly
+from the same Requirements that admission consumed.
 
 Two disjoint 4 GiB VA leases supply driver windows, not physical mappings.
 NativeContext v2 carries no windows; the original first model Program binds

@@ -169,7 +169,7 @@ unsafe fn wait_room(
     asker: u64,
 ) -> bool {
     let Ok(asks) = asks else { return false };
-    let Ok(Some(tier)) = suspended::short_tier(records, asks.clone()) else { return false };
+    let Ok(suspended::Admission::Reclaim(tier)) = suspended::Admission::query(records, None, asks.clone()) else { return false };
     if !images.is_some_and(|images| images.request_room(tier, asker)) {
         if let Ok(room) = suspended::Room::allocations(records, asks) {
             *pending = Some((site, tier, room));
@@ -1447,7 +1447,7 @@ impl Owner {
                 }
                 if body.is_native() {
                     if let Ok(asks) = image::activation::upload::Upload::room_asks(body) {
-                        if let Ok(admission) = image::activation::upload::Upload::admission(body.instance(), asks.into_iter()) {
+                        if let Ok(admission) = suspended::Admission::query(2, Some(body.instance()), asks.into_iter()) {
                             if let Some(tier) = admission.tier() {
                                 if !admission.reclaim(|tier| self.retained_activations.as_mut()
                                     .is_some_and(|images| images.request_room(tier, body.instance()))) {
@@ -1657,13 +1657,9 @@ impl Owner {
         // Retained modules still carry their old completion. The current
         // wake must rebind them after its new tensor upload before polling.
         if self.stages.has(Stage::CodeStarted) && !self.stages.has(Stage::Coded) {
-            if let (Some(code), Some(Ok(space))) =
-                (self.native_code.as_mut(), self.gpu_space.as_mut())
+            if let (Some(code), Some(Ok(body)), Some(Ok(space))) =
+                (self.native_code.as_mut(), self.body.as_mut(), self.gpu_space.as_mut())
             {
-                let body = match self.body.as_mut() {
-                    Some(Ok(body)) => Some(body),
-                    _ => None,
-                };
                 match code {
                     Ok(code) => match code.poll(body, space) {
                         Ok(true) => {
@@ -1833,17 +1829,11 @@ impl Owner {
     unsafe fn native_resources(&mut self) {
         // Parked Resources also remain owned here before resume_state starts.
         if self.stages.has(Stage::ResourcesStarted) && !self.stages.has(Stage::Resourced) {
-            if let (Some(resources), Some(Ok(space))) =
-                (self.native_resources.as_mut(), self.gpu_space.as_mut())
+            if let (Some(resources), Some(Ok(body)), Some(Ok(space))) =
+                (self.native_resources.as_mut(), self.body.as_mut(), self.gpu_space.as_mut())
             {
                 match resources {
-                    Ok(resources) => match resources.poll(
-                        match self.body.as_mut() {
-                            Some(Ok(body)) => Some(body),
-                            _ => None,
-                        },
-                        space,
-                    ) {
+                    Ok(resources) => match resources.poll(body, space) {
                         Ok(true) => {
                             self.stages.set(Stage::Resourced);
                             let registry = resources.registry().unwrap();

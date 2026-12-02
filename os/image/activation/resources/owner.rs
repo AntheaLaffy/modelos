@@ -82,6 +82,8 @@ const SLOTS: usize = MAPS + KV_EXTENTS + LOCAL_EXTENTS - 1;
 struct Metadata {
     offsets: [usize; 9],
     ask: Ask,
+    copies: usize,
+    experts: bool,
 }
 impl Metadata {
     fn new(retained: usize, entries: usize, functions: usize, depth: usize,
@@ -104,7 +106,7 @@ impl Metadata {
             (*offset, end) = region(end, count, size, align)?;
             alignment = alignment.max(align);
         }
-        Ok(Self { offsets, ask: Ask::from((end as u64, alignment as u64)) })
+        Ok(Self { offsets, ask: Ask::from((end as u64, alignment as u64)), copies, experts })
     }
 }
 
@@ -791,7 +793,6 @@ pub(crate) struct Resources<'c> {
     local_bytes: u64,
     local_extents: [u64; LOCAL_EXTENTS],
     local_count: usize,
-    copy_count: usize,
     copy_capacity: usize,
     backup: Option<MemoryRegion<CoherentRam>>,
     state_phase: StatePhase,
@@ -900,7 +901,7 @@ impl<'c> Resources<'c> {
         kv: KvLayout,
         local_bytes: u64,
         reserved: &Option<ReservedState>,
-    ) -> Result<Requirements> {
+    ) -> Result<(Requirements, Metadata)> {
         let model = code.model()?;
         let uploaded = code.uploaded()?;
         let layout = uploaded.layout();
@@ -957,10 +958,10 @@ impl<'c> Resources<'c> {
                 asks = asks.with_prepare(PrepareRequirements::from_layout(preparation)?);
             }
         }
-        match experts {
-            Some(experts) => unsafe { objects::with_memory(|m| asks.with_experts_in(experts, m)) },
-            None => Ok(asks),
+        if let Some(experts) = experts {
+            asks = unsafe { objects::with_memory(|m| asks.with_experts_in(experts, m)) }?;
         }
+        Ok((asks, metadata))
     }
     /// Save the constructor's ordered asks at the first room wait.
     pub(crate) fn room_asks(
@@ -969,7 +970,7 @@ impl<'c> Resources<'c> {
         reserved: &Option<ReservedState>,
     ) -> Result<impl Iterator<Item = (Tier, Ask)> + Clone> {
         let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
-        let asks = Self::requirements(code, kv, local, reserved)?;
+        let (asks, _) = Self::requirements(code, kv, local, reserved)?;
         Ok(asks.room_asks(Tier::Ram).chain(asks.room_asks(Tier::Vram)))
     }
     /// Rebuild the same Image at its retained capacity. A pre-reserved backing
@@ -1034,21 +1035,10 @@ impl<'c> Resources<'c> {
             .and_then(|held| held.backing.as_ref())
             .map_or(Tier::Vram, KvBacking::tier);
         let native_bytes = state.metadata_bytes;
-        let asks = Self::requirements(code, kv, local_bytes, reserved).map_err(|e| (e, None))?;
+        let (asks, metadata) = Self::requirements(code, kv, local_bytes, reserved).map_err(|e| (e, None))?;
         let plan = objects::with_memory(|m| resource_plan(&asks, m, &budget))
             .map_err(|e| (e, None))?;
         let requirements = plan.begin_activation().map_err(|e| (e, None))?;
-        let copy_count = local_bytes
-            .div_ceil(ZERO_BYTES)
-            .checked_add(kv.zero_copies().map_err(|e| (e, None))?)
-            .and_then(|n| usize::try_from(n).ok())
-            .ok_or((Error::Capacity, None))?;
-        let copy_capacity = copy_count
-            .checked_add(
-                usize::try_from(native_bytes.div_ceil(ZERO_BYTES))
-                    .map_err(|_| (Error::Capacity, None))?,
-            )
-            .ok_or((Error::Capacity, None))?;
         // A joined native Code left the channel's copy engine in the body's
         // activation Step: the initial copy follows Code's node there.
         let (queue, rm_handle, compute, depth) = code.channel_facts();
@@ -1094,8 +1084,7 @@ impl<'c> Resources<'c> {
             local_bytes,
             local_extents: [0; LOCAL_EXTENTS],
             local_count: 0,
-            copy_count,
-            copy_capacity,
+            copy_capacity: metadata.copies,
             backup: None,
             state_phase: StatePhase::Active,
             state_restored: false,
@@ -1126,7 +1115,7 @@ impl<'c> Resources<'c> {
             done: false,
             started: now,
         };
-        match this.prepare(space) {
+        match this.prepare(space, metadata) {
             Ok(()) => Ok(this),
             Err(e) => {
                 this.failed = Some(e);
@@ -1134,22 +1123,7 @@ impl<'c> Resources<'c> {
             }
         }
     }
-    unsafe fn prepare(&mut self, space: &mut Space<'_>) -> Result<()> {
-        let layout = self.uploaded.layout();
-        // With a tail, the KV's heads are listed after the format roles in
-        // place of its extents (`fill_refs`).
-        let heads = self
-            .laid_tail()
-            .map_or(0, |tail| tail.head_pieces(KV_EXTENTS) as usize);
-        let retained = self
-            .upstream
-            .len()
-            .checked_add(self.tensors.len())
-            .and_then(|n| n.checked_add(SLOTS))
-            .and_then(|n| n.checked_add(heads))
-            .ok_or(Error::Capacity)?;
-        let metadata = Metadata::new(retained, layout.entries, layout.functions,
-            self.depth, self.copy_capacity, self.model.expert_requirements()?.is_some())?;
+    unsafe fn prepare(&mut self, space: &mut Space<'_>, metadata: Metadata) -> Result<()> {
         let [slots, refs, entries, functions, flights, copies, pool, source, held_experts] = metadata.offsets;
         let asks = self.requirements.ram;
         self.metadata = Some(MemoryRegion::allocate(4, asks[0].bytes, asks[0].alignment)
@@ -1165,7 +1139,7 @@ impl<'c> Resources<'c> {
         self.pool.write(None);
         self.source = base.add(source).cast();
         self.source.write(None);
-        if self.model.expert_requirements()?.is_some() {
+        if metadata.experts {
             self.held_experts = base.add(held_experts).cast();
         }
         for i in 0..SLOTS {
@@ -1593,7 +1567,7 @@ impl<'c> Resources<'c> {
     /// One map/fence or original initialization Step action per owner pass.
     pub fn poll(
         &mut self,
-        body: Option<&mut Placed>,
+        body: &mut Placed,
         space: &mut Space<'_>,
     ) -> Result<bool> {
         if let Some(e) = self.failed {
@@ -1614,7 +1588,7 @@ impl<'c> Resources<'c> {
         }
         r
     }
-    unsafe fn advance(&mut self, body: Option<&mut Placed>, space: &mut Space<'_>) -> Result<bool> {
+    unsafe fn advance(&mut self, body: &mut Placed, space: &mut Space<'_>) -> Result<bool> {
         if let Some(owner) = self.prepare_backings.as_mut() {
             if !owner.poll(space)? {
                 return Ok(false);
@@ -1638,8 +1612,7 @@ impl<'c> Resources<'c> {
             }
             self.mapped += 1;
         }
-        let body = body.ok_or(Error::State)?;
-        if !self.appended { self.prepare_step(Some(&mut *body))?; }
+        if !self.appended { self.prepare_step(body)?; }
         body.step_pass()?;
         let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
         self.device = Some(device);
@@ -1735,7 +1708,7 @@ impl<'c> Resources<'c> {
         }
         Ok(())
     }
-    unsafe fn prepare_step(&mut self, body: Option<&mut Placed>) -> Result<()> {
+    unsafe fn prepare_step(&mut self, body: &mut Placed) -> Result<()> {
         self.fill_refs()?;
         let own = self.own();
         let maps: &'static [&'static Mapping] = core::slice::from_raw_parts(
@@ -1805,7 +1778,7 @@ impl<'c> Resources<'c> {
             None => zero(maps[own + 4].virtual_address(), self.kv_bytes),
         }
         let words = dma::encode_batch(
-            core::slice::from_raw_parts(self.copies, self.copy_count)
+            core::slice::from_raw_parts(self.copies, next)
                 .iter()
                 .copied(),
             false,
@@ -1815,25 +1788,14 @@ impl<'c> Resources<'c> {
             ),
         )
         .map_err(|_| Error::Invalid)?;
-        self.submit_copy(maps, words as u32, signal, body)
-    }
-    unsafe fn submit_copy(
-        &mut self,
-        maps: &'static [&'static Mapping],
-        words: u32,
-        signal: &'static UnsafeCell<u32>,
-        body: Option<&mut Placed>,
-    ) -> Result<()> {
-        let own = self.own();
         let key = Key {
             program: self.model.facts().key,
             segment: 0,
             bindings: self.id,
         };
-        let push = crate::memory::MemoryRegion::mapped(maps[own + 3], 0, u64::from(words) * 4)
+        let push = crate::memory::MemoryRegion::mapped(maps[own + 3], 0, words as u64 * 4)
             .map_err(|_| Error::Invalid)?;
         let submission = Submission::copy(key, push, signal, 1, maps);
-        let body = body.ok_or(Error::State)?;
         body.prepare_gpu(submission)?;
         let device = body.gpu_device();
         body.append_gpu_op(Node { device, op: Op::Gpu { program: key.program, segment: 0, bindings: key.bindings }, after: 0 })?;
@@ -2617,7 +2579,6 @@ mod mapping_pressure_tests {
                 local_bytes: 0,
                 local_extents: [0; LOCAL_EXTENTS],
                 local_count: 0,
-                copy_count: 0,
                 copy_capacity: 0,
                 backup: None,
                 state_phase: StatePhase::Active,
