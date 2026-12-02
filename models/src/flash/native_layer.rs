@@ -35,11 +35,8 @@ pub fn decode_layer(
     let mut hc = [Operand::default(); 5];
     writer.append(&Graph::parse(&bytes[..n])?, &[], &mut hc)?;
     let qsa = model.geometry().is_qsa(layer);
-    let n = if qsa {
-        decode_qsa(model, layer, &mut bytes)
-    } else {
-        decode_gdn(model, layer, self_commit, &mut bytes)
-    }?;
+    let index = if qsa { 9 + layer * 3 } else { 7 + layer * 3 + u32::from(self_commit) };
+    let n = graph_bytes(model, index, &mut bytes)?;
     let mut attention = [Operand::default(); 17];
     writer.append(
         &Graph::parse(&bytes[..n])?,

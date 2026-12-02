@@ -137,7 +137,7 @@ impl NativeWindowLayout {
             let used = match index {
                 0 => native_ple::decode_ple(model, bytes)?,
                 1 => Self::record_head(model, bytes)?,
-                _ => native_commit::decode_commit(model, bytes)?,
+                _ => arch::graph_bytes(model, 8 + model.geometry().layers * 5, bytes)?,
             };
             parsed.add(index).write(Graph::parse(&bytes[..used])?);
         }

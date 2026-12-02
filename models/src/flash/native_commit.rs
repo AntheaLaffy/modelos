@@ -409,9 +409,3 @@ impl Model<'_> {
 #[cfg(test)]
 #[path = "native_commit_tests.rs"]
 mod tests;
-
-/// The accepted-prefix graph: the owner fences every body/MTP producer before
-/// recording this suffix and publishes Versions only after it drains.
-pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> modelos_core::Result<usize> {
-    super::arch::graph_bytes(model, 8 + model.geometry().layers * 5, out)
-}

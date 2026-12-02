@@ -150,15 +150,6 @@ pub mod decode_gdn_buffer {
     pub const OUTPUT: u32 = 10;
 }
 
-/// The original native GDN sequence from actual mixed rows through the
-/// output projection. HC supplies GDN_MIXED; only the solo keep word is Live.
-/// The caller retains this layer's frame through verification Commit.
-pub fn decode_gdn(
-    model: &Model<'_>, layer: u32, self_commit: bool, out: &mut [u8],
-) -> Result<usize> {
-    graph_bytes(model, 7 + layer * 3 + u32::from(self_commit), out)
-}
-
 /// E-9's reusable prompt-region buffers. Their capacity is independent of
 /// an active batch's rows, including its final partial batch.
 pub mod draft_buffer {
@@ -225,12 +216,6 @@ pub mod decode_qsa_buffer {
     pub const GATED_INTERLEAVED: u32 = 15;
     pub const OUTPUT: u32 = 16;
 }
-/// Native QSA from the HC mixed rows through the original output projection.
-/// Only mixed rows and published Step/position planes are external operands.
-pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
-    graph_bytes(model, 9 + layer * 3, out)
-}
-
 /// A native head's frame, separate from the retained final residuals.
 pub mod decode_head_buffer {
     pub const LOW: u32 = 0;
