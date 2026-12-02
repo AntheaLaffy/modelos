@@ -2,7 +2,7 @@
 //! Qwen implementation of the OS runtime port in caller-retained storage.
 //! These states own the original binding/device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
-use super::{Binding, Native};
+use super::{read_cells, validate_cells, Binding, Native, RetainedRound};
 use modelos_core::{
     engine::policy::{
         batch::{PassDemand, PassLimit, ReadyRequest, TokenBudget},
@@ -79,7 +79,12 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         self.native().compiler.inputs.consumed(w)
     }
     fn committed_output(&self, w: Work) -> Result<Option<u32>> {
-        Ok(self.native().compiler.inputs.cached(w))
+        let inputs = &self.native().compiler.inputs;
+        Ok(if inputs.reservation(w).writer().is_some() || w.count != 1 {
+            None
+        } else {
+            inputs.speculation(w).cached(w.position, w.token)
+        })
     }
     fn release(&mut self, w: Work) -> Result<()> {
         self.native_mut().compiler.inputs.release(w)
@@ -292,7 +297,58 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     }
 
     fn retire(&mut self, proof: os_model::program::CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
-        self.native_mut().retire(proof, out)
+        let native = self.native_mut();
+        if matches!(native.retained, Some(RetainedRound::Mtp(_))) { return native.retire_mtp(proof, out); }
+        let Some(RetainedRound::Target { sampled, output }) = native.retained.as_ref() else { return Err(Error::State); };
+        let (sampled, output) = (*sampled, *output);
+        let (step_id, step_batch) = (proof.id(), proof.batch());
+        let publish = proof.succeeded();
+        let validation = if !publish {
+            Err(Error::State)
+        } else if sampled {
+            validate_cells(output, native.compiler.model.facts().vocab)
+        } else {
+            Ok(())
+        };
+        // GDN mutates its committed row in place. Append-only KV abort cannot
+        // roll that row back. Keep the same Program/writer/pins for recovery;
+        // do not expose the preceding Version or let a new round reuse it.
+        // A withdrawn preparation accepted no Op and changed no GDN bytes.
+        if native.compiler.model.hybrid() && proof.was_accepted() && validation.is_err() {
+            native.in_place_failed = true;
+            return Err(Error::Engine);
+        }
+        let state = if validation.is_ok() {
+            unsafe { native.compiler.inputs.commit_work(&proof, step_batch, &[]) }
+        } else {
+            native.compiler.inputs.assignments().iter()
+                .for_each(|a| unsafe { a.reservation().release_writer_after_fence() });
+            Ok(())
+        };
+        // An unknown publication/abort failure retains the actual Program,
+        // immutable Step and all pins for recovery; it cannot become idle.
+        if let Err(error) = state {
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            modelos_core::log::note(
+                b"ROLE_NATIVE_RETIRE commit_failed serial=",
+                &[(b"", step_id), (b" code=", error as u64)],
+            );
+            if native.compiler.model.hybrid() {
+                native.in_place_failed = true;
+            }
+            return Err(error);
+        }
+        let result = validation.map(|()| {
+            if sampled {
+                read_cells(output, out);
+            } else {
+                out.fill(0);
+            }
+        });
+        native.device.clear_prepared()?;
+        native.retained = None;
+        unsafe { native.compiler.inputs.clear_assignments() };
+        result
     }
     unsafe fn restore(
         &mut self,

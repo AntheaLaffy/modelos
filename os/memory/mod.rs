@@ -448,9 +448,13 @@ impl<const R: usize> Snapshot<R> {
             return Ok(false);
         }
         let taken = if ask.pieces {
-            state::kv::split(self, ask.bytes, ask.alignment, state::kv::KV_EXTENTS)
+            state::kv::split(
+                self, ask.bytes, ask.alignment, state::kv::KV_EXTENTS,
+                |snapshot, bytes| snapshot.take(bytes, ask.alignment),
+                |snapshot| Ok(snapshot.ranges.stats_aligned(ask.alignment).largest_free),
+            )
         } else {
-            state::kv::Free::take(self, ask.bytes, ask.alignment)
+            self.take(ask.bytes, ask.alignment)
         };
         match taken {
             Ok(()) => Ok(false),
@@ -458,8 +462,6 @@ impl<const R: usize> Snapshot<R> {
             Err(error) => Err(error),
         }
     }
-}
-impl<const R: usize> state::kv::Free for Snapshot<R> {
     fn take(&mut self, bytes: u64, alignment: u64) -> Result<()> {
         if self.records == 0 {
             return Err(Error::Capacity);
@@ -467,9 +469,6 @@ impl<const R: usize> state::kv::Free for Snapshot<R> {
         self.ranges.take(bytes, alignment, None)?;
         self.records -= 1;
         Ok(())
-    }
-    fn largest(&self, alignment: u64) -> Result<u64> {
-        Ok(self.ranges.stats_aligned(alignment).largest_free)
     }
 }
 

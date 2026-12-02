@@ -45,7 +45,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
     ];
     let model = Model::bind(NativeBinding::new(directory, &parts), &s).unwrap();
     let state_layout = state::Layout::for_tokens(model.schema(), 64).unwrap();
-    let layers: Vec<_> = (0..model.facts().layers)
+    let layers: Vec<_> = (0..model.schema().facts().layers)
         .map(|i| model.layer(i).unwrap())
         .collect();
     let mut code = Vec::new();
@@ -427,7 +427,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             assert!(copies.contains(&(
                 wave.scratch.get(B::Hidden).unwrap().address(),
                 target.address(),
-                3 * model.facts().hidden * 2,
+                3 * model.schema().facts().hidden * 2,
             )));
             for column in 0..3 {
                 let hidden = state_layout

@@ -848,7 +848,7 @@ unsafe fn bind_context<'a>(
             let m = qwen3_5::Model::bind_inline(binding).map_err(|_| Error::Invalid)?;
             let mtp = m.schema().mtp().map_err(|_| Error::Invalid)?.is_some();
             let architecture = m.architecture();
-            let facts = m.facts();
+            let facts = m.schema().facts();
             (
                 Live::Hybrid(m),
                 facts,

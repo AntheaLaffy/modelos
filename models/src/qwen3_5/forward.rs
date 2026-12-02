@@ -89,7 +89,7 @@ impl Wave<'_, '_> {
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
-        let f = m.facts();
+        let f = m.schema().facts();
         let table = m.compiled()?;
         let rows = s.rows();
         layers::fp4(m, s, &m.head()?, hidden, s.get(B::Logits)?, sink)?;
@@ -131,7 +131,7 @@ impl Wave<'_, '_> {
         let s = &self.scratch;
         let rows = s.rows();
         let table = m.compiled()?;
-        let f = m.facts();
+        let f = m.schema().facts();
         self.state_layout.initialize_rows(
             m.schema(),
             self.initialize_slots,
@@ -353,7 +353,7 @@ impl Wave<'_, '_> {
             sink(Command::Copy {
                 source: hidden.address(),
                 destination: target_rows.address(),
-                bytes: ((self.inputs.summary.rows * m.facts().hidden) * 2),
+                bytes: ((self.inputs.summary.rows * m.schema().facts().hidden) * 2),
             })?;
             let mut row = 0u32;
             for request in self.inputs.requests {

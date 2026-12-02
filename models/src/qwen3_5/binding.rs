@@ -133,9 +133,6 @@ impl<'a> Model<'a> {
     pub fn schema(&self) -> &Schema<'a> {
         &self.schema
     }
-    pub fn facts(&self) -> modelos_core::image::Header {
-        self.schema.facts()
-    }
     pub fn compiled(&self) -> Result<&super::specialization::Table<'a>> {
         self.compiled.as_ref().ok_or(Error::Unsupported)
     }

@@ -26,7 +26,7 @@ impl Model<'_> {
     /// Cover decode and full prompt recipes, including bounded matrix/head
     /// padding and conservative cold-state clears for every retained row.
     pub(crate) fn staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
-        let f = self.facts();
+        let f = self.schema().facts();
         let state = super::state::Layout::for_tokens(self.schema(), 1)?;
         let counts = state.layer_counts();
         let kernels = ((counts[1] as usize * 20 + ((counts[0] as usize) * 24)) + 6);
@@ -78,9 +78,9 @@ impl Model<'_> {
         let clears = clear_copies(super::workspace::Layout::maximum(self.schema())?.bytes())?;
         let copies = ((clears * 6) + 3);
         let draft = StagingLayout::for_launches(bank, kernels, kernels, copies)?;
-        let count = ((self.facts().batch as usize) * 2);
+        let count = ((self.schema().facts().batch as usize) * 2);
         let selects = (2 * super::state::Layout::for_tokens(self.schema(), 1)?.layer_counts()[0] as usize + 8)
-            * self.facts().batch as usize + 1;
+            * self.schema().facts().batch as usize + 1;
         let selection = StagingLayout::for_launches(bank, selects, selects, count)?;
         Ok(StagingLayout {
             descriptors: (target.descriptors + (draft.descriptors * count) + selection.descriptors),
@@ -189,7 +189,7 @@ impl<'image> Model<'image> {
         let layout = wave.scratch.layout();
         let facts = arch::facts(&layout);
         let graph = wave.model.architecture().with_facts(&facts).map_err(|_| Error::Invalid)?;
-        let layers = 0..wave.model.facts().layers;
+        let layers = 0..wave.model.schema().facts().layers;
         sequence.append(|sequence| {
             compose(&graph, wave, layers, mask, layout.rows(), wave.scratch.arena(), Error::from, |op, layer, _, o| {
                 wave.lower(op, layer, o, &mut |command| record(sequence, command, patch_state && op == "gated_delta"))

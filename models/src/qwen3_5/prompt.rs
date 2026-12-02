@@ -65,7 +65,7 @@ pub fn gather_head(
 ) -> Result<()> {
     let layout = scratch.layout();
     let sequences = tails.len() as u64;
-    let row = (model.facts().hidden as u64) * 2;
+    let row = (model.schema().facts().hidden as u64) * 2;
     let source = scratch.get(B::Hidden)?;
     let target = scratch.get(B::HeadHidden)?;
     for (i, tail) in tails.enumerate() {

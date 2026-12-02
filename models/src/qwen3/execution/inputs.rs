@@ -194,12 +194,6 @@ impl<'a> Inputs<'a> {
     pub(super) fn set_speculation(&self, w: Work, state: Speculation) {
         self.slots()[w.handle.slot as usize].speculation.set(state);
     }
-    pub(super) fn cached(&self, w: Work) -> Option<u32> {
-        if self.reservation(w).writer().is_some() || w.count != 1 {
-            return None;
-        }
-        self.speculation(w).cached(w.position, w.token)
-    }
     /// Stage a known decode input and its already fenced proposals into the
     /// Request's reserved token bank. Only Version.position exposes history.
     pub(super) fn stage_candidates(&self, w: Work, count: u32) {

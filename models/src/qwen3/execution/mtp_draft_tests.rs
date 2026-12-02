@@ -35,7 +35,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     let schema = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
     let model = qwen3_5::Model::bind(NativeBinding::new(directory, &parts), schema).unwrap();
     assert!(model.schema().mtp().unwrap().is_some());
-    let layers: Vec<_> = (0..model.facts().layers).map(|i| model.layer(i).unwrap()).collect();
+    let layers: Vec<_> = (0..model.schema().facts().layers).map(|i| model.layer(i).unwrap()).collect();
     let state_layout = qwen3_5::state::Layout::for_tokens(model.schema(), 512).unwrap();
     let backing = KvBacking::reserve(&mut owner.memory, Tier::Vram, state_layout.bytes(), 4096, 512, 1).unwrap();
     let mut pool = KvPool::<32>::from_backing(backing).unwrap();

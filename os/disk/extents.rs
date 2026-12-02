@@ -37,20 +37,14 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         extents: &'a [SourceExtent],
         capacity: u64,
     ) -> core::result::Result<Self, (Error, Q)> {
-        let admit = (|| {
-            for extent in extents {
-                if extent
-                    .physical
-                    .checked_add(extent.bytes)
-                    .is_none_or(|end| end > capacity)
-                {
-                    return Err(Error::Invalid);
-                }
+        for extent in extents {
+            if extent
+                .physical
+                .checked_add(extent.bytes)
+                .is_none_or(|end| end > capacity)
+            {
+                return Err((Error::Invalid, queue));
             }
-            Ok(())
-        })();
-        if let Err(error) = admit {
-            return Err((error, queue));
         }
         Ok(Self {
             queue,

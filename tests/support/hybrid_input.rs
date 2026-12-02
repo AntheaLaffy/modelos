@@ -89,7 +89,7 @@ pub fn walk_mask(
     compose(
         &graph,
         wave,
-        0..wave.model.facts().layers,
+        0..wave.model.schema().facts().layers,
         mask,
         layout.rows(),
         wave.scratch.arena(),

@@ -206,7 +206,7 @@ pub fn hybrid(model: &Model<'_>, layout: &Layout) -> Vec<u8> {
         w.stage(op, first, last, every, residues, segment, &operands)
             .unwrap();
     };
-    let layers = model.facts().layers;
+    let layers = model.schema().facts().layers;
     let last = layers - 1;
     stage("embedding", seg::COMMON, 0, 0, 0, 0);
     stage("input_norm", seg::COMMON, 0, last, 1, 1);

@@ -18,16 +18,6 @@ use core::cell::{Cell, UnsafeCell};
 /// The most physical extents one KV backing holds.
 pub const KV_EXTENTS: usize = 16;
 
-/// Free extents of one tier as KV bytes are split over them (`split`): the
-/// live ObjectMemory a reservation charges (`Charge`), or a room check's
-/// copy of it (`ObjectMemory::needs_room_for_asks` with `Ask::kv`).
-pub(crate) trait Free {
-    /// Take one extent of `bytes`; NoSpace when no free extent holds it.
-    fn take(&mut self, bytes: u64, alignment: u64) -> Result<()>;
-    /// The largest free extent at `alignment`.
-    fn largest(&self, alignment: u64) -> Result<u64>;
-}
-
 /// The one rule for where KV bytes go in a tier (quote 464): one extent of
 /// `bytes` when a free one holds it, else pieces, each the largest free
 /// aligned extent left, until `bytes` is covered within the nonzero `limit`.
@@ -35,8 +25,12 @@ pub(crate) trait Free {
 /// of a declared tail (`KvPool::place`) and the room check before a cold
 /// activation all take KV bytes by it, so the check counts what the
 /// reservation takes. On error, the caller returns any extents already taken.
-pub(crate) fn split(free: &mut impl Free, bytes: u64, alignment: u64, limit: usize) -> Result<()> {
-    match free.take(bytes, alignment) {
+pub(crate) fn split<T>(
+    free: &mut T, bytes: u64, alignment: u64, limit: usize,
+    mut take: impl FnMut(&mut T, u64) -> Result<()>,
+    largest: impl Fn(&T) -> Result<u64>,
+) -> Result<()> {
+    match take(free, bytes) {
         Err(Error::NoSpace) if limit > 1 => {}
         taken => return taken,
     }
@@ -46,58 +40,15 @@ pub(crate) fn split(free: &mut impl Free, bytes: u64, alignment: u64, limit: usi
         if count == limit {
             return Err(Error::NoSpace);
         }
-        let piece = left.min(free.largest(alignment)? & !(alignment - 1));
+        let piece = left.min(largest(free)? & !(alignment - 1));
         if piece == 0 {
             return Err(Error::NoSpace);
         }
-        free.take(piece, alignment)?;
+        take(free, piece)?;
         left -= piece;
         count += 1;
     }
     Ok(())
-}
-
-/// The live tier a reservation charges: each extent it takes is a KvBlock,
-/// kept in VA order.
-struct Charge<'m, const O: usize, const A: usize> {
-    memory: &'m mut ObjectMemory<O, A>,
-    tier: Tier,
-    kind: Kind,
-    extents: Option<Extents>,
-}
-impl<const O: usize, const A: usize> Free for Charge<'_, O, A> {
-    fn take(&mut self, bytes: u64, alignment: u64) -> Result<()> {
-        let id = self
-            .memory
-            .allocate(self.kind, self.tier, bytes, alignment)?;
-        let object = self.memory.get(id)?;
-        match self.extents.as_mut() {
-            Some(extents) => {
-                extents.objects[extents.count] = object;
-                extents.count += 1;
-            }
-            None => self.extents = Some(Extents::one(object)),
-        }
-        Ok(())
-    }
-    fn largest(&self, alignment: u64) -> Result<u64> {
-        self.memory.largest_free_aligned(self.tier, alignment)
-    }
-}
-impl<const O: usize, const A: usize> Charge<'_, O, A> {
-    /// The extents taken; on `result`'s error none: fresh, unpinned and
-    /// unmapped, nothing else saw them, so they go back at once.
-    fn finish(self, result: Result<()>) -> Result<Extents> {
-        match (result, self.extents) {
-            (Ok(()), Some(extents)) => Ok(extents),
-            (result, extents) => {
-                if let Some(mut extents) = extents {
-                    let _ = extents.free(self.memory);
-                }
-                Err(result.err().unwrap_or(Error::Invalid))
-            }
-        }
-    }
 }
 
 /// The KV's charged extents in the order they appear in its one VA range.
@@ -131,14 +82,42 @@ impl Extents {
         alignment: u64,
         limit: usize,
     ) -> Result<Self> {
-        let mut charge = Charge {
-            memory,
-            tier,
-            kind,
-            extents: None,
-        };
-        let result = split(&mut charge, bytes, alignment, limit);
-        charge.finish(result)
+        let mut extents = None;
+        let result = split(
+            memory, bytes, alignment, limit,
+            |memory, bytes| Self::take(&mut extents, memory, kind, tier, bytes, alignment),
+            |memory| memory.largest_free_aligned(tier, alignment),
+        );
+        Self::finish(extents, memory, result)
+    }
+    fn take<const O: usize, const A: usize>(
+        extents: &mut Option<Self>, memory: &mut ObjectMemory<O, A>,
+        kind: Kind, tier: Tier, bytes: u64, alignment: u64,
+    ) -> Result<()> {
+        let id = memory.allocate(kind, tier, bytes, alignment)?;
+        let object = memory.get(id)?;
+        match extents {
+            Some(extents) => {
+                extents.objects[extents.count] = object;
+                extents.count += 1;
+            }
+            None => *extents = Some(Self::one(object)),
+        }
+        Ok(())
+    }
+    /// A refused reservation returns every fresh, unpinned extent at once.
+    fn finish<const O: usize, const A: usize>(
+        extents: Option<Self>, memory: &mut ObjectMemory<O, A>, result: Result<()>,
+    ) -> Result<Self> {
+        match (result, extents) {
+            (Ok(()), Some(extents)) => Ok(extents),
+            (result, extents) => {
+                if let Some(mut extents) = extents {
+                    let _ = extents.free(memory);
+                }
+                Err(result.err().unwrap_or(Error::Invalid))
+            }
+        }
     }
     /// `reserve` in `first`, else in RAM, which stays directly
     /// GPU-addressable: the one fallback a KV that may leave VRAM takes.
@@ -295,18 +274,12 @@ impl KvBacking {
         tokens: u32,
         granule: u32,
     ) -> Result<Self> {
-        let mut charge = Charge {
-            memory,
-            tier: tiers[0],
-            kind: Kind::KvBlock,
-            extents: None,
-        };
+        let mut extents = None;
         let result = sizes.iter().zip(tiers).try_for_each(|(&bytes, &tier)| {
-            charge.tier = tier;
-            charge.take(bytes, alignment)
+            Extents::take(&mut extents, memory, Kind::KvBlock, tier, bytes, alignment)
         });
         Ok(Self {
-            extents: charge.finish(result)?,
+            extents: Extents::finish(extents, memory, result)?,
             tokens,
             granule,
         })

@@ -68,15 +68,15 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
     let metadata_cpu: Vec<_> = (0..metadata_layout.bytes()).map(|_| UnsafeCell::new(0)).collect();
     let metadata = unsafe { qwen3_5::metadata::Port::after_mapping(metadata_layout, whole(&metadata_map), &metadata_cpu, whole(&metadata_map), whole(&state)) };
     let workspace = owner.map(0x7000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
-    let layers: Vec<_> = (0..model.facts().layers).map(|i| model.layer(i).unwrap()).collect();
+    let layers: Vec<_> = (0..model.schema().facts().layers).map(|i| model.layer(i).unwrap()).collect();
     let rounds = unsafe { Rounds::after_mapping(&model, &layers, whole(&workspace), whole(&state), &metadata,
         65, qwen3_5::sampling::Device { compute_units: 132, max_threads_per_sm: 2048 }) }.unwrap();
-    let input_layout = super::super::InputsLayout::new(model.facts().sequence, model.facts().batch as usize).unwrap();
+    let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize).unwrap();
     let input_map = owner.map_in(Tier::Ram, 0xc000000000, input_layout.bytes as u64);
     let mut input_cpu = vec![0u64; input_layout.bytes.div_ceil(8)];
     let mut source = unsafe { memory::PoolSource::after_pool_init(&mut owner.memory, &mut pool) };
     let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&input_map), &mut input_cpu,
-        model.facts().sequence, model.facts().batch as usize, &mut source) }.unwrap();
+        model.schema().facts().sequence, model.schema().facts().batch as usize, &mut source) }.unwrap();
     let work = Work { handle: modelos_core::Handle { slot: 0 }, request: 1, position: 2, count: 1, token: 100 };
     inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 32).unwrap();
     inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });

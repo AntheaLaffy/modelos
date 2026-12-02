@@ -193,7 +193,7 @@ impl<'a> Flight<'a> {
     fn samples(&self, bank: usize, count: usize) -> Result<[u32; ROWS]> {
         let mut samples = [0; ROWS];
         let cells = &self.output[bank * ROWS..bank * ROWS + count];
-        validate_cells(cells, self.rounds.model.facts().vocab)?;
+        validate_cells(cells, self.rounds.model.schema().facts().vocab)?;
         read_cells(cells, &mut samples[..count]);
         Ok(samples)
     }
@@ -449,7 +449,7 @@ impl<'a> Native<'a> {
         if round.verify {
             let geometry = rounds.geometry();
             let cell = geometry.cell_bytes()[0];
-            for layer in 0..rounds.model.facts().layers {
+            for layer in 0..rounds.model.schema().facts().layers {
                 if rounds.model.schema().layer(layer).map_err(invalid)? != qwen3_5::image::Layer::GatedDelta { continue; }
                 let (conv, _) = geometry.gdn(rounds.model.schema(), layer, rounds.state).map_err(invalid)?;
                 let histories = geometry.convolution_histories(rounds.model.schema(), layer, rounds.state).map_err(invalid)?;

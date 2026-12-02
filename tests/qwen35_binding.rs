@@ -56,7 +56,7 @@ fn bind_all() {
         let mut full = 0;
         let mut shared_rope = None;
         let mut actual_norms = Vec::new();
-        for i in 0..model.facts().layers {
+        for i in 0..model.schema().facts().layers {
             let layer = model.layer(i).unwrap();
             for tensor in [&layer.input_norm, &layer.output_norm] {
                 actual_norms.push(
@@ -195,7 +195,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
         .count() as u32;
     assert_eq!(
         (
-            model.facts().layers,
+            model.schema().facts().layers,
             model.schema().count().unwrap(),
             model.compiled().unwrap().count()
         ),

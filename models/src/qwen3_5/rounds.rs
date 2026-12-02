@@ -63,7 +63,7 @@ impl<'a> Rounds<'a> {
         verification: Option<super::metadata::Verification<'_>>,
         draft: Option<(&[u32], u32)>,
     ) -> Result<Wave<'a, 'a>> {
-        let f = self.model.facts();
+        let f = self.model.schema().facts();
         let common = Metadata {
             work,
             decode_rows: if verification.is_some() || draft.is_some() {

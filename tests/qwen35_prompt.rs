@@ -163,7 +163,7 @@ fn exercise(record: bool, whole: bool) {
     // at this VA would leave its retired small-directory tail in the fixture.
     let maximum = Layout::for_prompt(model.schema(), 2048, 16, 47).unwrap();
     let workspace = owner.map(0x4000000000, maximum.bytes());
-    let layers: Vec<_> = (0..model.facts().layers)
+    let layers: Vec<_> = (0..model.schema().facts().layers)
         .map(|i| model.layer(i).unwrap())
         .collect();
     let mut code = Vec::new();
@@ -310,7 +310,7 @@ fn exercise(record: bool, whole: bool) {
         assert_eq!(head.rows(), if requests == 1 { 1 } else { 16 });
         assert_eq!(
             head.get(B::Logits).unwrap().bytes(),
-            head.rows() as u64 * model.facts().vocab as u64 * 2
+            head.rows() as u64 * model.schema().facts().vocab as u64 * 2
         );
         assert_eq!(
             scratch.get(B::PromptG).unwrap().bytes(),
@@ -542,8 +542,8 @@ fn exercise(record: bool, whole: bool) {
             let mut valid = vec![0; 1024];
             let (mut chunk, mut total) = (0, 0);
             let summary = attention_plan::Configuration {
-                query_heads: model.facts().query_heads,
-                kv_heads: model.facts().kv_heads,
+                query_heads: model.schema().facts().query_heads,
+                kv_heads: model.schema().facts().kv_heads,
                 query_tile: model.compiled().unwrap().attention(true).unwrap().1,
                 page_size: 1,
                 kv_chunk: None,
@@ -638,7 +638,7 @@ fn exercise(record: bool, whole: bool) {
                     copies+=1;if source>=full.scratch.get(B::Hidden).unwrap().address()&&source<full.scratch.get(B::Hidden).unwrap().address()+tokens as u64*10240&&destination>=full.scratch.get(B::HeadHidden).unwrap().address()&&destination<full.scratch.get(B::HeadHidden).unwrap().address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
                 },
                 Command::Kernel(k)=>{kernels+=1;match k.op{
-                    Op::PrefillAttention=>{attentions+=1;let entry=directory.program(k.program).unwrap();let name=std::str::from_utf8(entry.entry).unwrap();assert!(name.contains("MaskModeE1ELj64"));assert_eq!((k.block,k.shared),([32,4,1],98304));assert_eq!(k.grid,[summary.blocks,1,model.facts().kv_heads]);assert_eq!(u32::from_le_bytes(k.parameters[36..40].try_into().unwrap()),requests);assert_eq!(u32::from_le_bytes(k.parameters[360..364].try_into().unwrap()),tokens);assert_eq!(k.parameters[380],0);},
+                    Op::PrefillAttention=>{attentions+=1;let entry=directory.program(k.program).unwrap();let name=std::str::from_utf8(entry.entry).unwrap();assert!(name.contains("MaskModeE1ELj64"));assert_eq!((k.block,k.shared),([32,4,1],98304));assert_eq!(k.grid,[summary.blocks,1,model.schema().facts().kv_heads]);assert_eq!(u32::from_le_bytes(k.parameters[36..40].try_into().unwrap()),requests);assert_eq!(u32::from_le_bytes(k.parameters[360..364].try_into().unwrap()),tokens);assert_eq!(k.parameters[380],0);},
                     Op::KvStore=>{kv_stores+=1;assert_eq!(u32::from_le_bytes(k.parameters[80..84].try_into().unwrap()),tokens);},
                     Op::PrefillConvolution=>prefill_layers+=1,
                     Op::ResidualNorm=>{if u64::from_le_bytes(k.parameters[32..40].try_into().unwrap())==model.tensor(b"model.norm.weight").unwrap().range().address(){final_norm=true;}},
@@ -667,7 +667,7 @@ fn exercise(record: bool, whole: bool) {
             );
             assert_eq!(
                 tma_quantizers,
-                if model.fp4_tma(rows, model.facts().hidden).unwrap().is_some() {
+                if model.fp4_tma(rows, model.schema().facts().hidden).unwrap().is_some() {
                     128
                 } else {
                     0
@@ -778,7 +778,7 @@ fn exercise(record: bool, whole: bool) {
     assert_eq!(cleared, 13 * 10240);
     assert_eq!(
         head.get(B::Logits).unwrap().bytes(),
-        16 * model.facts().vocab as u64 * 2
+        16 * model.schema().facts().vocab as u64 * 2
     );
     println!("ragged_head rows=3/16 tails=64,65,192 cleared_bytes={cleared}; maximum_prompt_arena_bytes={}",maximum.bytes());
     drop(head);

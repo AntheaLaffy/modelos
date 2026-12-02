@@ -76,7 +76,7 @@ fn dump(kind: &str, output: &Path, rows: u32) {
         let built = graph::hybrid(&model, &layout);
         bytes[..built.len()].copy_from_slice(&built);
         let n = built.len();
-        let f = model.facts();
+        let f = model.schema().facts();
         (
             n,
             json!({"layers":f.layers,"hidden":f.hidden,"intermediate":f.intermediate,

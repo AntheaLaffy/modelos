@@ -391,63 +391,6 @@ impl<'a> Native<'a> {
         Ok(prepared_step)
     }
 
-    pub(crate) fn retire(
-        &mut self,
-        proof: modelos_core::model::program::CompletedStep<'_>,
-        out: &mut [u32],
-    ) -> Result<()> {
-        if matches!(self.retained, Some(RetainedRound::Mtp(_))) { return self.retire_mtp(proof, out); }
-        let Some(RetainedRound::Target { sampled, output }) = self.retained.as_ref() else { return Err(Error::State); };
-        let (sampled, output) = (*sampled, *output);
-        let (step_id, step_batch) = (proof.id(), proof.batch());
-        let publish = proof.succeeded();
-        let validation = if !publish {
-            Err(Error::State)
-        } else if sampled {
-            validate_cells(output, self.compiler.model.facts().vocab)
-        } else {
-            Ok(())
-        };
-        // GDN mutates its committed row in place. Append-only KV abort cannot
-        // roll that row back. Keep the same Program/writer/pins for recovery;
-        // do not expose the preceding Version or let a new round reuse it.
-        // A withdrawn preparation accepted no Op and changed no GDN bytes.
-        if self.compiler.model.hybrid() && proof.was_accepted() && validation.is_err() {
-            self.in_place_failed = true;
-            return Err(Error::Engine);
-        }
-        let state = if validation.is_ok() {
-            unsafe { self.compiler.inputs.commit_work(&proof, step_batch, &[]) }
-        } else {
-            self.compiler.inputs.assignments().iter()
-                .for_each(|a| unsafe { a.reservation().release_writer_after_fence() });
-            Ok(())
-        };
-        // An unknown publication/abort failure retains the actual Program,
-        // immutable Step and all pins for recovery; it cannot become idle.
-        if let Err(error) = state {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            modelos_core::log::note(
-                b"ROLE_NATIVE_RETIRE commit_failed serial=",
-                &[(b"", step_id), (b" code=", error as u64)],
-            );
-            if self.compiler.model.hybrid() {
-                self.in_place_failed = true;
-            }
-            return Err(error);
-        }
-        let result = validation.map(|()| {
-            if sampled {
-                read_cells(output, out);
-            } else {
-                out.fill(0);
-            }
-        });
-        self.device.clear_prepared()?;
-        self.retained = None;
-        unsafe { self.compiler.inputs.clear_assignments() };
-        result
-    }
     /// The idle owner's reservation and token sequence a checkpoint covers.
     fn checkpoint_inputs(
         &self,

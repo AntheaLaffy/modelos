@@ -32,7 +32,7 @@ pub(crate) fn validate(d: &NativeDirectory<'_>) -> Result<bool> {
 }
 
 fn frame_layout(m: &Model<'_>) -> Result<(Layout, usize)> {
-    let end = m.facts().layers as usize * size_of::<Layer<'_>>();
+    let end = m.schema().facts().layers as usize * size_of::<Layer<'_>>();
     let runtime = (end + align_of::<Option<RuntimeSlot<'_>>>() - 1)
         & !(align_of::<Option<RuntimeSlot<'_>>>() - 1);
     let layout = Layout::from_size_align(
@@ -52,7 +52,7 @@ pub(crate) struct Arguments<'a> {
 
 impl<'a> Model<'a> {
     pub(crate) fn state_layout(&self, tokens: u32) -> Result<port::StateLayout> {
-        let f = self.facts();
+        let f = self.schema().facts();
         let tokens = tokens.min(f.kv_slots.saturating_sub(1));
         let s = state::Layout::for_tokens(self.schema(), tokens).map_err(invalid)?;
         let metadata_bytes = metadata::Layout::for_model(self.schema(), tokens)
@@ -92,7 +92,7 @@ impl<'a> Model<'a> {
         {
             return Ok(None);
         }
-        let batch = self.facts().batch;
+        let batch = self.schema().facts().batch;
         let geometry = state::Layout::for_tokens(self.schema(), state.kv_tokens).map_err(invalid)?;
         let ports = crate::qwen3::execution::mtp::Flight::copy_ports(&geometry, batch as usize);
         let extra = crate::qwen3::execution::mtp::Flight::layout(mtp)?.bytes
@@ -127,7 +127,7 @@ impl<'a> Model<'a> {
             .map_err(invalid)?
             .kv_tokens();
         let (_, runtime) = frame_layout(self)?;
-        let count = self.facts().layers as usize;
+        let count = self.schema().facts().layers as usize;
         let layers = frame.as_mut_ptr().cast::<Layer<'a>>();
         for i in 0..count {
             layers.add(i).write(self.layer(i as u32).map_err(invalid)?);
