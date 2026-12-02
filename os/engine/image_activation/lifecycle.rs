@@ -119,30 +119,6 @@ impl Resident {
             && self.code.as_ref().is_none_or(|code| code.parked())
             && self.resources.as_ref().is_none_or(|resources| resources.parked_state())
     }
-    /// Retain the same original owners, without copying or reconstructing
-    /// them. Both formats retain their Body and Upload; graph aliases and
-    /// backing remain with the same residency.
-    pub(crate) fn new(
-        image: Activation,
-        body: Body,
-        upload: Option<Upload<'static>>,
-        code: Code<'static>,
-        resources: Resources<'static>,
-        acceptance: Acceptance,
-    ) -> Self {
-        let instance = body.instance();
-        let state_tokens = resources.kv_tokens();
-        Self {
-            body: Some(body),
-            upload,
-            code: Some(code),
-            resources: Some(resources),
-            acceptance: Some(acceptance),
-            unbound: false,
-            state_tokens,
-            ..Self::deferred(image, 0, instance, 0, 0)
-        }
-    }
     /// Start an owner over its original Image, with no stage or channel.
     /// A pressure eviction supplies the RAM held for its wake; a quiet
     /// admission suspension fills in the stages it already owns.
@@ -918,36 +894,6 @@ impl Retained {
             );
         }
     }
-    /// Hold an Image whose activation or wake stopped as a fully evicted
-    /// one: the stages it took retire in its own passes (`evict_ram`), its
-    /// channel and grown capacity stay for its wake, and `need` is the RAM
-    /// held back for that wake (`write_holds`). A failed or refused wake
-    /// keeps the partial stages it built.
-    /// `reserve` came first, so this cannot fail.
-    pub(crate) fn keep(
-        &mut self,
-        image: Activation,
-        source: u64,
-        instance: u64,
-        need: u64,
-        next: u64,
-        stages: (Option<Body>, Option<Upload<'static>>, Option<Code<'static>>),
-        channel: Option<crate::gpu::device::channels::Taken<'static>>,
-        growth: Option<ReservedState>,
-        tokens: u32,
-    ) {
-        let mut owner = Resident::deferred(image, source, instance, need, next);
-        let (body, upload, code) = stages;
-        owner.down = (body.is_some() || upload.is_some() || code.is_some()).then_some(Down::Evicting);
-        owner.body = body;
-        owner.upload = upload;
-        owner.code = code;
-        owner.channel = channel;
-        owner.growth = growth;
-        owner.state_tokens = tokens;
-        self.waking.retain(|&(id, _)| id != instance);
-        self.slots.push(owner);
-    }
     /// A wake the RAM budget refused (`policy::budget::admit_ram`: its need
     /// is past the free RAM and nothing is reclaimable): its resident
     /// placement is withdrawn and the Instance stays here, Retained and
@@ -989,10 +935,6 @@ impl Retained {
             ],
         );
         true
-    }
-    /// Reserve the retained slot before releasing any pipeline handle.
-    pub(crate) fn reserve(&mut self) -> Result<()> {
-        self.slots.try_reserve(1).map_err(|_| Error::Capacity)
     }
     /// The VRAM share table (experiments.md RQ1, `policy::budget::divide`):
     /// the device's VRAM divided among the Instances whose state is active

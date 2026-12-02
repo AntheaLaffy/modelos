@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Quiet activation owners awaiting physical room, within the one Retained owner.
 use super::{Owner, Stage};
-use crate::engine::image_activation::lifecycle::Resident;
 use crate::{
     memory::{Ask, Tier},
     Error, Result,
@@ -147,55 +146,8 @@ impl Owner {
             !body.banks.is_empty() && !body.banks.residency.as_ref()
                 .is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok()))
         })) { return Ok(false); }
-        let Some(Ok(image)) = self.native_image.as_ref() else {
-            return Ok(false);
-        };
-        let instance = image.instance().ok_or(Error::State)?;
-        let source = self.current_source.ok_or(Error::State)?;
-        let retained = self.retained_activations.as_mut().ok_or(Error::State)?;
-        retained.reserve()?;
-        let initial = self.restoring.is_none();
-        if !initial {
-            crate::engine::owner::registry::get(instance)?.state = crate::InstanceState::Retained;
-        }
-        let pause = Suspension {
-            stage,
-            initial,
-            operation: self.runtime_operation.take(),
-            stages: self.stages,
-            began: self.began.take(),
-            room,
-        };
-        let Some(Ok(image)) = self.native_image.take() else {
-            unreachable!()
-        };
-        let body = self.body.take().and_then(|r| r.ok());
-        let wake = Resident {
-            channel: self.restore_channel.take(),
-            request: self.restoring.unwrap_or(crate::step::PlacementRequest {
-                ticket: 0,
-                resident: true,
-            }),
-            next: self.next_activation_step,
-            state_tokens: self.restore_tokens,
-            growth: self.restore_growth.take(),
-            body,
-            upload: self.native_upload.take().and_then(|r| r.ok()),
-            code: self.native_code.take().and_then(|r| r.ok()),
-            resources: self.native_resources.take().and_then(|r| r.ok()),
-            suspended: Some(pause),
-            ..Resident::deferred(image, source, instance, 0, self.next_activation_step)
-        };
-        let retained = self.retained_activations.as_mut().unwrap();
-        retained.waking.retain(|&(id, _)| id != instance);
-        retained.slots.push(wake);
-        self.restoring = None;
-        self.current_source = None;
-        self.restore_failed = false;
-        self.reset_image_stages();
-        if initial && !self.native_catalogue_done {
-            self.start_next_image(self.next_activation_step + 1)?;
-        }
+        if !matches!(self.native_image, Some(Ok(_))) { return Ok(false); }
+        self.retain_stages(Some((room, stage)))?;
         Ok(true)
     }
 
