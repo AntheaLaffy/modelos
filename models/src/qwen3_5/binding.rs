@@ -75,7 +75,11 @@ pub struct Model<'a> {
     graph: modelos_core::model::graph::Graph<'a>,
 }
 
-fn suffix(base: &str, end: &str) -> Result<Name> {
+fn part<'a>(
+    get: &mut impl FnMut(&str) -> Result<Tensor<'a>>,
+    base: &str,
+    end: &str,
+) -> Result<Tensor<'a>> {
     let mut n = Name {
         data: [0; 96],
         used: 0,
@@ -83,7 +87,7 @@ fn suffix(base: &str, end: &str) -> Result<Name> {
     n.write_str(base)
         .and_then(|_| n.write_str(end))
         .map_err(|_| Error::Bounds)?;
-    Ok(n)
+    get(core::str::from_utf8(&n.data[..n.used]).map_err(|_| Error::Invalid)?)
 }
 impl<'a> Model<'a> {
     /// Activation needs no CPU alias to a GPU tensor bank. The same Image
@@ -129,11 +133,11 @@ impl<'a> Model<'a> {
     pub fn schema(&self) -> &Schema<'a> {
         &self.schema
     }
-    pub fn compiled(&self) -> Result<&super::specialization::Table<'a>> {
-        self.compiled.as_ref().ok_or(Error::Unsupported)
-    }
     pub fn facts(&self) -> modelos_core::image::Header {
         self.schema.facts()
+    }
+    pub fn compiled(&self) -> Result<&super::specialization::Table<'a>> {
+        self.compiled.as_ref().ok_or(Error::Unsupported)
     }
     pub fn tensor(&self, name: &[u8]) -> Result<Tensor<'a>> {
         let view = self.schema.named(name)?;
@@ -145,10 +149,7 @@ impl<'a> Model<'a> {
         get: &mut impl FnMut(&str) -> Result<Tensor<'a>>,
         base: &str,
     ) -> Result<Nvfp4<'a>> {
-        let mut t = |end| {
-            let n = suffix(base, end)?;
-            get(core::str::from_utf8(&n.data[..n.used]).map_err(|_| Error::Invalid)?)
-        };
+        let mut t = |end| part(get, base, end);
         Ok(Nvfp4 {
             weight: t(".weight")?,
             weight_scale: t(".weight_scale_interleaved")?,
@@ -161,10 +162,7 @@ impl<'a> Model<'a> {
         get: &mut impl FnMut(&str) -> Result<Tensor<'a>>,
         base: &str,
     ) -> Result<Fp8<'a>> {
-        let mut t = |end| {
-            let n = suffix(base, end)?;
-            get(core::str::from_utf8(&n.data[..n.used]).map_err(|_| Error::Invalid)?)
-        };
+        let mut t = |end| part(get, base, end);
         Ok(Fp8 {
             weight: t(".weight")?,
             input_scale: t(".input_scale")?,
