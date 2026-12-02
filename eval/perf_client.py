@@ -31,7 +31,6 @@ def flush_cache(base, endpoint, headers):
 
 
 job = Path(sys.argv[1])
-cfg = json.loads((job / "job.json").read_text())
 result = dict(pass_=False, closed_loops=[], open_loops=[])
 
 
@@ -45,6 +44,15 @@ try:
     os.sched_setaffinity(0, {20, 21, 22, 23})
     from sglang.benchmark import one_batch_server as harness
 
+    import torch
+
+    save(
+        job / "client-ready.json",
+        dict(torch=torch.__version__, client_initialized=True),
+    )
+    while not (job / "client-start.json").exists():
+        time.sleep(0.1)
+    cfg = json.loads((job / "job.json").read_text())
     # The harness flushes the cache itself, with requests.post and no headers.
     # An engine that authenticates every endpoint (Strata) answers 401 there,
     # so the scene's auth headers become the process-wide default for this
@@ -60,14 +68,6 @@ try:
         # and /slots only) answers 404; the scene says it has none.
         import sglang.benchmark.one_batch_server as _obs
         _obs._flush_cache_with_retry = lambda *a, **k: None
-    import torch
-
-    save(
-        job / "client-ready.json",
-        dict(torch=torch.__version__, client_initialized=True),
-    )
-    while not (job / "client-start.json").exists():
-        time.sleep(0.1)
     activation = json.loads((job / "client-start.json").read_text())
     base = activation["base"]
     # The frozen pre-UEFI control keeps its pinned payload and production

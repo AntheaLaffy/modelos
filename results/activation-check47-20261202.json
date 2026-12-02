@@ -1,0 +1,192 @@
+{
+  "checks": [
+    {
+      "check": 46,
+      "commit": "1e1b78cee7f637c945c39a04b1531249e68897cd",
+      "job": "/workspaces/modelos/jobs/bench-activation-modelos-qwen-1796227860650855459",
+      "pass_": true,
+      "error": null,
+      "timestamps": {
+        "submission": 1796227875.9666796,
+        "activation": 1796227883.9059894,
+        "profile_start": 1796227883.908886,
+        "closed": 1796227891.7367406,
+        "cost": 1796227895.6839275,
+        "profile": 1796227895.6863067,
+        "perf_done": 1796227898.8388264,
+        "done": 1796227899.4105241,
+        "client_ready": 1796227889.7754781,
+        "client_start": 1796227889.8337493,
+        "client_done": 1796227889.90389,
+        "run_start": 1796227876.3051724,
+        "scene_id_time": 1796227860.6508555
+      },
+      "elapsed_s": {
+        "submission": 15.315824031829834,
+        "run_to_ready": 7.600816965103149,
+        "profile_to_client_ready": 5.866592168807983,
+        "closed_client_traffic": 0.07014060020446777,
+        "client_done_to_closed": 1.832850694656372,
+        "closed_to_activation_samples_done": 3.9471869468688965,
+        "profile_to_perf_done": 3.152519702911377,
+        "run_total": 23.10535168647766
+      },
+      "samples": [
+        {
+          "sample": 0,
+          "deactivate_to_inactive_ns": 5340308,
+          "activate_to_ready_ns": 490951835,
+          "exact_streams": 1,
+          "end": 1796227892.234354
+        },
+        {
+          "sample": 1,
+          "deactivate_to_inactive_ns": 4275258,
+          "activate_to_ready_ns": 487050907,
+          "exact_streams": 1,
+          "end": 1796227892.994922
+        },
+        {
+          "sample": 2,
+          "deactivate_to_inactive_ns": 4618761,
+          "activate_to_ready_ns": 488899284,
+          "exact_streams": 1,
+          "end": 1796227893.7497385
+        },
+        {
+          "sample": 3,
+          "deactivate_to_inactive_ns": 4866972,
+          "activate_to_ready_ns": 648293901,
+          "exact_streams": 1,
+          "end": 1796227894.6637647
+        },
+        {
+          "sample": 4,
+          "deactivate_to_inactive_ns": 4243610,
+          "activate_to_ready_ns": 486678005,
+          "exact_streams": 1,
+          "end": 1796227895.4244196
+        }
+      ],
+      "closed_pass": true,
+      "closed_latency_s": 0.008815913053695112,
+      "ap_parked_count": 19,
+      "boot_parked_guest_ns": 2096284961,
+      "serve_ready_guest_ns": 4636264592,
+      "launcher_times": {
+        "start_ns": 1796227876356151945,
+        "qemu_start_monotonic_ns": 337045278888730,
+        "guest_resume_monotonic_ns": 337048745419845,
+        "end_ns": 1796227898838360238
+      }
+    },
+    {
+      "check": 47,
+      "commit": "4539759db9b9e69952420dd7360bc51042b0e628",
+      "job": "/workspaces/modelos/jobs/bench-activation-modelos-qwen-1796231472600066696",
+      "pass_": false,
+      "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+      "timestamps": {
+        "submission": 1796231492.3771732,
+        "activation": 1796231503.9870837,
+        "profile_start": 1796231503.9888678,
+        "closed": 1796231526.1689334,
+        "cost": 1796231530.7032435,
+        "profile": 1796231530.7054024,
+        "perf_done": 1796231532.5969937,
+        "done": 1796231535.63316,
+        "client_ready": 1796231523.298772,
+        "client_start": 1796231523.3653486,
+        "client_done": 1796231523.4641461,
+        "run_start": 1796231492.720743,
+        "scene_id_time": 1796231472.600067
+      },
+      "elapsed_s": {
+        "submission": 19.777106285095215,
+        "run_to_ready": 11.266340732574463,
+        "profile_to_client_ready": 19.30990433692932,
+        "closed_client_traffic": 0.09879755973815918,
+        "client_done_to_closed": 2.704787254333496,
+        "closed_to_activation_samples_done": 4.5343101024627686,
+        "profile_to_perf_done": 1.8915913105010986,
+        "run_total": 42.91241717338562
+      },
+      "samples": [
+        {
+          "sample": 0,
+          "deactivate_to_inactive_ns": 4626325,
+          "activate_to_ready_ns": 807311482,
+          "exact_streams": 1,
+          "end": 1796231526.982516
+        },
+        {
+          "sample": 1,
+          "deactivate_to_inactive_ns": 4210782,
+          "activate_to_ready_ns": 516783476,
+          "exact_streams": 1,
+          "end": 1796231527.7907927
+        },
+        {
+          "sample": 2,
+          "deactivate_to_inactive_ns": 4338670,
+          "activate_to_ready_ns": 520798645,
+          "exact_streams": 1,
+          "end": 1796231528.604335
+        },
+        {
+          "sample": 3,
+          "deactivate_to_inactive_ns": 4973558,
+          "activate_to_ready_ns": 759434090,
+          "exact_streams": 1,
+          "end": 1796231529.6382186
+        },
+        {
+          "sample": 4,
+          "deactivate_to_inactive_ns": 5083827,
+          "activate_to_ready_ns": 523109363,
+          "exact_streams": 1,
+          "end": 1796231530.4356968
+        }
+      ],
+      "closed_pass": true,
+      "closed_latency_s": 0.042754628986585885,
+      "ap_parked_count": 19,
+      "boot_parked_guest_ns": 5375271587,
+      "serve_ready_guest_ns": 8084680199,
+      "launcher_times": {
+        "start_ns": 1796231492775044432,
+        "qemu_start_monotonic_ns": 340661700532007,
+        "guest_resume_monotonic_ns": 340665964199015
+      }
+    }
+  ],
+  "boundary": "Existing receipts only. client-ready and client-done times use original file mtimes; other host times are receipt fields. Guest timestamps use their own clock. No device was started.",
+  "unverified": "The cause of the longer upstream import duration, guest startup and closed child exit is unverified. No device improvement is claimed.",
+  "finding": {
+    "signal": "check47 confirmation.8rLu0oWH/activation-modelos-qwen.log: 17:12:12 run20: 60 s reached, SIGTERM perf.py 2481064",
+    "location": "After closed batch, five disk activations and profile.json; during guest teardown. No end_ns was saved to the check47 launcher receipt.",
+    "dominant_added_interval": "profile-start to client-ready: 5.866592 s at check46, 19.309904 s at check47. This interval is upstream Python client initialization before any closed request.",
+    "activation_interval": "closed.json to activation-cost.json: 3.947187 s at check46, 4.534310 s at check47. All five exact_streams=1.",
+    "ap_marker": "ROLE_AP parked is processor::start_aps startup, not model park. The configured storage=disk uses unload/load, not retained park/wake.",
+    "commit_review": {
+      "2f6596259": "In check47. Removes repeated event compaction/clearing. All closed and activation traffic completed; no evidence attributes the upstream initialization delay to it.",
+      "a50a6ad17": "Not an ancestor of check47; cannot explain this check.",
+      "6f38da0c1": "Not an ancestor of check47; cannot explain this check.",
+      "5a36416a8": "In check47. Documentation only.",
+      "other_changes": "59fe453be changes no-demand growth stats; 10a8431c0 changes allocator stats; 348cd2455 changes single-view producer cursor; 17f00c860 changes empty notification reads. No measured per-change causal attribution."
+    },
+    "fix": "Start the same owned upstream client alongside guest boot. Read final job config and Instance URL only after client-start; release no traffic before both client and guest are ready. Close client subtree before guest resources. Existing receipts and logs are retained in client-before-* directories rather than reused or deleted.",
+    "limits": "Longer initialization/guest startup/child-exit causes remain 未核实. Teardown was interrupted; no teardown duration for check47 is claimed. No device was started; no benchmark settings changed; no device improvement claimed."
+  },
+  "verification": {
+    "baseline": "21 focused Python tests passed before edits",
+    "after": "41 focused Python tests passed, including the original 21 tests, a production-client final-config test, ordinary/scene startup, boot failure, SIGTERM and process reaping. Prior receipts retained byte for byte in the test.",
+    "production_delta": {
+      "rust": 0,
+      "python": -9,
+      "tests_excluded": true
+    },
+    "compilation_logs": "/workspaces/.agent-state/coordinator/pod-agents/fix-activation/verification/"
+  },
+  "implementation_base": "e96e3d189e3c53c75699eb54ad53d60901973b17"
+}

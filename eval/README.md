@@ -34,7 +34,10 @@ The device-check and CI path is `modelos bench run` → `modelos test perf` →
 the GPU lease; the caller can send it SIGTERM to retain its measurement and
 tear down the guest. Ordinary performance jobs and a scene's closed batch use
 the same client initialization, start receipt, completion and process-group
-cleanup. A client initialized before boot is reaped before its guest exits.
+cleanup. Client imports run alongside guest boot; the selected Instance route
+is read after initialization and readiness, before traffic starts. The client
+is reaped before its guest exits. Existing client receipts and logs move to
+`client-before-*/` before a new client starts.
 For `--mode native-request`, `--reference` and `--case` select existing cases
 from the unchanged model reference. Repeat `--case` and use `--requests N` to
 cycle them over N independent connected clients on the SAME guest. The default

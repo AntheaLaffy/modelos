@@ -12,7 +12,8 @@ from unittest.mock import patch
 def _stub_client(path, body):
     """A stand-in for perf_client.py that exercises the helper's own ordering."""
     path.write_text("import json,sys,time\nfrom pathlib import Path\n"
-                    "job=Path(sys.argv[1])\n(job/'client-ready.json').write_text('{}')\n" + body)
+                    "job=Path(sys.argv[1])\n(job/'client-ready.json').write_text('{}')\n"
+                    "while not (job/'client-start.json').exists(): time.sleep(.01)\n" + body)
 
 
 class _Reply:
@@ -243,9 +244,9 @@ class SceneCopyRoutes(unittest.TestCase):
                        closed_shapes=[['128/128', 16]], closed_repeats=5,
                        ready_timeout_s=10,
                        scene=dict(model='Qwen3-0.6B', closed_model='qwen3-8b-half'))
-            with patch.object(urllib.request, 'urlopen', lambda *a, **k: _Reply()):
+            with perf._batch_client(job, cfg, 'closed.log', client=client) as child:
                 perf.closed_loop(job, {}, cfg, _Guest(job), {'qwen3-8b-half': 2},
-                                 'http://guest:8000', client=client)
+                                 'http://guest:8000', child)
             written = json.loads((job / 'job.json').read_text())
             self.assertEqual(written['closed_shapes'], [['128/128', 16]])
             self.assertEqual(written['closed_repeats'], 5)
@@ -259,10 +260,10 @@ class SceneCopyRoutes(unittest.TestCase):
             cfg = dict(python=sys.executable, corpus='bench/corpora/qwen3-8b-closed.jsonl',
                        closed_shapes=[['128/128', 16]], scene=dict(closed_model='qwen3-8b-half'))
             with self.assertRaisesRegex(ValueError, 'not an Instance this scene activated'):
-                perf.closed_loop(Path(directory), {}, cfg, None, {'qwen3-0.6b-half': 1}, 'http://guest:8000')
+                perf.closed_loop(Path(directory), {}, cfg, None, {'qwen3-0.6b-half': 1}, 'http://guest:8000', None)
             # Nothing activated at all is a different, earlier error.
             with self.assertRaisesRegex(ValueError, 'needs the Instance'):
-                perf.closed_loop(Path(directory), {}, cfg, None, {}, 'http://guest:8000')
+                perf.closed_loop(Path(directory), {}, cfg, None, {}, 'http://guest:8000', None)
 
     def test_the_standard_closed_corpus_holds_the_original_sixteen_inputs(self):
         # The measurement only compares with the standard B16 numbers if it uses the same sixteen inputs
@@ -308,9 +309,9 @@ class SceneCopyRoutes(unittest.TestCase):
                        ready_timeout_s=10,
                        scene=dict(model='Qwen3-0.6B', closed_model='qwen3-8b-half',
                                   model_names={'qwen3-8b-half': 'Qwen3-8B'}))
-            with patch.object(urllib.request, 'urlopen', lambda *a, **k: _Reply()):
+            with perf._batch_client(job, cfg, 'closed.log', client=client) as child:
                 result = perf.closed_loop(job, {}, cfg, _Guest(job), {'qwen3-8b-half': 2},
-                                          'http://guest:8000', client=client)
+                                          'http://guest:8000', child)
             self.assertTrue(result['pass_'])
             written = json.loads((job / 'job.json').read_text())
             self.assertEqual(written['open_rates'], [])
@@ -339,10 +340,10 @@ class SceneCopyRoutes(unittest.TestCase):
             cfg = dict(python=sys.executable, corpus='bench/corpora/qwen3-8b-closed.jsonl',
                        closed_shapes=[['128/128', 16]], closed_repeats=5, ready_timeout_s=10,
                        scene=dict(model='Qwen3-0.6B', closed_model='qwen3-8b-half'))
-            with patch.object(urllib.request, 'urlopen', lambda *a, **k: _Reply()):
+            with perf._batch_client(job, cfg, 'closed.log', client=client) as child:
                 with self.assertRaisesRegex(RuntimeError, 'Benchmark client exited3'):
                     perf.closed_loop(job, {}, cfg, _Guest(job), {'qwen3-8b-half': 2},
-                                     'http://guest:8000', client=client)
+                                     'http://guest:8000', child)
             self.assertFalse((job / 'client-done.json').exists(),
                              'the stale result must be cleared before the child runs')
 

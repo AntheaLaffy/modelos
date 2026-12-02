@@ -454,23 +454,31 @@ def _model_routes(base, cases, cfg, models=()):
 
 
 @contextmanager
-def _batch_client(job, cfg, log_name, client=None, init_timeout=120):
-    """Initialize the upstream client used by ordinary and scene batches."""
+def _batch_client(job, cfg, log_name, client=None):
+    """Start the owned upstream client while its guest boots."""
+    previous = job / ('client-before-%d' % time.time_ns())
+    for name in ('client-ready.json', 'client-start.json', 'client-done.json', log_name):
+        path = job / name
+        if path.exists():
+            previous.mkdir(exist_ok=True)
+            path.rename(previous / name)
     save(job / 'job.json', cfg)
     chosen = Path(client) if client else Path(__file__).with_name('perf_client.py')
     with (job / log_name).open('w') as log, client_group(
             [cfg['python'], str(chosen), str(job)], stdout=log, stderr=subprocess.STDOUT,
             env=dict(os.environ)) as child:
-        deadline = time.monotonic() + init_timeout
-        while not (job / 'client-ready.json').exists():
-            if child.poll() is not None or time.monotonic() > deadline:
-                raise RuntimeError('Benchmark client failed initialization; see ' + log_name)
-            time.sleep(.1)
         yield child
 
 
-def _client_result(job, vm, base, model, child, log_name, process_start=None):
-    """Release an initialized client and collect its result on the live guest."""
+def _client_result(job, vm, base, model, child, log_name, process_start=None, init_timeout=120):
+    """Wait for both owners before releasing any measured traffic."""
+    deadline = time.monotonic() + init_timeout
+    while not (job / 'client-ready.json').exists():
+        if child.poll() is not None or time.monotonic() > deadline:
+            raise RuntimeError('Benchmark client failed initialization; see ' + log_name)
+        if vm.poll() is not None:
+            raise RuntimeError('Guest exited during perf client initialization')
+        time.sleep(.1)
     save(job / 'client-start.json', dict(
         base=base, served_model=model,
         qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
@@ -503,7 +511,7 @@ def _scene_client(command, vm, log):
                 pass
 
 
-def closed_loop(job, inputs, cfg, vm, instance_of, base, served_names=None, client=None, control=None):
+def closed_loop(job, inputs, cfg, vm, instance_of, base, child, served_names=None, control=None):
     """The standard closed batch, five repeats, routed to the Instance a scene selected.
 
     `perf_client.py` is the client the standard closed measurements already use: it reads `closed_shapes`
@@ -552,27 +560,8 @@ def closed_loop(job, inputs, cfg, vm, instance_of, base, served_names=None, clie
                    open_rates=[], open_shapes=[])
     # The standard client reads `job.json`; this job runs one closed batch, so the closed configuration
     # replaces the replay configuration the scene wrote.
-    # A stale result from an earlier attempt would pass a child that exited nonzero, so the result file
-    # must be written by THIS child. a lane Turn90: the Popen child also outlived a readiness or guest
-    # exception and kept running. `client_group` stops the whole group in its `finally`, so neither can
-    # happen, and the log is still retained.
-    done = job / 'client-done.json'
-    done.unlink(missing_ok=True)
-    with client_affinity(), _batch_client(job, current, 'closed.log', client, 180) as child:
-        # The client waits for this receipt before issuing anything, so a helper that never writes it
-        # hangs the run with no error (measured: job ...1794629599045049751). Same fields the ordinary
-        # adapter writes (perf.py:680) and the same readiness check.
-        deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
-        while True:
-            try:
-                with urllib.request.urlopen(urllib.request.Request(base + '/modelos/control/stats'), timeout=5) as reply:
-                    if reply.status == 200:
-                        break
-            except (OSError, ValueError):
-                if vm.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError('Closed client readiness failed; see closed.log')
-            time.sleep(.2)
-        result = _client_result(job, vm, base, served, child, 'closed.log')
+    save(job / 'job.json', current)
+    result = _client_result(job, vm, base, served, child, 'closed.log', init_timeout=180)
     save(job / 'closed.json', dict(model=model, instance=instance, served_model=served, result=result))
     return result
 
@@ -593,322 +582,324 @@ def scene(job, inputs, cfg):
     from eval.scene_prefix import cache_disks, probe as prefix_probe
     prefix_function = cfg.get('prefix_function')
     writable_disks = cache_disks(job, prefix_function)
-    with launch(['qemu-system-x86_64'], job / 'guest',
-            profile=cfg.get('profile', 'small'), timing_disk=disk,
-            firmware_disk=disk, nvme=True, lock_held=True,
-            role_memory_mib=requested_role_memory(inputs['build']),
-            data_disks=[entry['path'] for entry in data_disks],
-            writable_disks=writable_disks) as vm, closing(
-                http.client.HTTPConnection(vm.host, cfg.get('port', 8000), timeout=30)) as connection:
-        def control(method, path):
-            try:
+    closed_batch = bool(cfg.get('closed_shapes'))
+    with ExitStack() as clients:
+        child = clients.enter_context(_batch_client(job, cfg, 'closed.log')) if closed_batch else None
+        with launch(['qemu-system-x86_64'], job / 'guest',
+                profile=cfg.get('profile', 'small'), timing_disk=disk,
+                firmware_disk=disk, nvme=True, lock_held=True,
+                role_memory_mib=requested_role_memory(inputs['build']),
+                data_disks=[entry['path'] for entry in data_disks],
+                writable_disks=writable_disks) as vm, clients, closing(
+                    http.client.HTTPConnection(vm.host, cfg.get('port', 8000), timeout=30)) as connection:
+            def control(method, path):
                 try:
-                    connection.request(method, path, body=b'')
-                    response = connection.getresponse(); data = response.read()
-                except (ConnectionResetError, BrokenPipeError, http.client.RemoteDisconnected):
-                    # The owner closes a keep-alive idle for 30 s, as a long
-                    # measured scene leaves this one; open a new connection.
-                    connection.close()
-                    connection.request(method, path, body=b'')
-                    response = connection.getresponse(); data = response.read()
-                if response.status not in (200, 202):
-                    raise RuntimeError('%s %s returned%d: %s' % (method, path, response.status, data.decode(errors='replace')))
-                return json.loads(data)
-            except OSError as error:
-                # The owner answers every control request from its one loop, so a
-                # silent owner is a stopped loop: three CPU states a second apart
-                # show where every vCPU is (RQ1 count-16 window300 stopped in setup
-                # twice, bench-rq1-count-16-modelos-window300-1795903065024024479).
-                states = []
-                for _ in range(3):
                     try:
-                        states.append(vm.qmp('human-monitor-command', {'command-line': 'info registers -a'}))
-                    except Exception as qmp_error:
-                        states.append({'qmp_error': repr(qmp_error)})
-                    time.sleep(1)
-                (vm.run_dir / 'control-timeout-registers.json').write_text(json.dumps(states))
-                raise RuntimeError('Scene control %s %s failed: %r' % (method, path, error)) from error
+                        connection.request(method, path, body=b'')
+                        response = connection.getresponse(); data = response.read()
+                    except (ConnectionResetError, BrokenPipeError, http.client.RemoteDisconnected):
+                        # The owner closes a keep-alive idle for 30 s, as a long
+                        # measured scene leaves this one; open a new connection.
+                        connection.close()
+                        connection.request(method, path, body=b'')
+                        response = connection.getresponse(); data = response.read()
+                    if response.status not in (200, 202):
+                        raise RuntimeError('%s %s returned%d: %s' % (method, path, response.status, data.decode(errors='replace')))
+                    return json.loads(data)
+                except OSError as error:
+                    # The owner answers every control request from its one loop, so a
+                    # silent owner is a stopped loop: three CPU states a second apart
+                    # show where every vCPU is (RQ1 count-16 window300 stopped in setup
+                    # twice, bench-rq1-count-16-modelos-window300-1795903065024024479).
+                    states = []
+                    for _ in range(3):
+                        try:
+                            states.append(vm.qmp('human-monitor-command', {'command-line': 'info registers -a'}))
+                        except Exception as qmp_error:
+                            states.append({'qmp_error': repr(qmp_error)})
+                        time.sleep(1)
+                    (vm.run_dir / 'control-timeout-registers.json').write_text(json.dumps(states))
+                    raise RuntimeError('Scene control %s %s failed: %r' % (method, path, error)) from error
 
-        deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
-        while 'SERVE_READY port=8000' not in (vm.run_dir/'eval-boot.log').read_text(errors='replace'):
-            if vm.poll() is not None or time.monotonic() >= deadline:
-                raise RuntimeError('Scene owner did not become ready; see guest/eval-boot.log')
-            time.sleep(.1)
-        from urllib.parse import quote
-        before = control('GET', '/modelos/control/stats')
-        for identity in cfg['scene'].get('unload_models', []):
-            # HTTP readiness precedes activation. Unload is legal only once
-            # this named Instance has actually bound its model; a refused
-            # command does not become pending merely because HTTP was 200.
-            row=next((row for row in before['models'] if row['id']==identity),None)
-            if row is not None and row['state']=='unloaded':continue
-            before,_=model_state(control,identity,'ready',max(0, deadline - time.monotonic()))
-            # The unscoped route selects registry insertion order rather than
-            # the Image the scene named.
-            path = '/modelos/control/unload/' + quote(identity)
-            reply=control('POST',path)
-            with (job/'lifecycle-controls.jsonl').open('a') as record:
-                record.write(json.dumps(dict(model=identity,method='POST',path=path,response=reply))+'\n')
-            if reply.get('accepted') is False:
-                raise RuntimeError('Scene unload refused: '+identity+' '+json.dumps(reply))
-            while True:
-                before=control('GET','/modelos/control/stats')
-                state=next(row['state'] for row in before['models'] if row['id']==identity)
-                if state=='unloaded':break
-                if state=='failed' or vm.poll() is not None or time.monotonic()>=deadline:
-                    raise RuntimeError('Scene model unload failed: '+identity+' '+state)
+            deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
+            while 'SERVE_READY port=8000' not in (vm.run_dir/'eval-boot.log').read_text(errors='replace'):
+                if vm.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError('Scene owner did not become ready; see guest/eval-boot.log')
                 time.sleep(.1)
-        active=before
-        for identity in [*cfg['scene'].get('load_models',[]),target]:
-            # A row can be absent until the boot registers that Image, so
-            # read it tolerantly: an absent row is waited out below.
-            model=next((row for row in active['models'] if row['id']==identity),None)
-            if model is not None and model['state']!='ready':
-                control('POST','/modelos/control/load/'+quote(identity))
-            active,_=model_state(control,identity,'ready',max(0, deadline - time.monotonic()))
-            save(job/'activation.json',dict(before=before,after=active,target=target))
-        # Copies for the many-model host: each is admitted from the same immutable Image with its own private
-        # weights and KV. `copies/post` takes no body (http-owner.c:548) and its reply carries the admitted
-        # `instance`. It runs AFTER the default model is ready: a copy admitted onto an engine with no model bound
-        # is accepted, reports ready, and then rejects every Request with EINVAL (measured: SERVE_READY mm=none,
-        # four instances, 16 MODEL_REQUEST_ERROR -22).
-        #
-        # A heterogeneous scene needs the same thing from a DIFFERENT Image. `POST
-        # /modelos/control/copies/post/<source>` activates one from a numbered native source
-        # (`activation-control.h:52` -> `mos_engine_native_copy_from_post(source-1, ...)`), where the
-        # source is the runtime's own slot for that Image. `source_copies` maps a logical model to
-        # that slot, so one guest runs an Instance per Image with each request carrying its own
-        # Image name (`model_names`).
-        copies = int(cfg['scene'].get('copies') or 0)
-        instance_of = {}
-        copy_ids = _copy_model_ids(cfg['corpus'], copies) if copies else []
-        #
-        # The scene names the DEVICE of each Image (`source_copies: {model: device}`); the runtime's
-        # source token is not the device, so resolve it from the runtime's own enumeration rather than
-        # hardcoding a number that moves with the segment layout. `native-images` reports
-        # {source, slot, device, bytes} per Image, where `source` is slot+1 (image.c:268).
-        wanted = cfg['scene'].get('source_copies') or {}
-        shares = cfg['scene'].get('vram_shares') or {}
-        existing_shares = {model: value for model, value in shares.items() if model not in wanted and model not in copy_ids}
-        share_replies = _model_vram_shares(control, existing_shares, cfg['scene'].get('model_names') or {},
-                                           max(0, deadline - time.monotonic()))
-        if share_replies:
-            save(job/'vram-shares.json', dict(controls=share_replies, boundary='Existing Instance placement intent; no immediate resident-group migration is implied. Copy shares are passed with queued creation.'))
-        _bind_original_models(control, cfg, set(wanted) | set(copy_ids), deadline)
-        source_copies = _source_copies(control, wanted, job,max(0, deadline - time.monotonic())) if wanted else []
-        instance_of = _activate_copies(control, source_copies, copy_ids, shares,
-            cfg['scene'].get('instance_classes'), cfg, job, deadline)
-        if cfg['scene'].get('instance_classes'):
-            current = control('GET', '/modelos/control/stats')
-            bindings = []
-            for model, requested in cfg['scene']['instance_classes'].items():
-                identity = cfg['scene'].get('model_names', {}).get(model, model)
-                row = next((r for r in current['models'] if r['id'] == identity), {})
-                instance = instance_of.get(model, row.get('instance'))
-                reply = control('GET', '/modelos/control/class/%d' % instance) if instance else None
-                bindings.append(dict(model=model, instance=instance, requested=requested, reply=reply))
-            save(job/'instance-classes.json', dict(bindings=bindings,
-                boundary='Class selected at copy creation; these are actual owner class/channel replies, not a request to migrate a retained binding.'))
-        if instance_of:
-            # Merge rather than replace: a scene may name some Instances itself (a source copy's number is
-            # only known after activation) and let activation fill the rest.
-            merged = dict(cfg['scene'].get('model_instances') or {})
-            for model, instance in instance_of.items():
-                if instance is not None:
-                    merged[model] = instance
-            cfg['scene']['model_instances'] = {k: v for k, v in merged.items() if v is not None}
-        if not cfg['scene'].get('model_instances'):
-            cfg['scene'].pop('model_instances', None)
-        if cfg['scene'].get('policy'):
-            instance = next(row['instance'] for row in active['models'] if row['id'] == target)
-            selection = control('POST', '/modelos/control/policy/%d/%s' % (instance, cfg['scene']['policy']))
-            # The reply is the policy and the placement table the Instance
-            # now holds, which is what the results line records.
-            save(job/'policy.json', selection)
-        control('POST', '/modelos_profile/reset')
-        profile_start = control('GET', '/modelos/control/stats')
-        save(job/'profile-start.json', profile_start)
-        cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().split('\n') if line.strip()]
-        # A closed corpus carries `shape`/`input_ids`/`references` and NO per-row `model_id`: the batch is one
-        # model by construction, and the standard closed client selects rows by shape. A replay maps each row
-        # to its own Instance, so only a replay corpus needs routes (a lane Turn88's B16 scenes are closed).
-        closed_batch = bool(cfg.get('closed_shapes'))
-        base = 'http://%s:%d' % (vm.host, cfg.get('port', 8000))
-        # A closed scene does no replay setup at all: its corpus has `shape`/`input_ids`/`references` and
-        # neither `arrival_ns` nor `model_id`, so building replay routes or a replay config would fail on
-        # the very corpus the standard closed client consumes (a lane Turn88).
-        config = None if closed_batch else dict(engine='modelos', protocol='sglang', model=target,
-            url=base+'/generate', replay=cfg['corpus'],
-            # A recorded trace keeps its arrival SHAPE when every arrival and the duration are scaled by the
-            # same factor (eval/loadgen/client.py, the replay scale). A scene that wants a bounded diagnostic -- the qwen4 hour
-            # trace starts at 166 s and spans 3592 s, so a few minutes of it is almost entirely idle -- sets
-            # `replay_time_scale` and states that the arrivals are compressed, not that the trace was shortened.
-            replay_time_scale=float(cfg['scene'].get('replay_time_scale') or 1),
-            # Recorded agents: each client's next turn waits for its last answer.
-            closed_clients=bool(cfg['scene'].get('closed_clients')),
-            think_s=float(cfg['scene'].get('think_s') or 0),
-            # Per-model TTFT and time-a-token targets times one scale (RQ1); the client judges and
-            # sends each request's deadline by them. Absent, the fixed interactive/server tiers stand.
-            slo=cfg['scene'].get('slo'),
-            model_map=_model_routes(base, cases, cfg, profile_start['models']),
-            allow_missing_reference=True, capture_reference=True, diagnostic=True,
-            timeout_ms=cfg.get('request_timeout_ms', 120000),
-            launcher_manifest=str(vm.run_dir/'launcher.json'),
-            qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
-            output=str(job/'requests.json'), raw_output=str(job/'observed.jsonl')) if not closed_batch else None
-        # A closed scene's measurement is the standard client's batch, so the
-        # replay configuration above is `None`; an activation or parking
-        # sample still issues its own replay corpus through this client, and
-        # it needs a base configuration of its own. `closed_batch` only
-        # decides how the ROUTES are built, not whether a sample may run.
-        sample_base = config if config is not None else dict(
-            engine='modelos', protocol='sglang', model=target, url=base+'/generate',
-            allow_missing_reference=True, diagnostic=True,
-            timeout_ms=cfg.get('request_timeout_ms', 120000),
-            launcher_manifest=str(vm.run_dir/'launcher.json'),
-            qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])])
-        def requests(name,corpus=None,**options):
-            current=dict(sample_base,output=str(job/(name+'.json')),raw_output=str(job/(name+'-observed.jsonl')))
-            current.update(options)
-            if corpus is not None:
-                current['replay']=corpus
-                rows=[json.loads(line) for line in Path(corpus).read_text().split('\n') if line.strip()]
-                current['model_map']=_model_routes(base, rows, cfg, active['models'])
-            path=job/(name+'-config.json');save(path,current)
-            log_path=job/(name+'.log')
-            with log_path.open('w') as log, client_affinity():
-                code=_scene_client([str(job/'loadgen'),str(path)],vm,log)
-            if code:
-                raise RuntimeError('Scene client exited%d (%s): %s' %
-                    (code,log_path,log_path.read_text(errors='replace')[-3000:]))
-            return json.loads(Path(current['output']).read_text())
-        closed = None
-        windows = cfg['scene'].get('windows')
-        if windows:
-            measured = dict(pass_=True, windows=[])
-            bound = dict(cfg['scene'].get('model_instances') or {})
-            last_shares = dict(cfg['scene'].get('vram_shares') or {})
-            copy_specs = {model: (source, cfg['scene'].get('instance_classes', {}).get(model),
-                                 last_shares.get(model, 0)) for source, model, _ in source_copies}
-            last_limits = {}
-            for index, window in enumerate(windows):
-                if window.get('instances'):
-                    cfg['scene'].update({key: dict(value) for key, value in window['instances'].items()})
-                    point_due = time.monotonic() + cfg.get('ready_timeout_s', 600)
-                    shares = cfg['scene']['vram_shares']
-                    classes = cfg['scene']['instance_classes']
-                    setup = job/('window-%d-setup' % index); setup.mkdir()
-                    with (setup/'setup-events.jsonl').open('a', buffering=1) as journal:
-                        journal.write(json.dumps(dict(event='begin', label=window['label'], at_ns=time.monotonic_ns()))+'\n')
-                        while True:
-                            active = control('GET', '/modelos/control/stats')
-                            rows = {row['instance']: row for row in active['models']}
-                            if all(rows.get(instance, {}).get('live') == 0 for instance in bound.values()):
-                                break
-                            if time.monotonic() >= point_due:
-                                raise RuntimeError('Previous window requests did not drain: '+window['label'])
-                            time.sleep(.1)
-                        journal.write(json.dumps(dict(event='drained', at_ns=time.monotonic_ns(),
-                            models=[rows[instance] for instance in bound.values()]))+'\n')
-                        sources = _source_copies(control, cfg['scene']['source_copies'], setup,
-                            max(0, point_due-time.monotonic())) if cfg['scene']['source_copies'] else []
-                        desired = {model: (source, classes.get(model), shares.get(model, 0))
-                                   for source, model, _ in sources}
-                        retiring = {model: bound[model] for model, spec in copy_specs.items()
-                            if desired.get(model) != spec or rows[bound[model]]['state'] not in ('ready', 'parked')}
-                        pending = set(retiring.values()); accepted = set()
-                        while pending:
-                            rows = {row['instance']: row for row in control('GET', '/modelos/control/stats')['models']}
-                            for instance in tuple(pending):
-                                row = rows.get(instance, {})
-                                if row.get('state') == 'unloaded' and row.get('live') == 0:
-                                    journal.write(json.dumps(dict(event='unloaded', at_ns=time.monotonic_ns(), model=row))+'\n')
-                                    pending.remove(instance)
-                                elif row.get('live') == 0 and instance not in accepted:
-                                    reply = control('POST', '/modelos/control/unload/%d' % instance)
-                                    journal.write(json.dumps(dict(event='unload', at_ns=time.monotonic_ns(), instance=instance, reply=reply))+'\n')
-                                    if reply.get('accepted') is not False: accepted.add(instance)
-                            if pending:
+            from urllib.parse import quote
+            before = control('GET', '/modelos/control/stats')
+            for identity in cfg['scene'].get('unload_models', []):
+                # HTTP readiness precedes activation. Unload is legal only once
+                # this named Instance has actually bound its model; a refused
+                # command does not become pending merely because HTTP was 200.
+                row=next((row for row in before['models'] if row['id']==identity),None)
+                if row is not None and row['state']=='unloaded':continue
+                before,_=model_state(control,identity,'ready',max(0, deadline - time.monotonic()))
+                # The unscoped route selects registry insertion order rather than
+                # the Image the scene named.
+                path = '/modelos/control/unload/' + quote(identity)
+                reply=control('POST',path)
+                with (job/'lifecycle-controls.jsonl').open('a') as record:
+                    record.write(json.dumps(dict(model=identity,method='POST',path=path,response=reply))+'\n')
+                if reply.get('accepted') is False:
+                    raise RuntimeError('Scene unload refused: '+identity+' '+json.dumps(reply))
+                while True:
+                    before=control('GET','/modelos/control/stats')
+                    state=next(row['state'] for row in before['models'] if row['id']==identity)
+                    if state=='unloaded':break
+                    if state=='failed' or vm.poll() is not None or time.monotonic()>=deadline:
+                        raise RuntimeError('Scene model unload failed: '+identity+' '+state)
+                    time.sleep(.1)
+            active=before
+            for identity in [*cfg['scene'].get('load_models',[]),target]:
+                # A row can be absent until the boot registers that Image, so
+                # read it tolerantly: an absent row is waited out below.
+                model=next((row for row in active['models'] if row['id']==identity),None)
+                if model is not None and model['state']!='ready':
+                    control('POST','/modelos/control/load/'+quote(identity))
+                active,_=model_state(control,identity,'ready',max(0, deadline - time.monotonic()))
+                save(job/'activation.json',dict(before=before,after=active,target=target))
+            # Copies for the many-model host: each is admitted from the same immutable Image with its own private
+            # weights and KV. `copies/post` takes no body (http-owner.c:548) and its reply carries the admitted
+            # `instance`. It runs AFTER the default model is ready: a copy admitted onto an engine with no model bound
+            # is accepted, reports ready, and then rejects every Request with EINVAL (measured: SERVE_READY mm=none,
+            # four instances, 16 MODEL_REQUEST_ERROR -22).
+            #
+            # A heterogeneous scene needs the same thing from a DIFFERENT Image. `POST
+            # /modelos/control/copies/post/<source>` activates one from a numbered native source
+            # (`activation-control.h:52` -> `mos_engine_native_copy_from_post(source-1, ...)`), where the
+            # source is the runtime's own slot for that Image. `source_copies` maps a logical model to
+            # that slot, so one guest runs an Instance per Image with each request carrying its own
+            # Image name (`model_names`).
+            copies = int(cfg['scene'].get('copies') or 0)
+            instance_of = {}
+            copy_ids = _copy_model_ids(cfg['corpus'], copies) if copies else []
+            #
+            # The scene names the DEVICE of each Image (`source_copies: {model: device}`); the runtime's
+            # source token is not the device, so resolve it from the runtime's own enumeration rather than
+            # hardcoding a number that moves with the segment layout. `native-images` reports
+            # {source, slot, device, bytes} per Image, where `source` is slot+1 (image.c:268).
+            wanted = cfg['scene'].get('source_copies') or {}
+            shares = cfg['scene'].get('vram_shares') or {}
+            existing_shares = {model: value for model, value in shares.items() if model not in wanted and model not in copy_ids}
+            share_replies = _model_vram_shares(control, existing_shares, cfg['scene'].get('model_names') or {},
+                                               max(0, deadline - time.monotonic()))
+            if share_replies:
+                save(job/'vram-shares.json', dict(controls=share_replies, boundary='Existing Instance placement intent; no immediate resident-group migration is implied. Copy shares are passed with queued creation.'))
+            _bind_original_models(control, cfg, set(wanted) | set(copy_ids), deadline)
+            source_copies = _source_copies(control, wanted, job,max(0, deadline - time.monotonic())) if wanted else []
+            instance_of = _activate_copies(control, source_copies, copy_ids, shares,
+                cfg['scene'].get('instance_classes'), cfg, job, deadline)
+            if cfg['scene'].get('instance_classes'):
+                current = control('GET', '/modelos/control/stats')
+                bindings = []
+                for model, requested in cfg['scene']['instance_classes'].items():
+                    identity = cfg['scene'].get('model_names', {}).get(model, model)
+                    row = next((r for r in current['models'] if r['id'] == identity), {})
+                    instance = instance_of.get(model, row.get('instance'))
+                    reply = control('GET', '/modelos/control/class/%d' % instance) if instance else None
+                    bindings.append(dict(model=model, instance=instance, requested=requested, reply=reply))
+                save(job/'instance-classes.json', dict(bindings=bindings,
+                    boundary='Class selected at copy creation; these are actual owner class/channel replies, not a request to migrate a retained binding.'))
+            if instance_of:
+                # Merge rather than replace: a scene may name some Instances itself (a source copy's number is
+                # only known after activation) and let activation fill the rest.
+                merged = dict(cfg['scene'].get('model_instances') or {})
+                for model, instance in instance_of.items():
+                    if instance is not None:
+                        merged[model] = instance
+                cfg['scene']['model_instances'] = {k: v for k, v in merged.items() if v is not None}
+            if not cfg['scene'].get('model_instances'):
+                cfg['scene'].pop('model_instances', None)
+            if cfg['scene'].get('policy'):
+                instance = next(row['instance'] for row in active['models'] if row['id'] == target)
+                selection = control('POST', '/modelos/control/policy/%d/%s' % (instance, cfg['scene']['policy']))
+                # The reply is the policy and the placement table the Instance
+                # now holds, which is what the results line records.
+                save(job/'policy.json', selection)
+            control('POST', '/modelos_profile/reset')
+            profile_start = control('GET', '/modelos/control/stats')
+            save(job/'profile-start.json', profile_start)
+            cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().split('\n') if line.strip()]
+            # A closed corpus carries `shape`/`input_ids`/`references` and NO per-row `model_id`: the batch is one
+            # model by construction, and the standard closed client selects rows by shape. A replay maps each row
+            # to its own Instance, so only a replay corpus needs routes (a lane Turn88's B16 scenes are closed).
+            base = 'http://%s:%d' % (vm.host, cfg.get('port', 8000))
+            # A closed scene does no replay setup at all: its corpus has `shape`/`input_ids`/`references` and
+            # neither `arrival_ns` nor `model_id`, so building replay routes or a replay config would fail on
+            # the very corpus the standard closed client consumes (a lane Turn88).
+            config = None if closed_batch else dict(engine='modelos', protocol='sglang', model=target,
+                url=base+'/generate', replay=cfg['corpus'],
+                # A recorded trace keeps its arrival SHAPE when every arrival and the duration are scaled by the
+                # same factor (eval/loadgen/client.py, the replay scale). A scene that wants a bounded diagnostic -- the qwen4 hour
+                # trace starts at 166 s and spans 3592 s, so a few minutes of it is almost entirely idle -- sets
+                # `replay_time_scale` and states that the arrivals are compressed, not that the trace was shortened.
+                replay_time_scale=float(cfg['scene'].get('replay_time_scale') or 1),
+                # Recorded agents: each client's next turn waits for its last answer.
+                closed_clients=bool(cfg['scene'].get('closed_clients')),
+                think_s=float(cfg['scene'].get('think_s') or 0),
+                # Per-model TTFT and time-a-token targets times one scale (RQ1); the client judges and
+                # sends each request's deadline by them. Absent, the fixed interactive/server tiers stand.
+                slo=cfg['scene'].get('slo'),
+                model_map=_model_routes(base, cases, cfg, profile_start['models']),
+                allow_missing_reference=True, capture_reference=True, diagnostic=True,
+                timeout_ms=cfg.get('request_timeout_ms', 120000),
+                launcher_manifest=str(vm.run_dir/'launcher.json'),
+                qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
+                output=str(job/'requests.json'), raw_output=str(job/'observed.jsonl')) if not closed_batch else None
+            # A closed scene's measurement is the standard client's batch, so the
+            # replay configuration above is `None`; an activation or parking
+            # sample still issues its own replay corpus through this client, and
+            # it needs a base configuration of its own. `closed_batch` only
+            # decides how the ROUTES are built, not whether a sample may run.
+            sample_base = config if config is not None else dict(
+                engine='modelos', protocol='sglang', model=target, url=base+'/generate',
+                allow_missing_reference=True, diagnostic=True,
+                timeout_ms=cfg.get('request_timeout_ms', 120000),
+                launcher_manifest=str(vm.run_dir/'launcher.json'),
+                qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])])
+            def requests(name,corpus=None,**options):
+                current=dict(sample_base,output=str(job/(name+'.json')),raw_output=str(job/(name+'-observed.jsonl')))
+                current.update(options)
+                if corpus is not None:
+                    current['replay']=corpus
+                    rows=[json.loads(line) for line in Path(corpus).read_text().split('\n') if line.strip()]
+                    current['model_map']=_model_routes(base, rows, cfg, active['models'])
+                path=job/(name+'-config.json');save(path,current)
+                log_path=job/(name+'.log')
+                with log_path.open('w') as log, client_affinity():
+                    code=_scene_client([str(job/'loadgen'),str(path)],vm,log)
+                if code:
+                    raise RuntimeError('Scene client exited%d (%s): %s' %
+                        (code,log_path,log_path.read_text(errors='replace')[-3000:]))
+                return json.loads(Path(current['output']).read_text())
+            closed = None
+            windows = cfg['scene'].get('windows')
+            if windows:
+                measured = dict(pass_=True, windows=[])
+                bound = dict(cfg['scene'].get('model_instances') or {})
+                last_shares = dict(cfg['scene'].get('vram_shares') or {})
+                copy_specs = {model: (source, cfg['scene'].get('instance_classes', {}).get(model),
+                                     last_shares.get(model, 0)) for source, model, _ in source_copies}
+                last_limits = {}
+                for index, window in enumerate(windows):
+                    if window.get('instances'):
+                        cfg['scene'].update({key: dict(value) for key, value in window['instances'].items()})
+                        point_due = time.monotonic() + cfg.get('ready_timeout_s', 600)
+                        shares = cfg['scene']['vram_shares']
+                        classes = cfg['scene']['instance_classes']
+                        setup = job/('window-%d-setup' % index); setup.mkdir()
+                        with (setup/'setup-events.jsonl').open('a', buffering=1) as journal:
+                            journal.write(json.dumps(dict(event='begin', label=window['label'], at_ns=time.monotonic_ns()))+'\n')
+                            while True:
+                                active = control('GET', '/modelos/control/stats')
+                                rows = {row['instance']: row for row in active['models']}
+                                if all(rows.get(instance, {}).get('live') == 0 for instance in bound.values()):
+                                    break
                                 if time.monotonic() >= point_due:
-                                    raise RuntimeError('Copies did not publish unloaded/live=0: '+str(sorted(pending)))
+                                    raise RuntimeError('Previous window requests did not drain: '+window['label'])
                                 time.sleep(.1)
-                        for model in retiring:
-                            del bound[model]; del copy_specs[model]
-                        cfg['scene']['model_instances'] = {model: bound[model] for model in copy_specs}
-                        _bind_original_models(control, cfg, set(cfg['scene']['source_copies']), point_due)
-                        limits = {instance: shares.get(model, 0) for model, instance in cfg['scene']['model_instances'].items()
-                                  if model not in copy_specs}
-                        if limits != last_limits:
-                            for instance, value in [*( (instance, 0) for instance in last_limits), *limits.items()]:
-                                reply = control('POST', '/modelos/control/vram-share/%d/%d' % (instance, value))
-                                journal.write(json.dumps(dict(event='share', at_ns=time.monotonic_ns(), instance=instance, bytes=value, reply=reply))+'\n')
-                        missing = [row for row in sources if row[1] not in copy_specs]
-                        if missing:
-                            added = _activate_copies(control, missing, [], shares, classes, cfg, setup, point_due)
-                            cfg['scene']['model_instances'].update(added)
-                        bound = dict(cfg['scene']['model_instances']); copy_specs = desired; last_limits = limits
-                        active = control('GET', '/modelos/control/stats')
-                        journal.write(json.dumps(dict(event='end', at_ns=time.monotonic_ns(),
-                            bindings=bound, copy_specs=copy_specs, models=active['models']))+'\n')
-                row = requests('window-%d' % index, window['corpus'],
-                    **{key: window[key] for key in ('slo', 'closed_clients', 'timeout_ms') if key in window})
-                measured['windows'].append(dict(label=window['label'], measurements=row))
-                measured['pass_'] &= row.get('complete') == row.get('requests')
-                save(job/'window-results.json', measured)
-        elif closed_batch:
-            # A closed scene's measurement IS the batch; the replay below would be a second, different
-            # measurement wearing the scene's name, and its 16 rows are not the batch's inputs.
-            measured = dict(pass_=True, boundary='closed batch only; the replay is not run for this scene')
-        else:
-            measured = requests('requests')
-        prefix_result = None
-        if prefix_function is not None:
-            prefix_result = prefix_probe(job, prefix_function, cases, target,
-                control, requests, model_state, cfg.get('ready_timeout_s', 600),
-                sample_base['model_map'])
-        if closed_batch:
-            # A closed-loop batch is NOT a replay: the standard client issues the whole batch at one
-            # instant, repeats it, and compares each stream against the original worker's reference.
-            # The compiled loadgen replays arrivals (`replay`) and knows nothing about closed_shapes,
-            # so routing a B16 batch through it produced 16 sequential arrivals and one repeat --
-            # sequential open traffic wearing a closed batch's name (a lane Turn88).
-            closed = closed_loop(job, inputs, cfg, vm, instance_of, base,
-                                 served_names=cfg['scene'].get('model_names') or {}, control=control)
-        parking=None
-        if cfg['scene'].get('park_samples'):
-            corpus=cfg['scene'].get('park_corpus') or cfg['scene'].get('reference_corpus')
-            if not corpus:
-                raise ValueError('A parking scene needs park_corpus: the traffic a wake must complete')
-            parking=parked_cost(control,requests,target,cfg['scene']['park_samples'],job,
-                cfg.get('ready_timeout_s',600),corpus)
-        activation=None
-        if cfg['scene'].get('activation_samples'):
-            activation=activation_cost(control,requests,target,cfg['scene'].get('resident_corpus'),
-                cfg['scene']['activation_samples'],cfg['scene']['activation_storage'],job,cfg.get('ready_timeout_s',600),
-                cfg['scene'].get('activation_corpus'))
-        stats, management, stats_error = _post_traffic_stats(control)
-        scoped = decode_instances(profile_start.get('instance_profiles', []),
-                                  management.get('instance_profiles', []))
-        save(job/'profile.json', dict(stats=stats, counters=decode(stats),
-                                    instance_profiles=scoped, management=management, stats_error=stats_error))
-        # A closed batch's verdict is the standard client's own: it gates every stream against the
-        # original worker's reference and reports what completed of what was issued. A replay's is the
-        # completeness comparison. Never let the replay stub decide a closed scene's pass.
-        closed_pass = measured.get('pass_') if windows else None
-        if closed is not None:
-            closed_pass = closed.get('pass_') is True
-        if windows:
-            closed_pass = measured['pass_'] and closed_pass is not False
-        return dict(pass_=(closed_pass if closed_pass is not None else measured.get('complete')==len(cases)) and (parking is None or all(row['traffic']['complete']==parking['cases'] for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==row['cases'] and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
-            measurements=measured, counters=decode(stats),instance_profiles=scoped,stats_error=stats_error,parking=parking,activation=activation,
-            # Which Image each Instance bound, independent of whether traffic finished: a copy that loaded and
-            # then failed to forward still has a `bound_image`, and that is the fact the images table reports.
-            copies=json.loads((job/'copies.json').read_text()) if (job/'copies.json').is_file() else None,
-            prefix_function=prefix_result,
-            closed=closed,
-            boundary=('Original replay and separate post-replay prefix disk function probe; '
-                'profile includes probe work, no performance qualification' if prefix_result is not None else
-                'Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed'))
+                            journal.write(json.dumps(dict(event='drained', at_ns=time.monotonic_ns(),
+                                models=[rows[instance] for instance in bound.values()]))+'\n')
+                            sources = _source_copies(control, cfg['scene']['source_copies'], setup,
+                                max(0, point_due-time.monotonic())) if cfg['scene']['source_copies'] else []
+                            desired = {model: (source, classes.get(model), shares.get(model, 0))
+                                       for source, model, _ in sources}
+                            retiring = {model: bound[model] for model, spec in copy_specs.items()
+                                if desired.get(model) != spec or rows[bound[model]]['state'] not in ('ready', 'parked')}
+                            pending = set(retiring.values()); accepted = set()
+                            while pending:
+                                rows = {row['instance']: row for row in control('GET', '/modelos/control/stats')['models']}
+                                for instance in tuple(pending):
+                                    row = rows.get(instance, {})
+                                    if row.get('state') == 'unloaded' and row.get('live') == 0:
+                                        journal.write(json.dumps(dict(event='unloaded', at_ns=time.monotonic_ns(), model=row))+'\n')
+                                        pending.remove(instance)
+                                    elif row.get('live') == 0 and instance not in accepted:
+                                        reply = control('POST', '/modelos/control/unload/%d' % instance)
+                                        journal.write(json.dumps(dict(event='unload', at_ns=time.monotonic_ns(), instance=instance, reply=reply))+'\n')
+                                        if reply.get('accepted') is not False: accepted.add(instance)
+                                if pending:
+                                    if time.monotonic() >= point_due:
+                                        raise RuntimeError('Copies did not publish unloaded/live=0: '+str(sorted(pending)))
+                                    time.sleep(.1)
+                            for model in retiring:
+                                del bound[model]; del copy_specs[model]
+                            cfg['scene']['model_instances'] = {model: bound[model] for model in copy_specs}
+                            _bind_original_models(control, cfg, set(cfg['scene']['source_copies']), point_due)
+                            limits = {instance: shares.get(model, 0) for model, instance in cfg['scene']['model_instances'].items()
+                                      if model not in copy_specs}
+                            if limits != last_limits:
+                                for instance, value in [*( (instance, 0) for instance in last_limits), *limits.items()]:
+                                    reply = control('POST', '/modelos/control/vram-share/%d/%d' % (instance, value))
+                                    journal.write(json.dumps(dict(event='share', at_ns=time.monotonic_ns(), instance=instance, bytes=value, reply=reply))+'\n')
+                            missing = [row for row in sources if row[1] not in copy_specs]
+                            if missing:
+                                added = _activate_copies(control, missing, [], shares, classes, cfg, setup, point_due)
+                                cfg['scene']['model_instances'].update(added)
+                            bound = dict(cfg['scene']['model_instances']); copy_specs = desired; last_limits = limits
+                            active = control('GET', '/modelos/control/stats')
+                            journal.write(json.dumps(dict(event='end', at_ns=time.monotonic_ns(),
+                                bindings=bound, copy_specs=copy_specs, models=active['models']))+'\n')
+                    row = requests('window-%d' % index, window['corpus'],
+                        **{key: window[key] for key in ('slo', 'closed_clients', 'timeout_ms') if key in window})
+                    measured['windows'].append(dict(label=window['label'], measurements=row))
+                    measured['pass_'] &= row.get('complete') == row.get('requests')
+                    save(job/'window-results.json', measured)
+            elif closed_batch:
+                # A closed scene's measurement IS the batch; the replay below would be a second, different
+                # measurement wearing the scene's name, and its 16 rows are not the batch's inputs.
+                measured = dict(pass_=True, boundary='closed batch only; the replay is not run for this scene')
+            else:
+                measured = requests('requests')
+            prefix_result = None
+            if prefix_function is not None:
+                prefix_result = prefix_probe(job, prefix_function, cases, target,
+                    control, requests, model_state, cfg.get('ready_timeout_s', 600),
+                    sample_base['model_map'])
+            if closed_batch:
+                # A closed-loop batch is NOT a replay: the standard client issues the whole batch at one
+                # instant, repeats it, and compares each stream against the original worker's reference.
+                # The compiled loadgen replays arrivals (`replay`) and knows nothing about closed_shapes,
+                # so routing a B16 batch through it produced 16 sequential arrivals and one repeat --
+                # sequential open traffic wearing a closed batch's name (a lane Turn88).
+                closed = closed_loop(job, inputs, cfg, vm, instance_of, base, child,
+                                     served_names=cfg['scene'].get('model_names') or {}, control=control)
+            parking=None
+            if cfg['scene'].get('park_samples'):
+                corpus=cfg['scene'].get('park_corpus') or cfg['scene'].get('reference_corpus')
+                if not corpus:
+                    raise ValueError('A parking scene needs park_corpus: the traffic a wake must complete')
+                parking=parked_cost(control,requests,target,cfg['scene']['park_samples'],job,
+                    cfg.get('ready_timeout_s',600),corpus)
+            activation=None
+            if cfg['scene'].get('activation_samples'):
+                activation=activation_cost(control,requests,target,cfg['scene'].get('resident_corpus'),
+                    cfg['scene']['activation_samples'],cfg['scene']['activation_storage'],job,cfg.get('ready_timeout_s',600),
+                    cfg['scene'].get('activation_corpus'))
+            stats, management, stats_error = _post_traffic_stats(control)
+            scoped = decode_instances(profile_start.get('instance_profiles', []),
+                                      management.get('instance_profiles', []))
+            save(job/'profile.json', dict(stats=stats, counters=decode(stats),
+                                        instance_profiles=scoped, management=management, stats_error=stats_error))
+            # A closed batch's verdict is the standard client's own: it gates every stream against the
+            # original worker's reference and reports what completed of what was issued. A replay's is the
+            # completeness comparison. Never let the replay stub decide a closed scene's pass.
+            closed_pass = measured.get('pass_') if windows else None
+            if closed is not None:
+                closed_pass = closed.get('pass_') is True
+            if windows:
+                closed_pass = measured['pass_'] and closed_pass is not False
+            return dict(pass_=(closed_pass if closed_pass is not None else measured.get('complete')==len(cases)) and (parking is None or all(row['traffic']['complete']==parking['cases'] for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==row['cases'] and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
+                measurements=measured, counters=decode(stats),instance_profiles=scoped,stats_error=stats_error,parking=parking,activation=activation,
+                # Which Image each Instance bound, independent of whether traffic finished: a copy that loaded and
+                # then failed to forward still has a `bound_image`, and that is the fact the images table reports.
+                copies=json.loads((job/'copies.json').read_text()) if (job/'copies.json').is_file() else None,
+                prefix_function=prefix_result,
+                closed=closed,
+                boundary=('Original replay and separate post-replay prefix disk function probe; '
+                    'profile includes probe work, no performance qualification' if prefix_result is not None else
+                    'Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed'))
 
 
 def guest(job):
@@ -949,7 +940,7 @@ def guest(job):
         if cfg["engine"] == "modelos" and not cfg.get("payload"):
             config.setdefault("gpu_paths", inputs["build"].get("gpu_paths", []))
         config.setdefault("open_shapes", ["128/128", "mixed"])
-        # Initialize before boot, then reap the client before releasing the guest.
+        # Initialize alongside boot, then reap the client before releasing the guest.
         with ExitStack() as clients:
             child = clients.enter_context(_batch_client(job, config, 'client.log'))
             modelos = cfg["engine"] == "modelos"
