@@ -233,14 +233,13 @@ impl Planner {
                     limit.physical_rows += demand.target_rows;
                     limit.query_work += demand.target_query_work;
                 }
-                if proposals { self.passes.drain(at..at + old); }
-                else {
+                if !proposals {
                     self.entries.push(PlanEntry { request: request.key, useful_tokens: request.ready_tokens });
                     useful_left -= useful;
                 }
-                for (offset, demand) in chosen.iter().enumerate() {
-                    if self.passes.len() == self.pass_limit { return Err(Error::Capacity); }
-                    self.passes.insert(at + offset, *demand);
+                if self.passes.len() - old + chosen.len() > self.pass_limit { return Err(Error::Capacity); }
+                self.passes.splice(at..at + old, chosen.iter().copied());
+                for demand in chosen {
                     let limit = self.remaining.iter_mut().find(|l| l.pass == demand.pass).unwrap();
                     limit.physical_rows -= demand.target_rows;
                     limit.query_work -= demand.target_query_work;
@@ -492,6 +491,50 @@ mod tests {
             }
             assert_eq!(intent.entries.iter().map(|r| r.useful_tokens).sum::<u32>(), 3);
         }
+    }
+
+    #[test]
+    fn proposals_with_different_pass_counts_keep_request_order_and_storage() {
+        let requests = [next_request(0), next_request(1), next_request(2)];
+        let mut demands = Vec::new();
+        for (index, request) in requests.iter().enumerate() {
+            for proposal in [false, true] {
+                let count = if (index == 1) != proposal { 3 } else { 2 };
+                for pass in 0..count {
+                    demands.push(PassDemand {
+                        request: request.key, pass,
+                        target_rows: if proposal { 2 } else { 1 },
+                        target_query_work: if proposal { 20 } else { 10 },
+                    });
+                }
+            }
+        }
+        let limits = [0, 1, 2].map(|pass| PassLimit {
+            pass, physical_rows: 6, query_work: 60, per_request_rows: 2,
+        });
+        let budget = TokenBudget {
+            round: StepRound::Slots, useful_tokens: 3, passes: &limits, batch_slots: 3,
+        };
+        let snapshot = ReadySnapshot { ready_requests: &requests, pass_demands: &demands };
+        let mut planner = Planner::new(3, 8).unwrap();
+        let storage = planner.passes.as_ptr();
+        for _ in 0..2 {
+            let intent = planner.plan_next(&snapshot, budget).unwrap();
+            assert_eq!(intent.entries.iter().map(|entry| entry.request).collect::<Vec<_>>(),
+                requests.map(|request| request.key));
+            assert_eq!(intent.passes.iter().map(|d| (d.request, d.pass, d.target_rows)).collect::<Vec<_>>(),
+                [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (2, 0), (2, 1), (2, 2)]
+                    .map(|(request, pass)| (requests[request].key, pass, 2)));
+            assert_eq!(intent.passes.as_ptr(), storage);
+            assert_eq!(planner.remaining.iter().map(|limit| (limit.physical_rows, limit.query_work))
+                .collect::<Vec<_>>(), [(0, 0), (0, 0), (2, 20)]);
+        }
+        let mut narrow = Planner::new(3, 7).unwrap();
+        let storage = narrow.passes.as_ptr();
+        assert_eq!(narrow.plan_next(&snapshot, budget).err(), Some(Error::Capacity));
+        assert_eq!(narrow.passes.as_ptr(), storage);
+        assert!(narrow.plan_next(&snapshot, TokenBudget { useful_tokens: 0, ..budget }).unwrap()
+            .passes.is_empty());
     }
 
     #[test]
