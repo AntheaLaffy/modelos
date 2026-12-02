@@ -103,3 +103,5 @@ planner; its former shape/normalize budget path has been removed.
 
 The recorder returns the OS Recording and Storage directly. Flash retains no
 private Program wrapper or separate submission port.
+The prelude flag starts at zero. Programs without prelude copies acquire zero;
+nonempty preludes acquire one after their COPY Move completes.

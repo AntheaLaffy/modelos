@@ -95,8 +95,8 @@ fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<R
     })
 }
 impl<'a> FlashSlot<'a> {
-    /// Stage `copies` for this Program's COPY Move: the operands, the flag
-    /// the Program waits on and the declared Move. None when there are none.
+    /// Stage the COPY Move and its flag. Empty preludes wait on zero;
+    /// nonempty preludes wait on the COPY completion's release of one.
     fn prelude_copies(
         &self,
         copies: &[(u64, u64, u64)],
@@ -115,7 +115,7 @@ impl<'a> FlashSlot<'a> {
             }
             list.add(copies.len())
                 .write(CopyOperands { source: 0, destination: 0, bytes: 0 });
-            core::ptr::addr_of_mut!((*at).done).write(AtomicU32::new(u32::from(copies.is_empty())));
+            core::ptr::addr_of_mut!((*at).done).write(AtomicU32::new(0));
             let done = &*core::ptr::addr_of!((*at).done);
             core::ptr::addr_of_mut!((*at).declared).write(
                 Move::EMPTY
@@ -125,7 +125,7 @@ impl<'a> FlashSlot<'a> {
             CoherentFlag::after_prepare(
                 span.sub(core::mem::offset_of!(PreludeCopies, done) as u64, 4)
                     .map_err(|_| Error::Invalid)?,
-                1,
+                u32::from(!copies.is_empty()),
             )
         };
         Ok((flag, unsafe { core::ptr::addr_of!((*at).declared) }))
@@ -851,3 +851,6 @@ mod window;
 pub(super) mod native_batch;
 #[path = "native_state.rs"]
 mod native_state;
+#[cfg(test)]
+#[path = "prompt_tests.rs"]
+mod tests;
