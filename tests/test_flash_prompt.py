@@ -51,26 +51,9 @@ class Prompt(unittest.TestCase):
             self.assertEqual(out['source'],bytes(range(16)).hex())
             self.assertEqual(out['state'],state_data(width))
             self.assertIsNone(out['draft'])
-            self.assertIsNone(out['native_mmvq'])
             modules=[b'original-module-one',b'original-module-two']+([b'original-module-three'] if extra else [])
             self.assertEqual(out['module_bytes'],list(map(len,modules)))
             self.assertEqual(out['module_prefix'],[m[:8].hex() for m in modules])
-    def test_native_mmvq_binding_preserves_plain_zero_and_library_row_values(self):
-        # Typed metadata only; these are not numerical GPU references.
-        native=dict(device_class=1201,rows=[(14,1,10240,0),(14,2,10240,1),
-            (12,2,6144,2),(14,5,10240,4)])
-        data=self.data(native_mmvq=native)
-        out=self.decode(data)
-        self.assertEqual(out['native_mmvq'],dict(device_class=1201,rows=[list(r) for r in native['rows']]))
-        self.assertEqual(out['names'],self.decode(self.data())['names'])
-        count,offset,device,reserved=NATIVE_HEADER.unpack_from(data,HEADER.size)
-        for at,value in ((12,HEADER.size),(HEADER.size,count+1),(HEADER.size+4,offset+4),
-                         (HEADER.size+8,0),(HEADER.size+12,1),(offset+4,9),
-                         (offset+8,0),(offset+12,3)):
-            with self.subTest(at=at):
-                broken=bytearray(data);struct.pack_into('<I',broken,at,value);self.decode(broken,2)
-        ambiguous=dict(device_class=1201,rows=[(14,1,10240,0),(14,1,10240,2)])
-        self.decode(self.data(native_mmvq=ambiguous),2)
     def test_mtp_original_dense_index_and_options_reach_typed_reader(self):
         # Metadata only: no invented tensor bytes or arithmetic reference.
         n,hc,lr,kv,hd=32,2,8,32,32

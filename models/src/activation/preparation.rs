@@ -67,7 +67,7 @@ impl StepStorage {
         };
         let commands = add(&mut at, words * 4, 8)?;
         let release = add(&mut at, if copies == 0 { 0 } else { 4 }, 4)?;
-        let operands = add(&mut at, copies * core::mem::size_of::<CopyOperands>(), 8)?;
+        let operands = add(&mut at, (copies + usize::from(copies != 0)) * core::mem::size_of::<CopyOperands>(), 8)?;
         let node_at = add(
             &mut at,
             nodes * core::mem::size_of::<modelos_core::step::Node>(),

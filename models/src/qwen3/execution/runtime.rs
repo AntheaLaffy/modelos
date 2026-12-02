@@ -97,7 +97,11 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             self.cpu
                 .as_mut()
                 .map(|cpu| cpu as &mut dyn modelos_core::Device),
-            None,
+            native
+                .compiler
+                .mtp_worker
+                .and_then(|worker| unsafe { worker.copy() })
+                .map(|copy| copy as &mut dyn modelos_core::Device),
         )
     }
     fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {

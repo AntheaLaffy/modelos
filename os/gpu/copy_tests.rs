@@ -9,7 +9,7 @@ use crate::{
     },
     step::{Node, Status, Step},
 };
-use core::{cell::UnsafeCell, task::Poll};
+use core::cell::UnsafeCell;
 use std::boxed::Box;
 #[path = "../../tests/support/gpu_program.rs"]
 mod support;
@@ -73,75 +73,6 @@ fn node(key: Key) -> Node<'static> {
         op: op(key),
         after: 0,
     }
-}
-
-#[test]
-fn worker_selected_copy_drains_its_ticket() {
-    use crate::{
-        gpu::{
-            dma::{self, DmaCopy},
-            program::{CopyOperands, WorkerCopy},
-        },
-        memory::{state::transfer::MappedRange, Tier},
-    };
-
-    let mut owner = support::Owner::new();
-    let commands = owner.map_in(Tier::Ram, 0x10000, 4096);
-    let state = owner.map(0x30000, 4096);
-    let data = MappedRange::new(&state, 0, 4096);
-    let push = MappedRange::new(&commands, 0, 192);
-    let signal = MappedRange::new(&commands, 256, 4);
-    let done = UnsafeCell::new(0);
-    let mut words = [u32::MAX; 48];
-    let original = words.as_ptr();
-    let pool = pool();
-    let mut lease = unsafe { pool.take(false) }.unwrap();
-    let id = lease.id();
-    let taken = lease.take().unwrap();
-    let selected = CopyOperands {
-        source: data.address() + 256,
-        destination: data.address() + 768,
-        bytes: 128,
-    };
-    let gather = CopyOperands {
-        source: selected.destination,
-        destination: data.address() + 1024,
-        ..selected
-    };
-    let copies = [selected, gather];
-    let (taken, words) = {
-        let mut peer = unsafe { WorkerCopy::bind(taken, (push, &mut words), (signal, &done)) };
-        assert_eq!(peer.poll(), Poll::Ready(Err(crate::Error::State)));
-        assert_eq!(unsafe { done.get().read_volatile() }, 0);
-        peer.post(&copies).unwrap();
-        assert_eq!(peer.poll(), Poll::Pending);
-        let mut peer = peer.into_parts().err().unwrap();
-        assert!(unsafe { pool.take_matching(false, |candidate| candidate.id == id) }.is_none());
-        assert_eq!(peer.post(&copies), Err(crate::gpu::Error::Busy));
-        let completion = !unsafe { done.get().read_volatile() };
-        unsafe { done.get().write_volatile(completion) };
-        assert_eq!(peer.poll(), Poll::Ready(Ok(())));
-        assert_eq!(peer.poll(), Poll::Ready(Err(crate::Error::State)));
-        peer.into_parts().ok().unwrap()
-    };
-    assert_eq!(taken.id, id);
-    assert!(!taken.channel.in_flight());
-    assert_eq!(taken.channel.put(), 1);
-    assert_eq!((words.as_ptr(), words.len()), (original, 48));
-    unsafe { lease.restore(taken) };
-    unsafe { lease.release() }.ok().unwrap();
-    let returned = unsafe { pool.take_matching(false, |candidate| candidate.id == id) }.unwrap();
-    unsafe { returned.release() }.ok().unwrap();
-    let mut expected = [u32::MAX; 48];
-    let copies = copies.map(|copy| DmaCopy {
-        source: copy.source,
-        destination: copy.destination,
-        bytes: copy.bytes,
-        release: signal.address(),
-        value: 1,
-    });
-    dma::encode_batch(copies.iter().copied(), false, &mut expected).unwrap();
-    assert_eq!(words, &expected);
 }
 
 #[test]

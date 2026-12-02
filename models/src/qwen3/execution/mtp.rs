@@ -22,7 +22,8 @@ use modelos_core::{
     },
     memory::state::transfer::MappedRange,
     model::program::{ProgramStep, CompletedStep, SlotLease, StepId},
-    step::{Node, Op, Rows},
+    resources::Move,
+    step::{Node, Op, Producer, Release, Rows},
     Error, Phase, Result, Work,
 };
 const ROWS: usize = qwen3_5::arch::MTP_TARGET_ROWS as usize;
@@ -167,7 +168,9 @@ struct Flight<'a> {
     operands: *mut CopyOperands,
     max_copies: usize,
     next_peer: usize,
-    pending: Option<usize>,
+    /// Each peer's selection is done once `asked` is 1; its declared Move then copies.
+    asked: [AtomicU32; 2 * ROWS],
+    moves: [Move; 2 * ROWS],
     stages: [Pass; 1 + 2 * ROWS],
     stage_count: usize,
 }
@@ -370,38 +373,18 @@ struct MtpKernel<'a> {
 }
 impl modelos_core::engine::CpuKernels for MtpKernel<'_> {
     fn run(&mut self, _kernel: u64, _args: u64, _rows: Rows) -> Poll<Result<()>> {
-        let result = (|| {
+        let result: Result<Poll<Result<()>>> = (|| {
             let flight = unsafe { (&mut *self.mailbox.get()).as_mut() }.ok_or(Error::State)?;
-            // A refused post retains both the selected metadata and COPY
-            // operands. Retrying the same CPU descriptor must not accept or
-            // mutate the round a second time.
-            if flight.pending.is_none() {
-                let count = flight.data(flight.next_peer)?;
-                if count != 0 {
-                    flight.pending = Some(count);
-                }
-            }
-            if let Some(count) = flight.pending {
-                if count != 0 {
-                    let operands = unsafe { core::slice::from_raw_parts(flight.operands, count) };
-                    match flight.copy.as_mut().ok_or(Error::State)?.post(operands) {
-                        Ok(()) => {}
-                        Err(gpu::Error::Busy) => return Ok(Poll::Pending),
-                        Err(error) => return Err(invalid(error)),
-                    }
-                    flight.pending = Some(0);
-                }
-                match flight.copy.as_mut().ok_or(Error::State)?.poll() {
-                    Poll::Pending => return Ok(Poll::Pending),
-                    Poll::Ready(result) => result?,
-                }
-                flight.pending = None;
+            let count = flight.data(flight.next_peer)?;
+            // The peer's declared Move copies the list up to this end mark.
+            if flight.copy.is_some() {
+                unsafe { flight.operands.add(count).write(CopyOperands { source: 0, destination: 0, bytes: 0 }) };
             }
             flight.next_peer += 1;
             Ok(Poll::Ready(Ok(())))
         })();
         // Failed metadata never releases a GPU consumer: the Op fails and the
-        // owner resets. A pending COPY stays the same CPU descriptor.
+        // owner resets.
         result.unwrap_or(Poll::Ready(Err(Error::Engine)))
     }
 }
@@ -481,6 +464,9 @@ impl<'a> MtpWorker<'a> {
             self.flag_refs.get().cast::<&CoherentFlag>(),
             count,
         ))
+    }
+    pub(super) unsafe fn copy(&self) -> Option<&mut WorkerCopy<'a, 'a>> {
+        (&mut *self.mailbox.get()).as_mut()?.copy.as_mut()
     }
     pub(super) fn active(&self) -> bool {
         unsafe { (&*self.mailbox.get()).is_some() }
@@ -696,7 +682,7 @@ impl<'a> Native<'a> {
         };
         let capacity = rounds.model.facts().batch as usize;
         let layout = StepStorage::new(
-            if mtp { 1 + 2 * capacity } else { 1 },
+            if mtp { 1 + 4 * capacity } else { 1 },
             if mtp { 4 * capacity } else { 0 },
             max_copies,
         )?;
@@ -922,7 +908,8 @@ impl<'a> Native<'a> {
             operands: extra_cpu.add(layout.operands).cast(),
             max_copies,
             next_peer: 0,
-            pending: None,
+            asked: [const { AtomicU32::new(0) }; 2 * ROWS],
+            moves: [const { Move::EMPTY }; 2 * ROWS],
             stages,
             stage_count,
         });
@@ -946,6 +933,7 @@ impl<'a> Native<'a> {
             },
             after: 0,
         });
+        let flight = (&mut *worker.mailbox.get()).as_mut().unwrap();
         for peer in 0..peers {
             let mut node = bound.cpu_peer(
                 peer as u64 + 1,
@@ -955,14 +943,29 @@ impl<'a> Native<'a> {
                     count: batch.len() as u32,
                 },
                 (stage_count > 1).then_some(2 * peer),
-                (stage_count > 1).then_some(2 * peer + 1),
+                None,
             )?;
             if stage_count == 1 {
                 node.after = 1;
+            } else {
+                // The peer selects its copies; its declared Move then runs
+                // them and releases the GPU.
+                let asked = &flight.asked[peer];
+                if let Op::Cpu { release, .. } = &mut node.op {
+                    *release = Release::after_prepare(asked, 1)?;
+                }
+                flight.moves[peer] = Move::EMPTY
+                    .gated(Producer::after_prepare(asked, 1)?, bound.cpu_release(2 * peer + 1)?)
+                    .listed(flight.operands as u64, max_copies as u32 + 1);
+                let plan = &*core::ptr::addr_of!(flight.moves[peer]);
+                destination.add(peers + 1 + peer).write(Node { device: 2, op: Op::Move { plan }, after: 0 });
             }
             destination.add(peer + 1).write(node);
         }
-        let nodes = core::slice::from_raw_parts(destination, peers + 1);
+        let nodes = core::slice::from_raw_parts(
+            destination,
+            if stage_count > 1 { 2 * peers + 1 } else { peers + 1 },
+        );
         let sampled = (&*worker.mailbox.get()).as_ref().unwrap().round.sampled;
         let step = bound
             .prepare_step(

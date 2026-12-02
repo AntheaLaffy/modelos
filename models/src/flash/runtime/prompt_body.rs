@@ -276,7 +276,7 @@ impl<'a> FlashSlot<'a> {
         use crate::flash::arch::segment as S;
         let model = self.model();
         let layers = model.experts().layers() as usize;
-        if layers == 0 || layers > MAX_LAYERS || nodes.len() < 2 + layers {
+        if layers == 0 || layers > MAX_LAYERS || nodes.len() < 2 {
             return Err(Error::Capacity);
         }
         let c = self.composition.ok_or(Error::State)?;
@@ -424,7 +424,8 @@ impl<'a> FlashSlot<'a> {
             for l in 0..layers {
                 // Safety: `moves` lives in the scratch through the Step's drainage.
                 let plan = unsafe { &*core::ptr::addr_of!(body.moves[l]) };
-                nodes[2 + l] = Node { device: 2, op: Op::Move { plan }, after: 0 };
+                *nodes.get_mut(2 + l).ok_or(Error::Capacity)? =
+                    Node { device: 2, op: Op::Move { plan }, after: 0 };
             }
             stage.nodes = 2 + layers;
         }

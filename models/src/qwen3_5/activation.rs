@@ -105,7 +105,7 @@ impl<'a> Model<'a> {
             0
         };
         let (steps, rows) = if mtp {
-            (1 + 2 * batch as usize, 4 * batch as usize)
+            (1 + 4 * batch as usize, 4 * batch as usize)
         } else {
             (1, 0)
         };
