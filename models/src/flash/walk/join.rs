@@ -143,8 +143,7 @@ mod tests {
         ) };
         unsafe {
             bank.publish(&[Strategy::Probe as u32; 2], &[2,1,0,2, 2,1,0,2], 4).unwrap();
-            bank.route(1, &keys, &[], &[], 0, 0, &[])
-        }.unwrap();
+        };
         let result = unsafe {
             resident_rows(
                 bank.layer(1),
@@ -176,14 +175,12 @@ mod tests {
         );
         unsafe {
             bank.publish(&[Strategy::Probe as u32; 2], &[0,2,0,2, 0,2,0,2], 4).unwrap();
-            bank.route(1, &keys, &[], &[], 0, 0, &[])
-        }.unwrap();
+        };
         assert_eq!(unsafe { bank.layer(1).target(0) }, Ok(Target::Resident));
         assert_eq!(unsafe { bank.layer(1).target(1) }, Ok(Target::Cpu));
         unsafe {
             bank.publish(&[Strategy::Probe as u32; 2], &[0,1,0,2, 0,1,0,2], 4).unwrap();
-            bank.route(1, &keys, &[], &[], 0, 0, &[])
-        }.unwrap();
+        };
         assert_eq!(unsafe { bank.layer(1).target(1) }, Ok(Target::Probe));
     }
 }

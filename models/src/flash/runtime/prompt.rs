@@ -350,6 +350,12 @@ impl<'a> FlashSlot<'a> {
             fronts,
         };
         filler.open_round(solo && !prompt, decode, prompt);
+        let room = (self.model().live().plan.staging_cap as usize)
+            .min(if prompt { 2 * crate::flash::walk::prompt::GROUP } else { 64 });
+        unsafe { c.join_bank().plan_default(filler.prompt_pcie(), room,
+            |layer, key| self.join_source(layer, key),
+            |layer, out| if prompt { 0 } else { filler.join_priority(layer, out) },
+        ) }?;
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
         unsafe { filler.start_prompt_inputs(ple.0, ple.1) }?;
         let stage = if r.owned {

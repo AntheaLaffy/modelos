@@ -1308,9 +1308,7 @@ pub(crate) struct Walk<'a> {
     /// line: with nearly every Expert cached the skip costs more draft
     /// acceptance than it saves).
     tail_eligible: bool,
-    /// The PCIe share Strata ran at capture (`pcie_num`, x 256) and the
-    /// plan's staging slots, which bound a layer's PCIe groups.
-    pcie_num: u32,
+    /// The plan's staging slots bound a layer's PCIe groups.
     staging_cap: usize,
 }
 
@@ -1431,7 +1429,6 @@ impl<'a> Walk<'a> {
             scratch,
             helpers: 0,
             tail_eligible: false,
-            pcie_num: plan.pcie_num.min(256),
             staging_cap: plan.staging_cap as usize,
         };
         // The device plan reads each slot's offset beside the residency table.
@@ -1451,7 +1448,7 @@ impl<'a> Walk<'a> {
         filler
             .fills
             .pcie_image
-            .store(walk.pcie_num, Ordering::Relaxed);
+            .store(plan.pcie_num.min(256), Ordering::Relaxed);
         filler
             .fills
             .residency_at
@@ -1784,57 +1781,9 @@ impl Walk<'_> {
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
         let fills = unsafe { &*self.fills };
         let tail = fills.round_tail.load(Ordering::Relaxed) as usize;
-        let pcie = match fills.round_pcie.load(Ordering::Relaxed) {
-            PCIE_IMAGE => self.pcie_num,
-            num => num,
-        };
-        let mut resident = [false; MAX_MISSES];
-        let mut probe = [false; MAX_MISSES];
-        let mut keys = [0i32; MAX_MISSES];
-        let mut count = 0;
-        for expert in 0..self.experts as usize {
-            let slot = unsafe {
-                self.residency
-                    .add(step as usize * self.experts as usize + expert)
-                    .read_volatile()
-            };
-            resident[expert] = slot >= 0 && (slot as u32) < self.cache_slots;
-        }
         for i in 0..n {
             let expert = id(i);
-            // These keys are the GPU route result, not an owner identity.
-            if expert < 0 || expert as usize >= self.experts as usize {
-                return Err(Error::Invalid);
-            }
-            if keys[..count].contains(&expert) {
-                continue;
-            }
-            if !resident[expert as usize]
-                && tail != 0
-                && self.tail_eligible
-                && routes_only_at_tail(id, n, self.top_k as usize, expert, tail)
-            {
-                continue;
-            }
-            keys[count] = expert;
-            count += 1;
-            probe[expert as usize] = self.pool_gpu(step, expert as u32).is_some();
-        }
-        let mut priority = [0u32; MAX_MISSES];
-        let mut priorities = 0;
-        for pending in &fills.pending {
-            let Some(swap) = Pending::unpack(pending.load(Ordering::Acquire)) else {
-                continue;
-            };
-            if swap.layer == step
-                && !swap.landed
-                && keys[..count].contains(&(swap.incoming as i32))
-                && !(0..n).any(|i| id(i) == swap.outgoing as i32)
-                && probe[swap.incoming as usize]
-            {
-                priority[priorities] = swap.incoming;
-                priorities += 1;
-            }
+            if expert < 0 || expert as u32 >= self.experts { return Err(Error::Invalid); }
         }
         // The adaptive tier's counts (Strata's `expert_pool_dispatch_multi`):
         // every routed (token, Expert) of a decode round adds one.
@@ -1848,17 +1797,7 @@ impl Walk<'_> {
                 }
             }
         }
-        let policy = unsafe {
-            self.join.route(
-                step,
-                &keys[..count],
-                &resident[..self.experts as usize],
-                &probe[..self.experts as usize],
-                pcie,
-                self.staging_cap.min(64),
-                &priority[..priorities],
-            )
-        }?;
+        let policy = unsafe { self.join.layer(step) };
         let mut misses = [0u32; MAX_MISSES];
         let (groups, mut entries, mut missed) = unsafe {
             join::resident_rows(
@@ -2013,6 +1952,19 @@ fn routes_only_at_tail(
 }
 
 impl Filler {
+    /// Pending adaptive destinations in policy order, read before the next Step.
+    pub(crate) fn join_priority(&self, layer: u32, out: &mut [u32]) -> usize {
+        let mut count = 0;
+        for entry in &self.fills.pending {
+            if let Some(pending) = Pending::unpack(entry.load(Ordering::Acquire))
+                .filter(|p| p.layer == layer && !p.landed)
+            {
+                out[count] = pending.incoming;
+                count += 1;
+            }
+        }
+        count
+    }
     pub(super) fn read_swaps(&self, out: &mut modelos_core::engine::policy::abi::Swaps) -> bool {
         if self.fills.residency_at.load(Ordering::Relaxed) == 0 { return false; }
         let g = self.fills.geometry.load(Ordering::Relaxed);

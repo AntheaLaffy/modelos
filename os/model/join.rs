@@ -158,27 +158,38 @@ impl<'a> Bank<'a> {
         self.published.get().write_volatile(1);
         Ok(())
     }
-    /// Run the installed policy after the route producer fenced, before readers.
+    /// Publish the compiled policy over the complete dictionary before a Step.
+    /// Loaded policy output remains authoritative until its next publication.
     /// # Safety
-    /// The owner holds this initialized bank and the constructed layer/key
-    /// dictionary exclusively through publication and retains it through every
-    /// accepted table/source reader. GPU keys were validated at route ingress.
-    pub unsafe fn route(
-        &self, layer: u32, keys: &[i32], resident: &[bool], probe: &[bool],
-        pcie: u32, room: usize, priority: &[u32],
-    ) -> Result<Table<'a>> {
-        let strategy = self.strategies[layer as usize].get().cast::<Strategy>();
-        let split = core::slice::from_raw_parts_mut(
-            self.targets.as_ptr().add(layer as usize * self.entries as usize)
-                .cast_mut().cast::<u32>(), self.entries as usize,
-        );
-        if self.published.get().read_volatile() == 0 {
-            strategy.write_volatile(crate::engine::policy::join_split(
-                strategy.read_volatile(), keys, resident, probe, pcie, room, priority, split,
-            )?);
+    /// Exclusive owner between Steps; current kept sources and resident entries
+    /// stay retained through the next Step. The dictionary fits JOIN_ENTRIES;
+    /// no accepted reader may overlap writes.
+    pub unsafe fn plan_default(
+        &self, pcie: u32, room: usize,
+        mut source: impl FnMut(u32, u32) -> Result<Eligibility>,
+        mut priority: impl FnMut(u32, &mut [u32]) -> usize,
+    ) -> Result<()> {
+        if self.published.get().read_volatile() != 0 { return Ok(()); }
+        let entries = self.entries as usize;
+        let keys = core::array::from_fn::<_, {crate::engine::policy::abi::JOIN_ENTRIES}, _>(|i| i as i32);
+        let mut resident = [false; crate::engine::policy::abi::JOIN_ENTRIES];
+        let mut probe = resident;
+        let mut ordered = [0; crate::engine::policy::abi::JOIN_ENTRIES];
+        for layer in 0..self.layers {
+            for key in 0..entries {
+                let facts = source(layer, key as u32)?;
+                resident[key] = facts.resident;
+                probe[key] = facts.probe;
+            }
+            let count = priority(layer, &mut ordered);
+            let split = core::slice::from_raw_parts_mut(
+                self.targets.as_ptr().add(layer as usize * entries).cast_mut().cast(), entries);
+            let strategy = crate::engine::policy::join_split(&keys[..entries],
+                &resident[..entries], &probe[..entries], pcie, room, &ordered[..count], split)?;
+            self.strategies[layer as usize].get().write_volatile(strategy as u32);
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok(self.layer(layer))
+        Ok(())
     }
     /// # Safety
     /// Publication fenced; retain this bank and exclude writes through every
@@ -228,8 +239,33 @@ mod tests {
                 assert_eq!(table.target(key).unwrap() as u32, split[layer as usize * 4 + key as usize]);
             }
         }
-        let kept = unsafe { bank.route(0, &[0], &[], &[], 0, 0, &[]) }.unwrap();
+        unsafe { bank.plan_default(0, 0, |_, _| panic!("published policy owns the table"), |_, _| 0) }.unwrap();
+        let kept = unsafe { bank.layer(0) };
         assert_eq!(kept.strategy as u32, input[0]);
+    }
+    #[test]
+    fn default_policy_publishes_once_before_routed_rows_read_its_targets() {
+        let strategies = [UnsafeCell::new(0)];
+        let targets = core::array::from_fn::<_, 4, _>(|_| UnsafeCell::new(0));
+        let published = UnsafeCell::new(0);
+        let bank = unsafe { Bank::from_coherent(1, 4, &strategies, &targets, &published) };
+        let mut observed = 0;
+        unsafe { bank.plan_default(128, 1, |_, key| {
+            observed += 1;
+            Ok(Eligibility { resident: key == 0, probe: key != 0 })
+        }, |_, _| 0) }.unwrap();
+        assert_eq!(observed, 4);
+        let table = unsafe { bank.layer(0) };
+        let expected = [Target::Resident, Target::Cpu, Target::Cpu, Target::Probe];
+        for (key, target) in expected.iter().enumerate() {
+            assert_eq!(table.target(key as u32), Ok(*target));
+        }
+        let mut cpu = [false; 4];
+        table.cpu_mask(&[3, 1, 3], &mut cpu).unwrap();
+        assert_eq!(cpu, [false, true, false, false]);
+        unsafe { bank.plan_default(0, 0,
+            |_, _| Ok(Eligibility { resident: true, probe: false }), |_, _| 0) }.unwrap();
+        assert_eq!(unsafe { bank.layer(0) }.strategy, Strategy::Resident);
     }
     #[test]
     fn split_destinations_are_policy_data_for_all_routed_rows() {

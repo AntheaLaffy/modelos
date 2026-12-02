@@ -79,3 +79,11 @@ Flash installs its controller passes with the shared Program binder. Each pass
 retains one bounded immutable template; all passes lease the same writable
 command slot after the preceding GPU fence. Changing geometry replaces that
 pass's template instead of slicing more command storage from a finite pool.
+
+The compiled Join policy publishes its destinations over each full Expert
+dictionary before the Step, using resident and kept mapped RAM sources and
+pending adaptive priorities. Workers validate routed IDs and read this table;
+they do not rebuild eligibility dictionaries or select a default policy after
+a GPU doorbell. A loaded policy continues to own its published destinations.
+Flash reports useful progress and physical body/MTP rows to the common C4
+planner; its former shape/normalize budget path has been removed.

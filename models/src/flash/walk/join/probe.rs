@@ -141,7 +141,10 @@ mod tests {
             }
             let mut warm = [false; 8];
             for e in [1,2,7] { warm[e]=true; }
-            let join = unsafe { bank.route(0, &keys, &[false;8], &warm, 128, 4, &[7]) }.unwrap();
+            unsafe { bank.plan_default(256, 2, |_, expert| Ok(modelos_core::model::join::Eligibility {
+                resident: false, probe: warm[expert as usize],
+            }), |_, out| { out[0] = 7; 1 }) }.unwrap();
+            let join = unsafe { bank.layer(0) };
             let pending = [AtomicU64::new(
                 Pending {
                     layer: 0,

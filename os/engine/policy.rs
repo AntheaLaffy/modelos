@@ -516,7 +516,7 @@ mod join_tests {
         room: usize,
     ) -> (Strategy, std::vec::Vec<u32>) {
         let mut out = std::vec![0u32; resident.len()];
-        let strategy = join_split(Strategy::Probe, keys, resident, probe, pcie, room, &[], &mut out).unwrap();
+        let strategy = join_split(keys, resident, probe, pcie, room, &[], &mut out).unwrap();
         (strategy, out)
     }
 
@@ -557,7 +557,7 @@ mod join_tests {
         assert_eq!(out[3], Target::Probe as u32);
         assert_eq!(out[2], Target::Cpu as u32, "outside the share");
         let mut out = [0; 4];
-        join_split(Strategy::Probe, &[0, 1, 2, 3], &resident, &[true; 4],
+        join_split(&[0, 1, 2, 3], &resident, &[true; 4],
             64, 1, &[1, 1], &mut out).unwrap();
         assert_eq!(out, [2, 1, 2, 2], "adaptive priority takes room before the suffix");
         // The share is over the misses only: a resident Expert never takes a

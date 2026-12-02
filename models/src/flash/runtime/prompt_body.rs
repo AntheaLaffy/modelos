@@ -43,7 +43,6 @@ pub(crate) struct PromptBody<'a> {
     rows: u32,
     layers: u32,
     pcie: u32,
-    room: usize,
     walked: AtomicU32,
     /// The PCIe share's COPY operands: the worker writes them and raises
     /// `asked` to the layer; the layer's declared Move reads them, copies,
@@ -71,25 +70,7 @@ impl<'a> PromptBody<'a> {
         let c = self.composition;
         let g = c.layout();
         let experts = g.experts as usize;
-        if experts > MAX_MISSES {
-            return Err(Error::Capacity);
-        }
-        let cache = &*self.resident;
-        let mut resident = [false; MAX_MISSES];
-        let mut probe = [false; MAX_MISSES];
-        for e in 0..experts {
-            resident[e] = cache.slot(layer, e as u32)?.is_some();
-            probe[e] = self.filler.prompt_gpu_source(layer, e as u32, self.operands);
-        }
-        let policy = c.publish_join(
-            layer,
-            self.rows,
-            &resident[..experts],
-            &probe[..experts],
-            self.pcie,
-            self.room,
-            &[],
-        )?;
+        let policy = c.routed_join(layer, self.rows)?;
         let (ids, mut tables) = c.routing(self.rows, g.top_k, g.experts)?;
         let mut on_cpu = [false; MAX_MISSES];
         policy.table.cpu_mask(ids, &mut on_cpu[..experts])?;
@@ -285,7 +266,6 @@ impl<'a> FlashSlot<'a> {
                 rows: r.rows,
                 layers: layers as u32,
                 pcie,
-                room: (model.live().plan.staging_cap as usize).min(64),
                 walked: AtomicU32::new(0),
                 list: UnsafeCell::new([CopyOperands { source: 0, destination: 0, bytes: 0 }; RING]),
                 asked: AtomicU32::new(0),

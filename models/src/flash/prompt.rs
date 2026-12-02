@@ -315,9 +315,10 @@ mod capacity_tests {
                         .unwrap();
                     let keys = vec![0; (capacity * layout.top_k) as usize];
                     unsafe { c.import_routes(capacity, &keys) };
-                    let resident = vec![false; layout.experts as usize];
+                    unsafe { c.join_bank().plan_default(0, 0,
+                        |_, _| Ok(modelos_core::model::join::Eligibility::default()), |_, _| 0) }.unwrap();
                     let policy = unsafe {
-                        c.publish_join(0, capacity, &resident, &resident, 0, 0, &[])
+                        c.routed_join(0, capacity)
                     }.unwrap();
                     assert_eq!(policy.table.strategy, Strategy::Probe);
                     for loaded in [false, true] {
@@ -328,12 +329,12 @@ mod capacity_tests {
                         }
                         unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(-1); }
                         assert!(matches!(
-                            unsafe { c.publish_join(0, capacity, &resident, &resident, 0, 0, &[]) },
+                            unsafe { c.routed_join(0, capacity) },
                             Err(Error::Invalid)
                         ));
                         unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(layout.experts as i32); }
                         assert!(matches!(
-                            unsafe { c.publish_join(0, capacity, &resident, &resident, 0, 0, &[]) },
+                            unsafe { c.routed_join(0, capacity) },
                             Err(Error::Invalid)
                         ));
                         unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(0); }

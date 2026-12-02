@@ -104,6 +104,7 @@ impl CompositionLayout {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
+        if g.experts as usize > super::super::walk::MAX_MISSES { return Err(Error::Capacity); }
         let rows = model.execution_rows();
         let entries = rows * g.top_k;
         let mut offsets = [0; MAX_BUFFERS];
@@ -388,20 +389,11 @@ impl<'a> Composition<'a> {
             (rows * self.frame.layout.top_k) as usize,
         );
     }
-    /// Publish a policy writer's output at the graph's declared Join point.
+    /// Read the published split after validating the device's routed keys.
     /// # Safety
-    /// The route producer fenced. This owner holds the actual coherent frame
-    /// and excludes all policy/row/source readers and writers until publication;
-    /// its derived tables and sources stay owned through their accepted readers.
-    pub unsafe fn publish_join(
-        &self,
-        layer: u32,
-        rows: u32,
-        resident: &[bool],
-        probe: &[bool],
-        pcie: u32,
-        room: usize,
-        priority: &[u32],
+    /// Routing fenced and the owner retains the policy table through this Step.
+    pub unsafe fn routed_join(
+        &self, layer: u32, rows: u32,
     ) -> Result<super::super::vocabulary::JoinPolicy<'a>> {
         let layout = self.frame.layout;
         let keys = core::slice::from_raw_parts(
@@ -412,7 +404,6 @@ impl<'a> Composition<'a> {
         if keys.iter().any(|&key| key < 0 || key as u32 >= layout.experts) {
             return Err(Error::Invalid);
         }
-        self.join_bank().route(layer, keys, resident, probe, pcie, room, priority)?;
         self.join_policy(layer)
     }
     /// Borrow the actual CPU aliases of the declared policy ports for recording.
