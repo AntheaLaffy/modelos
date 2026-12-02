@@ -161,8 +161,8 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
         }];
         let mut queue = CpuQueue::<1>::new();
         let (mut device, mut worker) = queue.split().unwrap();
-        let id = StepId::reserve_after(0).unwrap();
-        let mut ticket = StepTicket::new(Step::new(id.get(), &nodes, &[]).unwrap(), (), None);
+        let id = next_id(0).unwrap();
+        let mut ticket = StepTicket::new(Step::new(id, &nodes, &[]).unwrap(), (), None);
         assert_eq!(unsafe { ticket.post(&mut [&mut device]) }, Ok(1));
         let mut kernel = Kernel { called: false, result };
         assert!(!worker.run_one(&mut kernel));

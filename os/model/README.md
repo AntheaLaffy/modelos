@@ -8,6 +8,7 @@ original compiler/device through an exclusive runtime borrow.
 The public interface is the root `Factory`/`Model`, followed by
 `Binding`/`Runtime` and the shared Step ports. Layouts describe exact storage, not readiness.
 A binding refusal returns its original Channel or already constructed Binding.
+Program and Step serials come directly from `program::next_id`.
 
 Dependencies are the shared Image, Memory, Work, Version, Step and GPU ports.
 There is no architecture import, allocator, global factory table, transport or

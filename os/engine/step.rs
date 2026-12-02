@@ -12,7 +12,7 @@ use crate::engine::policy::batch::{
     PassDemand, PassLimit, Planner,
 };
 use crate::model::{
-    program::{ProgramStep, SlotLease, StepId},
+    program::{next_id, ProgramStep, SlotLease},
     runtime::{Binding, Native, RoundStage},
 };
 pub use crate::resources::{
@@ -548,7 +548,7 @@ impl<'a> Gpu<'a> {
         let batch: &'a [Work] = rows;
         policy.join(&**native, batch, plan, self.table, inputs)?;
         let serial = if reserved.is_some() {
-            StepId::reserve_after(previous_serial)?.get()
+            next_id(previous_serial)?
         } else { self.serial };
         self.serial = serial;
         let step = Step::open_in(serial, batch, core::mem::take(&mut self.spare))?;

@@ -49,7 +49,8 @@ impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
 /// One bound compute Program and its declared worker or copy peers.
 pub type ProgramStep<'a> = StepTicket<'a, Option<BoundProgram<'a, 'a, 'a>>>;
 
-pub(super) fn next_id(floor: u64) -> Result<u64> {
+/// Reserve a unique Program or Step serial after the owner's last serial.
+pub fn next_id(floor: u64) -> Result<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let minimum = floor.checked_add(1).ok_or(Error::Capacity)?;
     NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
@@ -57,22 +58,6 @@ pub(super) fn next_id(floor: u64) -> Result<u64> {
     })
     .map(|next| next.max(minimum))
     .map_err(|_| Error::Capacity)
-}
-
-/// A serial reserved before claiming the Step's state writers. Sealing
-/// consumes the serial so two prepared Steps cannot share it.
-pub struct StepId(u64);
-
-impl StepId {
-    /// Reserve a unique Step serial after the owner's last activation,
-    /// placement or execution serial. Use this same value for state writers.
-    pub fn reserve_after(floor: u64) -> Result<Self> {
-        next_id(floor).map(Self)
-    }
-
-    pub fn get(&self) -> u64 {
-        self.0
-    }
 }
 
 /// Holds the dependency graph and its resources from preparation
@@ -292,7 +277,7 @@ mod tests {
             let mut gpu = Queue { accepts: gpu_accepts, result: if fails { Err(Error::Engine) } else { Ok(()) }, ticket: None };
             let mut cpu = Queue { accepts: true, result: Ok(()), ticket: None };
             let mut devices: [&mut dyn Device; 2] = [&mut gpu, &mut cpu];
-            let mut step = StepTicket::new(Step::new(StepId::reserve_after(0).unwrap().get(), &nodes, &[]).unwrap(), (), None);
+            let mut step = StepTicket::new(Step::new(next_id(0).unwrap(), &nodes, &[]).unwrap(), (), None);
             step.image = Some((&image, 42));
             assert_eq!(unsafe { step.post(&mut devices) }, Ok(1 + usize::from(gpu_accepts)));
             assert_eq!(image.get(), 0, "a peer acceptance does not complete the Program upload");

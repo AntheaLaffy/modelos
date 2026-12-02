@@ -2,7 +2,7 @@
 use super::*;
 use crate::gpu::{execution::GpuDevice, program::TemplateStorage};
 use crate::model::program::{
-    test_support, StepId, StepTicket,
+    next_id, test_support, StepTicket,
 };
 use crate::step::{Completion, Op, Posted, Ticket};
 use crate::step::{Node, Status};
@@ -41,7 +41,7 @@ impl Device for Queue<'_> {
     }
 }
 
-fn prepare<R>(id: StepId, resources: R) -> StepTicket<'static, R> {
+fn prepare<R>(id: u64, resources: R) -> StepTicket<'static, R> {
     let node = Node {
         device: 0,
         op: Op::Gpu {
@@ -51,7 +51,7 @@ fn prepare<R>(id: StepId, resources: R) -> StepTicket<'static, R> {
         },
         after: 0,
     };
-    StepTicket::new(crate::step::Step::new(id.get(), &[node], &[]).unwrap(), resources, None)
+    StepTicket::new(crate::step::Step::new(id, &[node], &[]).unwrap(), resources, None)
 }
 
 #[test]
@@ -71,16 +71,15 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     let slots = BindingSlots::new(areas(&mapping), None);
     let slot = slots.reserve().unwrap();
     let floor = 1024;
-    let serial = StepId::reserve_after(floor).unwrap();
-    let id = serial.get();
+    let id = next_id(floor).unwrap();
     assert!(id > floor);
-    assert!(StepId::reserve_after(floor).unwrap().get() > id);
+    assert!(next_id(floor).unwrap() > id);
     assert!(matches!(
-        StepId::reserve_after(u64::MAX),
+        next_id(u64::MAX),
         Err(Error::Capacity)
     ));
     let slot_id = slot.index();
-    let mut flight = prepare(serial, (slot, Rc::clone(&held)));
+    let mut flight = prepare(id, (slot, Rc::clone(&held)));
     assert_eq!(unsafe { flight.post(&mut devices) }, Ok(0));
     assert!(slots.reserve().is_none());
     assert_eq!(unsafe { flight.post(&mut devices) }, Ok(1));
@@ -216,7 +215,7 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
         let key = bound.key();
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node { device: 0, op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings }, after: 0 }];
-        let serial = StepId::reserve_after(0).unwrap().get();
+        let serial = next_id(0).unwrap();
         let mut step = unsafe { bound.prepare_step(crate::step::Step::open(serial, &[]).unwrap(), &nodes, None) }.ok().unwrap();
         assert_eq!(unsafe { step.post(&mut [&mut gpu]) }, Ok(1));
         assert_eq!(fifo[round % 2], areas.push.address() + (skip * 4) as u64
@@ -395,11 +394,10 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings },
             after: 0,
         }];
-        let id = StepId::reserve_after(0).unwrap();
-        let serial = id.get();
+        let serial = next_id(0).unwrap();
         let step = unsafe {
             bound.prepare_step(
-                crate::step::Step::open(id.get(), &[]).unwrap(), &nodes, None,
+                crate::step::Step::open(serial, &[]).unwrap(), &nodes, None,
             )
         }.ok().unwrap();
         let mut flight = step;

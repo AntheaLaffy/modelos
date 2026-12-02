@@ -11,7 +11,7 @@ use modelos_core::{
         },
         Error, ObjectMemory, Range, Tier,
     },
-    model::program::StepId,
+    model::program::next_id,
     resources::Handle,
     step::{Device, Node, Op, Producer, Release, Rows, Status, Step},
 };
@@ -107,8 +107,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         count: 3,
         token: 0,
     }];
-    let id = StepId::reserve_after(0).unwrap();
-    let serial = id.get();
+    let serial = next_id(0).unwrap();
     let consumed = [10, 11, 12];
     r.begin_write(serial, work[0].position, work[0].count);
     let unposted = Step::new(serial, &[], &work).unwrap();
@@ -148,8 +147,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         count: 2,
         ..work[0]
     }];
-    let cancel_id = StepId::reserve_after(0).unwrap();
-    let cancel_serial = cancel_id.get();
+    let cancel_serial = next_id(0).unwrap();
     r.begin_write(cancel_serial, cancel_work[0].position, cancel_work[0].count);
     let mut step = Step::new(cancel_serial, &nodes, &cancel_work).unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
@@ -266,11 +264,11 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
             .err(),
         Some(Error::Busy)
     );
-    let id = StepId::reserve_after(0).unwrap();
-    r.begin_write(id.get(), w[0].position, w[0].count);
+    let id = next_id(0).unwrap();
+    r.begin_write(id, w[0].position, w[0].count);
     // The actual CPU state publication uses the SAME canonical Commit. The
     // physical KV/Step completion here is emulated, not a hardware receipt.
-    let (step, _) = support::complete_step(id.get(), &w);
+    let (step, _) = support::complete_step(id, &w);
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
     };

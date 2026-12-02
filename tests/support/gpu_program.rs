@@ -227,7 +227,7 @@ pub fn publish_kv(
 ) {
     use modelos_core::{
         memory::state::commit_batch,
-        model::program::StepId,
+        model::program::next_id,
         Work,
     };
 
@@ -238,9 +238,9 @@ pub fn publish_kv(
         count: u32::try_from(tokens.len()).unwrap(),
         token: 0,
     }];
-    let id = StepId::reserve_after(0).unwrap();
-    lease.begin_write(id.get(), position, batch[0].count);
-    let (step, _) = complete_step(id.get(), &batch);
+    let id = next_id(0).unwrap();
+    lease.begin_write(id, position, batch[0].count);
+    let (step, _) = complete_step(id, &batch);
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
     };
