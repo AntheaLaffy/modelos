@@ -358,7 +358,6 @@ impl Owner {
         {
             self.copies.collect(channels, space);
         }
-        self.copies.bind_instances();
         self.service_counter_clear();
         // The GPU's fault ring and access counters, every pass: a fault is
         // reported as it lands, not only by the Step deadline it stalls.
@@ -1144,6 +1143,7 @@ impl Owner {
         let mut graph = false;
         let parts = (|| {
             let instance = result?;
+            self.copies.bind_instance(instance)?;
             let image = self
                 .native_image
                 .as_mut()

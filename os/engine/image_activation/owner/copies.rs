@@ -64,15 +64,10 @@ impl Copies {
             crate::log::note(b"ROLE_COPY_POOL channel=", &[(b"", id as u64)]);
         }
     }
-    /// Install before this pass can dispatch an Instance's first Step.
-    /// Repeating the SAME binding leaves accepted work intact.
-    pub(super) unsafe fn bind_instances(&self) {
-        let pool = self.pool();
-        for (_, _, instance) in crate::engine::owner::registry::entries() {
-            if let Some(instance) = instance {
-                instance.engine.bind_copy_pool(pool);
-            }
-        }
+    /// Install before the Instance can dispatch its first Step.
+    pub(super) unsafe fn bind_instance(&self, id: u64) -> Result<()> {
+        crate::engine::owner::registry::get(id)?.engine.bind_copy_pool(self.pool());
+        Ok(())
     }
     unsafe fn give_back(
         lease: &mut Option<Lease<'static>>,
