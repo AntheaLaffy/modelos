@@ -16,6 +16,8 @@ scene on this path is pending; host proofs are not GPU results.
 
 `owner_loop::pass_once(&mut Live, now)` is the engine's public running pass.
 The server owns admission/transport and calls it between input and output.
+Request lifecycle eligibility and circular slot traversal share the same helpers
+across admission, scheduling, deadlines and completion polling.
 The pass polls original in-flight Instances, refreshes their actual channel
 ownership, then submits real ranked work, including the first idle Step.
 Missing or overflowed owners forbid dispatch. Counters report accepted

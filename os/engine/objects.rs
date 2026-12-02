@@ -370,6 +370,13 @@ struct Request {
     deadline: u64,
 }
 impl Request {
+    /// Lifecycle states that can consume input; committed output is checked separately.
+    fn ready(&self) -> bool {
+        matches!(
+            self.state,
+            RequestState::Admitted | RequestState::Prefill | RequestState::Decode
+        )
+    }
     fn work(&self) -> Work {
         Work {
             handle: self.handle,
@@ -859,12 +866,7 @@ impl<'a> Instance<'a> {
         self.requests
             .iter()
             .flatten()
-            .filter(|r| {
-                matches!(
-                    r.state,
-                    RequestState::Admitted | RequestState::Prefill | RequestState::Decode
-                )
-            })
+            .filter(|r| r.ready())
             .map(|r| r.deadline)
             .fold((None, None), |(first, on_time), deadline| {
                 (
@@ -1357,8 +1359,7 @@ impl<'a> Instance<'a> {
             return Err(Error::Capacity);
         }
         let limit = self.request_slots;
-        let slot = (0..limit)
-            .map(|offset| (self.admission_cursor + offset) % limit)
+        let slot = rotation(self.admission_cursor, limit)
             .find(|i| self.requests[*i].is_none())
             .ok_or(Error::Capacity)?;
         let cacheable = a.sharing_scope != 0 && self.engine.prefix.enabled();
@@ -1558,10 +1559,7 @@ impl<'a> Instance<'a> {
     pub fn ready_work(&self) -> ReadyWork {
         let mut ready = ReadyWork::default();
         for r in self.requests.iter().flatten() {
-            if matches!(
-                r.state,
-                RequestState::Admitted | RequestState::Prefill | RequestState::Decode
-            ) {
+            if r.ready() {
                 if self
                     .engine
                     .committed_output(Work {
@@ -1627,7 +1625,7 @@ impl<'a> Instance<'a> {
             self.ready[i].ready_tokens = 0;
             let Some(r) = self.requests[i] else { continue };
             live += 1;
-            if !matches!(r.state, RequestState::Admitted | RequestState::Prefill | RequestState::Decode)
+            if !r.ready()
                 || !self.engine.committed_output(Work { count: 1, ..r.work() })
                     .is_ok_and(|token| token.is_none())
             {
@@ -1880,8 +1878,7 @@ impl<'a> Instance<'a> {
             // state, without opening an empty Step or touching device queues.
             for slot in rotation(self.cursor, self.request_slots) {
                 let Some(r) = self.requests[slot].filter(|r| {
-                    r.restoring.is_none() && matches!(r.state,
-                        RequestState::Admitted | RequestState::Prefill | RequestState::Decode)
+                    r.restoring.is_none() && r.ready()
                 })
                 else {
                     continue;
@@ -2125,8 +2122,7 @@ impl<'a> Instance<'a> {
                 || self.requests.iter().flatten().any(|r| {
                     r.restoring.is_some()
                         || r.state == RequestState::Cancelling
-                        || (matches!(r.state,
-                            RequestState::Admitted | RequestState::Prefill | RequestState::Decode)
+                        || (r.ready()
                             && self
                                 .engine
                                 .committed_output(Work {
