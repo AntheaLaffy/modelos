@@ -12,7 +12,7 @@ use modelos_core::{
         channel::Channel,
         execution::GpuDevice,
         page_tables::Mapping,
-        program::Storage,
+        program::{CopyOperands, Storage},
     },
     memory::{Region, Version},
     model::{self as os_model, program::CompletedStep, CheckpointLayout, Runtime, StateCopy},
@@ -417,12 +417,12 @@ impl<'a> FlashSlot<'a> {
         &self,
         moved: Option<(usize, usize)>,
         reset: &[usize],
-        copies: &mut [(u64, u64, u64)],
+        copies: &mut [CopyOperands],
     ) -> Result<usize> {
         let mut n = 0usize;
         let mut push = |source: Option<u64>, to: u64, bytes: u64| -> Result<()> {
             let from = source.ok_or(Error::Invalid)?;
-            *copies.get_mut(n).ok_or(Error::Capacity)? = (from, to, bytes);
+            *copies.get_mut(n).ok_or(Error::Capacity)? = CopyOperands { source: from, destination: to, bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)? };
             n += 1;
             Ok(())
         };
@@ -700,7 +700,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .position(Option::is_none)
             .ok_or(Error::Capacity)?;
         let copy = self.sequences[index].take().ok_or(Error::State)?;
-        copy.fill(0);
         copy[..prompt.len()].copy_from_slice(prompt);
         self.requests[index] = Some(Request {
             work,

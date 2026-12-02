@@ -264,7 +264,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     drop(channel);
     owner.retire(mapping);
 }
-use modelos_core::gpu::dma::DmaCopy;
+use modelos_core::gpu::program::CopyOperands;
 fn region(address: u64, bytes: u64, mirror: u64) -> memory::Region {
     memory::Region {
         address,
@@ -298,12 +298,10 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         ),
         (2, 28, 4096)
     );
-    let mut copies: [DmaCopy; 2] = std::array::from_fn(|_| DmaCopy {
+    let mut copies: [CopyOperands; 2] = std::array::from_fn(|_| CopyOperands {
         source: 0,
         destination: 0,
         bytes: 0,
-        release: 0,
-        value: 0,
     });
     let mut commands = [0; 28];
     let words = plan
@@ -390,12 +388,10 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets() {
     assert_eq!((plan.copy_count(), modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()), (5, 61));
     assert_eq!(plan.payload_bytes(), bytes);
     let mut copies: Vec<_> = (0..5)
-        .map(|_| DmaCopy {
+        .map(|_| CopyOperands {
             source: 0,
             destination: 0,
-            release: 0,
             bytes: 0,
-            value: 0,
         })
         .collect();
     let mut commands = [0; 61];

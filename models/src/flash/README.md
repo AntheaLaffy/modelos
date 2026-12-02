@@ -88,6 +88,8 @@ int64 target variants come from the same unchanged upstream template.
 Every Request owns a disjoint context-sized slice of the activation's charged
 token bank. Releasing a Request returns its slice to the vacant request entry;
 all Image formats use the same storage, including captured-kernel Images.
+Admission writes the prompt prefix; publication initializes each following token.
+A window keeps its layer views and layouts until the Program shape changes.
 Internal views slice their retained Mappings directly; bank metadata writes
 and pointer access return their values without a fallible adapter.
 
@@ -113,3 +115,10 @@ The recorder returns the OS Recording and Storage directly. Flash retains no
 private Program wrapper or separate submission port.
 The prelude flag starts at zero. Programs without prelude copies acquire zero;
 nonempty preludes acquire one after their COPY Move completes.
+
+Reset, recovery and prelude lists use the same `CopyOperands` records;
+the prelude borrows each list directly before staging its declared Move.
+
+Tier observations precede placement. Returning kept inputs can change GPU
+source eligibility before the batch-specific Join publication, so Join reads
+the owner's current source view after planning.

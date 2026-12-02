@@ -114,4 +114,7 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
         filler.fills.kept_gpu(&filler.tier, 1, 3),
         Some((GPU + u64::from(slot) * STRIDE, STRIDE))
     );
+    // Placement may return kept inputs after the tier hook and before Join.
+    assert_eq!(modelos_core::memory::tier::seed::return_surplus(&filler.tier, 0, |_| 0), 1);
+    assert!(!filler.prompt_gpu_source(1, 3, &mappings));
 }

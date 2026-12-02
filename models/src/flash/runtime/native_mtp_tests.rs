@@ -177,12 +177,12 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                 assert_eq!(calls[1].1[0].value, 4);
                 assert_ne!(calls[0].1[1].value, calls[1].1[1].value);
                 let copy = frame.counter_copy().unwrap()[0];
-                assert_eq!(copy.2, 4);
+                assert_eq!(copy.bytes, 4);
                 assert_eq!(calls.last().unwrap().0, "native_mtp_head_tail");
-                assert_eq!(copy.1, calls.last().unwrap().1[4].value);
+                assert_eq!(copy.destination, calls.last().unwrap().1[4].value);
                 assert_eq!(
                     unsafe {
-                        cpu.add((copy.0 - host.virtual_address()) as usize)
+                        cpu.add((copy.source - host.virtual_address()) as usize)
                             .cast::<u32>()
                             .read()
                     },

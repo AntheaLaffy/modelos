@@ -134,7 +134,10 @@ with patch.object(flash_image,'directory',configured):
         slot.release(work(1)).unwrap();
         slot.reserve(work(3),&[17,18],3).unwrap();
         assert_eq!(slot.requests[0].as_ref().unwrap().prompt.as_ptr(),a);
-        assert_eq!(slot.requests[0].as_ref().unwrap().prompt[16384],0);
+        assert_eq!(slot.prompt(work(3)).unwrap(), &[17,18]);
+        // Only the admitted prefix is observable; reusing a bank leaves its
+        // initialized tail alone until a later publication writes that cell.
+        assert_eq!(slot.requests[0].as_ref().unwrap().prompt[16384],17+16384%97);
         assert_eq!(slot.prompt(work(2)).unwrap()[32766],29);
         slot.release(work(3)).unwrap();slot.release(work(2)).unwrap();
         assert!(slot.reserve(work(4),&vec![1;32768],1).is_err());
@@ -166,9 +169,8 @@ with patch.object(flash_image,'directory',configured):
                 let plan=unsafe { native.recovery_plan(&model,bank,3,direction) }.unwrap();
                 assert_eq!(plan.copy_count(),if direction==Direction::Save {38}else{50});
                 let payload=snapshot.address()+layout.recovery.payload;
-                let mut copies:Vec<_>=(0..plan.copy_count()).map(|_|gpu::dma::DmaCopy {source:0,destination:0,release:0,bytes:0,value:0}).collect();
-                let release=(*snapshot).sub(layout.recovery.release, 4).unwrap();
-                plan.descriptors(&mut copies,release,1).unwrap();
+                let mut copies:Vec<_>=(0..plan.copy_count()).map(|_|gpu::program::CopyOperands {source:0,destination:0,bytes:0,}).collect();
+                plan.descriptors(&mut copies);
                 for descriptor in copies {
                     let address=if direction==Direction::Save {descriptor.destination}else{descriptor.source};
                     assert!(payload<=address && address+u64::from(descriptor.bytes)<=payload+layout.recovery.space.payload_bytes);

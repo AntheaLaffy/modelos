@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Fresh state in the activation's KV/metadata Objects. No allocation or post.
+use modelos_core::gpu::program::CopyOperands;
 use super::{Qsa, Schema, WireQ8};
 use crate::flash::{Model, WeightGeometry};
 use core::{alloc::Layout, cell::UnsafeCell, mem::size_of};
@@ -506,7 +507,7 @@ impl<'a> StateFrame<'a> {
         modelos_core::memory::Bank::new(bytes, self.layout.banks, bank).map_err(|_| Error::Invalid)
     }
     /// Copy records only. The existing Program/Step must post, drain and fence.
-    pub fn reset_copies(&self, bank: u32, out: &mut [(u64, u64, u64)]) -> Result<usize> {
+    pub fn reset_copies(&self, bank: u32, out: &mut [CopyOperands]) -> Result<usize> {
         if out.len() < self.reset_copy_count() {
             return Err(Error::Capacity);
         }
@@ -521,7 +522,7 @@ impl<'a> StateFrame<'a> {
         &self,
         bank: u32,
         first: usize,
-        out: &mut [(u64, u64, u64)],
+        out: &mut [CopyOperands],
     ) -> Result<usize> {
         let n = self.layout.bank_bytes.div_ceil(ZERO_BYTES);
         let total = self.reset_copy_count();
@@ -532,24 +533,24 @@ impl<'a> StateFrame<'a> {
         for (index, copy) in (first..total).zip(&mut out[..count]) {
             *copy = if index < n {
                 let at = index * ZERO_BYTES;
-                (
-                    self.source.address() + self.layout.zero.at as u64,
-                    self.kv.address() + (bank as usize * self.layout.bank_bytes + at) as u64,
-                    (self.layout.bank_bytes - at).min(ZERO_BYTES) as u64,
-                )
+                CopyOperands {
+                    source: self.source.address() + self.layout.zero.at as u64,
+                    destination: self.kv.address() + (bank as usize * self.layout.bank_bytes + at) as u64,
+                    bytes: (self.layout.bank_bytes - at).min(ZERO_BYTES) as u32,
+                }
             } else if index == n {
-                (
-                    self.source.address() + (self.layout.schema.at + self.layout.maps_at) as u64,
-                    self.destination.address()
+                CopyOperands {
+                    source: self.source.address() + (self.layout.schema.at + self.layout.maps_at) as u64,
+                    destination: self.destination.address()
                         + (self.layout.tables.at + bank as usize * self.layout.table_stride) as u64,
-                    self.layout.map_bytes as u64,
-                )
+                    bytes: u32::try_from(self.layout.map_bytes).map_err(|_| Error::Capacity)?,
+                }
             } else {
-                (
-                    self.source.address() + self.layout.rotary.at as u64,
-                    self.destination.address() + self.layout.rotary.at as u64,
-                    self.layout.rotary.bytes as u64,
-                )
+                CopyOperands {
+                    source: self.source.address() + self.layout.rotary.at as u64,
+                    destination: self.destination.address() + self.layout.rotary.at as u64,
+                    bytes: u32::try_from(self.layout.rotary.bytes).map_err(|_| Error::Capacity)?,
+                }
             };
         }
         Ok(count)

@@ -65,7 +65,7 @@ pub(super) struct PromptRound<'a> {
     window: Option<NativeWindowFrame<'a>>,
     native_tail: Option<window::NativeTail<'a>>,
     reset: bool,
-    copies: [(u64, u64, u64); MAX_COPIES],
+    copies: [CopyOperands; MAX_COPIES],
     copied: usize,
     /// Next reset descriptor to record; readiness still comes from the Step.
     reset_at: usize,
@@ -99,20 +99,14 @@ impl<'a> FlashSlot<'a> {
     /// nonempty preludes wait on the COPY completion's release of one.
     fn prelude_copies(
         &self,
-        copies: &[(u64, u64, u64)],
+        copies: &[CopyOperands],
     ) -> Result<(CoherentFlag<'a>, *const Move)> {
         let c = self.composition.ok_or(Error::State)?;
         let span = c.host(HostBuffer::Prelude)?;
         let at = unsafe { c.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         let flag = unsafe {
             let list = (*at).list.get().cast::<CopyOperands>();
-            for (k, &(source, destination, bytes)) in copies.iter().enumerate() {
-                list.add(k).write(CopyOperands {
-                    source,
-                    destination,
-                    bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)?,
-                });
-            }
+            core::ptr::copy_nonoverlapping(copies.as_ptr(), list, copies.len());
             list.add(copies.len())
                 .write(CopyOperands { source: 0, destination: 0, bytes: 0 });
             core::ptr::addr_of_mut!((*at).done).write(AtomicU32::new(0));
@@ -307,7 +301,7 @@ impl<'a> FlashSlot<'a> {
             window,
             native_tail,
             reset,
-            copies: [(0, 0, 0); MAX_COPIES],
+            copies: [CopyOperands { source: 0, destination: 0, bytes: 0 }; MAX_COPIES],
             copied: 0,
             reset_at: 0,
             phase: Phase::Body,
@@ -350,27 +344,21 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         round.sequence += 1;
-        let mut staged = [(0u64, 0u64, 0u64); MAX_COPIES];
-        let mut count = 0;
-        if round.phase == Phase::NativeTail {
-            // The kernel resets its counter after each row; initialize once
-            // before the entire recorded chain, using the declared COPY Move.
+        let counter;
+        let copies = if round.phase == Phase::NativeTail {
+            // Reset the counter once before the entire recorded draft chain.
             let tail = round.native_tail.as_ref().ok_or(Error::State)?;
             if tail.drafts != 0 {
-                let counter = tail.frame.as_ref().ok_or(Error::State)?.counter_copy()?;
-                staged[..counter.len()].copy_from_slice(&counter);
-                count = counter.len();
-            }
+                counter = tail.frame.as_ref().ok_or(Error::State)?.counter_copy()?;
+                &counter[..]
+            } else { &[] }
         } else if segments & (1 << S::PRELUDE) != 0
-            || matches!(
-                round.phase,
-                Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset
-            )
+            || matches!(round.phase, Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset)
         {
-            staged[..round.copied].copy_from_slice(&round.copies[..round.copied]);
-            count = round.copied;
-        }
-        let (copied, copy_plan) = self.prelude_copies(&staged[..count])?;
+            &round.copies[..round.copied]
+        } else { &[] };
+        let count = copies.len();
+        let (copied, copy_plan) = self.prelude_copies(copies)?;
         if matches!(round.phase, Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset) {
             return node(nodes, 2, Op::Move { plan: unsafe { &*copy_plan } });
         }

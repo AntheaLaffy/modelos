@@ -79,7 +79,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                     .unwrap();
                 let host = owner.map_object(object, 0xd500000000);
                 let device = owner.map(0xd600000000, layout.device.size() as u64);
-                for rows in [1, 3, 8, 3, 1, 8].into_iter().filter(|&n| n <= capacity) {
+                for rows in [1, 1, 3, 3, 8, 8, 3, 1, 8].into_iter().filter(|&n| n <= capacity) {
                     for self_commit in [false, true].into_iter().filter(|&c| !c || rows == 1) {
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
                         let window = unsafe {
@@ -115,7 +115,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 .live(layer, V::GDN_KEEP).unwrap().0;
                             assert!(keep > prior_host_end);
                             prior_host_end =
-                                keep - frame.layout.keep().offset + frame.layout.host.size() as u64;
+                                frame.host.address() + frame.layout.host.size() as u64;
                             let places = window.places(&Base, Stage::Body { ids: (0, 0) });
                             assert_eq!(
                                 places.live(layer, V::NATIVE_RESIDUAL).unwrap(),

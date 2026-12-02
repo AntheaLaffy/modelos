@@ -49,15 +49,17 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let mut slot = FlashSlot::device_less(Some(&model));
             slot.composition = Some(&composition);
             let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
-            let copies = [(0x100000, 0x200000, 4096); MAX_COPIES];
+            let copies: [_; MAX_COPIES] = core::array::from_fn(|i| CopyOperands {
+                source: 0x100000 + i as u64 * 4096,
+                destination: 0x200000 + i as u64 * 4096,
+                bytes: (1 + i as u32 % 4) * 256,
+            });
             for count in [0, 1, MAX_COPIES, 0, 1] {
                 let (flag, plan) = slot.prelude_copies(&copies[..count]).unwrap();
                 assert_eq!(plan, &prelude.declared as *const Move);
                 let list = unsafe { &*prelude.list.get() };
                 assert_eq!(list[count].bytes, 0);
-                if count != 0 {
-                    assert_eq!(list[0], CopyOperands { source: 0x100000, destination: 0x200000, bytes: 4096 });
-                }
+                assert_eq!(&list[..count], &copies[..count]);
                 assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
                 let mut descriptors = [];
                 let mut push = [0; 6];

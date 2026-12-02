@@ -4,7 +4,7 @@
 //! has no independent owner loop, tokenizer, kernel or allocation namespace.
 use crate::{
     gpu::{
-        dma::DmaCopy,
+        program::CopyOperands,
         execution::{Key, Submission},
         page_tables::Mapping,
     },
@@ -850,7 +850,7 @@ impl Store {
                     },
                 )?;
                 let copies = slice::from_raw_parts_mut(
-                    cmd_cpu.add(copies_at as usize).cast::<DmaCopy>(),
+                    cmd_cpu.add(copies_at as usize).cast::<CopyOperands>(),
                     f.frame.copy_capacity as usize,
                 );
                 let commands = slice::from_raw_parts_mut(

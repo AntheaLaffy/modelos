@@ -4,7 +4,7 @@
 use modelos_core::memory::state::KvDemand;
 use modelos_core::memory::state::transfer::{CopyPlan, Direction, MappedRange};
 use modelos_core::{
-    gpu::dma::DmaCopy,
+    gpu::program::CopyOperands,
     image::NativeHeader,
     memory::{
         self,
@@ -245,12 +245,10 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         let release = MappedRange::new(&frame_map, frame.release, 4);
         let save_plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
         let mut copies = (0..save_plan.copy_count())
-            .map(|_| DmaCopy {
+            .map(|_| CopyOperands {
                 source: 0,
                 destination: 0,
-                release: 0,
                 bytes: 0,
-                value: 0,
             })
             .collect::<Vec<_>>();
         let mut commands = vec![0; modelos_core::gpu::dma::batch_words(save_plan.copy_count()).unwrap()];
@@ -309,12 +307,10 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         .unwrap();
         let plan = CopyPlan::new(&target_regions, payload, Direction::Restore).unwrap();
         let mut copies = (0..plan.copy_count())
-            .map(|_| DmaCopy {
+            .map(|_| CopyOperands {
                 source: 0,
                 destination: 0,
-                release: 0,
                 bytes: 0,
-                value: 0,
             })
             .collect::<Vec<_>>();
         let mut commands = vec![0; modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()];
@@ -605,17 +601,15 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         let release_map = owner.map_in(Tier::Ram, 0x3400000000, 4096);
         let release = MappedRange::new(&release_map, 0, 4);
         for plan in [&save, &load] {
-            let mut copies: Vec<DmaCopy> = (0..plan.copy_count())
-                .map(|_| DmaCopy {
+            let mut copies: Vec<CopyOperands> = (0..plan.copy_count())
+                .map(|_| CopyOperands {
                     source: 0,
                     destination: 0,
-                    release: 0,
                     bytes: 0,
-                    value: 0,
                 })
                 .collect();
             assert_eq!(
-                plan.descriptors(&mut copies, release, 1).unwrap(),
+                plan.descriptors(&mut copies),
                 plan.copy_count()
             );
         }

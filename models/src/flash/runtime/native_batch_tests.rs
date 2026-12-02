@@ -23,7 +23,7 @@ fn round<'a>(
         window: Some(window),
         native_tail: None,
         reset: g.reset,
-        copies: [(0, 0, 0); MAX_COPIES],
+        copies: [CopyOperands { source: 0, destination: 0, bytes: 0 }; MAX_COPIES],
         copied: 0,
         reset_at: 0,
         phase: Phase::Body,

@@ -273,12 +273,12 @@ impl<'a> NativeMtpFrame<'a> {
             )
         }
     }
-    pub fn counter_copy(&self) -> Result<[(u64, u64, u64); 1]> {
-        Ok([(
-            self.host.sub(self.layout.zero.offset, self.layout.zero.bytes)?.address(),
-            self.device.sub(self.layout.counter.offset, self.layout.counter.bytes)?.address(),
-            4,
-        )])
+    pub fn counter_copy(&self) -> Result<[modelos_core::gpu::program::CopyOperands; 1]> {
+        Ok([modelos_core::gpu::program::CopyOperands {
+            source: self.host.sub(self.layout.zero.offset, self.layout.zero.bytes)?.address(),
+            destination: self.device.sub(self.layout.counter.offset, self.layout.counter.bytes)?.address(),
+            bytes: 4,
+        }])
     }
     pub fn chain_input(&self) -> Result<NativeMtpInput<'a>> {
         Ok(NativeMtpInput {

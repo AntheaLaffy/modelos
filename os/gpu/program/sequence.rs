@@ -101,7 +101,7 @@ pub struct CopyOperands {
 }
 
 impl CopyOperands {
-    pub(super) fn with_release(self, release: u64, value: u32) -> DmaCopy {
+    pub(crate) fn with_release(self, release: u64, value: u32) -> DmaCopy {
         let Self { source, destination, bytes } = self;
         DmaCopy { source, destination, bytes, release, value }
     }

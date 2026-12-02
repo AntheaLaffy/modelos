@@ -72,7 +72,7 @@ impl World {
     }
 }
 struct CopyFence<'a> {
-    copies: &'a [DmaCopy],
+    copies: &'a [CopyOperands],
     memory: &'a mut [(u64, Vec<u8>)],
     ready: &'a Cell<bool>,
     ticket: Option<Ticket>,
@@ -128,11 +128,9 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
         )
         .unwrap();
         let mut copies = (0..layout.copy_capacity)
-            .map(|_| DmaCopy {
+            .map(|_| CopyOperands {
                 source: 0,
                 destination: 0,
-                release: 0,
-                value: 0,
                 bytes: 0,
             })
             .collect::<Vec<_>>();
@@ -141,6 +139,9 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
         assert_eq!(plan.payload_bytes(), destination.bytes());
         assert_eq!(words, crate::gpu::dma::batch_words(plan.copy_count()).unwrap());
         assert_eq!(commands[10] & 3, 2);
+        assert_eq!(&commands[words - 5..words - 2], &[
+            (signal.address() >> 32) as u32, signal.address() as u32, 7,
+        ]);
         assert!(commands[11..words - 6]
             .chunks_exact(11)
             .all(|copy| copy[10] & 3 == 1));
@@ -242,20 +243,18 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
         )
         .unwrap();
         let mut copies = (0..plan.copy_count())
-            .map(|_| DmaCopy {
+            .map(|_| CopyOperands {
                 source: 0,
                 destination: 0,
-                release: 0,
                 bytes: 0,
-                value: 0,
             })
             .collect::<Vec<_>>();
         assert_eq!(
-            plan.descriptors(&mut copies, MappedRange::new(&signal, 0, 4), 1),
-            Ok(3)
+            plan.descriptors(&mut copies),
+            3
         );
         let mut commands = vec![0; crate::gpu::dma::batch_words(plan.copy_count()).unwrap()];
-        assert_eq!(dma::encode_batch(copies.iter().copied(), false, &mut commands).unwrap(), 39);
+        assert_eq!(dma::encode_batch(copies.iter().map(|copy| copy.with_release(signal.virtual_address(), 1)), false, &mut commands).unwrap(), 39);
         let ready = Cell::new(false);
         let mut device = CopyFence {
             copies: &copies,
@@ -337,15 +336,13 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
     let plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
     assert_eq!(plan.copy_count(), 3);
     let mut copies = (0..3)
-        .map(|_| DmaCopy {
+        .map(|_| CopyOperands {
             source: 99,
             destination: 99,
-            release: 99,
             bytes: 99,
-            value: 99,
         })
         .collect::<Vec<_>>();
-    assert_eq!(plan.descriptors(&mut copies, release, 1), Ok(3));
+    assert_eq!(plan.descriptors(&mut copies), 3);
     assert_eq!(
         copies.iter().map(|c| u64::from(c.bytes)).sum::<u64>(),
         bytes + (2 << 20)
@@ -491,15 +488,12 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
     let plan = CopyPlan::new(&regions, frame, Direction::Save).unwrap();
     assert_eq!((plan.payload_bytes(), plan.copy_count()), (2 << 20, 1));
     let release_map = world.map(11, 4096, Tier::Ram);
-    let release = MappedRange::new(&release_map, 0, 4);
-    let mut descriptors = [DmaCopy {
+    let mut descriptors = [CopyOperands {
         source: 0,
         destination: 0,
-        release: 0,
         bytes: 0,
-        value: 0,
     }];
-    assert_eq!(plan.descriptors(&mut descriptors, release, 1).unwrap(), 1);
+    assert_eq!(plan.descriptors(&mut descriptors), 1);
     assert_eq!(descriptors[0].source, regions[0].address);
     assert_eq!(
         world

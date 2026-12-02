@@ -4,7 +4,8 @@
 //! gpu::execution::GpuDevice and routes its exact completion to Memory.
 use super::abi::FrameLayout;
 use crate::gpu::{
-    dma::{self, DmaCopy, COPY_CHUNK_BYTES},
+    dma::{self, COPY_CHUNK_BYTES},
+    program::CopyOperands,
     page_tables::Mapping,
     Error, Result,
 };
@@ -156,15 +157,9 @@ impl<'a> CopyPlan<'a> {
         self.payload
     }
     /// Emit the descriptors in schema order into the owner's charged storage.
-    pub fn descriptors(
-        &self,
-        copies: &mut [DmaCopy],
-        release: MappedRange<'_>,
-        value: u32,
-    ) -> Result<usize> {
+    pub fn descriptors(&self, copies: &mut [CopyOperands]) -> usize {
         let copies = &mut copies[..self.copies];
         let mut next = 0;
-        let release = release.address();
         for r in self.regions {
             let mirror = self.direction == Direction::Restore && r.mirror != 0;
             let mut offset = 0;
@@ -175,30 +170,30 @@ impl<'a> CopyPlan<'a> {
                     Direction::Save => (r.address + offset, frame),
                     Direction::Restore => (frame, r.address + offset),
                 };
-                let copy = DmaCopy { source, destination, release, bytes, value };
+                let copy = CopyOperands { source, destination, bytes };
                 copies[next] = copy;
                 next += 1;
                 if mirror {
-                    copies[next] = DmaCopy { destination: r.mirror + offset, ..copy };
+                    copies[next] = CopyOperands { destination: r.mirror + offset, ..copy };
                     next += 1;
                 }
                 offset += bytes as u64;
             }
         }
-        Ok(next)
+        next
     }
     /// Write unpublished CPU staging only. The owner supplies actual CPU aliases
     /// for mapped command storage, then uses Submission's admission contract.
     /// The command encoder handles the actual packet representation.
     pub fn encode(
         &self,
-        copies: &mut [DmaCopy],
+        copies: &mut [CopyOperands],
         commands: &mut [u32],
         release: MappedRange<'_>,
         value: u32,
     ) -> Result<usize> {
-        let count = self.descriptors(copies, release, value)?;
-        dma::encode_batch(copies[..count].iter().copied(), true, commands)
+        let count = self.descriptors(copies);
+        dma::encode_batch(copies[..count].iter().map(|copy| copy.with_release(release.address(), value)), true, commands)
     }
 }
 
@@ -226,7 +221,7 @@ impl CommandLayout {
         let worst_copies = 2 * (u64::from(regions) + (largest - 1) / COPY_CHUNK_BYTES);
         let copies = worst_copies.min(dma::MAX_BATCH_COPIES as u64);
         let words = dma::batch_words(copies as usize)? as u64;
-        let commands = (copies * core::mem::size_of::<DmaCopy>() as u64).next_multiple_of(8);
+        let commands = (copies * core::mem::size_of::<CopyOperands>() as u64).next_multiple_of(8);
         let release = (commands + words * 4).next_multiple_of(8);
         Ok(Self {
             commands,

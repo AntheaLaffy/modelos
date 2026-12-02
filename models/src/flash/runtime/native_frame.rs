@@ -84,6 +84,7 @@ impl NativeLayerLayout {
     }
     pub(super) fn initialize_graphs<'a>(&self, model: &Model<'_>, cpu: &'a mut [u8]) -> Result<[Graph<'a>; 2]> {
         if cpu.len() != self.host.size() { return Err(Error::Invalid); }
+        cpu[self.keep.offset as usize..][..4].copy_from_slice(&1u32.to_ne_bytes());
         let graphs = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
         graphs.fill(0);
         for (variant, bytes) in graphs.chunks_exact_mut(arch::GRAPH_BYTES).enumerate() {
@@ -94,9 +95,6 @@ impl NativeLayerLayout {
             Graph::parse(&graphs[arch::GRAPH_BYTES..])?
         } else { first };
         Ok([first, second])
-    }
-    pub fn keep(&self) -> Span {
-        self.keep
     }
 }
 

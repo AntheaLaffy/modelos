@@ -114,8 +114,8 @@ impl NativeWindowLayout {
             model,
             &mut cpu[self.input_host.offset as usize..][..self.input_host.bytes as usize],
         )?;
-        // Only the layout field is initialized until the first binding fills
-        // the descriptor's graph and mapped aliases after their MMU fence.
+        // Layout, graphs and the zero-row cache key are initialized here;
+        // the first shape supplies offsets and MMU-fenced mapped aliases.
         let (prefix, mut layers) = cpu.split_at_mut((self.input_host.offset + self.input_host.bytes) as usize);
         let frames = &mut prefix[self.frames.offset as usize..][..self.frames.bytes as usize];
         for (layer, bytes) in frames.chunks_exact_mut(core::mem::size_of::<NativeLayerFrame<'_>>()).enumerate() {
@@ -127,6 +127,7 @@ impl NativeWindowLayout {
                 let frame = bytes.as_mut_ptr().cast::<NativeLayerFrame<'_>>();
                 core::ptr::addr_of_mut!((*frame).layout).write(part);
                 core::ptr::addr_of_mut!((*frame).graphs).write(graphs);
+                core::ptr::addr_of_mut!((*frame).rows).write(0);
             }
         }
         let base = cpu.as_mut_ptr();
@@ -256,23 +257,27 @@ impl<'a> NativeWindowFrame<'a> {
             core::slice::from_raw_parts_mut(base.add(layout.input_host.offset as usize), layout.input_host.bytes as usize),
             host.sub(layout.input_host.offset, layout.input_host.bytes)?, device.sub(layout.input_device.offset, layout.input_device.bytes)?,
         )?;
-        let mut device_at = layout.input_device.offset + layout.input_device.bytes;
-        let mut consumed = layout.input_host.offset + layout.input_host.bytes;
-        for layer in 0..layout.layers {
-            let frame = frames.add(layer as usize);
-            let part = core::ptr::addr_of!((*frame).layout).read();
-            let h = Span { offset: consumed, bytes: part.host.size() as u64 };
-            let d = Span { offset: device_at, bytes: part.device.size() as u64 };
-            consumed += h.bytes;
-            device_at += d.bytes;
-            let graphs = core::ptr::addr_of!((*frame).graphs).read();
-            let mut offsets = [0; MAX_BUFFERS];
-            graphs[usize::from(self_commit)].layout(inputs.rows(), &mut offsets)?;
-            base.add((h.offset + part.keep().offset) as usize).cast::<u32>().write(1);
-            frame.write(NativeLayerFrame {
-                layout: part, rows: inputs.rows(), graphs, self_commit, offsets,
-                host: host.sub(h.offset, h.bytes)?, device: device.sub(d.offset, d.bytes)?,
-            });
+        // The retained Program uses these same frames until its shape changes.
+        let last = frames.add(layout.layers as usize - 1);
+        if (*last).rows != inputs.rows() || (*last).self_commit != self_commit {
+            (*last).rows = 0;
+            let mut device_at = layout.input_device.offset + layout.input_device.bytes;
+            let mut consumed = layout.input_host.offset + layout.input_host.bytes;
+            for layer in 0..layout.layers {
+                let frame = frames.add(layer as usize);
+                let part = core::ptr::addr_of!((*frame).layout).read();
+                let h = Span { offset: consumed, bytes: part.host.size() as u64 };
+                let d = Span { offset: device_at, bytes: part.device.size() as u64 };
+                consumed += h.bytes;
+                device_at += d.bytes;
+                let graphs = core::ptr::addr_of!((*frame).graphs).read();
+                let mut offsets = [0; MAX_BUFFERS];
+                graphs[usize::from(self_commit)].layout(inputs.rows(), &mut offsets)?;
+                frame.write(NativeLayerFrame {
+                    layout: part, rows: inputs.rows(), graphs, self_commit, offsets,
+                    host: host.sub(h.offset, h.bytes)?, device: device.sub(d.offset, d.bytes)?,
+                });
+            }
         }
         let [ple, head, commit] = base.add(layout.parsed.offset as usize).cast::<[Graph<'a>; 3]>().read();
         let words = |span: Span| core::slice::from_raw_parts(

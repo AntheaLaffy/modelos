@@ -338,7 +338,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         .mapping().object(),
                         destination.object()
                     );
-                    let mut copies = vec![(9, 9, 9); state.reset_copy_count()];
+                    let mut copies = vec![modelos_core::gpu::program::CopyOperands { source: 9, destination: 9, bytes: 9 }; state.reset_copy_count()];
                     let n = state.reset_copies(selected, &mut copies).unwrap();
                     assert!(state.reset_copies(selected, &mut copies[..n - 1]).is_err());
                     if context == 262144 {
@@ -347,13 +347,13 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     }
                     let mut first = 0;
                     while first < n {
-                        let mut chunk = [(9, 9, 9); 17];
+                        let mut chunk = [modelos_core::gpu::program::CopyOperands { source: 9, destination: 9, bytes: 9 }; 17];
                         let copied = state
                             .reset_copies_from(selected, first, &mut chunk)
                             .unwrap();
                         assert!(copied > 0);
                         assert_eq!(&chunk[..copied], &copies[first..first + copied]);
-                        assert!(chunk[copied..].iter().all(|copy| *copy == (9, 9, 9)));
+                        assert!(chunk[copied..].iter().all(|copy| *copy == modelos_core::gpu::program::CopyOperands { source: 9, destination: 9, bytes: 9 }));
                         first += copied;
                     }
                     assert_eq!(state.reset_copies_from(selected, n, &mut []).unwrap(), 0);
@@ -363,8 +363,8 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     );
                     assert!(copies[..n - 1]
                         .iter()
-                        .all(|copy| copy.0 == source.virtual_address() + layout.zero.at as u64));
-                    assert_eq!(copies[n - 1].2, layout.map_bytes as u64);
+                        .all(|copy| copy.source == source.virtual_address() + layout.zero.at as u64));
+                    assert_eq!(copies[n - 1].bytes as u64, layout.map_bytes as u64);
                     let zero = unsafe {
                         core::slice::from_raw_parts(pointer.add(layout.zero.at), layout.zero.bytes)
                     };
@@ -428,17 +428,15 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 let plan = modelos_core::memory::state::transfer::CopyPlan::new(used, full(&snapshot), Direction::Save).unwrap();
                     assert_eq!(plan.copy_count(), space.0 as usize);
                     let mut descriptors: std::vec::Vec<_> = (0..plan.copy_count())
-                        .map(|_| modelos_core::gpu::dma::DmaCopy {
+                        .map(|_| modelos_core::gpu::program::CopyOperands {
                             source: 0,
                             destination: 0,
-                            release: 0,
                             bytes: 0,
-                            value: 0,
                         })
                         .collect();
                     let signal = owner.map_in(Tier::Ram, 0xe500000000, 4096);
                     let release = MappedRange::new(&signal, 0, 4);
-                    plan.descriptors(&mut descriptors, release, 7).unwrap();
+                    plan.descriptors(&mut descriptors);
                     assert!(descriptors
                         .iter()
                         .all(|copy| copy.source >= kv.virtual_address()));

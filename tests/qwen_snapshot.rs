@@ -4,7 +4,7 @@
 use modelos_core::memory::state::KvDemand;
 use modelos_core::memory::state::transfer::{CopyPlan, Direction, MappedRange};
 use modelos_core::{
-    gpu::dma::DmaCopy,
+    gpu::program::CopyOperands,
     memory::{
         self,
         state::prefix::snapshot::{RetiredTransfer, Snapshot},
@@ -91,12 +91,10 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     let release = MappedRange::new(&frame_map, frame.release, 4);
     let plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
     let mut copies = (0..plan.copy_count())
-        .map(|_| DmaCopy {
+        .map(|_| CopyOperands {
             source: 0,
             destination: 0,
-            release: 0,
             bytes: 0,
-            value: 0,
         })
         .collect::<Vec<_>>();
     let mut commands = vec![0; modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()];
@@ -158,12 +156,10 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     .unwrap();
     let plan = CopyPlan::new(&target_regions, payload, Direction::Restore).unwrap();
     let mut copies = (0..plan.copy_count())
-        .map(|_| DmaCopy {
+        .map(|_| CopyOperands {
             source: 0,
             destination: 0,
-            release: 0,
             bytes: 0,
-            value: 0,
         })
         .collect::<Vec<_>>();
     let mut commands = vec![0; modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()];

@@ -652,39 +652,12 @@ impl<'a> NativeExecutionFrame<'a> {
         bank: &BankBinding<'_>,
         position: u64,
         direction: Direction,
-        out: &mut [(u64, u64, u64)],
+        out: &mut [gpu::program::CopyOperands],
     ) -> Result<usize> {
         let plan = self
             .recovery_plan(model, bank, position, direction)
             .map_err(|_| Error::Invalid)?;
-        self.transfer_copies(&plan, out)
-    }
-    /// Reuse Memory's descriptor staging after all earlier consumers drained.
-    pub(super) unsafe fn transfer_copies(
-        &self,
-        plan: &CopyPlan<'_>,
-        out: &mut [(u64, u64, u64)],
-    ) -> Result<usize> {
-        if out.len() < plan.copy_count() {
-            return Err(Error::Capacity);
-        }
-        let layout = self.layout.recovery;
-        let cpu = self.cpu(Span {
-            offset: self.layout.recovery_host.offset + layout.copies,
-            bytes: u64::from(layout.copy_capacity) * size_of::<gpu::dma::DmaCopy>() as u64,
-        });
-        let copies = core::slice::from_raw_parts_mut(
-            cpu.as_mut_ptr().cast::<gpu::dma::DmaCopy>(),
-            layout.copy_capacity as usize,
-        );
-        let release = self.recovery_range_for(0)?.sub(layout.release, 4)?;
-        let n = plan
-            .descriptors(copies, release, 1)
-            .map_err(|_| Error::Invalid)?;
-        for (out, copy) in out.iter_mut().zip(&copies[..n]) {
-            *out = (copy.source, copy.destination, u64::from(copy.bytes));
-        }
-        Ok(n)
+        Ok(plan.descriptors(out))
     }
 }
 

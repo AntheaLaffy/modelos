@@ -33,12 +33,12 @@ consumes that exact Object without allocating again; failed handoff or retiremen
 returns the same owner. NoSpace changes neither the old pool nor other Objects.
 The Image's normal MMU/zero-copy Steps still precede a usable reservation source.
 
-`transfer::CopyPlan` is the one checked live-state/payload copy planner. Both
-prefix Snapshot transfers and Image park/wake pass canonical Regions and actual
-fenced Mapping owners to it. It checks physical Object offsets as well as VA
-ranges and release separation before writing unpublished descriptors. GPU's
-checkpoint module is an import facade; CAB5 encoding and original device
-transport stay in GPU. Memory does not add a post/poll loop or a state publisher.
+`transfer::CopyPlan` is the live-state/payload copy planner. Prefix Snapshot
+transfers and Image park/wake pass canonical Regions and actual fenced Mapping
+owners to it. It writes `CopyOperands` in schema order, shared with Program
+Moves and Flash reset/recovery lists. The GPU encoder attaches the owner's
+release word and value when encoding CAB5 packets; no separate DMA descriptor
+list is retained. Memory does not add a post/poll loop or a state publisher.
 
 Image Resources still owns its retained RAM and MMU lifecycle. Its local/KV/
 metadata geometry becomes opaque Regions, rather than a fourth raw-address copy
