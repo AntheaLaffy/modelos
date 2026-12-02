@@ -65,14 +65,6 @@ struct Context<'a> {
     >,
 }
 
-/// The Image's architecture graph with its shape classes, bound to one.
-fn graph_binding<'g>(
-    graph: modelos_core::model::graph::Graph<'g>,
-    shapes: &'g [ShapeClass<'g>],
-    shape: ShapeClassId,
-) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'g>> {
-    modelos_core::model::ModelGraphBinding::new(graph.with_shape_classes(shapes), shape)
-}
 /// Recurrent state is written in place; a declared draft writes shadowed.
 const fn state_contract(recurrent: bool, draft: bool) -> StateContract {
     StateContract {
@@ -253,9 +245,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         &self,
         shape: modelos_core::model::graph::ShapeClassId,
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
-        graph_binding(
-            self.architecture,
-            core::slice::from_ref(&self.execution_shape),
+        modelos_core::model::ModelGraphBinding::new(
+            self.architecture.with_shape_classes(core::slice::from_ref(&self.execution_shape)),
             shape,
         )
     }
@@ -905,7 +896,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         &self,
         shape: ShapeClassId,
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
-        graph_binding(self.architecture, self.shapes, shape)
+        modelos_core::model::ModelGraphBinding::new(
+            self.architecture.with_shape_classes(self.shapes), shape,
+        )
     }
     fn state_contract(&self) -> StateContract {
         self.state_contract
