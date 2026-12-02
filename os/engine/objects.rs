@@ -866,11 +866,9 @@ impl<'a> Instance<'a> {
     pub fn largest_pending_state_tokens(&self) -> u64 {
         self.largest_pending_state_tokens
     }
-    /// The earliest next-token deadline among its Requests that still
-    /// produce (`Request::deadline`: the first deadline until the first
-    /// token, then one token interval past each acknowledged one), on the
-    /// owner clock, for the owner's Step pacing (`owner_loop::paced_out`).
-    pub fn earliest_deadline(&self) -> Option<u64> {
+    /// The earliest next-token deadline and earliest one still on time,
+    /// among Requests still producing, for the owner's Step pacing.
+    pub fn deadlines(&self, now: u64) -> (Option<u64>, Option<u64>) {
         self.requests
             .iter()
             .flatten()
@@ -881,23 +879,16 @@ impl<'a> Instance<'a> {
                 )
             })
             .map(|r| r.deadline)
-            .min()
-    }
-    /// The earliest of those deadlines still ahead of `now`: None when every
-    /// Request it produces for is already late (`owner_loop::paced_out`).
-    pub fn earliest_on_time(&self, now: u64) -> Option<u64> {
-        self.requests
-            .iter()
-            .flatten()
-            .filter(|r| {
-                matches!(
-                    r.state,
-                    RequestState::Admitted | RequestState::Prefill | RequestState::Decode
+            .fold((None, None), |(first, on_time), deadline| {
+                (
+                    Some(first.map_or(deadline, |held: u64| held.min(deadline))),
+                    if deadline >= now {
+                        Some(on_time.map_or(deadline, |held: u64| held.min(deadline)))
+                    } else {
+                        on_time
+                    },
                 )
             })
-            .map(|r| r.deadline)
-            .filter(|&deadline| deadline >= now)
-            .min()
     }
     /// Its short-Step baseline (`step_baseline`); 0 until a Step emitted.
     pub fn step_ns(&self) -> u64 {

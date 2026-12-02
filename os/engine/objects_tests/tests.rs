@@ -733,15 +733,17 @@ fn step_baseline_follows_short_steps_and_damps_long_ones() {
 #[test]
 fn deadlines_come_from_the_requests_still_producing() {
     let mut c = instance(Policy::Deadline, 2);
-    assert_eq!(c.earliest_deadline(), None);
-    assert_eq!(c.earliest_on_time(0), None);
-    c.admit(admission(1, 10), &[3, 4]).unwrap();
-    c.admit(admission(2, 20), &[3, 4]).unwrap();
-    assert_eq!(c.earliest_deadline(), Some(10));
-    assert_eq!(c.earliest_on_time(0), Some(10));
-    assert_eq!(c.earliest_on_time(10), Some(10));
-    assert_eq!(c.earliest_on_time(15), Some(20));
-    assert_eq!(c.earliest_on_time(21), None);
+    assert_eq!(c.deadlines(0), (None, None));
+    let first = c.admit(admission(1, 10), &[3, 4]).unwrap();
+    let second = c.admit(admission(2, 20), &[3, 4]).unwrap();
+    assert_eq!(c.deadlines(0), (Some(10), Some(10)));
+    assert_eq!(c.deadlines(10), (Some(10), Some(10)));
+    assert_eq!(c.deadlines(15), (Some(10), Some(20)));
+    assert_eq!(c.deadlines(21), (Some(10), None));
+    c.cancel(1, first).unwrap();
+    assert_eq!(c.deadlines(15), (Some(20), Some(20)));
+    c.cancel(1, second).unwrap();
+    assert_eq!(c.deadlines(0), (None, None));
 }
 
 #[test]

@@ -177,11 +177,8 @@ pub fn pass<'a>(
             }
         }
         candidate.in_flight = u32::from(instance.step_in_flight());
-        pace[index] = (
-            instance.step_ns(),
-            instance.earliest_deadline(),
-            instance.earliest_on_time(now),
-        );
+        let (deadline, on_time) = instance.deadlines(now);
+        pace[index] = (instance.step_ns(), deadline, on_time);
     }
     order_events(&mut events[..pass.events]);
     if !pass.overflow {
