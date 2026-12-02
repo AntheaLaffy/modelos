@@ -33,6 +33,7 @@ impl<'a> FlashSlot<'a> {
         batch: &[Work],
         solo: bool,
         target_rows: u32,
+        drafts: u32,
     ) -> Result<Option<NativeBatch>> {
         if batch.is_empty()
             || batch.len() > MAX_REQUESTS
@@ -49,7 +50,7 @@ impl<'a> FlashSlot<'a> {
             positions: [0; MAX_WINDOW],
             previous: [[-1; 2]; MAX_WINDOW],
             answers: [0; MAX_REQUESTS],
-            drafts: 0,
+            drafts,
             lookup: None,
         };
         let mut used = [false; MAX_REQUESTS];
@@ -73,12 +74,7 @@ impl<'a> FlashSlot<'a> {
             if solo && self.state_bank(bank).is_none() {
                 return Ok(None);
             }
-            let lookup = if solo
-                && !known
-                && u64::from(work.position) + 2 * MAX_WINDOW as u64
-                    <= self.model.image().description().context
-            {
-                plan.drafts = self.model.live().draft.max_drafts;
+            let lookup = if solo && !known {
                 self.lookup.filter(|l| l.request == request && l.at == work.position && rows > 1)
             } else {
                 None

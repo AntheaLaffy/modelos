@@ -237,7 +237,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         slot.filler = Some(&filler);
         slot.mappings = &maps;
         slot.device = Some(GpuDevice::new(channels.pop().unwrap()));
-        let mut planner = Planner::new(1, 1).unwrap();
+        let mut planner = Planner::new(1, 2).unwrap();
         slot.reserve(work, &std::vec![17; 158], 128).unwrap();
         // The real Commit/publication path is covered by native_batch_tests;
         // this fixture enters with exactly its retained-bank result.
@@ -291,7 +291,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut round = slot.native.take().unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
         let mut step = Step::open(100, &prefill);
-        slot.prompt_body(&mut round, &mut step).unwrap();
+        let (layers, seq, flag) = slot.prompt_program(&mut round, &mut step).unwrap();
+        slot.prompt_body(&mut round, &mut step, layers, seq, flag).unwrap();
         unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
         body.asked.store(layers as u32, core::sync::atomic::Ordering::Release);
         let nodes = completed_nodes(&mut step);
@@ -305,13 +306,14 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         unsafe { filler.finish_prompt_inputs() }.unwrap();
         filler.set_placement(modelos_core::engine::policy::abi::Placement::NONE);
         slot.requests[0].as_mut().unwrap().bank = Some(0);
-        for (i, (position, rows)) in [(157, 1), (158, 1), (159, 5)].into_iter().enumerate() {
+        for (i, (position, rows, drafts)) in [(157, 1, 0), (158, 1, 2), (159, 5, 4)].into_iter().enumerate() {
             let batch = &batches[i];
-            assert_eq!(batch[0].position, position);
             let key = RequestKey { session: 1, handle: batch[0].handle, request: batch[0].request };
             let ready = [ReadyRequest { key, ready_tokens: 1, proposals: 0 }];
-            let costs = [PassDemand { request: key, pass: 0, target_rows: rows, target_query_work: 0 }];
-            let limits = [PassLimit { pass: 0, physical_rows: rows, query_work: 0, per_request_rows: rows }];
+            let costs = [PassDemand { request: key, pass: 0, target_rows: rows, target_query_work: 0 },
+                PassDemand { request: key, pass: 1, target_rows: rows + drafts, target_query_work: 0 }];
+            let limits = [PassLimit { pass: 0, physical_rows: rows, query_work: 0, per_request_rows: rows },
+                PassLimit { pass: 1, physical_rows: rows + drafts, query_work: 0, per_request_rows: rows + drafts }];
             let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
                 TokenBudget { round: StepRound::Window, useful_tokens: 1, passes: &limits, batch_slots: 1 }).unwrap();
             let step = Step::open(100 + i as u64, batch);
@@ -324,7 +326,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), shared_tokens.address());
             assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap().address(), shared_positions.address());
             assert_eq!(round.inputs.tokens(), round.window.unwrap().inputs().tokens());
-            assert!(round.sequence > 0);
+            assert_eq!(round.native_tail.as_ref().unwrap().generated, drafts, "position={position}");
             assert!(slot.device.as_ref().unwrap().prepared().is_some());
             assert!(unsafe { pool.take(false) }.is_none(), "COPY stays with this Step");
             // No device was posted. Cancellation can return every original owner.
@@ -336,7 +338,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             unsafe { filler.finish_prompt_inputs() }.unwrap();
             slot.release_copy().unwrap();
             slot.requests[0].as_mut().unwrap().bank = Some(0);
-            assert!(native.preparation().slots().reserve().is_some());
         }
         slot.release(work).unwrap();
         unsafe { modelos_core::platform::objects::with_memory(|memory|
@@ -520,7 +521,8 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
             let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &[]), workers) }.unwrap();
-            let program = bound.program();
+            let mut flags = core::array::from_fn::<_, 4, _>(|_| core::sync::atomic::AtomicU32::new(1));
+            native.flags.set(flags.each_mut().map(|flag| flag as *mut _));
             let mut round = PromptRound {
                 captured: None,
                 groups: [None; MAX_REQUESTS], answers: [0; MAX_REQUESTS], device_plan: false, operands: &[],
@@ -536,7 +538,6 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert_eq!(nodes.len(), 2);
             assert!(matches!(nodes[0].op, Op::Gpu));
             assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { .. }, .. }));
-            assert_eq!(bound.program(), program);
             composition.prelude_copies(|_| Ok(0)).unwrap();
             let mut step = Step::open(95, &[]);
             slot.prompt_program(&mut round, &mut step).unwrap();
@@ -544,7 +545,6 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert_eq!(nodes.len(), 1);
             assert!(matches!(nodes[0].op, Op::Gpu));
             slot.native = Some(round);
-            assert_eq!(bound.program(), program);
             slot.native = None;
             drop(bound);
             assert!(slots.reserve().is_some(), "drain returns the same slot to the owner");

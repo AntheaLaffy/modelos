@@ -83,6 +83,9 @@ residual is buffer zero and needs only its declared byte count. Cache hits write
 only E-9 row records, bounds and COPY inputs; batch operand views are built
 only when recording a new Program. Graph facts are shared across its batches.
 
+Round preparation consumes the Planner's frozen target and draft pass rows.
+Prompt and native windows share layer/flag initialization and GPU/prelude
+Step nodes before appending their distinct PROMPT or ROUND worker protocols.
 Prompt bodies and all E-9 batches share one retained compute Program. Slots
 and known-input windows append their MTP fronts to the body recording, with
 separate bounds, position and bank bindings for each row. The head

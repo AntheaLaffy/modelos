@@ -235,19 +235,12 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         r: &mut PromptRound<'a>,
         step: &mut Step<'a>,
+        layers: usize,
+        seq: &'a AtomicU32,
+        flag: &'a AtomicU32,
     ) -> Result<()> {
         let model = self.model;
-        let layers = model.experts().layers() as usize;
-        if layers == 0 || layers > MAX_LAYERS {
-            return Err(Error::Capacity);
-        }
         let c = self.composition;
-        let [seq, flag, flag_a, flag_b] = self.native_execution.flags.get()
-            .map(|pointer| unsafe { &*pointer });
-        // Every reader of the last body fenced; the worker counts from zero.
-        for word in [seq, flag, flag_a, flag_b] {
-            word.store(0, Ordering::Release);
-        }
         let pointer = unsafe { c.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>() };
         let filler = self.filler.ok_or(Error::State)?;
         let pcie = filler.prompt_pcie();
@@ -283,7 +276,6 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
-        self.prompt_program(r, step)?;
         // The worker waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let producer = unsafe { Producer::after_prepare(seq, 1) }?;

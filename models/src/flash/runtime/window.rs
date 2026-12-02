@@ -21,25 +21,15 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         r: &mut PromptRound<'a>,
         step: &mut Step<'a>,
+        layers: usize,
+        seq: &'a core::sync::atomic::AtomicU32,
+        flag: &'a core::sync::atomic::AtomicU32,
     ) -> Result<()> {
-        use crate::flash::walk::{ASSIST, MAX_LAYERS, ROUND};
-        use core::sync::atomic::Ordering;
+        use crate::flash::walk::{ASSIST, ROUND};
         use modelos_core::{
             resources::{Producer, Release, Rows},
         };
-        let model = self.model;
-        let layers = model.experts().layers() as usize;
         let helpers = if r.device_plan { 0 } else { self.cpu.as_ref().map_or(0, CpuRings::helpers) };
-        if layers == 0 || layers > MAX_LAYERS {
-            return Err(Error::Capacity);
-        }
-        let [seq, flag, flag_a, flag_b] = self.native_execution.flags.get()
-            .map(|pointer| unsafe { &*pointer });
-        // Every reader of the last body fenced; the walk counts from zero.
-        for word in [seq, flag, flag_a, flag_b] {
-            word.store(0, Ordering::Release);
-        }
-        self.prompt_program(r, step)?;
         // The walk's Op waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let rows = Rows { first: 0, count: r.rows };

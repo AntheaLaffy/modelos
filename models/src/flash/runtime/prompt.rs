@@ -142,7 +142,9 @@ impl<'a> FlashSlot<'a> {
             None
         } else {
             let key = plan.entries[0].request;
-            Some(self.native_row_plan(batch, solo, plan.target_rows(key.handle, key.request).unwrap())?.ok_or(Error::Capacity)?)
+            let target_rows = plan.target_rows(key.handle, key.request).unwrap();
+            let drafts = plan.pass_rows(key.handle, key.request, 1).map_or(0, |rows| rows - target_rows);
+            Some(self.native_row_plan(batch, solo, target_rows, drafts)?.ok_or(Error::Capacity)?)
         };
         let started = now_ns();
         let work = plan.as_ref().map_or(batch[0], |p| p.groups[0].unwrap().work);
@@ -274,8 +276,10 @@ impl<'a> FlashSlot<'a> {
         // Both producers are bound before the Step's first COPY.
         let prepared = self.prepare_prompt_program(&mut r, slot)
             .and_then(|bound| {
-                let appended = if r.window.is_some() { self.native_body(&mut r, step) }
-                    else { self.prompt_body(&mut r, step) };
+                let appended = self.prompt_program(&mut r, step).and_then(|(layers, seq, flag)| {
+                    if r.window.is_some() { self.native_body(&mut r, step, layers, seq, flag) }
+                    else { self.prompt_body(&mut r, step, layers, seq, flag) }
+                });
                 match appended {
                     Ok(()) => Ok(bound),
                     Err(error) => {
@@ -608,7 +612,17 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         round: &mut PromptRound<'a>,
         step: &mut Step<'a>,
-    ) -> Result<()> {
+    ) -> Result<(usize, &'a AtomicU32, &'a AtomicU32)> {
+        let layers = self.model.experts().layers() as usize;
+        if layers == 0 || layers > MAX_LAYERS {
+            return Err(Error::Capacity);
+        }
+        let [seq, flag, flag_a, flag_b] = self.native_execution.flags.get()
+            .map(|pointer| unsafe { &*pointer });
+        // Every reader of the last body fenced; both workers count from zero.
+        for word in [seq, flag, flag_a, flag_b] {
+            word.store(0, core::sync::atomic::Ordering::Release);
+        }
         round.sequence += 1;
         let prelude = unsafe { &*self.composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         step.append(Node {
@@ -623,7 +637,7 @@ impl<'a> FlashSlot<'a> {
                 after: 0,
             })?;
         }
-        Ok(())
+        Ok((layers, seq, flag))
     }
     pub(super) fn retire_prompt(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let publish = proof.succeeded();
