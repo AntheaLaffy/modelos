@@ -10,8 +10,9 @@
 //! (`docs/todo.md` item 4), with embedding before layer 0 and PLE before
 //! layer 1, as in Strata Prefill::run_impl. The
 //! operations are registered in `flash::vocabulary`.
+use super::vocabulary as V;
 use super::Model;
-use modelos_core::model::graph::{Operand, ShapeClassId, Term};
+use modelos_core::model::graph::{Operand, ShapeClassId, Term, Writer as Builder};
 use modelos_core::{Error, Result};
 
 /// Bytes a Flash graph takes, with room to grow.
@@ -136,7 +137,7 @@ const SCRATCH_BYTES: u32 = 64 << 20;
 /// A GDN chunk's workspace a head: two 32x32 blocks and 32 values.
 const CHUNK_WORDS: u32 = 2 * 32 * 32 + 32;
 
-type Writer = modelos_core::model::graph::Writer<{ fact::COUNT }, 48, 22, 2048>;
+type Writer = Builder<{ fact::COUNT }, 48, 22, 2048>;
 /// The routed Expert group, with its layer supplied by the stage instance.
 pub const EXPERT_GROUP: u32 = 0;
 
@@ -146,15 +147,71 @@ const fn b(index: u32) -> Operand {
         index,
     }
 }
-/// A buffer of one fact's elements for every row.
-const fn per_row(fact: u32) -> [Term; 3] {
-    [Term::rows(), Term::fact(fact), Term::constant(1)]
-}
 const fn c(value: u32) -> Operand {
     Operand {
         kind: Operand::CONSTANT,
         index: value,
     }
+}
+const fn live(port: u32) -> Operand {
+    Operand::live(port)
+}
+/// A buffer of one fact's elements for every row.
+const fn row(index: u32, name: &str, element: u32, fact: u32) -> (u32, &str, u32, [Term; 3]) {
+    let one = Term::constant(1);
+    (index, name, element, [Term::rows(), Term::fact(fact), one])
+}
+/// A buffer of Q8_1 rows (36 bytes a block of 32) for the interleaving kernel.
+const fn quant(index: u32, name: &str, width: u32) -> (u32, &str, u32, [Term; 3]) {
+    (
+        index,
+        name,
+        36,
+        [Term::rows(), Term::constant(width / 32), Term::constant(1)],
+    )
+}
+/// The interleaved copy of a Q8_1 buffer, at the source's maximum of eight.
+const fn inter(index: u32, name: &str, width: u32) -> (u32, &str, u32, [Term; 3]) {
+    (
+        index,
+        name,
+        68,
+        [
+            Term::constant(width / 32),
+            Term::constant(8),
+            Term::constant(1),
+        ],
+    )
+}
+/// Quantize `source` of `width` and interleave it into `(quantized, interleaved)`.
+fn quantize<const F: usize, const B: usize, const S: usize, const N: usize>(
+    w: &mut Builder<F, B, S, N>,
+    layer: u32,
+    segment: u32,
+    source: Operand,
+    (q, il): (u32, u32),
+    width: u32,
+) -> Result<()> {
+    let rows: [(&str, &[Operand]); 2] = [
+        ("native_quantize", &[source, b(q), c(width)]),
+        ("native_interleave", &[b(q), b(il), c(width)]),
+    ];
+    w.ops(layer, segment, &rows)
+}
+/// The original MMVQ kernel of `role` over a quantized pair into `output`.
+fn mmvq<const F: usize, const B: usize, const S: usize, const N: usize>(
+    w: &mut Builder<F, B, S, N>,
+    layer: u32,
+    segment: u32,
+    (q, il): (u32, u32),
+    (output, role, flag): (u32, u32, u32),
+) -> Result<()> {
+    w.once(
+        "native_mmvq",
+        layer,
+        segment,
+        &[b(q), b(il), b(output), c(role), c(flag)],
+    )
 }
 
 /// The segments of a prompt pass's layer: the attention half, then the
@@ -202,43 +259,29 @@ pub mod window_input {
 /// Decode's input copies, native embedding and stream broadcast. The two
 /// compute stages name original kernels in the registered Image vocabulary.
 pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Result<usize> {
+    use window_input::*;
     let g = model.geometry();
     let heads = g
         .heads
         .checked_add(g.kv_heads)
         .and_then(|n| n.checked_add(g.idx_heads))
         .ok_or(Error::Invalid)?;
-    let mut w =
-        modelos_core::model::graph::Writer::<4, 5, 5, 256>::new([max_rows, heads, g.n, g.hc]);
-    let one = Term::constant(1);
-
-    for (id, name, bytes, dimensions) in [
-        (window_input::TOKENS, "tokens", 4, [Term::rows(), one, one]),
+    let mut w = Builder::<4, 5, 5, 256>::new([max_rows, heads, g.n, g.hc]);
+    let (one, rows) = (Term::constant(1), Term::rows());
+    w.buffers(&[
+        (TOKENS, "tokens", 4, [rows, one, one]),
+        (STEPS, "steps", 4, [rows, Term::constant(4), one]),
         (
-            window_input::STEPS,
-            "steps",
-            4,
-            [Term::rows(), Term::constant(4), one],
-        ),
-        (
-            window_input::POSITIONS,
+            POSITIONS,
             "positions",
             4,
             [Term::fact(0), Term::fact(1), one],
         ),
-    ] {
-        w.buffer(id, name, bytes, dimensions)?;
-    }
+    ])?;
     for (destination, source) in [
-        (
-            window_input::TOKENS,
-            super::vocabulary::NATIVE_WINDOW_TOKENS,
-        ),
-        (window_input::STEPS, super::vocabulary::NATIVE_WINDOW_STEPS),
-        (
-            window_input::POSITIONS,
-            super::vocabulary::NATIVE_WINDOW_POSITIONS,
-        ),
+        (TOKENS, V::NATIVE_WINDOW_TOKENS),
+        (STEPS, V::NATIVE_WINDOW_STEPS),
+        (POSITIONS, V::NATIVE_WINDOW_POSITIONS),
     ] {
         w.once(
             "mapped_i32",
@@ -247,40 +290,25 @@ pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Resul
             &[Operand::live(source), b(destination)],
         )?;
     }
-
-    for (id, name, bytes, dimensions) in [
-        (window_input::EMBEDDINGS, "embeddings", 4, per_row(2)),
+    w.buffers(&[
+        row(EMBEDDINGS, "embeddings", 4, 2),
         (
-            window_input::RESIDUAL,
+            RESIDUAL,
             "residual",
             4,
-            [Term::rows(), Term::fact(2), Term::fact(3)],
+            [rows, Term::fact(2), Term::fact(3)],
         ),
-    ] {
-        w.buffer(id, name, bytes, dimensions)?;
-    }
-
-    for (op, segment, operands) in [
-        (
-            "native_embedding",
-            segment::PRELUDE,
-            &[b(window_input::TOKENS), b(window_input::EMBEDDINGS)] as &[_],
-        ),
-        (
-            "broadcast_streams",
-            segment::PRELUDE,
-            &[b(window_input::EMBEDDINGS), b(window_input::RESIDUAL)],
-        ),
-    ] {
-        w.once(op, 0, segment, operands)?;
-    }
-
+    ])?;
+    w.ops(
+        0,
+        segment::PRELUDE,
+        &[
+            ("native_embedding", &[b(TOKENS), b(EMBEDDINGS)]),
+            ("broadcast_streams", &[b(EMBEDDINGS), b(RESIDUAL)]),
+        ],
+    )?;
     w.finish(out)
 }
-
-
-
-
 
 /// A native GDN layer's frame. QKV and convolved rows remain owned until
 /// verification Commit consumes them; different layers need distinct frames.
@@ -319,133 +347,54 @@ pub fn decode_gdn(
         return Err(Error::Invalid);
     }
     let channels = g.channels().ok_or(Error::Capacity)?;
-    let mut w =
-        modelos_core::model::graph::Writer::<4, 11, 10, 512>::new([g.n, channels, g.hv, g.zv]);
-    let one = Term::constant(1);
-    w.buffer(
-        MIXED_QUANTIZED,
-        "mixed_q81",
-        36,
-        [Term::rows(), Term::constant(g.n / 32), one],
-    )?;
+    let mut w = Builder::<4, 11, 10, 512>::new([g.n, channels, g.hv, g.zv]);
     // Source cp is 2/4/8. Reserve the source maximum for a reusable frame;
     // the operation writes only the active cp, with no capture geometry.
-    w.buffer(
-        MIXED_INTERLEAVED,
-        "mixed_il",
-        68,
-        [Term::constant(g.n / 32), Term::constant(8), one],
-    )?;
-    for (index, name, fact) in [
-        (QKV, "qkv", 1),
-        (Z, "z", 3),
-        (CONVOLVED, "convolved", 1),
-        (GATE, "gate", 2),
-        (BETA, "beta", 2),
-        (VALUE, "value", 3),
-    ] {
-        w.buffer(index, name, 4, per_row(fact))?;
-    }
-
-    for (id, name, bytes, dimensions) in [
-        (
-            VALUE_QUANTIZED,
-            "value_q81",
-            36,
-            [Term::rows(), Term::constant(g.zv / 32), one],
-        ),
-        (
-            VALUE_INTERLEAVED,
-            "value_il",
-            68,
-            [Term::constant(g.zv / 32), Term::constant(8), one],
-        ),
-        (OUTPUT, "output", 4, per_row(0)),
-    ] {
-        w.buffer(id, name, bytes, dimensions)?;
-    }
-
-    for (op, segment, operands) in [
-        (
-            "native_quantize",
-            segment::ATTENTION,
-            &[
-                Operand::live(super::vocabulary::GDN_MIXED),
-                b(MIXED_QUANTIZED),
-                c(g.n),
-            ] as &[_],
-        ),
-        (
-            "native_interleave",
-            segment::ATTENTION,
-            &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), c(g.n)],
-        ),
-        (
-            "native_mmvq",
-            segment::ATTENTION,
-            &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(QKV), c(8), c(0)],
-        ),
-    ] {
-        w.once(op, layer, segment, operands)?;
-    }
-    let mut gdn = [
-        Operand::live(super::vocabulary::GDN_MIXED),
-        b(QKV),
-        b(Z),
-        if self_commit {
-            Operand::live(super::vocabulary::GDN_KEEP)
-        } else {
-            c(0)
-        },
-        b(CONVOLVED),
-        b(GATE),
-        b(BETA),
-        b(VALUE),
-        c(0),
-    ];
+    w.buffers(&[
+        quant(MIXED_QUANTIZED, "mixed_q81", g.n),
+        inter(MIXED_INTERLEAVED, "mixed_il", g.n),
+        row(QKV, "qkv", 4, 1),
+        row(Z, "z", 4, 3),
+        row(CONVOLVED, "convolved", 4, 1),
+        row(GATE, "gate", 4, 2),
+        row(BETA, "beta", 4, 2),
+        row(VALUE, "value", 4, 3),
+        quant(VALUE_QUANTIZED, "value_q81", g.zv),
+        inter(VALUE_INTERLEAVED, "value_il", g.zv),
+        row(OUTPUT, "output", 4, 0),
+    ])?;
+    let at = segment::ATTENTION;
+    let mixed = Operand::live(V::GDN_MIXED);
+    let keep = if self_commit {
+        Operand::live(V::GDN_KEEP)
+    } else {
+        c(0)
+    };
+    let phase = |n| {
+        [
+            mixed,
+            b(QKV),
+            b(Z),
+            keep,
+            b(CONVOLVED),
+            b(GATE),
+            b(BETA),
+            b(VALUE),
+            c(n),
+        ]
+    };
+    let args = (MIXED_QUANTIZED, MIXED_INTERLEAVED);
+    quantize(&mut w, layer, at, mixed, args, g.n)?;
+    mmvq(&mut w, layer, at, args, (QKV, 8, 0))?;
     // Verifier::record_window's ordinary dependency order: QKV, convolution,
     // alpha/beta, Z, recurrence. Separate phases let the graph express it.
-    w.once("native_gdn_phase", layer, segment::ATTENTION, &gdn)?;
-    gdn[8] = c(1);
-
-    for (op, segment, operands) in [
-        ("native_gdn_phase", segment::ATTENTION, &gdn as &[_]),
-        (
-            "native_mmvq",
-            segment::ATTENTION,
-            &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(Z), c(9), c(0)],
-        ),
-    ] {
-        w.once(op, layer, segment, operands)?;
-    }
-    gdn[8] = c(2);
-
-    for (op, segment, operands) in [
-        ("native_gdn_phase", segment::ATTENTION, &gdn as &[_]),
-        (
-            "native_quantize",
-            segment::ATTENTION,
-            &[b(VALUE), b(VALUE_QUANTIZED), c(g.zv)],
-        ),
-        (
-            "native_interleave",
-            segment::ATTENTION,
-            &[b(VALUE_QUANTIZED), b(VALUE_INTERLEAVED), c(g.zv)],
-        ),
-        (
-            "native_mmvq",
-            segment::ATTENTION,
-            &[
-                b(VALUE_QUANTIZED),
-                b(VALUE_INTERLEAVED),
-                b(OUTPUT),
-                c(10),
-                c(0),
-            ],
-        ),
-    ] {
-        w.once(op, layer, segment, operands)?;
-    }
+    w.once("native_gdn_phase", layer, at, &phase(0))?;
+    w.once("native_gdn_phase", layer, at, &phase(1))?;
+    mmvq(&mut w, layer, at, args, (Z, 9, 0))?;
+    w.once("native_gdn_phase", layer, at, &phase(2))?;
+    let args = (VALUE_QUANTIZED, VALUE_INTERLEAVED);
+    quantize(&mut w, layer, at, b(VALUE), args, g.zv)?;
+    mmvq(&mut w, layer, at, args, (OUTPUT, 10, 0))?;
     w.finish(out)
 }
 
@@ -481,37 +430,30 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         g.top_k,
         g.ff,
     ]);
-    let one = Term::constant(1);
-    let rows = Term::rows();
-    let f = Term::fact;
+    let (one, rows) = (Term::constant(1), Term::rows());
     use buffer as B;
-
-    for (id, name, bytes, dimensions) in [
-        (B::RESIDUAL, "residual", 4, per_row(fact::WIDE)),
-        (B::SCALES, "scales", 4, per_row(fact::STREAMS)),
-        (B::NORMALIZED, "normalized", 2, per_row(fact::WIDE)),
-        (B::LOW_RANK, "low_rank", 4, per_row(fact::LOW_RANK)),
-        (
-            B::LOW_RANK_BF16,
-            "low_rank_bf16",
-            2,
-            per_row(fact::LOW_RANK),
-        ),
-        (B::GATED, "gated", 4, per_row(fact::WIDE)),
-        (B::MIXED, "mixed", 4, per_row(fact::HIDDEN)),
-        (B::MIXED_BF16, "mixed_bf16", 2, per_row(fact::HIDDEN)),
-        (B::MIXED_F16, "mixed_f16", 2, per_row(fact::HIDDEN)),
-        (B::MIXED_LOW, "mixed_low", 2, per_row(fact::HIDDEN)),
+    use fact as F;
+    w.buffers(&[
+        row(B::RESIDUAL, "residual", 4, F::WIDE),
+        row(B::SCALES, "scales", 4, F::STREAMS),
+        row(B::NORMALIZED, "normalized", 2, F::WIDE),
+        row(B::LOW_RANK, "low_rank", 4, F::LOW_RANK),
+        row(B::LOW_RANK_BF16, "low_rank_bf16", 2, F::LOW_RANK),
+        row(B::GATED, "gated", 4, F::WIDE),
+        row(B::MIXED, "mixed", 4, F::HIDDEN),
+        row(B::MIXED_BF16, "mixed_bf16", 2, F::HIDDEN),
+        row(B::MIXED_F16, "mixed_f16", 2, F::HIDDEN),
+        row(B::MIXED_LOW, "mixed_low", 2, F::HIDDEN),
         (B::INJECTION, "injection", 4, [rows, Term::constant(8), one]),
-        (B::QKV, "qkv", 4, per_row(fact::CHANNELS)),
-        (B::Z, "z", 4, per_row(fact::VALUE)),
-        (B::AB, "ab", 4, per_row(fact::HEADS2)),
-        (B::GATE, "gate", 4, per_row(fact::HEADS)),
-        (B::BETA, "beta", 4, per_row(fact::HEADS)),
-        (B::CONVOLVED, "convolved", 4, per_row(fact::CHANNELS)),
-        (B::VALUE, "value", 4, per_row(fact::VALUE)),
-        (B::VALUE_F16, "value_f16", 2, per_row(fact::VALUE)),
-        (B::OUTPUT, "output", 4, per_row(fact::HIDDEN)),
+        row(B::QKV, "qkv", 4, F::CHANNELS),
+        row(B::Z, "z", 4, F::VALUE),
+        row(B::AB, "ab", 4, F::HEADS2),
+        row(B::GATE, "gate", 4, F::HEADS),
+        row(B::BETA, "beta", 4, F::HEADS),
+        row(B::CONVOLVED, "convolved", 4, F::CHANNELS),
+        row(B::VALUE, "value", 4, F::VALUE),
+        row(B::VALUE_F16, "value_f16", 2, F::VALUE),
+        row(B::OUTPUT, "output", 4, F::HIDDEN),
         (B::SCRATCH, "scratch", SCRATCH_BYTES, [one, one, one]),
         (
             B::CHUNKS,
@@ -519,40 +461,38 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             4,
             [
                 Term::blocks(32),
-                f(fact::HEADS),
+                Term::fact(F::HEADS),
                 Term::constant(CHUNK_WORDS),
             ],
         ),
-        (B::KEYS, "keys", 4, per_row(fact::KV)),
-        (B::VALUES, "values", 4, per_row(fact::KV)),
-        (B::QUERY_GATE, "query_gate", 4, per_row(fact::QUERY2)),
-        (B::QUERY, "query", 4, per_row(fact::QUERY)),
-        (B::INDEX_KEY, "index_key", 4, per_row(fact::INDEX)),
-        (B::INDEX_QUERY, "index_query", 4, per_row(fact::INDEX_QUERY)),
+        row(B::KEYS, "keys", 4, F::KV),
+        row(B::VALUES, "values", 4, F::KV),
+        row(B::QUERY_GATE, "query_gate", 4, F::QUERY2),
+        row(B::QUERY, "query", 4, F::QUERY),
+        row(B::INDEX_KEY, "index_key", 4, F::INDEX),
+        row(B::INDEX_QUERY, "index_query", 4, F::INDEX_QUERY),
         (
             B::SCORES,
             "scores",
             4,
-            [Term::constant(256), f(fact::POOLED), one],
+            [Term::constant(256), Term::fact(F::POOLED), one],
         ),
-        (B::IDS, "ids", 4, per_row(fact::SELECTED)),
-        (B::ATTENTION, "attention", 4, per_row(fact::QUERY)),
-        (B::ATTENTION_F16, "attention_f16", 2, per_row(fact::QUERY)),
-        (B::LOGITS, "logits", 4, per_row(fact::EXPERTS)),
-        (B::ROUTE_IDS, "route_ids", 4, per_row(fact::TOP_K)),
-        (B::ROUTE_WEIGHTS, "route_weights", 4, per_row(fact::TOP_K)),
-        (B::SHARED_GATE, "shared_gate", 4, per_row(fact::FF)),
-        (B::SHARED_UP, "shared_up", 4, per_row(fact::FF)),
-        (B::SHARED_HIDDEN, "shared_hidden", 2, per_row(fact::FF)),
-        (B::SHARED_OUTPUT, "shared_output", 4, per_row(fact::HIDDEN)),
+        row(B::IDS, "ids", 4, F::SELECTED),
+        row(B::ATTENTION, "attention", 4, F::QUERY),
+        row(B::ATTENTION_F16, "attention_f16", 2, F::QUERY),
+        row(B::LOGITS, "logits", 4, F::EXPERTS),
+        row(B::ROUTE_IDS, "route_ids", 4, F::TOP_K),
+        row(B::ROUTE_WEIGHTS, "route_weights", 4, F::TOP_K),
+        row(B::SHARED_GATE, "shared_gate", 4, F::FF),
+        row(B::SHARED_UP, "shared_up", 4, F::FF),
+        row(B::SHARED_HIDDEN, "shared_hidden", 2, F::FF),
+        row(B::SHARED_OUTPUT, "shared_output", 4, F::HIDDEN),
         (B::SHARED_SCALAR, "shared_scalar", 4, [rows, one, one]),
-        (B::EMBEDDINGS, "embeddings", 4, per_row(fact::HIDDEN)),
-        (B::PLE_KEY, "ple_key", 4, per_row(fact::WIDE)),
-        (B::PLE_QUERY, "ple_query", 4, per_row(fact::WIDE)),
-        (B::EXPERT_Q81, "expert_q81", 36, [rows, Term::constant(g.n / 32), one]),
-    ] {
-        w.buffer(id, name, bytes, dimensions)?;
-    }
+        row(B::EMBEDDINGS, "embeddings", 4, F::HIDDEN),
+        row(B::PLE_KEY, "ple_key", 4, F::WIDE),
+        row(B::PLE_QUERY, "ple_query", 4, F::WIDE),
+        quant(B::EXPERT_Q81, "expert_q81", g.n),
+    ])?;
     let last = g.layers - 1;
     let every = g.attention_interval;
     // A GDN layer is every layer but the last of each interval; that last one
@@ -580,23 +520,19 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     // Layer 0 reads the embedding unnormalized. PLE changes the residual
     // before layer 1, so that half must normalize after PLE too. Only later
     // attention halves reuse the preceding feed-forward write's norm.
-    use segment::{ATTENTION, EXPERTS, GROUPS, INPUT, PRELUDE, ROUTE, SHARED};
+    use segment::{ATTENTION, EXPERTS, GROUPS, INPUT, ROUTE, SHARED};
     w.once(
         "embedding",
         0,
-        PRELUDE,
-        &[
-            b(B::EMBEDDINGS),
-            b(B::RESIDUAL),
-            Operand::live(super::vocabulary::PROMPT_TOKENS),
-        ],
+        segment::PRELUDE,
+        &[b(B::EMBEDDINGS), b(B::RESIDUAL), live(V::PROMPT_TOKENS)],
     )?;
     w.once(
         "ple",
         1,
         ATTENTION,
         &[
-            Operand::live(super::vocabulary::PLE_INPUT),
+            live(V::PLE_INPUT),
             b(B::RESIDUAL),
             b(B::MIXED_BF16),
             b(B::MIXED_LOW),
@@ -614,6 +550,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     if last > 1 {
         w.stage("hc_read", 2, last, 1, 1, ATTENTION, &read(0, 1))?;
     }
+    let [bf16, low, f16] = [B::MIXED_BF16, B::MIXED_LOW, B::MIXED_F16].map(b);
     w.stage(
         "gdn",
         0,
@@ -622,9 +559,9 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         gdn,
         ATTENTION,
         &[
-            b(B::MIXED_BF16),
-            b(B::MIXED_LOW),
-            b(B::MIXED_F16),
+            bf16,
+            low,
+            f16,
             b(B::QKV),
             b(B::Z),
             b(B::AB),
@@ -646,9 +583,9 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         qsa,
         ATTENTION,
         &[
-            b(B::MIXED_F16),
-            b(B::MIXED_BF16),
-            b(B::MIXED_LOW),
+            f16,
+            bf16,
+            low,
             b(B::KEYS),
             b(B::VALUES),
             b(B::QUERY_GATE),
@@ -685,47 +622,47 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     // the router picks each row's Experts (Strata: `bf16_proj` of
     // `ffn_gate_inp`, then `route`). The host reads the router's result before
     // the Experts' segment is composed.
-
+    let shared = [
+        b(B::MIXED),
+        b(B::MIXED_F16),
+        b(B::SHARED_GATE),
+        b(B::SHARED_UP),
+        b(B::SHARED_HIDDEN),
+        b(B::SHARED_OUTPUT),
+        b(B::SHARED_SCALAR),
+        b(B::SCRATCH),
+    ];
+    let router = [
+        bf16,
+        low,
+        b(B::LOGITS),
+        b(B::ROUTE_IDS),
+        b(B::ROUTE_WEIGHTS),
+    ];
+    let join = |keys| {
+        [
+            c(EXPERT_GROUP),
+            live(keys),
+            live(V::JOIN_STRATEGY),
+            live(V::JOIN_TABLE),
+            Operand::fact(F::TOP_K),
+            Operand::fact(F::EXPERTS),
+        ]
+    };
     for (op, segment, operands) in [
         ("hc_read", ROUTE, &read(1, 1) as &[_]),
-        (
-            "router",
-            ROUTE,
-            &[
-                b(B::MIXED_BF16),
-                b(B::MIXED_LOW),
-                b(B::LOGITS),
-                b(B::ROUTE_IDS),
-                b(B::ROUTE_WEIGHTS),
-            ],
-        ),
+        ("router", ROUTE, &router),
         (
             "route_readback",
             ROUTE,
-            &[
-                b(B::ROUTE_IDS),
-                Operand::live(super::vocabulary::ROUTE_READBACK),
-            ],
+            &[b(B::ROUTE_IDS), live(V::ROUTE_READBACK)],
         ),
         (
             "expert_input_readback",
             INPUT,
-            &[b(B::MIXED), Operand::live(super::vocabulary::EXPERT_INPUT)],
+            &[b(B::MIXED), live(V::EXPERT_INPUT)],
         ),
-        (
-            "shared",
-            SHARED,
-            &[
-                b(B::MIXED),
-                b(B::MIXED_F16),
-                b(B::SHARED_GATE),
-                b(B::SHARED_UP),
-                b(B::SHARED_HIDDEN),
-                b(B::SHARED_OUTPUT),
-                b(B::SHARED_SCALAR),
-                b(B::SCRATCH),
-            ],
-        ),
+        ("shared", SHARED, &shared),
         (
             "native_expert_quantize",
             SHARED,
@@ -735,9 +672,9 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             "expert_groups",
             GROUPS,
             &[
-                Operand::live(super::vocabulary::GROUP_PLAN),
-                Operand::live(super::vocabulary::JOIN_STRATEGY),
-                Operand::live(super::vocabulary::JOIN_TABLE),
+                live(V::GROUP_PLAN),
+                live(V::JOIN_STRATEGY),
+                live(V::JOIN_TABLE),
             ],
         ),
     ] {
@@ -745,8 +682,8 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     }
     let combine = |next: u32| {
         [
-            Operand::live(super::vocabulary::ROUTED_OUTPUT),
-            Operand::live(super::vocabulary::EXPERT_SLOTS),
+            live(V::ROUTED_OUTPUT),
+            live(V::EXPERT_SLOTS),
             b(B::ROUTE_WEIGHTS),
             b(B::SHARED_OUTPUT),
             b(B::SHARED_SCALAR),
@@ -767,47 +704,24 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     if last > 0 {
         w.once("combine", last, EXPERTS, &combine(0))?;
     }
-
-    for (op, segment, operands) in [
-        ("hc_output", segment::HEAD, &read(0, 0)[2..] as &[_]),
-        (
-            "mtp_prompt",
-            segment::MTP,
-            &[
-                b(B::RESIDUAL),
-                Operand::live(super::vocabulary::MTP_INPUT),
-                Operand::live(super::vocabulary::MTP_RECORDS),
-            ],
-        ),
+    w.once("hc_output", last, segment::HEAD, &read(0, 0)[2..])?;
+    w.once(
+        "mtp_prompt",
+        last,
+        segment::MTP,
+        &[b(B::RESIDUAL), live(V::MTP_INPUT), live(V::MTP_RECORDS)],
+    )?;
+    for (segment, keys) in [
+        (segment::JOIN, V::ROUTE_READBACK),
+        (segment::WINDOW_JOIN, V::WINDOW_KEYS),
     ] {
-        w.once(op, last, segment, operands)?;
+        w.each(
+            modelos_core::model::join::OPERATION,
+            last,
+            segment,
+            &join(keys),
+        )?;
     }
-    w.each(
-        modelos_core::model::join::OPERATION,
-        last,
-        segment::JOIN,
-        &[
-            c(EXPERT_GROUP),
-            Operand::live(super::vocabulary::ROUTE_READBACK),
-            Operand::live(super::vocabulary::JOIN_STRATEGY),
-            Operand::live(super::vocabulary::JOIN_TABLE),
-            Operand::fact(fact::TOP_K),
-            Operand::fact(fact::EXPERTS),
-        ],
-    )?;
-    w.each(
-        modelos_core::model::join::OPERATION,
-        last,
-        segment::WINDOW_JOIN,
-        &[
-            c(EXPERT_GROUP),
-            Operand::live(super::vocabulary::WINDOW_KEYS),
-            Operand::live(super::vocabulary::JOIN_STRATEGY),
-            Operand::live(super::vocabulary::JOIN_TABLE),
-            Operand::fact(fact::TOP_K),
-            Operand::fact(fact::EXPERTS),
-        ],
-    )?;
     w.finish(out)
 }
 
@@ -851,14 +765,14 @@ pub fn draft_prefix_graph(
     include_cache: bool,
     out: &mut [u8],
 ) -> Result<usize> {
-    use super::{mtp::tensor as W, vocabulary as V};
+    use super::mtp::tensor as W;
     use draft_buffer as B;
     let g = model.geometry();
     let wide = g.n.checked_mul(g.hc).ok_or(Error::Invalid)?;
     let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
     let stream_rows = capacity.checked_mul(g.hc).ok_or(Error::Invalid)?;
     let quantized = super::mmq::q8_bytes(stream_rows, g.n).map_err(|_| Error::Invalid)?;
-    let mut w = modelos_core::model::graph::Writer::<7, 18, 16, 512>::new([
+    let mut w = Builder::<7, 18, 16, 512>::new([
         capacity,
         g.n,
         g.hc,
@@ -867,64 +781,50 @@ pub fn draft_prefix_graph(
         kv,
         u32::try_from(quantized).map_err(|_| Error::Capacity)?,
     ]);
-    let one = Term::constant(1);
-    for (index, name, element, width) in [
-        (B::TOKENS, "tokens", 4, one),
-        (B::EMBEDDINGS, "embeddings", 4, Term::fact(1)),
-        (B::EMBEDDED, "embedded", 4, Term::fact(1)),
-        (B::HIDDEN, "hidden", 4, Term::fact(3)),
-        (B::PROJECTED, "projected", 4, Term::fact(3)),
-        (B::RESIDUAL, "residual", 4, Term::fact(3)),
-        (B::GATED, "gated", 4, Term::fact(3)),
-        (B::NORMALIZED, "normalized", 2, Term::fact(3)),
-        (B::LOW, "low", 4, Term::fact(4)),
-        (B::LOW_BF16, "low_bf16", 2, Term::fact(4)),
-        (B::SCALES, "scales", 4, Term::fact(2)),
-        (B::MIXED, "mixed", 4, Term::fact(1)),
-        (B::MIXED_F16, "mixed_f16", 2, Term::fact(1)),
-        (B::KEY, "key", 4, Term::fact(5)),
-        (B::VALUE, "value", 4, Term::fact(5)),
-    ] {
-        w.buffer(index, name, element, [Term::fact(0), width, one])?;
-    }
-
-    for (id, name, bytes, dimensions) in [
-        (B::QUANTIZED, "quantized", 1, [Term::fact(6), one, one]),
-        (
-            B::IDENTITY,
-            "identity",
-            4,
-            [Term::fact(0), Term::fact(2), one],
-        ),
+    let (one, fact) = (Term::constant(1), Term::fact);
+    let wide_row = |index, name, element, width| (index, name, element, [fact(0), width, one]);
+    w.buffers(&[
+        wide_row(B::TOKENS, "tokens", 4, one),
+        wide_row(B::EMBEDDINGS, "embeddings", 4, fact(1)),
+        wide_row(B::EMBEDDED, "embedded", 4, fact(1)),
+        wide_row(B::HIDDEN, "hidden", 4, fact(3)),
+        wide_row(B::PROJECTED, "projected", 4, fact(3)),
+        wide_row(B::RESIDUAL, "residual", 4, fact(3)),
+        wide_row(B::GATED, "gated", 4, fact(3)),
+        wide_row(B::NORMALIZED, "normalized", 2, fact(3)),
+        wide_row(B::LOW, "low", 4, fact(4)),
+        wide_row(B::LOW_BF16, "low_bf16", 2, fact(4)),
+        wide_row(B::SCALES, "scales", 4, fact(2)),
+        wide_row(B::MIXED, "mixed", 4, fact(1)),
+        wide_row(B::MIXED_F16, "mixed_f16", 2, fact(1)),
+        wide_row(B::KEY, "key", 4, fact(5)),
+        wide_row(B::VALUE, "value", 4, fact(5)),
+        (B::QUANTIZED, "quantized", 1, [fact(6), one, one]),
+        (B::IDENTITY, "identity", 4, [fact(0), fact(2), one]),
         (B::BOUNDS, "bounds", 4, [Term::constant(4), one, one]),
-    ] {
-        w.buffer(id, name, bytes, dimensions)?;
-    }
-
-    for (op, segment, operands) in [
-        (
-            "mtp_identity",
-            segment::MTP_SETUP,
-            &[c(stream_rows), b(B::IDENTITY)] as &[_],
-        ),
-        (
-            "mtp_inputs",
-            segment::MTP,
-            &[
-                Operand::live(V::MTP_NEXT_TOKENS),
-                Operand::live(V::MTP_BOUNDS),
-                b(B::TOKENS),
-                b(B::BOUNDS),
-            ],
-        ),
-        (
-            "native_embedding",
-            segment::MTP,
-            &[b(B::TOKENS), b(B::EMBEDDINGS)],
-        ),
-    ] {
-        w.once(op, 0, segment, operands)?;
-    }
+    ])?;
+    let mtp = segment::MTP;
+    w.ops(
+        0,
+        segment::MTP_SETUP,
+        &[("mtp_identity", &[c(stream_rows), b(B::IDENTITY)])],
+    )?;
+    w.ops(
+        0,
+        mtp,
+        &[
+            (
+                "mtp_inputs",
+                &[
+                    live(V::MTP_NEXT_TOKENS),
+                    live(V::MTP_BOUNDS),
+                    b(B::TOKENS),
+                    b(B::BOUNDS),
+                ],
+            ),
+            ("native_embedding", &[b(B::TOKENS), b(B::EMBEDDINGS)]),
+        ],
+    )?;
     let projection = |factor, columns, tensor, input, output| {
         [
             c(factor),
@@ -936,7 +836,7 @@ pub fn draft_prefix_graph(
             b(B::QUANTIZED),
             b(B::BOUNDS),
             b(B::IDENTITY),
-            Operand::live(V::MTP_MMQ_FIXUP),
+            live(V::MTP_MMQ_FIXUP),
         ]
     };
     let rms = |input, tensor, cols, factor, groups| {
@@ -948,95 +848,76 @@ pub fn draft_prefix_graph(
             c(groups),
         ]
     };
-
-    for (op, segment, operands) in [
-        (
-            "mtp_rms",
-            segment::MTP,
-            &rms(B::EMBEDDINGS, W::EMBEDDING_NORM, g.n, 1, 1) as &[_],
-        ),
-        (
-            "mtp_projection",
-            segment::MTP,
-            &projection(1, g.n, W::EMBEDDING, B::EMBEDDINGS, B::EMBEDDED),
-        ),
-        (
-            "mtp_hidden",
-            segment::MTP,
-            &[Operand::live(V::MTP_RESIDUAL), b(B::HIDDEN)],
-        ),
-    ] {
-        w.once(op, 0, segment, operands)?;
-    }
     let (columns, factor, groups) = if options.hidden_per_stream {
         (g.n, g.hc, g.hc)
     } else {
         (wide, 1, 1)
     };
-
-    for (op, segment, operands) in [
-        (
-            "mtp_rms",
-            segment::MTP,
-            &rms(B::HIDDEN, W::HIDDEN_NORM, columns, factor, groups) as &[_],
-        ),
-        (
-            "mtp_projection",
-            segment::MTP,
-            &projection(g.hc, g.n, W::HIDDEN, B::HIDDEN, B::PROJECTED),
-        ),
-        (
-            "mtp_add",
-            segment::MTP,
-            &[b(B::PROJECTED), b(B::EMBEDDED), b(B::RESIDUAL)],
-        ),
-    ] {
-        w.once(op, 0, segment, operands)?;
-    }
+    w.ops(
+        0,
+        mtp,
+        &[
+            ("mtp_rms", &rms(B::EMBEDDINGS, W::EMBEDDING_NORM, g.n, 1, 1)),
+            (
+                "mtp_projection",
+                &projection(1, g.n, W::EMBEDDING, B::EMBEDDINGS, B::EMBEDDED),
+            ),
+            ("mtp_hidden", &[live(V::MTP_RESIDUAL), b(B::HIDDEN)]),
+            (
+                "mtp_rms",
+                &rms(B::HIDDEN, W::HIDDEN_NORM, columns, factor, groups),
+            ),
+            (
+                "mtp_projection",
+                &projection(g.hc, g.n, W::HIDDEN, B::HIDDEN, B::PROJECTED),
+            ),
+            (
+                "mtp_add",
+                &[b(B::PROJECTED), b(B::EMBEDDED), b(B::RESIDUAL)],
+            ),
+        ],
+    )?;
     if !include_cache {
         return w.finish(out);
     }
-    w.once(
-        "mtp_hc",
+    w.ops(
         0,
-        segment::MTP,
+        mtp,
         &[
-            b(B::RESIDUAL),
-            Operand::weight(W::HC_NORM),
-            Operand::weight(W::HC_DOWN),
-            Operand::weight(W::HC_UP),
-            b(B::SCALES),
-            b(B::NORMALIZED),
-            b(B::LOW),
-            b(B::LOW_BF16),
-            b(B::GATED),
-            b(B::MIXED),
-            b(B::MIXED_F16),
+            (
+                "mtp_hc",
+                &[
+                    b(B::RESIDUAL),
+                    Operand::weight(W::HC_NORM),
+                    Operand::weight(W::HC_DOWN),
+                    Operand::weight(W::HC_UP),
+                    b(B::SCALES),
+                    b(B::NORMALIZED),
+                    b(B::LOW),
+                    b(B::LOW_BF16),
+                    b(B::GATED),
+                    b(B::MIXED),
+                    b(B::MIXED_F16),
+                ],
+            ),
+            (
+                "mtp_projection",
+                &projection(1, kv, W::KEY, B::MIXED, B::KEY),
+            ),
+            (
+                "mtp_projection",
+                &projection(1, kv, W::VALUE, B::MIXED, B::VALUE),
+            ),
+            (
+                "mtp_rms",
+                &rms(B::KEY, W::KEY_NORM, g.head_dim, g.kv_heads, 1),
+            ),
+            (
+                "mtp_cache",
+                &[b(B::KEY), b(B::VALUE), c(u32::from(options.rotate_cache))],
+            ),
         ],
     )?;
-    for (tensor, output) in [(W::KEY, B::KEY), (W::VALUE, B::VALUE)] {
-        w.once(
-            "mtp_projection",
-            0,
-            segment::MTP,
-            &projection(1, kv, tensor, B::MIXED, output),
-        )?;
-    }
-
-    for (op, segment, operands) in [
-        (
-            "mtp_rms",
-            segment::MTP,
-            &rms(B::KEY, W::KEY_NORM, g.head_dim, g.kv_heads, 1) as &[_],
-        ),
-        (
-            "mtp_cache",
-            segment::MTP,
-            &[b(B::KEY), b(B::VALUE), c(u32::from(options.rotate_cache))],
-        ),
-    ] {
-        w.once(op, 0, segment, operands)?;
-    }
     w.finish(out)
 }
 
@@ -1077,7 +958,7 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
         .ok_or(Error::Capacity)?;
     let scratch = super::native_qsa::attention_scratch_floats(g.heads, g.head_dim, cap)
         .map_err(|_| Error::Invalid)?;
-    let mut w = modelos_core::model::graph::Writer::<10, 17, 14, 1024>::new([
+    let mut w = Builder::<10, 17, 14, 1024>::new([
         g.n,
         g.idx_dim,
         iq,
@@ -1089,181 +970,93 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
         cap,
         u32::try_from(scratch).map_err(|_| Error::Capacity)?,
     ]);
-    let one = Term::constant(1);
-    for (i, name, element, dims) in [
-        (
-            MIXED_QUANTIZED,
-            "mixed_q81",
-            36,
-            [Term::rows(), Term::constant(g.n / 32), one],
-        ),
-        (
-            MIXED_INTERLEAVED,
-            "mixed_il",
-            68,
-            [Term::constant(g.n / 32), Term::constant(8), one],
-        ),
-        (INDEX_KEY, "index_key", 4, per_row(1)),
-        (INDEX_QUERY, "index_query", 4, per_row(2)),
-        (KEY, "key", 4, per_row(3)),
-        (VALUE, "value", 4, per_row(3)),
-        (QUERY_GATE, "query_gate", 4, per_row(4)),
-        (QUERY, "query", 4, per_row(5)),
-        (SNAPSHOT, "index_tail_snapshot", 4, per_row(6)),
-        (SCORES, "scores", 4, per_row(7)),
-        (IDS, "ids", 4, per_row(8)),
-        (SCRATCH, "partials", 4, per_row(9)),
-        (ATTENTION, "attention", 4, per_row(5)),
-        (GATED, "gated", 4, per_row(5)),
-        (
-            GATED_QUANTIZED,
-            "gated_q81",
-            36,
-            [Term::rows(), Term::constant(q / 32), one],
-        ),
-        (
-            GATED_INTERLEAVED,
-            "gated_il",
-            68,
-            [Term::constant(q / 32), Term::constant(8), one],
-        ),
-        (OUTPUT, "output", 4, per_row(0)),
-    ] {
-        w.buffer(i, name, element, dims)?;
-    }
-
-    for (op, segment, operands) in [
-        (
-            "native_quantize",
-            segment::ATTENTION,
-            &[
-                Operand::live(super::vocabulary::GDN_MIXED),
-                b(MIXED_QUANTIZED),
-                c(g.n),
-            ] as &[_],
-        ),
-        (
-            "native_interleave",
-            segment::ATTENTION,
-            &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), c(g.n)],
-        ),
-        (
-            "native_qsa_index_projection",
-            segment::ATTENTION,
-            &[
-                Operand::live(super::vocabulary::GDN_MIXED),
-                b(INDEX_KEY),
-                c(23),
-            ],
-        ),
-        (
-            "native_qsa_index_projection",
-            segment::ATTENTION,
-            &[
-                Operand::live(super::vocabulary::GDN_MIXED),
-                b(INDEX_QUERY),
-                c(24),
-            ],
-        ),
-    ] {
-        w.once(op, layer, segment, operands)?;
-    }
-    for (role, output) in [(18, KEY), (19, VALUE)] {
-        w.once(
-            "native_mmvq",
-            layer,
-            segment::ATTENTION,
-            &[
-                b(MIXED_QUANTIZED),
-                b(MIXED_INTERLEAVED),
-                b(output),
-                c(role),
-                c(0),
-            ],
-        )?;
-    }
-
-    for (op, segment, operands) in [
-        (
+    w.buffers(&[
+        quant(MIXED_QUANTIZED, "mixed_q81", g.n),
+        inter(MIXED_INTERLEAVED, "mixed_il", g.n),
+        row(INDEX_KEY, "index_key", 4, 1),
+        row(INDEX_QUERY, "index_query", 4, 2),
+        row(KEY, "key", 4, 3),
+        row(VALUE, "value", 4, 3),
+        row(QUERY_GATE, "query_gate", 4, 4),
+        row(QUERY, "query", 4, 5),
+        row(SNAPSHOT, "index_tail_snapshot", 4, 6),
+        row(SCORES, "scores", 4, 7),
+        row(IDS, "ids", 4, 8),
+        row(SCRATCH, "partials", 4, 9),
+        row(ATTENTION, "attention", 4, 5),
+        row(GATED, "gated", 4, 5),
+        quant(GATED_QUANTIZED, "gated_q81", q),
+        inter(GATED_INTERLEAVED, "gated_il", q),
+        row(OUTPUT, "output", 4, 0),
+    ])?;
+    let at = segment::ATTENTION;
+    let mixed = live(V::GDN_MIXED);
+    let args = (MIXED_QUANTIZED, MIXED_INTERLEAVED);
+    quantize(&mut w, layer, at, mixed, args, g.n)?;
+    w.ops(
+        layer,
+        at,
+        &[
+            ("native_qsa_index_projection", &[mixed, b(INDEX_KEY), c(23)]),
+            (
+                "native_qsa_index_projection",
+                &[mixed, b(INDEX_QUERY), c(24)],
+            ),
+        ],
+    )?;
+    mmvq(&mut w, layer, at, args, (KEY, 18, 0))?;
+    mmvq(&mut w, layer, at, args, (VALUE, 19, 0))?;
+    w.ops(
+        layer,
+        at,
+        &[(
             "native_qsa_kv",
-            segment::ATTENTION,
             &[
                 b(KEY),
                 b(VALUE),
-                Operand::live(super::vocabulary::QSA_INDEX_STEPS),
-                Operand::live(super::vocabulary::QSA_KEY_POSITIONS),
-            ] as &[_],
-        ),
-        (
-            "native_mmvq",
-            segment::ATTENTION,
-            &[
-                b(MIXED_QUANTIZED),
-                b(MIXED_INTERLEAVED),
-                b(QUERY_GATE),
-                c(17),
-                c(0),
+                live(V::QSA_INDEX_STEPS),
+                live(V::QSA_KEY_POSITIONS),
             ],
-        ),
-        (
-            "native_qsa_query",
-            segment::ATTENTION,
-            &[
-                b(QUERY_GATE),
-                Operand::live(super::vocabulary::QSA_QUERY_POSITIONS),
-                b(QUERY),
-            ],
-        ),
-        (
-            "native_qsa_index",
-            segment::ATTENTION,
-            &[
-                b(INDEX_KEY),
-                b(INDEX_QUERY),
-                Operand::live(super::vocabulary::QSA_INDEX_STEPS),
-                Operand::live(super::vocabulary::QSA_INDEX_POSITIONS),
-                b(SNAPSHOT),
-                b(SCORES),
-                b(IDS),
-            ],
-        ),
-        (
-            "native_qsa_attention",
-            segment::ATTENTION,
-            &[
-                b(QUERY),
-                b(QUERY_GATE),
-                Operand::live(super::vocabulary::QSA_INDEX_STEPS),
-                b(IDS),
-                b(SCRATCH),
-                b(ATTENTION),
-                b(GATED),
-            ],
-        ),
-        (
-            "native_quantize",
-            segment::ATTENTION,
-            &[b(GATED), b(GATED_QUANTIZED), c(q)],
-        ),
-        (
-            "native_interleave",
-            segment::ATTENTION,
-            &[b(GATED_QUANTIZED), b(GATED_INTERLEAVED), c(q)],
-        ),
-        (
-            "native_mmvq",
-            segment::ATTENTION,
-            &[
-                b(GATED_QUANTIZED),
-                b(GATED_INTERLEAVED),
-                b(OUTPUT),
-                c(20),
-                c(0),
-            ],
-        ),
-    ] {
-        w.once(op, layer, segment, operands)?;
-    }
+        )],
+    )?;
+    mmvq(&mut w, layer, at, args, (QUERY_GATE, 17, 0))?;
+    w.ops(
+        layer,
+        at,
+        &[
+            (
+                "native_qsa_query",
+                &[b(QUERY_GATE), live(V::QSA_QUERY_POSITIONS), b(QUERY)],
+            ),
+            (
+                "native_qsa_index",
+                &[
+                    b(INDEX_KEY),
+                    b(INDEX_QUERY),
+                    live(V::QSA_INDEX_STEPS),
+                    live(V::QSA_INDEX_POSITIONS),
+                    b(SNAPSHOT),
+                    b(SCORES),
+                    b(IDS),
+                ],
+            ),
+            (
+                "native_qsa_attention",
+                &[
+                    b(QUERY),
+                    b(QUERY_GATE),
+                    live(V::QSA_INDEX_STEPS),
+                    b(IDS),
+                    b(SCRATCH),
+                    b(ATTENTION),
+                    b(GATED),
+                ],
+            ),
+        ],
+    )?;
+    let args = (GATED_QUANTIZED, GATED_INTERLEAVED);
+    quantize(&mut w, layer, at, b(GATED), args, q)?;
+    mmvq(&mut w, layer, at, args, (OUTPUT, 20, 0))?;
     w.finish(out)
 }
 
@@ -1298,73 +1091,45 @@ pub fn decode_head(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             .and_then(|n| n.checked_add(1))
             .and_then(|n| n.checked_mul(g.hc))
             .ok_or(Error::Capacity)?;
-    let mut w = modelos_core::model::graph::Writer::<5, 8, 5, 256>::new([
-        g.lr, g.hc, g.n, scratch, head.ne1,
-    ]);
-    let one = Term::constant(1);
-    for (index, name, fact) in [
-        (LOW, "head_low", 0),
-        (SCALES, "head_scales", 1),
-        (MIXED, "head_mixed", 2),
-        (SCRATCH, "head_partials", 3),
-    ] {
-        w.buffer(index, name, 4, per_row(fact))?;
-    }
-
-    for (id, name, bytes, dimensions) in [
+    let mut w = Builder::<5, 8, 5, 256>::new([g.lr, g.hc, g.n, scratch, head.ne1]);
+    w.buffers(&[
+        row(LOW, "head_low", 4, 0),
+        row(SCALES, "head_scales", 4, 1),
+        row(MIXED, "head_mixed", 4, 2),
+        row(SCRATCH, "head_partials", 4, 3),
+        quant(QUANTIZED, "head_q81", g.n),
+        inter(INTERLEAVED, "head_interleaved", g.n),
+        row(LOGITS, "head_logits", 4, 4),
         (
-            QUANTIZED,
-            "head_q81",
-            36,
-            [Term::rows(), Term::constant(g.n / 32), one],
+            IDS,
+            "head_ids",
+            4,
+            [Term::rows(), Term::constant(1), Term::constant(1)],
         ),
-        (
-            INTERLEAVED,
-            "head_interleaved",
-            68,
-            [Term::constant(g.n / 32), Term::constant(8), one],
-        ),
-        (LOGITS, "head_logits", 4, per_row(4)),
-        (IDS, "head_ids", 4, [Term::rows(), one, one]),
-    ] {
-        w.buffer(id, name, bytes, dimensions)?;
-    }
-
+    ])?;
     // The single-row vocabulary operation is a no-op, as in Strata's head.
-    for (op, segment, operands) in [
-        (
+    let at = segment::HEAD;
+    let args = (QUANTIZED, INTERLEAVED);
+    w.ops(
+        0,
+        at,
+        &[(
             "native_head_mix",
-            segment::HEAD,
             &[
-                Operand::live(super::vocabulary::MTP_RESIDUAL),
+                live(V::MTP_RESIDUAL),
                 b(LOW),
                 b(SCALES),
                 b(MIXED),
                 b(SCRATCH),
-            ] as &[_],
-        ),
-        (
-            "native_quantize",
-            segment::HEAD,
-            &[b(MIXED), b(QUANTIZED), c(g.n)],
-        ),
-        (
-            "native_interleave",
-            segment::HEAD,
-            &[b(QUANTIZED), b(INTERLEAVED), c(g.n)],
-        ),
-        (
-            "native_mmvq",
-            segment::HEAD,
-            &[b(QUANTIZED), b(INTERLEAVED), b(LOGITS), c(role), c(1)],
-        ),
-        (
-            "native_greedy",
-            segment::HEAD,
-            &[b(LOGITS), b(IDS), c(head.ne1)],
-        ),
-    ] {
-        w.once(op, 0, segment, operands)?;
-    }
+            ],
+        )],
+    )?;
+    quantize(&mut w, 0, at, b(MIXED), args, g.n)?;
+    mmvq(&mut w, 0, at, args, (LOGITS, role, 1))?;
+    w.ops(
+        0,
+        at,
+        &[("native_greedy", &[b(LOGITS), b(IDS), c(head.ne1)])],
+    )?;
     w.finish(out)
 }

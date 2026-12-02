@@ -175,6 +175,16 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         self.buffer_count += 1;
         Ok(())
     }
+    /// The buffers `(index, name, element, dims)` in order.
+    pub fn buffers(&mut self, rows: &[(u32, &str, u32, [Term; 3])]) -> Result<()> {
+        rows.iter()
+            .try_for_each(|&(i, name, element, dims)| self.buffer(i, name, element, dims))
+    }
+    /// The stages `(op, operands)` that run once, at `layer`, in `segment`.
+    pub fn ops(&mut self, layer: u32, segment: u32, rows: &[(&str, &[Operand])]) -> Result<()> {
+        rows.iter()
+            .try_for_each(|&(op, operands)| self.once(op, layer, segment, operands))
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn stage(
         &mut self,
