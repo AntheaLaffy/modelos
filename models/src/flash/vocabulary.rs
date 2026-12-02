@@ -1498,30 +1498,6 @@ impl<'image> Model<'image> {
     ) -> gpu::Result<Program<'a, 'image>>
     where 'a: 'p, 'image: 'p,
     {
-        // The functions are exactly this Image's three import providers, each
-        // once, as `Model::import_binding` names them.
-        let (a, b) = self.prompt().symbol_modules();
-        for (module, name) in [
-            (a, "vprintf"),
-            (a, "__assertfail"),
-            (b, "__cuda_syscall_asmFuncs"),
-        ] {
-            let source = self
-                .import_binding(module, name)
-                .map_err(|_| gpu::Error::Invalid)?;
-            if registry
-                .functions
-                .iter()
-                .filter(|f| f.source() == source)
-                .count()
-                != 1
-            {
-                return Err(gpu::Error::Missing);
-            }
-        }
-        if registry.functions.len() != 3 {
-            return Err(gpu::Error::Invalid);
-        }
         self.record_sequence(storage, key, |sequence| {
                 if let Some(flag) = copied {
                     sequence.wait_external(flag)?;

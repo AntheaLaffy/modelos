@@ -33,7 +33,6 @@ enum Phase {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct ProgramShape {
     rows: u32,
-    captured: Option<u32>,
     self_commit: bool,
     capacity: u32,
     fronts: bool,
@@ -66,7 +65,6 @@ pub(super) struct PromptRound<'a> {
     batch: &'a [Work],
     banked: Option<native_batch::NativeBatch>,
     device_plan: bool,
-    captured: Option<u32>,
     operands: &'a [&'a Mapping],
     request: usize,
     bank: usize,
@@ -359,7 +357,6 @@ impl<'a> FlashSlot<'a> {
             batch,
             banked: plan.filter(|_| !solo),
             device_plan: false,
-            captured: None,
             operands,
             request,
             bank,
@@ -378,23 +375,9 @@ impl<'a> FlashSlot<'a> {
             draft,
             fronts,
         };
-        // Original window captures bind canonical bank 0 and carry no native
-        // MTP frame. Images without that shape use the composed producer.
-        if r.bank == 0 && r.banked.is_none()
-            && r.native_tail.as_ref().is_some_and(|tail| tail.frame.is_none())
-        {
-            let graphs = self.model().image().graphs;
-            r.captured = (0..graphs.count()).find(|&i| graphs.get(i).is_ok_and(|t| {
-                t.kind() == modelos_core::image::TEMPLATE_WINDOW && t.rows() == r.rows
-            }));
-        }
-        filler.open_round(solo && !prompt, decode, prompt || r.captured.is_some());
+        filler.open_round(solo && !prompt, decode, prompt);
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
-        let destination = if r.captured.is_some() {
-            ram_view(operands, self.model().live().roles.ple.va,
-                r.rows as u64 * (crate::flash::ple::HEADS * crate::flash::ple::HEAD_DIM * 4) as u64)?.cast()
-        } else { ple.1 };
-        unsafe { filler.start_prompt_inputs(ple.0, destination) }?;
+        unsafe { filler.start_prompt_inputs(ple.0, ple.1) }?;
         let stage = if r.owned {
             self.native_begin_state(&mut r, nodes)
         } else if r.window.is_some() {
@@ -466,7 +449,6 @@ impl<'a> FlashSlot<'a> {
         let pass = round.phase.retained(round.device_plan).ok_or(Error::State)?;
         let shape = ProgramShape {
             rows: round.rows,
-            captured: round.captured,
             capacity: if round.phase == Phase::NativeTail { round.native_tail.as_ref().unwrap().keep } else { round.draft.as_ref().map_or(0, |draft| draft.capacity()) },
             fronts: round.fronts.iter().any(Option::is_some),
             draft_first: if round.phase == Phase::NativeTail { round.native_tail.as_ref().unwrap().drafts } else { round.draft.as_ref().map_or(0, |draft| draft.first) },
@@ -530,7 +512,7 @@ impl<'a> FlashSlot<'a> {
             let mut storage = Some(held);
             // Group operands are recording metadata; replay only supplies table data.
             let model = self.model();
-            let layers = if round.captured.is_none() && matches!(round.phase, Phase::Body | Phase::Prompt) {
+            let layers = if matches!(round.phase, Phase::Body | Phase::Prompt) {
                 model.experts().layers() as usize
             } else { 0 };
             let (roles, plan) = (model.live().roles, model.live().plan);
@@ -618,9 +600,7 @@ impl<'a> FlashSlot<'a> {
             let plans = unsafe {
                 core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
             };
-            let compiled = if let Some(index) = round.captured {
-                self.captured_window(round, index, &mut storage, key, copied.unwrap())
-            } else if round.phase == Phase::NativeTail {
+            let compiled = if round.phase == Phase::NativeTail {
                 (|| {
                     let tail = round.native_tail.as_ref().unwrap();
                     let places = tail.parts.iter().flatten().map(|(frame, input, _)| {
@@ -964,9 +944,6 @@ mod prompt_body;
 
 #[path = "window.rs"]
 mod window;
-
-#[path = "captured.rs"]
-mod captured;
 
 #[path = "native_batch.rs"]
 pub(super) mod native_batch;
