@@ -275,10 +275,7 @@ impl<'a> FlashContext<'a> {
     /// bank; one Program runs one template, so the largest template bounds
     /// its pushes. The templates' own captured QMD and push words are checked
     /// here as admission, and their counts are what the recorder replays.
-    fn captured_layout(
-        &self,
-        registry: Registry<'_>,
-    ) -> Result<modelos_core::model::ExecutionLayout> {
+    fn captured_layout(&self, bank: usize) -> Result<modelos_core::model::ExecutionLayout> {
         let graphs = &self.model.image().graphs;
         let (mut kernels, mut round, mut replay, mut packets) = (0usize, 0usize, 0usize, 0usize);
         for index in 0..graphs.count() {
@@ -348,7 +345,6 @@ impl<'a> FlashContext<'a> {
                 kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
             }
         }
-        let bank = registry.largest_constant_bank().ok_or(Error::Invalid)?;
         // A prefill round's push stream is its replayed packets plus the
         // recorder's own tail (the local pushbuffer, each run's root, the
         // descriptor publication and the timer). `for_launches` sizes a
@@ -673,15 +669,14 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     }
     fn execution_layout(
         &self,
-        registry: Registry<'_>,
+        bank: usize,
         units: u32,
     ) -> Result<modelos_core::model::ExecutionLayout> {
         let captured = if self.model.image().graphs.count() != 0 {
-            Some(self.captured_layout(registry)?)
+            Some(self.captured_layout(bank)?)
         } else {
             None
         };
-        let bank = registry.largest_constant_bank().ok_or(Error::Invalid)?;
         let (native, native_layout) = self.native_execution_layout(bank, units)?;
         let mut execution = captured.unwrap_or(native_layout);
         execution.frame = native_layout.frame;
@@ -697,19 +692,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         execution.staging.kernels = execution.staging.kernels.max(native_layout.staging.kernels);
         self.composition_layout.set(Some(native));
         Ok(execution)
-    }
-    fn execution_layout_before_code(
-        &self,
-        bank: usize,
-        units: u32,
-    ) -> Result<Option<modelos_core::model::ExecutionLayout>> {
-        // A captured layout is the registry's own; only the native one is
-        // known before Code, and it is the one `execution_layout`
-        // returns for the same bank and units.
-        if self.model.image().graphs.count() != 0 {
-            return Ok(None);
-        }
-        Ok(Some(self.native_execution_layout(bank, units)?.1))
     }
     unsafe fn initialize_metadata(
         &self,
@@ -1121,12 +1103,12 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     }
     fn execution_layout(
         &self,
-        registry: Registry<'_>,
+        bank: usize,
         _compute_units: u32,
     ) -> Result<modelos_core::model::ExecutionLayout> {
         let p = match self.live()? {
-            Live::Hybrid(m) => return m.execution_layout(registry),
-            Live::Dense(m) => qwen::activation::ExecutionLayout::for_model(m, registry)?,
+            Live::Hybrid(m) => return m.execution_layout(bank),
+            Live::Dense(m) => qwen::activation::ExecutionLayout::for_model(m, bank)?,
         };
         Ok(modelos_core::model::ExecutionLayout {
             staging: p.staging,
@@ -1195,7 +1177,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     ) -> Result<()> {
         let arguments = match self.live()? {
             Live::Dense(m) => Arguments::Dense(
-                qwen::activation::ExecutionLayout::for_model(m, registry)?
+                qwen::activation::ExecutionLayout::for_model(m, registry.largest_constant_bank().ok_or(Error::Invalid)?)?
                     .initialize(m, frame, kv, stride)?,
             ),
             Live::Hybrid(m) => {

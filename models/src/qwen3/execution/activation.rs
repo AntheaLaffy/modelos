@@ -113,11 +113,11 @@ pub(super) fn append(at: &mut usize, count: usize, bytes: usize, alignment: usiz
     Ok(start)
 }
 impl ExecutionLayout {
-    /// Read only the actual Image facts and the original uploaded registry.
-    pub fn for_model(model: &Model<'_>, registry: Registry<'_>) -> Result<Self> {
+    /// Read only the actual Image facts and Code's largest constant bank.
+    pub fn for_model(model: &Model<'_>, bank: usize) -> Result<Self> {
         let f = model.facts();
         let staging = model
-            .native_staging_layout_for_bank(registry.largest_constant_bank().ok_or(Error::Invalid)?)
+            .native_staging_layout_for_bank(bank)
             .map_err(|_| Error::Invalid)?;
         let workspace_bytes = WorkspaceLayout::for_model(model)
             .map_err(|_| Error::Invalid)?

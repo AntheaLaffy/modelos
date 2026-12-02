@@ -133,9 +133,8 @@ impl Acceptance {
         ])
     }
     fn execution(resources: &Resources<'static>) -> Result<ExecutionLayout> {
-        resources
-            .model()
-            .execution_layout(resources.registry()?, resources.compute_units()?)
+        let bank = resources.registry()?.largest_constant_bank().ok_or(Error::Invalid)?;
+        resources.model().execution_layout(bank, resources.compute_units()?)
     }
     pub(crate) fn room_requests(
         resources: &Resources<'static>,

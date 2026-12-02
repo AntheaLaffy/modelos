@@ -25,7 +25,7 @@ unsafe fn bind_graph_tensors(
 
 /// Actual Code/State/metadata/local allocations still to come, then
 /// Acceptance's workspace and descriptors when the model lays them out before
-/// Code (`Model::execution_layout_before_code`). R11: without them the cache
+/// Code (`Model::execution_layout`). R11: without them the cache
 /// took the VRAM Acceptance's 2.5 GB workspace needed. Dense/program backing
 /// and already admitted native Images are charged in Memory already.
 unsafe fn remaining_device_requests(
@@ -61,9 +61,7 @@ unsafe fn remaining_device_requests(
         return Ok(end);
     };
     let bank = image::activation::code::Code::largest_constant_bank(programs(), payload)?;
-    let Some(layout) = model.execution_layout_before_code(bank, units)? else {
-        return Ok(end);
-    };
+    let layout = model.execution_layout(bank, units)?;
     let acceptance = image::activation::acceptance::Acceptance::device_bytes(layout)?;
     let next = end
         .checked_add(acceptance.len())

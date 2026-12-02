@@ -864,7 +864,8 @@ fn actual_image_projection(
         .named(model.name().unwrap())
         .unwrap();
     let recipe = modelos_models::qwen3::execution::activation::ExecutionLayout::for_model(
-        &selected, registry,
+        &selected,
+        registry.largest_constant_bank().unwrap(),
     )
     .unwrap();
     let state = selected.state_layout(facts.sequence).unwrap();

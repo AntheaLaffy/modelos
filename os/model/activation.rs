@@ -229,21 +229,11 @@ pub trait Model<'a> {
         }
         Ok(layout)
     }
-    /// Exact argument and device staging requirements at this Image envelope.
+    /// Exact argument and device staging requirements at this Image envelope,
+    /// from the largest constant bank 0 among the Image's entries (known
+    /// before Code binds a registry) and the device's compute units.
     /// Device-shaped scratch uses the actual compute-unit count.
-    fn execution_layout(&self, registry: Registry<'_>, compute_units: u32)
-        -> Result<ExecutionLayout>;
-    /// The same layout before Code binds a registry, from the largest
-    /// constant bank 0 among the Image's entries and the device's compute
-    /// units. Graph residency counts its workspace and descriptors in the
-    /// reserve it keeps after the cache. `None`: only the registry can say.
-    fn execution_layout_before_code(
-        &self,
-        _bank: usize,
-        _compute_units: u32,
-    ) -> Result<Option<ExecutionLayout>> {
-        Ok(None)
-    }
+    fn execution_layout(&self, bank: usize, compute_units: u32) -> Result<ExecutionLayout>;
     /// Shape-specific immutable-template and writable-slot geometry, from
     /// the largest constant bank among Code's entries (known before Code
     /// exposes a Registry). The supplied state is the owner's already
