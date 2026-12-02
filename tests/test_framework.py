@@ -1687,15 +1687,23 @@ except BlockingIOError:sys.exit(7)
             cleanup=retire_superseded(output,directory=images,jobs=jobs)
             self.assertIn("error",cleanup);self.assertTrue(current.exists());self.assertTrue(newer.exists())
             self.assertEqual(cleanup["retained"],[str(current)])
-            # A second build directory whose own output names the disk still
-            # boots from it, so its sweep must not retire that disk.
+            result.save(broken/"done.json",dict(pass_=False))
+            # Old build metadata is provenance, even when it names an old
+            # disk as its output or repeats it in a superseded list.
             source.write_bytes(b"fourth input")
             superseded_by_other=prepare(output,images,[(1,0x100000,source)],[])
             other=root/"other-build";other.mkdir()
-            (other/"image.json").write_text(json.dumps(dict(disk=str(newer),segments=[],arenas=[])))
+            historical=dict(disk=str(newer),superseded=[str(current)],segments=[],arenas=[])
+            (other/"image.json").write_text(json.dumps(historical))
+            result.save(other/"build-done.json",dict(disk=str(current)))
             cleanup=retire_superseded(output,directory=images,jobs=jobs)
-            self.assertTrue(newer.exists());self.assertTrue(superseded_by_other.exists())
-            self.assertIn(str(newer),cleanup["retained"])
+            self.assertEqual(cleanup["removed"],[str(current),str(newer)])
+            self.assertFalse(current.exists());self.assertFalse(newer.exists())
+            self.assertTrue(superseded_by_other.exists())
+            self.assertEqual(json.loads((other/"image.json").read_text()),historical)
+            for receipt in (queued/"inputs.json",queued/"done.json",broken/"inputs.json",
+                            broken/"done.json",other/"build-done.json"):
+                self.assertTrue(receipt.is_file())
 
     def test_dual_path_inputs_preserve_actual_owner_capacity_and_reject_invalid_extents(self):
         from kernels.capture.image.captured import prepare
