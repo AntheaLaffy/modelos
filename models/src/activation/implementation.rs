@@ -16,7 +16,6 @@ use modelos_core::{
         channel::Channel,
         execution::Flight,
         page_tables::Mapping,
-        program::Storage,
     },
     image::{modules::Registry, Header, MappedPart, NativeBinding, NativeDirectory, Program, TensorBinding},
     memory::PoolSource,
@@ -507,7 +506,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
         let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
         let execution = modelos_core::model::ExecutionLayout {
-            staging: Some(composition.staging),
             frame: native.frame,
             workspace_bytes: native.workspace.size() as u64,
         };
@@ -588,16 +586,14 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         queue_id: u32,
         flights: &'a mut [Flight],
         registry: Registry<'a>,
-        _windows: modelos_core::gpu::entry::DriverWindows,
-        _local: modelos_core::gpu::launch::LocalStorage,
-        storage: Option<Storage<'a>>,
+        windows: modelos_core::gpu::entry::DriverWindows,
+        local: modelos_core::gpu::launch::LocalStorage,
         mappings: &'a [&'a Mapping],
         workspace: MappedRange<'a>,
         _: u32,
         _: u32,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
-        let storage = storage.unwrap();
         use modelos_core::model::BindFailure;
         let admitted = (|| {
             let frame = (*self.composition_frame.get()).ok_or(Error::State)?;
@@ -672,20 +668,13 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             Ok(cpu) => (Some(cpu), None),
             Err(error) => (None, Some(error)),
         };
-        // `flash::program` records into coherent staging only: the descriptors
-        // are written where the GPU reads them, so the CPU-visible source
-        // stands as the descriptor range and nothing is uploaded.
-        let storage = Storage {
-            descriptors: storage.descriptor_source.unwrap_or(storage.descriptors),
-            descriptor_source: None,
-            ..storage
-        };
         *slot = Some(flash::runtime::FlashSlot::new(
             &self.model,
             device,
             queue_id,
             registry,
-            storage,
+            windows,
+            local,
             mappings,
             cpu,
             self,
@@ -931,7 +920,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             Live::Dense(m) => qwen::activation::ExecutionLayout::for_model(m)?,
         };
         Ok(modelos_core::model::ExecutionLayout {
-            staging: None,
             frame: p.frame,
             workspace_bytes: p.workspace_bytes,
         })
@@ -1077,7 +1065,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         registry: Registry<'a>,
         windows: modelos_core::gpu::entry::DriverWindows,
         local: modelos_core::gpu::launch::LocalStorage,
-        _storage: Option<Storage<'a>>,
         mappings: &'a [&'a Mapping],
         scratch: MappedRange<'a>,
         kv_slots: u32,

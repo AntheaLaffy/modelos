@@ -165,18 +165,18 @@ state_copy records require actual Step completion; their wall includes owner
 polling/backpressure, not only device time. Host fixtures emulate copies/fences;
 physical wake still needs its own served output and stage receipt.
 
-Large command descriptor source and destination Objects reserve matching
-physical/virtual alignment from the original PageTables backing geometry.
-Their exact page-rounded sizes stay unchanged: large leaves cover the body,
-small leaves cover its tail. Small descriptors and push buffers keep page
-alignment. This avoids consuming a page-table Object per 2 MiB of a large
-Image's descriptors in each mapping; it neither raises metadata budgets nor
-changes the four Acceptance roles, Storage geometry, QMDs or MMU fences.
+Large argument frames reserve matching physical and virtual alignment from
+PageTables' backing geometry. Large leaves cover the frame body and small
+leaves cover its tail; small frames keep page alignment. This also covers
+Flash's command and template spans in that frame, without separate descriptor
+source and destination Objects.
 
 Fixed preparation hands its template aliases and independent slots directly to
 the model. Qwen declares no additional Acceptance command staging: its compiler
 retains only driver windows and shader-local geometry, and recording/binding
 borrow descriptors, push words, signals and timestamps from the leased slot.
-Acceptance retains the argument frame, workspace and channel as before, listing
-only its actual mappings beside the original preparation mappings. Flash still
-uses the command arenas declared by its execution layout.
+Acceptance retains only the argument frame, workspace and channel, listing
+those mappings beside the original preparation mappings. Flash records into
+its argument frame's preparation slot; its timestamp reports occupy the same
+slot's charged extra span. Driver windows and shader-local geometry pass
+directly to the binding, without a second set of command Objects.

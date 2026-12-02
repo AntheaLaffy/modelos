@@ -740,8 +740,9 @@ fn actual_image_projection(
     }
     // Synthetic geometry exercises the owner port; this is not a live SM count.
     let simulated_compute_units = 11;
-    assert!(os_model.execution_layout(registry.largest_constant_bank().unwrap(), simulated_compute_units)
-        .unwrap().staging.is_none(), "fixed preparation owns Qwen command storage");
+    let execution = os_model.execution_layout(registry.largest_constant_bank().unwrap(), simulated_compute_units).unwrap();
+    assert_eq!(execution.frame, recipe.frame);
+    assert_eq!(execution.workspace_bytes, recipe.workspace_bytes);
     let mut preparation_layout = modelos_core::model::activation::Model::preparation_layout(
         os_model,
         qwen::arch::DENSE_SAMPLE_CLASS,
@@ -799,7 +800,6 @@ fn actual_image_projection(
                 registry,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 local,
-                None,
                 &retained,
                 MappedRange::new(&work_map, 0, work_map.bytes()),
                 kv_slots as u32,

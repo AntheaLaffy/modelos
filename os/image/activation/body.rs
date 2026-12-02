@@ -603,7 +603,7 @@ impl Body {
             let mut next = end;
             if let Some(units) = compute_units {
                 let layout = model.execution_layout(layout.largest_constant, units)?;
-                for request in super::acceptance::Acceptance::device_bytes(layout)?.into_iter().flatten() {
+                for request in super::acceptance::Acceptance::device_bytes(layout)? {
                     out[next] = crate::memory::Ask::from(request);
                     next += 1;
                 }
@@ -718,8 +718,8 @@ impl MetadataLayout {
             .map_err(|_| Error::Capacity)?;
         // Resources::device_requests supplies the same three state/local
         // allocations after at most one code allocation per declared Program,
-        // then Acceptance its workspace and descriptors.
-        let request_count = count.checked_add(5).ok_or(Error::Capacity)?;
+        // then Acceptance its workspace.
+        let request_count = count.checked_add(4).ok_or(Error::Capacity)?;
         let (layout, requests) = layout
             .extend(Layout::array::<crate::memory::Ask>(request_count).map_err(|_| Error::Capacity)?)
             .map_err(|_| Error::Capacity)?;

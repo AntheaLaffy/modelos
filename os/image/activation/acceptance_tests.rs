@@ -2,7 +2,6 @@
 //! Actual Binding/Instance handoff and unload lifecycle. Device work and the
 //! completed activation fence are emulated; no GPU or MMU completion is claimed.
 use super::*;
-use crate::gpu::program::StagingLayout;
 use crate::gpu::execution::GpuDevice;
 use crate::memory::Version;
 use crate::model::runtime::{Binding as ModelBinding, Runtime};
@@ -14,17 +13,11 @@ extern crate std;
 use std::{boxed::Box, cell::Cell, vec};
 
 pub(super) fn preparation_fixture(started: u64) -> Acceptance {
-    let layout = StagingLayout {
-        descriptors: 0,
-        push_words: 0,
-        kernels: 0,
-    };
     // Only the source-preparation gate is exercised. These empty storage
     // fields grant no MMU/device capability and are never dereferenced.
     Acceptance {
         metadata: None,
         arguments: 0,
-        arenas: [const { None }; MAPS],
         slots: ptr::null_mut(),
         refs: ptr::null_mut(),
         flights: ptr::null_mut(),
@@ -36,7 +29,6 @@ pub(super) fn preparation_fixture(started: u64) -> Acceptance {
         preparation_initialized: false,
         upstream: &[],
         execution: ExecutionLayout {
-            staging: Some(layout),
             frame: core::alloc::Layout::new::<()>(),
             workspace_bytes: 0,
         },
@@ -140,15 +132,11 @@ impl<'a> Runtime<'a> for Port<'_> {
     }
 }
 
-// The prefill Image carries a 515,178,496-byte descriptor Object. A whole
-// 4 KiB-aligned source/destination needs one new small-leaf table per 2 MiB;
-// an aligned body and small tail need only the original bounded directory
-// path. Exercise the real ObjectMemory/PageTables and its actual fence.
-
 impl Acceptance {
     pub(crate) unsafe fn joined_fixture(
         resources: &mut Resources<'static>,
-        storage: Storage<'static>,
+        windows: crate::gpu::entry::DriverWindows,
+        local: crate::gpu::launch::LocalStorage,
         maps: &'static [&'static Mapping],
         scratch: MappedRange<'static>,
     ) -> Self {
@@ -160,7 +148,7 @@ impl Acceptance {
         assert!(stage.depth <= 7);
         stage.image_object = maps[0].object();
         assert_eq!(
-            stage.bind_prepared(resources, Some(storage), maps, scratch),
+            stage.bind_prepared(resources, windows, local, maps, scratch),
             Ok(true)
         );
         stage
@@ -177,39 +165,27 @@ fn pages_round_up_to_four_kib_and_refuse_overflow() {
 }
 
 #[test]
-fn descriptor_alignment_uses_the_granule_only_for_full_granules() {
+fn metadata_alignment_uses_the_granule_only_for_full_granules() {
     let granule = crate::gpu::page_tables::backing_geometry().granule as usize;
-    assert_eq!(descriptor_alignment(granule - 1), 4096);
-    assert_eq!(descriptor_alignment(granule), granule);
-    assert_eq!(descriptor_alignment(granule * 3), granule);
+    assert_eq!(metadata_alignment(granule - 1), 4096);
+    assert_eq!(metadata_alignment(granule), granule);
+    assert_eq!(metadata_alignment(granule * 3), granule);
 }
 
 #[test]
-fn device_bytes_request_workspace_and_page_rounded_descriptors() {
-    let granule = crate::gpu::page_tables::backing_geometry().granule;
+fn device_bytes_request_only_the_workspace() {
     let execution = ExecutionLayout {
-        staging: Some(StagingLayout { descriptors: 5000, push_words: 0, kernels: 0 }),
         frame: Layout::from_size_align(8, 8).unwrap(),
         workspace_bytes: 1,
     };
-    let [workspace, descriptors] = Acceptance::device_bytes(execution).unwrap();
-    let workspace = workspace.unwrap();
-    assert_eq!(workspace.1, 2 << 20);
-    assert!(workspace.0 >= 1);
-    assert_eq!(descriptors, Some((8192, 4096)));
-    let big = ExecutionLayout {
-        staging: Some(StagingLayout { descriptors: granule as usize, push_words: 0, kernels: 0 }),
-        ..execution
-    };
-    assert_eq!(Acceptance::device_bytes(big).unwrap()[1], Some((granule, granule)));
-    let prepared = ExecutionLayout { staging: None, ..execution };
-    assert_eq!(Acceptance::device_bytes(prepared).unwrap(), [Some(workspace), None]);
+    let [(bytes, alignment)] = Acceptance::device_bytes(execution).unwrap();
+    assert!(bytes >= 1);
+    assert_eq!(alignment, 2 << 20);
 }
 
 #[test]
 fn metadata_layout_orders_regions_and_rounds_to_pages() {
     let execution = ExecutionLayout {
-        staging: None,
         frame: Layout::from_size_align(24, 16).unwrap(),
         workspace_bytes: 0,
     };

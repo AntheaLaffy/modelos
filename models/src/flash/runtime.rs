@@ -12,7 +12,9 @@ use modelos_core::{
         channel::Channel,
         execution::GpuDevice,
         page_tables::Mapping,
-        program::{CopyOperands, Storage},
+        entry::DriverWindows,
+        launch::LocalStorage,
+        program::CopyOperands,
     },
     memory::{Region, Version},
     model::{self as os_model, program::CompletedStep, CheckpointLayout, Runtime, StateCopy},
@@ -101,12 +103,10 @@ pub(crate) struct FlashSlot<'a> {
     /// The Image's request count, bounded by the charged bank table at load.
     request_capacity: usize,
     serial: u64,
-    /// The one recorder's inputs, bound at activation: the activation's
-    /// registry, its command and descriptor staging, and every mapping it
-    /// retains, the banks at their alias VAs among them. A bound slot's round
-    /// is the captured template for its rows, compiled from these.
+    /// Registry and driver geometry shared by the frame's recorded Programs.
     registry: Registry<'a>,
-    storage: Storage<'a>,
+    windows: DriverWindows,
+    local: LocalStorage,
     pub(crate) mappings: &'a [&'a Mapping],
     /// The round's compiled Program, held until its Step drains.
     program: Option<os_model::program::BoundProgram<'a, 'a, 'a>>,
@@ -273,7 +273,8 @@ impl<'a> FlashSlot<'a> {
         device: GpuDevice<'a, 'a>,
         queue_id: u32,
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        windows: DriverWindows,
+        local: LocalStorage,
         mappings: &'a [&'a Mapping],
         cpu: Option<CpuRings<'a>>,
         workers: &'a crate::activation::FlashContext<'a>,
@@ -299,7 +300,8 @@ impl<'a> FlashSlot<'a> {
             request_capacity: MAX_REQUESTS,
             serial: 0,
             registry,
-            storage,
+            windows,
+            local,
             mappings,
             program: None,
             native: None,

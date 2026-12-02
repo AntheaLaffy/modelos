@@ -83,6 +83,31 @@ with patch.object(flash_image,'directory',configured):
         let (composition,frame)=arguments.finish(graph,full(&device)).unwrap();
         let frame_owner = std::boxed::Box::into_raw(std::boxed::Box::new(frame));
         let frame = unsafe { &*frame_owner };
+        // The sole command slot retains timing in the same argument Object.
+        // Reports remain disjoint from commands/signal and survive slot reuse.
+        for replay in 0..2 {
+            let lease = frame.preparation().slots().reserve().unwrap();
+            let (storage, _) = unsafe { frame.preparation().slot_recording_storage(&lease,
+                gpu::entry::DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
+                gpu::launch::LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
+            let timing = storage.timing.unwrap();
+            if replay == 0 { assert_eq!(unsafe { timing.elapsed_ns_after_fence() }, None); }
+            let range = timing.range();
+            assert_eq!(range.address(), host.virtual_address() + layout.timing.offset);
+            assert_eq!(range.address() % 16, 0);
+            assert_eq!(range.bytes(), gpu::program::Timing::BYTES);
+            assert_eq!(range.mapping_at(range.address()).unwrap().object(), object);
+            for commands in [storage.descriptors, storage.push, storage.signal] {
+                assert!(commands.address() + commands.bytes() <= range.address()
+                    || range.address() + range.bytes() <= commands.address());
+            }
+            unsafe {
+                let reports = cpu.add(layout.timing.offset as usize).cast::<u64>();
+                reports.add(1).write(100);
+                reports.add(3).write(175);
+                assert_eq!(timing.elapsed_ns_after_fence(), Some(75));
+            }
+        }
         assert!(frame.version(0).is_none() && frame.version(1).is_none());
         let mut slot=super::super::FlashSlot::device_less(&model, &composition, frame);
         slot.load(&modelos_core::Image::declared(&model.facts().envelope(), 0, false).unwrap()).unwrap();

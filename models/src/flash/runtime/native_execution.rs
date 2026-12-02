@@ -43,6 +43,7 @@ pub struct NativeExecutionLayout {
     mtp_host: Span,
     mtp_device: Span,
     commands: [Span; 3],
+    timing: Span,
     templates: [Span; 3],
     relocations: Span,
     workers: [Span; 2],
@@ -104,6 +105,8 @@ impl NativeExecutionLayout {
             append(&mut frame, array::<u32>(composition.staging.push_words as u64)?)?,
             append(&mut frame, array::<u32>(1)?)?,
         ];
+        let timing = append(&mut frame, Layout::from_size_align(gpu::program::Timing::BYTES as usize, 16)
+            .map_err(|_| Error::Capacity)?)?;
         let native_kernels = ((MAX_WINDOW + 64) * model.experts().layers() as usize)
             .min(composition.staging.kernels);
         let native_bytes = composition.staging.descriptors / composition.staging.kernels * native_kernels;
@@ -170,6 +173,7 @@ impl NativeExecutionLayout {
             mtp_host,
             mtp_device,
             commands,
+            timing,
             templates,
             relocations,
             workers,
@@ -265,7 +269,7 @@ impl<'a> NativeExecutionArguments<'a> {
                 .add(bank as usize)
                 .write(Version::default());
         }
-        for span in layout.commands {
+        for span in layout.commands.into_iter().chain([layout.timing]) {
             native.as_mut_ptr().add((span.offset - layout.window_host.offset) as usize)
                 .write_bytes(0, span.bytes as usize);
         }
@@ -328,7 +332,8 @@ impl<'a> NativeExecutionArguments<'a> {
                     storage: modelos_core::model::program::SlotStorage {
                         rows: host.sub(self.layout.window_host.offset, self.layout.window_host.bytes)?, descriptor_source: None,
                         descriptors: host.sub(commands[0].offset, commands[0].bytes)?, push: host.sub(commands[1].offset, commands[1].bytes)?,
-                        readback, signal: host.sub(commands[2].offset, commands[2].bytes)?, extra: None,
+                        readback, signal: host.sub(commands[2].offset, commands[2].bytes)?,
+                        extra: Some(host.sub(self.layout.timing.offset, self.layout.timing.bytes)?),
                     },
                     rows: unsafe { core::slice::from_raw_parts_mut(cpu(self.layout.window_host).as_mut_ptr().cast(), self.layout.window_host.bytes as usize) },
                     descriptor_source: cpu(commands[0]),
@@ -337,7 +342,8 @@ impl<'a> NativeExecutionArguments<'a> {
                     signal: unsafe { core::slice::from_raw_parts_mut(cpu(commands[2]).as_mut_ptr().cast(), 1) },
                     relocations: gpu::program::RelocationSlot::initialize(unsafe {
                         core::slice::from_raw_parts_mut(cpu(self.layout.relocations).as_mut_ptr().cast(),
-                            self.layout.relocations.bytes as usize / size_of::<gpu::program::RelocationSlot>()) }), extra: &mut [],
+                            self.layout.relocations.bytes as usize / size_of::<gpu::program::RelocationSlot>()) }),
+                    extra: unsafe { core::slice::from_raw_parts_mut(cpu(self.layout.timing).as_mut_ptr().cast(), 4) },
                 }), None],
             })?;
         unsafe { cpu(self.layout.preparation).as_mut_ptr()

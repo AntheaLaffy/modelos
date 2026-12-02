@@ -70,7 +70,6 @@ impl<'a> Model<'a, Hybrid<'a>> {
     }
     pub(crate) fn execution_layout(&self) -> Result<port::ExecutionLayout> {
         Ok(port::ExecutionLayout {
-            staging: None,
             frame: frame_layout(self)?.0,
             workspace_bytes: workspace::Layout::maximum(self.schema())
                 .map_err(invalid)?

@@ -11,7 +11,6 @@ use crate::{
         entry::DriverWindows,
         launch::LocalStorage,
         page_tables::Mapping,
-        program::{StagingLayout, Storage},
     },
     image::{modules::Registry, Header, NativeBinding, NativeDirectory},
     memory::PoolSource,
@@ -29,8 +28,8 @@ pub const RESOURCE_MAPS: usize = 8;
 pub const LOCAL_EXTENTS: usize = crate::memory::state::kv::KV_EXTENTS;
 pub const RESOURCE_MAPPINGS: usize =
     RESOURCE_MAPS + crate::memory::state::kv::KV_EXTENTS - 1 + LOCAL_EXTENTS - 1;
-/// Original descriptor, command, workspace and argument aliases at binding.
-pub const ACCEPTANCE_MAPS: usize = 5;
+/// Workspace and argument aliases retained by the activation binding.
+pub const ACCEPTANCE_MAPS: usize = 2;
 /// A recorded Program may prepare its current and next known binding without
 /// sharing writable command storage between them.
 pub const PREPARATION_SLOTS: usize = 2;
@@ -51,8 +50,6 @@ pub struct StateLayout {
 /// Opaque model arguments and device resource requirements, without an ABI tag.
 #[derive(Clone, Copy)]
 pub struct ExecutionLayout {
-    /// Command arenas outside fixed preparation, when the model uses them.
-    pub staging: Option<StagingLayout>,
     pub frame: Layout,
     pub workspace_bytes: u64,
 }
@@ -451,7 +448,6 @@ pub trait Model<'a> {
         registry: Registry<'a>,
         windows: DriverWindows,
         local: LocalStorage,
-        storage: Option<Storage<'a>>,
         mappings: &'a [&'a Mapping],
         scratch: MappedRange<'a>,
         kv_slots: u32,

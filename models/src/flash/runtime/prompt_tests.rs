@@ -114,8 +114,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut slot = FlashSlot::device_less(&model, &composition, native);
         slot.state_banks[0] = Some(&bank);
         slot.registry = crate::flash::program::Registry { entries: &entries, functions: &functions };
-        slot.storage.windows = windows;
-        slot.storage.local = LocalStorage { address: local.virtual_address(), bytes: local.bytes(),
+        slot.windows = windows;
+        slot.local = LocalStorage { address: local.virtual_address(), bytes: local.bytes(),
             bytes_per_thread: max_local, tpc_slots: 512 };
         // The GPU port is absent: successful preparation reaches its final
         // device handoff and returns State, after materializing the real Program.

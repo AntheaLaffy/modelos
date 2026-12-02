@@ -44,29 +44,6 @@ impl<'a> FlashSlot<'a> {
         let residency = Box::leak((0..model.experts().layers() * model.experts().experts())
             .map(|_| UnsafeCell::new(-1)).collect::<std::vec::Vec<_>>().into_boxed_slice());
         let resident = unsafe { ResidentSources::after_activation(model, residency, &[], 0, &[]) }.unwrap();
-        // Retain a real command Object for each slot. Its CPU aliases and
-        // Mapping are disjoint from the frame and from other test Instances.
-        use modelos_core::memory::{Kind, Range, Tier, state::transfer::MappedRange};
-        let owner = Box::leak(Box::new(support::Owner::new()));
-        let memory = unsafe { std::alloc::alloc_zeroed(Layout::from_size_align(4096, 4096).unwrap()) };
-        assert!(!memory.is_null());
-        let physical = Range { address: memory as u64, bytes: 4096 };
-        owner.memory.add_range(Tier::Ram, physical).unwrap();
-        let object = owner.memory.import(Kind::Program, Tier::Ram, physical).unwrap();
-        let mapping = Box::leak(Box::new(owner.map_object(object, 0xb800000000)));
-        let commands = MappedRange::new(mapping, 0, 4096);
-        let storage = Storage {
-            descriptors: commands.sub(0, 1024).unwrap(), descriptor_source: None,
-            descriptor_bytes: unsafe { core::slice::from_raw_parts_mut(memory, 1024) },
-            push: commands.sub(1024, 1024).unwrap(),
-            push_words: unsafe { core::slice::from_raw_parts_mut(memory.add(1024).cast(), 256) },
-            signal: commands.sub(2048, 4).unwrap(),
-            signal_cpu: unsafe { &*memory.add(2048).cast() },
-            value: 1, timing: None,
-            windows: modelos_core::gpu::entry::DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
-            local: modelos_core::gpu::launch::LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 },
-            initialize_context: false,
-        };
         Self {
             composition,
             native_execution,
@@ -83,7 +60,8 @@ impl<'a> FlashSlot<'a> {
             request_capacity: MAX_REQUESTS,
             serial: 0,
             registry: modelos_core::image::modules::Registry { entries: &[], functions: &[] },
-            storage,
+            windows: DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
+            local: LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 },
             mappings: &[],
             program: None,
             native: None,

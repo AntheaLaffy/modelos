@@ -342,7 +342,6 @@ impl<'a> FlashSlot<'a> {
             .map(NativeMtpFrame::counter_copy).transpose()?;
         let (copied, _) = self.prelude_copies(counter.as_ref().map_or(&[], |copy| &copy[..]))?;
         let pass = if round.phase == Phase::Prompt { 2 } else { usize::from(round.device_plan) };
-        let context = &self.storage;
         let shape = ProgramShape {
             bank: round.bank,
             captured: round.captured,
@@ -380,10 +379,7 @@ impl<'a> FlashSlot<'a> {
         }
         let frame = self.native_execution;
         let preparation = frame.preparation();
-        let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, context.windows, context.local) }?;
-        commands.timing = context.timing;
-        commands.value = context.value;
-        commands.initialize_context = context.initialize_context;
+        let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, self.windows, self.local) }?;
         let model = self.model;
         let layers = model.experts().layers() as usize;
         let roles = model.live().roles;

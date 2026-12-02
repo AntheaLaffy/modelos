@@ -41,6 +41,7 @@ type Bind = Box<
 struct NativeModel {
     header: Header,
     bind: RefCell<Option<Bind>>,
+    storage: RefCell<Option<Storage<'static>>>,
 }
 impl Model<'static> for NativeModel {
     fn facts(&self) -> Header {
@@ -89,14 +90,13 @@ impl Model<'static> for NativeModel {
         _registry: Registry<'static>,
         _windows: crate::gpu::entry::DriverWindows,
         _local: crate::gpu::launch::LocalStorage,
-        storage: Option<Storage<'static>>,
         _mappings: &'static [&'static Mapping],
         _scratch: MappedRange<'static>,
         _kv_slots: u32,
         _compute_units: u32,
     ) -> core::result::Result<Binding<'static>, BindFailure<'static>> {
         (self.bind.borrow_mut().take().expect("one actual handoff"))(
-            channel, flights, storage.unwrap(),
+            channel, flights, self.storage.borrow_mut().take().unwrap(),
         )
     }
 }
@@ -157,9 +157,11 @@ pub(crate) unsafe fn accept(
     );
 
     let uploaded = Box::leak(Box::new(model_modules::upload(owner, programs, payload, code_refs)));
+    let (windows, local) = (storage.windows, storage.local);
     let model = Box::leak(Box::new(NativeModel {
         header: directory.header,
         bind: RefCell::new(Some(bind)),
+        storage: RefCell::new(Some(storage)),
     }));
     let disk_bytes = std::fs::metadata(&path).unwrap().len();
     let source = crate::platform::objects::with_memory(|m| {
@@ -232,7 +234,7 @@ pub(crate) unsafe fn accept(
     );
     let mut body = Body::joined_acceptance_fixture(parts, mover, submission, key, signal, 1);
     let mut resources = Resources::joined_acceptance_fixture(&mut body, model, uploaded);
-    let acceptance = Acceptance::joined_fixture(&mut resources, storage, maps, scratch);
+    let acceptance = Acceptance::joined_fixture(&mut resources, windows, local, maps, scratch);
     Joined {
         resources,
         acceptance,
