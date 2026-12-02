@@ -206,6 +206,9 @@ so the first prompt keeps its state reset in the same Step.
 Reset and prelude lists use the same `CopyOperands` records;
 the prelude borrows each list directly before staging its declared Move.
 
+Miss assignment and release load only the published `count` prefix; the
+request and completion release/acquire protocol still orders its cells.
+
 Source owners publish residency on slot replacement and kept GPU eligibility
 on keep, mapping and return. Placement and Join copy these current facts;
 returning kept inputs updates eligibility before the batch-specific Join.

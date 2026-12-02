@@ -833,21 +833,21 @@ impl Filler {
     /// indexes that need a read, and its length count is the return.
     fn assign(&self, layer: u32, count: u32) -> Result<()> {
         let fills = &self.fills;
-        let entries: [u32; MAX_MISSES] =
-            core::array::from_fn(|k| fills.entries[k].load(Ordering::Relaxed));
-        let mut slots = [0u32; MAX_MISSES];
+        let entries: heapless::Vec<u32, MAX_MISSES> = fills.entries[..count as usize]
+            .iter().map(|entry| entry.load(Ordering::Relaxed)).collect();
+        let mut slots: heapless::Vec<u32, MAX_MISSES> = entries.iter().map(|_| 0).collect();
         let need = unsafe { &mut *self.need.get() };
         let needed = self
             .tier
             .assign(
                 layer,
-                &entries[..count as usize],
-                &mut slots[..count as usize],
+                &entries,
+                &mut slots,
                 need,
             )
             .map_err(|_| Error::State)?;
-        for k in 0..count as usize {
-            fills.slots[k].store(slots[k], Ordering::Relaxed);
+        for (cell, &slot) in fills.slots.iter().zip(slots.iter()) {
+            cell.store(slot, Ordering::Relaxed);
         }
         self.need_count.set(needed as u32);
         Ok(())
@@ -856,11 +856,11 @@ impl Filler {
     /// failed read, the slots it was reading hold nothing.
     fn release(&self, count: u32, failed: bool) {
         let fills = &self.fills;
-        let slots: [u32; MAX_MISSES] =
-            core::array::from_fn(|k| fills.slots[k].load(Ordering::Relaxed));
+        let slots: heapless::Vec<u32, MAX_MISSES> = fills.slots[..count as usize]
+            .iter().map(|slot| slot.load(Ordering::Relaxed)).collect();
         let need = unsafe { &*self.need.get() };
         self.tier.release(
-            &slots[..count as usize],
+            &slots,
             &need[..self.need_count.get() as usize],
             failed,
         );
