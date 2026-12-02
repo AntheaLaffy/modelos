@@ -86,7 +86,7 @@ impl<'a> Step<'a> {
     }
     /// `open` over storage a drained Step gave back, so a round reuses the
     /// capacity of the one before it.
-    fn open_in(id: u64, batch: &'a [Work], storage: Storage<'a>) -> Result<Self> {
+    pub(crate) fn open_in(id: u64, batch: &'a [Work], storage: Storage<'a>) -> Result<Self> {
         let Storage { nodes, states } = storage;
         Ok(Self {
             id,

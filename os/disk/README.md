@@ -142,3 +142,10 @@ completions. Whole-source traffic waits until every lane drained, and lanes
 wait while a whole-source command is accepted. An uncertain completion keeps
 all accepted destinations and the shared source owned until the Instance resets. No FIFO
 ordering across physical queues, reopen/reset, or write authority is inferred.
+
+WeightReader and activation append source reads through the same ReadLanes
+Step interface. Runtime lanes share one open StepTicket, so a completed lane
+can accept another read while its peers run. Only fenced successful reads copy
+from the retained bounce to the destination. Once every tag is collected, the
+reader seals the Step and keeps its node/state storage for the next reads.
+ReadTiming retains summed device busy time, payload-copy time and logical bytes.

@@ -831,7 +831,7 @@ struct Fill<'r> {
 }
 impl crate::memory::tier::resident::SlotReads for Fill<'_> {
     unsafe fn landed(&mut self) -> Result<Option<u32>> {
-        self.reader.landed(self.step)
+        self.reader.landed(self.step).map(|done| done.map(|(tag, _)| tag))
     }
     fn free(&self) -> bool {
         self.reader.free()
