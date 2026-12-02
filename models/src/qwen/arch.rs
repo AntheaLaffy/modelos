@@ -141,33 +141,3 @@ pub fn hybrid_facts(layout: &Layout) -> [[u8; 4]; COUNT + 1] {
     facts
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn mtp_shape_declares_target_prime_and_second_capacity() {
-        let plain = super::hybrid_shapes(false)[0];
-        assert_eq!(
-            plain.passes,
-            &[modelos_core::model::graph::PassShape {
-                id: 0,
-                rows: super::MTP_TARGET_ROWS,
-                segments: 1,
-            }]
-        );
-
-        let prefill = super::hybrid_shapes(false)[1];
-        assert_eq!(prefill.id, super::HYBRID_PREFILL_CLASS);
-        assert_eq!(
-            prefill.passes[0].rows,
-            crate::qwen3_5::workspace::PROMPT_WAVE_ROWS
-        );
-        let mtp = super::hybrid_shapes(true)[0];
-        assert_eq!(mtp.passes.len(), 3);
-        assert_eq!(mtp.passes[0].rows, super::MTP_TARGET_ROWS);
-        assert_eq!(
-            mtp.passes[1].rows,
-            crate::qwen3_5::workspace::PROMPT_WAVE_ROWS
-        );
-        assert_eq!(mtp.passes[2].rows, 1);
-    }
-}

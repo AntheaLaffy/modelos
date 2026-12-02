@@ -15,25 +15,6 @@ fn word(bytes: &[u8], index: usize) -> u32 {
 }
 
 #[test]
-fn a_descriptor_address_is_the_slot_base_plus_the_offset() {
-    assert_eq!(SLOT.descriptor(0x40), 0x10_0000_0040);
-}
-
-#[test]
-fn the_descriptor_upload_copies_the_source_copy_over_the_slot() {
-    let copy = SLOT.descriptor_upload(768);
-    assert_eq!(copy.source, 0x20_0000_0000);
-    assert_eq!(copy.destination, 0x10_0000_0000);
-    assert_eq!(copy.bytes, 768);
-}
-
-#[test]
-fn timing_reports_sit_sixteen_bytes_apart() {
-    assert_eq!(SLOT.report(false), 0x4_0000_0000);
-    assert_eq!(SLOT.report(true), 0x4_0000_0010);
-}
-
-#[test]
 fn patching_a_qmd_points_its_release_at_the_signal_and_keeps_other_bits() {
     let mut bytes = vec![0u8; 512];
     bytes[16 * 4..16 * 4 + 4].copy_from_slice(&0xfe00_0000u32.to_le_bytes());

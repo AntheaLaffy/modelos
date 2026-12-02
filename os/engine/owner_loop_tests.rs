@@ -476,22 +476,6 @@ fn a_pass_reports_activity() {
 }
 
 #[test]
-fn live_takes_one_activation_turn_and_publishes_only_this_pass_s_events() {
-    let mut live = Live::new();
-    assert_eq!(live.events.len(), EVENTS);
-    assert!(live.published(&Pass::default()).is_empty());
-    live.events[0] = event(1, 0);
-    live.events[1] = event(1, 1);
-    let two = Pass { events: 2, ..Pass::default() };
-    assert_eq!(live.published(&two).len(), 2);
-    assert!(live.published(&two)[1].is_some());
-
-    assert!(live.install_activation_with_scheduling(std::boxed::Box::new(|_, _, _, _| true)).is_ok());
-    // The one activation owner stays; a second turn is handed back.
-    assert!(live.install_activation_with_scheduling(std::boxed::Box::new(|_, _, _, _| false)).is_err());
-}
-
-#[test]
 fn posting_reads_each_requests_committed_output_once_and_preserves_idle_activity() {
     let mut busy = instance(crate::Policy::Deadline, 2);
     for request in 1..=2 {

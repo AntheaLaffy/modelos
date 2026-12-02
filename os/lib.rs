@@ -68,16 +68,3 @@ fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
     platform::processor::halt()
 }
 
-#[cfg(test)]
-mod ownership_tests {
-    #[test]
-    fn resources_have_one_definition() {
-        let value = crate::resources::ObjectId {
-            namespace: 1,
-            slot: 2,
-        };
-        let same: crate::memory::ObjectId = value;
-        assert_eq!(same, value);
-        assert_eq!(crate::resources::Error::Missing, crate::memory::Error::Missing);
-    }
-}

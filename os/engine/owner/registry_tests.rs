@@ -98,17 +98,26 @@ fn image() -> Image {
     image
 }
 
+unsafe fn registered() -> u64 {
+    let image = image();
+    prepare(1, Policy::Deadline, false, move |engine| {
+        engine.load(&image)?;
+        Ok((1, image))
+    }).unwrap()
+}
+
+unsafe fn retire_fixture(id: u64) {
+    get(id).unwrap().quiesce().unwrap();
+    get(id).unwrap().retire().unwrap();
+    destroy(id).unwrap();
+}
+
 #[test]
 fn retirement_refusal_keeps_the_live_instance() {
     unsafe {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
-        let img = image();
-        let id = prepare(1, Policy::Deadline, false, move |engine| {
-            engine.load(&img)?;
-            Ok((1, img))
-        })
-        .unwrap();
+        let id = registered();
         let before = get(id).unwrap().state();
         // The same retirement refusal that can retain an AP's runtime must
         // retain the same live Instance until its activation actually finishes.
@@ -136,12 +145,7 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         };
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
-        let img = image();
-        let id = prepare(1, Policy::Deadline, false, move |engine| {
-            engine.load(&img)?;
-            Ok((1, img))
-        })
-        .unwrap();
+        let id = registered();
         // Host execution uses an explicit completed activation proof, as do the
         // original Instance tests; registration itself must never imply Ready.
         get(id).unwrap().complete_activation();
@@ -209,9 +213,7 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         assert!(!next.activation && !next.active());
         assert_eq!(&*turns.borrow(), &[10, 20]);
         assert_eq!(get(id).unwrap().state(), InstanceState::Ready);
-        get(id).unwrap().quiesce().unwrap();
-        get(id).unwrap().retire().unwrap();
-        destroy(id).unwrap();
+        retire_fixture(id);
     }
 }
 
@@ -360,9 +362,7 @@ fn workspace_charge_survives_a_refused_free() {
         })
         .unwrap();
         let _p = find(id).unwrap();
-        get(id).unwrap().quiesce().unwrap();
-        get(id).unwrap().retire().unwrap();
-        destroy(id).unwrap();
+        retire_fixture(id);
         assert!(next(0).unwrap().is_none());
     }
 }
@@ -460,9 +460,7 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
             Some(Error::Invalid)
         );
         assert_eq!(get(id).unwrap().policy_table(), attached.2);
-        get(id).unwrap().quiesce().unwrap();
-        get(id).unwrap().retire().unwrap();
-        destroy(id).unwrap();
+        retire_fixture(id);
         assert!(
             next(0).unwrap().is_none(),
             "the typed Instance left nothing behind"
@@ -476,12 +474,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
     unsafe {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
-        let img = image();
-        let id = prepare(1, Policy::Deadline, false, move |engine| {
-            engine.load(&img)?;
-            Ok((1, img))
-        })
-        .unwrap();
+        let id = registered();
         assert_eq!(workload_class(id), Ok(Class::Latency));
         crate::engine::owner::registry::set_workload_class(id, Class::Batch).unwrap();
         assert_eq!(crate::engine::owner::registry::workload_class(id), Ok(Class::Batch));
@@ -590,9 +583,8 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             assert!(text.contains(&std::format!("\"vram_share\":{expected}")));
             assert_eq!(crate::engine::owner::registry::vram_share(id), Ok(expected));
             assert_eq!(workload_class(id), Ok(Class::Latency));
-        }        get(id).unwrap().quiesce().unwrap();
-        get(id).unwrap().retire().unwrap();
-        destroy(id).unwrap();
+        }
+        retire_fixture(id);
         assert_eq!(workload_class(id), Err(Error::Invalid));
         assert_eq!(set_workload_class(id, Class::Latency), Err(Error::Invalid));
     }
@@ -603,12 +595,7 @@ fn vram_share_belongs_to_the_logical_instance() {
     unsafe {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
-        let img = image();
-        let id = prepare(1, Policy::Deadline, false, move |engine| {
-            engine.load(&img)?;
-            Ok((1, img))
-        })
-        .unwrap();
+        let id = registered();
         assert_eq!(vram_share(id), Ok(0), "no share until a policy writes one");
         crate::engine::owner::registry::set_vram_share(id, 3 << 30).unwrap();
         assert_eq!(crate::engine::owner::registry::vram_share(id), Ok(3 << 30));
@@ -616,9 +603,7 @@ fn vram_share_belongs_to_the_logical_instance() {
         live.runlists = crate::gpu::runlist::Runlists::empty();
         crate::engine::pass_once(&mut live, 10).unwrap();
         assert_eq!(vram_share(id), Ok(3 << 30), "an owner pass keeps the table");
-        get(id).unwrap().quiesce().unwrap();
-        get(id).unwrap().retire().unwrap();
-        destroy(id).unwrap();
+        retire_fixture(id);
         assert_eq!(vram_share(id), Err(Error::Invalid));
         assert_eq!(set_vram_share(id, 1), Err(Error::Invalid));
     }
@@ -629,12 +614,7 @@ fn the_policy_writes_a_share_only_where_the_operator_set_none() {
     unsafe {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
-        let img = image();
-        let id = prepare(1, Policy::Deadline, false, move |engine| {
-            engine.load(&img)?;
-            Ok((1, img))
-        })
-        .unwrap();
+        let id = registered();
         assert_eq!(explicit_vram_share(id), Ok(None));
         assert_eq!(write_policy_vram_share(id, 5 << 30), Ok(true));
         assert_eq!(vram_share(id), Ok(5 << 30));
@@ -654,9 +634,7 @@ fn the_policy_writes_a_share_only_where_the_operator_set_none() {
         set_vram_share(id, 0).unwrap();
         assert_eq!(write_policy_vram_share(id, 7 << 30), Ok(false));
         assert_eq!(vram_share(id), Ok(0));
-        get(id).unwrap().quiesce().unwrap();
-        get(id).unwrap().retire().unwrap();
-        destroy(id).unwrap();
+        retire_fixture(id);
         assert_eq!(explicit_vram_share(id), Err(Error::Invalid));
         assert_eq!(write_policy_vram_share(id, 1), Err(Error::Invalid));
     }
@@ -688,12 +666,7 @@ fn management_reports_the_current_state_and_refuses_what_the_state_does_not_allo
     unsafe {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
-        let img = image();
-        let id = prepare(1, Policy::Deadline, false, move |engine| {
-            engine.load(&img)?;
-            Ok((1, img))
-        })
-        .unwrap();
+        let id = registered();
         // Activating: the state is reported, and neither park nor activate applies.
         let info = manage(id, Management::State).unwrap();
         assert_eq!((info.id, info.image, info.live, info.copy), (id, 1, 0, false));
@@ -768,12 +741,7 @@ fn flushing_every_prefix_skips_instances_that_are_not_ready() {
         provision();
         // An empty registry has nothing to flush and nothing to refuse.
         assert_eq!(flush_all_prefixes(), Ok(()));
-        let img = image();
-        let id = prepare(1, Policy::Deadline, false, move |engine| {
-            engine.load(&img)?;
-            Ok((1, img))
-        })
-        .unwrap();
+        let id = registered();
         // Activating is skipped, not an error; Ready is flushed.
         assert_eq!(flush_all_prefixes(), Ok(()));
         get(id).unwrap().complete_activation();

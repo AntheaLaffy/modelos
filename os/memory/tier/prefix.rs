@@ -1556,33 +1556,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-mod admission_tests {
-    use super::*;
-    use crate::{
-        gpu::page_tables::{Hardware, PageTables, Quiescent},
-        memory::{Kind as MemoryKind, Location, Range},
-    };
-    struct Unpublished;
-    impl Hardware for Unpublished {
-        type Fence = u64;
-        fn read(&mut self, _: Location) -> memory::Result<u64> {
-            Ok(0)
-        }
-        fn write(&mut self, _: Location, _: u64) -> memory::Result<()> {
-            panic!("no PTE may publish after admission exhaustion")
-        }
-        fn flush(&mut self) -> memory::Result<()> {
-            panic!("no MMU flush before admission")
-        }
-        fn invalidate(&mut self, _: Location) -> memory::Result<u64> {
-            panic!("no MMU ticket before admission")
-        }
-        fn completed(&mut self, _: &u64) -> memory::Result<bool> {
-            panic!("no fabricated MMU fence")
-        }
-    }
-}
 
 #[cfg(test)]
 mod mapping_lifetime_tests {

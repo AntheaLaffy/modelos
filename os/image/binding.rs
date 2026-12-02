@@ -127,33 +127,10 @@ impl<'a> TensorBinding<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        gpu::{
-            page_tables::{PageTables, Quiescent},
-            simulated::Mmu,
-        },
-        memory::{Kind, Location, ObjectMemory, Range, Tier},
-    };
+    use crate::{gpu::simulated::World, memory::Tier};
     use std::vec::Vec;
 
     const BASE: u64 = 4 << 30;
-
-    fn map(
-        memory: &mut ObjectMemory<128, 128>,
-        tables: &mut PageTables<128>,
-        hw: &mut Mmu,
-        va: u64,
-        bytes: u64,
-    ) -> Mapping {
-        let id = memory.allocate(Kind::Tensor, Tier::Ram, bytes, 4096).unwrap();
-        let quiet = unsafe { Quiescent::after_work_fence() };
-        tables
-            .map(memory, hw, id, va, &quiet)
-            .unwrap()
-            .finish(tables, hw)
-            .ok()
-            .unwrap()
-    }
 
     /// A directory with `banks` banks of `bank_bytes`, each with one alias at
     /// its own page-aligned VA and no spans.
@@ -180,18 +157,9 @@ mod tests {
 
     #[test]
     fn a_tensor_binding_maps_each_alias_to_its_mapping() {
-        let mut memory = ObjectMemory::<128, 128>::new(97);
-        memory
-            .add_range(Tier::Ram, Range { address: 2 << 20, bytes: 64 << 20 })
-            .unwrap();
-        let mut tables = PageTables::<128>::new_in(
-            Location { tier: Tier::Ram, address: 0x1000 },
-            Range { address: 4 << 30, bytes: 16 << 30 },
-            Tier::Ram,
-        );
-        let mut hw = Mmu::default();
-        let first = map(&mut memory, &mut tables, &mut hw, BASE, 4096);
-        let second = map(&mut memory, &mut tables, &mut hw, BASE + (1 << 20), 8192);
+        let mut world = World::new();
+        let first = world.map_at(BASE, 4096, Tier::Ram);
+        let second = world.map_at(BASE + (1 << 20), 8192, Tier::Ram);
 
         let data = directory(2, 4096);
         let tensors = super::super::Tensors::parse(&data, 0).unwrap();
@@ -212,18 +180,9 @@ mod tests {
 
     #[test]
     fn a_tensor_range_uses_its_mapping_without_rechecking_the_bank() {
-        let mut memory = ObjectMemory::<128, 128>::new(97);
-        memory
-            .add_range(Tier::Ram, Range { address: 2 << 20, bytes: 64 << 20 })
-            .unwrap();
-        let mut tables = PageTables::<128>::new_in(
-            Location { tier: Tier::Ram, address: 0x1000 },
-            Range { address: 4 << 30, bytes: 16 << 30 },
-            Tier::Ram,
-        );
-        let mut hw = Mmu::default();
+        let mut world = World::new();
         // The Mapping is 8 KiB but the bank is 4 KiB.
-        let big = map(&mut memory, &mut tables, &mut hw, BASE, 8192);
+        let big = world.map_at(BASE, 8192, Tier::Ram);
         let data = directory(1, 4096);
         let tensors = super::super::Tensors::parse(&data, 0).unwrap();
         let held = [&big];
@@ -238,18 +197,9 @@ mod tests {
 
     #[test]
     fn a_native_binding_places_each_tensor_in_the_part_holding_its_extent() {
-        let mut memory = ObjectMemory::<128, 128>::new(97);
-        memory
-            .add_range(Tier::Ram, Range { address: 2 << 20, bytes: 64 << 20 })
-            .unwrap();
-        let mut tables = PageTables::<128>::new_in(
-            Location { tier: Tier::Ram, address: 0x1000 },
-            Range { address: 4 << 30, bytes: 16 << 30 },
-            Tier::Ram,
-        );
-        let mut hw = Mmu::default();
-        let weights = map(&mut memory, &mut tables, &mut hw, BASE, 4096);
-        let rotary = map(&mut memory, &mut tables, &mut hw, BASE + (1 << 20), 4096);
+        let mut world = World::new();
+        let weights = world.map_at(BASE, 4096, Tier::Ram);
+        let rotary = world.map_at(BASE + (1 << 20), 4096, Tier::Ram);
 
         let data = super::super::tests::directory_bytes(|_, _, _| {});
         let directory = super::super::tests::native_header().bind(&data).unwrap();

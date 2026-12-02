@@ -1605,11 +1605,10 @@ mod cold_tests {
         fixture(source, tokens, entries, Stage::Waking)
     }
     /// How far a fixture's Instance gets: registered only (`Activating`),
-    /// `Ready`, or parked with its wake posted (`Restoring`).
+    /// or parked with its wake posted (`Restoring`).
     #[derive(Clone, Copy, PartialEq)]
     enum Stage {
         Registered,
-        Ready,
         Waking,
     }
     /// A registered Instance of Image `source` and the retained owner a

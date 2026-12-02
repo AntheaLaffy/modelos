@@ -154,12 +154,6 @@ mod hook_tests {
     use super::*;
     use super::tests::route_cheapest;
 
-    fn costs(latencies: [u64; 4]) -> Costs {
-        Costs {
-            latency_ns: latencies,
-            ..Costs::default()
-        }
-    }
     #[test]
     fn observe_stores_the_latency_route_compares() {
         let mut costs = Costs::default();

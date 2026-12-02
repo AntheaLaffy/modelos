@@ -8,21 +8,6 @@ fn table(entries: &[i32]) -> Vec<UnsafeCell<i32>> {
 }
 
 #[test]
-fn activation_views_preserve_the_owners_full_and_empty_filled_prefix() {
-    let data = crate::flash::runtime::tests::physical_parts().unwrap();
-    let model = Model::parse(&data).unwrap();
-    let entries = model.experts().layers() as usize * model.experts().experts() as usize;
-    let offsets = [0u64, 4096, 8192];
-    let full = table(&std::vec![2; entries]);
-    unsafe {
-        let filled = ResidentSources::after_activation(&model, &full, &offsets, 3, &[]);
-        let empty = ResidentSources::after_activation(&model, &full, &offsets, 0, &[]);
-        assert_eq!(filled.slot(0, 0).unwrap(), Some(2));
-        assert_eq!(empty.slot(0, 0).unwrap(), None);
-    }
-}
-
-#[test]
 fn a_slot_reads_the_current_table_and_only_a_filled_slot_is_resident() {
     let data = crate::flash::runtime::tests::physical_parts().unwrap();
     let model = Model::parse(&data).unwrap();
@@ -38,6 +23,10 @@ fn a_slot_reads_the_current_table_and_only_a_filled_slot_is_resident() {
         *cells[at(layers - 1, 0)].get() = 2; // not filled yet
         *cells[at(layers - 1, experts - 1)].get() = i32::MIN;
     }
+    let full = unsafe { ResidentSources::after_activation(&model, &cells, &offsets, 3, &[]) };
+    let empty = unsafe { ResidentSources::after_activation(&model, &cells, &offsets, 0, &[]) };
+    assert_eq!(full.slot(layers - 1, 0).unwrap(), Some(2));
+    assert_eq!(empty.slot(0, 0).unwrap(), None);
     let sources =
         unsafe { ResidentSources::after_activation(&model, &cells, &offsets, 2, &[]) };
     assert_eq!(sources.slot(0, 0).unwrap(), Some(0));

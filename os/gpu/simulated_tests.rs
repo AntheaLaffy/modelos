@@ -7,8 +7,8 @@
 //! state-transfer and resident-copy tests each kept an identical copy.
 extern crate std;
 use crate::{
-    gpu::page_tables::Hardware,
-    memory::{self, Location, Tier},
+    gpu::page_tables::{Hardware, Mapping, PageTables, Quiescent},
+    memory::{self, Kind, Location, ObjectMemory, Range, Tier},
 };
 use std::collections::BTreeMap;
 
@@ -115,5 +115,64 @@ impl Mmu {
             }),
             PAGE,
         )
+    }
+}
+
+/// Actual mapped memory shared by state-transfer and Image binding tests.
+pub(crate) struct World {
+    pub memory: ObjectMemory<128, 128>,
+    pub tables: PageTables<128>,
+    pub hw: Mmu,
+}
+impl World {
+    pub fn new() -> Self {
+        let mut memory = ObjectMemory::new(97);
+        for tier in [Tier::Ram, Tier::Vram] {
+            memory
+                .add_range(
+                    tier,
+                    Range {
+                        address: 2 << 20,
+                        bytes: 64 << 20,
+                    },
+                )
+                .unwrap();
+        }
+        Self {
+            memory,
+            tables: PageTables::new_in(
+                Location {
+                    tier: Tier::Ram,
+                    address: 0x1000,
+                },
+                Range {
+                    address: 4 << 30,
+                    bytes: 16 << 30,
+                },
+                Tier::Ram,
+            ),
+            hw: Mmu::default(),
+        }
+    }
+    pub fn map(&mut self, index: u64, bytes: u64, tier: Tier) -> Mapping {
+        self.map_at((4 << 30) + index * (16 << 20), bytes, tier)
+    }
+
+    pub fn map_at(&mut self, va: u64, bytes: u64, tier: Tier) -> Mapping {
+        let id = self
+            .memory
+            .allocate(Kind::Tensor, tier, bytes, 4096)
+            .unwrap();
+        self.map_object_at(va, id)
+    }
+
+    pub fn map_object_at(&mut self, va: u64, id: memory::ObjectId) -> Mapping {
+        let quiet = unsafe { Quiescent::after_work_fence() };
+        self.tables
+            .map(&mut self.memory, &mut self.hw, id, va, &quiet)
+            .unwrap()
+            .finish(&mut self.tables, &mut self.hw)
+            .ok()
+            .unwrap()
     }
 }

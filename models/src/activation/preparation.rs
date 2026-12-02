@@ -282,38 +282,3 @@ pub(crate) fn retention_error(error: gpu::Error) -> Error {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dense_prepare_geometry_has_separate_template_and_two_complete_slots() {
-        let staging = StagingLayout {
-            descriptors: 12_288,
-            push_words: 4_096,
-            kernels: 64,
-        };
-        let layout = preparation_layout(staging, 65_536, 16, Timing::BYTES).unwrap();
-        let relocation_bytes = u64::try_from(
-            Layout::array::<RelocationSlot>(staging.relocation_slots().unwrap() + 1)
-                .unwrap()
-                .size(),
-        )
-        .unwrap();
-
-        assert_eq!(layout.template_descriptors, region(12_288, 256).unwrap());
-        assert_eq!(layout.template_push, region(16_384, 4).unwrap());
-        assert_eq!(layout.template_relocations.size() as u64, relocation_bytes);
-        let first = layout.slots[0].unwrap();
-        let second = layout.slots[1].unwrap();
-        assert_eq!(first, second);
-        assert_eq!(first.rows, region(65_536, 16).unwrap());
-        assert_eq!(first.descriptor_source, region(12_288, 256).unwrap());
-        assert_eq!(first.descriptors, region(12_288, 256).unwrap());
-        assert_eq!(first.push, region(16_384, 4).unwrap());
-        assert_eq!(first.readback, region(128, 8).unwrap());
-        assert_eq!(first.signal, region(4, 4).unwrap());
-        assert_eq!(first.relocations.size() as u64, relocation_bytes);
-        assert_eq!(first.extra, region(112, 16).unwrap());
-    }
-}

@@ -3,59 +3,6 @@
 use super::*;
 extern crate std;
 
-impl Body {
-    /// The body a native Image starts from, before any read is planned.
-    unsafe fn with_native_plan(parts: Parts, header: NativeHeader, now: u64) -> Self {
-        let mut body = Self::empty(parts.disk, parts.source, parts.next_step, parts.instance, now);
-        body.part = header.programs();
-        body.bag_header = Some(header);
-        body
-    }
-
-    pub(crate) unsafe fn joined_acceptance_fixture(
-        parts: Parts,
-        mover: crate::gpu::device::mover::Mover<'static, 'static>,
-        submission: crate::gpu::execution::Submission<'static>,
-        signal: &'static core::cell::UnsafeCell<u32>,
-        value: u32,
-    ) -> Self {
-        struct NoDisk;
-        impl crate::Device for NoDisk {
-            fn post(
-                &mut self,
-                _: crate::step::Ticket,
-                _: &crate::step::Op<'_>,
-                _: &[crate::Work],
-            ) -> Result<crate::step::Posted> {
-                panic!("no disk read is emulated by this handoff fixture")
-            }
-            fn poll(&mut self) -> Result<Option<crate::step::Completion>> {
-                Ok(None)
-            }
-        }
-        let super::super::ParsedParts::Native(header, _) = parts.directory else { unreachable!() };
-        let mut body = Self::with_native_plan(parts, header, 0);
-        assert!(body.is_native());
-        body.attach_gpu(mover).ok().unwrap();
-        body.gpu.as_mut().unwrap().prepare_gpu(submission);
-        let device = body.gpu_device();
-        body.step.as_mut().unwrap().append(crate::step::Node {
-            device,
-            op: crate::step::Op::Gpu,
-            after: 0,
-        })
-        .unwrap();
-        body.seal_gpu().unwrap();
-        let step = body.step.as_mut().unwrap();
-        let gpu = body.gpu.as_mut().unwrap();
-        assert_eq!(step.post_ready(&mut [&mut NoDisk, gpu]), Ok(1));
-        assert!(gpu.poll().unwrap().is_none());
-        signal.get().write_volatile(value); // Explicit host emulation of final SYS release.
-        step.complete(1, gpu.poll().unwrap().unwrap()).unwrap();
-        assert_eq!(step.status(), crate::step::Status::Complete);
-        body
-    }
-}
 mod paths {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),

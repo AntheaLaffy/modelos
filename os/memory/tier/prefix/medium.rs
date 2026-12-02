@@ -691,25 +691,6 @@ mod detach_tests {
     }
 }
 
-#[cfg(test)]
-mod boot_namespace_tests {
-    use super::*;
-    use crate::memory::{Kind, Tier};
-    use crate::step::Posted;
-    struct Writable;
-    impl BlockQueue for Writable {
-        fn max_in_flight(&self) -> usize {
-            4
-        }
-        fn post(&mut self, _: u64, _: crate::memory::Location, _: u32) -> Result<Posted> {
-            panic!("admission posts no IO")
-        }
-        fn poll(&mut self) -> Result<Option<Result<()>>> {
-            panic!("admission polls no IO")
-        }
-    }
-}
-
 /// Registry links define traversal order; IDs only identify entries. A new
 /// registration may prepend a larger ID while the previous Store keeps a disk
 /// Snapshot. Include that cursor last after wrapping, regardless of its value.
@@ -736,7 +717,4 @@ fn next_prefix_store(
     None
 }
 
-#[cfg(test)]
-mod rotation_tests {
-    use super::next_prefix_store;
-}
+

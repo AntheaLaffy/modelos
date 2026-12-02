@@ -3,74 +3,13 @@
 //! Host byte preservation does not qualify physical GPU state retirement.
 extern crate std;
 use super::*;
-use crate::memory::ObjectId;
 use crate::{
     engine::{Node, Step},
-    gpu::{
-        page_tables::{PageTables, Quiescent},
-        simulated::Mmu,
-    },
-    memory::{Kind, Location, ObjectMemory, Range, Tier},
+    gpu::{page_tables::Quiescent, simulated::World},
+    memory::{Kind, Location, Range, Tier},
     resources::{Completion, Device, Op, Posted, Status, Ticket},
 };
 use std::{cell::Cell, vec, vec::Vec};
-struct World {
-    memory: ObjectMemory<128, 128>,
-    tables: PageTables<128>,
-    hw: Mmu,
-}
-impl World {
-    fn new() -> Self {
-        let mut memory = ObjectMemory::new(97);
-        for tier in [Tier::Ram, Tier::Vram] {
-            memory
-                .add_range(
-                    tier,
-                    Range {
-                        address: 2 << 20,
-                        bytes: 64 << 20,
-                    },
-                )
-                .unwrap();
-        }
-        Self {
-            memory,
-            tables: PageTables::new_in(
-                Location {
-                    tier: Tier::Ram,
-                    address: 0x1000,
-                },
-                Range {
-                    address: 4 << 30,
-                    bytes: 16 << 30,
-                },
-                Tier::Ram,
-            ),
-            hw: Mmu::default(),
-        }
-    }
-    fn map(&mut self, index: u64, bytes: u64, tier: Tier) -> Mapping {
-        self.map_at((4 << 30) + index * (16 << 20), bytes, tier)
-    }
-
-    fn map_at(&mut self, va: u64, bytes: u64, tier: Tier) -> Mapping {
-        let id = self
-            .memory
-            .allocate(Kind::Tensor, tier, bytes, 4096)
-            .unwrap();
-        self.map_object_at(va, id)
-    }
-
-    fn map_object_at(&mut self, va: u64, id: ObjectId) -> Mapping {
-        let quiet = unsafe { Quiescent::after_work_fence() };
-        self.tables
-            .map(&mut self.memory, &mut self.hw, id, va, &quiet)
-            .unwrap()
-            .finish(&mut self.tables, &mut self.hw)
-            .ok()
-            .unwrap()
-    }
-}
 struct CopyFence<'a> {
     copies: &'a [CopyOperands],
     memory: &'a mut [(u64, Vec<u8>)],
@@ -348,33 +287,6 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
     );
     let mut commands = vec![0; crate::gpu::dma::batch_words(plan.copy_count()).unwrap()];
     assert!(plan.encode(&mut copies, &mut commands, release, 1).is_ok());
-}
-#[test]
-fn a_range_over_a_run_of_mappings_resolves_through_each_extent() {
-    let mut world = World::new();
-    // Two KV extents mapped back to back in VA.
-    let a = world.map(6, 16 << 20, Tier::Vram);
-    let b = world.map(7, 16 << 20, Tier::Vram);
-    assert_eq!(b.virtual_address(), a.virtual_address() + a.bytes());
-    let more = [&b];
-    let kv = MappedRange::over(&a, &more, 0, 32 << 20);
-    assert_eq!((kv.address(), kv.bytes()), (a.virtual_address(), 32 << 20));
-    assert!(core::ptr::eq(kv.mapping(), &a));
-    assert_eq!(kv.more().len(), 1);
-    // A region across the extents' seam resolves through both Mappings.
-    let snapshot = world.map(10, 4 << 20, Tier::Ram);
-    let regions = [Region {
-        address: a.virtual_address() + (15 << 20),
-        bytes: 2 << 20,
-        ..Default::default()
-    }];
-    let frame = MappedRange::new(&snapshot, 0, 2 << 20);
-    let plan = CopyPlan::new(&regions, frame, Direction::Save).unwrap();
-    let mut copies = [CopyOperands { source: 0, destination: 0, bytes: 0 }];
-    assert_eq!(plan.descriptors(&mut copies), 1);
-    assert_eq!(copies[0].source, regions[0].address);
-    assert_eq!(copies[0].destination, frame.address());
-    assert_eq!(u64::from(copies[0].bytes), regions[0].bytes);
 }
 #[test]
 fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {

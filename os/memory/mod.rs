@@ -1250,13 +1250,6 @@ mod tests {
         }
         m
     }
-    fn range_of(m: &ObjectMemory<16, 32>, id: ObjectId) -> Range {
-        let o = m.get(id).unwrap();
-        Range {
-            address: o.location.address,
-            bytes: o.bytes,
-        }
-    }
     #[test]
     fn owner_records_follow_park_wake_and_shrink() {
         let mut m = ledger();

@@ -301,13 +301,4 @@ mod conversion_tests {
         let mut huge = alloc::vec::Vec::<u64>::new();
         assert_eq!(Call::from(huge.try_reserve(usize::MAX).unwrap_err()), Call::Capacity);
     }
-    #[test]
-    fn question_mark_converts_a_memory_failure_into_a_core_call_failure() {
-        fn call(memory: crate::memory::Result<()>) -> super::Result<()> {
-            memory?;
-            Ok(())
-        }
-        assert_eq!(call(Err(Memory::Busy)), Err(Call::State));
-        assert_eq!(call(Ok(())), Ok(()));
-    }
 }

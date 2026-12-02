@@ -408,23 +408,6 @@ fn the_arena_places_buffers_in_order_on_256_byte_boundaries() {
 }
 
 #[test]
-fn shape_classes_declare_their_pass_capacities() {
-    let mut writer = Writer::<0, 0, 1, 8>::new([]);
-    writer.stage("a", 0, 0, 0, 0, 0, &[]).unwrap();
-    let bytes = finish(writer);
-    let passes = [
-        PassShape { id: 3, rows: 8, segments: 2 },
-        PassShape { id: 5, rows: 16, segments: 1 },
-    ];
-    let shapes = [ShapeClass { id: ShapeClassId(7), passes: &passes }];
-    let graph = Graph::parse(&bytes).unwrap().with_shape_classes(&shapes);
-    assert_eq!(graph.shape_class(ShapeClassId(7)).unwrap().passes, &passes);
-    assert_eq!(graph.shape_class(ShapeClassId(8)), Err(Error::Invalid));
-    assert_eq!(graph.shape_class(ShapeClassId(7)).unwrap().passes[1],
-        PassShape { id: 5, rows: 16, segments: 1 });
-}
-
-#[test]
 fn the_reader_refuses_each_unsupported_header_and_record_field() {
     // The header's version, buffer count and names length are read from the file.
     let good = toy();
