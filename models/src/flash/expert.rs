@@ -58,20 +58,6 @@ pub struct CpuExchange<'f, 'a> {
     pub x: &'f CoherentFlag<'a>,
 }
 impl<'image> Model<'image> {
-    pub(super) fn exchange_control<'a>(
-        &self,
-        rows: u32,
-        cpu: &CpuExchange<'_, 'a>,
-    ) -> Result<[MappedRange<'a>; 3]> {
-        let g = self.geometry();
-        let mirror = cpu
-            .input
-            .head(product(&[u64::from(rows), u64::from(g.n), 4])?)?;
-        let control = [mirror, cpu.h.range(), cpu.x.range()];
-
-        Ok(control)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn exchange_input_download(
         &self,
@@ -82,12 +68,10 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         let g = self.geometry();
         let bytes = product(&[u64::from(rows), u64::from(g.n), 4])?;
-        let input = source.head(bytes)?;
-        let control = self.exchange_control(rows, cpu)?;
 
         sequence.copy(
-            input.address(),
-            control[0].address(),
+            source.address(),
+            cpu.input.address(),
             u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
             Some(cpu.h),
         )?;
