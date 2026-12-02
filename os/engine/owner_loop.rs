@@ -152,6 +152,8 @@ pub fn pass<'a>(
                             (b"", candidate.id),
                             (b" tokens=", emitted as u64),
                             (b" wall_ns=", now.saturating_sub(since)),
+                            (b" pass_ns=", now),
+                            (b" polled_ns=", crate::platform::envelope::now_ns()),
                             (b" fill_ns=", read_ns),
                             (b" copy_ns=", busy.copy_ns.saturating_add(filled_ns)),
                             (b" kernel_ns=", busy.kernel_ns),
@@ -216,6 +218,10 @@ pub fn pass<'a>(
                 candidate.in_flight = u32::from(instance.step_in_flight());
                 if posted != 0 {
                     posted_at[index] = now;
+                    crate::log::defer_note(b"ROLE_STEP_POSTED instance=", &[
+                        (b"", candidate.id), (b" pass_ns=", now),
+                        (b" submitted_ns=", crate::platform::envelope::now_ns()),
+                    ]);
                 }
                 Ok(posted as u64)
             },

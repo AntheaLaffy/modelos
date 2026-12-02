@@ -25,6 +25,9 @@ ownership, then submits real ranked work, including the first idle Step.
 Missing or overflowed owners forbid dispatch. Counters report accepted
 submissions; a refusal returns its error without a guessed-shape retry.
 Fenced publications remain available even if a later post refuses.
+Deferred Step records retain successful-post return time. Round profiles keep
+their original wall interval and add the observing pass's start and completed
+poll time, so HTTP completion work is not mistaken for time inside that interval.
 While a Step runs, its accepted Work retains the exact useful row counts.
 The owner reuses the charged ready table to prepare candidate Request identities
 and row capacity upper bounds, paired with the other binding slot and the same

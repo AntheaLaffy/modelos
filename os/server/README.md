@@ -38,6 +38,9 @@ reservation. A failed flush or release retains that exact handle in the same
 connection; it does not repeat the frame or let placement free live data.
 With no outgoing bytes or terminal acknowledgement pending, drain returns to
 the owner without polling TCP again; serving already advanced it before the Step.
+Deferred admission records retain the complete-body and successful-admission
+clock endpoints. Terminal flush records retain the framing and transport-poll
+endpoints before release; these are owner-clock boundaries, not peer ACKs.
 A frame the transport takes only in part keeps its remainder on its
 connection (`stage::Connection::unsent`) and leaves before any later byte, so no
 chunk is ever cut; the terminal releases its Request only after its own bytes

@@ -238,6 +238,7 @@ pub fn admit_body(
 ) -> Result<(usize, usize)> {
     let (identity, instance) = owner;
     connection.instance = identity;
+    let received_ns = crate::platform::envelope::now_ns();
     let admission = (|| -> Result<(usize, Option<Error>, usize, u64)> {
         let mut storage: [Request<'_>; 128] = [Request {
             id: 0,
@@ -291,6 +292,8 @@ pub fn admit_body(
                             (b" prompt=", row.prompt.len() as u64),
                             (b" output=", u64::from(row.budget)),
                             (b" now_ns=", now),
+                            (b" received_ns=", received_ns),
+                            (b" admitted_ns=", crate::platform::envelope::now_ns()),
                             (b" image_layout=", instance.image().identity().layout),
                         ],
                     );
@@ -575,7 +578,9 @@ pub fn drain(
     if written == 0 && connections.iter().all(|c| c.released == c.ended) {
         return Ok(0);
     }
+    let framed_ns = crate::platform::envelope::now_ns();
     t.flush()?;
+    let flushed_ns = crate::platform::envelope::now_ns();
     // The owner already acknowledged the token publication.
     for connection in connections.iter_mut() {
         if !connection.used || (!connection.gone && !connection.unsent.is_empty()) {
@@ -586,6 +591,10 @@ pub fn drain(
             .iter()
             .flatten()
         {
+            crate::log::defer_note(b"ROLE_REPLY_FLUSHED session=", &[
+                (b"", event.session), (b" request=", u64::from(event.request)),
+                (b" framed_ns=", framed_ns), (b" flushed_ns=", flushed_ns),
+            ]);
             release(connection.instance, event)?;
             connection.released += 1;
             connection.live = connection.live.saturating_sub(1);

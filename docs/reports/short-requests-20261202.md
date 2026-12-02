@@ -343,3 +343,66 @@ started or repeated during this import. The two named changes are registered
 for the same short-request device check; their device effect and the remaining
 phase attribution are outstanding. This receipt-only update changes no
 production source and uses the preceding delivery's unchanged-source checks.
+
+
+## Remaining latency: explicit server boundaries
+
+The latest available short-request job at this continuation is still check 45,
+measured at 8cb27e48e. Its later-four 64/1 median is 3.409916 ms; the approved
+record remains 2.279918 ms at a885b9082. The prior UART/TCP changes are newer
+than that measured revision. No additional device observation is attributed
+to them, and no scene was rerun here.
+
+The existing wall clock ends at the **start** of the completion pass. It does
+not bound the work that pass performs before sending the token. Accordingly,
+latency minus wall cannot identify a transport wait or a particular CPU
+function. The retained receipts contain no clock after compute collection or
+HTTP flush. This missing boundary is in `owner_loop::pass` and `serve::drain`,
+not an absent GPU device-return check.
+
+The existing deferred diagnostics now retain these owner-clock endpoints;
+all numbers use the existing sixteen-digit hexadecimal wire representation.
+
+| Endpoint | Record / field | Exact boundary |
+|---|---|---|
+| P | REQUEST_ADMITTED.now_ns | Start of the serving/admission pass, unchanged. |
+| R | REQUEST_ADMITTED.received_ns | Complete body reaches admit_body, before encode/adopt and engine admission. |
+| A | REQUEST_ADMITTED.admitted_ns | A row's engine admission returned successfully. |
+| S | STEP_POSTED.submitted_ns | Successful owner post returned; pass_ns joins it to P. |
+| O | ROUND_PROFILE.pass_ns | Start of the pass observing completion; old wall_ns remains O minus P. |
+| F | ROUND_PROFILE.polled_ns | Compute collection/retirement and token acknowledgement returned. |
+| T | REPLY_FLUSHED.framed_ns | Drain has framed/enqueued output, immediately before Net::flush. |
+| W | REPLY_FLUSHED.flushed_ns | Net::flush returned successfully, before terminal Request release. |
+
+For this task's single-row, single-round requests, R-P covers receive/parse and
+the admission policy walk; A-R covers tokenizer/adopt and reservation; S-A
+covers remaining admission and Step preparation/post; O-S spans device execution
+and intervening owner passes; F-O covers completion-pass serving, activation,
+collection and Commit; T-F covers the remainder of owner dispatch and response
+framing; W-T covers the final transport poll. These successive **server**
+intervals can be summed to W-P. GPU kernel_ns overlaps them and must not be
+added. The GPU may begin before post returns, so O-S is not a pure GPU timer.
+The request's full client latency still includes work outside P..W.
+
+This is a boundary record, not a speedup or a new benchmark setting. No queue,
+wait, threshold, tokenizer algorithm, validation rule or GPU kernel is added.
+The existing ring and one-batch UART progression carry the extra records;
+full-ring behavior and partial-write/flush/release retries remain unchanged.
+For a partially written stream, T and W belong to the terminal flush attempt,
+not the first attempt to frame it. Session/request IDs identify reply records;
+instance/pass times and record order join the single-round records. No new
+per-connection state or retained timing table is introduced.
+
+Physical work remaining: use the queued short-requests-modelos check covering
+these endpoints and the existing UART/TCP deletions to locate the residual,
+then remove the identified work. The 2.279918 ms record is not requested again.
+
+Host verification at parent 3c76c00d4 and with the added endpoints: server
+38/38, owner loop 15/15 and log 15/15 in both ordinary/kernel configurations,
+with identical individual outcomes. All four os/models no-run checks and the
+real x86_64-unknown-none release role build pass. The two expanded existing
+notes occupy 272 and 256 bytes in the existing 352-byte formatter. Validation
+logs are retained under coordinator/pod-agents/short-perf/verification/
+boundaries-20261202. This continuation adds 15 production lines; the task's
+previous deletions removed 20, leaving a cumulative reduction of 5 lines,
+excluding tests. There is no new device latency result for these endpoints.
