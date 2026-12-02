@@ -112,15 +112,6 @@ impl Policy {
             ram_keep: crate::engine::policy::RAM_KEEP,
         }
     }
-    /// Whether any policy this build runs lets the owner pick a model's
-    /// prefill template for a Step. A model sizes that template's arena
-    /// only then: `set_policy` may switch an Instance to such a policy
-    /// between Steps, and the arena must already be there.
-    pub const fn any_prefill() -> bool {
-        Self::RoundRobin.placement().prefill != 0
-            || Self::Deadline.placement().prefill != 0
-            || Self::Lru.placement().prefill != 0
-    }
     /// The policy a control request names, or `None` for one this build does
     /// not run. Only names that exist above are accepted: a name accepted and
     /// then ignored would be recorded in a results line as a policy the run

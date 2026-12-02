@@ -78,6 +78,7 @@ The actual-Image B128 CPU port remains distinct from a physical B128 run.
 
 Policy counter snapshots reuse the Instance's retained input buffer. Each
 round refreshes the values and clears rows absent from the bound model.
+Policies expose their placement directly, without an aggregate prefill query.
 Batch planning consumes model demands grouped in ready-Request order and
 deducts each accepted action from reusable pass budgets. Selection preserves
 that order without rescanning all demands or previously selected allocations.
