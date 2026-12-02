@@ -439,6 +439,42 @@ impl Body {
                 ],
             );
         }
+        else {
+        let (first, last) = (self.first_move, self.last_move);
+        crate::log::note(
+            b"ROLE_GRAPH_BODY disk_steps_complete loads=",
+            &[
+                (b"", self.count as u64),
+                (b" bytes=", (0..self.current).map(|i| (*self.reads.add(i)).logical as u64).sum::<u64>()),
+                // Named by the Image's plan, refused here: their bytes
+                // are a logical offset into the weight source disk.
+                (b" zero_filled=", self.arenas.iter().map(|a| a.zeroed).sum::<u32>() as u64),
+                (b" weight_loads=", self.weight as u64),
+                // The transfer's own interval, nothing gated on it (quote 157).
+                (b" first_move_ns=", first.unwrap_or(0)),
+                (b" last_move_ns=", last),
+                (b" move_elapsed_ns=", last.saturating_sub(first.unwrap_or(0))),
+            ],
+        );
+        // The program arena is what a registry maps: a graph Image's banks ARE its
+        // modules. Every bank's alias VA names the mapping the registry binds at.
+        let (object, bytes, arena_error) = match self.arena(0) {
+            Ok((object, bytes)) => (u64::from(object.slot), bytes, 0),
+            Err(code) => (0, 0, code as u64),
+        };
+        let banks = self.directory().program_banks();
+        crate::log::note(
+            b"ROLE_GRAPH_BODY programs object=",
+            &[
+                (b"", object),
+                (b" bytes=", bytes),
+                (b" arena_error=", arena_error),
+                (b" banks=", banks as u64),
+                (b" bank_first=", self.bank_alias(0).unwrap_or(0)),
+                (b" bank_last=", self.bank_alias(banks.saturating_sub(1)).unwrap_or(0)),
+            ],
+        );
+        }
         self.done = true;
         Ok(true)
     }
@@ -1570,32 +1606,6 @@ impl Body {
         }
         Ok(())
     }
-    pub fn load_count(&self) -> usize {
-        self.count
-    }
-    pub fn completed(&self) -> usize {
-        self.current
-    }
-    /// Loads this body filled here rather than read from the disk.
-    pub fn zero_loads(&self) -> u32 {
-        self.arenas.iter().map(|a| a.zeroed).sum()
-    }
-    pub fn bytes_read(&self) -> u64 {
-        (0..self.current)
-            .map(|i| unsafe { (*self.reads.add(i)).logical as u64 })
-            .sum()
-    }
-    /// Loads the plan names from the weight source. Nonzero means the bytes
-    /// are there and this body left them for their own device.
-    pub fn weight_loads(&self) -> u32 {
-        self.weight
-    }
-    /// When this activation's first load was seen in flight and when the
-    /// last was, for the boot's own record: bytes over seconds, and nothing
-    /// gated on it.
-    pub fn transfer(&self) -> (Option<u64>, u64) {
-        (self.first_move, self.last_move)
-    }
     pub fn failed(&self) -> Option<Error> {
         self.failed
     }
@@ -1715,10 +1725,6 @@ impl Body {
         None
     }
 }
-
-/// How many modules a bind has parsed in this process (fixture diagnosis).
-#[cfg(test)]
-pub static TEST_MODULES: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 /// Where a file range ended up, from the plan's own drained reads: the class
 /// arena index and the offset inside that arena.

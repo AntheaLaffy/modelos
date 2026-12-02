@@ -144,18 +144,12 @@ impl Owner {
         room: Room,
         stage: Stage,
     ) -> Result<bool> {
-        // A graph past residency owns the same quiet Code/Resources waits
-        // as a native Image. Keep its original mappings and program frame
-        // while the common pipeline wakes the neighbour holding its room.
-        if self.graph_body() {
-            let Some(Ok(body)) = self.body.as_ref() else { return Ok(false) };
-            let body_ram = stage == Stage::Body && !self.stages.has(Stage::Residency)
-                && body.banks.is_empty();
-            if !body_ram && (!self.stages.has(Stage::Residency)
-                || !matches!(body.banks.residency, Some(Ok(_)))) {
-                return Ok(false);
-            }
-        }
+        // Partial alias placement cannot leave the pipeline before its
+        // accepted MMU work drains. A pre-read Body owns no aliases yet.
+        if self.body.as_ref().is_some_and(|body| body.as_ref().is_ok_and(|body| {
+            !body.banks.is_empty() && !body.banks.residency.as_ref()
+                .is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok()))
+        })) { return Ok(false); }
         let Some(Ok(image)) = self.native_image.as_ref() else {
             return Ok(false);
         };

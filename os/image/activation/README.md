@@ -16,8 +16,8 @@ only the original fenced Binding to the registered Engine. Moving handles does
 not transfer or release their resource pins.
 
 `owner` holds the same directory/body/upload/code/resources/acceptance stage
-machine for both catalogue startup and queued runtime creation. Its private
-graph placement data and prefix-medium binding remain in that same owner.
+machine for both catalogue startup and queued runtime creation. Body retains
+its bank placement and mappings; the pipeline keeps prefix-medium binding.
 Body construction/retirement, Upload construction/polling and Code construction/
 resume each have one entry for both formats; format projection supplies their
 parts, mapped banks and Program lists. Every stage snapshots its exact ordered
@@ -30,7 +30,8 @@ Code binds the current tensor views through one entry on first activation and
 wake; the charged frame retains those views without a second parts handoff.
 Read records, Program entries and cached device demand share Body's one charged
 metadata frame for both formats. Code and placement borrow that same Program
-list; graph lifecycle state owns only mappings and their backing. RAM admission
+list. The Body stage polls its bank placement before reading streamed banks;
+there is no separate graph placement stage. RAM admission
 includes the full shared metadata layout, with no extra Object record for the
 Program list, and retirement releases it after its Code users.
 Both parsed formats transfer through `Activation::take_parts`; their registered

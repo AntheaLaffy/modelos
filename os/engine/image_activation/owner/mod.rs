@@ -4,17 +4,15 @@
 //! the engine boot adapter supplies only disk/System/GPU startup handoffs.
 use crate::{image, platform::envelope};
 mod copies;
-mod graph;
 mod prefix;
 pub(crate) mod suspended;
 pub(in crate::engine) use prefix::PrefixCache;
 
 use crate::log::puts;
 
-const STAGES: [unsafe fn(&mut Owner); 11] = [
+const STAGES: [unsafe fn(&mut Owner); 10] = [
     Owner::native_image,
     Owner::body_step,
-    Owner::graph_residency,
     Owner::native_upload_start,
     Owner::native_upload,
     Owner::native_code_start,
@@ -33,7 +31,6 @@ struct Stages(u32);
 pub(crate) enum Stage {
     Image,
     Body,
-    Residency,
     UploadStarted,
     Uploaded,
     CodeStarted,
@@ -489,7 +486,6 @@ impl Owner {
             }
         }
         if let Some(Ok(body)) = self.body.as_mut().filter(|body| body.as_ref().is_ok_and(|body| body.banks.residency.is_some())) {
-            self.stages.set(Stage::Residency);
             body.banks.rebind = true;
         }
         self.native_code = wake.code.map(Ok);
@@ -927,7 +923,26 @@ impl Owner {
                 }
             }
         }
-        if self.graph_body() && !self.stages.has(Stage::Residency) { return; }
+        if let Some(Ok(body)) = self.body.as_mut().filter(|body| body.as_ref().is_ok_and(|body| !body.is_native())) {
+            let (Some(Ok(space)), Some(Ok(channels))) = (self.gpu_space.as_mut(), self.native_channels.as_ref()) else { return };
+            let instance = body.instance();
+            if self.retained_activations.as_mut().is_some_and(|images| {
+                images.request_graph_aliases(instance, &body.directory())
+            }) { return; }
+            match body.place(space, self.restore_tokens, channels.compute_units(), |settling| {
+                self.retained_activations.as_mut().is_some_and(|images| {
+                    if settling { images.settling(instance) }
+                    else { images.request_room(crate::memory::Tier::Vram, instance) }
+                })
+            }) {
+                Ok(true) => (),
+                Ok(false) => return,
+                Err(error) => {
+                    let Some(Ok(body)) = self.body.take() else { unreachable!() };
+                    self.body = Some(Err((error, body)));
+                }
+            }
+        }
         let Some(result) = self.body.as_mut() else {
             return;
         };
@@ -941,9 +956,7 @@ impl Owner {
         match result {
             Ok(true) => {
                 self.stages.set(Stage::Body);
-                if !body.is_native() {
-                    Self::report_graph_body(body);
-                } else {
+                if body.is_native() {
                     crate::log::note(b"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=", &[
                         (b"", body.source(image::NativePart::Weights).bytes as u64), (b" rotary_bytes=", body.source(image::NativePart::Rotary).bytes as u64), (b" programs_bytes=", body.source(image::NativePart::Programs).bytes as u64),
                     ]);
@@ -1000,21 +1013,10 @@ impl Owner {
                 self.gpu_space.as_mut(),
                 self.native_channels.as_mut(),
             ) {
-                if body.is_native() && !self.body_admitted {
+                if !self.body_admitted { return; }
+                if !body.is_native() && !body.banks.residency.as_ref()
+                    .is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok())) {
                     return;
-                }
-                if !body.is_native() {
-                    if !self.stages.has(Stage::Residency) {
-                        return;
-                    }
-                    if !body
-                        .banks
-                        .residency
-                        .as_ref()
-                        .is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok()))
-                    {
-                        return;
-                    }
                 }
                 if body.is_native() && wait_room(
                     self.retained_activations.as_mut(), &mut self.pending_room,
@@ -1471,11 +1473,6 @@ impl Owner {
         crate::log::note(b"ROLE_NATIVE_ACCEPTANCE bound instance=", &[
             (b"", a.instance() as u64), (b" descriptor_bytes=", a.layout().descriptors as u64), (b" push_words=", a.layout().push_words as u64),
         ]);
-        if self.stages.has(Stage::Residency) {
-            crate::log::note(b"ROLE_GRAPH_ACCEPTANCE bound instance=", &[
-                (b"", a.instance() as u64),
-            ]);
-        }
         puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
         envelope::role_hex(a.instance());
         puts(c" image=");

@@ -470,3 +470,253 @@ mod tests {
         assert!(!at(1 << 62, 4096).conflicts(&directory));
     }
 }
+
+impl super::body::Body {
+    /// Place this Body's declared bank aliases before its first disk read.
+    /// Extent Images need no aliases here; their targets are reserved by Upload.
+    /// The callback asks the engine to reclaim (false) or finish reclaiming
+    /// (true) without moving any accepted bank owner out of this Body.
+    pub(crate) unsafe fn place(
+        &mut self,
+        space: &mut Space<'_>,
+        tokens: u32,
+        compute_units: Option<u32>,
+        mut reclaim: impl FnMut(bool) -> bool,
+    ) -> Result<bool> {
+        use crate::image;
+        use crate::memory::tier::{bank_groups as vram_groups, holds_all,
+            place_in_share, share_room, within_room};
+        if self.is_native() || self.banks.rebind { return Ok(true); }
+        let mut banks = core::mem::replace(&mut self.banks, Banks::EMPTY);
+        let result = (|| {
+            if banks.residency.is_none() {
+                // Every tensor and control bank, at each alias VA the Image
+                // declares for it; part `i` is the `i`-th alias in class
+                // order. A bank sits `BANK_ALIGN` into its own RAM Object.
+                let directory = self.directory();
+                let classes = [(1usize, &directory.tensors), (2usize, directory.controls())];
+                // A RAM staging copy is mapped whole for each bank placed in
+                // VRAM-tier (`image::staged_banks`): the activation's Upload
+                // copies it up.
+                let stages = image::staged_banks(&directory).count();
+                // Program banks first: a template's QMDs address code in them
+                // at their alias VAs, so each is mapped there in place.
+                let programs = directory.program_aliases() as usize;
+                let program_arena = self.arena(0);
+                // The model's in-place cache, chunk by chunk from the VA its
+                // code reads; then each staged bank's Object whole, as staging.
+                let mut count = programs + stages;
+                for (_, tensors) in classes.iter() {
+                    for b in 0..tensors.banks() {
+                        count += tensors.bank(b).map_or(0, |bank| bank.aliases as usize);
+                    }
+                }
+                // The VRAM-tier banks (tier 1, the capture's device
+                // allocations) go to VRAM, group by group, as far as VRAM
+                // goes while it still holds what this Instance asks for next
+                // (its Code and its Resources' local memory, which its own
+                // launches size). A group that does not fit stays in the
+                // bank's own RAM Object, mapped in place, like the RAM-tier banks (tier 0, the
+                // capture's host-mapped memory such as the Live ports). The
+                // Objects stay whole as the VRAM banks' initial content: the
+                // activation's Upload copies it up, and the model puts its
+                // session state back from it at each Request's start.
+                let remaining = self.remaining_device_requests(tokens, compute_units)?;
+                let reserve = remaining.iter().try_fold(256u64 << 20, |sum, ask| {
+                    sum.checked_add(ask.bytes).ok_or(Error::Capacity)
+                })?;
+                // Each Instance has its own VRAM budget (design.md 6, quote
+                // 186): what this activation places beyond its remaining
+                // demand stays inside the share a policy wrote for it
+                // (`registry::vram_share`, 0 for none), and a neighbour keeps
+                // the rest. An idle neighbour's VRAM is reclaimable: before
+                // any dense group within the share settles in RAM, an idle
+                // neighbour parks (the pressure the native Upload asks) and
+                // residency waits for it. With no idle neighbour left, the
+                // groups go as far as VRAM reaches now.
+                let room = core::cell::Cell::new(share_room(
+                    crate::engine::owner::registry::vram_share(self.instance()).unwrap_or(0),
+                    reserve,
+                ));
+                if let Ok((sizes, groups)) = vram_groups(&classes, |_, _, _, _| {}) {
+                    let wanted = within_room(&sizes[..groups], room.get());
+                    if !holds_all(&sizes[..wanted], reserve, remaining)
+                        && reclaim(false)
+                    {
+                        return Ok(false);
+                    }
+                }
+                // A neighbour's park still under way returns its VRAM only
+                // once it finishes: residency waits, so the groups and the
+                // cache are sized from everything the park frees (R7 and R10
+                // placed while 12 of the 26 GB had come back: 3 of 50 chunks).
+                if reclaim(true)
+                {
+                    return Ok(false);
+                }
+                let groups = vram_groups(&classes, |_, _, _, _| {}).map(|(sizes, groups)| {
+                    for (g, &bytes) in sizes.iter().enumerate().take(groups) {
+                        let Some(id) = place_in_share(space, bytes, reserve, remaining, &room)
+                        else {
+                            break;
+                        };
+                        banks.banks[g] = Some(id);
+                    }
+                    groups
+                });
+                // Program/dense backing is charged first. Expert VRAM is
+                // then sized by its own free/largest extents minus reserve;
+                // one RAM staging chunk is reused after each exact CE fence.
+                // The program banks before the cache: every launch of every
+                // window fetches its code from them, and a RAM mapping is
+                // GPU-uncached (`page_tables::pte`, REGULAR_RW_ATOMIC_UNCACHED),
+                // so code in RAM costs each launch its fetches across PCIe (a
+                // one-row round: 1,954 launches in 78 to 98 ms of GPU time).
+                // The arena whole is the VRAM copy's initial content, mapped
+                // as staging; the activation's Upload copies each bank up
+                // after the cache's chunks.
+                let program_banks = self.directory().program_banks() as usize;
+                if groups.is_ok()
+                    && program_banks != 0
+                    && program_banks < super::upload::MAX_PROGRAM_BANKS
+                {
+                    if let Some(bytes) = self.arena_bytes(0) {
+                        let bytes = bytes.next_multiple_of(2 << 20);
+                        if let Some(id) = place_in_share(space, bytes, reserve, remaining, &room) {
+                            banks.programs = Some(id);
+                        }
+                    }
+                }
+                let mut cache_vram = [None; crate::model::MAX_CACHE_CHUNKS];
+                let placed = if groups.is_ok() {
+                    self.resident.place(&mut cache_vram, |bytes| {
+                        place_in_share(space, bytes, reserve, remaining, &room)
+                    })
+                } else {
+                    Ok((0, 0))
+                };
+                banks.cache = cache_vram;
+                let program_vram = banks.programs;
+                let program_staged = usize::from(program_vram.is_some());
+                let prepared = groups
+                    .and(placed)
+                    // Leave RAM for descriptors and later activation stages.
+                    .and_then(|(staged, _)| {
+                        self.resident.prepare_with_ram(staged, 4 << 30, self.model().cache_ram())
+                    });
+                let cache_parts = self.resident.mapping_count();
+                let count = count + cache_parts + program_staged;
+                let vram = banks.banks;
+                banks.residency = Some(prepared.and_then(|_| {
+                    Residency::new(count, |index| {
+                        if index + stages >= count {
+                            let (control, bank) = image::staged_banks(&directory)
+                                .nth(index + stages - count)
+                                .ok_or(crate::Error::State)?;
+                            let slot = self.bank_slot(control, bank);
+                            let (object, _) = self.arena(slot)?;
+                            let bytes = self.arena_bytes(slot).ok_or(crate::Error::State)?;
+                            return Ok(Part {
+                                object,
+                                offset: 0,
+                                bytes,
+                                va: 0,
+                            });
+                        }
+                        if index + cache_parts + stages >= count {
+                            let part = index + cache_parts + stages - count;
+                            return self.resident.mapping(
+                                part, self.model().cache().ok_or(crate::Error::State)?.va, &cache_vram,
+                            );
+                        }
+                        if index < programs {
+                            let alias = directory
+                                .alias(index as u32)
+                                .map_err(|_| crate::Error::Invalid)?;
+                            let (object, _) = program_arena?;
+                            return Ok(Part {
+                                object: program_vram.unwrap_or(object),
+                                offset: image::program_base(&directory, alias.bank)
+                                    .map_err(|_| crate::Error::Invalid)?,
+                                bytes: directory
+                                    .bank(alias.bank)
+                                    .map_err(|_| crate::Error::Invalid)?
+                                    .bytes,
+                                va: alias.va,
+                            });
+                        }
+                        // The program arena whole, as its VRAM copy's staging.
+                        if index < programs + program_staged {
+                            let (object, _) = program_arena?;
+                            let bytes = self.arena_bytes(0).ok_or(crate::Error::State)?;
+                            return Ok(Part {
+                                object,
+                                offset: 0,
+                                bytes,
+                                va: 0,
+                            });
+                        }
+                        let mut i = index - programs - program_staged;
+                        for (n, (_, tensors)) in classes.iter().enumerate() {
+                            for b in 0..tensors.banks() {
+                                let bank = tensors.bank(b).map_err(|_| crate::Error::Invalid)?;
+                                if i < bank.aliases as usize {
+                                    let alias = tensors
+                                        .alias(bank.alias + i as u32)
+                                        .map_err(|_| crate::Error::Invalid)?;
+                                    if bank.tier == 1 {
+                                        let mut at = None;
+                                        vram_groups(&classes, |c, k, group, offset| {
+                                            if c == n && k == b {
+                                                at = Some((group, offset));
+                                            }
+                                        })?;
+                                        let (group, offset) = at.ok_or(crate::Error::Invalid)?;
+                                        if let Some(object) = vram[group] {
+                                            return Ok(Part {
+                                                object,
+                                                offset,
+                                                bytes: bank.bytes,
+                                                va: alias.va,
+                                            });
+                                        }
+                                    }
+                                    let slot = self.bank_slot(n == 1, b);
+                                    self.allocate_arena(slot)?;
+                                    let (object, _) = self.arena(slot)?;
+                                    return Ok(Part {
+                                        object,
+                                        offset: image::BANK_ALIGN,
+                                        bytes: bank.bytes,
+                                        va: alias.va,
+                                    });
+                                }
+                                i -= bank.aliases as usize;
+                            }
+                        }
+                        Err(crate::Error::Invalid)
+                    })
+                }));
+
+            }
+            let residency = match banks.residency.as_mut().unwrap() {
+                Ok(residency) => residency,
+                Err(error) => return Err(*error),
+            };
+            if !residency.poll(space)? { return Ok(false); }
+            residency.bind(|mappings| {
+                self.bind_cache(&banks.cache, mappings)?;
+                bind_tensors(self, mappings, banks.programs.is_some())
+            })?;
+            crate::log::note(b"ROLE_GRAPH_RESIDENCY mapped parts=", &[
+                (b"", residency.count() as u64),
+                (b" cache_vram_chunks=", self.resident.vram() as u64),
+                (b" of=", self.resident.active() as u64),
+                (b" vram_free=", crate::platform::objects::with_memory(|m| m.stats(crate::memory::Tier::Vram).free_bytes)),
+            ]);
+            Ok(true)
+        })();
+        self.banks = banks;
+        result
+    }
+}
