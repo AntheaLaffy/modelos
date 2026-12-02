@@ -272,7 +272,11 @@ impl<'a> FlashSlot<'a> {
         let mut r = PromptRound {
             batch,
             banked: plan.filter(|_| !solo),
-            device_plan: false,
+            device_plan: !prompt && self.filler.is_some_and(|filler|
+                filler.resident.get() == self.model().experts().layers() * self.model().experts().experts())
+                && (0..self.model().experts().layers()).all(|layer| unsafe {
+                    c.join_bank().layer(layer).strategy == modelos_core::model::join::Strategy::Resident
+                }),
             operands,
             request,
             bank,
@@ -285,7 +289,7 @@ impl<'a> FlashSlot<'a> {
             copies: [CopyOperands { source: 0, destination: 0, bytes: 0 }; MAX_COPIES],
             copied: 0,
             reset_at: 0,
-            phase: Phase::Body,
+            phase: if prompt { Phase::Prompt } else { Phase::Body },
             sequence: 0,
             draft,
             fronts,
@@ -293,7 +297,9 @@ impl<'a> FlashSlot<'a> {
         filler.open_round(solo && !prompt, decode, prompt);
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
         unsafe { filler.start_prompt_inputs(ple.0, ple.1) }?;
-        let stage = self.native_begin_state(&mut r, nodes);
+        // All compute recording and binding precedes the Step's first COPY.
+        let stage = self.prepare_prompt_program(&mut r)
+            .and_then(|()| self.native_begin_state(&mut r, nodes));
         match stage {
             Ok(stage) => {
                 self.native = Some(r);
@@ -318,27 +324,14 @@ impl<'a> FlashSlot<'a> {
         }
         Ok(())
     }
-    fn prompt_program(
-        &mut self,
-        round: &mut PromptRound<'a>,
-        segments: u32,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        round.sequence += 1;
-        let counter;
-        let copies = if let Some(first) = round.native_tail.as_ref().filter(|_| round.phase == Phase::Body).and_then(|tail| tail.parts[0].as_ref()) {
-            counter = first.counter_copy()?;
-            &counter[..]
-        } else if segments & (1 << S::PRELUDE) != 0
-            || matches!(round.phase, Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset)
-        {
-            &round.copies[..round.copied]
-        } else { &[] };
-        let count = copies.len();
-        let (copied, copy_plan) = self.prelude_copies(copies)?;
-        if matches!(round.phase, Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset) {
-            return node(nodes, 2, Op::Move { plan: unsafe { &*copy_plan } });
-        }
+    /// Record and bind the compute while the owner still prepares the Step.
+    /// State COPY continuations retain it and only declare its launch later.
+    fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>) -> Result<()> {
+        let segments = (1 << S::PRELUDE) | (1 << S::ATTENTION) | (1 << S::ROUTE)
+            | (1 << S::SHARED) | (1 << S::GROUPS) | (1 << S::EXPERTS);
+        let counter = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref())
+            .map(NativeMtpFrame::counter_copy).transpose()?;
+        let (copied, _) = self.prelude_copies(counter.as_ref().map_or(&[], |copy| &copy[..]))?;
         let copied = Some(&copied);
         let pass = if round.phase == Phase::Prompt { 2 } else { usize::from(round.device_plan) };
         let context = self.storage.as_ref().ok_or(Error::State)?;
@@ -645,8 +638,6 @@ impl<'a> FlashSlot<'a> {
         let bound = unsafe {
             modelos_core::model::program::bind(installed, slot, storage.take().unwrap(), &[], &[])
         }?;
-        let key = bound.key();
-        let op = Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings };
         self.program = Some(bound);
         let prepared = (|| {
             let submission = unsafe {
@@ -683,7 +674,26 @@ impl<'a> FlashSlot<'a> {
             self.program = None;
             return Err(error);
         }
-        let stage = node(nodes, 0, op)?;
+        Ok(())
+    }
+    fn prompt_program(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        round.sequence += 1;
+        let counter;
+        let copies = if let Some(first) = round.native_tail.as_ref().filter(|_| round.phase == Phase::Body).and_then(|tail| tail.parts[0].as_ref()) {
+            counter = first.counter_copy()?;
+            &counter[..]
+        } else { &round.copies[..round.copied] };
+        let count = copies.len();
+        let (_, copy_plan) = self.prelude_copies(copies)?;
+        if matches!(round.phase, Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset) {
+            return node(nodes, 2, Op::Move { plan: unsafe { &*copy_plan } });
+        }
+        let key = self.program.as_ref().unwrap().key();
+        let stage = node(nodes, 0, Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings })?;
         if count != 0 {
             *nodes.get_mut(1).ok_or(Error::Capacity)? = Node {
                 device: 2,
@@ -699,7 +709,6 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        self.reclaim_prompt_program()?;
         let mut r = self.native.take().ok_or(Error::State)?;
         let phase = r.phase;
         let result = (|| {

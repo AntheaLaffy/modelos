@@ -29,12 +29,6 @@ impl<'a> FlashSlot<'a> {
         };
         let model = self.model();
         let layers = model.experts().layers() as usize;
-        r.device_plan = self.filler.is_some_and(|filler|
-            filler.resident.get() == layers as u32 * model.experts().experts())
-            && (0..layers as u32).all(|layer| unsafe {
-                self.composition.unwrap().join_bank().layer(layer).strategy
-                    == modelos_core::model::join::Strategy::Resident
-            });
         let helpers = if r.device_plan { 0 } else { self.cpu.as_ref().map_or(0, CpuRings::helpers) };
         if layers == 0 || layers > MAX_LAYERS {
             return Err(Error::Capacity);
@@ -57,16 +51,7 @@ impl<'a> FlashSlot<'a> {
             unsafe { window.prepare_tail(&tail.parts) }?;
         }
         r.phase = Phase::Body;
-        let mut stage = self.prompt_program(
-            r,
-            (1 << S::PRELUDE)
-                | (1 << S::ATTENTION)
-                | (1 << S::ROUTE)
-                | (1 << S::SHARED)
-                | (1 << S::GROUPS)
-                | (1 << S::EXPERTS),
-            nodes,
-        )?;
+        let mut stage = self.prompt_program(r, nodes)?;
         // The walk's Op waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let rows = Rows { first: 0, count: r.rows };

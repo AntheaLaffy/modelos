@@ -244,7 +244,6 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        use crate::flash::arch::segment as S;
         let model = self.model();
         let layers = model.experts().layers() as usize;
         if layers == 0 || layers > MAX_LAYERS || nodes.len() < 2 {
@@ -302,16 +301,7 @@ impl<'a> FlashSlot<'a> {
         }
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
         r.phase = Phase::Prompt;
-        let mut stage = self.prompt_program(
-            r,
-            (1 << S::PRELUDE)
-                | (1 << S::ATTENTION)
-                | (1 << S::ROUTE)
-                | (1 << S::SHARED)
-                | (1 << S::GROUPS)
-                | (1 << S::EXPERTS),
-            nodes,
-        )?;
+        let mut stage = self.prompt_program(r, nodes)?;
         // The worker waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let producer = unsafe { Producer::after_prepare(word(roles.seq.va)?, 1) }?;

@@ -31,7 +31,8 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
         let data = crate::flash::runtime::tests::physical_parts().unwrap();
         let model = Model::parse(&data).unwrap();
         let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
-        let layout = CompositionLayout::new(&model, &graph, 170, 2048).unwrap();
+        let composition = CompositionLayout::new(&model, &graph, 170, 2048).unwrap();
+        let layout = NativeExecutionLayout::new(&model, composition).unwrap();
         let allocation = Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 4096).unwrap();
         let cpu = unsafe { alloc(allocation) };
         assert!(!cpu.is_null());
@@ -40,26 +41,26 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
         owner.memory.add_range(Tier::Ram, physical).unwrap();
         let object = owner.memory.import(Kind::Program, Tier::Ram, physical).unwrap();
         let host = owner.map_object(object, 0xb300000000);
-        let workspace = owner.map(0xb400000000, layout.arena_bytes);
-        let mut frame = unsafe { CompositionFrame::initialize(layout,
+        let workspace = owner.map(0xb400000000, layout.workspace.size() as u64);
+        // One physical COPY context can serve successive Instances; its
+        // accepted Move must be collected before either can return it.
+        use modelos_core::gpu::{channel::{Aliases, Channel, Engine, Pending}, copy::{Pool, Taken}};
+        let mut fifo = [0; 4];
+        let mut userd = [0; 36];
+        let mut doorbell = [0; 37];
+        let mut pending = [Pending::FREE; 3];
+        let channel = unsafe { Channel::inherit_engine(Aliases {
+            fifo: fifo.as_mut_ptr(), entries: 4,
+            userd: userd.as_mut_ptr(), userd_bytes: 144,
+            doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 148, token: 1,
+        }, modelos_core::resources::table::Table::from_raw_parts(pending.as_mut_ptr(), 3), Engine::Copy) }.unwrap();
+        let pool = Pool::new();
+        unsafe { pool.install(Taken { id: 7, rm_handle: 71, compute: None, channel }) };
+        let mut frame = unsafe { NativeExecutionArguments::initialize(layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
-        unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) };
+        unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
         {
-            let composition = frame.finish(graph, MappedRange::new(&workspace, 0, layout.arena_bytes)).unwrap();
-            // One physical COPY context can serve successive Instances; its
-            // accepted Move must be collected before either can return it.
-            use modelos_core::gpu::{channel::{Aliases, Channel, Engine, Pending}, copy::{Pool, Taken}};
-            let mut fifo = [0; 4];
-            let mut userd = [0; 36];
-            let mut doorbell = [0; 37];
-            let mut pending = [Pending::FREE; 3];
-            let channel = unsafe { Channel::inherit_engine(Aliases {
-                fifo: fifo.as_mut_ptr(), entries: 4,
-                userd: userd.as_mut_ptr(), userd_bytes: 144,
-                doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 148, token: 1,
-            }, modelos_core::resources::table::Table::from_raw_parts(pending.as_mut_ptr(), 3), Engine::Copy) }.unwrap();
-            let pool = Pool::new();
-            unsafe { pool.install(Taken { id: 7, rm_handle: 71, compute: None, channel }) };
+            let (composition, native) = frame.finish(graph, MappedRange::new(&workspace, 0, layout.workspace.size() as u64)).unwrap();
             let mut slot = FlashSlot::device_less(Some(&model));
             slot.composition = Some(&composition);
             slot.borrow_copy(&mut || unsafe { pool.take(false) }).unwrap();
@@ -90,6 +91,53 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 destination: 0x200000 + i as u64 * 4096,
                 bytes: (1 + i as u32 % 4) * 256,
             });
+            // Bind through the real charged slot before any state COPY.
+            // The encoded COPY stands in only for hardware execution; the
+            // preparation, installed Program and continuation are production.
+            let preparation = native.preparation();
+            let lease = preparation.slots().reserve().unwrap();
+            let (mut storage, _) = unsafe { preparation.slot_recording_storage(&lease,
+                DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
+                LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
+            let mut recording = storage.record(None, &[]).unwrap();
+            recording.copy(host.virtual_address(), workspace.virtual_address(), 4, None).unwrap();
+            let recorded = recording.finish().unwrap();
+            drop(recording);
+            let passes = [modelos_core::model::graph::PassShape { id: 0, rows: 1, segments: 1 }];
+            let shapes = [modelos_core::model::graph::ShapeClass { id: crate::flash::arch::EXECUTION_CLASS, passes: &passes }];
+            let graph = composition.graph.with_shape_classes(&shapes);
+            let shape = ProgramShape { bank: 0, rows: 1, self_commit: true, capacity: 0,
+                draft_first: 0, groups: [None; MAX_REQUESTS] };
+            let installed = unsafe { preparation.retain_and_install(&graph,
+                crate::flash::arch::EXECUTION_CLASS, 1, &storage.recorded(recorded), &[], &lease, (0, shape)) }.unwrap();
+            slot.program = Some(unsafe { modelos_core::model::program::bind(installed, lease, storage, &[], &[]) }.unwrap());
+            let key = slot.program.as_ref().unwrap().key();
+            let mut round = PromptRound {
+                batch: &[], banked: None, device_plan: false, operands: &[],
+                request: 0, bank: 0, rows: 1, position: 0, inputs: None, window: None,
+                native_tail: None, reset: false, copies, copied: 1, reset_at: 0,
+                phase: Phase::NativeSave, sequence: 0, draft: None,
+                fronts: [const { None }; MAX_WINDOW],
+            };
+            let mut nodes = [Node { device: 0, op: Op::Gpu {
+                program: key.program, segment: key.segment, bindings: key.bindings }, after: 0 }; 2];
+            for phase in [Phase::NativeRestore, Phase::NativeReset, Phase::NativeSave] {
+                round.phase = phase;
+                assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap().nodes, 1);
+                assert!(matches!(nodes[0], Node { device: 2, op: Op::Move { .. }, .. }));
+                assert_eq!(slot.program.as_ref().unwrap().key(), key);
+            }
+            round.phase = Phase::Body;
+            round.copied = 0;
+            assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap().nodes, 1);
+            assert!(matches!(nodes[0].op, Op::Gpu { program, segment, bindings }
+                if (program, segment, bindings) == (key.program, key.segment, key.bindings)));
+            slot.native = Some(round);
+            assert!(slot.continue_prompt(&mut nodes).unwrap().sealed);
+            assert_eq!(slot.program.as_ref().unwrap().key(), key);
+            slot.native = None;
+            slot.program = None;
+            assert!(preparation.slots().reserve().is_some());
             for count in [0, 1, MAX_COPIES, 0, 1] {
                 let (flag, plan) = slot.prelude_copies(&copies[..count]).unwrap();
                 assert_eq!(plan, &prelude.declared as *const Move);
