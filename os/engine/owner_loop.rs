@@ -471,7 +471,7 @@ fn order_events(slots: &mut [Option<Event>]) {
 /// Admit one decoded request, sizing it through the policy hooks. A body is
 /// `id, count, budget, prompt...` per request, repeated.
 ///
-/// The output budget comes from `policy::plan` and the Instance's own envelope.
+/// The output budget comes from the loaded policy's plan and the Instance's own envelope.
 /// A request that carries its own deadline (`deadline`, from `X-Deadline-Ms`)
 /// starts with it as its first deadline; one without starts with the engine's
 /// default. The token interval (`X-Token-Interval-Ms`, in ns) is the time each

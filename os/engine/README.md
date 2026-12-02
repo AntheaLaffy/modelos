@@ -122,3 +122,8 @@ its original scheduling/occupancy meaning.
 RAM-pool mappings may advance while a Step runs. Their publication replaces
 the model's borrowed operand list only at the existing Step boundary, after
 prior readers have drained; shrink and retirement retain their actual fences.
+
+The default policy publishes admission plans through the same loaded-object
+HOOK_PLAN entry as attached policies. The owner supplies queue, request and
+work budget; it reads the published Plan without calculating a second plan.
+An absent or refused plan leaves admission at the request's output budget.

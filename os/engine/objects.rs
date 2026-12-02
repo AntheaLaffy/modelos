@@ -1205,7 +1205,7 @@ impl<'a> Instance<'a> {
             }
         }
     }
-    /// The queue as `policy::fill` reads it: what is waiting, the rows it
+    /// The queue as the loaded plan hook reads it: what is waiting, the rows it
     /// would take, and this Image's own row capacity. A request's rows are
     /// its prompt plus its output, so the figure is a bound rather than a
     /// measurement - the policy only needs it to decide how many to take.

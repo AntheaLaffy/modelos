@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -135,8 +135,8 @@ pub struct Request {
 }
 
 /// The `plan` half's answer: the next Step's rows, its chunk and the tokens
-/// it may produce. Zero everywhere means "no plan", which leaves the
-/// mechanism's own sizing.
+/// it may produce. Zero everywhere means "no plan"; admission keeps the
+/// request's output budget when no plan is published.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
@@ -376,6 +376,8 @@ pub struct Context {
     /// request in, the Step's plan out.
     pub queue: Queue,
     pub request: Request,
+    /// The mechanism's available work budget for `HOOK_PLAN`.
+    pub budget: u64,
     pub plan: Plan,
 }
 
@@ -398,6 +400,7 @@ impl Default for Context {
             tier: core::ptr::null_mut(),
             queue: Queue::default(),
             request: Request::default(),
+            budget: 0,
             plan: Plan::default(),
         }
     }

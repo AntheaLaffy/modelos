@@ -41,11 +41,17 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     context.placement_out.lru = 1;
     context.placement_out.pcie_num = 3;
     context.placement_out.pcie_auto = -1;
-    // The plan hook: the mechanism's own plan, narrowed to one row per
-    // Request so a Step never mixes two Requests' prompt rows. The plan is
-    // handed in filled, so a policy that agrees with it writes it back.
+    // Publish one row for a nonempty queue, using the supplied work budget.
     if context.hooks & HOOK_PLAN != 0 {
-        context.plan.rows = context.plan.rows.min(1);
+        context.plan = if context.queue.waiting == 0 || context.queue.rows == 0 {
+            modelos_policy_abi::Plan::default()
+        } else {
+            modelos_policy_abi::Plan {
+                rows: 1,
+                chunk: context.budget.max(1).min(context.request.work.max(1)),
+                tokens: 0,
+            }
+        };
     }
     // The route hook: the cheapest measured tier, and the mechanism's own
     // choice when nothing is measured. A zero latency is unknown, not free.

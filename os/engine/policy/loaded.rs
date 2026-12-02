@@ -343,29 +343,26 @@ impl Policy {
     /// The `plan` hook: how much of the queue one Step takes, and how far a
     /// newly admitted Request may run.
     ///
-    /// The mechanism's own plan is handed in, so an object that changes
-    /// nothing leaves it; it also stands for an object that does not serve
-    /// the hook, refuses, or answers a plan of zero rows, which is "no plan",
-    /// never a Step that takes nothing.
+    /// Queue, request and budget are inputs; only the loaded object sizes
+    /// the plan. An absent or refused hook publishes no plan.
     pub(crate) fn plan(
         &self,
         queue: &crate::engine::policy::Queue,
         request: &crate::engine::policy::Request,
         budget: u64,
     ) -> crate::engine::policy::Plan {
-        let own = crate::engine::policy::plan(queue, request, budget, budget);
         if !self.object.serves(abi::HOOK_PLAN) {
-            return own;
+            return abi::Plan::default();
         }
         let mut context = abi::Context {
             hooks: abi::HOOK_PLAN,
             queue: *queue,
             request: *request,
-            plan: own,
+            budget,
             ..abi::Context::default()
         };
-        if (self.object.entry)(&mut context) != abi::OK || context.plan.rows == 0 {
-            return own;
+        if (self.object.entry)(&mut context) != abi::OK {
+            return abi::Plan::default();
         }
         context.plan
     }

@@ -14,7 +14,7 @@
 //! - route: the cheapest measured tier.
 //!
 //! - Join: publish the dictionary split before each Step; workers only read it.
-//! The plan stays the mechanism's own.
+//! - plan: fill the queue within the request work and the supplied budget.
 //!
 //! What it learns lives in this object's own `.bss`. The loader maps one copy
 //! per Instance and maps it again when a new model binds, so every Instance
@@ -29,7 +29,7 @@ pub mod pcie;
 
 use core::cell::UnsafeCell;
 use modelos_policy_abi::{
-    Context, Counters, Drafts, Placement, Swaps, Tier, HOOK_DRAFT, HOOK_PLACEMENT, HOOK_ROUTE,
+    Context, Counters, Drafts, Placement, Plan, Swaps, Tier, HOOK_DRAFT, HOOK_PLACEMENT, HOOK_PLAN, HOOK_ROUTE,
     HOOK_TIER, HOOK_JOIN, OK, SWAPS,
 };
 
@@ -43,9 +43,9 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 #[no_mangle]
 pub static mos_policy_version: u32 = modelos_policy_abi::VERSION;
 
-/// The hooks this object serves; the mechanism retains admission sizing.
+/// The hooks this object serves, including admission sizing.
 #[no_mangle]
-pub static mos_policy_hooks: u32 = HOOK_PLACEMENT | HOOK_TIER | HOOK_DRAFT | HOOK_ROUTE | HOOK_JOIN;
+pub static mos_policy_hooks: u32 = HOOK_PLACEMENT | HOOK_TIER | HOOK_DRAFT | HOOK_ROUTE | HOOK_JOIN | HOOK_PLAN;
 
 /// What the object keeps between rounds: `PcieAuto` and the windows it has
 /// read, the decode windows the adaptive tier has counted, and the draft
@@ -75,6 +75,18 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     // Safety: the loader hands a live context for the call's duration, and
     // the owner core runs one round at a time.
     let (context, state) = unsafe { (&mut *context, &mut *STATE.0.get()) };
+    if context.hooks & HOOK_PLAN != 0 {
+        let queue = context.queue;
+        context.plan = if queue.waiting == 0 || queue.rows == 0 {
+            Plan::default()
+        } else {
+            let per_request = (queue.rows + u64::from(queue.waiting) - 1) / u64::from(queue.waiting);
+            let waiting = u64::from(queue.waiting).min((queue.capacity.max(1) / per_request).max(1));
+            let work = if context.request.work == 0 { waiting * per_request } else { context.request.work };
+            let chunk = context.budget.max(1).min(work);
+            Plan { rows: (chunk as u32).min(waiting as u32), chunk, tokens: 0 }
+        };
+    }
     if context.hooks & HOOK_PLACEMENT != 0 {
         let swaps = if context.hooks & HOOK_TIER != 0 {
             unsafe { context.swaps.as_mut() }

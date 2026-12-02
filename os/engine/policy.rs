@@ -1,22 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! The two policy hooks every placement table carries: `route` and `batch`.
-//!
-//! `docs/design.md` lists them with the hooks that "run between Steps and
-//! write tables the mechanisms read ... on no token path". `route` reads the
-//! measured per-tier costs and names the tier a member should run on; `batch`
-//! reads the request's own work estimate and names the rows and chunk a Step
-//! takes. Neither reads placement history, so every placement strategy carries
-//! the same pair.
-//!
-//! Both are pure: a table, the numbers the mechanism measured, and an answer.
-//! That is why they are here rather than in the C policy object, and why the
-//! C that held them was deleted (quote 268: the runtime core in Rust).
-//!
-//! The rules that learn between Steps (Strata's `PcieAuto`, the adaptive
-//! tier's swaps, the draft choice, the route) are a policy object, loaded
-//! like any other (`loaded`, `os/policy-default`): after every Step it reads
-//! what the model's mechanism counted and writes the placement, swap and
-//! draft tables.
+//! Policy tables and the loaded objects that write them between Steps.
+//! The mechanism supplies measurements and request facts; the default object
+//! (`os/policy-default`) publishes placement, Join, draft, route and plan tables.
 
 pub mod admission;
 pub mod batch;
@@ -72,41 +57,6 @@ pub const SELECT_CPU: usize = 3;
 /// Returned when the caller's capacity is too small.
 pub const CAPACITY: i32 = -28;
 
-/// The largest row count that fits BOTH the budget and the chunk capacity,
-/// and never fewer than one row.
-///
-/// A Step that does not fit is split anyway and each split costs a fence, so
-/// zero rows would be worse than one. `request.work` is what the Step costs,
-/// so a Step whose work exceeds the budget takes the budget's worth and leaves
-/// the rest to the next Step. A caller could not tell zero from "no plan", so
-/// the answer is never zero.
-pub fn batch_work(request: &Request, budget: u64, chunk_capacity: u64) -> (u32, u64) {
-    let capacity = if chunk_capacity == 0 { u64::MAX } else { chunk_capacity };
-    let fit = budget.min(capacity).max(1);
-    let fit = if request.work == 0 { fit } else { fit.min(request.work) };
-    (fit as u32, fit)
-}
-
-/// How much of the queue a Step should take: the number of Requests and the
-/// rows they occupy.
-///
-/// `fill` is the fill level of the model's own Step, so it answers with the
-/// largest number of Requests that still fit `capacity` rows. A queue with
-/// less work than the capacity is taken whole; a queue with more leaves the
-/// rest for the next Step. Capacity zero is treated as one row, because a Step
-/// that takes nothing makes no progress.
-pub fn fill(queue: &Queue) -> (u32, u64) {
-    let capacity = queue.capacity.max(1);
-    if queue.waiting == 0 || queue.rows == 0 {
-        return (0, 0);
-    }
-    // Rows per Request, rounded up, so a partial row still costs a row.
-    let per_request = (queue.rows + u64::from(queue.waiting) - 1) / u64::from(queue.waiting);
-    let rows_that_fit = (capacity / per_request).max(1);
-    let take = u64::from(queue.waiting).min(rows_that_fit);
-    (take as u32, take * per_request)
-}
-
 /// What the mechanism measured since the last Step. `observe` writes these
 /// into the table the other hooks read, so every policy sees the same numbers
 /// rather than re-measuring.
@@ -143,28 +93,6 @@ impl Costs {
         // A zero is "unknown" to `route`, so a real measurement never stores
         // one: a Step faster than a nanosecond per token is stored as one.
         self.latency_ns[slot] = per_token.max(1);
-    }
-}
-
-/// Write the next Step's plan into `Plan`.
-///
-/// `plan` runs between Steps and reads only the queue and the budget, so it is
-/// the composition of `fill` and `batch`: how much work there is, then how much
-/// of it one Step should take. A Queue with nothing in it plans nothing.
-pub fn plan(queue: &Queue, request: &Request, budget: u64, chunk_capacity: u64) -> Plan {
-    let (waiting, rows) = fill(queue);
-    if waiting == 0 {
-        return Plan::default();
-    }
-    let mut sized = *request;
-    if sized.work == 0 {
-        sized.work = rows;
-    }
-    let (take, chunk) = batch_work(&sized, budget, chunk_capacity);
-    Plan {
-        rows: take.min(waiting),
-        chunk,
-        tokens: 0,
     }
 }
 
@@ -220,47 +148,11 @@ mod tests {
         assert_eq!(route_cheapest(Some(&costs([1, 500, 0, 0]))), Some(1));
         assert_eq!(route_cheapest(Some(&costs([1, 0, 0, 0]))), None);
     }
-
-    #[test]
-    fn batch_takes_the_largest_fit_and_never_zero() {
-        let request = Request {
-            work: 100,
-            ..Default::default()
-        };
-        // Chunk capacity binds.
-        assert_eq!(batch_work(&request, 64, 16), (16, 16));
-        // Budget binds.
-        assert_eq!(batch_work(&request, 8, 64), (8, 8));
-        // Budget 64 is below the request's 100, so the budget binds.
-        assert_eq!(batch_work(&request, 64, 512), (64, 64));
-        // With both Room above the request, the request itself binds.
-        assert_eq!(batch_work(&request, 512, 512), (100, 100));
-        // Zero budget still takes one row, not none.
-        assert_eq!(batch_work(&request, 0, 0), (1, 1));
-    }
-
-    #[test]
-    fn an_unmeasured_chunk_capacity_does_not_bind() {
-        // chunk_capacity 0 means "no chunk limit", so the budget decides.
-        let request = Request {
-            work: 1000,
-            ..Default::default()
-        };
-        assert_eq!(batch_work(&request, 32, 0), (32, 32));
-    }
 }
 #[cfg(test)]
 mod hook_tests {
     use super::*;
     use super::tests::route_cheapest;
-
-    fn queue(waiting: u32, rows: u64, capacity: u64) -> Queue {
-        Queue {
-            waiting,
-            rows,
-            capacity,
-        }
-    }
 
     fn costs(latencies: [u64; 4]) -> Costs {
         Costs {
@@ -268,25 +160,6 @@ mod hook_tests {
             ..Costs::default()
         }
     }
-    #[test]
-    fn fill_takes_what_fits_and_leaves_the_rest() {
-        // Four Requests wanting three rows each, room for six rows: two fit.
-        assert_eq!(fill(&queue(4, 12, 6)), (2, 6));
-        // Room for everything takes everything.
-        assert_eq!(fill(&queue(2, 4, 16)), (2, 4));
-        // An empty queue plans nothing rather than one row.
-        assert_eq!(fill(&queue(0, 0, 16)), (0, 0));
-    }
-
-    #[test]
-    fn fill_always_takes_at_least_one_request() {
-        // Nine rows for one Request, capacity of eight: it must still go, or
-        // the Step makes no progress.
-        assert_eq!(fill(&queue(1, 9, 8)), (1, 9));
-        // A capacity of zero is one row, not none.
-        assert_eq!(fill(&queue(3, 3, 0)), (1, 1));
-    }
-
     #[test]
     fn observe_stores_the_latency_route_compares() {
         let mut costs = Costs::default();
@@ -349,36 +222,6 @@ mod hook_tests {
             9,
         );
         assert_eq!(costs.latency_ns, [0; 4]);
-    }
-
-    #[test]
-    fn plan_composes_fill_and_batch() {
-        let queue = queue(4, 8, 8);
-        let request = Request {
-            work: 8,
-            ..Default::default()
-        };
-        // Four Requests want two rows each and all four fit, so `fill` offers
-        // four; the budget then bounds the Step to two rows' worth of work.
-        assert_eq!(fill(&queue), (4, 8));
-        assert_eq!(
-            plan(&queue, &request, 2, 512),
-            Plan {
-                rows: 2,
-                chunk: 2,
-                tokens: 0
-            }
-        );
-        // Given the whole budget the Step still takes only what the queue has.
-        let wide = plan(&queue, &request, 512, 512);
-        assert_eq!(wide.chunk, 8);
-        assert!(wide.rows <= 4, "never more Requests than are waiting");
-    }
-
-    #[test]
-    fn an_empty_queue_plans_nothing() {
-        let plan = plan(&queue(0, 0, 8), &Request::default(), 512, 512);
-        assert_eq!(plan, Plan::default());
     }
 }
 

@@ -153,36 +153,64 @@ fn the_models_counter_inputs_cross_the_abi_boundary() {
 }
 
 #[test]
-fn the_plan_hook_narrows_what_the_mechanism_would_write() {
-    // The sample takes one row a Step; the compiled-in plan would take
-    // four. With no queue it plans nothing, and the mechanism's own
-    // sizing stands rather than a Step that takes no work.
+fn the_plan_hook_publishes_the_loaded_policys_sizing() {
     let policy = Policy::new(sample()).expect("a built object loads");
-    let queue = crate::engine::policy::Queue {
-        waiting: 3,
-        rows: 12,
-        capacity: 8,
-    };
-    let request = crate::engine::policy::Request {
-        request: 1,
-        instance: 1,
-        deadline: 0,
-        work: 4,
-    };
-    let compiled = crate::engine::policy::plan(&queue, &request, 16, 16);
-    assert!(compiled.rows > 1, "the mechanism would take several");
-    let plan = policy.plan(&queue, &request, 16);
-    assert_eq!(plan.rows, 1, "the object narrowed it");
-    assert_eq!(plan.chunk, compiled.chunk, "the rest is left as handed");
-    let empty = crate::engine::policy::Queue::default();
-    assert_eq!(
-        policy.plan(&empty, &request, 16),
-        crate::engine::policy::Plan::default(),
-        "no plan"
-    );
-    // The default object leaves the plan to the mechanism.
+    let queue = abi::Queue { waiting: 3, rows: 12, capacity: 8 };
+    let request = abi::Request { request: 1, instance: 1, deadline: 0, work: 4 };
     let default = Policy::new(DEFAULT).expect("the default object loads");
-    assert_eq!(default.plan(&queue, &request, 16), compiled);
+    assert!(default.object.serves(abi::HOOK_PLAN));
+    assert_eq!(default.plan(&queue, &request, 16), abi::Plan { rows: 2, chunk: 4, tokens: 0 });
+    assert_eq!(policy.plan(&queue, &request, 16), abi::Plan { rows: 1, chunk: 4, tokens: 0 });
+    assert_eq!(default.plan(&queue, &request, 2), abi::Plan { rows: 2, chunk: 2, tokens: 0 });
+    assert_eq!(policy.plan(&queue, &request, 2), abi::Plan { rows: 1, chunk: 2, tokens: 0 });
+    for policy in [&default, &policy] {
+        assert_eq!(policy.plan(&abi::Queue::default(), &request, 16), abi::Plan::default());
+    }
+}
+
+#[test]
+fn an_absent_refused_or_empty_plan_has_no_builtin_replacement() {
+    extern "C" fn refused(context: *mut abi::Context) -> i32 {
+        unsafe { (*context).plan.rows = 7; }
+        abi::INVALID
+    }
+    extern "C" fn empty(_: *mut abi::Context) -> i32 { abi::OK }
+    let mut policy = Policy::new(DEFAULT).unwrap();
+    let queue = abi::Queue { waiting: 3, rows: 12, capacity: 8 };
+    let request = abi::Request { work: 4, ..Default::default() };
+    policy.object.hooks &= !abi::HOOK_PLAN;
+    assert_eq!(policy.plan(&queue, &request, 16), abi::Plan::default());
+    policy.object.hooks |= abi::HOOK_PLAN;
+    policy.object.entry = refused;
+    assert_eq!(policy.plan(&queue, &request, 16), abi::Plan::default());
+    policy.object.entry = empty;
+    assert_eq!(policy.plan(&queue, &request, 16), abi::Plan::default());
+}
+
+#[test]
+fn the_default_plan_fills_only_what_fits_and_keeps_one_request_progressing() {
+    let policy = Policy::new(DEFAULT).unwrap();
+    let request = abi::Request::default();
+    for (waiting, rows, capacity, take, chunk) in [
+        (4, 12, 6, 2, 6), (2, 4, 16, 2, 4), (0, 0, 16, 0, 0),
+        (1, 9, 8, 1, 9), (3, 3, 0, 1, 1), (3, 0, 8, 0, 0), (3, 5, 4, 2, 4),
+    ] {
+        assert_eq!(policy.plan(&abi::Queue { waiting, rows, capacity }, &request, 512),
+            abi::Plan { rows: take, chunk, tokens: 0 });
+    }
+}
+
+#[test]
+fn the_default_plan_bounds_work_by_the_request_and_budget() {
+    let policy = Policy::new(DEFAULT).unwrap();
+    let queue = abi::Queue { waiting: 4, rows: 8, capacity: 8 };
+    for (work, budget, rows, chunk) in [
+        (8, 2, 2, 2), (8, 512, 4, 8), (100, 16, 4, 16), (100, 8, 4, 8),
+        (100, 64, 4, 64), (100, 512, 4, 100), (100, 0, 1, 1), (1000, 32, 4, 32),
+    ] {
+        assert_eq!(policy.plan(&queue, &abi::Request { work, ..Default::default() }, budget),
+            abi::Plan { rows, chunk, tokens: 0 });
+    }
 }
 
 #[test]
