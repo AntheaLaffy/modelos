@@ -478,7 +478,7 @@ pub(super) fn exercise(
             let mut stage = vec![0; 1 << 20];
             let mut push = vec![0; 1024];
             let signal = UnsafeCell::new(0);
-            let template = Storage {
+            let mut template = Storage {
                         descriptors: MappedRange::new(&command, 0, 1 << 20),
                         descriptor_source: None,
                         descriptor_bytes: &mut stage,
@@ -500,7 +500,8 @@ pub(super) fn exercise(
                         timing: None,
                         initialize_context: true,
                     };
-            let mut storage = Some(unsafe { native.program_storage(if commit { 2 } else { 1 }, &template) }.unwrap());
+            let frame_slot = native.program_slots().reserve().unwrap();
+            let mut storage = Some(unsafe { native.program_storage(&template) }.unwrap());
             let program = model
                 .compile_graph(
                     &[crate::flash::vocabulary::Part {
@@ -559,7 +560,11 @@ pub(super) fn exercise(
                             places: next.places(&Base, crate::flash::runtime::Stage::Commit { banked }),
                         },
                     ];
-                    let mut storage = Some(unsafe { native.program_storage(3, &template) }.unwrap());
+                    let mut storage = Some(Storage {
+                        descriptor_bytes: &mut *template.descriptor_bytes,
+                        push_words: &mut *template.push_words,
+                        ..template
+                    });
                     let compiled = model.compile_graph(
                         &parts, &[], None,
                         crate::flash::program::Registry { entries: &entries, functions: &functions },
@@ -574,9 +579,16 @@ pub(super) fn exercise(
                 }
             }
             if commit {
-                let (program, mut spare) = unsafe { program.retain_commands() };
                 let descriptors = program.descriptor_bytes().to_vec();
                 let push = program.push_words().to_vec();
+                let slot = frame_slot;
+                let shape = crate::flash::runtime::prompt::ProgramShape {
+                    bank: 0, initialize: true, rows: 3, self_commit: true,
+                    capacity: 0, fronts: [None; crate::flash::runtime::MAX_WINDOW], draft_first: 0,
+                    groups: [None; crate::flash::runtime::MAX_REQUESTS],
+                };
+                let installed = unsafe { native.install_program(2, shape, segments, &program.recorded(), &slot) }.unwrap();
+                let mut spare = Some(program.into_storage());
                 let next = unsafe { native.window_rows(model, &[29, 31, 37], &[50, 51, 11], false) }.unwrap();
                 let (places, _) = unsafe { next.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
                 let records = read(&places);
@@ -593,13 +605,25 @@ pub(super) fn exercise(
                     crate::flash::program::Registry { entries: &entries, functions: &functions },
                     &mut spare, Key { program: 2, segment: 1, bindings: 1 }, &maps, None,
                 ).unwrap();
-                assert!(second.storage.descriptors.address() >= program.storage.descriptors.address() + program.storage.descriptors.bytes());
-                assert!(second.storage.push.address() >= program.storage.push.address() + program.storage.push.bytes());
-                assert_eq!(second.release(), program.release() + 4);
-                assert_eq!(program.descriptor_bytes(), descriptors);
-                assert_eq!(program.push_words(), push);
-                assert!(unsafe { program.submission(&maps) }.is_ok());
                 assert!(unsafe { second.submission(&maps) }.is_ok());
+                let bound = unsafe { modelos_core::model::program::bind(
+                    installed, slot, second.into_storage(), &[], &[],
+                ) }.unwrap();
+                assert!(native.program_slots().reserve().is_none());
+                assert!(unsafe { bound.submission(&maps) }.is_ok());
+                drop(bound);
+                for _ in 0..32 {
+                    let commands = native.layout.commands;
+                    assert_eq!(&unsafe { native.cpu(commands[0]) }[..descriptors.len()], descriptors);
+                    let bytes = unsafe { native.cpu(commands[1]) };
+                    let words = unsafe { core::slice::from_raw_parts(bytes.as_ptr().cast::<u32>(), push.len()) };
+                    assert_eq!(words, push);
+                    let replay = unsafe { native.program_storage(&template) }.unwrap();
+                    let slot = native.program_slots().reserve().unwrap();
+                    let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay, &[], &[]) }.unwrap();
+                    assert!(unsafe { bound.submission(&maps) }.is_ok());
+                    drop(bound);
+                }
             }
         }
     }

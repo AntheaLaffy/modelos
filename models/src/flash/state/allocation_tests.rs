@@ -85,6 +85,8 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
             let input = crate::flash::runtime::tests::physical_parts().unwrap();
             let original = Model::parse(&input).unwrap();
             let mut graphs = std::vec::Vec::new();
+            let mut maps = vec![];
+            let more;
             let mut context = native_context(&input, &original, &mut graphs);
             let layout = StateLayout::for_model(&context.model).unwrap();
             let device = layout.device.size() as u64;
@@ -127,13 +129,12 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                 second.location.address
             );
             let mut va = 0xe300000000;
-            let mut maps = vec![];
             for &extent in &extents {
                 let mapping = owner.map_object(extent, va);
                 va += mapping.bytes();
                 maps.push(mapping);
             }
-            let more = [&maps[1], &maps[2]];
+            more = [&maps[1], &maps[2]];
             let kv = MappedRange::over(&maps[0], &more, 0, device);
             let cpu = unsafe {
                 core::slice::from_raw_parts(

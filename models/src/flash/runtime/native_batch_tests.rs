@@ -62,6 +62,13 @@ pub(in crate::flash::runtime) fn exercise(
             count: 1,
         },
     ];
+    let mixed = [
+        works[0],
+        Work {
+            position: 1,
+            ..works[1]
+        },
+    ];
     let mut slot = FlashSlot::device_less(Some(model));
     slot.native_execution = Some(native);
     slot.sequences = core::array::from_fn(|index| {
@@ -197,13 +204,6 @@ pub(in crate::flash::runtime) fn exercise(
 
     // A held sibling needs no physical row. Release/reuse after planning may
     // drop its answer, while the old bank must still publish consumed inputs.
-    let mixed = [
-        works[0],
-        Work {
-            position: 1,
-            ..works[1]
-        },
-    ];
     let plan = slot.native_row_plan(&mixed, false).unwrap().unwrap();
     assert_eq!((plan.count, plan.rows), (1, 1));
     assert_eq!(plan.groups[0].unwrap().bank, 1);

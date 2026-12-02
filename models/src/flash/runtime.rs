@@ -3,7 +3,7 @@
 //!
 //! Activation binds the actual recorder, mappings, device and worker rings.
 //! Request retention and publication use that one binding throughout drainage.
-use super::program::{Program as Compiled, Registry};
+use super::program::Registry;
 use super::Model;
 extern crate alloc;
 use alloc::vec::Vec;
@@ -120,11 +120,7 @@ pub(crate) struct FlashSlot<'a> {
     mappings: &'a [&'a Mapping],
     pool_mappings: Option<&'a core::cell::Cell<&'a [&'a Mapping]>>,
     /// The round's compiled Program, held until its Step drains.
-    program: Option<Compiled<'a, 'a>>,
-    /// Each shape retains only its recorded bytes in the Instance's arenas.
-    retained_programs: Vec<prompt::CachedProgram<'a>>,
-    command_pools: [prompt::ProgramCommands<'a>; 4],
-    cached_program: Option<usize>,
+    program: Option<os_model::program::BoundProgram<'a, 'a, 'a>>,
     /// The CPU rings the activation gave this slot, device 1 of the round's
     /// Step: the walk's, where each round's per-layer walks run
     /// (`flash::walk`), and the helpers', which compute the CPU share with
@@ -343,9 +339,6 @@ impl<'a> FlashSlot<'a> {
             mappings,
             pool_mappings: Some(pool_mappings),
             program: None,
-            retained_programs: Vec::new(),
-            command_pools: [const { prompt::ProgramCommands::Fresh }; 4],
-            cached_program: None,
             uploaded: core::cell::Cell::new(false),
             native: None,
             draft_outcome: None,

@@ -33,24 +33,14 @@ enum Phase {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct ProgramShape {
-    rows: u32,
-    self_commit: bool,
-    capacity: u32,
-    fronts: [Option<bool>; MAX_WINDOW],
-    draft_first: u32,
-    groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
-}
-pub(super) struct CachedProgram<'a> {
-    pass: usize,
-    shape: ProgramShape,
-    bank: &'a modelos_core::image::BankBinding<'a>,
-    initialize: bool,
-    program: Option<Compiled<'a, 'a>>,
-}
-pub(super) enum ProgramCommands<'a> {
-    Fresh,
-    Spare(Storage<'a>),
-    Full,
+    pub(super) bank: usize,
+    pub(super) initialize: bool,
+    pub(super) rows: u32,
+    pub(super) self_commit: bool,
+    pub(super) capacity: u32,
+    pub(super) fronts: [Option<bool>; MAX_WINDOW],
+    pub(super) draft_first: u32,
+    pub(super) groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
 }
 impl Phase {
     fn retained(self, device_plan: bool) -> Option<usize> {
@@ -409,9 +399,7 @@ impl<'a> FlashSlot<'a> {
     pub(in crate::flash::runtime) fn reclaim_prompt_program(&mut self) -> Result<()> {
         if self.program.is_some() {
             self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
-            let program = self.program.take().unwrap();
-            let index = self.cached_program.take().ok_or(Error::State)?;
-            self.retained_programs[index].program = Some(program);
+            self.program = None;
         }
         Ok(())
     }
@@ -448,7 +436,10 @@ impl<'a> FlashSlot<'a> {
         }
         let copied = Some(&copied);
         let pass = round.phase.retained(round.device_plan).ok_or(Error::State)?;
+        let context = self.storage.as_ref().ok_or(Error::State)?;
         let shape = ProgramShape {
+            bank: round.bank,
+            initialize: context.initialize_context,
             rows: round.rows,
             capacity: if round.phase == Phase::NativeTail { round.native_tail.as_ref().unwrap().keep } else { round.draft.as_ref().map_or(0, |draft| draft.capacity()) },
             fronts: core::array::from_fn(|i| round.fronts[i].as_ref().map(|front| front.3.is_some())),
@@ -475,42 +466,16 @@ impl<'a> FlashSlot<'a> {
             let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| plan.groups[i].map_or(0, |g| g.rows));
             unsafe { window.prepare_banked_commit(groups, &keeps[..plan.count], self.composition.unwrap()) }?;
         }
-        if self.program.is_none() {
-            let initialize = self.storage.as_ref().ok_or(Error::State)?.initialize_context;
-            let index = self.retained_programs.iter().position(|entry| {
-                entry.pass == pass && entry.shape == shape && core::ptr::eq(entry.bank, bank)
-                    && entry.initialize == initialize
-            }).unwrap_or_else(|| {
-                self.retained_programs.push(CachedProgram {
-                    pass, shape, bank, initialize, program: None,
-                });
-                self.retained_programs.len() - 1
-            });
-            self.cached_program = Some(index);
-            self.program = self.retained_programs[index].program.take();
-        }
-        if self.program.is_none() {
+        let frame = self.native_execution.ok_or(Error::State)?;
+        let slot = frame.program_slots().reserve().ok_or(Error::State)?;
+        let mut storage = Some(unsafe { frame.program_storage(context) }?);
+        let cached = unsafe { frame.cached_program(pass, shape) };
+        let installed = if let Some(installed) = cached {
+            installed
+        } else {
             let c = self.composition.ok_or(Error::State)?;
-            let key = Key {
-                program: self.serial.max(1),
-                segment: round.sequence,
-                bindings: 0,
-            };
-            let bank = self.state_bank(round.bank).ok_or(Error::State)?;
+            let key = Key { program: self.serial.max(1), segment: round.sequence, bindings: 0 };
             let registry = self.registry;
-            let held = {
-                let mut storage = match core::mem::replace(&mut self.command_pools[pass], ProgramCommands::Full) {
-                    ProgramCommands::Spare(storage) => storage,
-                    ProgramCommands::Fresh => unsafe {
-                        self.native_execution.ok_or(Error::State)?
-                            .program_storage(pass, self.storage.as_ref().ok_or(Error::State)?)
-                    }?,
-                    ProgramCommands::Full => return Err(Error::Capacity),
-                };
-                storage.initialize_context = self.storage.as_ref().ok_or(Error::State)?.initialize_context;
-                storage
-            };
-            let mut storage = Some(held);
             // Group operands are recording metadata; replay only supplies table data.
             let model = self.model();
             let layers = if matches!(round.phase, Phase::Body | Phase::Prompt) {
@@ -774,16 +739,19 @@ impl<'a> FlashSlot<'a> {
                             (b" cause=", error as u64),
                         ],
                     );
-                    self.command_pools[pass] = storage.map_or(ProgramCommands::Full, ProgramCommands::Spare);
-                    self.cached_program = None;
                     return Err(Error::Invalid);
                 }
             };
-            let (compiled, spare) = unsafe { compiled.retain_commands() };
-            self.command_pools[pass] = spare.map_or(ProgramCommands::Full, ProgramCommands::Spare);
-            self.program = Some(compiled);
-        }
-        let op = self.program.as_ref().ok_or(Error::State)?.op();
+            let installed = unsafe { frame.install_program(pass, shape, segments, &compiled.recorded(), &slot) }?;
+            storage = Some(compiled.into_storage());
+            installed
+        };
+        let bound = unsafe {
+            modelos_core::model::program::bind(installed, slot, storage.take().unwrap(), &[], &[])
+        }?;
+        let key = bound.key();
+        let op = Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings };
+        self.program = Some(bound);
         let prepared = (|| {
             let submission = unsafe {
                 self.program
@@ -816,9 +784,7 @@ impl<'a> FlashSlot<'a> {
                     (b" code=", error as u64),
                 ],
             );
-            let program = self.program.take().ok_or(Error::State)?;
-            let index = self.cached_program.take().ok_or(Error::State)?;
-            self.retained_programs[index].program = Some(program);
+            self.program = None;
             return Err(error);
         }
         let stage = node(nodes, 0, op)?;

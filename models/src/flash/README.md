@@ -68,3 +68,8 @@ int64 target variants come from the same unchanged upstream template.
 Every Request owns a disjoint context-sized slice of the activation's charged
 token bank. Releasing a Request returns its slice to the vacant request entry;
 all Image formats use the same storage, including captured-kernel Images.
+
+Flash installs its controller passes with the shared Program binder. Each pass
+retains one bounded immutable template; all passes lease the same writable
+command slot after the preceding GPU fence. Changing geometry replaces that
+pass's template instead of slicing more command storage from a finite pool.

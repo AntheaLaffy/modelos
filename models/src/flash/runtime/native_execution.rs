@@ -45,7 +45,9 @@ pub struct NativeExecutionLayout {
     window_device: Span,
     mtp_host: Span,
     mtp_device: Span,
-    commands: [[Span; 3]; 4],
+    commands: [Span; 3],
+    templates: [[Span; 2]; 4],
+    programs: Span,
     recovery_host: Span,
     versions: Span,
     history_host: Span,
@@ -95,24 +97,25 @@ impl NativeExecutionLayout {
         } else {
             (Span::default(), Span::default())
         };
-        // MTP tail, worker/device body and prompt-plus-E9 recordings each
-        // retain their commands independently of mutable per-Step row data.
-        let mut commands = [[Span::default(); 3]; 4];
-        {
-            for (pass, commands) in commands.iter_mut().enumerate() {
-                if pass == 0 && mtp.is_none() { continue; }
-                commands[0] = append(
-                    &mut frame,
-                    Layout::from_size_align(composition.staging.descriptors, 256)
-                        .map_err(|_| Error::Capacity)?,
-                )?;
-                commands[1] = append(
-                    &mut frame,
-                    array::<u32>(composition.staging.push_words as u64)?,
-                )?;
-                commands[2] = append(&mut frame, array::<u32>(composition.staging.kernels as u64)?)?;
-            }
+        // One writable binding slot; each controller pass retains an immutable template.
+        let commands = [
+            append(&mut frame, Layout::from_size_align(composition.staging.descriptors, 256)
+                .map_err(|_| Error::Capacity)?)?,
+            append(&mut frame, array::<u32>(composition.staging.push_words as u64)?)?,
+            append(&mut frame, array::<u32>(1)?)?,
+        ];
+        let mut templates = [[Span::default(); 2]; 4];
+        let native_kernels = ((MAX_WINDOW + 64) * model.experts().layers() as usize)
+            .min(composition.staging.kernels);
+        for (pass, target) in templates.iter_mut().enumerate() {
+            if pass == 0 && mtp.is_none() { continue; }
+            let kernels = if pass == 3 { composition.staging.kernels } else { native_kernels };
+            let bytes = composition.staging.descriptors / composition.staging.kernels * kernels;
+            target[0] = append(&mut frame, array::<u8>(bytes as u64)?)?;
+            target[1] = append(&mut frame, array::<u32>(composition.staging.push_words as u64)?)?;
         }
+        let programs = append(&mut frame, Layout::new::<[Option<(super::prompt::ProgramShape,
+            modelos_core::model::program::InstalledProgram<'_>)>; 4]>())?;
         let versions = append(&mut frame, array::<Version>(u64::from(banks))?)?;
         let recovery_host = append(
             &mut frame,
@@ -165,6 +168,8 @@ impl NativeExecutionLayout {
             mtp_host,
             mtp_device,
             commands,
+            templates,
+            programs,
             recovery_host,
             versions,
             history_host,
@@ -244,6 +249,13 @@ impl<'a> NativeExecutionArguments<'a> {
                 .add(bank as usize)
                 .write(Version::default());
         }
+        for span in layout.commands {
+            native.as_mut_ptr().add((span.offset - layout.window_host.offset) as usize)
+                .write_bytes(0, span.bytes as usize);
+        }
+        let programs = native.as_mut_ptr().add((layout.programs.offset - layout.window_host.offset) as usize)
+            .cast::<Option<(super::prompt::ProgramShape, modelos_core::model::program::InstalledProgram<'a>)>>();
+        for pass in 0..4 { programs.add(pass).write(None); }
         native
             .as_mut_ptr()
             .add((layout.sequences.offset - layout.window_host.offset) as usize)
@@ -294,6 +306,15 @@ impl<'a> NativeExecutionArguments<'a> {
                 },
             )?,
         )?;
+        let commands = self.layout.commands;
+        let slots = modelos_core::model::program::BindingSlots::new(
+            modelos_core::model::program::SlotStorage {
+                rows: range(host, self.layout.window_host)?, descriptor_source: None,
+                descriptors: range(host, commands[0])?, push: range(host, commands[1])?,
+                readback: composition.host(super::HostBuffer::Tokens)?,
+                signal: range(host, commands[2])?, extra: None,
+            }, None,
+        );
         Ok((
             composition,
             NativeExecutionFrame {
@@ -302,6 +323,7 @@ impl<'a> NativeExecutionArguments<'a> {
                 host,
                 workspace,
                 history: self.history,
+                slots,
                 saved: Cell::new([None; MAX_REQUESTS]),
                 published: Cell::new([false; MAX_REQUESTS]),
             },
@@ -316,6 +338,7 @@ pub struct NativeExecutionFrame<'a> {
     host: MappedRange<'a>,
     workspace: MappedRange<'a>,
     history: History<'a>,
+    slots: modelos_core::model::program::BindingSlots<'a>,
     saved: Cell<[Option<SavedBank>; MAX_REQUESTS]>,
     published: Cell<[bool; MAX_REQUESTS]>,
 }
@@ -560,26 +583,58 @@ impl<'a> NativeExecutionFrame<'a> {
             })
             .transpose()
     }
-    /// Borrow one pass's independent, already charged coherent commands.
-    ///
+    pub(super) fn program_slots(&self) -> &modelos_core::model::program::BindingSlots<'a> {
+        &self.slots
+    }
     /// # Safety
-    /// Activation owner only, before this pass has a retained Program or
-    /// Storage loan. Do not borrow the same regions again until that owner
-    /// retires. All command mappings remain live through binding retirement.
+    /// The owner excludes replacement until every bound reader drains.
+    pub(super) unsafe fn cached_program(
+        &self, pass: usize, shape: super::prompt::ProgramShape,
+    ) -> Option<&modelos_core::model::program::InstalledProgram<'a>> {
+        (&*self.cpu(self.layout.programs).as_ptr()
+            .cast::<Option<(super::prompt::ProgramShape, modelos_core::model::program::InstalledProgram<'a>)>>()
+            .add(pass)).as_ref()
+            .filter(|(recorded, _)| *recorded == shape).map(|(_, program)| program)
+    }
+    /// # Safety
+    /// The preceding Program and its slot lease have drained. The supplied
+    /// recording and lease use this pass's original fixed command addresses.
+    pub(super) unsafe fn install_program(
+        &self, pass: usize, shape: super::prompt::ProgramShape, mask: u32,
+        recorded: &gpu::program::RecordedProgram<'_>,
+        slot: &modelos_core::model::program::SlotLease<'_, 'a>,
+    ) -> Result<&modelos_core::model::program::InstalledProgram<'a>> {
+        let template = self.layout.templates[pass];
+        let programs = &mut *self.cpu(self.layout.programs).as_mut_ptr()
+            .cast::<Option<(super::prompt::ProgramShape, modelos_core::model::program::InstalledProgram<'a>)>>()
+            .add(pass);
+        *programs = None;
+        let bytes = self.cpu(template[1]);
+        let storage = gpu::program::TemplateStorage {
+            descriptors: self.cpu(template[0]),
+            push_words: core::slice::from_raw_parts_mut(bytes.as_mut_ptr().cast(), bytes.len() / 4),
+            relocations: &mut [],
+        };
+        let key = modelos_core::model::graph::TemplateKey {
+            image: self.host.mapping_at(self.host.address()).unwrap().object(),
+            shape: crate::flash::arch::EXECUTION_CLASS, pass: None, mask,
+        };
+        let program = modelos_core::model::program::install(key, recorded, &[], storage, slot)
+            .map_err(|_| Error::Capacity)?;
+        Ok(&programs.insert((shape, program)).1)
+    }
+    /// Borrow the charged writable commands while holding their slot lease.
+    /// # Safety
+    /// The preceding GPU reader fenced and its prepared submission cleared.
+    /// No other Storage borrows these aliases; all mappings stay retained.
     pub(super) unsafe fn program_storage(
         &self,
-        pass: usize,
         template: &modelos_core::gpu::program::Storage<'_>,
     ) -> Result<modelos_core::gpu::program::Storage<'a>> {
-        let commands = *self.layout.commands.get(pass).ok_or(Error::Invalid)?;
-        if commands.iter().any(|span| span.bytes == 0) {
-            return Err(Error::Invalid);
-        }
+        let commands = self.layout.commands;
         let descriptors = self.cpu(commands[0]);
         let push = self.cpu(commands[1]);
         let signal = self.cpu(commands[2]);
-        descriptors.fill(0);
-        push.fill(0);
         signal.fill(0);
         Ok(modelos_core::gpu::program::Storage {
             descriptors: range(self.host, commands[0])?,
