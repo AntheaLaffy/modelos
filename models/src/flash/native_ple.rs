@@ -2,11 +2,6 @@
 //! Original native PLE parameter data. Source I/O, layer-0 residual writes,
 //! per-row history snapshots and state Commit remain with the round owner.
 //! The per-row history chain runs over caller-retained mapped operands.
-use super::{
-    arch::{b, segment},
-    vocabulary as V,
-};
-use modelos_core::model::graph::{Operand, Term, Writer};
 
 pub const NORM_KEY: &str = "17weighted_rms_normILi1024EEEvPKfS4_Pfif";
 pub const GATE_KEY: &str = "11gate_kernelEPKfS3_Pff";
@@ -340,50 +335,5 @@ pub mod decode_ple_buffer {
     pub const SNAPSHOTS: u32 = 8;
 }
 pub fn decode_ple(model: &Model<'_>, out: &mut [u8]) -> modelos_core::Result<usize> {
-    use decode_ple_buffer::*;
-    let g = model.geometry();
-    let d = g.n.checked_mul(g.hc).ok_or(modelos_core::Error::Capacity)?;
-    let history = d.checked_mul(9).ok_or(modelos_core::Error::Capacity)?;
-    let mut w = Writer::<4, 9, 2, 256>::new([g.n, d, g.hc, history]);
-    let one = Term::constant(1);
-    for (index, name, rows, columns) in [
-        (INPUT, "ple_input", Term::rows(), 0),
-        (KEY, "ple_key", Term::rows(), 1),
-        (VALUE, "ple_value", Term::rows(), 0),
-        (KEY_NORM, "ple_key_norm", one, 1),
-        (NORMALIZED, "ple_normalized", one, 1),
-        (GATE, "ple_gate", one, 2),
-        (GATED, "ple_gated", one, 1),
-        (CONV, "ple_conv", one, 1),
-        (SNAPSHOTS, "ple_history_snapshots", Term::rows(), 3),
-    ] {
-        w.buffer(index, name, 4, [rows, Term::fact(columns), one])?;
-    }
-
-    for (op, segment, operands) in [
-        (
-            "mapped_i32",
-            segment::ATTENTION,
-            &[Operand::live(V::PLE_INPUT), b(INPUT)] as &[_],
-        ),
-        (
-            "native_ple",
-            segment::ATTENTION,
-            &[
-                b(INPUT),
-                Operand::live(V::NATIVE_RESIDUAL),
-                b(KEY),
-                b(VALUE),
-                b(KEY_NORM),
-                b(NORMALIZED),
-                b(GATE),
-                b(GATED),
-                b(CONV),
-                b(SNAPSHOTS),
-            ],
-        ),
-    ] {
-        w.once(op, 1, segment, operands)?;
-    }
-    w.finish(out)
+    super::arch::graph_bytes(model, 7 + model.geometry().layers * 5, out)
 }

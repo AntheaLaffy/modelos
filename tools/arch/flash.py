@@ -266,6 +266,69 @@ def native(g, layer, kind, pooled, block=4, head=None):
                                   for op, ports in operations], names)
 
 
+def native_ffn(g, layer):
+    b, c, l = buffer, scalar, live
+    n, hc, lr, ff = (g[k] for k in ('n', 'hc', 'lr', 'ff'))
+    rows = [('ffn_low', lr, 4), ('ffn_scales', hc, 4), ('ffn_injection', hc, 4),
+            ('ffn_mixed', n, 4), ('ffn_partials', hc * (2 * (lr + hc) + 1), 4),
+            ('router_logits', g['experts'], 4), ('route_ids', g['top_k'], 4),
+            ('route_weights', g['top_k'], 4), ('shared_q81', n // 32, 36),
+            ('shared_gate', ff, 4), ('shared_up', ff, 4), ('shared_hidden_q81', ff // 32, 36),
+            ('shared', n, 4), ('shared_scalar', 1, 4), ('expert_q81', n // 32, 36),
+            ('combined', n, 4)]
+    operations = [
+        ('native_hc', 1, [c(1), c(1), l(49), *map(b, range(5)), l(50), l(51)]),
+        ('native_mmvf', 1, [b(3), b(5), c(27), c(0)]),
+        ('native_router', 1, [b(5), b(6), b(7)]),
+        ('resident_plan', 1, [b(6)]), ('route_readback', 1, [b(6), l(6)]),
+        ('join', 9, [c(0), l(6), l(8), l(9), c(g['top_k']), c(g['experts'])]),
+        ('native_expert_input', 2, [b(3)]), ('native_quantize', 2, [b(3), b(8), c(n)]),
+        ('native_mmvq', 2, [b(8), c(0), b(9), c(29), c(0)]),
+        ('native_mmvq', 2, [b(8), c(0), b(10), c(30), c(0)]),
+        ('native_shared_swiglu', 2, [b(9), b(10), b(11)]),
+        ('native_mmvq', 2, [b(11), c(0), b(12), c(31), c(0)]),
+        ('native_mmvf', 2, [b(3), b(13), c(28), c(0)]),
+        ('native_shared_scale', 2, [b(13), b(12)]),
+        ('native_expert_quantize', 2, [b(3), b(14), c(n)]),
+        ('expert_groups', 7, [l(0), l(8), l(9)]),
+        ('native_combine', 3, [l(4), b(7), b(12), b(15)])]
+    if layer == 0 or layer + 1 == g['layers']:
+        operations += [('native_hc_write', 3, [l(49), b(15), b(2)])]
+    return encode([], [(name, size, [ROWS, constant(width), ONE]) for name, width, size in rows],
+                  [(op, layer, layer, 0, 0, segment, ports) for op, segment, ports in operations])
+
+
+def attention_read(g, layer):
+    rows = [('attn_low', g['lr']), ('attn_scales', g['hc']), ('attn_injection', g['hc']),
+            ('attn_mixed', g['n']), ('attn_partials', g['hc'] * (2 * (g['lr'] + g['hc']) + 1))]
+    ports = [scalar(0), scalar(int(layer > 1)), live(49), *map(buffer, range(5))]
+    if layer > 1:
+        ports += [live(50), live(51)]
+    return encode([], [(name, 4, [ROWS, constant(width), ONE]) for name, width in rows],
+                  [('native_hc', layer, layer, 0, 0, 0, ports)])
+
+
+def ple(g):
+    rows = [('ple_input', ROWS, 0), ('ple_key', ROWS, 1), ('ple_value', ROWS, 0),
+            ('ple_key_norm', ONE, 1), ('ple_normalized', ONE, 1), ('ple_gate', ONE, 2),
+            ('ple_gated', ONE, 1), ('ple_conv', ONE, 1), ('ple_history_snapshots', ROWS, 3)]
+    wide = g['n'] * g['hc']
+    return encode([g['n'], wide, g['hc'], wide * 9],
+                  [(name, 4, [count, fact(width), ONE]) for name, count, width in rows],
+                  [('mapped_i32', 1, 1, 0, 0, 0, [live(1), buffer(0)]),
+                   ('native_ple', 1, 1, 0, 0, 0, [buffer(0), live(49), *map(buffer, range(1, 9))])])
+
+
+def commit(g):
+    operations = [('mapped_i32', 0, [live(62), live(63)])]
+    for layer in range(g['layers']):
+        qsa = layer % g['attention_interval'] == g['attention_interval'] - 1
+        op, ports = ('native_qsa_commit', [63, 68, 69]) if qsa else ('native_gdn_commit', [63, 64, 65, 66, 67])
+        operations.append((op, layer, list(map(live, ports))))
+    operations.append(('native_ple_commit', g['layers'] - 1, [live(63), live(70)]))
+    return encode([], [], [(op, layer, layer, 0, 0, 13, ports) for op, layer, ports in operations])
+
+
 def records(geometry, pooled, *, block=4, head=None):
     graphs = [prompt(geometry, pooled),
               *(draft(geometry, per_stream, cache)
@@ -277,7 +340,9 @@ def records(geometry, pooled, *, block=4, head=None):
         graphs += [b'' if qsa else native(geometry, layer, kind, pooled)
                    for kind in ('gdn', 'gdn-keep')]
         graphs += [native(geometry, layer, 'qsa', pooled, block) if qsa else b'']
-    return graphs
+    graphs += [native_ffn(geometry, layer) for layer in range(geometry['layers'])]
+    graphs += [attention_read(geometry, layer) for layer in range(geometry['layers'])]
+    return graphs + [ple(geometry), commit(geometry)]
 
 
 def from_weights(data, pooled, block):

@@ -27,7 +27,11 @@ its rows, requests and outputs through `Graph::with_facts`.
 same MOSARC01 format. The Image builder writes the records into its directory:
 prompt at index 0, the two hidden-normalization E-9 forms (prefix/full) at 1–4,
 native prelude at 5, head at 6, then three records per layer (GDN without/with
-solo Commit, QSA). An inapplicable attention form has no record bytes. Native
+solo Commit, QSA). After the attention records come one FFN record per layer,
+one attention-HC record per layer, then PLE and accepted-prefix Commit. Thus
+FFN starts at `7 + 3 * layers`, HC at `7 + 4 * layers`, PLE at
+`7 + 5 * layers`, and Commit follows PLE. An inapplicable attention form has
+no record bytes. Native
 prelude replaces its row-capacity fact; E-9 replaces its capacity, quantized
 extent, stream count and unit-count facts. Its topology remains in the Image.
 

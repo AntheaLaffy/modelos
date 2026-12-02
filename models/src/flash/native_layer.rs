@@ -2,9 +2,9 @@
 //! Native layer data assembled by the OS graph writer; no execution walker.
 use super::vocabulary as V;
 use super::arch::*;
-use modelos_core::{Error, Result};
-use modelos_core::model::graph::{Operand, Term};
-use super::{native_ffn::{decode_ffn, decode_ffn_buffer}, Model};
+use modelos_core::Result;
+use modelos_core::model::graph::Operand;
+use super::Model;
 use modelos_core::model::graph::{Graph, Writer};
 
 /// Arena buffer ids needed by the existing owner after recording. Recurrent
@@ -31,7 +31,7 @@ pub fn decode_layer(
 ) -> Result<(usize, NativeLayerBuffers)> {
     let mut writer = Writer::<0, 48, 40, 2048>::new([]);
     let mut bytes = [0; GRAPH_BYTES];
-    let n = attention_read(model, layer, &mut bytes)?;
+    let n = graph_bytes(model, 7 + model.geometry().layers * 4 + layer, &mut bytes)?;
     let mut hc = [Operand::default(); 5];
     writer.append(&Graph::parse(&bytes[..n])?, &[], &mut hc)?;
     let qsa = model.geometry().is_qsa(layer);
@@ -51,7 +51,7 @@ pub fn decode_layer(
     } else {
         decode_gdn_buffer::OUTPUT
     } as usize];
-    let n = decode_ffn(model, layer, &mut bytes)?;
+    let n = graph_bytes(model, 7 + model.geometry().layers * 3 + layer, &mut bytes)?;
     let mut ffn = [Operand::default(); 16];
     writer.append(
         &Graph::parse(&bytes[..n])?,
@@ -61,13 +61,12 @@ pub fn decode_layer(
         ],
         &mut ffn,
     )?;
-    use decode_ffn_buffer as F;
     let buffers = NativeLayerBuffers {
-        combined: ffn[F::COMBINED as usize].index,
-        injection: ffn[F::INJECTION as usize].index,
-        expert_q81: ffn[F::EXPERT_Q81 as usize].index,
-        route_ids: ffn[F::IDS as usize].index,
-        route_weights: ffn[F::WEIGHTS as usize].index,
+        combined: ffn[15].index,
+        injection: ffn[2].index,
+        expert_q81: ffn[14].index,
+        route_ids: ffn[6].index,
+        route_weights: ffn[7].index,
         gdn_commit: if qsa {
             None
         } else {
@@ -94,47 +93,3 @@ pub fn decode_layer(
 #[cfg(test)]
 #[path = "native_layer_tests.rs"]
 mod tests;
-
-fn attention_read(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
-    let g = model.geometry();
-    let scratch =
-        g.lr.checked_add(g.hc)
-            .and_then(|v| v.checked_mul(2))
-            .and_then(|v| v.checked_add(1))
-            .and_then(|v| v.checked_mul(g.hc))
-            .ok_or(Error::Capacity)?;
-    let mut w = Writer::<0, 5, 1, 128>::new([]);
-    for (i, name, columns) in [
-        (0, "attn_low", g.lr),
-        (1, "attn_scales", g.hc),
-        (2, "attn_injection", g.hc),
-        (3, "attn_mixed", g.n),
-        (4, "attn_partials", scratch),
-    ] {
-        w.buffer(
-            i,
-            name,
-            4,
-            [Term::rows(), Term::constant(columns), Term::constant(1)],
-        )?;
-    }
-    let args = [
-        c(0),
-        c(u32::from(layer > 1)),
-        Operand::live(V::NATIVE_RESIDUAL),
-        b(0),
-        b(1),
-        b(2),
-        b(3),
-        b(4),
-        Operand::live(V::NATIVE_BLOCK_OUTPUT),
-        Operand::live(V::NATIVE_INJECTION),
-    ];
-    w.once(
-        "native_hc",
-        layer,
-        segment::ATTENTION,
-        &args[..if layer > 1 { 10 } else { 8 }],
-    )?;
-    w.finish(out)
-}

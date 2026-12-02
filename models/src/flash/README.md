@@ -5,7 +5,7 @@ records. Program builders lower original embedding, PLE, HC, GDN, QSA, Rows
 and Expert operations into the shared GPU recorder. H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
 
-Prompt, E-9 and native prelude/attention/head graphs are immutable Image
+Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutable Image
 directory records produced by `tools/arch/flash.py`. Activation borrows the
 prompt graph; E-9 binds capacity and unit-count facts to its recorded template.
 Native fragments retain their declared layer and ports when the common Writer

@@ -251,7 +251,7 @@ pub fn decode_head(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
 
 /// Copy a declared fragment into the caller's charged assembly storage.
 /// Native layer/front assembly uses the common graph Writer's port binding.
-fn graph_bytes(model: &Model<'_>, index: u32, out: &mut [u8]) -> Result<usize> {
+pub(super) fn graph_bytes(model: &Model<'_>, index: u32, out: &mut [u8]) -> Result<usize> {
     let graph = model.architecture(index)?;
     let destination = out.get_mut(..graph.len()).ok_or(Error::Capacity)?;
     destination.copy_from_slice(graph);

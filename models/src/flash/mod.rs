@@ -8,7 +8,6 @@ pub use prompt::{Prompt, PromptEntry, PromptMmq, PromptModule, PromptNativeMmvq}
 /// Original accepted-prefix state Commit argument data.
 pub mod native_commit;
 /// One native FFN graph, with the route/Join/exchange split points.
-pub mod native_ffn;
 /// The native decode layer graph assembled by the OS graph writer.
 pub mod native_layer;
 /// Original resident MTP FFN as graph data.
