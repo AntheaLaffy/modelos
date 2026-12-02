@@ -2119,16 +2119,23 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         nodes: &mut [Node<'static>],
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<usize> {
-        if self.composed_for(batch, self.planned)? {
-            return self.prepare_prompt(batch, serial, nodes, checkout);
+        // A refusal names its site and code in the log ring, once.
+        let site = |site: u64| {
+            move |error: Error| {
+                note(b"ROLE_FLASH_PREPARE site=", &[(b"", site), (b" code=", error as u64)]);
+                error
+            }
+        };
+        if self.composed_for(batch, self.planned).map_err(site(1))? {
+            return self.prepare_prompt(batch, serial, nodes, checkout).map_err(site(2));
         }
-        if let Some(plan) = self.native_window_plan(batch)? {
-            return self.prepare_native_plan(plan, batch, serial, nodes);
+        if let Some(plan) = self.native_window_plan(batch).map_err(site(3))? {
+            return self.prepare_native_plan(plan, batch, serial, nodes).map_err(site(4));
         }
-        if let Some(plan) = self.native_batch_plan(batch)? {
-            return self.prepare_native_batch(plan, batch, serial, nodes);
+        if let Some(plan) = self.native_batch_plan(batch).map_err(site(5))? {
+            return self.prepare_native_batch(plan, batch, serial, nodes).map_err(site(6));
         }
-        self.prepare_template(batch, serial, nodes)
+        self.prepare_template(batch, serial, nodes).map_err(site(7))
     }
     fn round_open(&self) -> bool {
         self.native.is_some()
