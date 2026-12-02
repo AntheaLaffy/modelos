@@ -172,7 +172,6 @@ pub struct Written {
     pub physical_rows: u32,
     pub prompt: Option<prompt_tables::Plan>,
     pub initial_count: u32,
-    pub bytes: u64,
     verification: bool,
     requests: u32,
     causal: bool,
@@ -392,14 +391,11 @@ impl Round<'_> {
             }
         }
         put(out, span(Field::Expert), 0, rows as u32);
-        let zero = span(Field::Zeros);
-        out[zero.offset as usize..(zero.offset + zero.bytes) as usize].fill(0);
         Ok(Written {
             summary,
             physical_rows: rows as u32,
             prompt: gdn,
             initial_count,
-            bytes: l.base + base.bytes,
             verification: verifying,
             requests: live as u32,
             causal: parallel || verifying || drafting,
@@ -542,7 +538,6 @@ impl<'a> Port<'a> {
             chunk,
         };
         let written = round.write(&self.layout, out, verification, draft)?;
-        out[written.bytes as usize..].fill(0);
         let bound = written.bind(&self.layout, out, self.destination)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         Ok(bound)
