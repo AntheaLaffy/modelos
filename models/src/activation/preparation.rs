@@ -44,16 +44,12 @@ pub struct Preparation<'a, G: Copy + Eq> {
 /// Regions simultaneously owned by a prepared Program and its CPU peers.
 pub(crate) struct StepStorage {
     pub flags: usize,
-    pub commands: usize,
-    pub command_words: usize,
-    pub release: usize,
-    pub operands: usize,
     pub nodes: usize,
     pub frame: usize,
     pub bytes: usize,
 }
 impl StepStorage {
-    pub(crate) fn new<T>(nodes: usize, flags: usize, copies: usize) -> Result<Self> {
+    pub(crate) fn new<T>(nodes: usize, flags: usize) -> Result<Self> {
         fn add(at: &mut usize, bytes: usize, alignment: usize) -> Result<usize> {
             let start = (*at + alignment - 1) & !(alignment - 1);
             *at = start + bytes;
@@ -61,14 +57,6 @@ impl StepStorage {
         }
         let mut at = Timing::BYTES as usize;
         let flag_at = add(&mut at, flags * 4, 4)?;
-        let words = if copies == 0 {
-            0
-        } else {
-            gpu::dma::batch_words(copies).map_err(retention_error)?
-        };
-        let commands = add(&mut at, words * 4, 8)?;
-        let release = add(&mut at, if copies == 0 { 0 } else { 4 }, 4)?;
-        let operands = add(&mut at, (copies + usize::from(copies != 0)) * core::mem::size_of::<CopyOperands>(), 8)?;
         let node_at = add(
             &mut at,
             nodes * core::mem::size_of::<modelos_core::step::Node>(),
@@ -78,10 +66,6 @@ impl StepStorage {
         let bytes = add(&mut at, 0, 8)?;
         Ok(Self {
             flags: flag_at,
-            commands,
-            command_words: words,
-            release,
-            operands,
             nodes: node_at,
             frame,
             bytes,

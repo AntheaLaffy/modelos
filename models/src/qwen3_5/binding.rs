@@ -70,7 +70,7 @@ pub struct Layer<'a> {
 }
 pub struct Model<'a> {
     schema: Schema<'a>,
-    pub(super) binding: NativeBinding<'a>,
+    pub(crate) binding: NativeBinding<'a>,
     compiled: Option<super::specialization::Table<'a>>,
     graph: modelos_core::model::graph::Graph<'a>,
 }

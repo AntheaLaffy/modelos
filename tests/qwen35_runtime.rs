@@ -79,14 +79,7 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
         .unwrap();
     assert!(preparation.is_some());
     if let Some(layout) = preparation {
-        assert_eq!(
-            layout.worker_copy_max,
-            if expected_state.has_mtp() {
-                2 * expected_state.layer_counts()[0] as usize + 2
-            } else {
-                0
-            }
-        );
+        assert_eq!(layout.worker_copy_max, 0);
     }
     let graph = model
         .execution_graph(shape)

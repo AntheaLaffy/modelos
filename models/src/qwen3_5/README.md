@@ -430,3 +430,10 @@ three following copies (signal 776) but not root 1 (777, kernel ordinals
 18–41). Remove the explicit trace enable, tail reservation and extra staging
 word before reporting serving performance. Original GPU kernel bodies and
 primary completion/Version handling are unchanged.
+
+MTP accepted-state promotion uses the Image's original BF16 index-select,
+including raw 16-bit halves of FP32 recurrent state. Logical columns and
+physical recurrent slots have separate Step indices because their layout
+is different. The retained GPU Program also selects the preceding draft's
+last hidden row. CPU acceptance and metadata staging remain in the shared
+Qwen execution peer; no worker COPY channel is reserved for this path.

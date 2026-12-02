@@ -93,16 +93,8 @@ impl<'a> Model<'a> {
             return Ok(None);
         }
         let batch = self.facts().batch;
-        let copies = if mtp {
-            2 * state::Layout::for_tokens(self.schema(), 1)
-                .map_err(invalid)?
-                .layer_counts()[0] as usize
-                + 2
-        } else {
-            0
-        };
-        let extra = crate::qwen3::execution::mtp::MtpFrame::layout(mtp, batch as usize, copies)?.bytes;
-        let mut layout = crate::qwen3::execution::activation::preparation_layout(
+        let extra = crate::qwen3::execution::mtp::MtpFrame::layout(mtp, batch as usize)?.bytes;
+        let layout = crate::qwen3::execution::activation::preparation_layout(
             if mtp {
                 self.mtp_program_staging_layout_for_bank(bank)
             } else {
@@ -110,10 +102,9 @@ impl<'a> Model<'a> {
             }
             .map_err(invalid)?,
             state.metadata_bytes,
-            batch * if mtp { 3 } else { 1 },
+            batch * if mtp { 5 } else { 1 },
             extra as u64,
         )?;
-        layout.worker_copy_max = copies;
         Ok(Some(layout))
     }
     /// Write the layer table into the owner's argument frame. Returns the

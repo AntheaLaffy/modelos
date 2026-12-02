@@ -196,61 +196,6 @@ impl Layout {
     pub fn cell_bytes(&self) -> [u64; 2] {
         [self.conv_cell, self.recurrent_cell]
     }
-    /// Select the accepted temporal prefix before Memory publishes Commit.
-    /// The caller holds these exact Request leases and the completed window's
-    /// state until the copies fence. This builds copies only; it publishes no
-    /// Version and does not make a rejected suffix reusable.
-    pub fn promote_mtp(
-        &self,
-        schema: &Schema<'_>,
-        state: MappedRange<'_>,
-        keeps: &[(u32, u32)],
-        mut emit: impl FnMut(super::commands::Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        use super::commands::Command;
-        for &(lease, keep) in keeps {
-            if keep == 1 {
-                continue;
-            }
-            let slot = self.canonical_slot(lease);
-            for layer in 0..schema.layers()? {
-                if schema.layer(layer)? != Layer::GatedDelta {
-                    continue;
-                }
-                let (conv, recurrent) = self.gdn(schema, layer, state)?;
-                let history = self.convolution_histories(schema, layer, state)?;
-                for (source, destination, bytes) in [
-                    (
-                        history.address()
-                            + (slot as u64 * self.columns as u64 + keep as u64 - 1)
-                                * self.conv_cell,
-                        conv.address() + slot as u64 * self.conv_cell,
-                        self.conv_cell,
-                    ),
-                    (
-                        recurrent.address()
-                            + self.recurrent_slot(lease, keep - 1) as u64 * self.recurrent_cell,
-                        recurrent.address() + slot as u64 * self.recurrent_cell,
-                        self.recurrent_cell,
-                    ),
-                ] {
-                    emit(Command::Copy {
-                        source,
-                        destination,
-                        bytes: bytes as u32,
-                    })?;
-                }
-            }
-            let source = self.mtp_hidden(state, lease, keep - 1)?;
-            let target = self.mtp_hidden(state, lease, 0)?;
-            emit(Command::Copy {
-                source: source.address(),
-                destination: target.address(),
-                bytes: self.hidden_row as u32,
-            })?;
-        }
-        Ok(())
-    }
     pub fn kv_row_bytes(&self) -> u64 {
         self.kv_row
     }
@@ -326,5 +271,42 @@ impl Layout {
         let slot = self.canonical_slot(lease);
         let index = (slot as u64 * self.columns as u64) + column as u64;
         state.sub(self.hidden_offset + index * self.hidden_row, self.hidden_row)
+    }
+}
+impl super::Model<'_> {
+    /// The Program selects the accepted convolution, recurrent and true-hidden
+    /// columns with the original PyTorch BF16 index-select. Recurrent state
+    /// is copied as raw pairs of 16-bit storage words, preserving its FP32 bits.
+    /// `indices` contains the zero-based column and the physical recurrent slot;
+    /// the declared peer publishes both before the GPU acquires its release.
+    pub fn promote_mtp(
+        &self,
+        layout: Layout,
+        state: MappedRange<'_>,
+        lease: u32,
+        indices: [MappedRange<'_>; 2],
+        mut sink: impl FnMut(super::commands::Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let spec = self.compiled()?.unique(super::Op::Embedding)?;
+        let recipe = self.schema().recipe()?;
+        let mut select = |source: MappedRange<'_>, destination: MappedRange<'_>, rows, index| {
+            let columns = (destination.bytes() / 2) as u32;
+            super::tensor::embedding(&recipe, spec.program, 1, columns, rows,
+                columns.div_ceil(128).min(spec.launch_witness().0[0]), indices[index], source, destination, &mut sink)
+        };
+        let slot = layout.canonical_slot(lease);
+        for layer in 0..self.schema().layers()? {
+            if self.schema().layer(layer)? != Layer::GatedDelta { continue; }
+            let (conv, recurrent) = layout.gdn(self.schema(), layer, state)?;
+            let history = layout.convolution_histories(self.schema(), layer, state)?;
+            select(history.sub(u64::from(slot * layout.columns) * layout.conv_cell,
+                    u64::from(layout.columns) * layout.conv_cell)?,
+                conv.sub(u64::from(slot) * layout.conv_cell, layout.conv_cell)?, layout.columns, 0)?;
+            select(recurrent, recurrent.sub(u64::from(slot) * layout.recurrent_cell, layout.recurrent_cell)?,
+                layout.recurrent_slots, 1)?;
+        }
+        let hidden = layout.mtp_hidden(state, lease, 0)?;
+        select(state.sub(hidden.address() - state.address(), u64::from(layout.columns) * layout.hidden_row)?,
+            hidden, layout.columns, 0)
     }
 }

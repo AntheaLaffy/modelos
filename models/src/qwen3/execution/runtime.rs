@@ -97,11 +97,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             self.cpu
                 .as_mut()
                 .map(|cpu| cpu as &mut dyn modelos_core::Device),
-            native
-                .compiler
-                .mtp_worker
-                .and_then(|worker| unsafe { worker.copy() })
-                .map(|copy| copy as &mut dyn modelos_core::Device),
+            None,
         )
     }
     fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
@@ -325,10 +321,10 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             modelos_core::engine::policy::batch::BatchIntent<'_>,
             os_model::program::SlotLease<'a, 'a>,
         ),
-        checkout_worker_copy: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
+        _checkout_worker_copy: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
         self.native_mut()
-            .prepare_program_step(phase, batch, id, plan, checkout_worker_copy)
+            .prepare_program_step(phase, batch, id, plan)
     }
     fn prepare(
         &mut self,

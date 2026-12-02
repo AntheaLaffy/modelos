@@ -34,7 +34,7 @@ pub(crate) fn preparation_layout(
     output_rows: u32,
     extra_bytes: u64,
 ) -> Result<PreparationLayout> {
-    let extra_bytes = extra_bytes.max(crate::activation::preparation::StepStorage::new::<()>(1, 0, 0)?.bytes as u64);
+    let extra_bytes = extra_bytes.max(crate::activation::preparation::StepStorage::new::<()>(1, 0)?.bytes as u64);
     let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
     let push_words = u64::try_from(staging.push_words).map_err(|_| Error::Capacity)?;
     let push = push_words * 4;

@@ -257,12 +257,11 @@ impl<'a> Native<'a> {
             modelos_core::engine::policy::batch::BatchIntent<'_>,
             modelos_core::model::program::SlotLease<'a, 'a>,
         ),
-        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
         let preparation = self.compiler.stable_preparation;
         let (intent, slot) = plan;
         if self.compiler.model.hybrid() {
-            return self.prepare_hybrid_program(phase, batch, id, (intent, slot), checkout);
+            return self.prepare_hybrid_program(phase, batch, id, (intent, slot));
         }
         let rounds = self.compiler.automatic.ok_or(Error::State)?;
         let output_range = slot.storage().readback;
@@ -313,7 +312,7 @@ impl<'a> Native<'a> {
             destination: upload.destination.address(),
             bytes: upload.bytes,
         };
-        let step_layout = crate::activation::preparation::StepStorage::new::<()>(1, 0, 0)?;
+        let step_layout = crate::activation::preparation::StepStorage::new::<()>(1, 0)?;
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
         let bound = unsafe {
             preparation.bind_program(program, slot, &[metadata], &self.compiler.storage, &[])
