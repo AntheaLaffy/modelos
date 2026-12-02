@@ -21542,7 +21542,6 @@
         "/workspaces/modelos/jobs/coordinator-b-activation-qwen-beside-flash-r1/activation-cost.json",
         "/workspaces/modelos/jobs/coordinator-b-activation-flash-alone-r2/activation-cost.json"
       ],
-      "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
       "values": {
         "activation_to_ready_ms": [
@@ -21889,7 +21888,7 @@
           }
         ]
       },
-      "superseded_by": "coordinator-b-20261110-result5-table-r2"
+      "related_measurement": "coordinator-b-20261110-result5-table-r2"
     },
     {
       "id": "coordinator-b-20261110-result5-vllm-level2-nvme",

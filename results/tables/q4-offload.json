@@ -10438,7 +10438,6 @@
         "/workspaces/modelos/jobs/coordinator-b-result1-strata-r4/profile.json",
         "/workspaces/modelos/jobs/coordinator-b-result1-strata-r4/profile-start.json"
       ],
-      "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
       "values": {
         "complete": "10/10",
@@ -10538,7 +10537,7 @@
           32.16
         ]
       },
-      "superseded_by": "coordinator-b-20261110-result1-modelos-native-only-strata"
+      "related_measurement": "coordinator-b-20261110-result1-modelos-native-only-strata"
     },
     {
       "id": "coordinator-b-20261110-result1-modelos-frequency",
@@ -10841,7 +10840,6 @@
         "/workspaces/modelos/jobs/coordinator-b-result1-static-r4/profile.json",
         "/workspaces/modelos/jobs/coordinator-b-result1-static-r4/profile-start.json"
       ],
-      "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
       "values": {
         "complete": "10/10",
@@ -10941,7 +10939,7 @@
           34.94
         ]
       },
-      "superseded_by": "coordinator-b-20261110-result1-modelos-native-only-static"
+      "related_measurement": "coordinator-b-20261110-result1-modelos-native-only-static"
     },
     {
       "id": "coordinator-b-20261110-result1-linux-strata-vllm",
@@ -11102,7 +11100,6 @@
         "/workspaces/modelos/jobs/coordinator-b-result1-strata-r6/profile-start.json",
         "/workspaces/modelos/jobs/coordinator-b-result1-strata-r6/guest/eval-boot.log"
       ],
-      "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
       "values": {
         "complete": "10/10",
@@ -11204,7 +11201,7 @@
         "expert_pool_bytes": 24282923008,
         "owner_vram_bytes": 33759952896
       },
-      "superseded_by": "coordinator-b-20261110-result1-modelos-two-channels-strata"
+      "related_measurement": "coordinator-b-20261110-result1-modelos-two-channels-strata"
     },
     {
       "id": "coordinator-b-20261110-result1-modelos-native-only-static",
@@ -11240,7 +11237,6 @@
         "/workspaces/modelos/jobs/coordinator-b-result1-static-r6/profile-start.json",
         "/workspaces/modelos/jobs/coordinator-b-result1-static-r6/guest/eval-boot.log"
       ],
-      "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
       "values": {
         "complete": "10/10",
@@ -11342,7 +11338,7 @@
         "expert_pool_bytes": 24282923008,
         "owner_vram_bytes": 33759952896
       },
-      "superseded_by": "coordinator-b-20261110-result1-modelos-two-channels-static"
+      "related_measurement": "coordinator-b-20261110-result1-modelos-two-channels-static"
     },
     {
       "id": "coordinator-b-20261110-result1-modelos-two-channels-strata",

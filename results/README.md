@@ -9,7 +9,7 @@ boundaries; each rate is recorded with its own setup.
 |---|---|
 | [historical.jsonl](historical.jsonl) | 10,624 numeric report rows at `ef8171b`: every numeric Markdown table/prose row in 378 project reports/guides; exact source line and all numeric tokens |
 | [artifacts.jsonl](artifacts.jsonl) | 2,403 retained JSON artifacts: canonical/original path, every numeric leaf covered, and direct metadata pointers where present |
-| [reports.json](reports.json) | Per-report table boundary/provenance fields, source snapshot/content commit, status and explicit missing fields |
+| [reports.json](reports.json) | Per-report table boundary/provenance fields, source snapshot/content commit and explicit missing fields |
 | [index.jsonl](index.jsonl) | Append-only lane measurements going forward; initially empty |
 | [dispositions.json](dispositions.json) | Setup and output conditions recorded beside groups of runs (old evaluation setup, numerical-check result, output token diversity); every run stays in the tables |
 | [archive](archive/README.md) | Retained test/audit/kernel/L2/kexec records, including FAIL/not_run |
@@ -67,7 +67,7 @@ error, actual vCPU/I/O placement, environment/model/image paths and producer com
 token failures and literal qualification status where required. All final rows
 need the shared launcher and quiet-host receipts. Record a later
 measurement under its own **result id** and condition in `setup`; preserve the
-original number. Existing `superseded_by` links identify related result ids. Another lane's
+original number. Use `related_measurement` for links to other result ids. Another lane's
 row keeps its failed stream, changed setup or missing raw artifact as recorded. Large data
 stays outside Git, with durable locations and producer commits in the row.
 

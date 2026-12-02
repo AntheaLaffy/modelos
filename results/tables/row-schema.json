@@ -11,18 +11,10 @@
     "command",
     "configuration",
     "raw_data",
-    "status",
     "setup",
     "values"
   ],
   "properties": {
-    "status": {
-      "enum": [
-        "current",
-        "superseded",
-        "void"
-      ]
-    },
     "setup": {
       "type": "string"
     },
@@ -41,10 +33,7 @@
     "values": {
       "type": "object"
     },
-    "void_reason": {
-      "type": "string"
-    },
-    "superseded_by": {
+    "related_measurement": {
       "type": "string"
     }
   }

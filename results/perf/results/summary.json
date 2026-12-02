@@ -31,8 +31,7 @@
         "--max_num_tokens",
         "8192"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T185155Z-trtllm",
@@ -65,8 +64,7 @@
         "--max_num_tokens",
         "8192"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T185222Z-vllm",
@@ -110,8 +108,7 @@
         "--profiler-config",
         "{\"profiler\": \"torch\", \"torch_profiler_dir\": \"/workspaces/traces/perf/20261101T185222Z-vllm/profile\"}"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T185515Z-trtllm",
@@ -144,8 +141,7 @@
         "--max_num_tokens",
         "8192"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T185548Z-l1",
@@ -165,8 +161,7 @@
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
       "command": null,
-      "qualification": "harness completed",
-      "eligible_for_serving_comparison": false
+      "qualification": "harness completed"
     },
     {
       "run": "20261101T185700Z-eager",
@@ -187,7 +182,6 @@
       },
       "command": null,
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": false,
       "metric_contract": "direct-ID reference",
       "energy_qualified": false
     },
@@ -231,8 +225,7 @@
         "--chunked-prefill-size",
         "8192"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T190054Z-vllm",
@@ -276,8 +269,7 @@
         "--profiler-config",
         "{\"profiler\": \"torch\", \"torch_profiler_dir\": \"/workspaces/traces/perf/20261101T190054Z-vllm/profile\"}"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T190433Z-megakernel",
@@ -298,8 +290,7 @@
         "nvidia-cuda-nvcc": "13.4.92"
       },
       "command": null,
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T190445Z-profile",
@@ -321,7 +312,6 @@
       },
       "command": null,
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": false,
       "metric_contract": "direct-ID reference",
       "energy_qualified": false
     },
@@ -366,8 +356,7 @@
         "--chunked-prefill-size",
         "8192"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T190642Z-vllm",
@@ -412,8 +401,7 @@
         "--profiler-config",
         "{\"profiler\": \"torch\", \"torch_profiler_dir\": \"/workspaces/traces/perf/20261101T190642Z-vllm/profile\"}"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T190839Z-ncu",
@@ -423,9 +411,7 @@
       "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
       "date_utc": "20261101T190839Z",
       "versions": null,
-      "command": null,
-      "qualification": "DRAM counters unqualified",
-      "eligible_for_serving_comparison": false
+      "command": null
     },
     {
       "run": "20261101T190848Z-trtllm",
@@ -459,8 +445,7 @@
         "--max_num_tokens",
         "8192"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T191019Z-megakernel",
@@ -481,8 +466,7 @@
         "nvidia-cuda-nvcc": "13.4.92"
       },
       "command": null,
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T191043Z-vllm",
@@ -527,8 +511,7 @@
         "--profiler-config",
         "{\"profiler\": \"torch\", \"torch_profiler_dir\": \"/workspaces/traces/perf/20261101T191043Z-vllm/profile\"}"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T191213Z-sglang",
@@ -571,8 +554,7 @@
         "--chunked-prefill-size",
         "8192"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T191359Z-megakernel",
@@ -594,7 +576,6 @@
       },
       "command": null,
       "qualification": "custom kernel numeric checks FAILED",
-      "eligible_for_serving_comparison": false,
       "fp32_golden_equal": false,
       "hf_bf16_equal": null,
       "metric_contract": "direct-ID reference",
@@ -644,7 +625,6 @@
         "{\"profiler\": \"torch\", \"torch_profiler_dir\": \"/workspaces/traces/perf/20261101T191732Z-vllm/profile\"}"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": false
     },
@@ -692,7 +672,6 @@
         "{\"profiler\": \"torch\", \"torch_profiler_dir\": \"/workspaces/traces/perf/20261101T192119Z-vllm/profile\"}"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -738,7 +717,6 @@
         "8192"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -750,9 +728,7 @@
       "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
       "date_utc": "20261101T192803Z",
       "versions": null,
-      "command": null,
-      "qualification": "DRAM counters unqualified",
-      "eligible_for_serving_comparison": false
+      "command": null
     },
     {
       "run": "20261101T192856Z-eager",
@@ -774,7 +750,6 @@
       },
       "command": null,
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": false,
       "metric_contract": "direct-ID reference",
       "energy_qualified": true
     },
@@ -822,7 +797,6 @@
         "{\"profiler\": \"torch\", \"torch_profiler_dir\": \"/workspaces/traces/perf/20261101T193025Z-vllm/profile\"}"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -858,8 +832,7 @@
         "--max_num_tokens",
         "8192"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T193353Z-sglang",
@@ -903,7 +876,6 @@
         "2048"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -916,8 +888,7 @@
       "date_utc": "20261101T193707Z",
       "versions": null,
       "command": null,
-      "qualification": "DRAM counters measured",
-      "eligible_for_serving_comparison": false
+      "qualification": "DRAM counters measured"
     },
     {
       "run": "20261101T193737Z-megakernel",
@@ -939,7 +910,6 @@
       },
       "command": null,
       "qualification": "custom kernel numeric checks FAILED",
-      "eligible_for_serving_comparison": false,
       "fp32_golden_equal": false,
       "hf_bf16_equal": false,
       "metric_contract": "direct-ID reference",
@@ -991,7 +961,6 @@
         "64"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -1030,8 +999,7 @@
         "2048",
         "--enable_chunked_prefill"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T194359Z-vllm",
@@ -1076,8 +1044,7 @@
         "--profiler-config",
         "{\"profiler\": \"torch\", \"torch_profiler_dir\": \"/workspaces/traces/perf/20261101T194359Z-vllm/profile\"}"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false,
+      "qualification": "attempt",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -1125,7 +1092,6 @@
         "triton"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -1171,7 +1137,6 @@
         "16384"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -1219,7 +1184,6 @@
         "{\"profiler\": \"torch\", \"torch_profiler_dir\": \"/workspaces/traces/perf/20261101T195307Z-vllm/profile\"}"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -1258,8 +1222,7 @@
         "2048",
         "--enable_chunked_prefill"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T200049Z-sglang",
@@ -1304,8 +1267,7 @@
         "--attention-backend",
         "triton"
       ],
-      "qualification": "harness completed",
-      "eligible_for_serving_comparison": true
+      "qualification": "harness completed"
     },
     {
       "run": "20261101T200411Z-trtllm",
@@ -1342,8 +1304,7 @@
         "2048",
         "--enable_chunked_prefill"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T201239Z-trtllm",
@@ -1380,8 +1341,7 @@
         "2048",
         "--enable_chunked_prefill"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T201705Z-trtllm",
@@ -1418,8 +1378,7 @@
         "2048",
         "--enable_chunked_prefill"
       ],
-      "qualification": "failed/superseded attempt",
-      "eligible_for_serving_comparison": false
+      "qualification": "attempt"
     },
     {
       "run": "20261101T203224Z-trtllm",
@@ -1457,7 +1416,6 @@
         "--enable_chunked_prefill"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -1497,7 +1455,6 @@
         "--enable_chunked_prefill"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -1537,7 +1494,6 @@
         "--enable_chunked_prefill"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true
     },
@@ -1585,7 +1541,6 @@
         "{\"profiler\": \"torch\", \"torch_profiler_dir\": \"/workspaces/traces/perf/20261101T205409Z-vllm/profile\"}"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true,
       "host_cpu_accounting": {
@@ -1643,7 +1598,6 @@
         "triton"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true,
       "host_cpu_accounting": {
@@ -1693,7 +1647,6 @@
         "--enable_chunked_prefill"
       ],
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": true,
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "energy_qualified": true,
       "host_cpu_accounting": {
@@ -1727,7 +1680,6 @@
       },
       "command": null,
       "qualification": "harness completed",
-      "eligible_for_serving_comparison": false,
       "metric_contract": "direct-ID reference",
       "energy_qualified": true,
       "host_cpu_accounting": {
@@ -1762,7 +1714,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -1815,7 +1766,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -1868,7 +1818,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -1921,7 +1870,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -1974,7 +1922,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2027,7 +1974,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2080,7 +2026,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2133,7 +2078,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2186,7 +2130,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2239,7 +2182,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2292,7 +2234,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2345,7 +2286,6 @@
         "flashinfer-python": "0.7.0.post1",
         "nvidia-cuda-runtime-cu12": "12.8.90"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2399,7 +2339,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2453,7 +2392,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2507,7 +2445,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2561,7 +2498,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -2615,7 +2551,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -2669,7 +2604,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -2723,7 +2657,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -2777,7 +2710,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -2831,7 +2763,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -2885,7 +2816,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -2939,7 +2869,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -2993,7 +2922,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3047,7 +2975,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3101,7 +3028,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3155,7 +3081,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3209,7 +3134,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3263,7 +3187,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -3317,7 +3240,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -3371,7 +3293,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -3425,7 +3346,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3479,7 +3399,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3533,7 +3452,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3587,7 +3505,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3641,7 +3558,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3695,7 +3611,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3749,7 +3664,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3803,7 +3717,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3857,7 +3770,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3911,7 +3823,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -3965,7 +3876,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4019,7 +3929,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4073,7 +3982,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -4127,7 +4035,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -4181,7 +4088,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -4235,7 +4141,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4289,7 +4194,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4343,7 +4247,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4397,7 +4300,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4451,7 +4353,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4505,7 +4406,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4559,7 +4459,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4613,7 +4512,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4667,7 +4565,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4721,7 +4618,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4775,7 +4671,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4829,7 +4724,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -4883,7 +4777,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -4937,7 +4830,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -4991,7 +4883,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -5045,7 +4936,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5099,7 +4989,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5153,7 +5042,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5207,7 +5095,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5261,7 +5148,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5315,7 +5201,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5369,7 +5254,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5423,7 +5307,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5477,7 +5360,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5531,7 +5413,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5585,7 +5466,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5639,7 +5519,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -5693,7 +5572,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -5747,7 +5625,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -5801,7 +5678,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -5855,7 +5731,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -5909,7 +5784,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -5963,7 +5837,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6017,7 +5890,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6071,7 +5943,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6125,7 +5996,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6179,7 +6049,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6233,7 +6102,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6287,7 +6155,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6341,7 +6208,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -6395,7 +6261,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -6449,7 +6314,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -6503,7 +6367,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6557,7 +6420,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6611,7 +6473,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6665,7 +6526,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6719,7 +6579,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6773,7 +6632,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6827,7 +6685,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6881,7 +6738,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6935,7 +6791,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -6989,7 +6844,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7043,7 +6897,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7097,7 +6950,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7151,7 +7003,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -7205,7 +7056,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -7259,7 +7109,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -7313,7 +7162,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -7367,7 +7215,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -7421,7 +7268,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -7475,7 +7321,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7529,7 +7374,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7583,7 +7427,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7637,7 +7480,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7691,7 +7533,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7745,7 +7586,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7799,7 +7639,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7853,7 +7692,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7907,7 +7745,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -7961,7 +7798,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8015,7 +7851,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8069,7 +7904,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8123,7 +7957,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -8177,7 +8010,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -8231,7 +8063,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -8285,7 +8116,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8339,7 +8169,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8393,7 +8222,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8447,7 +8275,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8501,7 +8328,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8555,7 +8381,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8609,7 +8434,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8663,7 +8487,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8717,7 +8540,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8771,7 +8593,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8825,7 +8646,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8879,7 +8699,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8933,7 +8752,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -8987,7 +8805,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9041,7 +8858,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9095,7 +8911,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9149,7 +8964,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9203,7 +9017,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -9257,7 +9070,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -9311,7 +9123,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -9365,7 +9176,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9419,7 +9229,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9473,7 +9282,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9527,7 +9335,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9581,7 +9388,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9635,7 +9441,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9689,7 +9494,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9743,7 +9547,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9797,7 +9600,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9851,7 +9653,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9905,7 +9706,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -9959,7 +9759,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10013,7 +9812,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -10067,7 +9865,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -10121,7 +9918,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -10175,7 +9971,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10229,7 +10024,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10283,7 +10077,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10337,7 +10130,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10391,7 +10183,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10445,7 +10236,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10499,7 +10289,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10553,7 +10342,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10607,7 +10395,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10661,7 +10448,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10715,7 +10501,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10769,7 +10554,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -10823,7 +10607,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -10877,7 +10660,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -10931,7 +10713,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -10985,7 +10766,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11039,7 +10819,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11093,7 +10872,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11147,7 +10925,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11201,7 +10978,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11255,7 +11031,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11309,7 +11084,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11363,7 +11137,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11417,7 +11190,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11471,7 +11243,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11525,7 +11296,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11579,7 +11349,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11633,7 +11402,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -11687,7 +11455,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -11741,7 +11508,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -11795,7 +11561,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11849,7 +11614,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11903,7 +11667,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -11957,7 +11720,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12011,7 +11773,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12065,7 +11826,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12119,7 +11879,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12173,7 +11932,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12227,7 +11985,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12281,7 +12038,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12335,7 +12091,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12389,7 +12144,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12443,7 +12197,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -12497,7 +12250,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -12551,7 +12303,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -12605,7 +12356,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12659,7 +12409,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12713,7 +12462,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12767,7 +12515,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12821,7 +12568,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12875,7 +12621,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12929,7 +12674,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -12983,7 +12727,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13037,7 +12780,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13091,7 +12833,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13145,7 +12886,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13199,7 +12939,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13253,7 +12992,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -13307,7 +13045,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -13361,7 +13098,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -13415,7 +13151,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13469,7 +13204,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13523,7 +13257,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13577,7 +13310,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13631,7 +13363,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13685,7 +13416,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13739,7 +13469,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13793,7 +13522,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13847,7 +13575,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13901,7 +13628,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -13955,7 +13681,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14009,7 +13734,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14063,7 +13787,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -14117,7 +13840,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -14171,7 +13893,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -14225,7 +13946,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14279,7 +13999,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14333,7 +14052,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14387,7 +14105,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14441,7 +14158,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14495,7 +14211,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14549,7 +14264,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14603,7 +14317,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14657,7 +14370,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14711,7 +14423,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14765,7 +14476,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14819,7 +14529,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -14873,7 +14582,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -14927,7 +14635,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -14981,7 +14688,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -15035,7 +14741,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15089,7 +14794,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15143,7 +14847,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15197,7 +14900,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15251,7 +14953,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15305,7 +15006,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15359,7 +15059,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15413,7 +15112,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15467,7 +15165,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15521,7 +15218,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15575,7 +15271,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15629,7 +15324,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
@@ -15683,7 +15377,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -15737,7 +15430,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -15791,7 +15483,6 @@
         "nvidia-cuda-runtime": "13.0.48",
         "nvidia-cuda-nvcc": null
       },
-      "eligible_for_serving_comparison": true,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "submission-ttft-half-open-arrivals-v2",
       "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
@@ -15845,7 +15536,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -15899,7 +15589,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -15953,7 +15642,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -16007,7 +15695,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -16061,7 +15748,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -16115,7 +15801,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -16169,7 +15854,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -16223,7 +15907,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -16277,7 +15960,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -16331,7 +16013,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -16385,7 +16066,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",
@@ -16439,7 +16119,6 @@
         "nvidia-cuda-runtime": "13.0.96",
         "nvidia-cuda-nvcc": "13.4.92"
       },
-      "eligible_for_serving_comparison": false,
       "measurement_boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
       "metric_contract": "direct-ID reference",
       "goodput_boundary": "direct-ID interval (reference only)",

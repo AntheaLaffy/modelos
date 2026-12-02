@@ -26941,7 +26941,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-32-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           672,
@@ -27098,7 +27097,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-32"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-128-128-32"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-64",
@@ -27147,7 +27146,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-64-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           1302,
@@ -27304,7 +27302,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-64"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-128-128-64"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-96",
@@ -27353,7 +27351,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-96-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           1941,
@@ -27510,7 +27507,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-96"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-128-128-96"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-128",
@@ -27559,7 +27556,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-128-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           2595,
@@ -27716,7 +27712,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-128"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-128-128-128"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-160",
@@ -27765,7 +27761,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-160-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           3252,
@@ -27922,7 +27917,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-160"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-128-128-160"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-192",
@@ -27971,7 +27966,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-192-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           3937,
@@ -28128,7 +28122,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-192"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-128-128-192"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-224",
@@ -28177,7 +28171,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-224-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           4584,
@@ -28334,7 +28327,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-224"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-128-128-224"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-32",
@@ -28383,7 +28376,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-32-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           660,
@@ -28540,7 +28532,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-32"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-mixed-32"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-64",
@@ -28589,7 +28581,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-64-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           1296,
@@ -28746,7 +28737,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-64"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-mixed-64"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-96",
@@ -28795,7 +28786,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-96-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           1966,
@@ -28952,7 +28942,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-96"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-mixed-96"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-128",
@@ -29001,7 +28991,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-128-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           2602,
@@ -29158,7 +29147,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-128"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-mixed-128"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-160",
@@ -29207,7 +29196,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-160-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           3217,
@@ -29364,7 +29352,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-160"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-mixed-160"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-192",
@@ -29413,7 +29401,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-192-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           3871,
@@ -29570,7 +29557,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-192"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-mixed-192"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-224",
@@ -29619,7 +29606,6 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-224-2.json"
         }
       ],
-      "status": "superseded",
       "values": {
         "requests": [
           4501,
@@ -29776,7 +29762,7 @@
           }
         }
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-224"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-mixed-224"
     },
     {
       "id": "perfaudit-20261108-modelos-captured-slo-128-128",
@@ -44060,7 +44046,6 @@
           "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-mixed-224-0.json"
         }
       ],
-      "status": "superseded",
       "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
       "values": {
         "requests": [
@@ -44199,7 +44184,7 @@
         "duration_s": 20,
         "all_requests_complete": true
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-224-r2"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-open-mixed-224-r2"
     },
     {
       "id": "coordinator-b-20261110-modelos-native-mixed-slo-128-128",
@@ -44288,7 +44273,6 @@
           "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         }
       ],
-      "status": "superseded",
       "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
       "values": {
         "interactive_slo_highest_all_three_tested_rps": 192,
@@ -44296,7 +44280,7 @@
         "server_slo_highest_all_three_tested_rps": 192,
         "server_upper_tested_rate_passes": false
       },
-      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-slo-mixed-r2"
+      "related_measurement": "coordinator-b-20261110-modelos-native-mixed-slo-mixed-r2"
     },
     {
       "id": "coordinator-b-20261110-short-request-breakdown",
