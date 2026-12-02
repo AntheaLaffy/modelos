@@ -94,9 +94,6 @@ impl FlashSlot<'_> {
             let keep = r.native_tail.as_ref().map_or(r.rows, |tail| tail.keep);
             let known = r.native_tail.as_ref().is_none_or(|tail| tail.known);
             let end = (r.position + keep) as usize;
-            if known && end > request.count {
-                return Err(Error::State);
-            }
             groups[0] = Some(Group {
                 work: r.batch[0],
                 index: 0,
@@ -114,6 +111,7 @@ impl FlashSlot<'_> {
                     *draft =
                         unsafe { tail.parts[0].as_ref().ok_or(Error::State)?.output(i as u32) }?.0;
                     if *draft >= vocab {
+                        note(b"ROLE_FLASH_OUTPUT draft=", &[(b"", i as u64), (b" token=", u64::from(*draft)), (b" position=", u64::from(r.position))]);
                         return Err(Error::Invalid);
                     }
                 }
@@ -170,12 +168,6 @@ impl FlashSlot<'_> {
         // Validate every device output and resolve live Requests before any Commit.
         // Released Requests still consume their inputs in the same batch.
         for group in groups.iter().flatten() {
-            let end = (group.work.position + group.rows) as usize;
-            if let Ok(index) = self.slot(group.work) {
-                if end >= self.requests[index].as_ref().unwrap().prompt.len() {
-                    return Err(Error::Capacity);
-                }
-            }
             answers[group.index] = group.answer.unwrap_or_else(|| {
                 targets[(group.first + if group.known { group.rows - 1 } else { 0 }) as usize]
             });

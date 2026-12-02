@@ -380,6 +380,7 @@ impl<'a> FlashSlot<'a> {
         let frame = self.native_execution;
         let preparation = frame.preparation();
         let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, context.windows, context.local) }?;
+        commands.timing = context.timing;
         commands.value = context.value;
         commands.initialize_context = context.initialize_context;
         let model = self.model;
@@ -704,12 +705,10 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<RoundStage> {
         let mut r = self.native.take().ok_or(Error::State)?;
         let phase = r.phase;
-        let result = (|| {
-            match r.phase {
-                Phase::NativeReset => self.native_reset(&mut r, nodes),
-                Phase::Body | Phase::Prompt => Ok(RoundStage::COMPLETE),
-            }
-        })();
+        let result = match r.phase {
+            Phase::NativeReset => self.native_reset(&mut r, nodes),
+            Phase::Body | Phase::Prompt => Ok(RoundStage::COMPLETE),
+        };
         if let Err(error) = result {
             note(
                 b"ROLE_GRAPH_COMPOSED continue_error serial=",

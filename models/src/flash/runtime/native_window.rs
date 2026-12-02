@@ -342,7 +342,10 @@ impl<'a> NativeWindowFrame<'a> {
     }
     pub(crate) fn accepted_keep(&self) -> Result<u32> {
         let keep = unsafe { self.commit_cpu[0].get().read_volatile() };
-        if keep <= 0 || keep as u32 > self.inputs.rows() { return Err(Error::Invalid); }
+        if keep <= 0 || keep as u32 > self.inputs.rows() {
+            super::note(b"ROLE_FLASH_OUTPUT keep=", &[(b"", keep as u64), (b" rows=", u64::from(self.inputs.rows())), (b" position=", u64::from(self.inputs.position()))]);
+            return Err(Error::Invalid);
+        }
         Ok(keep as u32)
     }
     /// # Safety
@@ -527,9 +530,10 @@ impl<'a> NativeWindowFrame<'a> {
     /// every writer/reset excluded until this returned CPU borrow ends. Token
     /// bounds are checked here; this accessor is no execution/fence proof.
     pub unsafe fn target_tokens(&self, vocab: u32) -> Result<&'a [u32]> {
-        for value in &self.targets[..self.inputs.rows() as usize] {
+        for (row, value) in self.targets[..self.inputs.rows() as usize].iter().enumerate() {
             let token = value.get().read_volatile();
             if token < 0 || token as u32 >= vocab {
+                super::note(b"ROLE_FLASH_OUTPUT row=", &[(b"", row as u64), (b" token=", token as u64), (b" position=", u64::from(self.inputs.position()))]);
                 return Err(Error::Invalid);
             }
         }

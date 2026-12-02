@@ -1,0 +1,113 @@
+{
+  "check": 44,
+  "commit": "878cd9845",
+  "job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796221335658521524",
+  "round_profiles": [
+    {
+      "line": 76,
+      "raw": "ROLE_ROUND_PROFILE instance=0000000000000002 tokens=0000000000000000 wall_ns=00000002bed9475d fill_ns=00000003c0d4c10c copy_ns=00000000dffb9807 kernel_ns=0000000000000000 cpu_ns=000000029067de5a wait_ns=00000002a620f34a",
+      "instance": 2,
+      "tokens": 0,
+      "wall_ns": 11791845213,
+      "fill_ns": 16120070412,
+      "copy_ns": 3757807623,
+      "kernel_ns": 0,
+      "cpu_ns": 11012660826,
+      "wait_ns": 11377111882
+    },
+    {
+      "line": 77,
+      "raw": "ROLE_ROUND_PROFILE instance=0000000000000002 tokens=0000000000000001 wall_ns=0000000008bfae4e fill_ns=0000000000d371e4 copy_ns=00000000002fdef7 kernel_ns=0000000000000000 cpu_ns=000000002349ab28 wait_ns=00000000001e157c",
+      "instance": 2,
+      "tokens": 1,
+      "wall_ns": 146779726,
+      "fill_ns": 13857252,
+      "copy_ns": 3137271,
+      "kernel_ns": 0,
+      "cpu_ns": 592030504,
+      "wait_ns": 1971580
+    },
+    {
+      "line": 79,
+      "raw": "ROLE_ROUND_PROFILE instance=0000000000000002 tokens=0000000000000001 wall_ns=00000000068682f7 fill_ns=0000000000240670 copy_ns=00000000000003b9 kernel_ns=0000000000000000 cpu_ns=00000000129ca427 wait_ns=000000000025e0ec",
+      "instance": 2,
+      "tokens": 1,
+      "wall_ns": 109478647,
+      "fill_ns": 2360944,
+      "copy_ns": 953,
+      "kernel_ns": 0,
+      "cpu_ns": 312255527,
+      "wait_ns": 2482412
+    }
+  ],
+  "failure": {
+    "line": 80,
+    "raw": "ROLE_INSTANCE_FAILED step=batch_poll image_layout=0000000000000002 state=0000000000000001 live=0000000000000001 ticket=0000000000000000 error=0000000000000000 now_ns=0000000ba34dff02"
+  },
+  "request": {
+    "input_tokens": 158,
+    "output_tokens": 2,
+    "output_text": "# Comple",
+    "output_ids": [
+      2,
+      40948
+    ],
+    "complete": false,
+    "ttft_ms": 12102.594011
+  },
+  "timing": {
+    "cause": "Flash creates recording Storage from its native Preparation slot, whose extra region is None. It copied value and context initialization from activation Storage but omitted its existing Timing reports. Consequently GpuDevice::poll received no Timing and returned busy_ns=0.",
+    "change": "Copy activation Storage.timing to the native recording Storage. Both recording and bound submission now borrow the original two coherent reports; no new allocation, timer or completion condition.",
+    "metric": "Device elapsed interval including mid-Program dependencies; not SM-active cycles."
+  },
+  "third_round": {
+    "error": "Error::Invalid (0)",
+    "status": "Exact return site absent from the retained guest log; not reproduced by host runtime tests.",
+    "narrowing": "StepTicket maps device collection errors to Engine. NativeRestore/Reset/Save continuation errors already print continue_error. The retained log has neither continue_error nor prepare/submission_error before batch_poll. Existing retirement checks can reject accepted count, target tokens or draft tokens with Invalid. A device post can also return Invalid.",
+    "change": "Record the original rejected keep, target token or draft token with position at the existing device-output checks, and record existing CPU worker refusal progress/code. Device-output checks and their error returns remain. Remove two internal prompt-extent checks already guaranteed by request admission and the planned/accepted row count.",
+    "pending": "Run the queued failed Flash single-client scene with this commit and use the new ROLE_FLASH_OUTPUT / ROLE_FLASH_WALK_ERROR line to identify the exact value and return site; no claim that the third-round failure is fixed."
+  },
+  "host_baseline": {
+    "commit": "9ebca4960",
+    "runtime_plain": {
+      "passed": 22,
+      "failed": 0
+    }
+  },
+  "evidence": "/workspaces/.agent-state/coordinator/pod-agents/fix-flash-arena/verification/check44/",
+  "integration": {
+    "parent": "d6b1c7076",
+    "note": "Keep removal of per-round recovery snapshots and NativeRestore/NativeSave. Remove the continuation closure after their fallible branches disappeared."
+  },
+  "host_delivery": {
+    "tested_source_commit": "a5d1691bb418876a51831b75088a4f2398a70d59",
+    "parent": "8cb27e48e",
+    "compilation": "os/models, ordinary/kernel: cargo test --no-run --lib --tests; all four passed",
+    "runtime": {
+      "ordinary": {
+        "passed": 22,
+        "failed": 0
+      },
+      "kernel": {
+        "passed": 22,
+        "failed": 0
+      },
+      "comparison": "Same test names and no new failures against d6b1c7076 recorded host results"
+    },
+    "gpu_recording_tests": 6,
+    "step_busy_accounting_tests": 1,
+    "timestamp_fence_tests": {
+      "ordinary": 1,
+      "kernel": 1
+    },
+    "kernel_role": "x86_64-unknown-none release build passed",
+    "production_lines": {
+      "parent": 90437,
+      "after": 90433,
+      "net": -4,
+      "excludes_tests": true
+    },
+    "device_execution": "Not started in this task; request the existing failed Flash single-client scene after 15:08 UTC",
+    "logs": "/workspaces/.agent-state/coordinator/pod-agents/fix-flash-arena/verification/check44/sealed/"
+  }
+}

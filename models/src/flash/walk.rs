@@ -1631,6 +1631,7 @@ impl CpuKernels for Walk<'_> {
             let fills = unsafe { &*self.fills };
             fills.abort.store(1, Ordering::Release);
             let at = fills.progress.load(Ordering::Relaxed);
+            modelos_core::log::note(b"ROLE_FLASH_WALK_ERROR progress=", &[(b"", u64::from(at)), (b" code=", e as u64)]);
             fills.refused.store(
                 1 << 31 | (at & !0xff) | (e as u32 & 0xff),
                 Ordering::Relaxed,
