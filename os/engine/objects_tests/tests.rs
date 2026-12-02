@@ -82,7 +82,7 @@ pub(super) fn drive_step(
                 return Ok(emitted);
             }
         }
-        if !instance.submit_step()? {
+        if !instance.submit_step(0)? {
             return Ok(0);
         }
     }
@@ -210,8 +210,12 @@ fn committed_answers_keep_acknowledgement_without_opening_another_step() {
     let token = request.token + 1;
     // Emulated model-owned committed data. No GPU completion is asserted here.
     c.knobs.committed.set(Some((work, token)));
-    assert_eq!(c.ready_work().decode, 0);
-    assert!(!c.submit_step().unwrap());
+    assert!(!c.request_ready(&request));
+    let last_active = c.last_active_ns();
+    c.knobs.committed_reads.set(0);
+    assert_eq!(crate::engine::owner_loop::post(&mut c, 100), Ok(0));
+    assert_eq!(c.knobs.committed_reads.get(), 1);
+    assert_eq!(c.last_active_ns(), last_active);
     assert!(c.needs_poll());
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     let answer = events[0].unwrap();
@@ -237,9 +241,8 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
         let request = c.requests[h.slot as usize].unwrap();
         let work = Work { count: 1, ..request.work() };
         c.knobs.committed.set(Some((work, if resumed == 0 {4} else {17})));
-        let ready = c.ready_work();
-        assert_eq!((ready.prefill, ready.decode), (0, 0));
-        assert!(!c.submit_step().unwrap());
+        assert!(!c.request_ready(&request));
+        assert!(!c.submit_step(0).unwrap());
         assert!(c.needs_poll());
         let mut events = [None; TEST_ROWS];
         if resumed == 0 {
@@ -247,7 +250,7 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
             assert!(events.iter().all(Option::is_none));
             assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Prefill));
             assert_eq!(c.requests[h.slot as usize].unwrap().sequence, 0);
-            assert_eq!(c.ready_work().prefill, 1);
+            assert!(c.request_ready(c.requests[h.slot as usize].as_ref().unwrap()));
             let request = c.requests[h.slot as usize].unwrap();
             c.knobs.committed.set(Some((Work {count:1, ..request.work()}, 17)));
         }
@@ -349,7 +352,7 @@ fn rotated_candidates_keep_their_identity_and_capacity_across_a_cancelled_hole()
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     c.acknowledge(11, handles[1], 0).unwrap();
     c.cursor = 4;
-    assert_eq!(c.submit_step(), Ok(true));
+    assert_eq!(c.submit_step(0), Ok(true));
     let expected = [5, 0, 2, 3];
     let intent = c.engine.program_planner.as_ref().unwrap().intent();
     for (entry, &i) in intent.entries.iter().zip(&expected) {
@@ -377,8 +380,8 @@ fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
         prefill_batch: 1,
         decode_batch: 2,
     });
-    assert_eq!(c.ready_work().prefill, 2);
-    c.submit_step().unwrap();
+    assert!(c.requests.iter().flatten().all(|request| c.request_ready(request)));
+    c.submit_step(0).unwrap();
     // These limits belong to the successor, not the outstanding descriptor.
     c.configure_step_budget(StepBudget {
         prefill_tokens: 6,
@@ -392,7 +395,7 @@ fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
     assert_eq!(c.requests[first.slot as usize].unwrap().position, 3);
     assert_eq!(c.requests[second.slot as usize].unwrap().position, 0);
     c.knobs.cap.set(6);
-    c.submit_step().unwrap();
+    c.submit_step(0).unwrap();
     assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
     assert_eq!(c.requests[first.slot as usize].unwrap().position, 9);
     assert_eq!(c.requests[second.slot as usize].unwrap().position, 6);
@@ -409,7 +412,7 @@ fn a_device_failure_resets_the_instance_and_drains_its_requests() {
     let mut c = delayed();
     let mut events = [None; TEST_ROWS];
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
-    c.submit_step().unwrap();
+    c.submit_step(0).unwrap();
     c.knobs.fail_poll.set(true);
     assert_eq!(c.poll_step(&mut events), Err(Error::Engine));
     assert_eq!(c.state(), InstanceState::Quiescing);
@@ -427,7 +430,7 @@ fn a_failed_post_resets_the_instance_and_it_serves_again() {
     let mut events = [None; TEST_ROWS];
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
     c.knobs.fail_post.set(true);
-    assert_eq!(c.submit_step(), Err(Error::Engine));
+    assert_eq!(c.submit_step(0), Err(Error::Engine));
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     c.acknowledge(1, h, 1).unwrap();
@@ -446,8 +449,8 @@ fn async_cancel_waits_for_the_entire_step_fence() {
     let mut c = delayed();
     let mut events = [None; TEST_ROWS];
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
-    assert_eq!(c.submit_step(), Ok(true));
-    assert_eq!(c.submit_step(), Err(Error::State));
+    assert_eq!(c.submit_step(0), Ok(true));
+    assert_eq!(c.submit_step(0), Err(Error::State));
     c.cancel(1, h).unwrap();
     assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
     // Reserve another CPU-side request without reusing the submitted slot.
@@ -578,7 +581,7 @@ fn a_device_failure_resets_the_instance_and_its_wake_serves_a_new_request() {
     let mut c = delayed();
     let mut events = [None; TEST_ROWS];
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
-    c.submit_step().unwrap();
+    c.submit_step(0).unwrap();
     c.knobs.fail_poll.set(true);
     assert_eq!(c.poll_step(&mut events), Err(Error::Engine));
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
@@ -646,7 +649,7 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
     let second = c.admit(admission(2, 10), &[5, 6, 7]).unwrap();
     // Request 1 decodes its second token while request 2's prompt prefills.
     c.knobs.committed_reads.set(0);
-    assert!(c.submit_step().unwrap());
+    assert!(c.submit_step(0).unwrap());
     assert_eq!(c.knobs.committed_reads.get(), 2, "one eligibility query per Request");
     assert_eq!(drive_step(&mut c, &mut events), Ok(2));
     let rows = c.knobs.steps.borrow()[1].1.clone();
@@ -688,7 +691,7 @@ fn image_capacity_above_128_keeps_every_request_and_event() {
         handles.push(h);
     }
     assert_eq!(c.admit(admission(999, 1), &[1]), Err(Error::Capacity));
-    assert!(c.submit_step().unwrap());
+    assert!(c.submit_step(0).unwrap());
     let mut short = self::std::vec![None;rows-1];
     assert_eq!(c.poll_step(&mut short), Err(Error::Capacity));
     assert_eq!(c.accounting().steps, 0);
@@ -723,7 +726,7 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     );
     joined.attach_policy(object).unwrap();
     joined.admit(admission(1, 1), &[1]).unwrap();
-    assert!(joined.submit_step().unwrap());
+    assert!(joined.submit_step(0).unwrap());
     assert_eq!(joined.poll_step(&mut [None; 4]), Ok(Some(1)));
     // Safety: the Step drained; preparation consumed the loaded policy's table.
     unsafe {
@@ -768,7 +771,7 @@ fn the_default_loaded_join_publishes_once_before_step_preparation() {
     request.output = 2;
     let handle = joined.admit(request, &[1]).unwrap();
     assert_eq!(knobs.join_reads.get(), 0);
-    assert!(joined.submit_step().unwrap());
+    assert!(joined.submit_step(0).unwrap());
     let expected = [2, 0, 2, 2, 2, 2, 2, 0];
     assert_eq!(*knobs.join_at_prepare.borrow(), expected);
     assert_eq!(knobs.join_reads.get(), 1);
@@ -786,7 +789,7 @@ fn the_default_loaded_join_publishes_once_before_step_preparation() {
     assert_eq!(joined.poll_step(&mut [None; 4]), Ok(Some(1)));
     assert_eq!(knobs.join_reads.get(), 1, "completion does not republish a second split");
     joined.acknowledge(1, handle, 1).unwrap();
-    assert!(joined.submit_step().unwrap());
+    assert!(joined.submit_step(0).unwrap());
     assert_eq!(knobs.join_reads.get(), 2, "one publication for the next Step");
     assert_eq!(joined.poll_step(&mut [None; 4]), Ok(Some(1)));
 }

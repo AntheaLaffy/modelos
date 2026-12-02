@@ -415,19 +415,6 @@ pub struct StepBudget {
     pub prefill_batch: usize,
     pub decode_batch: usize,
 }
-/// How many admitted Requests are ready to prefill and how many to decode; a
-/// Request is counted in exactly one of the two fields.
-#[derive(Clone, Copy, Debug, Default)]
-#[repr(C)]
-pub struct ReadyWork {
-    pub prefill: u32,
-    pub decode: u32,
-}
-impl ReadyWork {
-    pub fn idle(&self) -> bool {
-        self.prefill == 0 && self.decode == 0
-    }
-}
 const EMPTY_WORK: Work = Work {
     handle: Handle {
         slot: 0,
@@ -1526,24 +1513,6 @@ impl<'a> Instance<'a> {
     pub fn step_in_flight(&self) -> bool {
         self.flight.is_some()
     }
-    /// Record that this Instance had ready work at `now`.
-    pub fn mark_active(&mut self, ready: ReadyWork, now: u64) {
-        if !ready.idle() {
-            self.last_active_ns = now;
-        }
-    }
-    /// Count the Requests waiting to prefill and to decode; restoring, cancelling
-    /// and finished Requests are not counted.
-    pub fn ready_work(&self) -> ReadyWork {
-        let mut ready = ReadyWork::default();
-        for r in self.requests.iter().flatten().filter(|r| self.request_ready(r)) {
-            match r.phase() {
-                Phase::Prefill => ready.prefill += 1,
-                Phase::Decode => ready.decode += 1,
-            }
-        }
-        ready
-    }
     fn request_ready(&self, request: &Request) -> bool {
         request.ready() && self.engine.native.as_ref().map_or(Ok(None), |native|
             native.committed_output(Work { count: 1, ..request.work() }))
@@ -1586,12 +1555,9 @@ impl<'a> Instance<'a> {
         Ok(())
     }
     /// Publish one step. Admission may continue while its fence is outstanding.
-    pub fn submit_step(&mut self) -> Result<bool> {
+    pub fn submit_step(&mut self, now: u64) -> Result<bool> {
         if self.flight.is_some() {
             return Err(Error::State);
-        }
-        if self.requests.iter().flatten().any(|r| r.restoring.is_some()) {
-            return Ok(false);
         }
         self.prepare_step()?;
         // One rotated pass finds the next Request, the first ready prompt and
@@ -1615,13 +1581,17 @@ impl<'a> Instance<'a> {
             .or(best)
         };
         let (mut first, mut prompt, mut alternate) = (None, None, None);
+        let mut restoring = false;
         for i in rotation(self.cursor, self.request_slots) {
             self.output[i] = i as u32;
             let Some(r) = self.requests[i] else { continue };
-            if self.ready[i].ready_tokens == 0 || !self.request_ready(&r) {
+            restoring |= r.restoring.is_some();
+            if !self.request_ready(&r) {
                 self.ready[i].ready_tokens = 0;
                 continue;
             }
+            self.last_active_ns = now;
+            if self.ready[i].ready_tokens == 0 { continue; }
             let is_prompt = r.phase() == Phase::Prefill;
             first = sooner(first, i, &r);
             if is_prompt && prompt.is_none() {
@@ -1630,6 +1600,11 @@ impl<'a> Instance<'a> {
             if alternating.is_some_and(|p| is_prompt != (p == Phase::Prefill)) {
                 alternate = sooner(alternate, i, &r);
             }
+        }
+        // A restore still owns the model state; preparation never posts beside it.
+        if restoring {
+            self.engine.planned_slot = None;
+            return Ok(false);
         }
         if mixed {
             first = prompt.or(first);

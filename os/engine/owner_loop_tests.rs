@@ -162,7 +162,7 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
 #[test]
 fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     let mut first = serving(2);
-    assert_eq!(first.submit_step(), Ok(true));
+    assert_eq!(first.submit_step(0), Ok(true));
     first.knobs.fail_prepare.set(Some(Error::Engine));
     let mut held = BTreeMap::from([(1, first)]);
     let mut candidates = [candidate(1, 0, 1)];
@@ -489,4 +489,31 @@ fn live_takes_one_activation_turn_and_publishes_only_this_pass_s_events() {
     assert!(live.install_activation_with_scheduling(std::boxed::Box::new(|_, _, _, _| true)).is_ok());
     // The one activation owner stays; a second turn is handed back.
     assert!(live.install_activation_with_scheduling(std::boxed::Box::new(|_, _, _, _| false)).is_err());
+}
+
+#[test]
+fn posting_reads_each_requests_committed_output_once_and_preserves_idle_activity() {
+    let mut busy = instance(crate::Policy::Deadline, 2);
+    for request in 1..=2 {
+        busy.admit(Admission {
+            session: 1, sharing_scope: 1, request, output: 1,
+            first_deadline: 10, token_interval: 5,
+        }, &[3, 4]).unwrap();
+    }
+    busy.knobs.committed_reads.set(0);
+    assert_eq!(post(&mut busy, 100), Ok(1));
+    assert_eq!(busy.knobs.committed_reads.get(), 2);
+    assert_eq!(busy.last_active_ns(), 100);
+    assert_eq!(post(&mut busy, 110), Ok(0));
+    assert_eq!(busy.knobs.committed_reads.get(), 2);
+    assert_eq!(busy.last_active_ns(), 100);
+    let mut events = [None; EVENTS];
+    assert_eq!(poll(&mut busy, &mut events, 130), Ok(2));
+    for event in events.iter().flatten() {
+        busy.acknowledge(event.session, event.handle, 140).unwrap();
+    }
+    busy.knobs.committed_reads.set(0);
+    assert_eq!(post(&mut busy, 150), Ok(0));
+    assert_eq!(busy.knobs.committed_reads.get(), 0);
+    assert_eq!(busy.last_active_ns(), 100);
 }

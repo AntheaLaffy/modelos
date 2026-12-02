@@ -478,7 +478,7 @@ fn drive_instance<'a>(
         assert_eq!((first.posted, first.polled, first.events), (1, 0, 0));
         assert!(instance.step_in_flight());
     } else {
-        assert_eq!(instance.submit_step(), Ok(true));
+        assert_eq!(instance.submit_step(0), Ok(true));
     }
     if let Some(slots) = round.slots {
         assert!(slots.reserve().is_none(), "the pending Step and prepared successor hold both slots");

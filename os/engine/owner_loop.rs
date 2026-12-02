@@ -292,19 +292,13 @@ pub fn post(instance: &mut Instance<'_>, now: u64) -> Result<usize> {
         instance.prepare_step()?;
         return Ok(0);
     }
-    let ready = instance.ready_work();
-    instance.mark_active(ready, now);
-    if ready.idle() {
-        instance.engine.planned_slot = None;
-        return Ok(0);
-    }
-    // Ready Requests set demand; the Instance clamps it to its Image envelope.
+    let bounds = instance.image().bounds();
     instance.configure_step_budget(crate::engine::objects::StepBudget {
         prefill_tokens: u32::MAX,
-        prefill_batch: ready.prefill.max(1) as usize,
-        decode_batch: ready.decode.max(1) as usize,
+        prefill_batch: bounds.max_batch,
+        decode_batch: bounds.max_batch,
     });
-    instance.submit_step().map(usize::from)
+    instance.submit_step(now).map(usize::from)
 }
 
 /// Observe one Instance's Step and account every event it published.

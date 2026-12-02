@@ -18,7 +18,8 @@ scene on this path is pending; host proofs are not GPU results.
 The server owns admission/transport and calls it between input and output.
 Request lifecycle eligibility and circular slot traversal share the same helpers
 across admission, scheduling, deadlines and completion polling.
-Ready counts and batch selection share the committed-output lookup and Request phase.
+Batch selection queries each Request's committed output once and records ready activity
+in that same traversal, using the owner's current time.
 Requests read committed outputs directly from their bound Native runtime.
 The pass polls original in-flight Instances, refreshes their actual channel
 ownership, then submits real ranked work, including the first idle Step.
@@ -91,8 +92,8 @@ change only when backing retirement or re-activation has completed.
 The same `Gpu` holds the policy's host placement table, read directly by
 Instance policy hooks and Join and published to the bound model between Steps.
 
-The owner requests the ready Request counts and the Instance clamps them to
-its Image, rather than applying a fixed batch of 16. `owner_loop::pass` accepts
+The owner supplies the Image batch bound directly; selection packs only ready
+Requests within that bound, without a preliminary ready-count traversal. `owner_loop::pass` accepts
 caller-sized publication storage; event packing and ordering retain its full
 length. The serving owner now grows publication storage from registered Image widths.
 The actual-Image B128 CPU port remains distinct from a physical B128 run.

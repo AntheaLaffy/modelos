@@ -53,7 +53,7 @@ fn settle(c: &mut TestInstance, published: bool) {
 fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
     let mut c = publishing();
     let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
-    assert!(c.submit_step().unwrap());
+    assert!(c.submit_step(0).unwrap());
     let mut events = [None; TEST_ROWS];
     // The answer goes out at the compute fence; the save is still copying.
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
@@ -69,7 +69,7 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
         assert_eq!(events[0].unwrap().sequence, previous.sequence);
         // The next Step waits for the copy, which reads this Step's state.
         assert!(c.step_in_flight());
-        assert_eq!(c.submit_step(), Err(Error::State));
+        assert_eq!(c.submit_step(0), Err(Error::State));
         assert_eq!(c.knobs.steps.borrow().len(), steps);
         // The frame the save reserved is charged to the Instance meanwhile.
         assert!(c.engine.prefix.bytes() > 0);
@@ -86,7 +86,7 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
 fn cancellation_drains_the_save_before_the_terminal_event_and_the_release() {
     let mut c = publishing();
     let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
-    c.submit_step().unwrap();
+    c.submit_step(0).unwrap();
     let mut events = [None; TEST_ROWS];
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert!(!events[0].unwrap().cancelled);
@@ -130,14 +130,14 @@ fn dynamic_shared_prompts_expose_current_state_before_the_last_input() {
     let mut a = admission(1, 1);
     a.output = 1;
     let h = c.admit(a, &[17; 128]).unwrap();
-    c.submit_step().unwrap();
+    c.submit_step(0).unwrap();
     // The first Step stops one input short, so a later hit can run it.
     assert_eq!(c.engine.posted_rows()[0].count, 127);
     let mut events = [None; TEST_ROWS];
     assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
     assert!(events.iter().all(Option::is_none));
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 127);
-    c.submit_step().unwrap();
+    c.submit_step(0).unwrap();
     assert_eq!(c.engine.posted_rows()[0].count, 1);
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert_eq!(events[0].unwrap().handle, h);
@@ -165,9 +165,9 @@ fn a_pending_restore_holds_its_request_and_its_steps_until_the_copy_fences() {
     assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Restoring));
     assert_eq!(c.request_counts(), (0, 1));
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
-    assert_eq!(c.ready_work().prefill, 0);
+    assert!(!c.request_ready(c.requests[h.slot as usize].as_ref().unwrap()));
     // The restore writes the model's state: no Step posts beside it.
-    assert!(!c.submit_step().unwrap());
+    assert!(!c.submit_step(0).unwrap());
     assert!(!c.engine.prefix.is_idle());
     let mut events = [None; TEST_ROWS];
     assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
@@ -196,7 +196,7 @@ fn a_miss_costs_nothing_and_a_foreign_scope_never_sees_the_prefix() {
         assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
     }
     assert!(c.engine.prefix.is_idle());
-    assert!(c.submit_step().unwrap());
+    assert!(c.submit_step(0).unwrap());
 }
 
 #[test]
@@ -224,3 +224,23 @@ fn cancellation_retains_the_restore_until_its_terminal_poll_and_then_the_ack() {
     assert!(c.engine.prefix.is_idle());
 }
 
+
+#[test]
+fn ready_activity_is_recorded_while_a_restore_prevents_posting() {
+    let mut c = restoring();
+    c.admit(shared(1), &[9, 10, 11]).unwrap();
+    c.admit(Admission { sharing_scope: 8, ..shared(2) }, &[1]).unwrap();
+    assert_eq!(c.request_counts(), (1, 1));
+    c.knobs.committed_reads.set(0);
+    assert_eq!(crate::engine::owner_loop::post(&mut c, 100), Ok(0));
+    assert_eq!(c.last_active_ns(), 100);
+    assert_eq!(c.knobs.committed_reads.get(), 1);
+    assert!(c.knobs.steps.borrow().is_empty());
+    assert!(!c.step_in_flight());
+    let mut events = [None; TEST_ROWS];
+    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    settle(&mut c, true);
+    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(crate::engine::owner_loop::post(&mut c, 130), Ok(1));
+    assert_eq!(crate::engine::owner_loop::poll(&mut c, &mut events, 140), Ok(2));
+}

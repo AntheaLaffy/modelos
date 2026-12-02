@@ -20,7 +20,7 @@ pub mod resources;
 pub use engine::objects::{
     Accounting, Admission, Envelope, Event, Handle,
     Identity, Image, Instance, InstanceState, InstanceWorkspace,
-    InstanceWorkspaceLayout, Phase, Policy, ReadyWork, RequestState, StepBudget,
+    InstanceWorkspaceLayout, Phase, Policy, RequestState, StepBudget,
 };
 pub use engine::{policy, step, training, worker};
 pub use gpu::channel::Channel;
