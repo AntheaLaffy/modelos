@@ -154,7 +154,7 @@ fn drive_observe<'a>(
                 ).unwrap(),
                 &modelos_core::engine::policy::loaded::Inputs::default(),
             ),
-            Ok((scheduled.len(), false))
+            Ok(scheduled.len())
         );
         if pass == 1 {
             // A transport can retire an unrelated finished Request while the
@@ -963,7 +963,7 @@ pub fn drive_prefill_replays<'a>(
                 ).unwrap(),
                 &modelos_core::engine::policy::loaded::Inputs::default(),
             ),
-            Ok((1, false))
+            Ok(1)
         );
         assert_eq!(ready[0].ready_tokens, count);
         assert_eq!(gpu.poll_batch(&mut output), Ok(false));

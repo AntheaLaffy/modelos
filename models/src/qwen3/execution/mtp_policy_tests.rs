@@ -164,7 +164,7 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
         let mut ready = ready;
         unsafe { signal.write_volatile(0); }
         assert_eq!(gpu.submit_batch(1, Phase::Decode, &mut batch, &mut ready, &mut policy,
-            &modelos_core::engine::policy::loaded::Inputs::default()), Ok((1, false)));
+            &modelos_core::engine::policy::loaded::Inputs::default()), Ok(1));
         assert_eq!(ready[0].proposals, expected - 1);
         assert_eq!(ready[0].ready_tokens, 1, "logical progress excludes proposals");
         assert_eq!(unsafe { readback.add((1 + 2 * qwen::arch::MTP_TARGET_ROWS as usize) * qwen::arch::MTP_TARGET_ROWS as usize).read_volatile() }, i64::from(expected - 1));

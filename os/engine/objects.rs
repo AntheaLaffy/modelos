@@ -1725,11 +1725,10 @@ impl<'a> Instance<'a> {
             &mut self.loaded,
             &self.policy_inputs,
         ) {
-            Ok((count, complete)) => {
+            Ok(count) => {
                 let flight = self.flight.as_mut().unwrap();
                 flight.count = count;
                 if count != n { flight.first = self.batch[0].handle.slot as usize; }
-                flight.complete = complete;
             },
             Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_submit image_layout=", error)),
         }

@@ -533,7 +533,7 @@ impl<'a> Gpu<'a> {
     }
 
     /// Compile and post the owner's current work, consuming its actual planned slot.
-    pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work], policy: &mut crate::engine::policy::loaded::Policy, inputs: &crate::engine::policy::loaded::Inputs) -> Result<bool> {
+    pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work], policy: &mut crate::engine::policy::loaded::Policy, inputs: &crate::engine::policy::loaded::Inputs) -> Result<()> {
         // Once an idle owner tries this plan, every early failure must give
         // back its unposted slot. An outstanding Step can still defer it.
         let reserved = self.planned_slot.take();
@@ -562,8 +562,7 @@ impl<'a> Gpu<'a> {
         let task = self.task.insert(task);
         with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
             unsafe { task.post(devices) }
-        })?;
-        Ok(false)
+        }).map(|_| ())
     }
     /// Drain the current Step into `output`. Returns whether it completed; a
     /// device whose poll failed leaves the `Gpu` unusable until it is released.
