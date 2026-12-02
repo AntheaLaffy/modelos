@@ -182,7 +182,7 @@ claim counts a precompiled kernel against a Linux cold JIT build.
 The normal matrix warms two 128/8 requests before the sweep; it does not
 guarantee that every later shape has completed all lazy first-use work.
 SGLang NVFP4 512/1 B4 includes a **496.956-ms pooled P99** despite a
-13.123-ms P50. The outlier is retained, and its cause is not assigned to JIT,
+13.123-ms P50. The sample is retained, and its cause is not assigned to JIT,
 the scheduler or the OS without a matching trace. Throughput uses the median
 of three repeats. Separately profiled cohorts do receive one full same-shape
 warmup before measurement. Do not interchange those two boundaries.

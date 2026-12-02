@@ -2781,7 +2781,7 @@ cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016
 
 `agent-trace-qwen-0_6b-disk-function-r2`的selected build和actualcarrier预检均0；原16回合全部HTTP/SSE完成，各64输出共1024，参考unavailable16/16。三副本2/3/4均注册Ready。guest实际接纳vdb可写缓存536870912B，launcher路径位于已验证的local NVMe，cache=none/io_uring；退出保留同大小cache-output-0.raw。随后探针对Instance1的prefix-spill返回acceptedfalse/error3(State)，故无park/probe、无Move写入/读回，也不能声称磁盘函数通过。guest有16次SAVE，无placement/storage失败；树RSS峰34508955648B/watch36507222016B，cgroup busy无硬聚合限额。raw及失败prefix-function回执全部保留，未手动kill。
 
-根因是探针的控制目标与实际serving URL不一致。原requests-config对空model_id使用/generate；server::stage::admit_ready在ordinal0调用first_instance，后者取registry::next(0)。profile-start的注册顺序是native-copy-4、3、2、根1，因此原请求实际选择4，而非HTTP body的model名所指控制行1。16次SAVE不含Instance字段，归属由原路由及注册表代码解析，非凭SAVE文本直接测得。此前r4及续接记录中“default model_map路由root”的推断不成立，现明确更正：body模型名不能代替URL选择的Instance；仍不证明2/3分别服务过请求。
+根因是探针的控制目标与实际serving URL不一致。原requests-config对空model_id使用/generate；server::stage::admit_ready在ordinal0调用first_instance，后者取registry::next(0)。profile-start的注册顺序是native-copy-4、3、2、根1，因此原请求实际选择4，而非HTTP body的model名所指控制行1。16次SAVE不含Instance字段，归属由原路由及注册表代码解析，非凭SAVE文本直接测得。此前r4及续接记录写的是“default model_map路由root”；现按原路由及注册表代码记录：body模型名不能代替URL选择的Instance；仍不证明2/3分别服务过请求。
 
 修正仅在可选函数探针：从原client model_map及原case读取原URL，/generate使用owner发布的第一行，/generate/N使用对应Instance；分别记录原target、实际control_target、URL和Instance。spill/park/wake沿真实serving对象进行，原16回合、额外原首行及所有请求路由保持不变，没有改server/registry/OS tier或benchmark。32个相关CPU测试0.429s通过，包括真实scene把原routes传到probe、根1在列表后时控制副本、显式ordinal仍选根、同Object/gen写读匹配及拒绝保留回执。CPU fixtures不冒充硬件磁盘证明；下一次一次r3重试同函数流程，性能仍停。
 
@@ -2792,7 +2792,7 @@ cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016
 
 原因是函数探针使用了日志词parked作为控制API状态值。server::serve::state_name对code5返回retained，而model_state按实际字符串匹配，因此park已完成但探针一直等待不可能的parked。此前CPU假的wait接受任意状态词，漏掉这个契约错误。现探针等待retained；新的契约fixture只接受owner实际ready/retained值，旧实现实测3项失败，修正后32个scene/copy/lifecycle/placement相关测试0.436s通过，原before/after日志位于jobs/agent-disk-function-host-r3。未改OS park/activate或原16回合设置。
 
-r3现场作业已运行约8分多钟，lane的15分钟超时包含之前等待共享build锁；guest没有重复错误且原16已完成，未手动杀其frontend/perf/qemu，也不把缺少probe回执称模型失败。让原600s控制等待自然给出终态并保留所有raw；下一次r4沿同一锁顺序重试修正后的流程。现场write/flush不等于完成Disk→RAM和模型RESTORE，最终磁盘功能仍待确认。21:49协调新增的模块复用与逐阶段wake测试排在磁盘函数之后，不启动baseline或性能campaign。
+r3现场作业已运行约8分多钟，lane的15分钟超时包含之前等待共享build锁；guest没有重复错误且原16已完成，未手动杀其frontend/perf/qemu，也不把缺少probe回执称模型失败。让原600s控制等待自然给出终态并保留所有raw；下一次r4沿同一锁顺序重试修正后的流程。现场write/flush不等于完成Disk→RAM和模型RESTORE，尚无Disk→RAM和模型RESTORE完成记录。21:49协调新增的模块复用与逐阶段wake测试排在磁盘函数之后，不启动baseline或性能campaign。
 
 
 ### 2026-11-19T22:15:09.606877+00:00 — agent原16回合与物理磁盘prefix恢复完整闭环
@@ -3036,7 +3036,7 @@ Native每个GDN prefill现在于同一原Program、KKT之前，用既有Zeros和
 
 ### 2026-11-20T02:12:19.188791+00:00 — KKT确认r5又止于共享API构建；先完成单一ActivationStep接口
 
-r5等待原submit锁后于02:05:34→02:05:35构建，marker1。实际是Flash中途API迁移的两处不匹配：runtime.rs:1536缺compile_template第11个packets参数（E0061），activation.rs:590仍给replay_words usize、接口已改(u32,u32)（E0308）。没有native运行目录/GPU/请求/新KKT读数；1cdbd910硬件资格仍待确认。已写COORD，未修改或提交另一lane的Flash/Models activation WIP。检查当前源码，相关调用已更新，模型库canonical none检查1.37s通过，日志jobs/qwen35-kkt-reset-build-retry-host-r1/current-none.log；新旧失败raw均保留。
+r5等待原submit锁后于02:05:34→02:05:35构建，marker1。实际是Flash中途API迁移的两处不匹配：runtime.rs:1536缺compile_template第11个packets参数（E0061），activation.rs:590仍给replay_words usize、接口已改(u32,u32)（E0308）。没有native运行目录/GPU/请求/新KKT读数；1cdbd910尚无设备运行记录。已写COORD，未修改或提交另一lane的Flash/Models activation WIP。检查当前源码，相关调用已更新，模型库canonical none检查1.37s通过，日志jobs/qwen35-kkt-reset-build-retry-host-r1/current-none.log；新旧失败raw均保留。
 
 该GDN项跨多轮且硬件因共享源码中途迁移未能进入，按已排队的00:48结构项先完成独立部分：删除owner模块里把轮询驱动命名为ActivationStep的第二个trait。保留objects::ActivationStep及所有真实Step的activation_id、empty batch、fence completion状态证明，Instance Ready/retain/restore/park等判定未变。Live持有一个FnMut owner-turn回调，其bool仅表示本轮有进展；同一pass串行调用，第二次安装仍完整返回原owner。启动时把尚未poll的Owner移入该回调的一个稳定堆分配，原System仍在驱动的pinned frame，不额外增加owner或执行循环。
 

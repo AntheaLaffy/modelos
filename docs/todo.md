@@ -49,7 +49,7 @@ summary. Their execution and deployment gaps below remain real work.
   the existing 20-minute cap per scene.
 - **C2, batched bottleneck checkpoint:** one smallest existing floor/session
   after the general fixes for that mechanism are batched. Reuse opponent
-  receipts; retain cold outliers/misses. Existing run20 caps each performance
+  receipts; retain cold samples/misses. Existing run20 caps each performance
   job at20min; do not change the workload or add a measurement-only mode.
 - **C3, frozen collection:** only then collect remaining unrun points. A
   failure returns to focused contract checks, not repeated full sweeps.
