@@ -18,7 +18,7 @@ use modelos_core::{
     },
     memory::{Region, Version},
     model::{self as os_model, program::CompletedStep, CheckpointLayout, Runtime, StateCopy},
-    step::{Node, Op},
+    step::{Node, Op, Step},
     Error, Image, Phase, Result, Work,
 };
 
@@ -690,7 +690,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn seal_program_step(
         &mut self,
         _phase: Phase,
-        step: modelos_core::step::Step<'a>,
+        mut step: modelos_core::step::Step<'a>,
         plan: (modelos_core::engine::policy::batch::BatchIntent<'_>, Option<os_model::program::SlotLease<'a, 'a>>),
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
@@ -704,27 +704,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.native.is_some() || self.cpu.is_none() || self.filler.is_none() {
             return Err(Error::State);
         }
-        let batch = step.batch();
         self.borrow_copy(checkout).map_err(site(0))?;
-        // The retained bank supplies its complete GPU, COPY and worker nodes.
-        let mut nodes = [Node {
-            device: 0, op: Op::Gpu, after: 0,
-        }; MAX_COPIES + 2];
-        let (filled, bound) = self.prepare_round(batch, step.id(), &mut nodes, plan.0, plan.1.unwrap())
+        let bound = self.prepare_round(&mut step, plan.0, plan.1.unwrap())
             .inspect_err(|_| {
                 // No node has been posted by prepare; return the idle checkout.
                 let _ = self.release_copy();
             }).map_err(site(1))?;
-        match unsafe { bound.prepare_step(step, &nodes[..filled], None) } {
-            Ok(ticket) => Ok(ticket),
-            Err((error, _bound)) => {
-                self.device.as_mut().unwrap().clear_prepared()?;
-                self.native = None;
-                unsafe { self.filler.unwrap().finish_prompt_inputs() }?;
-                self.release_copy()?;
-                Err(error)
-            }
-        }
+        Ok(unsafe { bound.prepare_step(step, None) })
     }
     /// Drain the round, and when the caller publishes, read the tokens the
     /// graph left in the `out` role's cells.

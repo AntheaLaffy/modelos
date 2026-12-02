@@ -20,8 +20,8 @@ impl<'a> FlashSlot<'a> {
     pub(super) fn native_body(
         &mut self,
         r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
+        step: &mut Step<'a>,
+    ) -> Result<()> {
         use crate::flash::walk::{ASSIST, MAX_LAYERS, ROUND};
         use core::sync::atomic::Ordering;
         use modelos_core::{
@@ -39,7 +39,7 @@ impl<'a> FlashSlot<'a> {
         for word in [seq, flag, flag_a, flag_b] {
             word.store(0, Ordering::Release);
         }
-        let cpu_at = self.prompt_program(r, nodes)?;
+        self.prompt_program(r, step)?;
         // The walk's Op waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let rows = Rows { first: 0, count: r.rows };
@@ -51,13 +51,13 @@ impl<'a> FlashSlot<'a> {
         }?;
         self.walk_round = self.walk_round.wrapping_add(1);
         let args = u64::from(self.walk_round) << 16 | if r.device_plan { 0 } else { layers as u64 };
-        nodes[cpu_at] = Node {
+        step.append(Node {
             device: 1,
             op: Op::Cpu { kernel: ROUND, args, rows, producer, release },
             after: 0,
-        };
-        for (j, node) in nodes[cpu_at + 1..cpu_at + 1 + helpers].iter_mut().enumerate() {
-            *node = Node {
+        })?;
+        for j in 0..helpers {
+            step.append(Node {
                 device: 1,
                 op: Op::Cpu {
                     kernel: ASSIST,
@@ -67,8 +67,8 @@ impl<'a> FlashSlot<'a> {
                     release: Release::NONE,
                 },
                 after: 0,
-            };
+            })?;
         }
-        Ok(cpu_at + 1 + helpers)
+        Ok(())
     }
 }

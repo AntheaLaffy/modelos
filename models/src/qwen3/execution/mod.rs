@@ -158,14 +158,12 @@ impl<'a> Binding<'a> {
         program: &'a modelos_core::model::program::InstalledProgram<'a>,
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
         copies: &[modelos_core::gpu::program::CopyOperands],
-        step: modelos_core::step::Step<'a>,
+        mut step: modelos_core::step::Step<'a>,
         output: &'a [UnsafeCell<i64>],
         sampled: bool,
     ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
         let batch = step.batch();
         let preparation = self.compiler.stable_preparation;
-        let step_layout = crate::activation::preparation::StepStorage::new::<()>(1);
-        let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
         let (storage, _) = unsafe {
             preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)
         }.map_err(stage(7))?;
@@ -194,30 +192,14 @@ impl<'a> Binding<'a> {
             }
             return Err(stage(9)(error));
         }
-        let destination = unsafe {
-            step_cpu
-                .add(step_layout.nodes)
-                .cast::<modelos_core::step::Node<'a>>()
-        };
-        unsafe { destination.write(compute) };
-        let nodes = unsafe { core::slice::from_raw_parts(destination, 1) };
-        let prepared_step: modelos_core::model::program::ProgramStep<'a> = match unsafe {
-            bound.prepare_step(
-                step,
-                nodes,
-                sampled.then_some(output),
-            )
-        } {
-            Ok(step) => step,
-            Err((error, bound)) => {
-                self.device.as_mut().unwrap().clear_prepared()?;
-                for assignment in assignments {
-                    unsafe { assignment.reservation().release_writer_after_fence() };
-                }
-                drop(bound);
-                return Err(stage(10)(error));
+        if let Err(error) = step.append(compute) {
+            self.device.as_mut().unwrap().clear_prepared()?;
+            for assignment in assignments {
+                unsafe { assignment.reservation().release_writer_after_fence() };
             }
-        };
+            return Err(stage(10)(error));
+        }
+        let prepared_step = unsafe { bound.prepare_step(step, sampled.then_some(output)) };
         self.retained = Some(RetainedRound::Target {
             sampled,
             output,

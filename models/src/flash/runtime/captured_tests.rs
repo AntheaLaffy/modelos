@@ -80,12 +80,12 @@ with tempfile.TemporaryDirectory() as d:
         let mut arguments = unsafe { NativeExecutionArguments::initialize(layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
-        let (_, frame) = arguments.finish(graph, full(&workspace), &preparation).unwrap();
+        let (composition, frame) = arguments.finish(graph, full(&workspace), &preparation).unwrap();
         // Repeated reset plans read pristine Image declarations even after
         // running state changes; no first-round table backup is involved.
         let mut resets = vec![CopyOperands { source: 0, destination: 0, bytes: 0 }; 8192];
         let count = frame.reset_copies(&model, 0, &mut resets).unwrap();
-        let span = composition.host(HostBuffer::CopyCommands);
+        let span = layout.composition.host(HostBuffer::CopyCommands);
         let capacity = span.bytes as usize / 4;
         let mut commands = vec![0; capacity];
         let encoded = modelos_core::gpu::dma::encode_batch(resets[..count].iter()
@@ -119,6 +119,14 @@ with tempfile.TemporaryDirectory() as d:
         let mut mappings = vec![&host, &workspace];
         mappings.extend(aliases.iter());
         mappings.extend(modules.code.iter());
+        unsafe { composition.publish_mappings(&mappings, &[]) };
+        let plan = model.live().plan;
+        unsafe { modelos_core::platform::objects::with_memory(|memory|
+            core::mem::swap(memory, &mut owner.memory)) };
+        unsafe { frame.bind_window_ports(&model, &composition,
+            modelos_core::model::Cache { va: plan.cache_base, blob: plan.cache_blob, slots: 0 }, 0, &[]) }.unwrap();
+        unsafe { modelos_core::platform::objects::with_memory(|memory|
+            core::mem::swap(memory, &mut owner.memory)) };
         let preparation = frame.preparation();
         let original = model.image().graphs.get(index).unwrap().qmd(0).unwrap().words;
         for rows in [1usize, 2, 4, 6] {
@@ -133,13 +141,14 @@ with tempfile.TemporaryDirectory() as d:
             };
             key.dimensions[0] = rows as u64;
             key.dimensions[1] = u64::from(index);
-            let template = model.image().graphs.get(index).unwrap();
+            let (selected, template, (start, count)) = unsafe { &*frame.captured.get() }[rows - 1].unwrap();
+            assert_eq!(selected, index);
             assert_eq!(template.patch_before(), if rows == 1 { template.qmds() } else { template.qmds() - 4 });
-            let workers = unsafe { frame.program_workers(0, (0..template.waits()).map(|i| {
-                let wait = template.wait(i).unwrap();
-                Ok(gpu::program::CoherentFlag::after_prepare(
-                    modelos_core::image::retained_range(&mappings, wait.flag, 4).unwrap(), wait.value))
-            })) }.unwrap();
+            let workers = unsafe { frame.program_workers(0, [], start..start + count) }.unwrap();
+            assert_eq!(workers.len(), template.waits() as usize);
+            for (i, flag) in workers.iter().enumerate() {
+                assert_eq!(flag.range().address(), template.wait(i as u32).unwrap().flag);
+            }
             let mut expected = None;
             for replay in [false, true] {
                 let slot = preparation.slots().reserve().unwrap();
@@ -151,7 +160,7 @@ with tempfile.TemporaryDirectory() as d:
                 } else {
                     let mut sequence = storage.record(Some(relocations), workers);
                     model.compile_graph(&[], &[], None, registry, &mut sequence,
-                        &mappings, None, Some((index, &window))).unwrap();
+                        &mappings, None, Some((template, &window))).unwrap();
                     let compiled = sequence.finish_template().unwrap();
                     assert!(!compiled.relocations.is_empty());
                     assert!(compiled.recording.kernels > 1000);

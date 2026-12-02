@@ -249,7 +249,7 @@ impl<'a> Binding<'a> {
     pub(super) fn prepare_hybrid_program(
         &mut self,
         phase: Phase,
-        step: modelos_core::step::Step<'a>,
+        mut step: modelos_core::step::Step<'a>,
         plan: (
             modelos_core::engine::policy::batch::BatchIntent<'_>,
             SlotLease<'a, 'a>,
@@ -697,15 +697,9 @@ impl<'a> Binding<'a> {
                 op: Op::Gpu,
                 after: 0,
             });
-            let nodes = core::slice::from_raw_parts(destination, 1);
+            step.append(destination.read())?;
             let sampled = (*frame).round.sampled;
-            let step = bound
-                .prepare_step(
-                    step,
-                    nodes,
-                    sampled.then_some(receipt),
-                )
-                .map_err(|(e, _)| e)?;
+            let step = bound.prepare_step(step, sampled.then_some(receipt));
             self.retained = Some(RetainedRound::Mtp(&mut *frame));
             Ok(step)
         })();

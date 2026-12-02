@@ -7,14 +7,13 @@ use modelos_core::gpu::{self, program::Sequence};
 impl Model<'_> {
     pub(in crate::flash) fn record_captured(
         &self,
-        index: u32,
+        template: modelos_core::image::GraphTemplate<'_>,
         window: &NativeWindowFrame<'_>,
         registry: Registry<'_>,
         operands: &[&Mapping],
         sequence: &mut Sequence<'_>,
     ) -> gpu::Result<()> {
         use crate::flash::vocabulary as V;
-        let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
         let roles = self.live().roles;
         for (role, source) in [(roles.tok, V::NATIVE_WINDOW_TOKENS),
             (roles.step, V::NATIVE_WINDOW_STEPS), (roles.pos, V::NATIVE_WINDOW_POSITIONS)] {

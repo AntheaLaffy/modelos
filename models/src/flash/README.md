@@ -115,8 +115,8 @@ COPY channel ownership still move out only after their real readers drain.
 Every Request owns a disjoint context-sized slice of the activation's charged
 token bank. Releasing a Request returns its slice to the vacant request entry;
 all Image formats use the same storage, including captured-kernel Images.
-The owner's initial preparation and continuations use the same Step node capacity:
-an existing bank starts directly with its GPU, COPY and CPU worker Ops.
+Builders append GPU, COPY and CPU worker Ops directly to the owner's open Step;
+the Program ticket seals it without a temporary node array or copy.
 Admission writes the prompt prefix; publication initializes each following token.
 Prompt chunks, solo windows and banked batches share one Commit/publication
 loop. Preparation retains the planned groups and held answers for every round,
@@ -155,7 +155,10 @@ composition. Both producers feed the same Preparation slot, Program binding,
 Step and Join. Captured head IDs enter the existing readback and GPU acceptance;
 the declared window residual feeds native MTP, and the GPU-selected Commit
 record feeds the original captured suffix in that same Program.
-The captured adapter passes the parsed template to `Sequence::import_captured`;
+Activation selects each captured window template by row count and binds its
+immutable wait Mappings in the existing native frame. Steps borrow those records
+and refresh only the prelude ready flag. The captured adapter passes the
+retained template to `Sequence::import_captured`;
 the Image declares the output/Commit insertion QMD (or the tail for a single
 row), and the shared recorder owns rank ordering and worker waits. The producer
 names the original Commit kernels; runtime constants are never scanned. Flash retains only

@@ -211,7 +211,9 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node { device: 0, op: Op::Gpu, after: 0 }];
         let serial = next_id(0).unwrap();
-        let mut step = unsafe { bound.prepare_step(crate::step::Step::open(serial, &[]).unwrap(), &nodes, None) }.ok().unwrap();
+        let mut open = crate::step::Step::open(serial, &[]).unwrap();
+        open.append(nodes[0]).unwrap();
+        let mut step = unsafe { bound.prepare_step(open, None) };
         assert_eq!(unsafe { step.post(&mut [&mut gpu]) }, Ok(1));
         assert_eq!(fifo[round % 2], areas.push.address() + (skip * 4) as u64
             | (((original_words.len() - skip) as u64) << 42) | (1 << 41));
@@ -400,11 +402,9 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             after: 0,
         }];
         let serial = next_id(0).unwrap();
-        let step = unsafe {
-            bound.prepare_step(
-                crate::step::Step::open(serial, &[]).unwrap(), &nodes, None,
-            )
-        }.ok().unwrap();
+        let mut open = crate::step::Step::open(serial, &[]).unwrap();
+        open.append(nodes[0]).unwrap();
+        let step = unsafe { bound.prepare_step(open, None) };
         let mut flight = step;
         assert_eq!(unsafe { flight.post(&mut [&mut gpu]) }, Ok(1));
         unsafe { flight.poll(&mut [&mut gpu]) }.unwrap();

@@ -49,7 +49,7 @@ pub(crate) struct PromptBody<'a> {
     /// and its release raises `copied`. Unused when the policy sends no
     /// share over PCIe (`pcie` is 0).
     list: UnsafeCell<[CopyOperands; RING]>,
-    asked: AtomicU32,
+    pub(super) asked: AtomicU32,
     copied: AtomicU32,
     moves: [Move; MAX_LAYERS],
 }
@@ -237,11 +237,11 @@ impl<'a> FlashSlot<'a> {
     pub(super) fn prompt_body(
         &mut self,
         r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
+        step: &mut Step<'a>,
+    ) -> Result<()> {
         let model = self.model;
         let layers = model.experts().layers() as usize;
-        if layers == 0 || layers > MAX_LAYERS || nodes.len() < 2 {
+        if layers == 0 || layers > MAX_LAYERS {
             return Err(Error::Capacity);
         }
         let c = self.composition;
@@ -286,12 +286,12 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
-        let mut stage = self.prompt_program(r, nodes)?;
+        self.prompt_program(r, step)?;
         // The worker waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let producer = unsafe { Producer::after_prepare(seq, 1) }?;
         let release = unsafe { Release::after_prepare(flag, layers as u32) }?;
-        nodes[stage] = Node {
+        step.append(Node {
             device: 1,
             op: Op::Cpu {
                 kernel: PROMPT,
@@ -301,17 +301,14 @@ impl<'a> FlashSlot<'a> {
                 release,
             },
             after: 0,
-        };
-        stage += 1;
+        })?;
         if pcie != 0 {
             for l in 0..layers {
                 // Safety: `moves` lives in the scratch through the Step's drainage.
                 let plan = unsafe { &*core::ptr::addr_of!(body.moves[l]) };
-                *nodes.get_mut(stage + l).ok_or(Error::Capacity)? =
-                    Node { device: 2, op: Op::Move { plan }, after: 0 };
+                step.append(Node { device: 2, op: Op::Move { plan }, after: 0 })?;
             }
-            stage += layers;
         }
-        Ok(stage)
+        Ok(())
     }
 }

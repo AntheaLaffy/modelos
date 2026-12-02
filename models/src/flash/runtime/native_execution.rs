@@ -113,7 +113,7 @@ impl NativeExecutionLayout {
             (Span::default(), Span::default())
         };
         let worker_count = 3 * super::super::walk::MAX_LAYERS + 1 + (0..model.image().graphs.count())
-            .try_fold(0, |count, i| Ok::<_, Error>(count.max(model.image().graphs.get(i)?.waits() as usize)))?;
+            .try_fold(0, |count, i| Ok::<_, Error>(count + model.image().graphs.get(i)?.waits() as usize))?;
         let workers = [append(&mut frame, array::<gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?,
             append(&mut frame, array::<&gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?];
         let versions = append(&mut frame, array::<Version>(u64::from(banks))?)?;
@@ -288,6 +288,7 @@ impl<'a> NativeExecutionArguments<'a> {
                 workspace,
                 preparation,
                 flags: core::cell::Cell::new([core::ptr::null_mut(); 4]),
+                captured: UnsafeCell::new([None; MAX_WINDOW]),
             },
         ))
     }
@@ -302,14 +303,18 @@ pub struct NativeExecutionFrame<'a> {
     preparation: &'a Preparation<'a>,
     /// Actual coherent CPU aliases, bound once with the retained Live ports.
     pub(super) flags: core::cell::Cell<[*mut core::sync::atomic::AtomicU32; 4]>,
+    /// Row-selected Image templates and their immutable flags in this frame.
+    pub(super) captured: UnsafeCell<[Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>; MAX_WINDOW]>,
 }
 impl<'a> NativeExecutionFrame<'a> {
     /// # Safety
     /// The preceding Step and all its worker flag readers have drained. The
     /// charged frame remains pinned through recording, binding and retirement.
-    /// Flags before `start` were initialized in this activation and retain their Mappings.
+    /// Flags before `start` and in `retained` were bound once by activation.
+    /// Only the dynamic prelude flag is replaced during Step preparation.
     pub(super) unsafe fn program_workers(
         &self, start: usize, flags: impl IntoIterator<Item = gpu::Result<gpu::program::CoherentFlag<'a>>>,
+        retained: core::ops::Range<usize>,
     ) -> Result<&'a [&'a gpu::program::CoherentFlag<'a>]> {
         let flags_ptr = self.cpu(self.layout.workers[0]).as_mut_ptr().cast::<gpu::program::CoherentFlag<'a>>();
         let refs = self.cpu(self.layout.workers[1]).as_mut_ptr().cast::<&gpu::program::CoherentFlag<'a>>();
@@ -317,6 +322,10 @@ impl<'a> NativeExecutionFrame<'a> {
         for flag in flags {
             flags_ptr.add(count).write(flag.map_err(retention_error)?);
             refs.add(count).write(&*flags_ptr.add(count));
+            count += 1;
+        }
+        for index in retained {
+            refs.add(count).write(&*flags_ptr.add(index));
             count += 1;
         }
         Ok(core::slice::from_raw_parts(refs, count))
@@ -343,7 +352,7 @@ impl<'a> NativeExecutionFrame<'a> {
     /// All actual arguments/workspace/cache mappings stay through retirement.
     pub(crate) unsafe fn bind_window_ports(
         &self,
-        model: &Model<'_>,
+        model: &Model<'a>,
         composition: &Composition<'a>,
         cache: modelos_core::model::Cache,
         filled: u32,
@@ -386,7 +395,28 @@ impl<'a> NativeExecutionFrame<'a> {
         self.program_workers(0, (0..model.experts().layers()).flat_map(|layer|
             [roles.seq.va, roles.flag_a.va, roles.flag.va].map(move |va|
                 modelos_core::image::retained_range(composition.operand_mappings(), va, 4)
-                    .map(|range| gpu::program::CoherentFlag::after_prepare(range, layer + 1)))))?;
+                    .map(|range| gpu::program::CoherentFlag::after_prepare(range, layer + 1))))
+            .chain(core::iter::once(Ok(composition.prelude_copies(|_| Ok(0))?.0))), 0..0)?;
+        let graphs = model.image().graphs;
+        let mut captured = [None; MAX_WINDOW];
+        let mut at = 3 * model.experts().layers() as usize + 1;
+        if graphs.captured() && model.live().max_tokens <= MAX_WINDOW as u32 {
+            for index in 0..graphs.count() {
+                let template = graphs.get(index)?;
+                if template.kind() != modelos_core::image::TEMPLATE_WINDOW { continue; }
+                let Some(entry) = template.rows().checked_sub(1).and_then(|row| captured.get_mut(row as usize)) else { continue };
+                if entry.is_some() { continue; }
+                let count = template.waits() as usize;
+                self.program_workers(at, (0..template.waits()).map(|i| {
+                    let wait = template.wait(i).map_err(|_| gpu::Error::Invalid)?;
+                    Ok(gpu::program::CoherentFlag::after_prepare(
+                        modelos_core::image::retained_range(composition.operand_mappings(), wait.flag, 4)?, wait.value))
+                }), 0..0)?;
+                *entry = Some((index, template, (at, count)));
+                at += count;
+            }
+        }
+        *self.captured.get() = captured;
         Ok(())
     }
     /// Keep completed adaptive assignments in the context's EXISTING cache

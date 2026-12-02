@@ -2,7 +2,7 @@
 //! Device submission, ticket ownership and completion proofs.
 use super::binding::BoundProgram;
 use crate::{
-    step::{Node, Status, Step},
+    step::{Status, Step},
     Device, Error, Result, Work,
 };
 use core::{
@@ -12,11 +12,11 @@ use core::{
 };
 
 impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
-    /// Seal the binder's recorded node list, which holds exactly one
+    /// Seal the owner's already appended Step, which holds exactly one
     /// compute submission.
     /// # Safety
     /// Device 1 is the CPU port when a CPU peer or RAM Move uses it.
-    /// The borrowed nodes and their predecessor slices stay live through drain.
+    /// The nodes' borrowed operands stay live through drain.
     /// The caller retains the exact initialized operands and outputs,
     /// including allocations named by borrowed or raw node metadata.
     /// Those owners must pin their storage independently of
@@ -30,19 +30,15 @@ impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     pub unsafe fn prepare_step(
         self,
         mut step: Step<'d>,
-        nodes: &[Node<'d>],
         output: Option<&'d [UnsafeCell<i64>]>,
-    ) -> core::result::Result<StepTicket<'d, Option<Self>>, (Error, Self)> {
-        for &node in nodes {
-            if let Err(error) = step.append(node) { return Err((error, self)); }
-        }
+    ) -> StepTicket<'d, Option<Self>> {
         step.seal();
-        Ok(StepTicket {
+        StepTicket {
             step,
             image: Some((&self.slot.slot.bound, self.record.program)),
             resources: ManuallyDrop::new(Some(self)),
             output,
-        })
+        }
     }
 }
 
@@ -242,7 +238,7 @@ impl<'a> CompletedStep<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::step::{Completion, Op, Posted, Producer, Release, Rows, Ticket};
+    use crate::step::{Completion, Node, Op, Posted, Producer, Release, Rows, Ticket};
 
     struct Queue {
         accepts: bool,

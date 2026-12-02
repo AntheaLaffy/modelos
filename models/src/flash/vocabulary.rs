@@ -1389,15 +1389,15 @@ impl<'image> Model<'image> {
         sequence: &mut Sequence<'_>,
         operands: &'a [&'a Mapping],
         copied: Option<&gpu::program::CoherentFlag<'_>>,
-        captured: Option<(u32, &super::runtime::NativeWindowFrame<'a>)>,
+        captured: Option<(modelos_core::image::GraphTemplate<'image>, &super::runtime::NativeWindowFrame<'a>)>,
     ) -> gpu::Result<Vec<CopySlot>>
     where 'a: 'p, 'image: 'p,
     {
         if let Some(flag) = copied {
             sequence.wait_external(flag)?;
         }
-        if let Some((index, window)) = captured {
-            self.record_captured(index, window, registry, operands, sequence)?;
+        if let Some((template, window)) = captured {
+            self.record_captured(template, window, registry, operands, sequence)?;
         }
         let mut copies = Vec::new();
         for part in parts {

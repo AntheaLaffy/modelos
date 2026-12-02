@@ -22,7 +22,7 @@ pub(crate) use prompt_body::PromptBody;
 pub(super) struct PromptRound<'a> {
     groups: [Option<native_batch::Group>; MAX_REQUESTS],
     answers: [u32; MAX_REQUESTS],
-    captured: Option<u32>,
+    captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
     device_plan: bool,
     operands: &'a [&'a Mapping],
     bank: usize,
@@ -47,7 +47,7 @@ impl PromptRound<'_> {
         };
         key.dimensions[..4].copy_from_slice(&[u64::from(self.rows),
             u64::from(draft.0) | (u64::from(draft.1) << 32),
-            self.bank as u64 | (self.captured.map_or(0, |i| u64::from(i) + 1) << 32),
+            self.bank as u64 | (self.captured.map_or(0, |entry| u64::from(entry.0) + 1) << 32),
             u64::from(self.window.is_some_and(|w| w.self_commits())) | (mode << 1)]);
         for (i, group) in self.groups.iter().enumerate().filter_map(|(i, g)| Some((i, g.as_ref()?))) {
             key.dimensions[4 + 2*i] = ((group.bank as u64 + 1) << 32) | u64::from(group.first);
@@ -68,7 +68,7 @@ pub(super) struct PreludeCopies {
 impl<'a> Composition<'a> {
     /// Stage the COPY Move and its flag. Empty preludes wait on zero;
     /// nonempty preludes wait on the COPY completion's release of one.
-    fn prelude_copies(
+    pub(super) fn prelude_copies(
         &self,
         fill: impl FnOnce(&mut [CopyOperands]) -> Result<usize>,
     ) -> Result<(CoherentFlag<'a>, *const Move)> {
@@ -128,12 +128,12 @@ impl<'a> FlashSlot<'a> {
     /// and slots differ in their input tables, not in round ownership.
     pub(super) fn prepare_round(
         &mut self,
-        batch: &'a [Work],
-        serial: u64,
-        nodes: &mut [Node<'static>],
+        step: &mut Step<'a>,
         plan: modelos_core::engine::policy::batch::BatchIntent<'_>,
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
-    ) -> Result<(usize, os_model::program::BoundProgram<'a, 'a, 'a>)> {
+    ) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
+        let batch = step.batch();
+        let serial = step.id();
         let prompt_bank = self.composed_for(batch, plan.round)?;
         let prompt = prompt_bank.is_some();
         let solo = self.single_request(batch) && plan.round != modelos_core::engine::policy::StepRound::Slots;
@@ -253,11 +253,7 @@ impl<'a> FlashSlot<'a> {
                 tail.generated += 1;
             }
         }
-        let graphs = &self.model.image().graphs;
-        let captured = if solo && bank == 0 && graphs.captured() && self.model.live().max_tokens <= MAX_WINDOW as u32 {
-            (0..graphs.count()).find(|&index| graphs.get(index).is_ok_and(|t|
-                t.kind() == modelos_core::image::TEMPLATE_WINDOW && t.rows() == rows))
-        } else { None };
+        let captured = if solo && bank == 0 { unsafe { &*frame.captured.get() }.get((rows - 1) as usize).copied().flatten() } else { None };
         let mut groups = plan.as_ref().map_or([None; MAX_REQUESTS], |plan| plan.groups);
         if prompt {
             groups[0] = Some(native_batch::Group {
@@ -292,25 +288,25 @@ impl<'a> FlashSlot<'a> {
         } else { ple.1 };
         unsafe { filler.start_prompt_inputs(ple.0, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
-        let stage = self.prepare_prompt_program(&mut r, slot)
+        let prepared = self.prepare_prompt_program(&mut r, slot)
             .and_then(|bound| {
-                let stage = if r.window.is_some() { self.native_body(&mut r, nodes) }
-                    else { self.prompt_body(&mut r, nodes) };
-                match stage {
-                    Ok(stage) => Ok((stage, bound)),
+                let appended = if r.window.is_some() { self.native_body(&mut r, step) }
+                    else { self.prompt_body(&mut r, step) };
+                match appended {
+                    Ok(()) => Ok(bound),
                     Err(error) => {
                         self.device.as_mut().unwrap().clear_prepared()?;
                         Err(error)
                     }
                 }
             });
-        match stage {
-            Ok((stage, bound)) => {
+        match prepared {
+            Ok(bound) => {
                 self.native = Some(r);
                 if solo && !prompt {
                     self.lookup = None;
                 }
-                Ok((stage, bound))
+                Ok(bound)
             }
             Err(error) => {
                 unsafe { filler.finish_prompt_inputs() }?;
@@ -366,13 +362,9 @@ impl<'a> FlashSlot<'a> {
         let layers = model.experts().layers() as usize;
         let roles = model.live().roles;
         let operands = round.operands;
-        let captured_waits = round.captured.map(|i| model.image().graphs.get(i)).transpose()?;
-        let captured_flags = (0..captured_waits.as_ref().map_or(0, |graph| graph.waits())).map(|i| {
-            let wait = captured_waits.as_ref().unwrap().wait(i).map_err(|_| modelos_core::gpu::Error::Invalid)?;
-            Ok(unsafe { CoherentFlag::after_prepare(retained_range(operands, wait.flag, 4)?, wait.value) })
-        });
+        let (start, count) = round.captured.map_or((0, 0), |entry| entry.2);
         let workers = unsafe {
-            frame.program_workers(3 * layers, core::iter::once(Ok(copied)).chain(captured_flags))
+            frame.program_workers(3 * layers, [Ok(copied)], start..start + count)
         }?;
         let copied = Some(workers[3 * layers]);
         let key = round.template_key(preparation.image);
@@ -561,7 +553,7 @@ impl<'a> FlashSlot<'a> {
                     }
                     self.model.compile_graph(
                         parts.iter().flatten(), plans, None, registry, &mut sequence,
-                        round.operands, copied, round.captured.map(|index| (index, &window)),
+                        round.operands, copied, round.captured.map(|entry| (entry.1, &window)),
                     )
                 })()
             } else {
@@ -629,26 +621,23 @@ impl<'a> FlashSlot<'a> {
     fn prompt_program(
         &mut self,
         round: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
+        step: &mut Step<'a>,
+    ) -> Result<()> {
         round.sequence += 1;
         let prelude = unsafe { &*self.composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
-        let copy_plan = &prelude.declared;
-        *nodes.first_mut().ok_or(Error::Capacity)? = Node {
+        step.append(Node {
             device: 0,
             op: Op::Gpu,
             after: 0,
-        };
+        })?;
         if unsafe { (*prelude.list.get().cast::<CopyOperands>()).bytes } != 0 {
-            *nodes.get_mut(1).ok_or(Error::Capacity)? = Node {
+            step.append(Node {
                 device: 2,
-                op: Op::Move { plan: copy_plan },
+                op: Op::Move { plan: &prelude.declared },
                 after: 0,
-            };
-            Ok(2)
-        } else {
-            Ok(1)
+            })?;
         }
+        Ok(())
     }
     pub(super) fn retire_prompt(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let publish = proof.succeeded();

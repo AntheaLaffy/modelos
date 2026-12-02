@@ -241,17 +241,22 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             pcie_num: 1, ..modelos_core::engine::policy::abi::Placement::NONE });
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
             TokenBudget { round: StepRound::Prefill, useful_tokens: 157, passes: &limits, batch_slots: 1 }).unwrap();
-        let mut nodes = [Node { device: 0, op: Op::Gpu, after: 0 };
-            MAX_COPIES + 2];
-        let (count, bound) = slot.prepare_round(&prefill, 99, &mut nodes, intent,
+        let mut step = Step::open(99, &prefill).unwrap();
+        let bound = slot.prepare_round(&mut step, intent,
             native.preparation().slots().reserve().unwrap()).unwrap();
         let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
+        let layers = model.experts().layers() as usize;
+        let body = unsafe { &*composition.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'_>>() };
+        unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
+        body.asked.store(layers as u32, core::sync::atomic::Ordering::Release);
+        assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
+        let nodes = completed_nodes(&mut step);
+        let count = nodes.len();
         assert!(matches!(nodes[0].op, Op::Gpu));
         assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { plan }, .. }
             if core::ptr::eq(plan, &prelude.declared)), "the first prompt retains its reset Move");
         assert!(matches!(nodes[2], Node { device: 1,
             op: Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }, .. }));
-        let layers = model.experts().layers() as usize;
         assert_eq!(count, 3 + layers * usize::from(filler.prompt_pcie() != 0));
         if filler.prompt_pcie() != 0 {
             for node in &nodes[3..count] {
@@ -259,19 +264,19 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     if !core::ptr::eq(*plan, &prelude.declared)));
             }
         }
-        let mut step = Step::new(99, &nodes[1..2], &prefill).unwrap();
-        let mut copy = CopyDevice(None);
-        let mut devices: [&mut dyn Device; 3] = [&mut copy, &mut CopyDevice(None), &mut CopyDevice(None)];
-        assert_eq!(step.post_ready(&mut devices), Ok(1));
-        assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
-        step.complete(2, devices[2].poll().unwrap().unwrap()).unwrap();
+
         assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
         assert!(step.is_drained());
         // A later prompt without reset still appends the same worker and
         // layer Moves immediately after compute, without a phantom prelude.
         let mut round = slot.native.take().unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
-        assert_eq!(slot.prompt_body(&mut round, &mut nodes).unwrap(), 2 + layers);
+        let mut step = Step::open(100, &prefill).unwrap();
+        slot.prompt_body(&mut round, &mut step).unwrap();
+        unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
+        body.asked.store(layers as u32, core::sync::atomic::Ordering::Release);
+        let nodes = completed_nodes(&mut step);
+        assert_eq!(nodes.len(), 2 + layers);
         assert!(matches!(nodes[1], Node { device: 1,
             op: Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }, .. }));
         assert!(nodes[2..2 + layers].iter().all(|node|
@@ -322,6 +327,31 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         for (pointer, page) in control_pages { unsafe { dealloc(pointer, page) }; }
         unsafe { dealloc(cpu, allocation) };
     }).unwrap().join().unwrap();
+}
+
+// Device completions stand in for hardware; node ordering, producer waits and
+// releases are handled by the same Step that the production builders appended.
+fn completed_nodes<'a>(step: &mut Step<'a>) -> Vec<Node<'a>> {
+    struct Queue(Vec<Ticket>);
+    impl Device for Queue {
+        fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+            self.0.push(ticket);
+            Ok(Posted::Accepted)
+        }
+        fn poll(&mut self) -> Result<Option<Completion>> {
+            Ok(self.0.pop().map(|ticket| Completion { ticket, result: Ok(()), busy_ns: 0 }))
+        }
+    }
+    let (mut gpu, mut cpu, mut copy) = (Queue(Vec::new()), Queue(Vec::new()), Queue(Vec::new()));
+    let mut devices: [&mut dyn Device; 3] = [&mut gpu, &mut cpu, &mut copy];
+    step.seal();
+    while step.post_ready(&mut devices).unwrap() != 0 {
+        for (index, device) in devices.iter_mut().enumerate() {
+            while let Some(done) = device.poll().unwrap() { step.complete(index, done).unwrap(); }
+        }
+    }
+    assert!(step.is_drained());
+    (0..step.node_count()).map(|i| step.completed_node(i as u16).unwrap()).collect()
 }
 
 struct CopyDevice(Option<Ticket>);
@@ -427,11 +457,11 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
             let flag_range = composition.host(HostBuffer::Prelude).unwrap()
                 .sub(core::mem::offset_of!(PreludeCopies, done) as u64, 4).unwrap();
-            let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))]) }.unwrap();
+            let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))], 0..0) }.unwrap();
             // Updating the per-Step tail preserves the activation's fixed flags.
             let fixed = workers[0] as *const _;
             let extended = unsafe { native.program_workers(1,
-                [Ok(CoherentFlag::after_prepare(flag_range, 7))]) }.unwrap();
+                [Ok(CoherentFlag::after_prepare(flag_range, 7))], 0..0) }.unwrap();
             assert_eq!(extended[0] as *const _, fixed);
             assert_eq!(extended.len(), 2);
             let mut recording = storage.record(Some(relocations), workers);
@@ -451,7 +481,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let installed = unsafe { preparation.retain_and_install(&recorded, &[copy_port], key, Default::default()) }.unwrap();
             drop(lease);
             for value in [0, 1, 0] {
-                let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, value))]) }.unwrap();
+                let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, value))], 0..0) }.unwrap();
                 let lease = preparation.slots().reserve().unwrap();
                 let (storage, _) = unsafe { preparation.slot_recording_storage(&lease,
                     DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
@@ -462,7 +492,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     modelos_core::gpu::launch::acquire_words(flag_range.address(), value, true));
                 drop(bound);
             }
-            let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))]) }.unwrap();
+            let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))], 0..0) }.unwrap();
             let lease = preparation.slots().reserve().unwrap();
             let (storage, _) = unsafe { preparation.slot_recording_storage(&lease,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
@@ -477,14 +507,19 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 sequence: 0, draft: None,
                 fronts: [const { None }; MAX_WINDOW],
             };
-            let mut nodes = [Node { device: 0, op: Op::Gpu, after: 0 }; 2];
+            let mut step = Step::open(94, &[]).unwrap();
             composition.prelude_copies(|out| { out[0] = copies[0]; Ok(1) }).unwrap();
-            assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap(), 2);
+            slot.prompt_program(&mut round, &mut step).unwrap();
+            let nodes = completed_nodes(&mut step);
+            assert_eq!(nodes.len(), 2);
             assert!(matches!(nodes[0].op, Op::Gpu));
             assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { .. }, .. }));
             assert_eq!(bound.program(), program);
             composition.prelude_copies(|_| Ok(0)).unwrap();
-            assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap(), 1);
+            let mut step = Step::open(95, &[]).unwrap();
+            slot.prompt_program(&mut round, &mut step).unwrap();
+            let nodes = completed_nodes(&mut step);
+            assert_eq!(nodes.len(), 1);
             assert!(matches!(nodes[0].op, Op::Gpu));
             slot.native = Some(round);
             assert_eq!(bound.program(), program);
