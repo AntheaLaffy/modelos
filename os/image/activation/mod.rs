@@ -626,3 +626,34 @@ pub(crate) mod retirement;
 
 #[cfg(test)]
 pub(crate) mod joined_acceptance_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::{large, region};
+    use crate::Error;
+
+    #[test]
+    fn a_region_starts_at_the_next_alignment_and_ends_after_its_records() {
+        assert_eq!(region(0, 3, 8, 8), Ok((0, 24)));
+        assert_eq!(region(1, 3, 8, 8), Ok((8, 32)));
+        assert_eq!(region(16, 0, 8, 16), Ok((16, 16)));
+        assert_eq!(region(17, 2, 4, 4), Ok((20, 28)));
+    }
+
+    #[test]
+    fn a_region_that_overflows_or_exceeds_the_address_space_is_refused() {
+        assert_eq!(region(usize::MAX, 1, 1, 8), Err(Error::Capacity));
+        assert_eq!(region(0, usize::MAX, 2, 1), Err(Error::Capacity));
+        assert_eq!(region(0, 1, isize::MAX as usize + 1, 1), Err(Error::Capacity));
+        assert_eq!(region(0, 1, isize::MAX as usize, 1), Ok((0, isize::MAX as usize)));
+    }
+
+    #[test]
+    fn device_allocations_round_up_to_the_large_page_and_refuse_overflow() {
+        assert_eq!(large(0), Ok(0));
+        assert_eq!(large(1), Ok(2 << 20));
+        assert_eq!(large(2 << 20), Ok(2 << 20));
+        assert_eq!(large((2 << 20) + 1), Ok(4 << 20));
+        assert_eq!(large(u64::MAX), Err(Error::Capacity));
+    }
+}
