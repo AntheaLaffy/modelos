@@ -19,6 +19,7 @@ use modelos_core::{
     },
     memory::state::transfer::MappedRange,
     model::{
+        graph::TemplateKey,
         program::{install, BindingSlots, InstalledProgram, SlotLease},
         PreparationHandoff, PreparationLayout, PreparationSlot, PreparationSlotLayout, PREPARATION_SLOTS,
     },
@@ -70,14 +71,15 @@ pub(crate) fn preparation_layout(
 /// The activation Context owns this value outside the movable compiler.
 /// A bound Program borrows the installed entry and the leased slot here
 /// through its device fence.
-pub struct Preparation<'a, G: Eq> {
+pub struct Preparation<'a> {
+    pub(crate) image: modelos_core::resources::ObjectId,
     template: UnsafeCell<Option<TemplateStorage<'a>>>,
     template_memory: (*mut [u8], *mut [u32], *mut [RelocationSlot]),
     slots: BindingSlots<'a>,
     aliases: [UnsafeCell<Option<PreparationSlot<'a>>>; PREPARATION_SLOTS],
     // Entries consume disjoint prefixes of the one charged arena. Its byte
     // capacity bounds retention; no geometry allocates another command arena.
-    pub(crate) cache: UnsafeCell<Vec<(G, InstalledProgram<'a>)>>,
+    pub(crate) cache: UnsafeCell<Vec<(TemplateKey, InstalledProgram<'a>, Vec<crate::qwen3_5::workspace::Layout>)>>,
 }
 
 /// Regions owned by a prepared Program.
@@ -107,11 +109,12 @@ impl StepStorage {
         }
     }
 }
-impl<'a, G: Eq> Preparation<'a, G> {
-    pub fn new(preparation: PreparationHandoff<'a>) -> Result<Self> {
+impl<'a> Preparation<'a> {
+    pub fn new(image: modelos_core::resources::ObjectId, preparation: PreparationHandoff<'a>) -> Result<Self> {
         let PreparationHandoff { template, slots } = preparation;
         let storage = slots.each_ref().map(|s| s.as_ref().map(|s| s.storage));
         Ok(Self {
+            image,
             template_memory: (
                 core::ptr::from_mut(template.descriptors),
                 core::ptr::from_mut(template.push_words),
@@ -130,9 +133,9 @@ impl<'a, G: Eq> Preparation<'a, G> {
 
     /// # Safety
     /// The owner keeps the installed recording until its last ticket retires.
-    pub(crate) unsafe fn cached(&self, geometry: &G) -> Option<&InstalledProgram<'a>> {
+    pub(crate) unsafe fn cached(&self, key: &TemplateKey) -> Option<&InstalledProgram<'a>> {
         (&*self.cache.get()).iter()
-            .find_map(|(shape, installed)| (shape == geometry).then_some(installed))
+            .find_map(|(shape, installed, _)| (shape == key).then_some(installed))
     }
 
     /// Stage every retained shape at its own offset in the existing charged
@@ -230,7 +233,8 @@ impl<'a, G: Eq> Preparation<'a, G> {
         &self,
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
-        geometry: G,
+        key: TemplateKey,
+        layouts: Vec<crate::qwen3_5::workspace::Layout>,
     ) -> Result<&InstalledProgram<'a>> {
         let cache = &mut *self.cache.get();
         let aliases = &mut *self.template.get();
@@ -262,7 +266,7 @@ impl<'a, G: Eq> Preparation<'a, G> {
         let installed = install(recorded, copy_slots,
             TemplateStorage { descriptors, push_words, relocations }, offsets)
             .map_err(|(error, _)| retention_error(error))?;
-        cache.push((geometry, installed));
+        cache.push((key, installed, layouts));
         Ok(&cache.last().unwrap().1)
     }
 }

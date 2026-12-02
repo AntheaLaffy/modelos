@@ -199,7 +199,7 @@ fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut 
     let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
     let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
     let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
-    let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
+    let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
     let mut arguments = unsafe {
         NativeExecutionArguments::initialize(
             layout,

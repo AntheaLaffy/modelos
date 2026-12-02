@@ -59,7 +59,7 @@ struct Context<'a> {
     metadata: UnsafeCell<Option<Metadata<'a>>>,
     arguments: UnsafeCell<Option<Arguments<'a>>>,
     preparation: UnsafeCell<
-        Option<crate::activation::preparation::Preparation<'a, qwen::preparation::Geometry>>,
+        Option<crate::activation::preparation::Preparation<'a>>,
     >,
 }
 
@@ -94,8 +94,7 @@ pub struct FlashContext<'a> {
     execution_shape: modelos_core::model::graph::ShapeClass<'a>,
     composition_layout: core::cell::Cell<Option<flash::runtime::NativeExecutionLayout>>,
     composition_frame: UnsafeCell<Option<flash::runtime::NativeExecutionArguments<'a>>>,
-    preparation: UnsafeCell<Option<crate::activation::preparation::Preparation<'a,
-        (usize, flash::runtime::ProgramShape)>>>,
+    preparation: UnsafeCell<Option<crate::activation::preparation::Preparation<'a>>>,
     // Shared views stay beside the mutable runtime, at the charged owner's
     // stable address until every accepted reader and AP registration drains.
     execution: UnsafeCell<
@@ -525,10 +524,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         ).map(Some)
     }
     unsafe fn initialize_program_preparation(
-        &self, _: u64, _: modelos_core::memory::ObjectId,
+        &self, _: u64, image: modelos_core::memory::ObjectId,
         preparation: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
-        *self.preparation.get() = Some(crate::activation::preparation::Preparation::new(preparation)?);
+        *self.preparation.get() = Some(crate::activation::preparation::Preparation::new(image, preparation)?);
         Ok(())
     }
     unsafe fn initialize_metadata(
@@ -1066,11 +1065,11 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     unsafe fn initialize_program_preparation(
         &self,
         _owner: u64,
-        _image: modelos_core::memory::ObjectId,
+        image: modelos_core::memory::ObjectId,
         preparation: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
         let retained = &mut *self.preparation.get();
-        *retained = Some(crate::activation::preparation::Preparation::new(preparation)?);
+        *retained = Some(crate::activation::preparation::Preparation::new(image, preparation)?);
         Ok(())
     }
     unsafe fn bind_execution(

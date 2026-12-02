@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Qwen's geometry and original dense lowering over charged Program storage.
+//! Qwen's declared shapes and original dense lowering over charged Program storage.
 use crate::qwen::binding::Model;
 use crate::{
     activation::preparation::{retention_error, Preparation},
@@ -13,34 +13,16 @@ use modelos_core::{
     Result,
 };
 
-extern crate alloc;
-use alloc::vec::Vec;
 use crate::qwen3_5::{image::Schema, workspace::Layout};
-
-#[derive(Eq)]
-pub enum Geometry {
-    Dense(model::ForwardConfig, bool),
-    Hybrid(u32, [u64; 16], Option<(u32, u32)>, Vec<Layout>),
-}
-
-// Layouts are retained binding data; the original command shape is the key.
-impl PartialEq for Geometry {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Dense(a, b), Self::Dense(c, d)) => (a, b) == (c, d),
-            (Self::Hybrid(a, b, c, _), Self::Hybrid(d, e, f, _)) => (a, b, c) == (d, e, f),
-            _ => false,
-        }
-    }
-}
+use modelos_core::model::graph::TemplateKey;
 
 #[cfg(test)]
 #[path = "dense_program_tests.rs"]
 mod tests;
 
-impl<'a> Preparation<'a, Geometry> {
-    /// Reuse layouts with their retained Program; new pass shapes live on the
-    /// current recording's stack until installed in the same preparation entry.
+impl<'a> Preparation<'a> {
+    /// Reuse deterministic layouts in the charged preparation. Layout data
+    /// stays outside template identity and is reclaimed with the command arena.
     pub(crate) unsafe fn hybrid_layout(
         &self,
         schema: &Schema<'_>,
@@ -52,10 +34,8 @@ impl<'a> Preparation<'a, Geometry> {
         if let Some(layout) = layouts.iter().find(|l| l.shape() == shape) {
             return Ok(*layout);
         }
-        let cached = (&*self.cache.get()).iter().flat_map(|(geometry, _)| match geometry {
-            Geometry::Hybrid(_, _, _, layouts) => layouts.as_slice(),
-            _ => &[],
-        }).find(|l| l.shape() == shape).copied();
+        let cached = (&*self.cache.get()).iter().flat_map(|(_, _, layouts)| layouts)
+            .find(|l| l.shape() == shape).copied();
         let layout = match cached {
             Some(layout) => layout,
             None => Layout::for_shape(schema, rows, prompt)?,
@@ -86,10 +66,17 @@ impl<'a> Preparation<'a, Geometry> {
         sampled: bool,
         copies: &mut [core::mem::MaybeUninit<CopySlot>],
     ) -> Result<&InstalledProgram<'a>> {
-        let mut config = plan.config;
-        config.tokens = 0; // The explicit readback relocation is a binding, not geometry.
-        let geometry = Geometry::Dense(config, sampled);
-        if let Some(program) = self.cached(&geometry) {
+        let config = &plan.config;
+        let mut key = TemplateKey {
+            image: self.image, shape: crate::qwen::arch::DENSE_SAMPLE_CLASS,
+            pass: None, mask: if sampled { 0b11 } else { 0b01 }, dimensions: [0; 20],
+        };
+        key.dimensions[..8].copy_from_slice(&[
+            config.rows.into(), config.outputs.into(), config.phase.into(),
+            config.max_extend.into(), config.decode_rows.into(), config.device_cores.into(),
+            config.down_splits.into(), config.kv_slots,
+        ]);
+        if let Some(program) = self.cached(&key) {
             return Ok(program);
         }
         let facts = crate::qwen::arch::dense_facts(&plan.config, plan.config.outputs);
@@ -140,7 +127,7 @@ impl<'a> Preparation<'a, Geometry> {
         self.retain_and_install(
             &recorded,
             core::slice::from_raw_parts(copies.as_ptr().cast(), copies.len()),
-            geometry,
+            key, Default::default(),
         )
     }
 

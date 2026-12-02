@@ -255,3 +255,8 @@ backings and hands their aliases to the activation context. Descriptor uploads
 use C7's CPU source and VRAM destination; window, MTP, worker and output data
 remain in the model argument/workspace frame. Retirement drops the runtime
 and preparation views before C7 releases their backing Objects.
+
+Flash and Qwen use the same `TemplateKey` cache in the shared preparation frame.
+The original Flash kernels still specialize commands for their bank-group
+layout and exact E-9 widths, which remain distinguished in the key. COPY source
+offsets, token contents, positions and worker flags stay in binding data.

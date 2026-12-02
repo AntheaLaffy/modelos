@@ -577,13 +577,12 @@ pub(super) fn exercise(
                 let descriptors = program.descriptors.to_vec();
                 let push = program.push_words.to_vec();
                 let slot = frame_slot;
-                let shape = crate::flash::runtime::prompt::ProgramShape {
-                    captured: None,
-                    bank: 0, rows: 3, self_commit: true,
-                    draft: (0, 0),
-                    groups: [None; crate::flash::runtime::MAX_REQUESTS],
+                let mut key = modelos_core::model::graph::TemplateKey {
+                    image: preparation.image, shape: crate::flash::arch::EXECUTION_CLASS,
+                    pass: None, mask: u32::MAX, dimensions: [0; 20],
                 };
-                let installed = unsafe { preparation.retain_and_install(&program, &[], (2, shape)) }.unwrap();
+                key.dimensions[0] = 3;
+                let installed = unsafe { preparation.retain_and_install(&program, &[], key, Default::default()) }.unwrap();
                 let mut spare = Some(commands);
                 let next = unsafe { native.window_rows(model, &[29, 31, 37], &[50, 51, 11], false) }.unwrap();
                 let (places, _) = unsafe { next.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
@@ -638,8 +637,9 @@ pub(super) fn exercise(
                 let short_descriptors = short.descriptors.to_vec();
                 let short_push = short.push_words.to_vec();
                 assert_ne!(short_descriptors, descriptors);
-                let short_shape = crate::flash::runtime::prompt::ProgramShape { rows: 2, ..shape };
-                let installed = unsafe { preparation.retain_and_install(&short, &[], (2, short_shape)) }.unwrap();
+                let mut short_key = key;
+                short_key.dimensions[0] = 2;
+                let installed = unsafe { preparation.retain_and_install(&short, &[], short_key, Default::default()) }.unwrap();
                 let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &[]), &[]) }.unwrap();
                 let short_id = bound.key().program;
                 assert_ne!(short_id, original_id);
@@ -668,10 +668,10 @@ pub(super) fn exercise(
                 let short_push = reference.push_words.to_vec();
                 drop(slot);
                 for step in 0..32 {
-                    let (shape, id, descriptors, push) = if step % 2 == 0 {
-                        (shape, original_id, &descriptors, &push)
-                    } else { (short_shape, short_id, &short_descriptors, &short_push) };
-                    let installed = unsafe { preparation.cached(&(2, shape)) }.unwrap();
+                    let (key, id, descriptors, push) = if step % 2 == 0 {
+                        (key, original_id, &descriptors, &push)
+                    } else { (short_key, short_id, &short_descriptors, &short_push) };
+                    let installed = unsafe { preparation.cached(&key) }.unwrap();
                     let slot = preparation.slots().reserve().unwrap();
                     let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                     commands.value = template.value;

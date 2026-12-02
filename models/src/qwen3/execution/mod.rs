@@ -69,7 +69,7 @@ struct Compiler<'a> {
     mappings: &'a [&'a Mapping],
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
-    stable_preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
+    stable_preparation: &'a crate::activation::preparation::Preparation<'a>,
     inputs: Inputs<'a>,
 }
 enum RetainedRound<'a> {
@@ -101,7 +101,7 @@ impl<'a> Binding<'a> {
         local: LocalStorage,
         mappings: &'a [&'a Mapping],
         inputs: Inputs<'a>,
-        preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
+        preparation: &'a crate::activation::preparation::Preparation<'a>,
         automatic: Option<NativeRounds<'a>>,
         hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     ) -> Self {

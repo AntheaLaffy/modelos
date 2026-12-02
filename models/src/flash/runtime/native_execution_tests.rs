@@ -85,7 +85,7 @@ with patch.object(flash_image,'directory',configured):
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let preparation_pointer = preparation_cpu.as_mut_ptr();
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
-        let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
+        let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
         let mut arguments=unsafe { NativeExecutionArguments::initialize(layout,&model,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
         let (composition,frame)=arguments.finish(graph,full(&device), &preparation).unwrap();

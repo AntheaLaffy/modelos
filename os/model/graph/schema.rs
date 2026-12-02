@@ -356,6 +356,9 @@ pub struct TemplateKey {
     pub pass: Option<u16>,
     /// The segments of the graph the recording visits.
     pub mask: u32,
+    /// Producer-declared dimensions of the recorded command shape.
+    /// Unused dimensions are zero.
+    pub dimensions: [u64; 20],
 }
 
 /// A parsed graph, borrowed from the Image's bytes.
@@ -443,26 +446,6 @@ impl<'a> Graph<'a> {
         }
         self.facts = facts;
         Ok(self)
-    }
-
-    /// Key a declared shape or one of its passes with the Image owner's ObjectId.
-    pub fn template_key(
-        &self,
-        image: ObjectId,
-        shape: ShapeClassId,
-        pass: Option<u16>,
-        mask: u32,
-    ) -> Option<TemplateKey> {
-        let class = self.shape_class(shape).ok()?;
-        if let Some(id) = pass {
-            class.passes.iter().find(|entry| entry.id == id)?;
-        }
-        Some(TemplateKey {
-            image,
-            shape,
-            pass,
-            mask,
-        })
     }
 
     pub fn shape_class(&self, id: ShapeClassId) -> Result<ShapeClass<'a>> {

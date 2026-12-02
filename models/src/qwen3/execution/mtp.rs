@@ -2,7 +2,6 @@
 //! Retained GPU-only hybrid passes in the engine's original Step.
 use crate::qwen;
 use super::{
-    preparation::Geometry,
     read_cells, Binding, RetainedRound,
 };
 use crate::{
@@ -157,24 +156,27 @@ impl<'a> MtpRound<'a> {
         ).map_err(invalid)?;
         Ok((draft, input))
     }
-    fn signature(&self, prime_rows: &[u32; ROWS]) -> (u32, [u64; ROWS]) {
-        let mut rows = [0; ROWS];
+    fn template_key(&self, image: modelos_core::resources::ObjectId, prime_rows: &[u32; ROWS]) -> modelos_core::model::graph::TemplateKey {
+        let mut dimensions = [0; 20];
         for (i, w) in self.work[..self.batch.len()].iter().enumerate() {
-            rows[i] = u64::from(if !self.pass(i, true) { 0u32 } else { match prime_rows[i] { 1 => 1, 2..=16 => 16, 17..=128 => 128, _ => 2048 } })
+            dimensions[i] = u64::from(if !self.pass(i, true) { 0u32 } else { match prime_rows[i] { 1 => 1, 2..=16 => 16, 17..=128 => 128, _ => 2048 } })
                 | (u64::from(w.position + w.count >= self.prompt[i]) << 32)
                 | (u64::from(self.pass(i, true) && self.prime_sample(i)) << 33)
                 | (u64::from(self.pass(i, false)) << 34)
                 | (u64::from(self.pass(i, true)) << 35)
                 | (u64::from(w.position == 0) << 40);
         }
-        (
-            u32::from(self.phase == Phase::Decode)
-                | (u32::from(self.verify) << 1)
-                | (u32::from(self.sampled) << 2)
-                | ((self.batch.len() as u32) << 3)
-                | (self.work[..self.batch.len()].iter().map(|w| w.count).sum::<u32>() << 8),
-            rows,
-        )
+        dimensions[ROWS] = u64::from(
+            u32::from(self.verify) | (u32::from(self.sampled) << 1)
+                | ((self.batch.len() as u32) << 2)
+                | (self.work[..self.batch.len()].iter().map(|w| w.count).sum::<u32>() << 8));
+        modelos_core::model::graph::TemplateKey {
+            image,
+            shape: if self.phase == Phase::Decode { crate::qwen::arch::HYBRID_DECODE_CLASS }
+                else { crate::qwen::arch::HYBRID_PREFILL_CLASS },
+            pass: None, mask: crate::qwen::arch::mask(self.phase != Phase::Decode, self.verify, self.sampled),
+            dimensions,
+        }
     }
 }
 pub(crate) struct Flight<'a> {
@@ -468,7 +470,6 @@ impl<'a> Binding<'a> {
                     count += 1;
                 }
             }
-            let signature = round.signature(&prime_rows);
             let prompt_shape = match &target.round {
                 qwen3_5::forward::Round::Prompt(p, _) => Some((p.shape().chunks,
                     p.shape().maximum.div_ceil(rounds.metadata.layout.conv_tokens))),
@@ -481,7 +482,9 @@ impl<'a> Binding<'a> {
                         .begin_write(step.id(), w.position, w.count);
                 }
             }
-            let cached = preparation.cached(&Geometry::Hybrid(signature.0, signature.1, prompt_shape, Default::default()));
+            let mut key = round.template_key(preparation.image, &prime_rows);
+            key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
+            let cached = preparation.cached(&key);
             let mut recording = if cached.is_none() {
                 slot.begin_recording();
                 Some(preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)?)
@@ -674,7 +677,7 @@ impl<'a> Binding<'a> {
                 let recorded = sequence.finish_template().map_err(invalid)?;
                 let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
                 preparation.retain_and_install(&recorded, ports,
-                    Geometry::Hybrid(signature.0, signature.1, prompt_shape, layouts.into_iter().collect()))?
+                    key, layouts.into_iter().collect())?
             } else { cached.unwrap() };
             if !mtp {
                 return self.bind_target_step(program, slot, &port_operands[..count], step, output, round.sampled);
@@ -779,6 +782,7 @@ mod program_tests;
 
 #[cfg(test)]
 mod tests {
+    const IMAGE: modelos_core::resources::ObjectId = modelos_core::resources::ObjectId { namespace: 0, slot: 0 };
     use super::*;
     fn round<'a>(batch: &'a [Work], count: u32, prompt: u32, capacity: u32) -> MtpRound<'a> {
         let mut work = [EMPTY; ROWS];
@@ -847,18 +851,18 @@ mod tests {
         assert_eq!((first.keep[0], first.answers[0], first.next[0]), (1, 999, 999));
         assert_eq!(first.states[0].cached(5, 999), None);
         // Request state bases are bound through the same argument manifest.
-        let original = first.signature(&[3; ROWS]);
+        let original = first.template_key(IMAGE, &[3; ROWS]);
         first.work[0].handle.slot = 5;
-        assert_eq!(first.signature(&[3; ROWS]), original);
-        let relocated = first.signature(&[3; ROWS]);
+        assert_eq!(first.template_key(IMAGE, &[3; ROWS]), original);
+        let relocated = first.template_key(IMAGE, &[3; ROWS]);
         first.states[0].previous = 3;
-        assert_eq!(first.signature(&[3; ROWS]), relocated);
+        assert_eq!(first.template_key(IMAGE, &[3; ROWS]), relocated);
         let mut fresh = round(&batch, 1, 2, 9);
         fresh.work[0].position = 0;
         fresh.passes = 1;
-        let initialized = fresh.signature(&[3; ROWS]);
+        let initialized = fresh.template_key(IMAGE, &[3; ROWS]);
         fresh.work[0].handle.slot = 5;
-        assert_eq!(fresh.signature(&[3; ROWS]), initialized, "fresh clears bind their physical rows");
+        assert_eq!(fresh.template_key(IMAGE, &[3; ROWS]), initialized, "fresh clears bind their physical rows");
     }
     #[test]
     fn terminal_budget_omits_a_second_pass_before_recording() {
@@ -870,7 +874,7 @@ mod tests {
         let ready = round(&batch, 1, 2, 9);
         assert!(ready.prime_sample(0));
         assert!(ready.pass(0, false));
-        assert_ne!(ready.signature(&[3; ROWS]), r.signature(&[3; ROWS]));
+        assert_ne!(ready.template_key(IMAGE, &[3; ROWS]), r.template_key(IMAGE, &[3; ROWS]));
         let mut full = round(&batch, 3, 2, 7);
         full.passes = 1;
         assert!(full.prime_sample(0));
@@ -884,9 +888,9 @@ mod tests {
     fn draft_shapes_follow_the_frozen_pass_instead_of_target_counts() {
         let batch = [input(0)];
         let r = round(&batch, 3, 2, 16);
-        assert_eq!(r.signature(&[2; ROWS]), r.signature(&[3; ROWS]));
-        assert_ne!(r.signature(&[1; ROWS]), r.signature(&[3; ROWS]));
-        assert_ne!(r.signature(&[3; ROWS]), r.signature(&[128; ROWS]));
+        assert_eq!(r.template_key(IMAGE, &[2; ROWS]), r.template_key(IMAGE, &[3; ROWS]));
+        assert_ne!(r.template_key(IMAGE, &[1; ROWS]), r.template_key(IMAGE, &[3; ROWS]));
+        assert_ne!(r.template_key(IMAGE, &[3; ROWS]), r.template_key(IMAGE, &[128; ROWS]));
     }
 
     #[test]
@@ -903,7 +907,7 @@ mod tests {
                 r.work[i] = Work { count, ..batch[i] };
                 r.prompt[i] = 128;
             }
-            r.signature(&[3; ROWS])
+            r.template_key(IMAGE, &[3; ROWS])
         };
         assert_ne!(shape(&pair, &[2, 2]), shape(&triple, &[1, 1, 2]));
     }
@@ -916,9 +920,9 @@ mod tests {
         r.passes = 1;
         r.verify = false;
         r.sampled = true;
-        let sampled = r.signature(&[3; ROWS]);
+        let sampled = r.template_key(IMAGE, &[3; ROWS]);
         r.sampled = false;
-        assert_ne!(r.signature(&[3; ROWS]), sampled);
+        assert_ne!(r.template_key(IMAGE, &[3; ROWS]), sampled);
         r.next[0] = 55;
         assert!(!r.prime_sample(0));
         assert!(!r.pass(0, false));

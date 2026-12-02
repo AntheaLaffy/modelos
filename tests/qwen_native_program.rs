@@ -40,7 +40,7 @@ use support::{current, Owner};
 fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     use modelos_core::gpu::program::RelocationSlot;
     use modelos_models::{
-        activation::preparation::Preparation, qwen3::execution::preparation::Geometry,
+        activation::preparation::Preparation,
     };
     use std::mem::MaybeUninit;
 
@@ -116,7 +116,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
             ],
         }
     };
-    let preparation = Preparation::<Geometry>::new(handoff).unwrap();
+    let preparation = Preparation::new(slot_a_map.object(), handoff).unwrap();
     let first = preparation.slots().reserve().unwrap();
     let second = preparation.slots().reserve().unwrap();
     assert_ne!(first.index(), second.index());
@@ -778,8 +778,8 @@ fn actual_image_projection(
         None
     } else {
         Some(
-            modelos_models::activation::preparation::Preparation::<modelos_models::qwen3::execution::preparation::Geometry>::new(
-                preparation,
+            modelos_models::activation::preparation::Preparation::new(
+                weights.object(), preparation,
             )
             .unwrap(),
         )

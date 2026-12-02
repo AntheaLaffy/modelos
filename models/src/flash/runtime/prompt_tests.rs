@@ -105,7 +105,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
-        let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
+        let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
         let mut arguments = unsafe { NativeExecutionArguments::initialize(layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
@@ -169,9 +169,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(slot.prepare_prompt_program(&mut round, lease).err(), Some(Error::State),
                 "position={position} rows={rows} drafts={generated}");
             assert!(native.preparation().slots().reserve().is_some());
-            let shape = ProgramShape { bank: 0, captured: None, rows, draft: (generated, 0),
-                self_commit: rows == 1, groups: round.groups.map(|g| g.map(|g| (g.bank, g.first, g.rows))) };
-            let installed = unsafe { native.preparation().cached(&(0, shape)) }.unwrap() as *const _;
+            let key = round.template_key(native.preparation().image);
+            let installed = unsafe { native.preparation().cached(&key) }.unwrap() as *const _;
             if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
             previous = Some(installed);
         }
@@ -184,7 +183,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 handle: modelos_core::Handle { slot: 0 }, request: 1 };
             let draft = unsafe { composition.draft_round(&model, work, u64::from(position + 1),
                 model.prompt().weights().draft_options().unwrap(), Some((65, 4))) }.unwrap().unwrap();
-            let draft_shape = (draft.capacity, draft.rows);
             let expected: std::vec::Vec<_> = draft.batches.clone()
                 .flat_map(|batch| unsafe { draft.prepare(batch) }).collect();
             unsafe { core::slice::from_raw_parts_mut(
@@ -207,9 +205,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(slot.prepare_prompt_program(&mut round, lease).err(), Some(Error::State));
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
-            let shape = ProgramShape { bank: 0, captured: None, rows, draft: draft_shape,
-                self_commit: false, groups: round.groups.map(|g| g.map(|g| (g.bank, g.first, g.rows))) };
-            let installed = unsafe { native.preparation().cached(&(2, shape)) }.unwrap() as *const _;
+            let key = round.template_key(native.preparation().image);
+            let installed = unsafe { native.preparation().cached(&key) }.unwrap() as *const _;
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
             prompt_installed = Some(installed);
         }
@@ -374,7 +371,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
         let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
-        let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
+        let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
         let mut frame = unsafe { NativeExecutionArguments::initialize(layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
@@ -447,9 +444,11 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert!(acquire_at > 0, "C7 descriptor upload precedes the worker acquire");
             assert_eq!(&recorded.push_words[acquire_at..acquire_at + 6],
                 modelos_core::gpu::launch::acquire_words(flag_range.address(), 0, true));
-            let shape = ProgramShape { captured: None, bank: 0, rows: 1, self_commit: true,
-                draft: (0, 0), groups: [None; MAX_REQUESTS] };
-            let installed = unsafe { preparation.retain_and_install(&recorded, &[copy_port], (0, shape)) }.unwrap();
+            let key = modelos_core::model::graph::TemplateKey {
+                image: preparation.image, shape: crate::flash::arch::EXECUTION_CLASS,
+                pass: None, mask: u32::MAX, dimensions: [0; 20],
+            };
+            let installed = unsafe { preparation.retain_and_install(&recorded, &[copy_port], key, Default::default()) }.unwrap();
             drop(lease);
             for value in [0, 1, 0] {
                 let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, value))]) }.unwrap();

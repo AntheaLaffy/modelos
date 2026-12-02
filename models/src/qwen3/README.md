@@ -43,3 +43,8 @@ Program binder; hybrid timing borrows that same storage.
 
 Both Qwen families use `qwen::binding::Model`, `qwen::arch` and the borrowed
 `qwen::checkpoint::Checkpoint`; dense tensor semantics remain in this module.
+
+Dense and hybrid recordings share `TemplateKey` for cache lookup. The key
+contains the Image identity and fixed command dimensions; slot-local readback,
+COPY sources and bound state addresses remain in the binding manifest. Hybrid
+workspace layouts are retained separately and reclaimed with the command arena.

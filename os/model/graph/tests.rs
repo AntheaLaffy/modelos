@@ -409,7 +409,7 @@ fn the_arena_places_buffers_in_order_on_256_byte_boundaries() {
 }
 
 #[test]
-fn a_template_key_names_only_a_declared_shape_and_pass() {
+fn shape_classes_declare_their_pass_capacities() {
     let mut writer = Writer::<0, 0, 1, 8>::new([]);
     writer.stage("a", 0, 0, 0, 0, 0, &[]).unwrap();
     let bytes = finish(writer);
@@ -419,19 +419,10 @@ fn a_template_key_names_only_a_declared_shape_and_pass() {
     ];
     let shapes = [ShapeClass { id: ShapeClassId(7), passes: &passes }];
     let graph = Graph::parse(&bytes).unwrap().with_shape_classes(&shapes);
-    let image = crate::resources::ObjectId { namespace: 1, slot: 2 };
     assert_eq!(graph.shape_class(ShapeClassId(7)).unwrap().passes, &passes);
     assert_eq!(graph.shape_class(ShapeClassId(8)), Err(Error::Invalid));
-    assert_eq!(
-        graph.template_key(image, ShapeClassId(7), None, 0b11),
-        Some(TemplateKey { image, shape: ShapeClassId(7), pass: None, mask: 0b11 })
-    );
-    assert_eq!(
-        graph.template_key(image, ShapeClassId(7), Some(5), 1).map(|k| k.pass),
-        Some(Some(5))
-    );
-    assert_eq!(graph.template_key(image, ShapeClassId(7), Some(4), 1), None);
-    assert_eq!(graph.template_key(image, ShapeClassId(8), None, 1), None);
+    assert_eq!(graph.shape_class(ShapeClassId(7)).unwrap().passes[1],
+        PassShape { id: 5, rows: 16, segments: 1 });
 }
 
 #[test]

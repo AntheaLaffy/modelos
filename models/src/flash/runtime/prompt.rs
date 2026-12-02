@@ -19,15 +19,6 @@ use modelos_core::{
     resources::{Move, Producer, Release},
 };
 pub(crate) use prompt_body::PromptBody;
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ProgramShape {
-    pub(super) bank: usize,
-    pub(super) captured: Option<u32>,
-    pub(super) rows: u32,
-    pub(super) self_commit: bool,
-    pub(super) draft: (u32, u32),
-    pub(super) groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
-}
 pub(super) struct PromptRound<'a> {
     groups: [Option<native_batch::Group>; MAX_REQUESTS],
     answers: [u32; MAX_REQUESTS],
@@ -43,6 +34,27 @@ pub(super) struct PromptRound<'a> {
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
     fronts: [Option<(NativeMtpFrame<'a>, NativeMtpInput<'a>, &'a modelos_core::image::BankBinding<'a>, Option<u32>)>; MAX_WINDOW],
+}
+impl PromptRound<'_> {
+    fn template_key(&self, image: modelos_core::resources::ObjectId) -> modelos_core::model::graph::TemplateKey {
+        let draft = self.native_tail.as_ref().map_or_else(|| self.draft.as_ref()
+            .map_or((0, 0), |draft| (draft.capacity, draft.rows)), |tail| (tail.generated, 0));
+        let mode = if self.window.is_none() { 2 } else { u64::from(self.device_plan) };
+        let mut key = modelos_core::model::graph::TemplateKey {
+            image, shape: crate::flash::arch::EXECUTION_CLASS,
+            pass: None,
+            mask: u32::MAX, dimensions: [0; 20],
+        };
+        key.dimensions[..4].copy_from_slice(&[u64::from(self.rows),
+            u64::from(draft.0) | (u64::from(draft.1) << 32),
+            self.bank as u64 | (self.captured.map_or(0, |i| u64::from(i) + 1) << 32),
+            u64::from(self.window.is_some_and(|w| w.self_commits())) | (mode << 1)]);
+        for (i, group) in self.groups.iter().enumerate().filter_map(|(i, g)| Some((i, g.as_ref()?))) {
+            key.dimensions[4 + 2*i] = ((group.bank as u64 + 1) << 32) | u64::from(group.first);
+            key.dimensions[5 + 2*i] = u64::from(group.rows);
+        }
+        key
+    }
 }
 /// A stage's prelude COPY, in the host frame: the operands the owner writes
 /// (a zero-byte entry ends them), the flag the declared Move raises when they
@@ -324,15 +336,6 @@ impl<'a> FlashSlot<'a> {
             }
             Ok(count)
         })?;
-        let pass = if round.window.is_none() { 2 } else { usize::from(round.device_plan) };
-        let shape = ProgramShape {
-            bank: round.bank,
-            captured: round.captured,
-            rows: round.rows,
-            draft: round.native_tail.as_ref().map_or_else(|| round.draft.as_ref().map_or((0, 0), |draft| (draft.capacity, draft.rows)), |tail| (tail.generated, 0)),
-            self_commit: round.window.is_some_and(|window| window.self_commits()),
-            groups: round.groups.map(|group| group.map(|g| (g.bank, g.first, g.rows))),
-        };
         let bank = self.state_bank(round.bank).ok_or(Error::State)?;
         let mut group_table = [BankGroup { bank, first: 0, rows: round.rows }; MAX_REQUESTS];
         let count = round.groups.iter().flatten().count();
@@ -373,7 +376,8 @@ impl<'a> FlashSlot<'a> {
             frame.program_workers(3 * layers, core::iter::once(Ok(copied)).chain(captured_flags))
         }?;
         let copied = Some(workers[3 * layers]);
-        let cached = unsafe { preparation.cached(&(pass, shape)) };
+        let key = round.template_key(preparation.image);
+        let cached = unsafe { preparation.cached(&key) };
         let mut batches = Vec::new();
         let copies = unsafe { core::slice::from_raw_parts_mut(
             self.composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(),
@@ -603,7 +607,7 @@ impl<'a> FlashSlot<'a> {
             }.map_err(retention_error)?;
             let recorded = sequence.finish_template().map_err(retention_error)?;
             unsafe { preparation.retain_and_install(&recorded,
-                &compiled[..copies.len()], (pass, shape)) }?
+                &compiled[..copies.len()], key, Default::default()) }?
         };
         let bound = unsafe {
             modelos_core::model::program::bind(installed, slot, commands, (copies, &[]), workers)

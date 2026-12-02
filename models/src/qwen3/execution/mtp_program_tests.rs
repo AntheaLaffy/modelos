@@ -120,7 +120,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let mut preparation_cpu = vec![0u8; preparation_map.bytes() as usize + alignment];
     let base = (preparation_cpu.as_mut_ptr() as usize + alignment - 1) & !(alignment - 1);
     let (handoff, _, _, _) = unsafe { preparation::handoff(layout, &preparation_map, &mut preparation_cpu) };
-    let preparation = crate::activation::preparation::Preparation::<Geometry>::new(handoff).unwrap();
+    let preparation = crate::activation::preparation::Preparation::new(weights.object(), handoff).unwrap();
     let mut mappings: Vec<_> = code.iter().collect();
     mappings.extend([&weights, &rotary, &frame, &local_map, &state, &metadata_map, &workspace, &input_map, &preparation_map]);
     let mut fifo = [0u64; 4];
@@ -175,8 +175,8 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight") };
-        let signature = flight.round.signature(&[target_rows; ROWS]);
-        let installed = unsafe { preparation.cached(&Geometry::Hybrid(signature.0, signature.1, None, Default::default())) }.unwrap();
+        let key = flight.round.template_key(preparation.image, &[target_rows; ROWS]);
+        let installed = unsafe { preparation.cached(&key) }.unwrap();
         let bytes = &bytes[installed.commands.0.clone()];
         let push = unsafe { core::slice::from_raw_parts(
             (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,
@@ -491,7 +491,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let mut preparation_cpu = vec![0u8; preparation_map.bytes() as usize + alignment];
     let base = (preparation_cpu.as_mut_ptr() as usize + alignment - 1) & !(alignment - 1);
     let (handoff, _, _, _) = unsafe { preparation::handoff(layout, &preparation_map, &mut preparation_cpu) };
-    let preparation = crate::activation::preparation::Preparation::<Geometry>::new(handoff).unwrap();
+    let preparation = crate::activation::preparation::Preparation::new(weights.object(), handoff).unwrap();
     let mut mappings: Vec<_> = code.iter().collect();
     mappings.extend([&weights, &rotary, &frame, &local_map, &state, &metadata_map, &workspace, &input_map, &preparation_map]);
     let mut fifo = [0u64; 4];

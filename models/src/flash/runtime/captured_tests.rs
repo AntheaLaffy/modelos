@@ -51,7 +51,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
         let preparation_map = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut preparation_cpu = std::vec![0; preparation_map.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
-        let preparation = crate::activation::preparation::Preparation::new(handoff).unwrap();
+        let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
         let mut arguments = unsafe { NativeExecutionArguments::initialize(layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
@@ -102,10 +102,12 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
             let window = unsafe { frame.window_rows(&model, &tokens, &positions, rows == 1) }.unwrap();
             unsafe { window.prepare_acceptance((rows > 1).then_some(false), [None; MAX_WINDOW]) };
             let index = window_template(rows as u32);
-            let shape = super::super::prompt::ProgramShape {
-                captured: Some(index), bank: 0, rows: rows as u32,
-                self_commit: rows == 1, draft: (0, 0), groups: [None; MAX_REQUESTS],
+            let mut key = modelos_core::model::graph::TemplateKey {
+                image: preparation.image, shape: crate::flash::arch::EXECUTION_CLASS,
+                pass: None, mask: u32::MAX, dimensions: [0; 20],
             };
+            key.dimensions[0] = rows as u64;
+            key.dimensions[1] = u64::from(index);
             let template = model.image().graphs.get(index).unwrap();
             let workers = unsafe { frame.program_workers(0, (0..template.waits()).map(|i| {
                 let wait = template.wait(i).unwrap();
@@ -119,7 +121,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
                     LocalStorage { address: 0x900000000, bytes: 1 << 30,
                         bytes_per_thread: modules.max_local, tpc_slots: 512 }) }.unwrap();
                 let (installed, storage) = if replay {
-                    (unsafe { preparation.cached(&(0, shape)) }.unwrap(), storage)
+                    (unsafe { preparation.cached(&key) }.unwrap(), storage)
                 } else {
                     let mut sequence = storage.record(Some(relocations), workers);
                     model.compile_graph(&[], &[], None, registry, &mut sequence,
@@ -129,7 +131,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
                     assert!(compiled.recording.kernels > 1000);
                     assert_eq!(compiled.recording.copies, if rows == 1 { 7 } else { 8 });
                     let installed = unsafe { preparation.retain_and_install(&compiled,
-                        &[], (0, shape)) }.unwrap();
+                        &[], key, Default::default()) }.unwrap();
                     (installed, storage)
                 };
                 let push = (storage.push_words.as_ptr(), storage.push_words.len());

@@ -272,7 +272,7 @@ impl<'a> NativeExecutionArguments<'a> {
         self,
         graph: Graph<'a>,
         workspace: MappedRange<'a>,
-        preparation: &'a Preparation<'a, (usize, super::prompt::ProgramShape)>,
+        preparation: &'a Preparation<'a>,
     ) -> Result<(Composition<'a>, NativeExecutionFrame<'a>)> {
         let host = self.host.ok_or(Error::State)?;
         let composition = self.composition.finish(
@@ -299,7 +299,7 @@ pub struct NativeExecutionFrame<'a> {
     cpu: &'a [UnsafeCell<u8>],
     pub(super) host: MappedRange<'a>,
     workspace: MappedRange<'a>,
-    preparation: &'a Preparation<'a, (usize, super::prompt::ProgramShape)>,
+    preparation: &'a Preparation<'a>,
     /// Actual coherent CPU aliases, bound once with the retained Live ports.
     pub(super) flags: core::cell::Cell<[*mut core::sync::atomic::AtomicU32; 4]>,
 }
@@ -489,7 +489,7 @@ impl<'a> NativeExecutionFrame<'a> {
             .transpose()
     }
     /// The common preparation owner lives at its stable charged address.
-    pub(super) fn preparation(&self) -> &'a Preparation<'a, (usize, super::prompt::ProgramShape)> {
+    pub(super) fn preparation(&self) -> &'a Preparation<'a> {
         self.preparation
     }
     /// Original invalid-by-default Version cells in charged owner storage.
