@@ -858,123 +858,6 @@ impl Owner {
         Ok(())
     }
 
-    /// Preserve every completed owner before progressing another Image. Static
-    /// views target each owner's charged immovable frame, not these handles.
-    unsafe fn continue_images(&mut self) -> crate::Result<()> {
-        // A graph Image's loaded parts are its body and in-place residency;
-        // a native Image's are its body and upload. Code, Resources and
-        // Acceptance are the same owners either way.
-        let graph = self.stages.has(Stage::Residency);
-        let loaded = if graph {
-            matches!(self.body, Some(Ok(_)))
-                && matches!(self.graph.residency, Some(Ok(_)))
-                && self.graph.programs.is_some()
-        } else {
-            matches!(self.body, Some(Ok(_))) && matches!(self.native_upload, Some(Ok(_)))
-        };
-        if self.retained_activations.is_none()
-            || !loaded
-            || !matches!(self.native_image, Some(Ok(_)))
-            || !matches!(self.native_code, Some(Ok(_)))
-            || !matches!(self.native_resources, Some(Ok(_)))
-            || !matches!(self.native_acceptance, Some(Ok(_)))
-        {
-            return Err(crate::Error::State);
-        }
-        let first_step = self
-            .native_resources
-            .as_ref()
-            .and_then(|r| r.as_ref().ok())
-            .ok_or(crate::Error::State)?
-            .completed_id()?
-            + 1;
-        let image = self
-            .native_image
-            .take()
-            .ok_or(crate::Error::State)?
-            .ok()
-            .ok_or(crate::Error::State)?;
-        let code = self
-            .native_code
-            .take()
-            .ok_or(crate::Error::State)?
-            .ok()
-            .ok_or(crate::Error::State)?;
-        let resources = self
-            .native_resources
-            .take()
-            .ok_or(crate::Error::State)?
-            .ok()
-            .ok_or(crate::Error::State)?;
-        let acceptance = self
-            .native_acceptance
-            .take()
-            .ok_or(crate::Error::State)?
-            .ok()
-            .ok_or(crate::Error::State)?;
-        // A graph Image retains its residency and the bank its programs are
-        // read from; a native one retains the upload that staged it.
-        let body = self
-            .body
-            .take()
-            .ok_or(crate::Error::State)?
-            .ok()
-            .ok_or(crate::Error::State)?;
-        let (upload, graph) = if graph {
-            if !matches!(self.graph.residency, Some(Ok(_))) || self.graph.programs.is_none() {
-                return Err(crate::Error::State);
-            }
-            let upload = match self.native_upload.take() {
-                Some(Ok(upload)) => Some(upload),
-                None => None,
-                Some(failed) => {
-                    self.native_upload = Some(failed);
-                    return Err(crate::Error::State);
-                }
-            };
-            (upload, Some(core::mem::replace(&mut self.graph, super::lifecycle::Graph::EMPTY)))
-        } else {
-            let upload = self
-                .native_upload
-                .take()
-                .ok_or(crate::Error::State)?
-                .ok()
-                .ok_or(crate::Error::State)?;
-            (Some(upload), None)
-        };
-        let mut held = crate::engine::image_activation::Resident::new(
-            image, body, upload, code, resources, acceptance, graph,
-        );
-        held.source = self.current_source.ok_or(crate::Error::State)?;
-        match self
-            .retained_activations
-            .as_mut()
-            .ok_or(crate::Error::State)?
-            .push(held)
-        {
-            Ok(()) => {}
-            Err((e, held)) => {
-                self.refused_activation = Some(held);
-                return Err(e);
-            }
-        }
-        self.next_activation_step = first_step;
-        if self.runtime_operation.is_some() {
-            // Engine consumes the completed outcome and checks actual Ready.
-            return Ok(());
-        }
-        if self.restoring.take().is_some() {
-            self.restore_tokens = 0;
-            return Ok(());
-        }
-        // The cursor, not a model/default ordinal, decides whether to continue.
-        self.start_next_image(first_step)?;
-        if !self.native_catalogue_done {
-            self.reset_image_stages();
-        }
-        Ok(())
-    }
-
     /// Read the selected Native Image and bind its tokenizer.
     unsafe fn native_image(&mut self) {
         if !self.stages.has(Stage::Image) {
@@ -1089,11 +972,7 @@ impl Owner {
                 .and_then(|r| r.as_mut().ok())
                 .ok_or(crate::Error::State)?;
             graph = image.graph().is_some();
-            if graph {
-                image.take_graph(instance)
-            } else {
-                image.take_parts(instance)
-            }
+            image.take_parts(instance)
         })();
         match parts {
             Ok(parts) => {
@@ -1124,26 +1003,6 @@ impl Owner {
         }
     }
 
-    /// Pre-I/O graph RAM pressure uses the same retained room queue as Code
-    /// and Resources. A room wait never runs the device watchdog or accepts I/O.
-    unsafe fn graph_body_ram_wait(&mut self, now: u64) -> bool {
-        if !self.graph_body() {
-            return false;
-        }
-        let Some(Ok(body)) = self.body.as_ref() else {
-            return false;
-        };
-        if body.failed().is_some() || body.ram_demand().is_none() {
-            return false;
-        }
-        if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-            suspended::Site::BodyRam, 0, body.staging_room_asks().map(|asks| asks.into_iter()), body.instance()) {
-            return true;
-        }
-        self.body.as_mut().unwrap().as_mut().ok().unwrap().admitted(now);
-        false
-    }
-
     /// One Body stage for every source projection. Alias placement waits
     /// before the same read lifecycle; allocation pressure and failures are
     /// handled once and retain the original Body and any accepted Step.
@@ -1151,17 +1010,21 @@ impl Owner {
         if self.stages.has(Stage::Body) {
             return;
         }
-        if self.graph_body_ram_wait(envelope::role_now_ns()) {
-            return;
-        }
-        if let Some(Ok(body)) = self.body.as_ref() {
-            if self.graph_body()
-                && body.failed().is_none()
-                && self.retained_activations.as_mut().is_some_and(|images| {
+        if let Some(Ok(body)) = self.body.as_mut() {
+            if !body.is_native() && body.failed().is_none() {
+                if body.ram_demand().is_some() {
+                    if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                        suspended::Site::BodyRam, 0,
+                        body.staging_room_asks().map(|asks| asks.into_iter()), body.instance()) {
+                        return;
+                    }
+                    body.admitted(envelope::role_now_ns());
+                }
+                if self.retained_activations.as_mut().is_some_and(|images| {
                     images.request_graph_aliases(body.instance(), &body.directory())
-                })
-            {
-                return;
+                }) {
+                    return;
+                }
             }
         }
         // A catalogue Image's first activation reads its whole native body
@@ -1799,24 +1662,26 @@ impl Owner {
                         }
                     }
                 }
-                // The tier preparation cannot place now (RAM for its
-                // buffers, else VRAM) is asked for room before the channel
-                // is taken; a refusal there is a wait, never a failure.
-                if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                    suspended::Site::Resources, 0,
-                    image::activation::resources::Resources::room_asks(code, self.restore_tokens, &self.restore_growth),
-                    code.instance()) {
+                // Admission and construction consume the same calculated
+                // state, metadata and preparation geometry, before taking
+                // any of the caller's reserved backing.
+                let instance = code.instance();
+                let result = image::activation::resources::Resources::new_for_tokens(
+                    code,
+                    space,
+                    envelope::role_now_ns(),
+                    self.restore_tokens,
+                    &mut self.restore_growth,
+                    |asks| !wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
+                        suspended::Site::Resources, 0,
+                        Ok(asks.room_asks(crate::memory::Tier::Ram)
+                            .chain(asks.room_asks(crate::memory::Tier::Vram))), instance),
+                );
+                if let Ok(None) = result {
                     return;
                 }
                 self.stages.set(Stage::ResourcesStarted);
-                self.native_resources =
-                    Some(image::activation::resources::Resources::new_for_tokens(
-                        code,
-                        space,
-                        envelope::role_now_ns(),
-                        self.restore_tokens,
-                        &mut self.restore_growth,
-                    ));
+                self.native_resources = Some(result.map(|owner| owner.unwrap()));
             }
         }
     }
@@ -2064,7 +1929,43 @@ impl Owner {
             }
         }
         self.boot.serving = true;
-        if let Err(code) = self.continue_images() {
+        // Binding fenced every stage. Retain those same pinned owners,
+        // whichever format supplied their parts, before advancing the source.
+        let continued = (|| -> crate::Result<()> {
+            let Some(Ok(image)) = self.native_image.take() else { unreachable!() };
+            let Some(Ok(body)) = self.body.take() else { unreachable!() };
+            let Some(Ok(code)) = self.native_code.take() else { unreachable!() };
+            let Some(Ok(resources)) = self.native_resources.take() else { unreachable!() };
+            let Some(Ok(acceptance)) = self.native_acceptance.take() else { unreachable!() };
+            let upload = self.native_upload.take().map(|upload| upload.ok().unwrap());
+            let graph = (!body.is_native()).then(|| {
+                core::mem::replace(&mut self.graph, super::lifecycle::Graph::EMPTY)
+            });
+            let first_step = resources.completed_id()? + 1;
+            let mut held = super::Resident::new(
+                image, body, upload, code, resources, acceptance, graph,
+            );
+            held.source = self.current_source.unwrap();
+            if let Err((error, held)) = self.retained_activations.as_mut().unwrap().push(held) {
+                self.refused_activation = Some(held);
+                return Err(error);
+            }
+            self.next_activation_step = first_step;
+            if self.runtime_operation.is_some() {
+                // Engine consumes the completed outcome and checks actual Ready.
+                return Ok(());
+            }
+            if self.restoring.take().is_some() {
+                self.restore_tokens = 0;
+                return Ok(());
+            }
+            self.start_next_image(first_step)?;
+            if !self.native_catalogue_done {
+                self.reset_image_stages();
+            }
+            Ok(())
+        })();
+        if let Err(code) = continued {
             self.native_catalogue_done = true;
             self.boot.fail();
             crate::log::note(b"ROLE_NATIVE_IMAGE source_error continuation_code=", &[
@@ -2562,7 +2463,7 @@ mod cold_tests {
         assert_eq!(owner.restore_tokens, tokens);
         assert_eq!(owner.restore_channel.as_ref().unwrap().id, source as u32);
         let image = owner.native_image.as_mut().unwrap().as_mut().ok().unwrap();
-        // This is the cursor take_parts/take_graph hand to Body. Looking at
+        // This is the cursor take_parts hands to Body. Looking at
         // Owner.next_activation_step alone missed the failed cold rebind.
         assert!((*image.state).next >= request.ticket);
         assert_eq!(

@@ -1,8 +1,8 @@
 # Original Native payload loading
 
-`Body::new` consumes `NativeImage::take_parts` once. The same original reader,
-source pin, DiskDevice and Move/Step load the header's weights, rotary table
-and full original module payload into canonical pinned RAM. `poll` performs
+`Body::new` consumes `Activation::take_parts` once for either parsed Image
+format. The same original reader, source pin, DiskDevice and Move/Step load
+the native extents or graph banks into canonical pinned RAM. `poll` performs
 one bounded owner action. `part` and `program_payload` become available only
 after all exact Steps and original module-bound/ELF parsing succeed.
 

@@ -849,28 +849,12 @@ impl<'c> Resources<'c> {
         }
     }
 
-    /// The exact state layout and shader-local size used by construction.
-    /// Inspect before transferring a channel or pre-reserved growth backing.
-    fn device_layout(
-        code: &Code<'c>,
-        tokens: u32,
-        reserved: &Option<ReservedState>,
-    ) -> Result<(KvLayout, u32, u64)> {
-        let model = code.model()?;
-        let local_thread = code
-            .uploaded()?
-            .layout()
-            .local_bytes
-            .max(16)
-            .max(model.local_bytes_per_thread());
+    /// One shader-local geometry for cache preview, tier selection and allocation.
+    fn local_layout(model: &dyn Model<'_>, compiled: u32) -> Result<(u32, u64)> {
+        let local_thread = compiled.max(16).max(model.local_bytes_per_thread());
         let (_, local_bytes) =
             LocalStorage::requirements(local_thread, 512).map_err(|_| Error::Invalid)?;
-        let kv = if let Some(held) = reserved.as_ref() {
-            held.layout
-        } else {
-            KvLayout::of(model, tokens)?
-        };
-        Ok((kv, local_thread, local_bytes))
+        Ok((local_thread, local_bytes))
     }
     /// The state's VRAM demand in allocation order: the KV's backing, which
     /// an unreserved activation reserves in one extent or in pieces
@@ -890,91 +874,13 @@ impl<'c> Resources<'c> {
         compiled_local: u32,
         tokens: u32,
     ) -> Result<[Ask; 3]> {
-        let thread = compiled_local.max(16).max(model.local_bytes_per_thread());
-        let (_, local) = LocalStorage::requirements(thread, 512).map_err(|_| Error::Invalid)?;
+        let (_, local) = Self::local_layout(model, compiled_local)?;
         Self::device_bytes(KvLayout::of(model, tokens)?, local, false)
     }
 
-    /// One physical demand for admission, suspension and construction.
-    fn requirements(
-        code: &Code<'c>,
-        kv: KvLayout,
-        local_bytes: u64,
-        reserved: &Option<ReservedState>,
-    ) -> Result<(Requirements, Metadata)> {
-        let model = code.model()?;
-        let uploaded = code.uploaded()?;
-        let layout = uploaded.layout();
-        let experts = model.expert_requirements()?;
-        // Layout already inspected these exact immutable modules. A suspended
-        // room check must not reparse this and all preceding CUBINs per entry.
-        let templates_bytes = layout.template_bytes;
-        let state = kv.state;
-        let copy_capacity = local_bytes
-            .div_ceil(ZERO_BYTES)
-            .checked_add(kv.zero_copies()?)
-            .and_then(|n| n.checked_add(state.metadata_bytes.div_ceil(ZERO_BYTES)))
-            .and_then(|n| usize::try_from(n).ok())
-            .ok_or(Error::Capacity)?;
-        let retained = code.mappings()?.len() + code.tensors().len() + SLOTS
-            + kv.tail().map_or(0, |tail| tail.head_pieces(KV_EXTENTS) as usize);
-        let metadata = Metadata::new(retained, layout.entries, layout.functions,
-            code.channel_facts().3, copy_capacity, experts.is_some())?;
-        let words = copy_capacity
-            .checked_mul(11)
-            .and_then(|n| n.checked_add(6))
-            .filter(|n| *n < (1 << 21))
-            .ok_or(Error::Capacity)?;
-        let commands = page(
-            words
-                .checked_mul(4)
-                .and_then(|n| n.checked_add(4))
-                .ok_or(Error::Capacity)? as u64,
-        )?;
-        let arena = |bytes: u64| {
-            bytes
-                .checked_add(ZERO_BYTES - 1)
-                .map(|n| n & !(ZERO_BYTES - 1))
-                .ok_or(Error::Capacity)
-        };
-        let ram = [
-            metadata.ask,
-            Ask::from((page(templates_bytes as u64)?, 4096)),
-            Ask::from((ZERO_BYTES, ZERO_BYTES)),
-            Ask::from((commands, 4096)),
-            Ask::from((arena(state.input_bytes as u64)?, ZERO_BYTES)),
-            Ask::from((arena(state.metadata_source_bytes)?, ZERO_BYTES)),
-        ];
-        let held = reserved.as_ref()
-            .map(|held| held.backing.as_ref().ok_or(Error::State)).transpose()?;
-        let mut asks = Requirements::new(ram, Self::device_bytes(kv, local_bytes, reserved.is_some())?);
-        asks.state = Some(kv.requirements(Tier::Vram, held)?);
-        if let Some(shape) = model.eager_preparation_shape() {
-            let mut bank = 0;
-            for index in 0..layout.modules {
-                bank = bank.max(uploaded.module(index).map_err(|_| Error::Invalid)?.template_bytes);
-            }
-            if let Some(preparation) = model.preparation_layout(shape, state, bank)? {
-                asks = asks.with_prepare(PrepareRequirements::from_layout(preparation)?);
-            }
-        }
-        if let Some(experts) = experts {
-            asks = unsafe { objects::with_memory(|m| asks.with_experts_in(experts, m)) }?;
-        }
-        Ok((asks, metadata))
-    }
-    /// Save the constructor's ordered asks at the first room wait.
-    pub(crate) fn room_asks(
-        code: &Code<'c>,
-        tokens: u32,
-        reserved: &Option<ReservedState>,
-    ) -> Result<impl Iterator<Item = (Tier, Ask)> + Clone> {
-        let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
-        let (asks, _) = Self::requirements(code, kv, local, reserved)?;
-        Ok(asks.room_asks(Tier::Ram).chain(asks.room_asks(Tier::Vram)))
-    }
     /// Rebuild the same Image at its retained capacity. A pre-reserved backing
-    /// stays with the caller until all fallible handoff checks have passed.
+    /// stays with the caller until admission consumes the exact geometry used
+    /// below. A room wait returns None without constructing a partial owner.
     /// # Safety
     /// Same serialized activation and stable charged-frame contract as new.
     pub(crate) unsafe fn new_for_tokens(
@@ -983,7 +889,8 @@ impl<'c> Resources<'c> {
         now: u64,
         tokens: u32,
         reserved: &mut Option<ReservedState>,
-    ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        admit: impl FnOnce(&Requirements) -> bool,
+    ) -> core::result::Result<Option<Self>, (Error, Option<Self>)> {
         let id = code.next_step_id().map_err(|error| (error, None))?;
         let budget = BudgetTable {
             ram_bytes: u64::MAX,
@@ -992,8 +899,11 @@ impl<'c> Resources<'c> {
         let model = code.model().map_err(|e| (e, None))?;
         let uploaded = code.uploaded().map_err(|e| (e, None))?;
         let upstream = code.mappings().map_err(|e| (e, None))?;
-        let (kv, local_thread, local_bytes) =
-            Self::device_layout(code, tokens, reserved).map_err(|e| (e, None))?;
+        let (local_thread, local_bytes) = Self::local_layout(model, uploaded.layout().local_bytes)
+            .map_err(|e| (e, None))?;
+        let kv = reserved.as_ref().map_or_else(
+            || KvLayout::of(model, tokens), |held| Ok(held.layout),
+        ).map_err(|e| (e, None))?;
         let state = kv.state;
         let kv_tokens = state.kv_tokens;
         let kv_stride = state.kv_stride;
@@ -1035,10 +945,71 @@ impl<'c> Resources<'c> {
             .and_then(|held| held.backing.as_ref())
             .map_or(Tier::Vram, KvBacking::tier);
         let native_bytes = state.metadata_bytes;
-        let (asks, metadata) = Self::requirements(code, kv, local_bytes, reserved).map_err(|e| (e, None))?;
-        let plan = objects::with_memory(|m| resource_plan(&asks, m, &budget))
-            .map_err(|e| (e, None))?;
-        let requirements = plan.begin_activation().map_err(|e| (e, None))?;
+        // Calculate once: admission saves these same ordered asks on a
+        // wait; construction keeps their metadata offsets and backing sizes.
+        let (requirements, metadata) = (|| -> Result<_> {
+            let layout = uploaded.layout();
+            let experts = model.expert_requirements()?;
+            // Layout already inspected these exact immutable modules. A suspended
+            // room check must not reparse this and all preceding CUBINs per entry.
+            let templates_bytes = layout.template_bytes;
+            let state = kv.state;
+            let copy_capacity = local_bytes
+                .div_ceil(ZERO_BYTES)
+                .checked_add(kv.zero_copies()?)
+                .and_then(|n| n.checked_add(state.metadata_bytes.div_ceil(ZERO_BYTES)))
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or(Error::Capacity)?;
+            let retained = code.mappings()?.len() + code.tensors().len() + SLOTS
+                + kv.tail().map_or(0, |tail| tail.head_pieces(KV_EXTENTS) as usize);
+            let metadata = Metadata::new(retained, layout.entries, layout.functions,
+                code.channel_facts().3, copy_capacity, experts.is_some())?;
+            let words = copy_capacity
+                .checked_mul(11)
+                .and_then(|n| n.checked_add(6))
+                .filter(|n| *n < (1 << 21))
+                .ok_or(Error::Capacity)?;
+            let commands = page(
+                words
+                    .checked_mul(4)
+                    .and_then(|n| n.checked_add(4))
+                    .ok_or(Error::Capacity)? as u64,
+            )?;
+            let arena = |bytes: u64| {
+                bytes
+                    .checked_add(ZERO_BYTES - 1)
+                    .map(|n| n & !(ZERO_BYTES - 1))
+                    .ok_or(Error::Capacity)
+            };
+            let ram = [
+                metadata.ask,
+                Ask::from((page(templates_bytes as u64)?, 4096)),
+                Ask::from((ZERO_BYTES, ZERO_BYTES)),
+                Ask::from((commands, 4096)),
+                Ask::from((arena(state.input_bytes as u64)?, ZERO_BYTES)),
+                Ask::from((arena(state.metadata_source_bytes)?, ZERO_BYTES)),
+            ];
+            let held = reserved.as_ref()
+                .map(|held| held.backing.as_ref().ok_or(Error::State)).transpose()?;
+            let mut asks = Requirements::new(ram, Self::device_bytes(kv, local_bytes, reserved.is_some())?);
+            asks.state = Some(kv.requirements(Tier::Vram, held)?);
+            if let Some(shape) = model.eager_preparation_shape() {
+                let mut bank = 0;
+                for index in 0..layout.modules {
+                    bank = bank.max(uploaded.module(index).map_err(|_| Error::Invalid)?.template_bytes);
+                }
+                if let Some(preparation) = model.preparation_layout(shape, state, bank)? {
+                    asks = asks.with_prepare(PrepareRequirements::from_layout(preparation)?);
+                }
+            }
+            if let Some(experts) = experts {
+                asks = unsafe { objects::with_memory(|m| asks.with_experts_in(experts, m)) }?;
+            }
+            Ok((asks, metadata))
+        })().map_err(|error| (error, None))?;
+        if !admit(&requirements) {
+            return Ok(None);
+        }
         // A joined native Code left the channel's copy engine in the body's
         // activation Step: the initial copy follows Code's node there.
         let (queue, rm_handle, compute, depth) = code.channel_facts();
@@ -1116,7 +1087,7 @@ impl<'c> Resources<'c> {
             started: now,
         };
         match this.prepare(space, metadata) {
-            Ok(()) => Ok(this),
+            Ok(()) => Ok(Some(this)),
             Err(e) => {
                 this.failed = Some(e);
                 Err((e, Some(this)))
@@ -2132,7 +2103,7 @@ impl<'c> Resources<'c> {
         if share == 0 {
             return Ok(false);
         }
-        let (_, _, local) = Self::device_layout(code, 0, &None)?;
+        let (_, local) = Self::local_layout(code.model()?, code.uploaded()?.layout().local_bytes)?;
         let [kv, local, metadata] = Self::device_bytes(state, local, false)?;
         let ids: alloc::vec::Vec<memory::ObjectId> = code
             .mappings()?

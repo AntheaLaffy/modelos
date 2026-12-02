@@ -284,7 +284,7 @@ impl Requirements {
             .ok_or(Error::Capacity)
     }
 
-    pub(super) fn room_asks(self, tier: Tier) -> impl Iterator<Item = (Tier, Ask)> + Clone {
+    pub(crate) fn room_asks(self, tier: Tier) -> impl Iterator<Item = (Tier, Ask)> + Clone {
         self.ram
             .into_iter()
             .filter(move |_| tier == Tier::Ram)

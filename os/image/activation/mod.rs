@@ -527,53 +527,31 @@ impl Activation {
         }
     }
 
-    /// Transfer the same admitted graph reader after the caller registers its
-    /// Instance. Context, source and mappings remain in their original owners.
-    pub fn take_graph(&mut self, instance: u64) -> Result<crate::image::activation::Parts> {
-        let model = self.graph_model()?;
-        let state = unsafe { &mut *self.state };
-        let segment = state.segment.ok_or(Error::State)?;
-        let disk_object = state.source_id.ok_or(Error::State)?;
-        let source: &'static Lease =
-            unsafe { (&*self.state).source_pin.as_ref().ok_or(Error::State)? };
-        let directory = state.graph.ok_or(Error::State)?;
-        let disk = state.disk.take().ok_or(Error::State)?;
-        state.instance = Some(instance);
-        state.phase = Phase::Taken;
-        let part = state.part.ok_or(Error::State)?;
-        Ok(Parts {
-            disk,
-            source,
-            directory: ParsedParts::Graph(
-                directory,
-                GraphHandoff {
-                    segment,
-                    disk_object,
-                    part,
-                    model,
-                },
-            ),
-            next_step: state.next,
-            instance,
-        })
-    }
-
-    /// Transfer the original native reader for this same caller-owned Instance.
+    /// Transfer either Image's admitted reader and parsed layout once.
     /// A reactivation reuses its old identity and performs no text work.
     pub fn take_parts(&mut self, instance: u64) -> Result<Parts> {
-        self.directory()?;
+        let directory = if self.graph().is_some() {
+            let model = self.graph_model()?;
+            let state = unsafe { &*self.state };
+            ParsedParts::Graph(state.graph.unwrap(), GraphHandoff {
+                segment: state.segment.unwrap(),
+                disk_object: state.source_id.unwrap(),
+                part: state.part.unwrap(),
+                model,
+            })
+        } else {
+            let directory = self.directory()?;
+            ParsedParts::Native(unsafe { (*self.state).header.unwrap() }, directory)
+        };
         let state = unsafe { &mut *self.state };
-        let header = state.header.ok_or(Error::State)?;
-        let directory = state.directory.ok_or(Error::State)?;
-        let source: &'static Lease =
-            unsafe { (&*self.state).source_pin.as_ref().ok_or(Error::State)? };
+        let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().unwrap() };
         let disk = state.disk.take().ok_or(Error::State)?;
         state.instance = Some(instance);
         state.phase = Phase::Taken;
         Ok(Parts {
             disk,
             source,
-            directory: ParsedParts::Native(header, directory),
+            directory,
             next_step: state.next,
             instance,
         })

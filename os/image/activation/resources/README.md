@@ -16,6 +16,10 @@ depth and KV tail references. Construction carries those exact offsets and copy
 capacity into preparation instead of computing them again. Initial copies use
 the descriptor count actually emitted. All six RAM backings allocate directly
 from the same Requirements that admission consumed.
+Resources calculates that geometry once, after selecting the retained KV's
+backing tier, and lends it to the owner's room query before consuming the
+reservation. A wait keeps the reservation and records those exact ordered asks;
+an admitted construction uses the same Requirements and metadata offsets.
 
 Two disjoint 4 GiB VA leases supply driver windows, not physical mappings.
 NativeContext v2 carries no windows; the original first model Program binds
