@@ -600,6 +600,9 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
     c.acknowledge(1, first, 1).unwrap();
     let second = c.admit(admission(2, 10), &[5, 6, 7]).unwrap();
     // Request 1 decodes its second token while request 2's prompt prefills.
+    c.knobs.committed_reads.set(0);
+    assert!(c.submit_step().unwrap());
+    assert_eq!(c.knobs.committed_reads.get(), 2, "one eligibility query per Request");
     assert_eq!(drive_step(&mut c, &mut events), Ok(2));
     let rows = c.knobs.steps.borrow()[1].1.clone();
     assert_eq!(

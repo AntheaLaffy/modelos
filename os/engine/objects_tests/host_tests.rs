@@ -27,6 +27,7 @@ pub(crate) struct Knobs {
     /// The most rows of one prompt a Step takes; 0 for no limit.
     pub cap: Cell<u32>,
     pub committed: Cell<Option<(Work, u32)>>,
+    pub committed_reads: Cell<u32>,
     /// Every Step's phase and its rows as (request, position).
     pub steps: RefCell<Vec<(Phase, Vec<(u32, u32)>)>>,
     /// The tokens the model's state codec says a request has consumed when a
@@ -130,6 +131,7 @@ impl Runtime<'static> for Host {
             .ok_or(Error::State)
     }
     fn committed_output(&self, work: Work) -> Result<Option<u32>> {
+        self.knobs.committed_reads.set(self.knobs.committed_reads.get() + 1);
         Ok(self
             .knobs
             .committed

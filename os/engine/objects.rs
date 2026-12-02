@@ -1648,18 +1648,6 @@ impl<'a> Instance<'a> {
         if self.requests.iter().flatten().any(|r| r.restoring.is_some()) {
             return Ok(false);
         }
-        let eligible = |r: &Request| {
-            matches!(
-                r.state,
-                RequestState::Admitted | RequestState::Prefill | RequestState::Decode
-            ) && self
-                .engine
-                .committed_output(Work {
-                    count: 1,
-                    ..r.work()
-                })
-                .is_ok_and(|token| token.is_none())
-        };
         // One rotated pass finds the next Request, the first ready prompt and
         // the first Request in the phase other than the last Step's. A mixed
         // engine runs every ready prompt with every ready decode row in one
@@ -1681,10 +1669,20 @@ impl<'a> Instance<'a> {
             .or(best)
         };
         let (mut first, mut prompt, mut alternate) = (None, None, None);
+        let mut live = 0;
         for i in rotation(self.cursor, self.request_slots) {
-            let Some(r) = self.requests[i].filter(eligible) else {
+            self.ready[i].ready_tokens = 0;
+            let Some(r) = self.requests[i] else { continue };
+            live += 1;
+            if !matches!(r.state, RequestState::Admitted | RequestState::Prefill | RequestState::Decode)
+                || !self.engine.committed_output(Work { count: 1, ..r.work() })
+                    .is_ok_and(|token| token.is_none())
+            {
                 continue;
-            };
+            }
+            // Reuse the charged ready table for slot eligibility until the
+            // batch is selected, then replace it with the packed ready rows.
+            self.ready[i].ready_tokens = 1;
             let is_prompt = r.position < r.prompt;
             first = sooner(first, i, &r);
             if is_prompt && prompt.is_none() {
@@ -1708,7 +1706,6 @@ impl<'a> Instance<'a> {
         } else {
             Phase::Decode
         };
-        self.output.fill(u32::MAX);
         let limit = if phase == Phase::Prefill {
             self.budget.prefill_batch
         } else {
@@ -1723,7 +1720,8 @@ impl<'a> Instance<'a> {
         // choosing a Prefill Step. Both classes share the Image's batch bound.
         for class in 0..if mixing { 2 } else { 1 } {
             for i in rotation(first, self.request_slots) {
-                if let Some(r) = self.requests[i].filter(eligible) {
+                if self.ready[i].ready_tokens != 0 {
+                    let r = self.requests[i].unwrap();
                     let p = if r.position < r.prompt {
                         Phase::Prefill
                     } else {
@@ -1749,7 +1747,7 @@ impl<'a> Instance<'a> {
                 }
             }
         }
-        let live = self.requests.iter().flatten().count() as u32;
+        self.output[..n].fill(u32::MAX);
         for index in 0..n {
             let work = self.batch[index];
             let request = self.requests[work.handle.slot as usize].as_ref().unwrap();
