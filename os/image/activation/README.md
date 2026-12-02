@@ -96,7 +96,7 @@ naming an architecture.
 Dependencies are Memory, Space/page tables, Channels, Step, immutable Image
 views and OS model traits. ModelDisk binds all negotiated virtio queues and
 DMAs directly into final pinned RAM. The disk reader's completion record owns
-sector padding for both these direct reads and ReadLanes bounce reads. Body has
+sector padding for Body and ReadLanes direct reads. Body has
 no separate neighbour snapshots or restoration path. Body splits weights at
 hardware leaf-table boundaries. Upload maps each source only after its exact disk Step drains,
 then copies that piece through its original CE/channel while Body reads later

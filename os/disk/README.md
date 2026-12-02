@@ -194,20 +194,21 @@ ordering across physical queues, reopen/reset, or write authority is inferred.
 
 WeightReader and activation append source reads through the same ReadLanes
 Step interface. Runtime lanes share one open StepTicket, so a completed lane
-can accept another read while its peers run. Only fenced successful reads copy
-from the retained bounce to the destination. Once every tag is collected, the
-reader seals the Step and keeps its node/state storage for the next reads.
-ReadTiming retains summed device busy time, payload-copy time and logical bytes.
-The same completion record owns each Body direct DMA's saved sector neighbours;
-it restores only those edge bytes after the original node fences. Private Body
-backings retain direct DMA without a payload copy or neighbour snapshot. Body
-removes the record before publishing its payload, just as ReadLanes removes it
-before returning the tag.
+can accept another read while its peers run. Callers lend the retained target
+Object and payload offset, and disk DMA writes it directly. The common completion
+record saves sector neighbours and restores only those edges after the original
+node fences, before returning the tag. Overlapping rounded target spans are
+submitted serially so each snapshot includes earlier landed payloads. Expert
+slots reserve padding separately from neighbouring slots; PLE has small retained
+row destinations. Once every tag is collected, the reader seals the Step and
+keeps its node/state storage for the next reads. ReadTiming retains summed device
+busy time, edge-restoration time and logical bytes. Private Body backings use
+the same completion with their whole transfer as payload, requiring no snapshot.
 
 System GPT and catalogue reads also use DiskDevice and StepTicket, advanced
 once per startup owner pass. DMA writes the retained metadata allocations
 directly; the two small prefix reads reuse one block beside the stable Move
 cell. Timeouts and uncertain completions keep the original namespace pin,
 queue, Step and destination buffers. Payload handoff uses that same queue.
-Each ReadLanes allocation contains its original 2 MiB-aligned 8 MiB bounce
-followed by its Move cell; allocation and retirement happen once per lane.
+Each ReadLanes lane retains only a stable Move cell and its completion;
+there is no per-lane payload allocation or CPU payload copy.

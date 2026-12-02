@@ -6,8 +6,8 @@
 //!
 //! Moved here from `os/image/activation/body.rs` with G5 (docs/todo.md:46):
 //! the reader and the disk are `os`'s, not the body's. One `Move` node a
-//! lane at a time, each into that lane's bounce, because a sector transfer
-//! writes bytes on both sides of its payload.
+//! lane at a time into the caller's retained destination. Sector neighbours
+//! are saved until the same Move fences.
 use crate::{
     engine::{step::Storage, Device, Node, Op, Step},
     image::FileRange,
@@ -16,8 +16,9 @@ use crate::{
     platform::objects,
     Error, Result,
 };
+use alloc::boxed::Box;
 use core::{
-    mem::{align_of, size_of},
+    mem::{align_of, size_of, MaybeUninit},
     ptr,
 };
 
@@ -26,8 +27,6 @@ use core::{
 /// Measured on the shipped Image: 1,100 of 1,839 disk loads are not
 /// sector-aligned and the largest leading offset is 504 B.
 pub const FRONT: u64 = 512;
-/// Where a reader lane's bounce holds its payload: the same one sector.
-const BOUNCE_FRONT: u64 = FRONT;
 
 /// A model source disk: a device a lane, each over the same extents. A
 /// weight disk's extents are the catalogue's own record of where each
@@ -196,8 +195,7 @@ pub struct ReadTiming {
 /// The weight source disk after the body's own loads. A model that reads its
 /// own logical ranges later (Flash's missed Experts, the RAM seed) reads them
 /// through it, one `Move` node a lane at a time in the owner's Step, each
-/// into its lane's bounce buffer, because a sector transfer writes bytes on
-/// both sides of its payload.
+/// directly into retained caller buffers, preserving their sector neighbours.
 #[must_use = "Retain the disk and any Step in flight"]
 pub struct WeightReader {
     disk: SourceDisk,
@@ -210,7 +208,7 @@ pub struct WeightReader {
     timing: ReadTiming,
 }
 impl WeightReader {
-    /// Take the disk and allocate each lane's bounce and plan. `first_step`
+    /// Take the disk and allocate each lane's stable plan. `first_step`
     /// is the Step ID after the body's own loads.
     ///
     /// # Safety
@@ -260,9 +258,9 @@ impl WeightReader {
     /// False when every lane holds a read.
     ///
     /// # Safety
-    /// Owner core. `to` holds `source.bytes`, and nothing reads them until
-    /// `poll` reports this read done.
-    pub unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
+    /// Owner core. `to` retains a sector of padding around the payload at
+    /// `offset`; no reader or writer touches its rounded span until `poll`.
+    pub unsafe fn read(&mut self, source: FileRange, to: &MemoryRegion<CoherentRam>, offset: u64, tag: u32) -> Result<bool> {
         if !self.free() { return Ok(false); }
         if self.step.is_none() {
             self.step = Some(StepTicket::new(
@@ -270,7 +268,7 @@ impl WeightReader {
             ));
             self.next += 1;
         }
-        self.lanes.read(&mut self.step.as_mut().unwrap().step, &self.disk, source, to, tag)
+        self.lanes.read(&mut self.step.as_mut().unwrap().step, &self.disk, source, to, offset, tag)
     }
     /// Advance every read in flight; the tag of one that drained and whose
     /// payload is at its destination, if any.
@@ -335,32 +333,24 @@ impl Plan {
     }
 }
 
-/// A sector read's completion owns either its bounce payload or the saved
-/// neighbours of a direct DMA. Both are published only after the same node fences.
-pub(crate) struct ReadCompletion<const PAD: usize = 1024> {
+/// A direct sector read owns its saved neighbours until the same node fences.
+pub(crate) struct ReadCompletion {
     node: u16,
     geometry: Plan,
     to: *mut u8,
-    bounce: Option<*const u8>,
-    padding: [u8; PAD],
+    padding: [u8; 1024],
 }
-impl<const PAD: usize> ReadCompletion<PAD> {
-    /// `to` is the transfer start for direct DMA, the payload destination for
-    /// a bounce. A private direct backing uses its whole transfer as payload.
-    ///
+impl ReadCompletion {
+    /// `to` is the transfer start. Private backing uses its whole transfer
+    /// as payload, so no neighbouring bytes need saving.
     /// # Safety
-    /// Owner core, before posting; both buffers stay live until completion.
-    /// Direct DMA has 1024 padding bytes; bounce reads need none.
-    pub(crate) unsafe fn new(
-        node: u16, geometry: Plan, to: *mut u8, bounce: Option<*const u8>,
-    ) -> Self {
-        let mut read = Self { node, geometry, to, bounce, padding: [0; PAD] };
-        if bounce.is_none() {
-            let end = geometry.leading + geometry.logical;
-            ptr::copy_nonoverlapping(to, read.padding.as_mut_ptr(), geometry.leading);
-            ptr::copy_nonoverlapping(to.add(end), read.padding.as_mut_ptr().add(512),
-                geometry.transfer as usize - end);
-        }
+    /// Owner core, before posting; the destination stays live until completion.
+    pub(crate) unsafe fn new(node: u16, geometry: Plan, to: *mut u8) -> Self {
+        let mut read = Self { node, geometry, to, padding: [0; 1024] };
+        let end = geometry.leading + geometry.logical;
+        ptr::copy_nonoverlapping(to, read.padding.as_mut_ptr(), geometry.leading);
+        ptr::copy_nonoverlapping(to.add(end), read.padding.as_mut_ptr().add(512),
+            geometry.transfer as usize - end);
         read
     }
     /// Finish only this read's fenced node. Its owner removes this completion
@@ -368,26 +358,19 @@ impl<const PAD: usize> ReadCompletion<PAD> {
     pub(crate) unsafe fn landed(&self, step: &Step<'_>) -> bool {
         if step.completed_node(self.node).is_err() { return false; }
         let Plan { leading, logical, transfer } = self.geometry;
-        if let Some(from) = self.bounce {
-            ptr::copy_nonoverlapping(from.add(leading), self.to, logical);
-        } else {
-            let end = leading + logical;
-            ptr::copy_nonoverlapping(self.padding.as_ptr(), self.to, leading);
-            ptr::copy_nonoverlapping(self.padding.as_ptr().add(512), self.to.add(end),
-                transfer as usize - end);
-        }
+        let end = leading + logical;
+        ptr::copy_nonoverlapping(self.padding.as_ptr(), self.to, leading);
+        ptr::copy_nonoverlapping(self.padding.as_ptr().add(512), self.to.add(end),
+            transfer as usize - end);
         true
     }
 }
 
-/// One allocation holds the bounce then the live `Move` a Step borrows, and
-/// where the read in flight lands: its payload bytes and the caller's tag.
+/// A stable Move cell and its fenced completion, retained until tag delivery.
 struct ReaderLane {
-    bounce: Option<MemoryRegion<CoherentRam>>,
-    pending: Option<(ReadCompletion<0>, u32)>,
+    plan: Box<MaybeUninit<Move>>,
+    pending: Option<(ReadCompletion, u32)>,
 }
-/// The reader's bounce: a sector of room, the largest read, and its tail.
-const READER_BOUNCE: u64 = 8 << 20;
 /// The lanes every read of the weight source goes through, whoever owns the
 /// Step that carries it: `WeightReader` or the activation's
 /// cache fill (`read` and `landed`, nodes of the activation's one Step, lane
@@ -399,18 +382,15 @@ pub struct ReadLanes {
     first: usize,
 }
 impl ReadLanes {
-    /// A bounce and a plan cell for each of `count` lanes.
+    /// A stable plan cell for each of `count` lanes.
     ///
     /// # Safety
     /// Owner core; the buffers stay live for the lanes' life.
     pub unsafe fn new(count: usize, first: usize) -> Result<Self> {
         let mut slots = [const { None }; LANES];
         for slot in slots.iter_mut().take(count) {
-            let bounce = MemoryRegion::allocate(
-                4, READER_BOUNCE + size_of::<Move>() as u64, (2 << 20).max(align_of::<Move>() as u64),
-            )?;
             *slot = Some(ReaderLane {
-                bounce: Some(bounce),
+                plan: Box::new(MaybeUninit::uninit()),
                 pending: None,
             });
         }
@@ -437,35 +417,37 @@ impl ReadLanes {
         step: &mut Step<'static>,
         disk: &SourceDisk,
         source: FileRange,
-        to: *mut u8,
+        to: &MemoryRegion<CoherentRam>,
+        offset: u64,
         tag: u32,
     ) -> Result<bool> {
         let Some(lane) = self.slots.iter().position(|s| s.as_ref().is_some_and(|s| s.pending.is_none())) else {
             return Ok(false);
         };
-        let slot = self.slots[lane].as_mut().unwrap();
         let planned = Plan::of(source);
+        let start = to.pointer().add(offset as usize).sub(planned.leading);
+        // Saved padding must include every earlier overlapping payload. Retry
+        // after its tag is collected, even if another hardware lane is free.
+        if self.slots.iter().flatten().filter_map(|s| s.pending.as_ref()).any(|(read, _)| {
+            (start as usize) < read.to as usize + read.geometry.transfer as usize
+                && (read.to as usize) < start as usize + planned.transfer as usize
+        }) { return Ok(false); }
+        let slot = self.slots[lane].as_mut().unwrap();
         let from = disk._pin.as_ref().unwrap();
-        let cell = slot.bounce.as_ref().unwrap().pointer().add(READER_BOUNCE as usize).cast::<Move>();
-        let mut target = slot
-            .bounce
-            .as_mut()
-            .unwrap()
-            .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer);
-        let plan = objects::with_memory(|m| {
-            m.copy_range(&m.region(from, source.offset & !511, target.bytes()), &mut target)
-        });
-        cell.write(plan);
+        let mut target = to.slice(offset - planned.leading as u64, planned.transfer);
+        slot.plan.write(objects::with_memory(|m| {
+            m.copy_range(&m.region(from, source.offset & !511, planned.transfer), &mut target)
+        }));
+        let plan = &*slot.plan.as_ptr();
         let node = step.append(Node {
             device: self.first + lane,
-            op: Op::Move { plan: &*cell },
+            op: Op::Move { plan },
             after: 0,
         })?;
-        slot.pending = Some((ReadCompletion::new(node, planned, to, Some(target.cpu_mut())), tag));
+        slot.pending = Some((ReadCompletion::new(node, planned, start), tag));
         Ok(true)
     }
-    /// The tag and byte count of a read whose node fenced, its payload copied out of the
-    /// bounce, if any.
+    /// The tag and byte count of a fenced read whose sector neighbours are restored.
     ///
     /// # Safety
     /// Owner core; `step` is the Step `read` appended to.
@@ -488,8 +470,6 @@ impl ReadLanes {
     /// Owner core; no read in flight.
     pub unsafe fn retire(&mut self) -> Result<bool> {
         if let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_some()) {
-            let lane = slot.as_mut().unwrap();
-            MemoryRegion::retire_slot(&mut lane.bounce)?;
             *slot = None;
             return Ok(false);
         }
@@ -512,8 +492,7 @@ mod tests {
             }
         }
     }
-    /// Device check 24 (c6dccbc64): every lane must post on its own device.
-    /// Delayed and failed completions must never publish a bounce early.
+    /// Delayed, overlapping and failed reads retain their original node ownership.
     #[test]
     fn every_lane_posts_its_read_on_its_own_device() {
         use crate::engine::{Completion, Posted, Ticket};
@@ -522,87 +501,79 @@ mod tests {
             ticket: Option<Ticket>,
             ready: bool,
             result: Result<()>,
-            payload: *mut u8,
+            to: *mut u8,
+            bytes: usize,
             value: u8,
         }
         impl Device for Lane {
-            fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[crate::Work]) -> Result<Posted> {
+            fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[crate::Work]) -> Result<Posted> {
                 if self.ticket.is_some() { return Ok(Posted::Busy); }
+                let Op::Move { plan } = op else { panic!("expected Move") };
+                self.to = (objects::map_base() + plan.destination().address) as *mut u8;
+                self.bytes = plan.object().bytes as usize;
                 self.ticket = Some(ticket);
                 Ok(Posted::Accepted)
             }
             fn poll(&mut self) -> Result<Option<Completion>> {
                 if !self.ready { return Ok(None); }
                 Ok(self.ticket.take().map(|ticket| {
-                    unsafe { core::ptr::write_bytes(self.payload, self.value, 512); }
+                    unsafe { self.to.write_bytes(self.value, self.bytes); }
                     Completion { ticket, result: self.result, busy_ns: 7 }
                 }))
             }
         }
-        let _pool = objects::HostPool::new(3 * READER_BOUNCE as usize + (8 << 20));
+        let _pool = objects::HostPool::new(8 << 20);
         unsafe {
-            let object =
-                objects::with_memory(|m| m.allocate(Kind::Tensor, Tier::Ram, 1 << 20, 4096)).unwrap();
+            let object = objects::with_memory(|m| m.allocate(Kind::Tensor, Tier::Ram, 1 << 20, 4096)).unwrap();
             let mut disk = SourceDisk::without_io_fixture(1 << 20);
             disk._pin = Some(objects::with_memory(|m| m.pin(object)).unwrap());
+            let target = MemoryRegion::allocate_ram(2, 8192, 4096).unwrap();
             let before = objects::with_memory(|m| m.objects().count());
             let mut reader = WeightReader::new(disk, 1, 3).unwrap();
-            assert_eq!(objects::with_memory(|m| m.objects().count()), before + 3);
-            for lane in reader.lanes.slots.iter().flatten() {
-                let region = lane.bounce.as_ref().unwrap();
-                assert_eq!(region.address() % (2 << 20), 0);
-                assert!(region.bytes() >= READER_BOUNCE + size_of::<Move>() as u64);
-                assert_eq!((region.pointer() as usize + READER_BOUNCE as usize) % align_of::<Move>(), 0);
-            }
-            let mut to = [0u8; 3 * 512];
+            assert_eq!(objects::with_memory(|m| m.objects().count()), before);
             for tag in 0..3u32 {
-                let source = FileRange { offset: u64::from(tag) * 8192 + 100, bytes: 512 };
-                assert!(reader.read(source, to.as_mut_ptr().add(tag as usize * 512), tag).unwrap());
+                assert!(reader.read(FileRange { offset: u64::from(tag) * 8192 + 100, bytes: 512 },
+                    &target, 512 + u64::from(tag) * 2048, tag).unwrap());
             }
             let mut lanes: [Lane; 3] = core::array::from_fn(|i| Lane {
-                ticket: None, ready: false, result: Ok(()), value: (i + 1) as u8,
-                payload: reader.lanes.slots[i].as_ref().unwrap().bounce.as_ref().unwrap()
-                    .pointer().add(BOUNCE_FRONT as usize),
+                ticket: None, ready: false, result: Ok(()), to: ptr::null_mut(), bytes: 0, value: (i + 1) as u8,
             });
             let [a, b, c] = &mut lanes;
             let task = reader.step.as_mut().unwrap();
             task.poll(&mut [a, b, c]).unwrap();
             assert_eq!((a.ticket.unwrap().op, b.ticket.unwrap().op, c.ticket.unwrap().op), (0, 1, 2));
+            assert_eq!(a.to, target.pointer().add(412));
             assert_eq!(reader.lanes.landed(&task.step), Ok(None));
-            assert_eq!(to, [0; 3 * 512]);
             b.ready = true;
             task.poll(&mut [a, b, c]).unwrap();
             assert_eq!(reader.lanes.landed(&task.step), Ok(Some((1, 512))));
-            assert_eq!(&to[512..1024], &[2; 512]);
-            assert_eq!(&to[..512], &[0; 512]);
-            assert_eq!(reader.lanes.landed(&task.step), Ok(None));
-            // Reuse a completed lane while the other two still own their reads.
-            assert!(reader.read(FileRange { offset: 100, bytes: 512 }, to.as_mut_ptr().add(512), 3).unwrap());
+            let bytes = core::slice::from_raw_parts(target.pointer(), 8192);
+            assert_eq!(&bytes[2560..3072], &[2; 512]);
+            assert!(bytes[..2560].iter().chain(&bytes[3072..]).all(|&v| v == 0));
+            // A free lane cannot snapshot padding over another pending payload.
+            assert!(!reader.read(FileRange { offset: 100, bytes: 512 }, &target, 1024, 3).unwrap());
+            assert!(reader.read(FileRange { offset: 100, bytes: 512 }, &target, 3072, 3).unwrap());
             let task = reader.step.as_mut().unwrap();
             task.poll(&mut [a, b, c]).unwrap();
             assert_eq!(reader.lanes.landed(&task.step), Ok(Some((3, 512))));
+            assert_eq!(&bytes[2560..3072], &[2; 512], "padding retains the previous payload");
             a.ready = true;
             c.ready = true;
             task.poll(&mut [a, b, c]).unwrap();
             assert_eq!(reader.lanes.landed(&task.step), Ok(Some((0, 512))));
             assert_eq!(reader.lanes.landed(&task.step), Ok(Some((2, 512))));
-            assert_eq!(reader.lanes.landed(&task.step), Ok(None));
-            assert_eq!((&to[..512], &to[1024..]), (&[1; 512][..], &[3; 512][..]));
+            assert_eq!((&bytes[512..1024], &bytes[4608..5120]), (&[1; 512][..], &[3; 512][..]));
             assert_eq!(task.busy().copy_ns, 28);
-            assert!(!reader.lanes.busy());
             task.step.seal();
             assert!(task.retirement().unwrap().succeeded());
             reader.spare = reader.step.take().unwrap().into_storage();
-            // The next read reuses the drained Step storage and has a fresh ticket.
             a.result = Err(Error::Engine);
-            a.value = 9;
-            assert!(reader.read(FileRange { offset: 100, bytes: 512 }, to.as_mut_ptr(), 4).unwrap());
+            assert!(reader.read(FileRange { offset: 100, bytes: 512 }, &target, 512, 4).unwrap());
             let task = reader.step.as_mut().unwrap();
             assert_eq!(task.step.id(), 2);
             task.poll(&mut [a, b, c]).unwrap();
-            assert_eq!(a.ticket, None);
             assert_eq!(reader.lanes.landed(&task.step), Err(Error::Engine));
-            assert_eq!(&to[..512], &[1; 512], "failed device output stays in its bounce");
+            assert!(reader.lanes.busy(), "uncertain destinations remain retained without a tag");
         }
     }
 }

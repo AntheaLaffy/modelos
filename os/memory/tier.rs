@@ -64,7 +64,7 @@ fn pool_slots(sizing: &Sizing, room: u64) -> usize {
     let mut used = 0;
     let fit = (0..MAX_POOL)
         .take_while(|&slot| {
-            used += sizing.slot_bytes(slot);
+            used += sizing.slot_bytes(slot) + 4096;
             used <= room
         })
         .count();
@@ -153,13 +153,14 @@ impl Sizing {
             self.blob(slot as u32 % layers)
         }
     }
+    /// Each slot reserves a page for sector neighbours, keeping payloads disjoint.
     /// Name the offsets in one chunk of the slots from `first`, one
     /// `offsets` entry each; returns the bytes they take, the chunk's Object.
     fn lay_out(&self, first: usize, offsets: &mut [u64]) -> u64 {
         let mut at = 0;
         for (slot, offset) in (first..).zip(offsets) {
-            *offset = at;
-            at += self.slot_bytes(slot);
+            *offset = at + crate::disk::weights::FRONT;
+            at += self.slot_bytes(slot) + 4096;
         }
         at
     }
@@ -534,11 +535,14 @@ impl RamTier {
     /// Detach hides slots immediately, before their mappings and RAM retire.
     /// Accepted readers retain the pool unchanged until their Step drains.
     pub fn slot_address(&self, slot: u32) -> Option<*mut u8> {
-        if slot >= self.pool_slots.get() {
-            return None;
-        }
+        let (chunk, offset) = self.slot_buffer(slot)?;
+        Some(unsafe { chunk.pointer().add(offset as usize) })
+    }
+    /// Retained DMA backing and payload offset for an active slot.
+    pub fn slot_buffer(&self, slot: u32) -> Option<(&MemoryRegion<CoherentRam>, u64)> {
+        if slot >= self.pool_slots.get() { return None; }
         let chunk = unsafe { &*self.pool.get() }[slot as usize / POOL_CHUNK].as_ref()?;
-        Some(chunk.slice(self.slot_offset(slot), self.slot_bytes(slot)).cpu().cast_mut())
+        Some((chunk, self.slot_offset(slot)))
     }
     /// The tier's tables: the slot (+ 1) each key is in, the key (+ 1) each
     /// slot holds, and each slot's clock state.
@@ -954,7 +958,7 @@ mod tests {
         blobs[..4].copy_from_slice(&[4096, 8192, 12288, 16384]);
         let sizing = Sizing { blobs, layers: 4, experts: 8, minimum_slots: 4 };
         let room = 40 * 16384;
-        assert_eq!(sizing.slots_at(room), 4 + (room - 4 * 16384) as u32 / 40960 * 4 + 2);
+        assert_eq!(sizing.slots_at(room), 4 + (room - 4 * 20480) as u32 / 57344 * 4);
         assert!(sizing.slots_at(room) > (room / 16384) as u32);
         let _pool = objects::HostPool::new(POOL_RESERVE as usize + room as usize);
         unsafe {
@@ -963,8 +967,8 @@ mod tests {
             // The floor is the largest blob; then the layers' sizes in turn.
             let sizes: std::vec::Vec<u64> = (0..8).map(|slot| tier.slot_bytes(slot)).collect();
             assert_eq!(sizes, [16384, 16384, 16384, 16384, 4096, 8192, 12288, 16384]);
-            assert_eq!(tier.slot_offset(5), 16384 * 4 + 4096);
-            assert_eq!(tier.slot_address(5).unwrap() as u64 - tier.slot_address(0).unwrap() as u64, 16384 * 4 + 4096);
+            assert_eq!(tier.slot_offset(5), 512 + 20480 * 4 + 8192);
+            assert_eq!(tier.slot_address(5).unwrap() as u64 - tier.slot_address(0).unwrap() as u64, 20480 * 4 + 8192);
             tier.reshuffle(1);
             // A layer-3 blob only ever takes a slot of 16 KiB.
             let (mut slots, mut need) = ([0; 1], [0; 1]);
@@ -984,7 +988,7 @@ mod tests {
             let free = objects::free_bytes();
             let borrowed = MemoryRegion::allocate(2, 4096, 4096).unwrap();
             let borrowed_id = borrowed.object();
-            let grant = MemoryRegion::allocate(2, POOL_CHUNK as u64 * 4096, 2 << 20).unwrap();
+            let grant = MemoryRegion::allocate(2, POOL_CHUNK as u64 * 8192, 2 << 20).unwrap();
             let grant_id = grant.object();
             let tier = RamTier::new();
             let sizing = Sizing {
@@ -1037,8 +1041,8 @@ mod tests {
         let sizing = Sizing { blobs: [32 << 20; MAX_LAYERS], layers: 1, experts: 256, minimum_slots: 1 };
         let mut offsets = [0; POOL_CHUNK];
         let bytes = sizing.lay_out(0, &mut offsets);
-        assert_eq!(bytes, 8u64 << 30);
-        assert_eq!(offsets[128], 4u64 << 30);
-        assert_eq!(offsets[255] + sizing.slot_bytes(255), bytes);
+        assert_eq!(bytes, (8u64 << 30) + POOL_CHUNK as u64 * 4096);
+        assert_eq!(offsets[128], (4u64 << 30) + 128 * 4096 + 512);
+        assert_eq!(offsets[255] + sizing.slot_bytes(255) + 3584, bytes);
     }
 }

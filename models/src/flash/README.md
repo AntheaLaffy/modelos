@@ -297,3 +297,8 @@ encode weight operands as Tensor tags and offsets; activation retains the
 original Mapping slice until its readers drain. Binding stores that slice
 without rereading every weight or state record. The prompt always carries
 its native table header, even when the table is empty.
+
+Expert and PLE reads lend retained RAM Objects and payload offsets to the common
+disk Move path. Packed Expert slots leave sector padding outside each payload;
+overlapping parts are submitted serially until their original node fences. PLE
+rows retain independent small RAM destinations until dequantization and drainage.

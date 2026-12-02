@@ -7,7 +7,7 @@
 //! reads it at its start and at a later table (`Seed::limit`), and a smaller
 //! share gives its surplus back to the clock (`return_surplus`).
 use super::{resident::SlotReads, RamTier, CLASS, KEPT};
-use crate::{image::FileRange, model::CachePart, Error, Result};
+use crate::{image::FileRange, memory::{CoherentRam, MemoryRegion}, model::CachePart, Error, Result};
 
 impl SlotReads for crate::disk::weights::WeightReader {
     unsafe fn landed(&mut self) -> Result<Option<u32>> {
@@ -19,8 +19,8 @@ impl SlotReads for crate::disk::weights::WeightReader {
     fn busy(&self) -> bool {
         self.busy()
     }
-    unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
-        self.read(source, to, tag)
+    unsafe fn read(&mut self, source: FileRange, to: &MemoryRegion<CoherentRam>, offset: u64, tag: u32) -> Result<bool> {
+        self.read(source, to, offset, tag)
     }
 }
 
@@ -266,16 +266,13 @@ impl<'a> Seed<'a> {
             while pending.posted < 3 && reader.free() {
                 let tag = pending.posted;
                 let part = pending.parts[usize::from(tag)];
-                let to = tier
-                    .slot_address(pending.slot)
-                    .unwrap()
-                    .add(usize::try_from(part.destination)?);
+                let (to, offset) = tier.slot_buffer(pending.slot).unwrap();
                 if !reader.read(
                     FileRange {
                         offset: part.logical,
                         bytes: part.bytes,
                     },
-                    to,
+                    to, offset + part.destination,
                     u32::from(tag),
                 )? {
                     break;
@@ -322,7 +319,7 @@ mod tests {
 
     fn pool(slots: u32, minimum: u32, run: impl FnOnce(&RamTier)) {
         let _pool = objects::HostPool::new(
-            super::super::POOL_RESERVE as usize + slots as usize * 4096,
+            super::super::POOL_RESERVE as usize + slots as usize * 8192,
         );
         let free = unsafe { objects::free_bytes() };
         let tier = RamTier::new();
@@ -386,7 +383,7 @@ mod tests {
         fn busy(&self) -> bool {
             !self.pending.is_empty()
         }
-        unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
+        unsafe fn read(&mut self, source: FileRange, to: &MemoryRegion<CoherentRam>, offset: u64, tag: u32) -> Result<bool> {
             if self.fail_at == Some(self.accepted) {
                 return Err(Error::Engine);
             }
@@ -396,7 +393,7 @@ mod tests {
             self.payload
                 .get(source.offset as usize..(source.offset + source.bytes) as usize)
                 .ok_or(Error::Invalid)?;
-            self.pending.push_back((source, to, tag));
+            self.pending.push_back((source, to.pointer().add(offset as usize), tag));
             self.accepted += 1;
             Ok(true)
         }

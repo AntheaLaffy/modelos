@@ -35,7 +35,7 @@ impl Filler {
     pub(crate) unsafe fn test_source_pool(&self, stride: u64, layers: u32, experts: u32) -> Pool<'_> {
         let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let allocation =
-            Layout::from_size_align((stride * 16 + (4 << 20)) as usize, 2 << 20).unwrap();
+            Layout::from_size_align(((stride + 4096) * 16 + (4 << 20)) as usize, 2 << 20).unwrap();
         let pointer = alloc_zeroed(allocation);
         assert!(!pointer.is_null());
         let prior =
@@ -98,7 +98,7 @@ fn pending_expert_reads_keep_their_assignments_between_owner_passes() {
         }
         fn free(&self) -> bool { self.pending.len() < 2 }
         fn busy(&self) -> bool { !self.pending.is_empty() }
-        unsafe fn read(&mut self, source: FileRange, _: *mut u8, tag: u32) -> Result<bool> {
+        unsafe fn read(&mut self, source: FileRange, _: &MemoryRegion<CoherentRam>, _: u64, tag: u32) -> Result<bool> {
             assert!(self.free());
             self.posted.push(source);
             self.pending.push(tag);
@@ -175,7 +175,7 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     filler.test_serve(1, &[3]);
     assert_eq!(
         filler.tier.kept_gpu(1, 3),
-        Some((GPU + u64::from(slot) * STRIDE, STRIDE))
+        Some((GPU + 512 + u64::from(slot) * (STRIDE + 4096), STRIDE))
     );
     // Removing a fenced alias hides a kept source immediately.
     pool.bind_gpu(0);
@@ -221,4 +221,56 @@ fn resident_replacement_publishes_only_after_the_swap_fence() {
     assert!(Join::fact(filler.sources().0, 0, 1));
     assert_eq!(filler.resident.get(), 1);
     assert_eq!(table, [-1, 0]);
+}
+
+#[test]
+fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
+    use modelos_core::memory::tier::resident::SlotReads;
+    struct Reader {
+        pending: std::vec::Vec<u32>,
+        offsets: std::vec::Vec<u64>,
+    }
+    impl SlotReads for Reader {
+        unsafe fn landed(&mut self) -> Result<Option<u32>> { Ok(self.pending.pop()) }
+        fn free(&self) -> bool { self.pending.len() < 2 }
+        fn busy(&self) -> bool { !self.pending.is_empty() }
+        unsafe fn read(&mut self, source: FileRange, to: &MemoryRegion<CoherentRam>, offset: u64, tag: u32) -> Result<bool> {
+            assert!(self.free());
+            assert_eq!(source.bytes, super::super::ple::ROW_BYTES);
+            self.offsets.push(source.offset);
+            let code = ((source.offset - 4096) / source.bytes) as u8 & 15;
+            let row = core::slice::from_raw_parts_mut(to.pointer().add(offset as usize), source.bytes as usize);
+            for block in row.chunks_exact_mut(18) {
+                block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
+                block[2..].fill(code | code << 4);
+            }
+            self.pending.push(tag);
+            Ok(true)
+        }
+    }
+    let filler = Filler::new();
+    let _pool = unsafe { filler.test_source_pool(4096, 1, 8) };
+    filler.ple_base.set(4096);
+    let mut reader = Reader { pending: std::vec::Vec::new(), offsets: std::vec::Vec::new() };
+    let rows = [7, 13, 8];
+    let mut out = [99.; 3 * super::super::ple::HEAD_DIM];
+    unsafe {
+        assert!(!filler.serve_ple(&mut reader).unwrap());
+        assert!(reader.offsets.is_empty());
+        filler.start_ple(rows.as_ptr(), rows.len(), out.as_mut_ptr()).unwrap();
+        assert!(filler.serve_ple(&mut reader).unwrap());
+        assert_eq!(reader.offsets.len(), 2);
+        assert!(out.iter().all(|&value| value == 99.));
+        filler.land(&mut reader).unwrap();
+        assert!(filler.serve_ple(&mut reader).unwrap());
+        filler.land(&mut reader).unwrap();
+        assert!(!filler.serve_ple(&mut reader).unwrap());
+    }
+    assert_eq!(reader.offsets, rows.map(|row| 4096 + u64::from(row) * super::super::ple::ROW_BYTES));
+    for (row, expected) in out.chunks_exact(super::super::ple::HEAD_DIM).zip([-10., 69., 1.]) {
+        assert!(row.iter().all(|&value| value == expected));
+    }
+    assert!(!reader.busy());
+    assert_eq!(filler.inflight.get(), 0);
+    unsafe { filler.release_reader().unwrap(); }
 }

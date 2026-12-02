@@ -69,6 +69,8 @@ pub(crate) const ROUND: u64 = 0x464c_524e;
 pub(crate) const MAX_HELPERS: usize = 15;
 /// What a weight read in flight is for, as its tag comes back from the reader.
 const PLE_LANES: usize = modelos_core::disk::weights::LANES;
+// One row plus a sector on either side, rounded to a sector boundary.
+const PLE_STRIDE: usize = 1536;
 const TAG_PLE: u32 = 1;
 const TAG_PART: u32 = 2;
 /// Distinct Experts a Flash prompt layer can miss. Window lists still
@@ -301,7 +303,7 @@ pub struct Filler {
     ple_pending: [Cell<Option<u32>>; PLE_LANES],
     ple_out: Cell<*mut f32>,
     /// Independent row destinations until each original disk Move fences.
-    ple_raw: UnsafeCell<[[u8; 128]; PLE_LANES]>,
+    ple_raw: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
     /// What the read in flight is for: 1 a round's PLE row, 2 an Expert part.
     inflight: Cell<u8>,
 }
@@ -367,7 +369,7 @@ impl Filler {
             ple_next: Cell::new(0),
             ple_pending: [const { Cell::new(None) }; PLE_LANES],
             ple_out: Cell::new(core::ptr::null_mut()),
-            ple_raw: UnsafeCell::new([[0; 128]; PLE_LANES]),
+            ple_raw: UnsafeCell::new(None),
             inflight: Cell::new(0),
         }
     }
@@ -413,6 +415,7 @@ impl Filler {
             return Err(modelos_core::Error::State);
         }
         self.tier.retire()?;
+        MemoryRegion::retire_slot(&mut *self.ple_raw.get())?;
         self.read_base.set(0);
         Ok((*self.reader.get()).take())
     }
@@ -916,7 +919,8 @@ impl Filler {
                         self.ple_out.get().add(at * ple::HEAD_DIM),
                         ple::HEAD_DIM,
                     );
-                    ple::dequant(&(*self.ple_raw.get())[lane], out);
+                    ple::dequant(core::slice::from_raw_parts(
+                        (*self.ple_raw.get()).as_ref().unwrap().pointer().add(lane * PLE_STRIDE + 512), ple::ROW_BYTES as usize), out);
                     self.ple_cursor.set(self.ple_cursor.get() + 1);
                     if self
                         .ple_pending
@@ -940,6 +944,9 @@ impl Filler {
     ) -> Result<bool> {
         use super::ple;
         let table = self.ple_base.get();
+        if self.ple_next.get() < self.ple_count.get() && (*self.ple_raw.get()).is_none() {
+            *self.ple_raw.get() = Some(MemoryRegion::allocate(0, (PLE_LANES * PLE_STRIDE) as u64, 512)?);
+        }
         while self.ple_next.get() < self.ple_count.get() && reader.free() {
             let Some(lane) = self.ple_pending.iter().position(|p| p.get().is_none()) else {
                 break;
@@ -951,7 +958,7 @@ impl Filler {
                     offset: table + u64::from(row) * ple::ROW_BYTES,
                     bytes: ple::ROW_BYTES,
                 },
-                (*self.ple_raw.get())[lane].as_mut_ptr(),
+                (*self.ple_raw.get()).as_ref().unwrap(), (lane * PLE_STRIDE + 512) as u64,
                 TAG_PLE | ((lane as u32) << 8),
             )? {
                 break;
@@ -1039,16 +1046,13 @@ impl Filler {
                 .expert_parts(layer, expert)
                 .map_err(|_| Error::Invalid)?;
             let p = expert_parts[part];
-            let to = self.tier
-                .slot_address(slot)
-                .ok_or(Error::Invalid)?
-                .add(p.destination as usize);
+            let (to, offset) = self.tier.slot_buffer(slot).ok_or(Error::Invalid)?;
             if !reader.read(
                 modelos_core::image::FileRange {
                     offset: p.logical,
                     bytes: p.bytes,
                 },
-                to,
+                to, offset + p.destination,
                 TAG_PART,
             )? {
                 break;

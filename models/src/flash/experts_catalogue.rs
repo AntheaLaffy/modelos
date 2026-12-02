@@ -213,7 +213,8 @@ impl super::Model<'_> {
         Ok(named)
     }
     /// Pack the Image's named slots by their own immutable format bytes.
-    /// Chunk size follows the old large-page geometry; slot IDs, source keys
+    /// Each slot leaves sector padding outside its payload. Chunk size
+    /// follows large-page geometry; slot IDs, source keys
     /// and each blob's internal three-part ABI stay unchanged.
     pub fn pack_cache(
         &self,
@@ -232,7 +233,7 @@ impl super::Model<'_> {
             blob: self.live().plan.cache_blob,
             slots: entries.len() as u32,
         };
-        let limit = cache.chunk(0)?.ok_or(Error::Invalid)?.bytes;
+        let limit = cache.chunk(0)?.ok_or(Error::Invalid)?.bytes.checked_add(4096).ok_or(Error::Capacity)?;
         let experts = self.experts().experts();
         if experts == 0 {
             return Err(Error::Invalid);
@@ -241,7 +242,7 @@ impl super::Model<'_> {
         chunks[0] = modelos_core::model::CacheChunk::EMPTY;
         for (slot, &entry) in entries.iter().enumerate() {
             let format = self.experts().format(entry / experts)?;
-            let bytes = format.bytes.checked_add(4095).ok_or(Error::Capacity)? & !4095;
+            let bytes = format.bytes.checked_add(1024 + 4095).ok_or(Error::Capacity)? & !4095;
             if bytes == 0 || bytes > limit {
                 return Err(Error::Invalid);
             }
@@ -257,7 +258,7 @@ impl super::Model<'_> {
                 chunks[c].first = u32::try_from(slot).map_err(|_| Error::Capacity)?;
                 chunks[c].offset = base;
             }
-            offsets[slot] = base.checked_add(used).ok_or(Error::Capacity)?;
+            offsets[slot] = base.checked_add(used + modelos_core::disk::weights::FRONT).ok_or(Error::Capacity)?;
             chunks[c].slots += 1;
             used += bytes;
         }

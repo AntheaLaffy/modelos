@@ -103,9 +103,14 @@ fn factory_cache(full: bool) {
             assert_eq!(bound.cache().unwrap().va, mappings[0].virtual_address());
             for (i, chunk) in chunks.iter().enumerate() {
                 assert_eq!(bound.cache_chunk(i).unwrap(), Some(*chunk));
+                let mut end = chunk.offset;
                 for slot in chunk.first..chunk.first + chunk.slots {
                     let offset = bound.cache_slot_offset(slot).unwrap();
-                    assert!(offset >= chunk.offset && offset < chunk.offset + chunk.bytes);
+                    let mut parts = [modelos_core::model::CachePart::default(); 3];
+                    bound.cache_parts(slot, &mut parts).unwrap();
+                    let bytes = parts.iter().map(|p| p.destination + p.bytes).max().unwrap();
+                    assert!(offset >= end + 512 && offset + bytes + 512 <= chunk.offset + chunk.bytes);
+                    end = offset + bytes;
                     assert_eq!(
                         bound.cache().unwrap().va + chunk.offset,
                         mappings[i].virtual_address()

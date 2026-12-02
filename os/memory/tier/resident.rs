@@ -54,11 +54,13 @@ pub trait SlotReads {
     fn busy(&self) -> bool;
     /// Begin reading `source` to `to`; false when no lane is free.
     /// # Safety
-    /// `to` holds `source.bytes` and nothing reads them until landed.
+    /// `to` retains sector padding around the payload at `offset`. Nothing
+    /// touches the rounded destination until landed; the owner retains it.
     unsafe fn read(
         &mut self,
         source: crate::image::FileRange,
-        to: *mut u8,
+        to: &crate::memory::MemoryRegion<crate::memory::CoherentRam>,
+        offset: u64,
         tag: u32,
     ) -> crate::Result<bool>;
 }
@@ -348,7 +350,7 @@ mod tier {
                         offset: part.logical,
                         bytes: part.bytes,
                     },
-                    target.pointer().add(at as usize),
+                    target, at,
                     *cursor,
                 )?;
                 if !posted {
@@ -377,9 +379,9 @@ mod tier {
             }
             fn free(&self) -> bool { self.0.is_none() }
             fn busy(&self) -> bool { self.0.is_some() }
-            unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
+            unsafe fn read(&mut self, source: FileRange, to: &MemoryRegion<CoherentRam>, offset: u64, tag: u32) -> Result<bool> {
                 if !self.free() { return Ok(false); }
-                self.0 = Some((source, to, tag));
+                self.0 = Some((source, to.pointer().add(offset as usize), tag));
                 Ok(true)
             }
         }

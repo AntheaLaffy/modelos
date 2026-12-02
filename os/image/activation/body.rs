@@ -796,8 +796,8 @@ impl crate::memory::tier::resident::SlotReads for Fill<'_> {
     fn busy(&self) -> bool {
         self.reader.busy()
     }
-    unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
-        self.reader.read(self.step, self.disk, source, to, tag)
+    unsafe fn read(&mut self, source: FileRange, to: &MemoryRegion<CoherentRam>, offset: u64, tag: u32) -> Result<bool> {
+        self.reader.read(self.step, self.disk, source, to, offset, tag)
     }
 }
 
@@ -1254,7 +1254,7 @@ impl Body {
             let geometry = if shared { Plan::of(read.source) } else {
                 Plan { leading: 0, logical: read.transfer as usize, transfer: read.transfer }
             };
-            read.completion = Some(ReadCompletion::new(node, geometry, write.cpu_mut(), None));
+            read.completion = Some(ReadCompletion::new(node, geometry, write.cpu_mut()));
             self.appended += 1;
         }
         Ok(())

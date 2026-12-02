@@ -65,3 +65,7 @@ regions through original ObjectMemory and retains their RamBuffer pins; there
 is one heap, with its original initial-region policy. TCP/HTTP growth adds no
 second allocator or untracked physical pool. The retained-byte census includes IO tables. Per-parse allocation deltas still
 bound the original parse interval; neither figure is a model math measurement.
+
+Expert RAM slots retain a page of sector padding per slot. Their payload offsets
+and charged chunk sizes come from the same Sizing layout, so direct disk reads
+can restore their edges without touching another slot's live payload.
