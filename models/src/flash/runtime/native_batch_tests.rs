@@ -24,9 +24,6 @@ fn round<'a>(
         window: Some(window),
         native_tail: None,
         reset: g.reset,
-        copies: [CopyOperands { source: 0, destination: 0, bytes: 0 }; MAX_COPIES],
-        copied: 0,
-        reset_at: 0,
         phase: Phase::Body,
         sequence: 0,
         draft: None,
@@ -118,6 +115,18 @@ pub(in crate::flash::runtime) fn exercise(
         unsafe { state::initialize(record) };
         assert!(frame.version(bank).is_none(), "empty initialization is not publication");
     }
+    // All selected banks reset through one charged list, with no owner cursor.
+    let initial = round(&works, maps, plan, window);
+    let expected = (0..2).map(|bank| model.native_state().unwrap().reset(bank).count()).sum::<usize>();
+    assert!(expected > MAX_COPIES);
+    composition.prelude_copies(|copies| {
+        let count = slot.native_bank_state(&initial, copies)?;
+        assert_eq!(count, expected);
+        Ok(count)
+    }).unwrap();
+    for bank in 0..2 { assert!(frame.version(bank).is_none()); }
+    // The following readback fixture starts from fenced initialization metadata.
+    for bank in 0..2 { unsafe { state::initialize(frame.version_record(bank)) }; }
     let first = unsafe { frame.version_record(0).read() };
     // Ready-phase fixture supplies frozen head IDs only, never model output
     // arithmetic or transport. Existing ABI tests cover physical Commit Calls.
@@ -173,15 +182,14 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(frame.history().tokens(0), &[11, 12]);
     assert_eq!(frame.history().tokens(1), &[21]);
 
-    // Already initialized banks proceed straight to the body, without a SAVE
-    // Move. Preparation hands both bank associations to the Step; the public
-    // Requests remain unpublished if the hardware-bound body cannot prepare.
+    // Preparing retained banks needs no COPY and hands both bank associations
+    // to the Step. Requests remain unpublished until successful Commit.
     let mut continuing = plan;
     for group in continuing.groups.iter_mut().flatten() { group.reset = false; }
-    let mut continuing = round(&works, maps, continuing, window);
-    let mut boundary = [Node { device: 0, op: Op::Gpu { program: 0, segment: 0, bindings: 0 }, after: 0 }; 2];
-    assert_eq!(slot.native_bank_state(&mut continuing, &mut boundary), Err(Error::Invalid));
-    assert_eq!(continuing.copied, 0);
+    let continuing = round(&works, maps, continuing, window);
+    let mut copies = alloc::vec![CopyOperands { source: 0, destination: 0, bytes: 0 };
+        composition.layout().host(HostBuffer::CopyCommands).bytes as usize / 4];
+    assert_eq!(slot.native_bank_state(&continuing, &mut copies), Ok(0));
     for (index, work) in works.iter().enumerate() {
         assert_eq!(slot.requests[index].as_ref().unwrap().bank, None);
         assert_eq!(slot.committed_output(*work), Ok(None));
@@ -371,20 +379,11 @@ pub(in crate::flash::runtime) fn exercise(
     slot.reserve(next, &[21, 22], 1).unwrap();
     assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)), Ok(None));
 
-    // An existing bank starts directly at the chunk body, with no state
-    // COPY. Its Request stays unpublished if body preparation fails.
+    // An existing bank needs no state COPY and keeps its committed Version.
     let mut chunk = round(&works, maps, plan, window);
     (chunk.banked, chunk.window, chunk.bank) = (None, None, 1);
-    (chunk.copied, chunk.phase, chunk.reset) = (3, Phase::Prompt, false);
-    let node = Node {
-        device: 0,
-        op: Op::Gpu { program: 0, segment: 0, bindings: 0 },
-        after: 0,
-    };
-    let mut nodes = [node; 2];
-    // The body reaches the hardware boundary without live bank mappings.
-    assert_eq!(slot.native_bank_state(&mut chunk, &mut nodes), Err(Error::Invalid));
-    assert_eq!(chunk.copied, 0);
+    (chunk.phase, chunk.reset) = (Phase::Prompt, false);
+    assert_eq!(slot.native_bank_state(&chunk, &mut copies), Ok(0));
     assert_eq!(frame.version(1), Some(saved));
 
     // Prefix chunks, known windows and speculative windows all use the
@@ -448,8 +447,9 @@ pub(in crate::flash::runtime) fn exercise(
         let sibling = frame.version(1);
         // Reset invalidates the old Version before its first physical COPY.
         // The actual declared reset Move is prepared without posting hardware.
-        assert_eq!(slot.native_bank_state(&mut reset, &mut nodes).unwrap().nodes, 1);
-        assert!(matches!(nodes[0].op, Op::Move { .. }));
+        let count = slot.native_bank_state(&reset, &mut copies).unwrap();
+        assert!(count > 0);
+        assert_eq!(unsafe { frame.version_record(0).read() }.valid, 0);
         assert!(frame.version(0).is_none());
         assert!(frame.history().tokens(0).is_empty());
         assert_eq!(frame.version(1), sibling);

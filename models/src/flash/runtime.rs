@@ -202,8 +202,7 @@ impl modelos_core::engine::Device for CpuRings<'_> {
     }
 }
 
-/// The copies a round can start with: one per VRAM-tier bank (the Image has
-/// 258), or one per slot state range.
+/// Minimum COPY command capacity; reset geometry can require more.
 pub const MAX_COPIES: usize = 512;
 
 /// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
@@ -709,19 +708,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }).map_err(site(1))?;
         for node in &nodes[..filled] { step.append(*node)?; }
         Ok(os_model::program::ProgramStep::new(step, None, None))
-    }
-    fn continue_round(
-        &mut self,
-        serial: u64,
-        _completed: usize,
-        nodes: &mut [Node<'static>],
-        _checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
-    ) -> Result<os_model::RoundStage> {
-        if self.native.is_some() {
-            self.continue_prompt(nodes)
-        } else {
-            Ok(os_model::RoundStage::COMPLETE)
-        }
     }
     /// Drain the round, and when the caller publishes, read the tokens the
     /// graph left in the `out` role's cells.

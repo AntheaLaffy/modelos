@@ -114,9 +114,8 @@ answers, draft metadata and bank ownership. A bound Request reads its committed
 position from that bank's Version. Preparing its bank clears the Request's
 association until successful Commit rebinds it; the Step retains the bank
 through drainage. A Request without a bank uses its initial Work position.
-Reset clears the old Version before the first state COPY, and an initialized
-empty Version exposes
-no prefix. Commit and fenced Store restore need no separate publication flag.
+Reset clears the old Version and history before the first state COPY; the
+prefix stays unpublished until the same Step drains and commits. Commit and fenced Store restore need no separate publication flag.
 Execution failures reset the Instance after accepted work drains, without
 per-round recovery snapshots. Store SAVE/RESTORE remains the checkpoint path.
 A window keeps its layer views and layouts until the Program shape changes.
@@ -145,8 +144,11 @@ Captured Live records use v6 with a named drafter input (empty when absent)
 and an append list (empty without captured appends). Native declarations use v7;
 the captured v4/v5 alternatives are removed.
 
-Both producers reset through Image initialization descriptors and the same
-bounded COPY Step. Captured table payloads come from the immutable Image into
+Both producers enumerate every selected bank's Image initialization descriptors
+once into the charged prelude list. The original COPY device runs the complete
+list under one fence, and the same Step's compute waits for that release. COPY
+command and operand capacity covers every bank's complete reset, including long
+contexts; no reset phase or owner continuation rebuilds descriptor batches. Captured table payloads come from the immutable Image into
 the charged argument frame before execution; no first-round table backup or
 CPU reset of running state remains.
 

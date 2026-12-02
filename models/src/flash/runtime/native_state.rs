@@ -1,67 +1,32 @@
 // SPDX-License-Identifier: MIT
-//! Native state continuation on the existing open Step and Memory transfer path.
+//! State reset and Commit on the existing Step and Memory transfer path.
 use super::*;
 use modelos_core::log::trace;
 use modelos_core::memory::state::{self, Commit};
 
-impl<'a> FlashSlot<'a> {
-    /// The Step owns each selected bank until Commit rebinds its Request.
-    pub(super) fn native_bank_state(
-        &mut self,
-        r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let work = r.banked.as_ref().map_or(r.batch[0], |p| p.groups[p.cursor].unwrap().work);
-        if let Ok(index) = self.slot(work) {
-            self.requests[index].as_mut().unwrap().bank = None;
-        }
-        if !r.reset {
-            return self.native_state_ready(r, nodes);
-        }
-        let frame = self.native_execution;
-        frame.history().truncate(r.bank as u32, 0);
-        unsafe { frame.version_record(r.bank as u32).write(Version::default()) };
-        r.reset_at = 0;
-        self.native_reset(r, nodes)
-    }
-    /// Initialize metadata only after every bounded reset COPY has fenced.
-    pub(super) fn native_reset(
-        &mut self,
-        r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        r.copied = self.native_execution
-            .reset_copies(self.model, r.bank as u32, r.reset_at, &mut r.copies)?;
-        if r.copied == 0 {
-            unsafe { state::initialize(self.native_execution.version_record(r.bank as u32)) };
-            return self.native_state_ready(r, nodes);
-        }
-        r.reset_at += r.copied;
-        r.phase = Phase::NativeReset;
-        self.prompt_program(r, nodes)
-    }
-    fn native_state_ready(
-        &mut self,
-        r: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        r.copied = 0;
-        if let Some(mut plan) = r.banked {
-            plan.cursor += 1;
-            if plan.cursor < plan.count {
-                plan.select(r, plan.cursor);
-                r.banked = Some(plan);
-                return self.native_bank_state(r, nodes);
+impl FlashSlot<'_> {
+    /// Invalidate the selected banks and collect every reset before binding compute.
+    pub(super) fn native_bank_state(&mut self, r: &PromptRound<'_>, copies: &mut [CopyOperands]) -> Result<usize> {
+        let groups = r.banked.iter().flat_map(|plan| plan.groups.iter().flatten()
+            .map(|group| (group.work, group.bank, group.reset)))
+            .chain(r.batch.iter().take(usize::from(r.banked.is_none()))
+                .map(|&work| (work, r.bank, r.reset)));
+        let mut copied = 0;
+        for (work, bank, reset) in groups {
+            if let Ok(index) = self.slot(work) {
+                self.requests[index].as_mut().unwrap().bank = None;
             }
-            plan.cursor = 0;
-            plan.select(r, 0);
-            r.banked = Some(plan);
+            if reset {
+                let frame = self.native_execution;
+                frame.history().truncate(bank as u32, 0);
+                // Keep the prefix unpublished through the COPY and compute fences.
+                unsafe { frame.version_record(bank as u32).write(Version {
+                    history: [-1, -1], ..Version::default()
+                }) };
+                copied += frame.reset_copies(self.model, bank as u32, &mut copies[copied..])?;
+            }
         }
-        if r.window.is_some() {
-            self.native_body(r, nodes)
-        } else {
-            self.prompt_body(r, nodes)
-        }
+        Ok(copied)
     }
 }
 

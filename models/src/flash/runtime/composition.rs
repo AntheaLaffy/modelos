@@ -7,7 +7,7 @@ use core::{
     cell::{Cell, UnsafeCell},
 };
 use modelos_core::{
-    gpu::{page_tables::Mapping, program::StagingLayout},
+    gpu::{page_tables::Mapping, program::{CopyOperands, StagingLayout}},
     memory::state::transfer::MappedRange,
     model::graph::{Graph, MAX_BUFFERS},
     Error, Result,
@@ -154,10 +154,17 @@ impl CompositionLayout {
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut host = [Span::default(); 28];
-        // The shared COPY device also runs the full state prelude.
-        let copy_bytes = modelos_core::model::activation::PreparationLayout::worker_copy_bytes(
-            super::MAX_COPIES,
-        )?;
+        // Every selected bank's reset and the draft counter share one COPY fence.
+        let reset_copies = if model.image().graphs.count() == 0 {
+            super::super::state::allocation::StateLayout::for_model(model)?.reset_count()
+                * model.live().slots.count as usize
+        } else {
+            let mut count = 0;
+            super::reset::reset_spans(model, 0, |_, _, _| { count += 1; Ok(()) })?;
+            count * model.live().slots.count as usize
+        };
+        let copies = super::MAX_COPIES.max(reset_copies + 1);
+        let copy_bytes = modelos_core::model::activation::PreparationLayout::worker_copy_bytes(copies)?;
         let state_rows = model.state_access_count()? as u64;
         let row = u64::from(rows);
         let pairs = u64::from(entries);
@@ -205,7 +212,8 @@ impl CompositionLayout {
             core::mem::size_of::<super::PromptBody<'_>>() as u64
                 + u64::from(rows.div_ceil(64)) * 16,
             copy_bytes,
-            core::mem::size_of::<super::prompt::PreludeCopies>() as u64,
+            (core::mem::size_of::<super::prompt::PreludeCopies>()
+                + (copies + 1) * core::mem::size_of::<CopyOperands>()) as u64,
             row * (5 + u64::from(g.kv_heads)) * 4,
             row * u64::from(g.heads + g.kv_heads + g.idx_heads) * 4,
             u64::from(rows.div_ceil(64)) * 2 * core::mem::size_of::<modelos_core::gpu::program::CopyOperands>() as u64,

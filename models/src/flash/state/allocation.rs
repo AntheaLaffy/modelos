@@ -106,6 +106,10 @@ pub struct StateLayout {
     maps_at: usize,
 }
 impl StateLayout {
+    pub(crate) fn reset_count(&self) -> usize {
+        self.bank_bytes.div_ceil(ZERO_BYTES) + 1 + usize::from(self.rotary.bytes != 0)
+    }
+
     pub fn running_space(&self) -> Result<(u32, u64)> {
         let count = self
             .qsa
@@ -506,11 +510,10 @@ impl<'a> StateFrame<'a> {
         };
         modelos_core::memory::Bank::new(bytes, self.layout.banks, bank).map_err(|_| Error::Invalid)
     }
-    /// Image initialization descriptors; the common reset Step consumes and fences
-    /// bounded prefixes. Enumerating them grants no initialized-state receipt.
+    /// Image initialization descriptors, fenced with compute by the same Step.
     pub fn reset(&self, bank: u32) -> impl Iterator<Item = Result<CopyOperands>> + '_ {
         let n = self.layout.bank_bytes.div_ceil(ZERO_BYTES);
-        let total = n + 1 + usize::from(self.layout.rotary.bytes != 0);
+        let total = self.layout.reset_count();
         (0..total).map(move |index| Ok(if index < n {
                 let at = index * ZERO_BYTES;
                 CopyOperands {

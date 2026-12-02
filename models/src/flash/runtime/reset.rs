@@ -33,25 +33,25 @@ pub(super) fn reset_spans(model: &Model<'_>, bank: u32,
 }
 
 impl NativeExecutionFrame<'_> {
-    /// Both producers use these same Image-defined reset copies and Step fences.
-    pub(super) fn reset_copies(&self, model: &Model<'_>, bank: u32, first: usize,
+    /// Both producers enumerate the complete reset once into charged Step storage.
+    pub(super) fn reset_copies(&self, model: &Model<'_>, bank: u32,
         out: &mut [CopyOperands]) -> Result<usize> {
         if let Some(state) = model.native_state() {
-            return state.reset(bank).skip(first).zip(out).map(|(copy, out)| {
-                *out = copy?;
-                Ok(1)
-            }).sum();
-        }
-        let base = self.host.address() + self.layout().reset.offset;
-        let (mut index, mut count, mut at) = (0, 0, ZERO_BYTES);
-        reset_spans(model, bank, |destination, bytes, data| {
-            let source = base + if data.is_some() { at } else { 0 };
-            if index >= first && count < out.len() {
-                out[count] = CopyOperands { source, destination,
-                    bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)? };
+            let mut count = 0;
+            for copy in state.reset(bank) {
+                out[count] = copy?;
                 count += 1;
             }
-            index += 1;
+            return Ok(count);
+        }
+        let base = self.host.address() + self.layout().reset.offset;
+        let (mut count, mut at) = (0, ZERO_BYTES);
+        reset_spans(model, bank, |destination, bytes, data| {
+            out[count] = CopyOperands {
+                source: base + if data.is_some() { at } else { 0 }, destination,
+                bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)?,
+            };
+            count += 1;
             if data.is_some() { at += bytes; }
             Ok(())
         })?;

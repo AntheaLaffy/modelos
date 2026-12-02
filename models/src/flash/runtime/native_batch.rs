@@ -22,17 +22,8 @@ pub(in crate::flash::runtime) struct NativeBatch {
     pub(super) positions: [u32; MAX_WINDOW],
     pub(super) previous: [[i32; 2]; MAX_WINDOW],
     pub(super) answers: [u32; MAX_REQUESTS],
-    pub(super) cursor: usize,
     pub(super) drafts: u32,
     pub(super) lookup: Option<usize>,
-}
-impl NativeBatch {
-    pub(super) fn select(&self, r: &mut PromptRound<'_>, index: usize) {
-        let g = self.groups[index].unwrap();
-        r.bank = g.bank;
-        r.position = g.work.position;
-        r.reset = g.reset;
-    }
 }
 impl<'a> FlashSlot<'a> {
     /// Fill the owner-planned native row table for a window or slots round.
@@ -58,7 +49,6 @@ impl<'a> FlashSlot<'a> {
             positions: [0; MAX_WINDOW],
             previous: [[-1; 2]; MAX_WINDOW],
             answers: [0; MAX_REQUESTS],
-            cursor: 0,
             drafts: 0,
             lookup: None,
         };

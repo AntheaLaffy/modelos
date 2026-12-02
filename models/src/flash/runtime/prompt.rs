@@ -26,7 +26,6 @@ enum Phase {
     Body,
     /// A prompt chunk and every E-9 batch in one Program beside its worker.
     Prompt,
-    NativeReset,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,10 +50,6 @@ pub(super) struct PromptRound<'a> {
     window: Option<NativeWindowFrame<'a>>,
     native_tail: Option<window::NativeTail<'a>>,
     reset: bool,
-    copies: [CopyOperands; MAX_COPIES],
-    copied: usize,
-    /// Next reset descriptor to record; readiness still comes from the Step.
-    reset_at: usize,
     phase: Phase,
     sequence: u32,
     /// Source E-9 batches in the activation's existing charged scratch.
@@ -64,10 +59,11 @@ pub(super) struct PromptRound<'a> {
 /// A stage's prelude COPY, in the host frame: the operands the owner writes
 /// (a zero-byte entry ends them), the flag the declared Move raises when they
 /// are done, and the Move. The stage's Program waits for the flag.
+#[repr(C)]
 pub(super) struct PreludeCopies {
-    list: UnsafeCell<[CopyOperands; MAX_COPIES + 1]>,
     done: AtomicU32,
     declared: Move,
+    list: UnsafeCell<[CopyOperands; 0]>,
 }
 fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<RoundStage> {
     *nodes.first_mut().ok_or(Error::Capacity)? = Node {
@@ -80,36 +76,39 @@ fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<R
         sealed: false,
     })
 }
-impl<'a> FlashSlot<'a> {
+impl<'a> Composition<'a> {
     /// Stage the COPY Move and its flag. Empty preludes wait on zero;
     /// nonempty preludes wait on the COPY completion's release of one.
     fn prelude_copies(
         &self,
-        copies: &[CopyOperands],
+        fill: impl FnOnce(&mut [CopyOperands]) -> Result<usize>,
     ) -> Result<(CoherentFlag<'a>, *const Move)> {
-        let c = self.composition;
-        let span = c.host(HostBuffer::Prelude)?;
-        let at = unsafe { c.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
+        let span = self.host(HostBuffer::Prelude)?;
+        let at = unsafe { self.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
+        let capacity = (span.bytes() as usize - core::mem::size_of::<PreludeCopies>())
+            / core::mem::size_of::<CopyOperands>();
         let flag = unsafe {
             let list = (*at).list.get().cast::<CopyOperands>();
-            core::ptr::copy_nonoverlapping(copies.as_ptr(), list, copies.len());
-            list.add(copies.len())
+            let count = fill(core::slice::from_raw_parts_mut(list, capacity - 1))?;
+            list.add(count)
                 .write(CopyOperands { source: 0, destination: 0, bytes: 0 });
             core::ptr::addr_of_mut!((*at).done).write(AtomicU32::new(0));
             let done = &*core::ptr::addr_of!((*at).done);
             core::ptr::addr_of_mut!((*at).declared).write(
                 Move::EMPTY
                     .gated(Producer::NONE, Release::after_prepare(done, 1)?)
-                    .listed(list as u64, MAX_COPIES as u32 + 1),
+                    .listed(list as u64, (count + 1) as u32),
             );
             CoherentFlag::after_prepare(
                 span.sub(core::mem::offset_of!(PreludeCopies, done) as u64, 4)
                     .map_err(|_| Error::Invalid)?,
-                u32::from(!copies.is_empty()),
+                u32::from(count != 0),
             )
         };
         Ok((flag, unsafe { core::ptr::addr_of!((*at).declared) }))
     }
+}
+impl<'a> FlashSlot<'a> {
     /// Compose initial or resumed prompt prefixes with known next tokens.
     /// A window supplies the final input's sampling.
     pub(super) fn composed_for(
@@ -291,9 +290,6 @@ impl<'a> FlashSlot<'a> {
             window,
             native_tail,
             reset,
-            copies: [CopyOperands { source: 0, destination: 0, bytes: 0 }; MAX_COPIES],
-            copied: 0,
-            reset_at: 0,
             phase: if prompt { Phase::Prompt } else { Phase::Body },
             sequence: 0,
             draft,
@@ -308,7 +304,8 @@ impl<'a> FlashSlot<'a> {
         unsafe { filler.start_prompt_inputs(ple.0, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
         let stage = self.prepare_prompt_program(&mut r, slot)
-            .and_then(|()| self.native_bank_state(&mut r, nodes));
+            .and_then(|()| if r.window.is_some() { self.native_body(&mut r, nodes) }
+                else { self.prompt_body(&mut r, nodes) });
         match stage {
             Ok(stage) => {
                 self.native = Some(r);
@@ -334,13 +331,21 @@ impl<'a> FlashSlot<'a> {
         Ok(())
     }
     /// Record and bind the compute while the owner still prepares the Step.
-    /// State COPY continuations retain it and only declare its launch later.
+    /// All reset COPY dependencies belong to the same initial Step.
     fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>) -> Result<()> {
         let segments = (1 << S::PRELUDE) | (1 << S::ATTENTION) | (1 << S::ROUTE)
             | (1 << S::SHARED) | (1 << S::GROUPS) | (1 << S::EXPERTS);
         let counter = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref())
             .map(NativeMtpFrame::counter_copy).transpose()?;
-        let (copied, _) = self.prelude_copies(counter.as_ref().map_or(&[], |copy| &copy[..]))?;
+        let c = self.composition;
+        let (copied, _) = c.prelude_copies(|copies| {
+            let mut count = self.native_bank_state(round, copies)?;
+            if let Some(counter) = counter {
+                copies[count..count + counter.len()].copy_from_slice(&counter);
+                count += counter.len();
+            }
+            Ok(count)
+        })?;
         let pass = if round.phase == Phase::Prompt { 2 } else { usize::from(round.device_plan) };
         let shape = ProgramShape {
             bank: round.bank,
@@ -676,51 +681,20 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         round.sequence += 1;
-        let counter;
-        let copies = if let Some(first) = round.native_tail.as_ref().filter(|_| round.phase == Phase::Body).and_then(|tail| tail.parts[0].as_ref()) {
-            counter = first.counter_copy()?;
-            &counter[..]
-        } else { &round.copies[..round.copied] };
-        let count = copies.len();
-        let (_, copy_plan) = self.prelude_copies(copies)?;
-        if round.phase == Phase::NativeReset {
-            return node(nodes, 2, Op::Move { plan: unsafe { &*copy_plan } });
-        }
+        let prelude = unsafe { &*self.composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
+        let copy_plan = &prelude.declared;
         let key = self.program.as_ref().unwrap().key();
         let stage = node(nodes, 0, Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings })?;
-        if count != 0 {
+        if unsafe { (*prelude.list.get().cast::<CopyOperands>()).bytes } != 0 {
             *nodes.get_mut(1).ok_or(Error::Capacity)? = Node {
                 device: 2,
-                op: Op::Move { plan: unsafe { &*copy_plan } },
+                op: Op::Move { plan: copy_plan },
                 after: 0,
             };
             Ok(RoundStage { nodes: 2, sealed: false })
         } else {
             Ok(stage)
         }
-    }
-    pub(super) fn continue_prompt(
-        &mut self,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let mut r = self.native.take().ok_or(Error::State)?;
-        let phase = r.phase;
-        let result = match r.phase {
-            Phase::NativeReset => self.native_reset(&mut r, nodes),
-            Phase::Body | Phase::Prompt => Ok(RoundStage::COMPLETE),
-        };
-        if let Err(error) = result {
-            note(
-                b"ROLE_GRAPH_COMPOSED continue_error serial=",
-                &[
-                    (b"", self.serial),
-                    (b" phase=", phase as u64),
-                    (b" code=", error as u64),
-                ],
-            );
-        }
-        self.native = Some(r);
-        result
     }
     pub(super) fn retire_prompt(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let publish = proof.succeeded();

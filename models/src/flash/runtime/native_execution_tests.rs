@@ -37,7 +37,7 @@ fn native_context_sized_requests_keep_disjoint_tokens_past_16k_and_reuse_storage
         let geometry=serde_json::json!({"n":g.n,"hc":g.hc,"layers":g.layers,"experts":g.experts,"top_k":g.top_k,"ff":g.ff,
             "heads":g.heads,"kv_heads":g.kv_heads,"head_dim":g.head_dim,"rope_dims":g.rope_dims,
             "idx_heads":g.idx_heads,"idx_dim":g.idx_dim,"idx_top_k":g.idx_top_k});
-        // Existing directory/Live producers declare 32K and two requests.
+        // Existing directory/Live producers declare 256K and two requests.
         // Borrowed immutable modules/weights are not executed by this test.
         let mut child=std::process::Command::new("python3")
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"),"/.."))
@@ -48,8 +48,8 @@ from tests.support import flash_image
 from models.flash.live import native
 geometry=json.loads(sys.argv[1]);encode=flash_image.directory
 def configured(**fields):
- fields['context']=32768
- fields['live']=native(geometry,['--max-context','32768','--batch','2','--spec','4','--suffix-draft','0'],cache_blob=int(sys.argv[2]))
+ fields['context']=262144
+ fields['live']=native(geometry,['--max-context','262144','--batch','2','--spec','4','--suffix-draft','0'],cache_blob=int(sys.argv[2]))
  return encode(**fields)
 prompt=sys.stdin.buffer.read()
 with patch.object(flash_image,'directory',configured):
@@ -63,12 +63,12 @@ with patch.object(flash_image,'directory',configured):
         drop(original);
         data.truncate(payload);data.extend_from_slice(&output.stdout[8..]);
         let model=Model::parse(&data).unwrap();
-        assert_eq!(model.image().description().context,32768);
+        assert_eq!(model.image().description().context,262144);
         assert_eq!(model.live().slots.count,2);
         let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
         let composition=CompositionLayout::new(&model,&graph,170,2048).unwrap();
         let layout=NativeExecutionLayout::new(&model,composition).unwrap();
-        assert_eq!((layout.sequence_capacity,layout.sequences.bytes),(32768,2*32768*4));
+        assert_eq!((layout.sequence_capacity,layout.sequences.bytes),(262144,2*262144*4));
         assert!(layout.sequences.offset>=layout.ports_host.offset+layout.ports_host.bytes);
         let allocation=Layout::from_size_align(layout.frame.size().next_multiple_of(4096),layout.frame.align()).unwrap();
         let cpu=unsafe { alloc(allocation) };assert!(!cpu.is_null());
@@ -119,7 +119,7 @@ with patch.object(flash_image,'directory',configured):
         first.fill(29);
         slot.reserve(work(2),&first,1).unwrap();
         let b=slot.requests[1].as_ref().unwrap().prompt.as_ptr();
-        assert_eq!(unsafe { a.add(32768) },b);
+        assert_eq!(unsafe { a.add(262144) },b);
         assert_eq!(slot.prompt(work(1)).unwrap()[16384],17+16384%97);
         assert_eq!(slot.prompt(work(2)).unwrap()[16384],29);
         assert!(slot.reserve(work(3),&first,1).is_err());
@@ -182,13 +182,24 @@ with patch.object(flash_image,'directory',configured):
             full(&state_host),core::slice::from_raw_parts(state_cpu.cast(),state_layout.metadata.size()),
             full(&state_device),full(&state_kv)) }.unwrap();
         unsafe { model.bind_native_state(state) };
+        // A long-context reset exceeds the old 512-entry batches. Both banks
+        // and their one final release fit in the actual charged COPY storage.
+        let resets: Vec<_> = (0..2).flat_map(|bank| state.reset(bank)).collect::<Result<_>>().unwrap();
+        assert!(state.reset(0).count() > super::super::MAX_COPIES);
+        let span = native.layout().composition.host(super::super::HostBuffer::CopyCommands);
+        let mut commands = vec![0; span.bytes as usize / 4];
+        let words = gpu::dma::encode_batch(resets.iter().map(|copy| modelos_core::gpu::dma::DmaCopy { source: copy.source, destination: copy.destination, bytes: copy.bytes, release: 0x300000, value: 1 }),
+            false, &mut commands).unwrap();
+        assert_eq!(words, gpu::dma::batch_words(resets.len()).unwrap());
+
         let maps=[&state_device,&state_kv];
         let banks:Vec<_>=(0..2).map(|bank| unsafe {
             BankBinding::after_activation(model.slot_schema(bank).unwrap(),&maps)
         }).collect();
         let (count,payload)=model.running_space().unwrap();
         let snapshots:Vec<_>=(0u32..2).map(|bank|
-            owner.map(0xb800000000 + u64::from(bank) * payload.next_multiple_of(4096),payload.next_multiple_of(4096))).collect();
+            owner.map((state_kv.virtual_address() + state_kv.bytes()).next_multiple_of(2 << 20)
+                + u64::from(bank) * payload.next_multiple_of(4096),payload.next_multiple_of(4096))).collect();
         let mut regions=vec![Region::default();count as usize];
         for (bank,snapshot) in banks.iter().zip(&snapshots) {
             for direction in [Direction::Save,Direction::Restore] {

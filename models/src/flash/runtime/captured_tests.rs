@@ -52,15 +52,16 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
         // Repeated reset plans read pristine Image declarations even after
         // running state changes; no first-round table backup is involved.
         let mut resets = vec![CopyOperands { source: 0, destination: 0, bytes: 0 }; 8192];
-        let count = frame.reset_copies(&model, 0, 0, &mut resets).unwrap();
-        let mut chunk = [CopyOperands { source: 0, destination: 0, bytes: 0 }; 7];
-        let mut cursor = 0;
-        while cursor < count {
-            let n = frame.reset_copies(&model, 0, cursor, &mut chunk).unwrap();
-            assert_eq!(&resets[cursor..cursor+n], &chunk[..n]);
-            cursor += n;
-        }
-        assert_eq!(frame.reset_copies(&model, 0, count, &mut chunk).unwrap(), 0);
+        let count = frame.reset_copies(&model, 0, &mut resets).unwrap();
+        let span = composition.host(HostBuffer::CopyCommands);
+        let capacity = span.bytes as usize / 4;
+        let mut commands = vec![0; capacity];
+        let encoded = modelos_core::gpu::dma::encode_batch(resets[..count].iter()
+            .map(|copy| modelos_core::gpu::dma::DmaCopy { source: copy.source, destination: copy.destination, bytes: copy.bytes, release: 0x300000, value: 1 }), false, &mut commands).unwrap();
+        assert_eq!(encoded, modelos_core::gpu::dma::batch_words(count).unwrap());
+        let mut repeated = vec![CopyOperands { source: 0, destination: 0, bytes: 0 }; count];
+        assert_eq!(frame.reset_copies(&model, 0, &mut repeated).unwrap(), count);
+        assert_eq!(&resets[..count], &repeated);
         let mut aliases = Vec::new();
         for tensors in [&model.image().tensors, model.image().controls()] {
             for i in 0..tensors.maps() {

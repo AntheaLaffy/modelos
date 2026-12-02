@@ -142,8 +142,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 operands: &maps, bank: 0, rows, position, inputs: None, window: Some(window),
                 native_tail: Some(window::NativeTail { parts, keep: rows, generated,
                     known: generated == 0, lookup: None, started: 0 }),
-                reset: false, copies: [CopyOperands { source: 0, destination: 0, bytes: 0 }; MAX_COPIES],
-                copied: 0, reset_at: 0, phase: Phase::Body, sequence: 0, draft: None, fronts,
+                reset: false,
+                phase: Phase::Body, sequence: 0, draft: None, fronts,
             };
             let lease = native.preparation().slots().reserve().unwrap();
             assert_eq!(slot.prepare_prompt_program(&mut round, lease), Err(Error::State),
@@ -175,8 +175,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 captured: None, batch: &[], banked: None, device_plan: false,
                 operands: &maps, bank: 0, rows, position, inputs: Some(inputs), window: None,
                 native_tail: None, reset: false,
-                copies: [CopyOperands { source: 0, destination: 0, bytes: 0 }; MAX_COPIES],
-                copied: 0, reset_at: 0, phase: Phase::Prompt, sequence: 0,
+                phase: Phase::Prompt, sequence: 0,
                 draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
             };
             let lease = native.preparation().slots().reserve().unwrap();
@@ -304,7 +303,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let mut slot = FlashSlot::device_less(&model, &composition, native);
             slot.borrow_copy(&mut || unsafe { pool.take(false) }).unwrap();
             assert!(unsafe { pool.take(false) }.is_none());
-            let (_, plan) = slot.prelude_copies(&[]).unwrap();
+            let (_, plan) = composition.prelude_copies(|_| Ok(0)).unwrap();
             let nodes = [Node { device: 0, op: Op::Move { plan: unsafe { &*plan } }, after: 0 }];
             let mut step = Step::new(92, &nodes, &[]).unwrap();
             assert_eq!(step.post_ready(&mut [slot.copy.as_mut().unwrap()]), Ok(1));
@@ -393,30 +392,32 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 captured: None,
                 batch: &[], banked: None, device_plan: false, operands: &[],
                 bank: 0, rows: 1, position: 0, inputs: None, window: None,
-                native_tail: None, reset: false, copies, copied: 1, reset_at: 0,
-                phase: Phase::NativeReset, sequence: 0, draft: None,
+                native_tail: None, reset: false,
+                phase: Phase::Body, sequence: 0, draft: None,
                 fronts: [const { None }; MAX_WINDOW],
             };
             let mut nodes = [Node { device: 0, op: Op::Gpu {
                 program: key.program, segment: key.segment, bindings: key.bindings }, after: 0 }; 2];
-            assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap().nodes, 1);
-            assert!(matches!(nodes[0], Node { device: 2, op: Op::Move { .. }, .. }));
+            composition.prelude_copies(|out| { out[0] = copies[0]; Ok(1) }).unwrap();
+            assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap().nodes, 2);
+            assert!(matches!(nodes[0].op, Op::Gpu { .. }));
+            assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { .. }, .. }));
             assert_eq!(slot.program.as_ref().unwrap().key(), key);
             round.phase = Phase::Body;
-            round.copied = 0;
+            composition.prelude_copies(|_| Ok(0)).unwrap();
             assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap().nodes, 1);
             assert!(matches!(nodes[0].op, Op::Gpu { program, segment, bindings }
                 if (program, segment, bindings) == (key.program, key.segment, key.bindings)));
             slot.native = Some(round);
-            assert!(slot.continue_prompt(&mut nodes).unwrap().sealed);
+            assert!(slot.continue_round(93, 1, &mut nodes, &mut || None).unwrap().sealed);
             assert_eq!(slot.program.as_ref().unwrap().key(), key);
             slot.native = None;
             slot.program = None;
             assert!(slots.reserve().is_some(), "drain returns the same slot to the owner");
             for count in [0, 1, MAX_COPIES, 0, 1] {
-                let (flag, plan) = slot.prelude_copies(&copies[..count]).unwrap();
+                let (flag, plan) = composition.prelude_copies(|out| { out[..count].copy_from_slice(&copies[..count]); Ok(count) }).unwrap();
                 assert_eq!(plan, &prelude.declared as *const Move);
-                let list = unsafe { &*prelude.list.get() };
+                let list = unsafe { core::slice::from_raw_parts(prelude.list.get().cast::<CopyOperands>(), count + 1) };
                 assert_eq!(list[count].bytes, 0);
                 assert_eq!(&list[..count], &copies[..count]);
                 assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
