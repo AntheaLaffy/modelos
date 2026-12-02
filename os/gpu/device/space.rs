@@ -914,11 +914,7 @@ impl<'a> Space<'a> {
             return Ok(false);
         }
         let port = state.mmu.as_mut().unwrap().registers();
-        state
-            .events
-            .as_mut()
-            .ok_or(memory::Error::Invalid)?
-            .restart(&mut *port)?;
+        state.events.as_mut().unwrap().restart(&mut *port)?;
         state.counter = state.counter.on(CounterEvent::Cleared);
         Ok(true)
     }
@@ -1306,8 +1302,8 @@ impl Space<'_> {
     /// batch's PTE writes; `None` while the MMU still runs an earlier one.
     pub fn invalidate(&mut self) -> memory::Result<Option<u64>> {
         let s = unsafe { &mut *self.state };
-        let root = s.tables.as_ref().ok_or(memory::Error::Invalid)?.root();
-        let mmu = s.mmu.as_mut().ok_or(memory::Error::Invalid)?;
+        let root = s.tables.as_ref().unwrap().root();
+        let mmu = s.mmu.as_mut().unwrap();
         match crate::gpu::page_tables::Hardware::invalidate(mmu, root) {
             Ok(fence) => Ok(Some(fence)),
             Err(memory::Error::Busy) => Ok(None),

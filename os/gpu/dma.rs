@@ -101,7 +101,7 @@ pub fn encode_batch(
 ) -> Result<usize> {
     let count = copies.len();
     let words = batch_words(count)?;
-    let tail = copies.next_back().ok_or(Error::Invalid)?;
+    let tail = copies.next_back().unwrap();
     for (i, copy) in copies.enumerate() {
         let packet = copy.packet(pipelined_tail && i != 0);
         let at = i * TRANSFER_WORDS;
