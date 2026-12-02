@@ -27,6 +27,10 @@ entry constants; captured Images retain their original Context for replay.
 `modelos capture flash` consumes the source recipe without a capture
 manifest, opaque Programs, control banks or saved State. Optional draft-head rows
 are copied unchanged into the initialization payload and loaded in one span.
+After moving architecture fragments into the Image, rerun `modelos capture flash`
+with the same source recipe and publish its initializer into the existing parts
+disk. The installed-disk activation test in `tests/flash_validate.rs` reads those
+published declarations directly, including the native window and Commit layout.
 Publish those cold inputs with `modelos capture parts --weights PACK
 --initializer INITIALIZER --output DIRECTORY`. Omit `--programs` for a native
 graph; retained captured Images can still supply their opaque Program payload.

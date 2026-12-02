@@ -1,0 +1,73 @@
+{
+  "observed_code_commit": "205d887ae",
+  "checked_device_commit": "925ff9e6f",
+  "device_job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796216443154128704",
+  "diagnosis": {
+    "source_commit": "205d887aef311a67f510793afebd9e1c51ad9ce6",
+    "device_check": 43,
+    "device_commit": "925ff9e6f",
+    "image": "/local-nvme/model-disks/flash-parts.raw",
+    "directory_bytes": 302407168,
+    "architecture_records": 151,
+    "layers": 48,
+    "required_record_indices": {
+      "ffn_layer0": 151,
+      "hc_layer0": 199,
+      "ple": 247,
+      "commit": 248
+    },
+    "required_records": 249,
+    "program_banks": 0,
+    "program_bytes": 0,
+    "host_code_preview": {
+      "entries": 527,
+      "functions": 3,
+      "retained_entries": 530,
+      "original_modules": 42,
+      "largest_constant": 2272
+    },
+    "host_failure": "NativeWindowLayout::new -> NativeLayerLayout::new(layer=0) -> native_layer::decode_layer -> arch::graph_bytes(index=199) -> Directory::architecture -> image::Error::Invalid -> crate::Error::Invalid (0)",
+    "device_failure_path": "Owner::body_step -> Body::place -> remaining_device_requests -> model.execution_layout -> NativeExecutionLayout::new -> NativeWindowLayout::new",
+    "demand_bytes_explanation": "Body::ram_demand is None at this error; logger emits 0 for None",
+    "arena_error_explanation": "arena(0) has no buffer because this native graph Image declares zero captured program banks; Error::State is 2",
+    "related_commits": {
+      "a513177bd": "Moved FFN/HC/PLE/Commit fragments into Image records; deployed disk still has previous 151 records",
+      "6086a9fe4": "Sizes retained operand Mapping list after binding; does not add missing Image records",
+      "a3cdac0a9": "Changes Commit publication after activation; not the missing record",
+      "07a0ac783": "Changes retained round metadata; not the missing record"
+    },
+    "original_data_preserved": true,
+    "captured_producer": "The installed native graph declares no captured Program banks; missing HC record 199 is read before producer selection."
+  },
+  "publication": {
+    "path": "/local-nvme/model-disks/flash-parts.raw",
+    "container_bytes": 302612480,
+    "directory_bytes": 302611968,
+    "architecture_records": 249,
+    "replaced_in_place": true,
+    "builder_source_commit": "205d887ae",
+    "recipe": "kernels/capture/image/flash-source.json",
+    "settings_unchanged": true,
+    "builder_commands": [
+      "python3 -m kernels.capture flash kernels/capture/image/flash-source.json --output /workspaces/core/mtp-build/capture/flash-8k",
+      "python3 -m kernels.capture parts --weights /local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw --initializer /workspaces/core/mtp-build/capture/flash-8k/strata-model-initialization.bin --output /local-nvme/model-disks"
+    ]
+  },
+  "host_regression": {
+    "before": "NativeWindowLayout::new returned Invalid",
+    "after": "passed on the installed cold-parts disk without a fixture declaration rewrite",
+    "entries": 527,
+    "functions": 3,
+    "frame_bytes": 1377427456,
+    "workspace_bytes": 2162202880
+  },
+  "device_execution": "Requested after 2026-12-02 15:08 UTC; not run by this task",
+  "raw_job_data": "Preserved; observations remain attached to their original commits",
+  "runtime_checked_commit": "ff896dc8b927de0074f0831d6c3b30fee37ee5f2",
+  "validation": {
+    "os_models_no_run": "plain and kernel passed",
+    "role_target": "x86_64-unknown-none release passed",
+    "focused_tests": "plain/kernel runtime 3 each; plain/kernel published-image 3 each, followed by exact rebased installed-image regression 1 each",
+    "new_focused_failures": 0
+  }
+}

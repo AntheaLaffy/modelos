@@ -110,3 +110,83 @@ fn the_factory_selects_a_flash_image_and_refuses_other_bytes_body() {
         "a damaged graph Image is refused"
     );
 }
+
+/// Read the deployed disk directly: refreshing its declarations through the
+/// replay-fixture helper would hide a code/Image publication mismatch.
+#[test]
+fn flash_activation_previews_original_modules_before_bank_reads() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            use modelos_core::image::{Directory, FileRange, Program, ProgramPayload, Programs};
+            use modelos_core::model::Factory as _;
+            let path = std::env::var_os("MODELOS_FLASH_PARTS").map_or_else(
+                || paths::root("model_disks").join("flash-parts.raw"),
+                std::path::PathBuf::from,
+            );
+            let input = physical_parts(&path).expect("published Flash cold-parts disk");
+            let directory = Directory::parse(&input).unwrap();
+            let factory = &modelos_models::activation::FACTORY;
+            let layout = factory.graph_layout(&directory).unwrap();
+            let storage = unsafe { std::alloc::alloc_zeroed(layout) };
+            assert!(!storage.is_null());
+            let model = unsafe {
+                factory.bind_graph(
+                    &directory,
+                    std::slice::from_raw_parts_mut(storage, layout.size()),
+                )
+            }
+            .unwrap();
+            let count = model.kernel_bindings(None).unwrap();
+            let mut list = vec![
+                Program {
+                    role: b"",
+                    entry: b"",
+                    offset: 0,
+                    bytes: 0,
+                    max_sequences: 0,
+                    dynamic_shared: 0,
+                    function_only: false,
+                    origin: None
+                };
+                count
+            ];
+            model.kernel_bindings(Some(&mut list)).unwrap();
+            let programs = Programs {
+                list: &list,
+                key: model.facts().key,
+            };
+            let payload = ProgramPayload::new(
+                FileRange {
+                    offset: 0,
+                    bytes: input.len() as u64,
+                },
+                &input,
+            )
+            .unwrap();
+            let code = modelos_core::image::modules::upload::Layout::for_image(&programs, payload)
+                .expect("Body placement previews original ELF modules before bank reads");
+            let execution = model.execution_layout(code.largest_constant, 170).expect(
+                "published Flash declarations cover the native window, MTP and Commit layouts",
+            );
+            assert!(execution.frame.size() > 0 && execution.workspace_bytes > 0);
+            assert!(model.state_layout().is_ok());
+            eprintln!(
+                "published Flash: entries={} functions={} frame={} workspace={}",
+                code.entries,
+                code.functions,
+                execution.frame.size(),
+                execution.workspace_bytes
+            );
+            unsafe {
+                std::ptr::drop_in_place(
+                    model as *const dyn modelos_core::model::Model<'_>
+                        as *mut dyn modelos_core::model::Model<'_>,
+                );
+                std::alloc::dealloc(storage, layout);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
