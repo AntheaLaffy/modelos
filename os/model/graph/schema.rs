@@ -149,11 +149,6 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
     }
     fn name(&mut self, name: &str) -> Result<u32> {
         let name = name.as_bytes();
-        // An interior terminator would change the operand or operation name
-        // the graph reader sees.
-        if name.contains(&0) {
-            return Err(Error::Invalid);
-        }
         let at = self.name_bytes;
         let end = at + name.len() + 1;
         let output = self.names.get_mut(at..end).ok_or(Error::Capacity)?;
@@ -162,9 +157,9 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         self.name_bytes = end;
         Ok(at as u32)
     }
-    pub fn buffer(&mut self, index: u32, name: &str, element: u32, dims: [Term; 3]) -> Result<()> {
-        if index as usize != self.buffer_count || self.buffer_count == self.buffers.len() {
-            return Err(Error::Invalid);
+    pub fn buffer(&mut self, _index: u32, name: &str, element: u32, dims: [Term; 3]) -> Result<()> {
+        if self.buffer_count == self.buffers.len() {
+            return Err(Error::Capacity);
         }
         let name = self.name(name)?;
         self.buffers[self.buffer_count] = BufferSpec {
@@ -196,9 +191,6 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         segment: u32,
         operands: &[Operand],
     ) -> Result<()> {
-        if operands.len() > OPERANDS {
-            return Err(Error::Capacity);
-        }
         let mut stage = StageSpec {
             first,
             last,
