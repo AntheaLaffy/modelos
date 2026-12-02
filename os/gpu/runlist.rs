@@ -184,12 +184,12 @@ impl Runlists {
     /// The first copy runlist with no Step in flight, so a copy can start
     /// beside a compute Step instead of behind it.
     ///
-    /// `busy` answers per runlist; a copy engine with its ring full is skipped
+    /// `busy` answers by channel index; a copy engine with its ring full is skipped
     /// rather than waited on, because the other engine may be free.
-    pub fn free_copy(&self, busy: impl Fn(&Runlist) -> bool) -> Option<usize> {
+    pub fn free_copy(&self, busy: impl Fn(usize) -> bool) -> Option<usize> {
         (0..Self::MAX).find(|at| {
             self.get(*at)
-                .map(|list| matches!(list.engine, Engine::Copy(_)) && !busy(&list))
+                .map(|list| matches!(list.engine, Engine::Copy(_)) && !busy(*at))
                 .unwrap_or(false)
         })
     }
@@ -314,7 +314,7 @@ mod tests {
     fn a_copy_starts_on_a_free_engine_not_the_busy_one() {
         let lists = set();
         // COPY4's ring is full; COPY5 is free.
-        let picked = lists.free_copy(|l| l.engine == Engine::Copy(0));
+        let picked = lists.free_copy(|at| at == 2);
         assert_eq!(
             picked.map(|at| lists.get(at).unwrap().engine),
             Some(Engine::Copy(1))

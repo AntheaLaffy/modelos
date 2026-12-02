@@ -233,19 +233,8 @@ pub fn pass<'a>(
     }
     // A copy engine that is free can take a copy now. A runlist the owner
     // has in flight is busy; one it has never given a Step is free.
-    pass.free_copy = runlists.free_copy(|list| {
-        let at = (0..crate::gpu::runlist::Runlists::MAX).find(|at| {
-            runlists
-                .get(*at)
-                .map(|held| held.engine == list.engine && held.priority == list.priority)
-                .unwrap_or(false)
-        });
-        at.map(|at| {
-            candidates
-                .iter()
-                .any(|c| c.in_flight > 0 && c.channel == at as i32)
-        })
-        .unwrap_or(false)
+    pass.free_copy = runlists.free_copy(|at| {
+        candidates.iter().any(|c| c.in_flight > 0 && c.channel == at as i32)
     });
     Ok(pass)
 }
