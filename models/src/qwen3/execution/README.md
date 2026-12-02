@@ -14,6 +14,12 @@ Changing shape/phase discards the encoding. Each Step validates current Work,
 owns its KV writers and drains before canonical Commit/readback; cancellation
 aborts publication. There is no second scheduler or execution loop.
 
+While a Step runs, `Runtime::prepare_program_step` copies its selected immutable
+template and relocates fixed addresses into the other charged binding slot.
+After predecessor Commit, `seal_program_step` fills current inputs and dynamic
+ports and claims writers. The same shape reuses the prepared commands; a newly
+selected shape replaces them before sealing. One slot uses the same path after drainage.
+
 After the device fence, sampled tokens are read and validated once into the
 caller's output scratch. The entire batch must pass before Commit; the owner
 publishes scratch only after retirement succeeds. MTP uses the same readback.
@@ -26,7 +32,8 @@ head-input views; strided prefill retains its original gather. Causal inputs
 have a charged VRAM destination and coherent producer. The same Program copies
 only the current payload before compute; a reused encoding refreshes that
 copy's operands/length while preserving its release/acquire dependency.
-Descriptors are still transferred each Step. CPU/emulated checks qualify this
+Unchanged fenced descriptors reuse their device image; changed ports retain
+the required upload. CPU/emulated checks qualify this
 new operand path until its physical first-use receipt.
 
 Dependencies are the OS Image, GPU/Program, Memory and Step traits. Run

@@ -6,7 +6,7 @@
 //! moving this adapter does not create a self-reference.
 extern crate alloc;
 use alloc::vec::Vec;
-use core::cell::UnsafeCell;
+use core::cell::{Cell, UnsafeCell};
 use modelos_core::{
     gpu::{
         self,
@@ -40,6 +40,7 @@ pub struct Preparation<'a, G: Copy + Eq> {
     // Entries consume disjoint prefixes of the one charged arena. Its byte
     // capacity bounds retention; no geometry allocates another command arena.
     cache: UnsafeCell<Vec<(G, InstalledProgram<'a>)>>,
+    selected: Cell<Option<G>>,
 }
 
 /// Regions owned by a prepared Program.
@@ -98,6 +99,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
             slots,
             aliases: aliases.map(|alias| UnsafeCell::new(alias)),
             cache: UnsafeCell::new(Vec::new()),
+            selected: Cell::new(None),
         })
     }
 
@@ -108,8 +110,24 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
     /// # Safety
     /// The owner keeps the installed recording until its last ticket retires.
     pub(crate) unsafe fn cached(&self, geometry: G) -> Option<&InstalledProgram<'a>> {
-        (&*self.cache.get()).iter()
-            .find_map(|(shape, installed)| (*shape == geometry).then_some(installed))
+        let program = (&*self.cache.get()).iter()
+            .find_map(|(shape, installed)| (*shape == geometry).then_some(installed));
+        if program.is_some() { self.selected.set(Some(geometry)); }
+        program
+    }
+
+    /// Stage the selected immutable Program in the successor's private slot.
+    /// Final shape selection and input/writer binding follow predecessor Commit.
+    /// # Safety
+    /// The same serialized owner holds this slot; accepted readers use another.
+    pub(crate) unsafe fn prepare_program_step(
+        &self, slot: &SlotLease<'_, 'a>, windows: DriverWindows, local: LocalStorage,
+    ) -> Result<()> {
+        if let Some(program) = self.selected.get().and_then(|shape| self.cached(shape)) {
+            let (mut storage, _) = self.slot_recording_storage(slot, windows, local)?;
+            program.prepare_slot(slot, &mut storage)?;
+        }
+        Ok(())
     }
 
     /// Borrow one slot's stable CPU aliases while its matching lease is held.
@@ -264,6 +282,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
             TemplateStorage { descriptors, push_words, relocations })
             .map_err(|(error, _)| retention_error(error))?;
         cache.push((geometry, installed));
+        self.selected.set(Some(geometry));
         Ok(&cache.last().unwrap().1)
     }
 }

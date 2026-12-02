@@ -563,7 +563,7 @@ impl<'a> Gpu<'a> {
         self.serial = serial;
         let step = Step::open_in(serial, batch, core::mem::take(&mut self.spare))?;
         let mut pool = self.copy_pool;
-        let task = native.prepare_program_step(
+        let task = native.seal_program_step(
             phase, step, (plan, reserved), &mut || worker_copy(&mut pool),
         )?;
         self.count = batch.len();

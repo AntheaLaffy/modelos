@@ -201,7 +201,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 ready_requests: &[], pass_demands: &[],
             }, TokenBudget { round: StepRound::Window, useful_tokens: 1,
                 passes: &[], batch_slots: 1 }).unwrap();
-            let refused = slot.prepare_program_step(modelos_core::Phase::Decode,
+            let refused = slot.seal_program_step(modelos_core::Phase::Decode,
                 Step::open(93, &[]).unwrap(), (intent, slots.reserve()),
                 &mut || panic!("a refusal must not borrow COPY"));
             assert_eq!(refused.err(), Some(Error::State));

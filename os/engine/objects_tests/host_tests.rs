@@ -242,7 +242,7 @@ impl Runtime<'static> for Host {
         }
         Ok(())
     }
-    fn prepare_program_step(
+    fn seal_program_step(
         &mut self,
         phase: Phase,
         mut step: crate::step::Step<'static>,

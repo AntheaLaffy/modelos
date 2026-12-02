@@ -2,7 +2,7 @@
 //! Qwen implementation of the OS runtime port in caller-retained storage.
 //! The binding owns the original device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
-use super::{read_cells, Binding, RetainedRound};
+use super::{read_cells, stage, Binding, RetainedRound};
 use modelos_core::{
     engine::policy::{
         batch::{PassDemand, PassLimit, ReadyRequest, TokenBudget},
@@ -241,7 +241,12 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
         Some(self.compiler.stable_preparation.slots())
     }
-    fn prepare_program_step(
+    fn prepare_program_step(&self, slot: &os_model::program::SlotLease<'a, 'a>) -> Result<()> {
+        unsafe { self.compiler.stable_preparation.prepare_program_step(
+            slot, self.compiler.windows, self.compiler.local,
+        ) }
+    }
+    fn seal_program_step(
         &mut self,
         phase: Phase,
         step: modelos_core::step::Step<'a>,
@@ -251,7 +256,56 @@ impl<'a> Runtime<'a> for Binding<'a> {
         ),
         _checkout_worker_copy: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
-        self.prepare_program_step(phase, step, (plan.0, plan.1.unwrap()))
+        let batch = step.batch();
+        let preparation = self.compiler.stable_preparation;
+        let (intent, slot) = (plan.0, plan.1.unwrap());
+        if self.compiler.model.hybrid() {
+            return self.prepare_hybrid_program(phase, step, (intent, slot));
+        }
+        let rounds = self.compiler.automatic.ok_or(Error::State)?;
+        let output_range = slot.storage().readback;
+        let (mut forward, last_rows, sampled) =
+            unsafe { rounds.prepare(&self.compiler, phase, batch, output_range) }.map_err(stage(1))?;
+        let assignments = unsafe {
+            self.compiler
+                .inputs
+                .prepare_assignments(batch, rounds.inputs.kv)
+        }
+        .map_err(stage(2))?;
+        let prepared = (|| unsafe {
+            let (source, cpu) = preparation.slot_rows(&slot).map_err(stage(3))?;
+            let upload = rounds.inputs.prepare_in(
+                &self.compiler, &mut forward, batch, assignments, source, cpu,
+            ).map_err(stage(4))?;
+            let (_, output) = preparation.slot_readback(&slot).map_err(stage(5))?;
+            let (_, cpu) = preparation.step_storage(&slot)?;
+            let cpu = cpu.add(crate::activation::preparation::StepStorage::new::<()>(1).bytes);
+            let count = 1 + if sampled && forward.phase == 0 && batch.len() > 1 { batch.len() } else { 0 };
+            let ports = core::slice::from_raw_parts_mut(cpu.cast(), count);
+            let program = preparation.record_dense(
+                rounds.model, &forward, last_rows, self.compiler.registry,
+                &slot, &upload, self.compiler.windows, self.compiler.local, sampled, ports,
+            ).map_err(stage(6))?;
+            let copies = core::slice::from_raw_parts_mut(cpu.cast::<modelos_core::gpu::program::CopyOperands>(), count);
+            copies[0] = modelos_core::gpu::program::CopyOperands {
+                source: upload.source.address(), destination: upload.destination.address(), bytes: upload.bytes,
+            };
+            let bytes = u64::from(forward.hidden_size) * 2;
+            for i in 1..count {
+                copies[i] = modelos_core::gpu::program::CopyOperands {
+                    source: forward.hidden + u64::from(last_rows[i-1]) * bytes,
+                    destination: forward.selected + (i-1) as u64 * bytes, bytes: bytes as u32,
+                };
+            }
+            Ok((program, &*copies, output))
+        })();
+        let step = prepared.and_then(|(program, copies, output)| {
+            self.bind_target_step(program, slot, copies, step, output, sampled)
+        });
+        if step.is_err() {
+            unsafe { self.compiler.inputs.clear_assignments() };
+        }
+        step
     }
     fn retire(&mut self, proof: os_model::program::CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         if matches!(self.retained, Some(RetainedRound::Mtp(_))) { return self.retire_mtp(proof, out); }

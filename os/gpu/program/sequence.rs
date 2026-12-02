@@ -918,7 +918,7 @@ struct Invocation {
             bytes: 8192,
         };
         let done = template
-            .prepare(&mut storage, (&[operands], &[]), false, &[], None)
+            .prepare(&mut storage, (&[operands], &[]), false, false, &[], None)
             .unwrap();
         assert_eq!(template.key(), key);
         assert_eq!(&storage.descriptor_bytes[..done.bytes], &before[..done.bytes]);
@@ -933,7 +933,7 @@ struct Invocation {
         let mut expected = original_push;
         for (current, bytes, copy_source) in [(false, 4096, 0x420003000), (true, 12, 0x420000004), (true, 4096, 0x420004000)] {
             let operands = CopyOperands { source: copy_source, bytes, destination: 0x710000000 };
-            let replayed = template.prepare(&mut storage, (&[operands], &[]), current, &[], None).unwrap();
+            let replayed = template.prepare(&mut storage, (&[operands], &[]), current, current, &[], None).unwrap();
             copy.write(operands, &mut expected);
             assert_eq!(replayed.start, if current { CopySlot::WORDS } else { 0 });
             assert_eq!(replayed.copies, done.copies - u32::from(current));
@@ -978,7 +978,7 @@ struct Invocation {
             descriptor_source: None, descriptor_bytes: &mut stage.0, push: MappedRange::new(&commands, 0, 512),
             push_words: &mut push, signal: MappedRange::new(&commands, 512, 4), signal_cpu: &signal_cpu,
             value: 91, windows: op.windows, local: op.local, initialize_context: false };
-        template.prepare(&mut storage, (&[], &[]), false, &workers, None).unwrap();
+        template.prepare(&mut storage, (&[], &[]), false, false, &workers, None).unwrap();
         assert_eq!(&storage.push_words[..6], &launch::acquire_words(new_second.range().address(), 7, true));
         assert_eq!(&storage.push_words[6..12], &launch::acquire_words(new_first.range().address(), 5, true));
     }
@@ -1270,7 +1270,7 @@ struct Invocation {
         let mut reused = Slot::new();
         let mut original_slot = reused.storage(&from, initialize);
         let replayed = template
-            .prepare(&mut original_slot, (&new_copies, &[old_readback.address()]), false, &workers, same_readback)
+            .prepare(&mut original_slot, (&new_copies, &[old_readback.address()]), false, false, &workers, same_readback)
             .unwrap();
         let mut direct = Slot::new();
         let mut direct_slot = direct.storage(&from, initialize);
@@ -1294,7 +1294,7 @@ struct Invocation {
         let mut second = Slot::new();
         let mut target = second.storage(&to, initialize);
         let rebound = template
-            .prepare(&mut target, (&new_copies, &[new_readback.address()]), false, &workers, moved_readback)
+            .prepare(&mut target, (&new_copies, &[new_readback.address()]), false, false, &workers, moved_readback)
             .unwrap();
 
         let mut fresh = Slot::new();
@@ -1330,7 +1330,7 @@ struct Invocation {
         for (copies, workers, base) in [(&old_copies, &old_workers[..], old_readback.address()),
             (&new_copies, &workers[..], new_readback.address())] {
             again = template
-                .prepare(&mut target, (copies, &[base]), true, workers, moved_readback)
+                .prepare(&mut target, (copies, &[base]), true, true, workers, moved_readback)
                 .unwrap();
             if upload {
                 // The Step's own COPY moves the changed bytes into the device image.
@@ -1373,7 +1373,7 @@ struct Invocation {
         let mut worker_slot = Slot::new();
         let mut worker_target = worker_slot.storage(&to, initialize);
         let moved = worker_template
-            .prepare(&mut worker_target, (&[new_copies[1], worker_data], &[new_readback.address()]), false, &workers, moved_readback)
+            .prepare(&mut worker_target, (&[new_copies[1], worker_data], &[new_readback.address()]), false, false, &workers, moved_readback)
             .unwrap();
         let push = &worker_target.push_words[..moved.words];
         assert_written(&ports[2].bind(worker_target.signal.address(), Some(workers[2])), worker_data, push);

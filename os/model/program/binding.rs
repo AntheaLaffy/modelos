@@ -37,6 +37,8 @@ pub(super) struct SlotCell<'a> {
     /// The installed bytes in CPU memory and on device. Coherent storage is
     /// current at binding; a separate upload becomes current at its Step fence.
     pub(super) bound: Cell<u64>,
+    /// Immutable commands already copied and relocated in the CPU slot.
+    prepared: Cell<u64>,
 }
 
 impl<'a> SlotCell<'a> {
@@ -45,6 +47,7 @@ impl<'a> SlotCell<'a> {
             storage,
             held: Cell::new(false),
             bound: Cell::new(0),
+            prepared: Cell::new(0),
         }
     }
 }
@@ -99,6 +102,7 @@ impl<'a> SlotLease<'_, 'a> {
     /// Discard prior command bytes before the recorder can overwrite them.
     pub fn begin_recording(&self) {
         self.slot.bound.set(0);
+        self.slot.prepared.set(0);
     }
 }
 
@@ -111,6 +115,22 @@ impl Drop for SlotLease<'_, '_> {
 pub struct InstalledProgram<'a> {
     pub(super) program: u64,
     template: ProgramTemplate<'a>,
+}
+
+impl InstalledProgram<'_> {
+    /// Prepare only immutable commands in this exclusively leased slot.
+    /// # Safety
+    /// `storage` aliases this slot's charged CPU regions, independently of
+    /// all accepted readers. The template and mappings remain retained.
+    pub unsafe fn prepare_slot(&self, slot: &SlotLease<'_, '_>, storage: &mut Storage<'_>) -> Result<()> {
+        if slot.slot.prepared.get() != self.program {
+            slot.begin_recording();
+            self.template.prepare_slot(storage, Some(slot.storage().readback.address()))
+                .map_err(|_| Error::Invalid)?;
+            slot.slot.prepared.set(self.program);
+        }
+        Ok(())
+    }
 }
 
 /// Retain the recording in the owner's charged template storage.
@@ -153,16 +173,19 @@ pub unsafe fn bind<'s, 'a, 'd>(
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
     let areas = slot.storage();
     let current = slot.slot.bound.replace(0) == record.program;
+    let prepared = slot.slot.prepared.replace(0) == record.program;
     let recording = record
         .template
         .prepare(
             &mut storage,
             patches,
             current,
+            prepared,
             workers,
             Some(areas.readback),
         )
         .map_err(|_| Error::Invalid)?;
+    slot.slot.prepared.set(record.program);
     if storage.descriptor_source.is_none() { slot.slot.bound.set(record.program); }
     Ok(BoundProgram {
         record,

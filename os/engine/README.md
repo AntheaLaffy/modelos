@@ -31,9 +31,12 @@ poll time, so HTTP completion work is not mistaken for time inside that interval
 While a Step runs, its accepted Work retains the exact useful row counts.
 The owner reuses the charged ready table to prepare candidate Request identities
 and row capacity upper bounds, paired with the other binding slot and the same
-retained model Programs. After predecessor Commit and acknowledgement, it seals
+retained model Programs. It copies the selected template and relocates its fixed
+slot addresses while the predecessor runs, without taking its scratch or writer.
+After predecessor Commit and acknowledgement, it seals
 the batch with current tokens, exact pass costs and state writers, then launches
-in that reserved slot. A single-slot activation uses the same preparation after
+in that reserved slot; unchanged shapes reuse the prepared bytes. A different
+selected shape replaces those bytes before sealing. A single-slot activation uses the same preparation after
 its predecessor drains. Admission, cancellation, policy changes and retirement
 drop the unsubmitted lease; the accepted Step retains its own slot through its fence.
 

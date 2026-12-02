@@ -180,7 +180,7 @@ pub fn pass<'a>(
         }
         candidate.in_flight = u32::from(instance.step_in_flight());
         if candidate.in_flight != 0 {
-            instance.prepare_step();
+            instance.prepare_step()?;
         }
         let (deadline, on_time) = instance.deadlines(now);
         pace[index] = (instance.step_ns(), deadline, on_time);
@@ -285,7 +285,7 @@ impl Pass {
 /// Returns 0 or 1: preparation alone does not occupy a device channel.
 pub fn post(instance: &mut Instance<'_>, now: u64) -> Result<usize> {
     if instance.step_in_flight() {
-        instance.prepare_step();
+        instance.prepare_step()?;
         return Ok(0);
     }
     let ready = instance.ready_work();

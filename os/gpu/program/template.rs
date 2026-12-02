@@ -10,13 +10,6 @@ use crate::{
     model::graph::TemplateKey,
 };
 
-impl RecordedProgram<'_> {
-    fn restore(&self, storage: &mut Storage<'_>) {
-        storage.descriptor_bytes[..self.descriptors.len()].copy_from_slice(self.descriptors);
-        storage.push_words[..self.push_words.len()].copy_from_slice(self.push_words);
-    }
-}
-
 /// The owner's separate CPU destinations for a retained Program.
 pub struct TemplateStorage<'a> {
     pub descriptors: &'a mut [u8],
@@ -64,7 +57,22 @@ impl<'a> ProgramTemplate<'a> {
         self.key
     }
 
-    /// Restore the recording and bind its declared COPY and readback ports.
+    /// Copy immutable commands and relocate slot-local addresses before the
+    /// predecessor fences. No per-Step input or worker port is read here.
+    pub(crate) fn prepare_slot(&self, storage: &mut Storage<'_>, readback: Option<u64>) -> Result<()> {
+        storage.descriptor_bytes[..self.original.descriptors.len()].copy_from_slice(self.original.descriptors);
+        storage.push_words[..self.original.push_words.len()].copy_from_slice(self.original.push_words);
+        let addresses = relocation::SlotAddresses::for_storage(storage);
+        relocation::apply(
+            &self.original, storage, addresses, (&[], &[]),
+            &self.original.relocations[self.patch_end..], &[],
+            addresses != self.original.addresses, false,
+            readback,
+        )?;
+        Ok(())
+    }
+
+    /// Bind the prepared recording's declared COPY and argument ports.
     /// The slot counts as relocated when its addresses differ from the recorded ones.
     /// `current` says the slot, in CPU memory and on the device, already holds
     /// this recording as an earlier accepted Step left it: only the per-Step
@@ -74,13 +82,13 @@ impl<'a> ProgramTemplate<'a> {
         storage: &mut Storage<'_>,
         patches: (&[CopyOperands], &[u64]),
         current: bool,
+        prepared: bool,
         workers: &[&CoherentFlag<'_>],
         readback: Option<MappedRange<'_>>,
     ) -> Result<Recording> {
         let readback = readback.map(|target| target.address());
-        let relocations = self.original.relocations;
-        if !current {
-            self.original.restore(storage);
+        if !prepared {
+            self.prepare_slot(storage, readback)?;
         }
         let addresses = relocation::SlotAddresses::for_storage(storage);
         let relocated = addresses != self.original.addresses;
@@ -90,7 +98,7 @@ impl<'a> ProgramTemplate<'a> {
             storage,
             addresses,
             patches,
-            if relocated && !current { relocations } else { &relocations[..self.patch_end] },
+            &self.original.relocations[..self.patch_end],
             workers,
             relocated,
             current,

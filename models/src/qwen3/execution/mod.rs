@@ -209,66 +209,6 @@ impl<'a> Binding<'a> {
             u32::MAX
         }
     }
-    pub(crate) fn prepare_program_step(
-        &mut self,
-        phase: Phase,
-        step: modelos_core::step::Step<'a>,
-        plan: (
-            modelos_core::engine::policy::batch::BatchIntent<'_>,
-            modelos_core::model::program::SlotLease<'a, 'a>,
-        ),
-    ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
-        let batch = step.batch();
-        let preparation = self.compiler.stable_preparation;
-        let (intent, slot) = plan;
-        if self.compiler.model.hybrid() {
-            return self.prepare_hybrid_program(phase, step, (intent, slot));
-        }
-        let rounds = self.compiler.automatic.ok_or(Error::State)?;
-        let output_range = slot.storage().readback;
-        let (mut forward, last_rows, sampled) =
-            unsafe { rounds.prepare(&self.compiler, phase, batch, output_range) }.map_err(stage(1))?;
-        let assignments = unsafe {
-            self.compiler
-                .inputs
-                .prepare_assignments(batch, rounds.inputs.kv)
-        }
-        .map_err(stage(2))?;
-        let prepared = (|| unsafe {
-            let (source, cpu) = preparation.slot_rows(&slot).map_err(stage(3))?;
-            let upload = rounds.inputs.prepare_in(
-                &self.compiler, &mut forward, batch, assignments, source, cpu,
-            ).map_err(stage(4))?;
-            let (_, output) = preparation.slot_readback(&slot).map_err(stage(5))?;
-            let (_, cpu) = preparation.step_storage(&slot)?;
-            let cpu = cpu.add(crate::activation::preparation::StepStorage::new::<()>(1).bytes);
-            let count = 1 + if sampled && forward.phase == 0 && batch.len() > 1 { batch.len() } else { 0 };
-            let ports = core::slice::from_raw_parts_mut(cpu.cast(), count);
-            let program = preparation.record_dense(
-                rounds.model, &forward, last_rows, self.compiler.registry,
-                &slot, &upload, self.compiler.windows, self.compiler.local, sampled, ports,
-            ).map_err(stage(6))?;
-            let copies = core::slice::from_raw_parts_mut(cpu.cast::<modelos_core::gpu::program::CopyOperands>(), count);
-            copies[0] = modelos_core::gpu::program::CopyOperands {
-                source: upload.source.address(), destination: upload.destination.address(), bytes: upload.bytes,
-            };
-            let bytes = u64::from(forward.hidden_size) * 2;
-            for i in 1..count {
-                copies[i] = modelos_core::gpu::program::CopyOperands {
-                    source: forward.hidden + u64::from(last_rows[i-1]) * bytes,
-                    destination: forward.selected + (i-1) as u64 * bytes, bytes: bytes as u32,
-                };
-            }
-            Ok((program, &*copies, output))
-        })();
-        let step = prepared.and_then(|(program, copies, output)| {
-            self.bind_target_step(program, slot, copies, step, output, sampled)
-        });
-        if step.is_err() {
-            unsafe { self.compiler.inputs.clear_assignments() };
-        }
-        step
-    }
 
     /// Same slot, writer and device preparation for every retained target Program.
     #[allow(clippy::too_many_arguments)]

@@ -236,7 +236,11 @@ pub trait Runtime<'a> {
         None
     }
 
-    /// Prepare one retained Program and its peers in the owner's reusable Step.
+    /// Prepare immutable Program commands in the successor's independent slot
+    /// while its predecessor runs. No token, writer, scratch or device changes.
+    fn prepare_program_step(&self, _slot: &SlotLease<'a, 'a>) -> Result<()> { Ok(()) }
+
+    /// Seal the prepared Program and its peers in the owner's reusable Step.
     /// Recheck the selected committed inputs before claiming the model's
     /// state writers.
     /// A slot is absent only for a Step without a retained GPU Program.
@@ -247,7 +251,7 @@ pub trait Runtime<'a> {
     /// Shapes using independently selected COPY may check out one idle
     /// channel. Keep the returned lease and original channel together until
     /// the same owner can return them after a proved refusal or drainage.
-    fn prepare_program_step(
+    fn seal_program_step(
         &mut self,
         _phase: Phase,
         _step: crate::step::Step<'a>,
@@ -265,7 +269,7 @@ pub trait Runtime<'a> {
     /// their ticket indices remain distinct. Mappings and producer flags remain retained until
     /// the whole Step drains, also when this method fails.
     /// `checkout_worker_copy` lends an idle COPY channel to a CPU peer the
-    /// new nodes declare, as `prepare_program_step` does.
+    /// new nodes declare, as `seal_program_step` does.
     fn continue_round(
         &mut self,
         _serial: u64,

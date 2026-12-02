@@ -123,8 +123,10 @@ and pointer access return their values without a fallible adapter.
 
 Flash controller passes use the same `activation::preparation::Preparation`
 as Qwen. The original charged template capacity is one shared arena; distinct
-geometries remain available until the idle owner reclaims that arena. All
-passes lease the same writable command slot after the preceding GPU fence.
+geometries remain available until the idle owner reclaims that arena. While a
+Step runs, the owner prepares immutable commands in the other charged slot.
+After predecessor Commit, sealing binds current rows, workers and writers;
+continuation passes reuse their Step's slot after its preceding GPU fence.
 Retiring the native frame drops the shared preparation after its readers drain.
 
 Flash graph configuration defaults to `producer: "composition"`. A captured

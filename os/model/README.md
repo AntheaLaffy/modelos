@@ -54,3 +54,7 @@ workers borrow the validated Target cells directly; there is no compiled fallbac
 The Program binder preserves materialized commands in coherent slots at binding.
 Recorders clear the slot record with `SlotLease::begin_recording` before lowering
 a different shape. Separate descriptor uploads become current at the Step fence.
+`Runtime::prepare_program_step` prepares immutable commands in the spare charged
+slot while the predecessor runs. After Commit, `seal_program_step` binds current
+inputs, writers and device submission. A shape change replaces the prepared
+commands through the same binder; one-slot activations prepare after drainage.

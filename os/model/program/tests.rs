@@ -312,13 +312,26 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
     .ok()
     .unwrap();
 
-    for (slot, mapping) in [(first, &a), (second, &b)] {
+    let mut successor_descriptors = Descriptors([0; 8192]);
+    let mut successor_push = [0; 256];
+    let successor_signal = UnsafeCell::new(0);
+    let successor_areas = second.storage();
+    let mut successor_storage = Some(Storage {
+        timing: None, descriptors: successor_areas.descriptors, descriptor_source: None,
+        descriptor_bytes: &mut successor_descriptors.0, push: successor_areas.push,
+        push_words: &mut successor_push, signal: successor_areas.signal,
+        signal_cpu: &successor_signal, value: 91, windows, local, initialize_context: false,
+    });
+    let mut leases = [Some(first), Some(second)];
+    for (index, mapping) in [&a, &b].into_iter().enumerate() {
+        let slot = leases[index].take().unwrap();
         let index = slot.index();
         let areas = slot.storage();
         let mut descriptors = Descriptors([0; 8192]);
         let mut push_words = [0; 256];
         let signal = UnsafeCell::new(0);
-        let storage = Storage {
+        let signal = if index == 1 { &successor_signal } else { &signal };
+        let storage = if index == 1 { successor_storage.take().unwrap() } else { Storage {
             timing: None,
             descriptors: areas.descriptors,
             descriptor_source: None,
@@ -326,13 +339,17 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             push: areas.push,
             push_words: &mut push_words,
             signal: areas.signal,
-            signal_cpu: &signal,
+            signal_cpu: signal,
             value: 91,
             windows,
             local,
             initialize_context: false,
-        };
+        } };
         let bound = unsafe { bind(&program, slot, storage, (&[], &[areas.rows.address()]), &[]) }.unwrap();
+        if index == 1 {
+            assert_eq!(bound.storage.descriptor_bytes[0x3f0], 0x73,
+                "sealing must retain the commands prepared before the predecessor fence");
+        }
         let bound = if index == 0 {
             // The native constant bank ends at 0x390, before its aligned
             // QMD at 0x400. This padding sentinel affects no command.
@@ -399,6 +416,20 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
         assert!(unsafe { flight.retirement() }.is_none());
         if index == 0 {
             assert!(slots.reserve().is_none());
+            let next = leases[1].as_ref().unwrap();
+            let next_storage = successor_storage.as_mut().unwrap();
+            unsafe { program.prepare_slot(next, next_storage) }.unwrap();
+            assert_eq!(&next_storage.descriptor_bytes[0x380..0x388],
+                &successor_areas.readback.address().to_le_bytes());
+            assert_eq!(&next_storage.descriptor_bytes[0x388..0x390],
+                &(original.rows.address() + 16).to_le_bytes(),
+                "the next row's dynamic argument waits for sealing");
+            next_storage.descriptor_bytes[0x3f0] = 0x73;
+            unsafe { program.prepare_slot(next, next_storage) }.unwrap();
+            assert_eq!(next_storage.descriptor_bytes[0x3f0], 0x73);
+            assert_eq!(gpu.in_flight(), 1);
+            assert_eq!(gpu.prepared().unwrap().key(), key);
+            assert!(unsafe { flight.retirement() }.is_none());
         }
         unsafe { signal.get().write_volatile(91) };
         unsafe { flight.poll(&mut [&mut gpu]) }.unwrap();

@@ -28,6 +28,12 @@ worker dependencies, timing and final release remain in the submitted suffix.
 First use, a different Program or slot, and changed descriptor ports retain
 the upload; ordinary input COPY operands can change without uploading QMDs.
 
+Immutable template copying and fixed slot relocation run before dynamic port
+binding, so the owner can prepare the spare slot while the predecessor executes.
+Sealing patches COPY, argument and worker ports without copying that template
+again. CPU preparation records no device completion; descriptor upload reuse
+still requires the slot's actual completed Step.
+
 Optional `Timing` borrows two16-byte reports in the same charged coherent RAM.
 `Sequence::time_interval` records the original CAB5 report after initial producers,
 then an ordered SYS release/acquire before the first compute run. The exact tail

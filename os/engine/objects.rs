@@ -1579,14 +1579,14 @@ impl<'a> Instance<'a> {
         budget.decode_batch = budget.decode_batch.min(self.image.bounds.max_batch);
         self.budget = budget;
     }
-    /// Prepare only candidate identities and row capacities in the unused charged
-    /// slot. No token, scratch, writer or device submission is taken from N.
+    /// Prepare candidate identities, capacities and immutable Program commands
+    /// in the unused charged slot. No token, scratch, writer or submission is taken from N.
     /// The accepted Work already holds N's useful counts, freeing this table.
-    pub(crate) fn prepare_step(&mut self) {
-        if self.engine.planned_slot.is_some() { return; }
+    pub(crate) fn prepare_step(&mut self) -> Result<()> {
+        if self.engine.planned_slot.is_some() { return Ok(()); }
         let slot = self.engine.native.as_ref().and_then(|n| n.program_slots())
             .and_then(|slots| slots.reserve());
-        if self.flight.is_some() && slot.is_none() { return; }
+        if self.flight.is_some() && slot.is_none() { return Ok(()); }
         for (ready, request) in self.ready.iter_mut().zip(self.requests.iter()) {
             *ready = request.filter(|r| !matches!(r.state,
                 RequestState::Done | RequestState::Cancelled | RequestState::Cancelling | RequestState::Draining))
@@ -1598,7 +1598,11 @@ impl<'a> Instance<'a> {
                     proposals: 0,
                 }).unwrap_or_default();
         }
+        if let Some(slot) = slot.as_ref() {
+            self.engine.native.as_ref().unwrap().prepare_program_step(slot)?;
+        }
         self.engine.planned_slot = slot;
+        Ok(())
     }
     /// Publish one step. Admission may continue while its fence is outstanding.
     pub fn submit_step(&mut self) -> Result<bool> {
@@ -1608,7 +1612,7 @@ impl<'a> Instance<'a> {
         if self.requests.iter().flatten().any(|r| r.restoring.is_some()) {
             return Ok(false);
         }
-        self.prepare_step();
+        self.prepare_step()?;
         // One rotated pass finds the next Request, the first ready prompt and
         // the first Request in the phase other than the last Step's. A mixed
         // engine runs every ready prompt with every ready decode row in one
@@ -1767,7 +1771,7 @@ impl<'a> Instance<'a> {
             },
             Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_submit image_layout=", error)),
         }
-        self.prepare_step();
+        self.prepare_step()?;
         Ok(true)
     }
     // Snapshot publication is part of this Flight's lifetime. No next Step
