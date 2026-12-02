@@ -172,3 +172,11 @@ small leaves cover its tail. Small descriptors and push buffers keep page
 alignment. This avoids consuming a page-table Object per 2 MiB of a large
 Image's descriptors in each mapping; it neither raises metadata budgets nor
 changes the four Acceptance roles, Storage geometry, QMDs or MMU fences.
+
+Fixed preparation hands its template aliases and independent slots directly to
+the model. Qwen declares no additional Acceptance command staging: its compiler
+retains only driver windows and shader-local geometry, and recording/binding
+borrow descriptors, push words, signals and timestamps from the leased slot.
+Acceptance retains the argument frame, workspace and channel as before, listing
+only its actual mappings beside the original preparation mappings. Flash still
+uses the command arenas declared by its execution layout.

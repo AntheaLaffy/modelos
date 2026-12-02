@@ -7,7 +7,7 @@ use self::std::{vec, vec::Vec};
 use modelos_core::{
     engine::policy::{batch::*, StepRound},
     gpu::{channel::{Aliases, Channel, Pending}, entry::DriverWindows, execution,
-        launch::LocalStorage, program::Storage},
+        launch::LocalStorage},
     image::{MappedPart, NativeBinding, ProgramPayload, modules::{Entry, Registry}},
     memory::{self, state::kv::{KvBacking, KvPool}, Tier},
 };
@@ -88,12 +88,6 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let base = (preparation_cpu.as_mut_ptr() as usize + alignment - 1) & !(alignment - 1);
     let (handoff, _, _, _) = unsafe { preparation::handoff(layout, &preparation_map, &mut preparation_cpu) };
     let preparation = crate::activation::preparation::Preparation::<Geometry>::new(preparation_map.object(), handoff).unwrap();
-    let mut descriptors = vec![0u8; 256];
-    let mut push = vec![0u32; 256];
-    let signal = UnsafeCell::new(0);
-    let storage = Storage { descriptors: whole(&frame), descriptor_source: None, descriptor_bytes: &mut descriptors,
-        push: whole(&frame), push_words: &mut push, signal: whole(&frame), signal_cpu: &signal,
-        value: 1, windows, local, timing: None, initialize_context: true };
     let mut mappings: Vec<_> = code.iter().collect();
     mappings.extend([&weights, &rotary, &frame, &local_map, &state, &metadata_map, &workspace, &input_map, &preparation_map]);
     let mut fifo = [0u64; 4];
@@ -105,7 +99,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4)) }.unwrap();
     let binding = unsafe { super::super::Binding::after_hybrid_activation(channel, 37, &mut flights, &model,
-        rounds, registry, storage, &mappings, inputs, &preparation) }.ok().unwrap();
+        rounds, registry, windows, local, &mappings, inputs, &preparation) };
     let mut native = binding.load();
     let batch = [work];
     let key = RequestKey { session: 1, request: 1, handle: work.handle };

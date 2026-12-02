@@ -87,14 +87,16 @@ impl Model<'static> for NativeModel {
         _queue_id: u32,
         flights: &'static mut [Flight],
         _registry: Registry<'static>,
-        storage: Storage<'static>,
+        _windows: crate::gpu::entry::DriverWindows,
+        _local: crate::gpu::launch::LocalStorage,
+        storage: Option<Storage<'static>>,
         _mappings: &'static [&'static Mapping],
         _scratch: MappedRange<'static>,
         _kv_slots: u32,
         _compute_units: u32,
     ) -> core::result::Result<Binding<'static>, BindFailure<'static>> {
         (self.bind.borrow_mut().take().expect("one actual handoff"))(
-            channel, flights, storage,
+            channel, flights, storage.unwrap(),
         )
     }
 }

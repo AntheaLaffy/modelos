@@ -9,7 +9,8 @@ use modelos_core::{
         channel::Channel,
         execution::{Flight, GpuDevice},
         page_tables::Mapping,
-        program::Storage,
+        entry::DriverWindows,
+        launch::LocalStorage,
     },
     image::modules::Registry,
     Error, Image, Phase, Result, Work,
@@ -53,7 +54,8 @@ pub struct Binding<'a> {
 struct Compiler<'a> {
     model: Source<'a, 'a>,
     registry: Registry<'a>,
-    storage: Storage<'a>,
+    windows: DriverWindows,
+    local: LocalStorage,
     mappings: &'a [&'a Mapping],
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
@@ -73,7 +75,7 @@ enum RetainedRound<'a> {
 }
 impl<'a> Binding<'a> {
     /// Bind the complete hybrid model and its live round data before load.
-    /// Refusal returns the original Channel; no partial Binding escapes.
+    /// Context and preparation already own every resource this compiler borrows.
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn after_hybrid_activation(
         channel: Channel<'a>,
@@ -82,24 +84,26 @@ impl<'a> Binding<'a> {
         model: &'a crate::qwen3_5::Model<'a>,
         rounds: crate::qwen3_5::rounds::Rounds<'a>,
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        windows: DriverWindows,
+        local: LocalStorage,
         mappings: &'a [&'a Mapping],
         inputs: Inputs<'a>,
         preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
-    ) -> core::result::Result<Self, (Error, Channel<'a>)> {
+    ) -> Self {
         let mut binding = Self::after_model_activation(
             channel,
             queue_id,
             flights,
             Source::Hybrid(model),
             registry,
-            storage,
+            windows,
+            local,
             mappings,
             inputs,
             preparation,
-        )?;
+        );
         binding.compiler.hybrid = Some(rounds);
-        Ok(binding)
+        binding
     }
 
     /// # Safety
@@ -111,9 +115,7 @@ impl<'a> Binding<'a> {
     /// mappings and all backing allocations remain pinned through retirement.
     /// queue_id is this Channel's actual OS/runlist ID, not a guessed ordinal
     /// or its doorbell token; the activation owner retains that association.
-    /// descriptor_bytes is the actual coherent source alias when Storage names
-    /// a descriptor upload, otherwise the descriptor Mapping's CPU alias.
-    /// push_words/signal_cpu are the actual coherent command aliases.
+    /// Fixed preparation owns every descriptor, command and signal alias.
     /// CPU publication precedes post; no upload
     /// or data initialization is inferred from this constructor. Keep every
     /// resource through accepted work/recovery, including dropping the adapter.
@@ -124,25 +126,27 @@ impl<'a> Binding<'a> {
         flights: &'a mut [Flight],
         model: &'a qwen3::Model<'a>,
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        windows: DriverWindows,
+        local: LocalStorage,
         mappings: &'a [&'a Mapping],
         inputs: Inputs<'a>,
         preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
         rounds: NativeRounds<'a>,
-    ) -> core::result::Result<Self, (Error, Channel<'a>)> {
+    ) -> Self {
         let mut binding = Self::after_model_activation(
             channel,
             queue_id,
             flights,
             Source::Qwen(model),
             registry,
-            storage,
+            windows,
+            local,
             mappings,
             inputs,
             preparation,
-        )?;
+        );
         binding.compiler.automatic = Some(rounds);
-        Ok(binding)
+        binding
     }
     #[allow(clippy::too_many_arguments)]
     unsafe fn after_model_activation(
@@ -151,26 +155,28 @@ impl<'a> Binding<'a> {
         flights: &'a mut [Flight],
         model: Source<'a, 'a>,
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        windows: DriverWindows,
+        local: LocalStorage,
         mappings: &'a [&'a Mapping],
         inputs: Inputs<'a>,
         preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
-    ) -> core::result::Result<Self, (Error, Channel<'a>)> {
+    ) -> Self {
         let device = GpuDevice::new(channel, &[], flights);
-        Ok(Self {
+        Self {
             queue_id,
             device,
             compiler: Compiler {
                 model,
                 registry,
-                storage,
+                windows,
+                local,
                 mappings,
                 automatic: None,
                 hybrid: None,
                 stable_preparation: preparation,
                 inputs,
             },
-        })
+        }
     }
     pub(crate) fn load(self) -> Native<'a> {
         Native {
@@ -282,7 +288,7 @@ impl<'a> Native<'a> {
             let ports = core::slice::from_raw_parts_mut(cpu.cast(), count);
             let program = preparation.record_dense(
                 rounds.model, &forward, last_rows, self.compiler.registry,
-                &slot, &upload, &self.compiler.storage, sampled, ports,
+                &slot, &upload, self.compiler.windows, self.compiler.local, sampled, ports,
             ).map_err(stage(6))?;
             let copies = core::slice::from_raw_parts_mut(cpu.cast::<modelos_core::gpu::program::CopyOperands>(), count);
             copies[0] = modelos_core::gpu::program::CopyOperands {
@@ -322,7 +328,7 @@ impl<'a> Native<'a> {
         let step_layout = crate::activation::preparation::StepStorage::new::<()>(1)?;
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
         let bound = unsafe {
-            preparation.bind_program(program, slot, copies, &self.compiler.storage, &[])
+            preparation.bind_program(program, slot, copies, self.compiler.windows, self.compiler.local, &[])
         }
         .map_err(stage(7))?;
 

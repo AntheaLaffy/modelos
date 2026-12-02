@@ -43,9 +43,6 @@ impl Admission {
         }
     }
 }
-/// Acceptance's prepare also takes metadata, descriptor source and
-/// push/signal RAM records before its two VRAM arenas.
-pub(crate) const ACCEPTANCE_RECORDS: usize = 3;
 /// Code cubins are inspected once to retain the exact allocation asks, never
 /// parsed again by the retained-owner poll while a neighbour parks.
 pub(crate) enum Room {

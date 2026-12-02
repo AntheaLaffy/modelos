@@ -8,6 +8,8 @@ use crate::{
     gpu::{
         channel::Channel,
         execution::Flight,
+        entry::DriverWindows,
+        launch::LocalStorage,
         page_tables::Mapping,
         program::{StagingLayout, Storage},
     },
@@ -49,7 +51,8 @@ pub struct StateLayout {
 /// Opaque model arguments and device resource requirements, without an ABI tag.
 #[derive(Clone, Copy)]
 pub struct ExecutionLayout {
-    pub staging: StagingLayout,
+    /// Command arenas outside fixed preparation, when the model uses them.
+    pub staging: Option<StagingLayout>,
     pub frame: Layout,
     pub workspace_bytes: u64,
 }
@@ -446,7 +449,9 @@ pub trait Model<'a> {
         queue_id: u32,
         flights: &'a mut [Flight],
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        windows: DriverWindows,
+        local: LocalStorage,
+        storage: Option<Storage<'a>>,
         mappings: &'a [&'a Mapping],
         scratch: MappedRange<'a>,
         kv_slots: u32,

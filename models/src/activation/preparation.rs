@@ -8,6 +8,8 @@ use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::{
         self,
+        entry::DriverWindows,
+        launch::LocalStorage,
         program::{
             CopyOperands, CopySlot, RecordedProgram, RelocationSlot, Storage,
             TemplateStorage, Timing,
@@ -20,7 +22,7 @@ use modelos_core::{
             bind, install, BindingSlots, BoundProgram, InstalledProgram,
             SlotLease, SlotStorage,
         },
-        PreparationAlias, PreparationHandoff, PREPARATION_SLOTS,
+        PreparationAlias, PreparationHandoff, PreparationSlot, PREPARATION_SLOTS,
     },
     Error, Result,
 };
@@ -71,8 +73,12 @@ impl StepStorage {
 }
 impl<'a, G: Copy + Eq> Preparation<'a, G> {
     pub fn new(image: ObjectId, preparation: PreparationHandoff<'a>) -> Result<Self> {
-        let (template, supplied_slots, _) = preparation.into_parts();
-        let (descriptors, push, relocations) = template.into_parts();
+        let PreparationHandoff {
+            template_descriptors: descriptors,
+            template_push: push,
+            template_relocations: relocations,
+            slots: supplied_slots,
+        } = preparation;
         let (_, descriptors) = required(descriptors)?;
         let (_, push) = required(push)?;
         let (_, relocations) = required(relocations)?;
@@ -90,8 +96,9 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         let mut aliases = [None, None];
         for (index, slot) in supplied_slots.into_iter().enumerate() {
             let Some(slot) = slot else { continue };
-            let (rows, descriptor_source, descriptors, push, readback, signal, relocations, extra) =
-                slot.into_parts();
+            let PreparationSlot {
+                rows, descriptor_source, descriptors, push, readback, signal, relocations, extra,
+            } = slot;
             let (rows_range, rows) = required(rows)?;
             let (descriptor_source_range, descriptor_source) = required(descriptor_source)?;
             let descriptors = descriptors.ok_or(Error::Invalid)?;
@@ -218,7 +225,8 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
     pub(crate) unsafe fn slot_recording_storage<'s>(
         &'s self,
         slot: &SlotLease<'s, 'a>,
-        context: &Storage<'a>,
+        windows: DriverWindows,
+        local: LocalStorage,
     ) -> Result<(Storage<'s>, &'s mut [RelocationSlot])>
     where
         'a: 's,
@@ -246,9 +254,9 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
             signal: areas.signal,
             signal_cpu,
             value: 1,
-            windows: context.windows,
-            local: context.local,
-            initialize_context: context.initialize_context,
+            windows,
+            local,
+            initialize_context: true,
         };
         Ok((storage, aliases.relocations))
     }
@@ -313,14 +321,15 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         program: &'s InstalledProgram<'a>,
         slot: SlotLease<'s, 'a>,
         copies: &[CopyOperands],
-        context: &Storage<'a>,
+        windows: DriverWindows,
+        local: LocalStorage,
         workers: &'s [&'s gpu::program::CoherentFlag<'a>],
     ) -> Result<BoundProgram<'s, 'a, 's>>
     where
         'a: 's,
     {
         let (storage, _) =
-            self.slot_recording_storage(&slot, context)?;
+            self.slot_recording_storage(&slot, windows, local)?;
         bind(
             program,
             slot,

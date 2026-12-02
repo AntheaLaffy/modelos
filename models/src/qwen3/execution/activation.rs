@@ -94,7 +94,6 @@ impl Model<'_> {
 /// Alignment/offsets describe the model ABI, not a second storage allocator.
 #[derive(Clone, Copy)]
 pub struct ExecutionLayout {
-    pub staging: StagingLayout,
     pub frame: Layout,
     pub workspace_bytes: u64,
     layers: usize,
@@ -114,11 +113,8 @@ pub(super) fn append(at: &mut usize, count: usize, bytes: usize, alignment: usiz
 }
 impl ExecutionLayout {
     /// Read only the actual Image facts and Code's largest constant bank.
-    pub fn for_model(model: &Model<'_>, bank: usize) -> Result<Self> {
+    pub fn for_model(model: &Model<'_>) -> Result<Self> {
         let f = model.binding.directory().metadata();
-        let staging = model
-            .native_staging_layout_for_bank(bank)
-            .map_err(|_| Error::Invalid)?;
         let workspace_bytes = WorkspaceLayout::for_model(model)
             .map_err(|_| Error::Invalid)?
             .bytes;
@@ -149,7 +145,6 @@ impl ExecutionLayout {
         )
         .map_err(|_| Error::Capacity)?;
         Ok(Self {
-            staging,
             frame,
             workspace_bytes,
             layers,

@@ -11,7 +11,7 @@ use crate::{
     gpu::{
         execution::Flight,
         page_tables::Mapping,
-        program::{StagingLayout, Storage},
+        program::Storage,
     },
     memory::{Kind, Tier},
     model::activation::{BindFailure, ExecutionLayout},
@@ -77,8 +77,7 @@ pub(crate) struct Acceptance {
     prepare_mappings: usize,
     preparation_initialized: bool,
     upstream: &'static [&'static Mapping],
-    layout: StagingLayout,
-    execution: ExecutionLayout,
+    pub(crate) execution: ExecutionLayout,
     binding: Option<Binding<'static>>,
     refused_channel: Option<Taken<'static>>,
     failed: Option<Error>,
@@ -124,12 +123,14 @@ impl Acceptance {
     }
     /// The SAME workspace and descriptor requests prepare makes, before any
     /// command storage, mapping or model channel is consumed.
-    pub(crate) fn device_bytes(execution: ExecutionLayout) -> Result<[(u64, u64); 2]> {
+    pub(crate) fn device_bytes(execution: ExecutionLayout) -> Result<[Option<(u64, u64)>; 2]> {
         let workspace = super::large(execution.workspace_bytes)?;
-        let descriptors = pages(execution.staging.descriptors)?;
         Ok([
-            (workspace, 2 << 20),
-            (descriptors as u64, descriptor_alignment(descriptors) as u64),
+            Some((workspace, 2 << 20)),
+            execution.staging.map(|staging| -> Result<_> {
+                let bytes = pages(staging.descriptors)?;
+                Ok((bytes as u64, descriptor_alignment(bytes) as u64))
+            }).transpose()?,
         ])
     }
     fn execution(resources: &Resources<'static>) -> Result<ExecutionLayout> {
@@ -141,6 +142,7 @@ impl Acceptance {
     ) -> Result<impl Iterator<Item = (Tier, crate::memory::Ask)> + Clone> {
         Ok(Self::device_bytes(Self::execution(resources)?)?
             .into_iter()
+            .flatten()
             .map(|a| (Tier::Vram, crate::memory::Ask::from(a))))
     }
     /// # Safety
@@ -155,7 +157,6 @@ impl Acceptance {
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
         let execution = Self::execution(resources).map_err(|e| (e, None))?;
-        let layout = execution.staging;
         let depth = resources.channel_depth();
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
         let prepare_mappings = resources.preparation_mapping_count();
@@ -173,7 +174,6 @@ impl Acceptance {
             prepare_mappings,
             preparation_initialized: false,
             upstream,
-            layout,
             execution,
             binding: None,
             refused_channel: None,
@@ -234,33 +234,35 @@ impl Acceptance {
         for i in 0..MAPS {
             self.slots.add(i).write(Allocation::new());
         }
-        let push = self
-            .layout
-            .push_words
-            .checked_mul(4)
-            .and_then(|n| n.checked_add(4 + 32 + 15))
-            .ok_or(Error::Capacity)?;
-        for (i, bytes) in [self.layout.descriptors, push].into_iter().enumerate() {
-            let bytes = pages(bytes)?;
-            let alignment = if i == 0 {
-                descriptor_alignment(bytes) as u64
-            } else {
-                4096
-            };
-            let ram =
-                MemoryRegion::allocate(4, bytes as u64, alignment).map_err(|_| Error::Capacity)?;
-            self.arenas[i] = Some(ram);
-            (*self.slots.add(i)).id = Some(self.arenas[i].as_ref().unwrap().object());
-            ptr::write_bytes(self.arenas[i].as_ref().unwrap().pointer(), 0, bytes);
-            // Store the charged Object before any fallible VA/MMU operation.
-            (*self.slots.add(i)).reservation = Some(
-                space
-                    .reserve_object(self.arenas[i].as_ref().unwrap().object(), alignment)
-                    .map_err(|_| Error::Capacity)?,
-            );
+        if let Some(layout) = self.execution.staging {
+            let push = layout
+                .push_words
+                .checked_mul(4)
+                .and_then(|n| n.checked_add(4 + 32 + 15))
+                .ok_or(Error::Capacity)?;
+            for (i, bytes) in [layout.descriptors, push].into_iter().enumerate() {
+                let bytes = pages(bytes)?;
+                let alignment = if i == 0 {
+                    descriptor_alignment(bytes) as u64
+                } else {
+                    4096
+                };
+                let ram =
+                    MemoryRegion::allocate(4, bytes as u64, alignment).map_err(|_| Error::Capacity)?;
+                self.arenas[i] = Some(ram);
+                (*self.slots.add(i)).id = Some(self.arenas[i].as_ref().unwrap().object());
+                ptr::write_bytes(self.arenas[i].as_ref().unwrap().pointer(), 0, bytes);
+                // Store the charged Object before any fallible VA/MMU operation.
+                (*self.slots.add(i)).reservation = Some(
+                    space
+                        .reserve_object(self.arenas[i].as_ref().unwrap().object(), alignment)
+                        .map_err(|_| Error::Capacity)?,
+                );
+            }
         }
-        let [(bytes, workspace_alignment), (descriptor_bytes, descriptor_alignment)] =
+        let [workspace, descriptors] =
             Self::device_bytes(self.execution)?;
+        let (bytes, workspace_alignment) = workspace.unwrap();
         (*self.slots.add(2)).id = Some(
             space
                 .allocate(Kind::Tensor, Tier::Vram, bytes, workspace_alignment)
@@ -271,18 +273,18 @@ impl Acceptance {
                 .reserve_object((*self.slots.add(2)).id.unwrap(), workspace_alignment)
                 .map_err(|_| Error::Capacity)?,
         );
-        let bytes = descriptor_bytes;
-        let alignment = descriptor_alignment;
-        (*self.slots.add(3)).id = Some(
-            space
-                .allocate(Kind::Program, Tier::Vram, bytes, alignment)
-                .map_err(|_| Error::Capacity)?,
-        );
-        (*self.slots.add(3)).reservation = Some(
-            space
-                .reserve_object((*self.slots.add(3)).id.unwrap(), alignment)
-                .map_err(|_| Error::Capacity)?,
-        );
+        if let Some((bytes, alignment)) = descriptors {
+            (*self.slots.add(3)).id = Some(
+                space
+                    .allocate(Kind::Program, Tier::Vram, bytes, alignment)
+                    .map_err(|_| Error::Capacity)?,
+            );
+            (*self.slots.add(3)).reservation = Some(
+                space
+                    .reserve_object((*self.slots.add(3)).id.unwrap(), alignment)
+                    .map_err(|_| Error::Capacity)?,
+            );
+        }
         if self.execution.frame.size() != 0 {
             let metadata = self.metadata.as_ref().unwrap();
             (*self.slots.add(4)).id = Some(metadata.object());
@@ -293,13 +295,6 @@ impl Acceptance {
             );
         }
         Ok(())
-    }
-    fn map_count(&self) -> usize {
-        if self.execution.frame.size() == 0 {
-            MAPS - 1
-        } else {
-            MAPS
-        }
     }
     unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
         (*self.slots.add(i))
@@ -358,7 +353,7 @@ impl Acceptance {
         space: &mut Space<'_>,
     ) -> Result<bool> {
         resources.realize_experts()?;
-        let count = self.map_count();
+        let count = MAPS;
         if self.mapped != count {
             if !self.map.map(SlotBatch::new(self.slots, 0, count), space)? {
                 return Ok(false);
@@ -368,12 +363,13 @@ impl Acceptance {
         for (i, m) in self.upstream.iter().enumerate() {
             self.refs.add(i).write(*m);
         }
-        for i in 0..self.map_count() {
-            self.refs
-                .add(self.upstream.len() + i)
-                .write(self.mapping(i)?);
+        let mut map_count = self.upstream.len();
+        for i in 0..MAPS {
+            if let Some(mapping) = (*self.slots.add(i)).mapped.as_ref() {
+                self.refs.add(map_count).write(mapping.mapping());
+                map_count += 1;
+            }
         }
-        let mut map_count = self.upstream.len() + self.map_count();
         let preparation_mappings = resources.preparation_mappings()?;
         for mapping in preparation_mappings.into_iter().flatten() {
             self.refs.add(map_count).write(mapping);
@@ -389,43 +385,45 @@ impl Acceptance {
                 ),
             )?;
         }
-        let desc = self.arenas[0].as_ref().unwrap();
-        let push = self.arenas[1].as_ref().unwrap();
-        let signal_offset = push.physical().bytes - 4;
-        let timing_offset = (signal_offset - 32) & !15;
-        let timing = crate::gpu::program::Timing::after_mapping(
-            MappedRange::new(self.mapping(1)?, timing_offset, 32),
-            &*push
-                .pointer()
-                .add(timing_offset as usize)
-                .cast::<[UnsafeCell<u64>; 4]>(),
-        )
-        .map_err(|_| Error::Invalid)?;
-        let storage = Storage {
-            timing: Some(timing),
-            descriptors: MappedRange::new(self.mapping(3)?, 0, self.layout.descriptors as u64),
-            descriptor_source: Some(
-                MappedRange::new(self.mapping(0)?, 0, self.layout.descriptors as u64),
-            ),
-            descriptor_bytes: core::slice::from_raw_parts_mut(
-                desc.pointer(),
-                self.layout.descriptors,
-            ),
-            push: MappedRange::new(self.mapping(1)?, 0, self.layout.push_words as u64 * 4),
-            push_words: core::slice::from_raw_parts_mut(
-                push.pointer().cast(),
-                self.layout.push_words,
-            ),
-            signal: MappedRange::new(self.mapping(1)?, signal_offset, 4),
-            signal_cpu: &*push
-                .pointer()
-                .add(signal_offset as usize)
-                .cast::<UnsafeCell<u32>>(),
-            value: 1,
-            windows: resources.windows()?,
-            local: resources.local()?,
-            initialize_context: true,
-        };
+        let storage = self.execution.staging.map(|layout| -> Result<_> {
+            let desc = self.arenas[0].as_ref().unwrap();
+            let push = self.arenas[1].as_ref().unwrap();
+            let signal_offset = push.physical().bytes - 4;
+            let timing_offset = (signal_offset - 32) & !15;
+            let timing = crate::gpu::program::Timing::after_mapping(
+                MappedRange::new(self.mapping(1)?, timing_offset, 32),
+                &*push
+                    .pointer()
+                    .add(timing_offset as usize)
+                    .cast::<[UnsafeCell<u64>; 4]>(),
+            )
+            .map_err(|_| Error::Invalid)?;
+            Ok(Storage {
+                timing: Some(timing),
+                descriptors: MappedRange::new(self.mapping(3)?, 0, layout.descriptors as u64),
+                descriptor_source: Some(
+                    MappedRange::new(self.mapping(0)?, 0, layout.descriptors as u64),
+                ),
+                descriptor_bytes: core::slice::from_raw_parts_mut(
+                    desc.pointer(),
+                    layout.descriptors,
+                ),
+                push: MappedRange::new(self.mapping(1)?, 0, layout.push_words as u64 * 4),
+                push_words: core::slice::from_raw_parts_mut(
+                    push.pointer().cast(),
+                    layout.push_words,
+                ),
+                signal: MappedRange::new(self.mapping(1)?, signal_offset, 4),
+                signal_cpu: &*push
+                    .pointer()
+                    .add(signal_offset as usize)
+                    .cast::<UnsafeCell<u32>>(),
+                value: 1,
+                windows: resources.windows()?,
+                local: resources.local()?,
+                initialize_context: true,
+            })
+        }).transpose()?;
         // CPU writes to the exact source/command aliases precede GPPut. The
         // same Program uploads descriptors to the retained VRAM Mapping and
         // acquires its real CE release before the first compute root.
@@ -437,12 +435,16 @@ impl Acceptance {
     unsafe fn bind_prepared(
         &mut self,
         resources: &mut Resources<'static>,
-        storage: Storage<'static>,
+        storage: Option<Storage<'static>>,
         maps: &'static [&'static Mapping],
         scratch: MappedRange<'static>,
     ) -> Result<bool> {
         let registry = resources.registry()?;
         let model = resources.model();
+        let (windows, local) = match storage.as_ref() {
+            Some(storage) => (storage.windows, storage.local),
+            None => (resources.windows()?, resources.local()?),
+        };
         let kv_slots = resources.kv_slots();
         let preparation = if self.preparation_initialized {
             None
@@ -471,6 +473,8 @@ impl Acceptance {
             id,
             core::slice::from_raw_parts_mut(self.flights, self.depth),
             registry,
+            windows,
+            local,
             storage,
             maps,
             scratch,
@@ -523,10 +527,6 @@ impl Acceptance {
     /// The actual Image identity bound to this same registered Instance.
     pub fn image_key(&self) -> u64 {
         self.image_key
-    }
-    /// Exact charged command extent, not an executed model Program.
-    pub fn layout(&self) -> StagingLayout {
-        self.layout
     }
     /// Logical scratch extent covered by this activation's actual Mapping.
     /// Actual live GSP compute count used by the original library recipes.

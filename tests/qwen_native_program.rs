@@ -16,7 +16,7 @@ use modelos_core::{
     memory,
     model::{
         PreparationAlias, PreparationHandoff, PreparationLayout,
-        PreparationSlot, PreparationTemplate,
+        PreparationSlot,
     },
     Handle, Work,
 };
@@ -39,7 +39,9 @@ use support::{current, Owner};
 fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     use modelos_core::gpu::program::RelocationSlot;
     use modelos_core::memory::ObjectId;
-    use modelos_models::{activation::preparation::Preparation, qwen3::execution::preparation::Geometry};
+    use modelos_models::{
+        activation::preparation::Preparation, qwen3::execution::preparation::Geometry,
+    };
     use std::mem::MaybeUninit;
 
     const ROWS: u64 = 64;
@@ -72,25 +74,30 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
         }
         unsafe fn bind<'a>(&'a mut self, map: &'a Mapping) -> PreparationSlot<'a> {
             let range = |offset, bytes| MappedRange::new(map, offset, bytes);
-            PreparationSlot::new(
-                PreparationAlias::from_parts(Some(range(0, ROWS)), &mut self.rows).unwrap(),
-                PreparationAlias::from_parts(
+            PreparationSlot {
+                rows: PreparationAlias::from_parts(Some(range(0, ROWS)), &mut self.rows).unwrap(),
+                descriptor_source: PreparationAlias::from_parts(
                     Some(range(64, DESCRIPTORS)),
                     &mut self.descriptor_source,
                 )
                 .unwrap(),
-                Some(range(512, DESCRIPTORS)),
-                PreparationAlias::from_parts(Some(range(768, PUSH)), &mut self.push).unwrap(),
-                PreparationAlias::from_parts(Some(range(1280, READBACK)), &mut self.readback)
+                descriptors: Some(range(512, DESCRIPTORS)),
+                push: PreparationAlias::from_parts(Some(range(768, PUSH)), &mut self.push).unwrap(),
+                readback: PreparationAlias::from_parts(
+                    Some(range(1280, READBACK)),
+                    &mut self.readback,
+                )
+                .unwrap(),
+                signal: PreparationAlias::from_parts(Some(range(1296, SIGNAL)), &mut self.signal)
                     .unwrap(),
-                PreparationAlias::from_parts(Some(range(1296, SIGNAL)), &mut self.signal).unwrap(),
-                PreparationAlias::from_parts(
+                relocations: PreparationAlias::from_parts(
                     Some(range(1312, RELOCATIONS)),
                     RelocationSlot::initialize(&mut self.relocations),
                 )
                 .unwrap(),
-                PreparationAlias::from_parts(Some(range(1536, EXTRA)), &mut self.extra).unwrap(),
-            )
+                extra: PreparationAlias::from_parts(Some(range(1536, EXTRA)), &mut self.extra)
+                    .unwrap(),
+            }
         }
     }
 
@@ -102,7 +109,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let mut template_push = vec![0u32; (PUSH / 4) as usize];
     let mut template_relocations = [MaybeUninit::uninit(); 2];
     let range = |offset, bytes| MappedRange::new(&template_map, offset, bytes);
-    let template = PreparationTemplate::new(
+    let template = (
         unsafe {
             PreparationAlias::from_parts(Some(range(0, DESCRIPTORS)), &mut template_descriptors)
                 .unwrap()
@@ -121,11 +128,15 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let mut slot_a = SlotCpu::new();
     let mut slot_b = SlotCpu::new();
     let handoff = unsafe {
-        PreparationHandoff::new(
-            0,
-            template,
-            [Some(slot_a.bind(&slot_a_map)), Some(slot_b.bind(&slot_b_map))],
-        )
+        PreparationHandoff {
+            template_descriptors: template.0,
+            template_push: template.1,
+            template_relocations: template.2,
+            slots: [
+                Some(slot_a.bind(&slot_a_map)),
+                Some(slot_b.bind(&slot_b_map)),
+            ],
+        }
     };
     let image = ObjectId {
         namespace: 7,
@@ -138,6 +149,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     assert!(preparation.slots().reserve().is_none());
     drop((first, second));
 }
+
 struct Scratch {
     base: u64,
     used: u64,
@@ -151,34 +163,6 @@ impl Scratch {
         self.base + at
     }
 }
-fn staging<'a>(
-    frame: &'a Mapping,
-    resident: &'a Mapping,
-    stage: &'a mut [u8],
-    push: &'a mut [u32],
-    signal: &'a UnsafeCell<u32>,
-    local: LocalStorage,
-    timing: Option<modelos_core::gpu::program::Timing<'a>>,
-) -> Storage<'a> {
-    Storage {
-        descriptors: MappedRange::new(resident, 0, 4 << 20),
-        descriptor_source: Some(MappedRange::new(frame, 0, 4 << 20)),
-        descriptor_bytes: stage,
-        push: MappedRange::new(frame, 4 << 20, 32768),
-        push_words: push,
-        signal: MappedRange::new(frame, (4 << 20) + 32768, 4),
-        signal_cpu: signal,
-        value: 91,
-        windows: DriverWindows {
-            shared: 0x5000000000,
-            local: 0x5800000000,
-        },
-        local,
-        timing,
-        initialize_context: true,
-    }
-}
-
 #[path = "support/preparation.rs"]
 mod preparation;
 use preparation::{capacity as preparation_capacity, alignment as preparation_alignment, handoff as preparation_handoff};
@@ -716,7 +700,6 @@ fn actual_image_projection(
         .unwrap();
     let recipe = modelos_models::qwen3::execution::activation::ExecutionLayout::for_model(
         &selected,
-        registry.largest_constant_bank().unwrap(),
     )
     .unwrap();
     let state = selected.state_layout(facts.sequence).unwrap();
@@ -729,10 +712,6 @@ fn actual_image_projection(
     assert_eq!(
         state.kv_bytes,
         state.kv_stride * 2 * u64::from(facts.layers)
-    );
-    assert_eq!(
-        recipe.staging.descriptors,
-        model.native_staging_layout_for_bank(registry.largest_constant_bank().unwrap()).unwrap().descriptors
     );
     assert!(recipe.frame.align() <= core::mem::align_of::<u64>());
     let mut argument_words = vec![0xa5a5_a5a5_a5a5_a5a5u64; recipe.frame.size().div_ceil(8)];
@@ -778,6 +757,8 @@ fn actual_image_projection(
     }
     // Synthetic geometry exercises the owner port; this is not a live SM count.
     let simulated_compute_units = 11;
+    assert!(os_model.execution_layout(registry.largest_constant_bank().unwrap(), simulated_compute_units)
+        .unwrap().staging.is_none(), "fixed preparation owns Qwen command storage");
     let preparation_layout = modelos_core::model::activation::Model::preparation_layout(
         os_model,
         qwen3::arch::DENSE_SAMPLE_CLASS,
@@ -832,9 +813,9 @@ fn actual_image_projection(
                 37,
                 &mut flights_for_owner,
                 registry,
-                staging(
-                    &frame, &resident, &mut stage, &mut push, &signal, local, timing,
-                ),
+                DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
+                local,
+                None,
                 &retained,
                 MappedRange::new(&work_map, 0, work_map.bytes()),
                 kv_slots as u32,
@@ -862,17 +843,14 @@ fn actual_image_projection(
                 &mut flights_for_owner,
                 &selected,
                 registry,
-                staging(
-                    &frame, &resident, &mut stage, &mut push, &signal, local, timing,
-                ),
+                DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
+                local,
                 &retained,
                 inputs.unwrap(),
                 manual_preparation.as_ref().unwrap(),
                 rounds,
             )
-        }
-        .ok()
-        .unwrap();
+        };
         manual_runtime
             .write(qwen3::execution::RuntimeSlot::new(native))
             .binding()

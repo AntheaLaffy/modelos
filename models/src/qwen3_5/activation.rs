@@ -68,9 +68,9 @@ impl<'a> Model<'a> {
             page_tokens: 1,
         })
     }
-    pub(crate) fn execution_layout(&self, bank: usize) -> Result<port::ExecutionLayout> {
+    pub(crate) fn execution_layout(&self) -> Result<port::ExecutionLayout> {
         Ok(port::ExecutionLayout {
-            staging: self.staging_layout_for_bank(bank).map_err(invalid)?,
+            staging: None,
             frame: frame_layout(self)?.0,
             workspace_bytes: workspace::Layout::maximum(self.schema())
                 .map_err(invalid)?

@@ -105,7 +105,6 @@ pub(super) struct PrepareRequirements {
     /// Retained sites of the sealed template, never reused as recording scratch.
     pub template_relocations: RegionRequirement,
     pub slots: [Option<SlotRequirements>; PREPARE_SLOTS],
-    pub(super) worker_copy_max: usize,
     pub backings: [Option<BackingRequirement>; PREPARE_BACKINGS],
 }
 
@@ -151,7 +150,6 @@ impl PrepareRequirements {
             template_push,
             template_relocations,
             slots,
-            worker_copy_max: layout.worker_copy_max,
             backings,
         })
     }
@@ -685,7 +683,6 @@ mod tests {
             template_push: region(0, 4096, 512),
             template_relocations: RegionRequirement::default(),
             slots: [Some(slot), None],
-            worker_copy_max: 0,
             backings,
         };
         let requested = requirements(EMPTY).with_prepare(prepare);

@@ -2,7 +2,7 @@
 //! Original dense recording and COPY relocation; device arithmetic is emulated.
 extern crate std;
 use super::*;
-use self::std::{cell::UnsafeCell, mem::MaybeUninit, vec, vec::Vec};
+use self::std::{mem::MaybeUninit, vec, vec::Vec};
 use modelos_core::{
     gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopyOperands, CopySlot}},
     image::{MappedPart, NativeBinding, ProgramPayload, modules::Entry},
@@ -52,11 +52,6 @@ fn unequal_prefill_rows_rebind_one_recording_in_both_slots() {
     let registry = Registry { entries:&entries,functions:&[] };
     let local_map = owner.map(0x6000000000,LocalStorage::requirements(max_local,512).unwrap().1);
     let local = LocalStorage { address:local_map.virtual_address(),bytes:local_map.bytes(),bytes_per_thread:max_local,tpc_slots:512 };
-    let mut descriptors = [0;256];
-    let mut push = [0;256];
-    let signal = UnsafeCell::new(0);
-    let context = Storage { descriptors:whole(&frame),descriptor_source:None,descriptor_bytes:&mut descriptors,
-        push:whole(&frame),push_words:&mut push,signal:whole(&frame),signal_cpu:&signal,value:1,windows,local,timing:None,initialize_context:true };
     let workspace_layout = crate::qwen3::native::workspace::WorkspaceLayout::for_model(&model).unwrap();
     let workspace = owner.map(0x7000000000,workspace_layout.bytes);
     let metadata = owner.map_in(Tier::Ram,0x8000000000,4096);
@@ -90,11 +85,11 @@ fn unequal_prefill_rows_rebind_one_recording_in_both_slots() {
             &mut forward.config.indptr,&mut forward.config.indices,&mut forward.config.qo,&mut forward.config.counter_zero] { *address=metadata.virtual_address(); }
         let upload=InputUpload { source:areas.rows,destination:whole(&metadata),bytes:512 };
         let mut ports=[MaybeUninit::<CopySlot>::uninit();4];
-        let program=unsafe { preparation.record_dense(&model,&forward,&last,registry,&slot,&upload,&context,true,&mut ports) }.unwrap();
+        let program=unsafe { preparation.record_dense(&model,&forward,&last,registry,&slot,&upload,windows,local,true,&mut ports) }.unwrap();
         let mut copies=[CopyOperands { source:upload.source.address(),destination:upload.destination.address(),bytes:512 };4];
         let width=u64::from(facts.hidden)*2;
         for i in 0..3 { copies[i+1]=CopyOperands { source:forward.hidden+u64::from(last[i])*width,destination:forward.selected+i as u64*width,bytes:width as u32 }; }
-        let bound=unsafe { preparation.bind_program(program,slot,&copies,&context,&[]) }.unwrap();
+        let bound=unsafe { preparation.bind_program(program,slot,&copies,windows,local,&[]) }.unwrap();
         assert_eq!(*program_id.get_or_insert(bound.key().program),bound.key().program);
         let words=unsafe { core::slice::from_raw_parts((base+(areas.push.address()-map.virtual_address()) as usize) as *const u32,areas.push.bytes() as usize/4) };
         for copy in copies {

@@ -20,7 +20,6 @@ pub use activation::{
 };
 pub use preparation::{
     PreparationAlias, PreparationHandoff, PreparationSlot,
-    PreparationSlotParts, PreparationTemplate,
 };
 /// Retained runtime borrowing and exact Step/round publication.
 pub use runtime::{

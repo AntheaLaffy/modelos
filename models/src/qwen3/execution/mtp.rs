@@ -506,7 +506,7 @@ impl<'a> Native<'a> {
         let cached = preparation.cached(Geometry::Hybrid(signature.0, signature.1));
         let mut recording = if cached.is_none() {
             preparation.recycle_template();
-            Some(preparation.slot_recording_storage(&slot, &self.compiler.storage)?)
+            Some(preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)?)
         } else { None };
         let mut sequence = recording.as_mut().map(|(storage, relocations)|
             storage.record(Some(&mut **relocations), &[]).map_err(invalid)).transpose()?;
@@ -664,7 +664,7 @@ impl<'a> Native<'a> {
             program,
             slot,
             &port_operands[..count],
-            &self.compiler.storage,
+            self.compiler.windows, self.compiler.local,
             &[],
         )?;
         let submission = bound.submission(self.compiler.mappings)?;

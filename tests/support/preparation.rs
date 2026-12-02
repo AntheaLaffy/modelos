@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Charged production preparation aliases with emulated physical RAM/MMU.
-use modelos_core::{gpu::page_tables::Mapping, memory::state::transfer::MappedRange,
-    model::{PreparationAlias, PreparationHandoff, PreparationLayout, PreparationSlot, PreparationTemplate}};
 use core::cell::UnsafeCell;
+use modelos_core::{
+    gpu::page_tables::Mapping,
+    memory::state::transfer::MappedRange,
+    model::{PreparationAlias, PreparationHandoff, PreparationLayout, PreparationSlot},
+};
 pub fn capacity(layout: PreparationLayout) -> u64 {
     let mut total = 0u64;
     let mut add = |region: core::alloc::Layout| {
@@ -99,11 +102,12 @@ pub unsafe fn handoff<'a>(
     assert!(aligned + mapping.bytes() as usize <= address + cpu.len());
     let pointer = aligned as *mut u8;
     let mut cursor = 0u64;
-    let descriptors = preparation_alias::<u8>(mapping, pointer, &mut cursor, layout.template_descriptors);
+    let descriptors =
+        preparation_alias::<u8>(mapping, pointer, &mut cursor, layout.template_descriptors);
     let push = preparation_alias::<u32>(mapping, pointer, &mut cursor, layout.template_push);
     let end = aligned - address + cursor as usize;
     let template_push = end - layout.template_push.size()..end;
-    let template = PreparationTemplate::new(
+    let template = (
         descriptors,
         push,
         preparation_alias::<RelocationSlot>(
@@ -126,30 +130,44 @@ pub unsafe fn handoff<'a>(
         let readback =
             preparation_alias::<UnsafeCell<i64>>(mapping, pointer, &mut cursor, slot.readback);
         if index == 0 {
-            output = pointer.add((cursor - slot.readback.size() as u64) as usize).cast();
+            output = pointer
+                .add((cursor - slot.readback.size() as u64) as usize)
+                .cast();
             output_count = slot.readback.size() / 8;
         }
         let release =
             preparation_alias::<UnsafeCell<u32>>(mapping, pointer, &mut cursor, slot.signal);
         if index == 0 {
-            signal = pointer.add((cursor - slot.signal.size() as u64) as usize).cast();
+            signal = pointer
+                .add((cursor - slot.signal.size() as u64) as usize)
+                .cast();
         }
-        *out = Some(PreparationSlot::new(
-            rows,
-            source,
-            descriptors,
-            push,
-            readback,
-            release,
-            preparation_alias::<RelocationSlot>(mapping, pointer, &mut cursor, slot.relocations),
-            preparation_alias::<UnsafeCell<u64>>(mapping, pointer, &mut cursor, slot.extra),
-        ));
+        *out = Some(PreparationSlot {
+            rows: rows,
+            descriptor_source: source,
+            descriptors: descriptors,
+            push: push,
+            readback: readback,
+            signal: release,
+            relocations: preparation_alias::<RelocationSlot>(
+                mapping,
+                pointer,
+                &mut cursor,
+                slot.relocations,
+            ),
+            extra: preparation_alias::<UnsafeCell<u64>>(mapping, pointer, &mut cursor, slot.extra),
+        });
     }
     assert!(cursor <= mapping.bytes());
     // This serialized CPU fixture emulates only slot zero's GPU stores after
     // acceptance. The Instance has one Flight, so it retires that lease before reuse.
     (
-        PreparationHandoff::new(layout.worker_copy_max, template, slots),
+        PreparationHandoff {
+            template_descriptors: template.0,
+            template_push: template.1,
+            template_relocations: template.2,
+            slots: slots,
+        },
         core::slice::from_raw_parts(output, output_count),
         &*signal,
         template_push,

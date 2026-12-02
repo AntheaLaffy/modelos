@@ -515,7 +515,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
         let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
         let execution = modelos_core::model::ExecutionLayout {
-            staging: composition.staging,
+            staging: Some(composition.staging),
             frame: native.frame,
             workspace_bytes: native.workspace.size() as u64,
         };
@@ -596,13 +596,16 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         _: u32,
         flights: &'a mut [Flight],
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        _windows: modelos_core::gpu::entry::DriverWindows,
+        _local: modelos_core::gpu::launch::LocalStorage,
+        storage: Option<Storage<'a>>,
         mappings: &'a [&'a Mapping],
         workspace: MappedRange<'a>,
         _: u32,
         _: u32,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
+        let storage = storage.unwrap();
         use modelos_core::model::BindFailure;
         let admitted = (|| {
             let frame = (*self.composition_frame.get()).ok_or(Error::State)?;
@@ -931,15 +934,15 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     }
     fn execution_layout(
         &self,
-        bank: usize,
+        _bank: usize,
         _compute_units: u32,
     ) -> Result<modelos_core::model::ExecutionLayout> {
         let p = match self.live()? {
-            Live::Hybrid(m) => return m.execution_layout(bank),
-            Live::Dense(m) => qwen::activation::ExecutionLayout::for_model(m, bank)?,
+            Live::Hybrid(m) => return m.execution_layout(),
+            Live::Dense(m) => qwen::activation::ExecutionLayout::for_model(m)?,
         };
         Ok(modelos_core::model::ExecutionLayout {
-            staging: p.staging,
+            staging: None,
             frame: p.frame,
             workspace_bytes: p.workspace_bytes,
         })
@@ -1000,14 +1003,14 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     }
     unsafe fn initialize_arguments(
         &self,
-        registry: Registry<'a>,
+        _registry: Registry<'a>,
         frame: &'a mut [u8],
         kv: MappedRange<'a>,
         stride: u64,
     ) -> Result<()> {
         let arguments = match self.live()? {
             Live::Dense(m) => Arguments::Dense(
-                qwen::activation::ExecutionLayout::for_model(m, registry.largest_constant_bank().ok_or(Error::Invalid)?)?
+                qwen::activation::ExecutionLayout::for_model(m)?
                     .initialize(m, frame, kv, stride)?,
             ),
             Live::Hybrid(m) => {
@@ -1084,7 +1087,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         queue_id: u32,
         flights: &'a mut [Flight],
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        windows: modelos_core::gpu::entry::DriverWindows,
+        local: modelos_core::gpu::launch::LocalStorage,
+        _storage: Option<Storage<'a>>,
         mappings: &'a [&'a Mapping],
         scratch: MappedRange<'a>,
         kv_slots: u32,
@@ -1130,15 +1135,14 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         };
         let binding = match prepared {
             Ok((m, rounds, preparation, inputs)) => qwen::Binding::after_activation(
-                channel, queue_id, flights, m, registry, storage, mappings, inputs, preparation,
+                channel, queue_id, flights, m, registry, windows, local, mappings, inputs, preparation,
                 rounds,
             ),
             Err((m, rounds, preparation, inputs)) => qwen::Binding::after_hybrid_activation(
-                channel, queue_id, flights, m, rounds, registry, storage, mappings, inputs,
+                channel, queue_id, flights, m, rounds, registry, windows, local, mappings, inputs,
                 preparation,
             ),
-        }
-        .map_err(|(e, c)| BindFailure::Channel(e, c))?;
+        };
         // Qwen3 and Qwen3.5 share this runtime slot type and owner path.
         let slot: &'a mut Option<qwen::RuntimeSlot<'a>> = &mut *slot;
         let runtime = slot.insert(qwen::RuntimeSlot::new(binding));

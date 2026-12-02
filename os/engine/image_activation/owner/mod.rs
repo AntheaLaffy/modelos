@@ -1310,7 +1310,7 @@ impl Owner {
             {
                 if resources.completed_step().is_ok() {
                     if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
-                        Stage::AcceptanceStarted, suspended::ACCEPTANCE_RECORDS,
+                        Stage::AcceptanceStarted, if resources.preparation_mapping_count() == 0 { 3 } else { 1 },
                         image::activation::acceptance::Acceptance::room_requests(resources), resources.instance()) {
                         return;
                     }
@@ -1471,7 +1471,7 @@ impl Owner {
             .ok_or(crate::Error::State)?;
         self.stages.set(Stage::Accepted);
         crate::log::note(b"ROLE_NATIVE_ACCEPTANCE bound instance=", &[
-            (b"", a.instance() as u64), (b" descriptor_bytes=", a.layout().descriptors as u64), (b" push_words=", a.layout().push_words as u64),
+            (b"", a.instance() as u64), (b" descriptor_bytes=", a.execution.staging.map_or(0, |s| s.descriptors as u64)), (b" push_words=", a.execution.staging.map_or(0, |s| s.push_words as u64)),
         ]);
         puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
         envelope::role_hex(a.instance());

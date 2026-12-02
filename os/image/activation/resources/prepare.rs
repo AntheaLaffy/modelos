@@ -10,7 +10,7 @@ use crate::{
     },
     image::activation::retirement::Allocation,
     memory::{CoherentRam, Kind, MemoryRegion, Object, Tier},
-    model::{PreparationAlias, PreparationHandoff, PreparationSlot, PreparationTemplate},
+    model::{PreparationAlias, PreparationHandoff, PreparationSlot},
     platform::objects,
     resources::SlotBatch,
     Error, Result,
@@ -136,28 +136,28 @@ impl PrepareBackings {
                 .map_or(ptr::null(), |mapped| mapped.mapping() as *const _)
         });
         let requirements = self.requirements;
-        let template = PreparationTemplate::new(
-            alias(requirements.template_descriptors, &mut self.ram, &mappings)?,
-            alias(requirements.template_push, &mut self.ram, &mappings)?,
-            alias(requirements.template_relocations, &mut self.ram, &mappings)?,
-        );
         let mut slots = [None, None];
         for (out, declared) in slots.iter_mut().zip(requirements.slots) {
             let Some(declared) = declared else {
                 continue;
             };
-            *out = Some(PreparationSlot::new(
-                alias(declared.rows, &mut self.ram, &mappings)?,
-                alias(declared.descriptor_source, &mut self.ram, &mappings)?,
-                mapped_range(declared.descriptors, &mappings)?,
-                alias(declared.push, &mut self.ram, &mappings)?,
-                alias(declared.readback, &mut self.ram, &mappings)?,
-                alias(declared.signal, &mut self.ram, &mappings)?,
-                alias(declared.relocations, &mut self.ram, &mappings)?,
-                alias(declared.extra, &mut self.ram, &mappings)?,
-            ));
+            *out = Some(PreparationSlot {
+                rows: alias(declared.rows, &mut self.ram, &mappings)?,
+                descriptor_source: alias(declared.descriptor_source, &mut self.ram, &mappings)?,
+                descriptors: mapped_range(declared.descriptors, &mappings)?,
+                push: alias(declared.push, &mut self.ram, &mappings)?,
+                readback: alias(declared.readback, &mut self.ram, &mappings)?,
+                signal: alias(declared.signal, &mut self.ram, &mappings)?,
+                relocations: alias(declared.relocations, &mut self.ram, &mappings)?,
+                extra: alias(declared.extra, &mut self.ram, &mappings)?,
+            });
         }
-        Ok(PreparationHandoff::new(requirements.worker_copy_max, template, slots))
+        Ok(PreparationHandoff {
+            template_descriptors: alias(requirements.template_descriptors, &mut self.ram, &mappings)?,
+            template_push: alias(requirements.template_push, &mut self.ram, &mappings)?,
+            template_relocations: alias(requirements.template_relocations, &mut self.ram, &mappings)?,
+            slots,
+        })
     }
 
     /// One retained Mapping per charged backing, independent of how many
@@ -265,7 +265,6 @@ mod tests {
             template_push: RegionRequirement::default(),
             template_relocations: RegionRequirement::default(),
             slots: [None, None],
-            worker_copy_max: 0,
             backings,
         }
     }

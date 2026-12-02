@@ -5,7 +5,7 @@ use crate::{
     qwen3::{native::model, program::InputUpload, Model},
 };
 use modelos_core::{
-    gpu::{self, program::{CopySlot, Storage}},
+    gpu::{self, entry::DriverWindows, launch::LocalStorage, program::CopySlot},
     model::graph::compose,
     image::modules::Registry,
     model::program::{InstalledProgram, SlotLease},
@@ -40,7 +40,8 @@ impl<'a> Preparation<'a, Geometry> {
         registry: Registry<'a>,
         slot: &SlotLease<'_, 'a>,
         upload: &InputUpload<'a>,
-        context: &Storage<'a>,
+        windows: DriverWindows,
+        local: LocalStorage,
         sampled: bool,
         copies: &mut [core::mem::MaybeUninit<CopySlot>],
     ) -> Result<&InstalledProgram<'a>> {
@@ -68,7 +69,7 @@ impl<'a> Preparation<'a, Geometry> {
         // prepare_program_step retains the preceding cache until its actual
         // ticket retires. Only this now-idle owner can reuse its CPU arenas.
         self.recycle_template();
-        let (mut storage, relocations) = self.slot_recording_storage(slot, context)?;
+        let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local)?;
         let readback = slot.storage().readback;
         let mut sequence = storage.record(Some(relocations), &[]).map_err(retention_error)?;
         copies[0].write(sequence.copy(

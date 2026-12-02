@@ -638,7 +638,7 @@ impl Body {
             let mut next = end;
             if let Some(units) = compute_units {
                 let layout = model.execution_layout(layout.largest_constant, units)?;
-                for request in super::acceptance::Acceptance::device_bytes(layout)? {
+                for request in super::acceptance::Acceptance::device_bytes(layout)?.into_iter().flatten() {
                     out[next] = crate::memory::Ask::from(request);
                     next += 1;
                 }

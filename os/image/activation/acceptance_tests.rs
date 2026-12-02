@@ -2,6 +2,7 @@
 //! Actual Binding/Instance handoff and unload lifecycle. Device work and the
 //! completed activation fence are emulated; no GPU or MMU completion is claimed.
 use super::*;
+use crate::gpu::program::StagingLayout;
 use crate::gpu::execution::GpuDevice;
 use crate::memory::Version;
 use crate::model::runtime::{Binding as ModelBinding, Runtime};
@@ -34,9 +35,8 @@ pub(super) fn preparation_fixture(started: u64) -> Acceptance {
         prepare_mappings: 0,
         preparation_initialized: false,
         upstream: &[],
-        layout,
         execution: ExecutionLayout {
-            staging: layout,
+            staging: Some(layout),
             frame: core::alloc::Layout::new::<()>(),
             workspace_bytes: 0,
         },
@@ -173,7 +173,7 @@ impl Acceptance {
         assert!(stage.depth <= 7);
         stage.image_object = maps[0].object();
         assert_eq!(
-            stage.bind_prepared(resources, storage, maps, scratch),
+            stage.bind_prepared(resources, Some(storage), maps, scratch),
             Ok(true)
         );
         stage
@@ -201,25 +201,28 @@ fn descriptor_alignment_uses_the_granule_only_for_full_granules() {
 fn device_bytes_request_workspace_and_page_rounded_descriptors() {
     let granule = crate::gpu::page_tables::backing_geometry().granule;
     let execution = ExecutionLayout {
-        staging: StagingLayout { descriptors: 5000, push_words: 0, kernels: 0 },
+        staging: Some(StagingLayout { descriptors: 5000, push_words: 0, kernels: 0 }),
         frame: Layout::from_size_align(8, 8).unwrap(),
         workspace_bytes: 1,
     };
     let [workspace, descriptors] = Acceptance::device_bytes(execution).unwrap();
+    let workspace = workspace.unwrap();
     assert_eq!(workspace.1, 2 << 20);
     assert!(workspace.0 >= 1);
-    assert_eq!(descriptors, (8192, 4096));
+    assert_eq!(descriptors, Some((8192, 4096)));
     let big = ExecutionLayout {
-        staging: StagingLayout { descriptors: granule as usize, push_words: 0, kernels: 0 },
+        staging: Some(StagingLayout { descriptors: granule as usize, push_words: 0, kernels: 0 }),
         ..execution
     };
-    assert_eq!(Acceptance::device_bytes(big).unwrap()[1], (granule, granule));
+    assert_eq!(Acceptance::device_bytes(big).unwrap()[1], Some((granule, granule)));
+    let prepared = ExecutionLayout { staging: None, ..execution };
+    assert_eq!(Acceptance::device_bytes(prepared).unwrap(), [Some(workspace), None]);
 }
 
 #[test]
 fn metadata_layout_orders_regions_and_rounds_to_pages() {
     let execution = ExecutionLayout {
-        staging: StagingLayout { descriptors: 0, push_words: 0, kernels: 0 },
+        staging: None,
         frame: Layout::from_size_align(24, 16).unwrap(),
         workspace_bytes: 0,
     };
