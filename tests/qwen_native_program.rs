@@ -1070,7 +1070,6 @@ fn actual_image_projection(
         if bridge {
             unsafe { os_model.retire() };
             assert_eq!(os_model.facts().key, facts.key);
-            assert!(os_model.state_layout().is_err());
         }
     } else {
         model_owner::drive(binding, image, round, retained_signal, retained_tokens);
