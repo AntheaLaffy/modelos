@@ -384,6 +384,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     }
     unsafe fn set_ram_tier_mappings(&self, mappings: &'a [&'a Mapping]) {
         self.pool_mappings.set(mappings);
+        if let Some(slot) = (*self.slot.get()).as_ref() {
+            let composition = &(*self.execution.get()).as_ref().unwrap().0;
+            composition.publish_mappings(slot.mappings, mappings);
+        }
     }
     fn driver_windows(&self) -> Option<modelos_core::gpu::entry::DriverWindows> {
         let context = self.model.image().graphs.context().ok()?;
@@ -607,6 +611,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             let frame = (*self.composition_frame.get()).ok_or(Error::State)?;
             let graph = self.architecture;
             let (composition, native) = frame.finish(graph, workspace)?;
+            composition.publish_mappings(mappings, self.pool_mappings.get());
             let original = &self.model.live().plan;
             native.bind_window_ports(
                 &self.model,
@@ -695,7 +700,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             composition,
             native,
             resident,
-            &self.pool_mappings,
             core::array::from_fn(|i| banks[i].as_ref()),
         ));
         let binding = slot.as_mut().expect("a just-bound Flash slot").binding();

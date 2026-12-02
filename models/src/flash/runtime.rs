@@ -117,8 +117,7 @@ pub(crate) struct FlashSlot<'a> {
     /// is the captured template for its rows, compiled from these.
     registry: Registry<'a>,
     storage: Option<Storage<'a>>,
-    mappings: &'a [&'a Mapping],
-    pool_mappings: Option<&'a core::cell::Cell<&'a [&'a Mapping]>>,
+    pub(crate) mappings: &'a [&'a Mapping],
     /// The round's compiled Program, held until its Step drains.
     program: Option<os_model::program::BoundProgram<'a, 'a, 'a>>,
     /// The CPU rings the activation gave this slot, device 1 of the round's
@@ -318,7 +317,6 @@ impl<'a> FlashSlot<'a> {
             composition: &'a Composition<'a>,
         native_execution: &'a NativeExecutionFrame<'a>,
         resident: ResidentSources<'a, 'a>,
-        pool_mappings: &'a core::cell::Cell<&'a [&'a Mapping]>,
         state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     ) -> Self {
         Self {
@@ -339,7 +337,6 @@ impl<'a> FlashSlot<'a> {
             registry,
             storage: Some(storage),
             mappings,
-            pool_mappings: Some(pool_mappings),
             program: None,
             uploaded: core::cell::Cell::new(false),
             native: None,
@@ -820,11 +817,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             Some(cache) => cache.slot(layer, key)?.is_some(),
             None => false,
         };
-        let probe = self.filler.is_some_and(|filler| {
-            filler.prompt_gpu_source(layer, key, self.mappings)
-                || self
-                    .pool_mappings
-                    .is_some_and(|maps| filler.prompt_gpu_source(layer, key, maps.get()))
+        let probe = self.filler.zip(self.composition).is_some_and(|(filler, composition)| {
+            filler.prompt_gpu_source(layer, key, composition.operand_mappings())
         });
         Ok(modelos_core::model::join::Eligibility { resident, probe })
     }

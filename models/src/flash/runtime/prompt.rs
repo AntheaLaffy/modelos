@@ -192,12 +192,7 @@ impl<'a> FlashSlot<'a> {
             .map_or(retained.bank.unwrap_or(0), |p| p.first().bank);
         let frame = self.native_execution.ok_or(Error::State)?;
         let c = self.composition.ok_or(Error::State)?;
-        let operands = unsafe {
-            c.retain_mappings(
-                self.mappings,
-                self.pool_mappings.map_or(&[], |maps| maps.get()),
-            )
-        }?;
+        let operands = c.operand_mappings();
         if let Some(plan) = plan.as_ref() {
             for group in plan.groups[..plan.count].iter().flatten() {
                 self.history_inputs(group.request, group.bank, group.work.position)?;

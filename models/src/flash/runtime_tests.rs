@@ -45,7 +45,6 @@ impl<'a> FlashSlot<'a> {
             registry: modelos_core::image::modules::Registry { entries: &[], functions: &[] },
             storage: None,
             mappings: &[],
-            pool_mappings: None,
             program: None,
             uploaded: core::cell::Cell::new(false),
             native: None,

@@ -121,3 +121,50 @@ fn shared_copy_commands_hold_the_full_state_prelude_and_its_release() {
         assert_eq!(storage[end], 0xdeadbeef);
     });
 }
+
+#[path = "../../../../tests/support/gpu_program.rs"]
+mod support;
+
+#[test]
+fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplication() {
+    with_layout(|layout| {
+        use modelos_core::memory::{Kind, Range, Tier};
+        use std::alloc::{alloc_zeroed, dealloc, Layout};
+        let data = crate::flash::runtime::tests::physical_parts().unwrap();
+        let model = Model::parse(&data).unwrap();
+        let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
+        let allocation = Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 4096).unwrap();
+        let cpu = unsafe { alloc_zeroed(allocation) };
+        assert!(!cpu.is_null());
+        let mut owner = support::Owner::new();
+        let physical = Range { address: cpu as u64, bytes: allocation.size() as u64 };
+        owner.memory.add_range(Tier::Ram, physical).unwrap();
+        let object = owner.memory.import(Kind::Program, Tier::Ram, physical).unwrap();
+        let host = owner.map_object(object, 0xd700000000);
+        let arena = owner.map(0xd800000000, layout.arena_bytes);
+        let pool = owner.map(0xd900000000, 4096);
+        let mut frame = unsafe { CompositionFrame::initialize(*layout,
+            core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
+        unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
+        let composition = frame.finish(graph, MappedRange::new(&arena, 0, layout.arena_bytes)).unwrap();
+        let base = [&host, &arena];
+        unsafe { composition.publish_mappings(&base, &[]) };
+        let address = composition.operand_mappings().as_ptr();
+        assert_eq!(composition.operand_mappings().len(), 2);
+        // Growth, a repeated alias, shrink and another publication reuse the
+        // same charged storage. Removed pool aliases stop resolving.
+        for extra in [&[&pool, &arena][..], &[][..], &[&pool][..]] {
+            unsafe { composition.publish_mappings(&base, extra) };
+            let mappings = composition.operand_mappings();
+            assert_eq!(mappings.as_ptr(), address);
+            assert_eq!(mappings.len(), base.len() + extra.len());
+            for (&actual, &expected) in mappings.iter().zip(base.iter().chain(extra)) {
+                assert!(core::ptr::eq(actual, expected));
+            }
+            assert_eq!(crate::flash::program::locate(mappings, pool.virtual_address(), 4).is_ok(), !extra.is_empty());
+        }
+        drop(composition);
+        owner.retire(pool); owner.retire(arena); owner.retire(host);
+        unsafe { dealloc(cpu, allocation) };
+    });
+}

@@ -4,7 +4,7 @@
 use super::super::{arch, Model};
 use core::{
     alloc::Layout,
-    cell::UnsafeCell,
+    cell::{Cell, UnsafeCell},
 };
 use modelos_core::{
     gpu::{page_tables::Mapping, program::StagingLayout},
@@ -302,6 +302,7 @@ impl<'a> CompositionFrame<'a> {
             arena,
             frame: self,
             mapped: self.mapped.ok_or(Error::State)?,
+            operands: Cell::new(&[]),
         })
     }
 }
@@ -330,7 +331,7 @@ pub struct Composition<'a> {
     pub arena: MappedRange<'a>,
     frame: CompositionFrame<'a>,
     mapped: MappedRange<'a>,
-
+    operands: Cell<&'a [&'a Mapping]>,
 }
 impl<'a> Composition<'a> {
     pub fn layout(&self) -> CompositionLayout {
@@ -435,39 +436,20 @@ impl<'a> Composition<'a> {
         let offset = *offsets.get(index as usize).ok_or(Error::Invalid)?;
         subrange(self.arena, offset, self.graph.buffer_bytes(index, rows)?)
     }
-    /// Copy the actual retained mapping references into this charged frame.
-    /// The returned snapshot is independent of its temporary input arrays and
-    /// of later pool-map publications. Pointer-identical entries appear once.
+    /// Publish the retained operand list when its owner binds or changes
+    /// pool mappings. Repeated references need no deduplication for lookup.
     /// # Safety
-    /// Exclusive owner after all users of the preceding snapshot drained.
-    /// Each mapping is fenced in the same Space and its owner retains it and
-    /// its backing through this snapshot's Step, including recovery/cancel.
-    pub unsafe fn retain_mappings<'maps>(
-        &self,
-        base: &[&'maps Mapping],
-        pool: &[&'maps Mapping],
-    ) -> Result<&'maps [&'maps Mapping]>
-    where
-        'a: 'maps,
-    {
-        let span = self.host(HostBuffer::OperandMappings)?;
-        let capacity = span.bytes() as usize / core::mem::size_of::<&Mapping>();
-        let pointer = self
-            .host_pointer(HostBuffer::OperandMappings)
-            .cast::<&'maps Mapping>();
-        let mut count = 0;
-        for &mapping in base.iter().chain(pool) {
-            let prefix = core::slice::from_raw_parts(pointer, count);
-            if prefix.iter().any(|&old| core::ptr::eq(old, mapping)) {
-                continue;
-            }
-            if count == capacity {
-                return Err(Error::Capacity);
-            }
-            pointer.add(count).write(mapping);
-            count += 1;
+    /// All preceding readers drained. Both lists fit OperandMappings and
+    /// their Mapping owners stay retained until the next owner publication.
+    pub unsafe fn publish_mappings(&self, base: &[&'a Mapping], pool: &[&'a Mapping]) {
+        let pointer = self.host_pointer(HostBuffer::OperandMappings).cast::<&'a Mapping>();
+        for (at, &mapping) in base.iter().chain(pool).enumerate() {
+            pointer.add(at).write(mapping);
         }
-        Ok(core::slice::from_raw_parts(pointer, count))
+        self.operands.set(core::slice::from_raw_parts(pointer, base.len() + pool.len()));
+    }
+    pub fn operand_mappings(&self) -> &'a [&'a Mapping] {
+        self.operands.get()
     }
     /// Stage QSA positions, MTP next-token records and original PLE row ids
     /// in this activation's charged coherent frame. The sequence includes
