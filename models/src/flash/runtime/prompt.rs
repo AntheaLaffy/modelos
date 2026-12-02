@@ -128,7 +128,7 @@ impl<'a> FlashSlot<'a> {
             .ok_or(Error::State)?;
         let bank = match r.bank {
             Some(bank) if self.uploaded.get() => bank,
-            None if r.frontier == 0 => match (0..self.request_capacity).find(|&bank|
+            None => match (0..self.request_capacity).find(|&bank|
                 self.requests.iter().flatten().all(|r| r.bank != Some(bank))) {
                 Some(bank) => bank,
                 None => return Ok(None),
@@ -139,10 +139,9 @@ impl<'a> FlashSlot<'a> {
             return Ok(None);
         };
         Ok((self.model().prompt_bank_supported(binding)?
-            && work.position == r.frontier
             && work.count != 0
             && work.count <= self.composition.unwrap().layout().rows
-            && r.frontier as usize + (work.count as usize) < r.count).then_some(bank))
+            && work.position as usize + (work.count as usize) < r.count).then_some(bank))
     }
     /// Prepare row data for the Instance's retained Programs. Prompt, window
     /// and slots differ in their input tables, not in round ownership.
@@ -750,25 +749,9 @@ impl<'a> FlashSlot<'a> {
                 return Err(Error::Engine);
             }
         }
-        if publish && r.banked.is_some() {
+        if publish {
             self.publish_native_batch(out)?;
-        } else if publish {
-            let tokens = if let Some(window) = r.window {
-                let keep = r.native_tail.as_ref().ok_or(Error::State)?.keep;
-                &window.inputs().tokens()[..keep as usize]
-            } else {
-                r.inputs.as_ref().ok_or(Error::State)?.tokens
-            };
-            native_state::publish(
-                r,
-                self.requests[r.request].as_mut().ok_or(Error::State)?,
-                self.native_execution.ok_or(Error::State)?,
-                self.model.ok_or(Error::State)?.image().description().vocab,
-                out,
-            )?;
-            if let Some(frame) = self.native_execution {
-                frame.history().append(r.bank as u32, tokens);
-            }
+            let r = self.native.as_ref().ok_or(Error::State)?;
             if let Some(tail) = r.native_tail.as_ref().filter(|t| !t.known) {
                 self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
                     flags: u32::from(tail.lookup.is_some()),

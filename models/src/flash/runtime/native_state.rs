@@ -121,158 +121,171 @@ impl<'a> FlashSlot<'a> {
     }
 }
 
-pub(super) fn publish(
-    r: &PromptRound<'_>,
-    request: &mut Request<'_>,
-    frame: &NativeExecutionFrame<'_>,
-    vocab: u32,
-    out: &mut [u32],
-) -> Result<()> {
-    if r.window.is_none() {
-        return publish_prefix(r, request, frame, out);
-    }
-    let window = r.window.ok_or(Error::State)?;
-    let tail = r.native_tail.as_ref().ok_or(Error::State)?;
-    let end = r.position.checked_add(tail.keep).ok_or(Error::Capacity)? as usize;
-    let targets = unsafe { window.target_tokens(vocab) }?;
-    let mut drafts = [0; MAX_WINDOW];
-    for (i, draft) in drafts.iter_mut().take(tail.generated as usize).enumerate() {
-        *draft = unsafe { tail.parts[0].as_ref().ok_or(Error::State)?.output(i as u32) }?.0;
-        if *draft >= vocab {
-            return Err(Error::Invalid);
-        }
-    }
-    let answer = if tail.known {
-        if end > request.count {
-            return Err(Error::State);
-        }
-        if end < request.count {
-            request.prompt[end]
+impl FlashSlot<'_> {
+    pub(super) fn publish_native_batch(&mut self, out: &mut [u32]) -> Result<()> {
+        use super::native_batch::Group;
+        let r = self.native.as_ref().ok_or(Error::State)?;
+        let frame = self.native_execution.ok_or(Error::State)?;
+        let targets = r
+            .window
+            .map(|window| unsafe { window.target_tokens(self.model().image().description().vocab) })
+            .transpose()?
+            .unwrap_or(&[]);
+        let tokens = if let Some(window) = r.window {
+            window.inputs().tokens()
         } else {
-            targets[tail.keep as usize - 1]
-        }
-    } else {
-        targets[0]
-    };
-    // These are actual immutable inputs, not target IDs or newly emitted text.
-    let tokens = window.inputs().tokens();
-    commit_inputs(r, frame, tokens, tail.keep);
-    // The diagnostic trace (`modelos_core::log::trace`, off by default): the
-    // original fenced head outputs and the accepted-prefix Commit of this
-    // window, not a second inference or sampler.
-    if trace::ON {
-        trace::positions(
-            b"TRACE_WINDOW position=",
-            &[
-                (b"", u64::from(r.position)),
-                (b" rows=", u64::from(r.rows)),
-                (b" keep=", u64::from(tail.keep)),
-                (b" known=", u64::from(tail.known)),
-                (b" generated=", u64::from(tail.generated)),
-                (b" lookup=", u64::from(tail.lookup.is_some())),
-                (b" matched=", tail.lookup.unwrap_or(0) as u64),
-                (b" bank=", r.bank as u64),
-            ],
-        );
-        if !tail.known {
-            for (row, (&input, &target)) in tokens.iter().zip(targets).enumerate() {
-                trace::positions(
-                    b"TRACE_ROW position=",
-                    &[
-                        (b"", u64::from(r.position) + row as u64),
-                        (b" input=", u64::from(input)),
-                        (b" target=", u64::from(target)),
-                        (b" kept=", u64::from(row < tail.keep as usize)),
-                    ],
-                );
+            r.inputs.as_ref().ok_or(Error::State)?.tokens
+        };
+        let mut groups = r
+            .banked
+            .as_ref()
+            .map_or([None; MAX_REQUESTS], |plan| plan.groups);
+        let mut answers = r
+            .banked
+            .as_ref()
+            .map_or([0; MAX_REQUESTS], |plan| plan.answers);
+        let mut drafts = [0; MAX_WINDOW];
+        if r.banked.is_none() {
+            let request = self.request(r.batch[0])?;
+            let keep = r.native_tail.as_ref().map_or(r.rows, |tail| tail.keep);
+            let known = r.native_tail.as_ref().is_none_or(|tail| tail.known);
+            let end = (r.position + keep) as usize;
+            if known && end > request.count {
+                return Err(Error::State);
             }
-            for (row, &draft) in drafts.iter().take(tail.generated as usize).enumerate() {
-                trace::positions(
-                    b"TRACE_DRAFT position=",
-                    &[
-                        (b"", end as u64 + row as u64 + 1),
-                        (b" token=", u64::from(draft)),
-                    ],
-                );
+            groups[0] = Some(Group {
+                work: r.batch[0],
+                index: 0,
+                request: r.request,
+                bank: r.bank,
+                first: 0,
+                rows: keep,
+                known,
+                reset: r.reset,
+                answer: (known && (r.window.is_none() || end < request.count))
+                    .then(|| request.prompt[end]),
+            });
+            if let Some(tail) = r.native_tail.as_ref() {
+                let vocab = self.model().image().description().vocab;
+                for (i, draft) in drafts.iter_mut().take(tail.generated as usize).enumerate() {
+                    *draft =
+                        unsafe { tail.parts[0].as_ref().ok_or(Error::State)?.output(i as u32) }?.0;
+                    if *draft >= vocab {
+                        return Err(Error::Invalid);
+                    }
+                }
+                // The diagnostic trace (`modelos_core::log::trace`, off by default): the
+                // original fenced head outputs and the accepted-prefix Commit of this
+                // window, not a second inference or sampler.
+                if trace::ON {
+                    trace::positions(
+                        b"TRACE_WINDOW position=",
+                        &[
+                            (b"", u64::from(r.position)),
+                            (b" rows=", u64::from(r.rows)),
+                            (b" keep=", u64::from(tail.keep)),
+                            (b" known=", u64::from(tail.known)),
+                            (b" generated=", u64::from(tail.generated)),
+                            (b" lookup=", u64::from(tail.lookup.is_some())),
+                            (b" matched=", tail.lookup.unwrap_or(0) as u64),
+                            (b" bank=", r.bank as u64),
+                        ],
+                    );
+                    if !tail.known {
+                        for (row, (&input, &target)) in tokens.iter().zip(targets).enumerate() {
+                            trace::positions(
+                                b"TRACE_ROW position=",
+                                &[
+                                    (b"", u64::from(r.position) + row as u64),
+                                    (b" input=", u64::from(input)),
+                                    (b" target=", u64::from(target)),
+                                    (b" kept=", u64::from(row < tail.keep as usize)),
+                                ],
+                            );
+                        }
+                        for (row, &draft) in drafts.iter().take(tail.generated as usize).enumerate()
+                        {
+                            trace::positions(
+                                b"TRACE_DRAFT position=",
+                                &[
+                                    (b"", end as u64 + row as u64 + 1),
+                                    (b" token=", u64::from(draft)),
+                                ],
+                            );
+                        }
+                    }
+                }
             }
         }
-    }
-    // Everything below was validated above; publication cannot fail halfway.
-    if tail.known {
-        if end == request.count {
-            request.prompt[end] = answer;
+        let mut commits = [Commit {
+            version: core::ptr::null_mut(),
+            tokens: core::ptr::null(),
+            keep: 0,
+            position: 0,
+        }; MAX_REQUESTS];
+        let mut count = 0;
+        // Validate every device output and resolve live Requests before any Commit.
+        // Released Requests still consume their inputs in the same batch.
+        for group in groups.iter().flatten() {
+            let end = (group.work.position + group.rows) as usize;
+            if let Ok(index) = self.slot(group.work) {
+                if end >= self.requests[index].as_ref().unwrap().prompt.len() {
+                    return Err(Error::Capacity);
+                }
+            }
+            answers[group.index] = group.answer.unwrap_or_else(|| {
+                targets[(group.first + if group.known { group.rows - 1 } else { 0 }) as usize]
+            });
+            commits[count] = Commit {
+                version: unsafe { frame.version_record(group.bank as u32) },
+                tokens: tokens[group.first as usize..].as_ptr().cast(),
+                keep: group.rows,
+                position: u64::from(group.work.position),
+            };
+            count += 1;
         }
-    } else {
-        request.prompt[r.position as usize + 1..=end]
-            .copy_from_slice(&targets[..tail.keep as usize]);
-    }
-    request.bank = Some(r.bank);
-    request.frontier = end as u32;
-    request.drafts = drafts;
-    request.draft_count = tail.generated as usize;
-    request.drafts_at = end as u32;
-    frame.release_saved(r.bank as u32);
-    frame.published(r.bank as u32);
-    trace_commit(frame, r, end);
-    out[0] = answer;
-    Ok(())
-}
-
-fn publish_prefix(
-    r: &PromptRound<'_>,
-    request: &mut Request<'_>,
-    frame: &NativeExecutionFrame<'_>,
-    out: &mut [u32],
-) -> Result<()> {
-    let end = r.position.checked_add(r.rows).ok_or(Error::Capacity)? as usize;
-    let tokens = r.inputs.as_ref().ok_or(Error::State)?.tokens;
-    let answer = request.prompt[end];
-    commit_inputs(r, frame, tokens, r.rows);
-    request.bank = Some(r.bank);
-    request.frontier = end as u32;
-    request.draft_count = 0;
-    request.drafts_at = end as u32;
-    frame.release_saved(r.bank as u32);
-    frame.published(r.bank as u32);
-    trace_commit(frame, r, end);
-    out[0] = answer;
-    Ok(())
-}
-
-/// The diagnostic trace's Commit line (off by default): the bank's Version
-/// position before this Step (`r.position`, which the Commit checked) and
-/// after its publication. The public Version view hides a bank still
-/// retained for recovery, so this runs only after publication released it.
-fn trace_commit(frame: &NativeExecutionFrame<'_>, r: &PromptRound<'_>, end: usize) {
-    if !trace::ON {
-        return;
-    }
-    if let Some(version) = frame.version(r.bank as u32) {
-        trace::positions(
-            b"TRACE_COMMIT before=",
-            &[
-                (b"", u64::from(r.position)),
-                (b" after=", version.position),
-                (b" end=", end as u64),
-                (b" bank=", r.bank as u64),
-            ],
-        );
+        unsafe { state::commit_batch(commits.as_ptr(), count as u32) };
+        for group in groups.iter().flatten() {
+            let end = (group.work.position + group.rows) as usize;
+            frame.history().append(
+                group.bank as u32,
+                &tokens[group.first as usize..(group.first + group.rows) as usize],
+            );
+            if let Ok(index) = self.slot(group.work) {
+                let request = self.requests[index].as_mut().unwrap();
+                if !group.known {
+                    request.prompt[group.work.position as usize + 1..=end].copy_from_slice(
+                        &targets[group.first as usize..(group.first + group.rows) as usize],
+                    );
+                } else if group.answer.is_none() {
+                    request.prompt[end] = answers[group.index];
+                }
+                request.bank = Some(group.bank);
+                request.drafts = drafts;
+                request.draft_count = r
+                    .native_tail
+                    .as_ref()
+                    .map_or(0, |tail| tail.generated as usize);
+                request.drafts_at = end as u32;
+            }
+            frame.release_saved(group.bank as u32);
+            frame.published(group.bank as u32);
+            // Recovery releases its bank before the public Version is traced.
+            if trace::ON {
+                if let Some(version) = frame.version(group.bank as u32) {
+                    trace::positions(
+                        b"TRACE_COMMIT before=",
+                        &[
+                            (b"", u64::from(group.work.position)),
+                            (b" after=", version.position),
+                            (b" end=", end as u64),
+                            (b" bank=", group.bank as u64),
+                        ],
+                    );
+                }
+            }
+        }
+        out.copy_from_slice(&answers[..out.len()]);
+        Ok(())
     }
 }
-
-fn commit_inputs(
-    r: &PromptRound<'_>,
-    frame: &NativeExecutionFrame<'_>,
-    tokens: &[u32],
-    keep: u32,
-) {
-    let record = unsafe { frame.version_record(r.bank as u32) };
-    let item = Commit {
-        version: record,
-        tokens: tokens.as_ptr().cast(),
-        keep,
-        position: u64::from(r.position),
-    };
-    unsafe { state::commit_batch(&item, 1) };
-}
-

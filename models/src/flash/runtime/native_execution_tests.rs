@@ -128,7 +128,7 @@ with patch.object(flash_image,'directory',configured):
         unsafe { modelos_core::memory::state::commit_batch(&commit,1) };
         slot.native_execution.unwrap().published(0);
         let request=slot.requests[0].as_mut().unwrap();
-        request.bank=Some(0);request.frontier=16384;
+        request.bank=Some(0);
         let expected=slot.consumed(work(1)).unwrap().to_vec();
         assert_eq!(expected.len(),16384);
         slot.release(work(1)).unwrap();

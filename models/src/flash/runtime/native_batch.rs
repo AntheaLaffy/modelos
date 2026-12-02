@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Per-slot row data on the existing native round and Memory Commit path.
 use super::*;
-use modelos_core::memory::state::{self, Commit};
 
 #[derive(Clone, Copy)]
 pub(super) struct Group {
@@ -84,7 +83,7 @@ impl<'a> FlashSlot<'a> {
                 .position
                 .checked_add(if known { work.count } else { 1 })
                 .ok_or(Error::Capacity)?;
-            if r.frontier >= needed {
+            if self.request_version(r).position >= u64::from(needed) {
                 plan.answers[index] = *r.prompt.get(needed as usize).ok_or(Error::State)?;
                 continue;
             }
@@ -98,7 +97,7 @@ impl<'a> FlashSlot<'a> {
                     .ok_or(Error::Capacity)?
             };
             if solo {
-                if self.state_bank(bank).is_none() || work.position != r.frontier || work.count == 0
+                if self.state_bank(bank).is_none() || work.count == 0
                 {
                     return Ok(None);
                 }
@@ -185,67 +184,6 @@ impl<'a> FlashSlot<'a> {
         r.banked = Some(plan);
         r.copied = 0;
         self.native_body(r, nodes)
-    }
-    pub(super) fn publish_native_batch(&mut self, out: &mut [u32]) -> Result<()> {
-        let r = self.native.as_ref().ok_or(Error::State)?;
-        let plan = r.banked.ok_or(Error::State)?;
-        let window = r.window.ok_or(Error::State)?;
-        let frame = self.native_execution.ok_or(Error::State)?;
-        let target = unsafe { window.target_tokens(self.model().image().description().vocab) }?;
-        let tokens = window.inputs().tokens();
-        let mut answers = plan.answers;
-        let mut commits = [Commit {
-            version: core::ptr::null_mut(),
-            tokens: core::ptr::null(),
-            keep: 0,
-            position: 0,
-        }; MAX_REQUESTS];
-        // Resolve every live Request before publishing the batch.
-        // Released Requests still consume inputs.
-        for (index, group) in plan.groups[..plan.count].iter().flatten().enumerate() {
-            let record = unsafe { frame.version_record(group.bank as u32) };
-            let end = group
-                .work
-                .position
-                .checked_add(group.rows)
-                .ok_or(Error::Capacity)? as usize;
-            if let Ok(request) = self.slot(group.work) {
-                if end >= self.requests[request].as_ref().unwrap().prompt.len() {
-                    return Err(Error::Capacity);
-                }
-            }
-            answers[group.index] = group
-                .answer
-                .unwrap_or(target[(group.first + group.rows - 1) as usize]);
-            commits[index] = Commit {
-                version: record,
-                tokens: tokens[group.first as usize..].as_ptr().cast(),
-                keep: group.rows,
-                position: u64::from(group.work.position),
-            };
-        }
-        unsafe { state::commit_batch(commits.as_ptr(), plan.count as u32) };
-        for group in plan.groups[..plan.count].iter().flatten() {
-            frame.history().append(
-                group.bank as u32,
-                &tokens[group.first as usize..(group.first + group.rows) as usize],
-            );
-            if let Ok(index) = self.slot(group.work) {
-                let request = self.requests[index].as_mut().unwrap();
-                let end = (group.work.position + group.rows) as usize;
-                if group.answer.is_none() {
-                    request.prompt[end] = answers[group.index];
-                }
-                request.bank = Some(group.bank);
-                request.frontier = end as u32;
-                request.draft_count = 0;
-                request.drafts_at = end as u32;
-            }
-            frame.release_saved(group.bank as u32);
-            frame.published(group.bank as u32);
-        }
-        out.copy_from_slice(&answers[..out.len()]);
-        Ok(())
     }
 }
 

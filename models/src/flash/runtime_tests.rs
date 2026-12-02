@@ -163,49 +163,123 @@ mod architecture;
 /// Program": the slot port and the window-slots template are the Image's,
 /// and the assignment is `FlashSlot::slot_rows`.
 
+#[path = "../../../tests/support/gpu_program.rs"]
+mod support;
+
+// Use the production charged frame and Version for publication-facing tests.
+fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut FlashSlot<'_>)) {
+    use modelos_core::{
+        memory::state::transfer::MappedRange,
+        memory::{Kind, Range, Tier},
+    };
+    use std::alloc::{alloc, dealloc, Layout};
+    let graph = modelos_core::model::graph::Graph::parse(model.architecture(0).unwrap()).unwrap();
+    let composition = CompositionLayout::new(model, &graph, 170, 2048).unwrap();
+    let layout = NativeExecutionLayout::new(model, composition).unwrap();
+    let allocation =
+        Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 4096).unwrap();
+    let cpu = unsafe { alloc(allocation) };
+    assert!(!cpu.is_null());
+    let mut owner = support::Owner::new();
+    let physical = Range {
+        address: cpu as u64,
+        bytes: allocation.size() as u64,
+    };
+    owner.memory.add_range(Tier::Ram, physical).unwrap();
+    let object = owner
+        .memory
+        .import(Kind::Program, Tier::Ram, physical)
+        .unwrap();
+    let host = owner.map_object(object, 0xb300000000);
+    let device = owner.map(0xb400000000, layout.workspace.size() as u64);
+    let mut arguments = unsafe {
+        NativeExecutionArguments::initialize(
+            layout,
+            model,
+            core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
+        )
+    }
+    .unwrap();
+    unsafe { arguments.bind_mapping(MappedRange::new(&host, 0, host.bytes())) }.unwrap();
+    let (_, frame) = arguments
+        .finish(graph, MappedRange::new(&device, 0, device.bytes()))
+        .unwrap();
+    unsafe {
+        modelos_core::memory::state::copy_version(
+            frame.version_record(0),
+            &Version {
+                position,
+                valid: 1,
+                ..Version::default()
+            },
+        )
+    };
+    frame.published(0);
+    let mut slot = FlashSlot::device_less(Some(model));
+    slot.native_execution = Some(&frame);
+    test(&mut slot);
+    drop(slot);
+    drop(frame);
+    owner.retire(device);
+    owner.retire(host);
+    unsafe { dealloc(cpu, allocation) };
+}
+
 #[test]
 fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
     let data = physical_parts().expect("Workspace Flash parts");
     let model = crate::flash::Model::parse(&data).unwrap();
-    let mut slot = FlashSlot::device_less(Some(&model));
-    slot.planned = modelos_core::engine::policy::StepRound::Prefill;
-    if model.draft_input().unwrap().is_some() {
-        assert!(
-            model.facts().rows >= model.prompt().chunk(),
-            "v5 admission charges the graph's widest supported prompt"
-        );
-    }
-    assert_eq!(slot.program_pass_count(), 2 * MAX_WINDOW);
-    // The already committed row is answered from the retained sequence.
-    let cached = Work { position: 3, token: 17, count: 1, ..work(1, 1) };
-    slot.reserve(cached, &[5, 6, 7], 4).unwrap();
-    let request = slot.requests[0].as_mut().unwrap();
-    request.frontier = 4;
-    request.prompt[3..5].copy_from_slice(&[17, 18]);
-    assert_eq!(slot.committed_output(cached), Ok(Some(18)));
+    with_committed_slot(&model, 4, |slot| {
+        slot.planned = modelos_core::engine::policy::StepRound::Prefill;
+        if model.draft_input().unwrap().is_some() {
+            assert!(
+                model.facts().rows >= model.prompt().chunk(),
+                "v5 admission charges the graph's widest supported prompt"
+            );
+        }
+        assert_eq!(slot.program_pass_count(), 2 * MAX_WINDOW);
+        // The already committed row is answered from the retained sequence.
+        let cached = Work {
+            position: 3,
+            token: 17,
+            count: 1,
+            ..work(1, 1)
+        };
+        slot.reserve(cached, &[5, 6, 7], 4).unwrap();
+        let request = slot.requests[0].as_mut().unwrap();
+        request.bank = Some(0);
+        request.prompt[3..5].copy_from_slice(&[17, 18]);
+        assert_eq!(slot.committed_output(cached), Ok(Some(18)));
+    });
 }
 
 #[test]
 fn the_runtime_hands_the_policy_one_outcome_and_retains_its_lookup_drafts() {
     let data = physical_parts().unwrap();
     let model = Model::parse(&data).unwrap();
-    let mut slot = FlashSlot::device_less(Some(&model));
-    let w = work(1, 1);
-    slot.reserve(w, &[5, 6, 7], 16).unwrap();
-    let request = slot.requests[0].as_mut().unwrap();
-    request.frontier = 3;
-    request.prompt[3] = 17;
-    slot.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
-        rows: 3, accepted: 2, ..Default::default()
+    with_committed_slot(&model, 3, |slot| {
+        let w = work(1, 1);
+        slot.reserve(w, &[5, 6, 7], 16).unwrap();
+        let request = slot.requests[0].as_mut().unwrap();
+        request.bank = Some(0);
+        request.prompt[3] = 17;
+        slot.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
+            rows: 3,
+            accepted: 2,
+            ..Default::default()
+        });
+        assert_eq!(slot.take_outcome().unwrap().accepted, 2);
+        assert!(slot.take_outcome().is_none());
+        let (history, mtp, capacity) = slot.next_window().unwrap();
+        assert_eq!(history, &[5, 6, 7, 17]);
+        assert!(mtp.is_empty());
+        assert_eq!(capacity, MAX_WINDOW - 1);
+        slot.set_lookup(&[19, 23], 3);
+        let lookup = slot.lookup.unwrap();
+        assert_eq!(
+            (lookup.request, lookup.at, lookup.count, lookup.matched),
+            (0, 3, 2, 3)
+        );
+        assert_eq!(&lookup.tokens[..2], &[19, 23]);
     });
-    assert_eq!(slot.take_outcome().unwrap().accepted, 2);
-    assert!(slot.take_outcome().is_none());
-    let (history, mtp, capacity) = slot.next_window().unwrap();
-    assert_eq!(history, &[5, 6, 7, 17]);
-    assert!(mtp.is_empty());
-    assert_eq!(capacity, MAX_WINDOW - 1);
-    slot.set_lookup(&[19, 23], 3);
-    let lookup = slot.lookup.unwrap();
-    assert_eq!((lookup.request, lookup.at, lookup.count, lookup.matched), (0, 3, 2, 3));
-    assert_eq!(&lookup.tokens[..2], &[19, 23]);
 }

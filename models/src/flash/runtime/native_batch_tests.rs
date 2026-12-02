@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual row storage, bank leases and Memory metadata; no device math/fences.
 use super::*;
+use modelos_core::memory::state;
 use modelos_core::{image::BankBinding, model::graph::Graph};
 
 fn round<'a>(
@@ -76,6 +77,9 @@ pub(in crate::flash::runtime) fn exercise(
     unsafe { arguments.bind_mapping(host.head(layout.frame.size() as u64).unwrap()) };
     let composition = arguments.finish(Graph::parse(model.architecture(0).unwrap()).unwrap(),
         arena.head(layout.arena_bytes).unwrap()).unwrap();
+    let publication_batches: [[Work; 1]; 3] = core::array::from_fn(|mode| [Work {
+        request: 10 + mode as u32, position: u32::from(mode == 2), count: 2, ..works[0]
+    }]);
     let mut slot = FlashSlot::device_less(Some(model));
     slot.native_execution = Some(native);
     slot.composition = Some(&composition);
@@ -108,7 +112,7 @@ pub(in crate::flash::runtime) fn exercise(
         .requests
         .iter()
         .flatten()
-        .all(|r| r.bank.is_none() && r.frontier == 0));
+        .all(|r| r.bank.is_none() && slot.request_version(r).position == 0));
     let frame = slot.native_execution.unwrap();
     frame.resetting(0);
     frame.resetting(1);
@@ -164,8 +168,8 @@ pub(in crate::flash::runtime) fn exercise(
     sample(window, cpu, host_va, &[101, 102, 103]);
     slot.publish_native_batch(&mut output).unwrap();
     assert_eq!(output, [13, 22]);
-    assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 2);
-    assert_eq!(slot.requests[1].as_ref().unwrap().frontier, 1);
+    assert_eq!(slot.version(works[0]).unwrap().position, 2);
+    assert_eq!(slot.version(works[1]).unwrap().position, 1);
     let frame = slot.native_execution.unwrap();
     assert_eq!(frame.version(0).unwrap().history, [11, 12]);
     assert_eq!(frame.version(1).unwrap().history, [-1, 21]);
@@ -258,8 +262,8 @@ pub(in crate::flash::runtime) fn exercise(
     // bank zero. Select the free bank rather than treating 'one ready' as 'alone'.
     let saved = {
         let r = slot.requests[1].as_mut().unwrap();
-        let saved = (r.bank, r.frontier, r.count);
-        (r.bank, r.frontier, r.count) = (None, 0, 10);
+        let saved = (r.bank, r.count);
+        (r.bank, r.count) = (None, 10);
         saved
     };
     assert_eq!(slot.composed_for(&works[1..], modelos_core::engine::policy::StepRound::Prefill).unwrap(), Some(1));
@@ -270,10 +274,10 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(budget.round, modelos_core::engine::policy::StepRound::Prefill);
     assert_eq!((n, ready[1].ready_tokens), (1, 9));
     let r = slot.requests[1].as_mut().unwrap();
-    (r.bank, r.frontier, r.count) = saved;
+    (r.bank, r.count) = saved;
     slot.prefill = false;
     let request = slot.requests[0].as_mut().unwrap();
-    assert_eq!(request.frontier, 2);
+    assert_eq!(frame.version(request.bank.unwrap() as u32).unwrap().position, 2);
     (request.count, request.prompt[2]) = (count, token);
     slot.lookup = None;
 
@@ -313,7 +317,7 @@ pub(in crate::flash::runtime) fn exercise(
     let new = slot.requests[slot.slot(replacement).unwrap()]
         .as_ref()
         .unwrap();
-    assert_eq!(new.frontier, 0);
+    assert_eq!(slot.version(replacement).unwrap().position, 0);
     assert_eq!(new.bank, None);
     assert_eq!(&new.prompt[..3], &[91, 92, 93]);
     assert!(frame.saved().is_none());
@@ -376,4 +380,67 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(slot.native_saved(&mut chunk, &mut nodes), Err(Error::State));
     assert_eq!(chunk.copied, 0);
     assert_eq!(frame.saved_for(1).unwrap().version, saved);
+
+    // Prefix chunks, known windows and speculative windows all use the
+    // same production Commit/publication loop on the charged frame.
+    slot.release(next).unwrap();
+    frame.release_saved(1);
+    for (mode, batch) in publication_batches.iter().enumerate() {
+        let position = batch[0].position;
+        slot.reserve(batch[0], match mode { 0 => &[11, 12, 13, 14][..], 1 => &[11, 12][..], _ => &[11][..] }, 4).unwrap();
+        let record = unsafe { frame.version_record(0) };
+        unsafe { state::initialize(record) };
+        frame.history().truncate(0, 0);
+        if mode == 2 {
+            let request = slot.requests[0].as_mut().unwrap();
+            let commit = state::Commit { version: record, tokens: request.prompt.as_ptr().cast(), keep: 1, position: 0 };
+            unsafe { state::commit_batch(&commit, 1) };
+            frame.published(0);
+            request.bank = Some(0);
+            request.prompt[1] = 17;
+            frame.history().append(0, &[11]);
+        }
+        let tokens = if mode == 2 { [17, 201] } else { [11, 12] };
+        let window = unsafe { frame.window_rows(model, &tokens, &[position, position + 1], false) }.unwrap();
+        sample(&window, cpu, host_va, &[101, 102]);
+        let mut r = round(batch, maps, plan, window);
+        (r.banked, r.request, r.bank, r.position, r.rows) = (None, 0, 0, position, 2);
+        if mode == 0 {
+            r.window = None;
+            r.inputs = Some(unsafe { composition.prompt_inputs(model, &[11, 12, 13, 14], 0, 2) }.unwrap());
+        } else {
+            r.native_tail = Some(super::window::NativeTail {
+                parts: [const { None }; MAX_WINDOW],
+                keep: 2, generated: 0, known: mode == 1, lookup: None, started: 0,
+            });
+        }
+        frame.remember(0, unsafe { record.read() });
+        slot.native = Some(r);
+        let mut answer = [0xdeadbeef];
+        let expected = match mode { 0 => 13, 1 => 102, _ => 101 };
+        if mode == 1 {
+            // A bad late device token changes neither Version nor public output.
+            sample(&window, cpu, host_va, &[101, -1]);
+            assert_eq!(slot.publish_native_batch(&mut answer), Err(Error::Invalid));
+            assert_eq!(answer, [0xdeadbeef]);
+            assert_eq!(unsafe { record.read() }.position, 0);
+            assert!(frame.saved_for(0).is_some());
+            sample(&window, cpu, host_va, &[101, 102]);
+        }
+        slot.publish_native_batch(&mut answer).unwrap();
+        assert_eq!(answer, [expected]);
+        let version = slot.version(batch[0]).unwrap();
+        assert_eq!(version.position, u64::from(position + 2));
+        assert_eq!(version.history, tokens.map(|token| token as i32));
+        assert_eq!(frame.history().tokens(0), if mode == 2 { &[11, 17, 201][..] } else { &[11, 12][..] });
+        if mode == 2 { assert_eq!(&slot.requests[0].as_ref().unwrap().prompt[2..4], &[101, 102]); }
+        assert!(frame.saved_for(0).is_none());
+        frame.remember(0, version);
+        assert_eq!(slot.committed_output(batch[0]), Ok(None));
+        frame.release_saved(0);
+        assert_eq!(slot.committed_output(batch[0]), Ok(Some(expected)));
+        slot.native = None;
+        slot.release(batch[0]).unwrap();
+    }
+
 }

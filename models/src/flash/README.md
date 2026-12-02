@@ -94,6 +94,11 @@ Every Request owns a disjoint context-sized slice of the activation's charged
 token bank. Releasing a Request returns its slice to the vacant request entry;
 all Image formats use the same storage, including captured-kernel Images.
 Admission writes the prompt prefix; publication initializes each following token.
+Prompt chunks, solo windows and banked batches share one Commit/publication
+loop. It admits all returned tokens before committing any bank, then publishes
+answers, draft metadata and bank ownership. A bound Request reads its committed
+position from that bank's Version, which remains hidden while recovery owns it;
+a Request without a bank uses its initial Work position.
 A window keeps its layer views and layouts until the Program shape changes.
 Internal views slice their retained Mappings directly; bank metadata writes
 and pointer access return their values without a fallible adapter.

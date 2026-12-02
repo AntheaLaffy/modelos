@@ -55,13 +55,6 @@ struct Request<'a> {
     prompt: &'a mut [u32],
     count: usize,
     budget: u32,
-    /// The rows this Request's state holds: positions below `frontier` are
-    /// committed, and `prompt` holds every token up to it, the prompt's and
-    /// then the ones the rounds computed. The runtime may run ahead of the
-    /// engine (a window keeps several tokens; a slot window runs every live
-    /// Request's next row); an engine round whose tokens are known runs
-    /// nothing and answers from `prompt`.
-    frontier: u32,
     /// The state slot (`Live::slots`) that holds it, once it ran a row.
     bank: Option<usize>,
     /// The draft head's proposals for the window at `drafts_at`.
@@ -559,10 +552,18 @@ impl<'a> FlashSlot<'a> {
             1
         };
         let at = work.position + rows;
-        if request.frontier < at {
+        if self.request_version(request).position < u64::from(at) {
             return Ok(None);
         }
         Ok(Some(request.prompt[at as usize]))
+    }
+    fn request_version(&self, request: &Request<'_>) -> Version {
+        request.bank
+            .and_then(|bank| self.native_execution?.version(bank as u32))
+            .unwrap_or(Version {
+                position: u64::from(request.work.position),
+                ..Version::default()
+            })
     }
     fn request(&self, work: Work) -> Result<&Request<'a>> {
         self.requests[self.slot(work)?].as_ref().ok_or(Error::Invalid)
@@ -589,7 +590,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if live.next().is_some() {
             return None;
         }
-        let start = request.frontier as usize;
+        let start = self.request_version(request).position as usize;
         let context = self.model().image().description().context;
         if start < request.count
             || start >= request.prompt.len()
@@ -599,7 +600,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
         let max_drafts = self.model().live().draft.max_drafts as usize;
         let mtp: &[u32] = if request.draft_count == max_drafts
-            && request.drafts_at == request.frontier
+            && request.drafts_at as usize == start
             && max_drafts < MAX_WINDOW
         {
             &request.drafts[..max_drafts]
@@ -620,7 +621,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let count = tokens.len().min(MAX_WINDOW - 1);
         let mut l = Lookup {
             request: index,
-            at: request.frontier,
+            at: self.request_version(request).position as u32,
             tokens: [0; MAX_WINDOW],
             count,
             matched,
@@ -707,7 +708,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             prompt: copy,
             count: prompt.len(),
             budget,
-            frontier: 0,
             bank: None,
             drafts: [0; MAX_WINDOW],
             draft_count: 0,
@@ -867,7 +867,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if work.len() == 1 && self.prefill {
             let request = self.request(work[0])?;
             let candidate = Work { count: 1, ..work[0] };
-            if (request.count as u32).saturating_sub(request.frontier) > window
+            if (request.count as u32).saturating_sub(self.request_version(request).position as u32) > window
                 && self.composed_for(&[candidate], StepRound::Prefill)?.is_some()
             {
                 round = StepRound::Prefill;
@@ -885,7 +885,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let mut used = 0;
         for (item, ready) in work.iter().zip(ready.iter_mut()) {
             let request = self.request(*item)?;
-            let left = (request.count as u32).saturating_sub(request.frontier);
+            let left = (request.count as u32).saturating_sub(self.request_version(request).position as u32);
             let useful = if left == 0 { 1 } else {
                 ready.ready_tokens.min(left).min(capacity)
                     .min(each)
@@ -1005,7 +1005,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let index = self.slot(work)?;
         let request = self.requests[index].as_mut().ok_or(Error::State)?;
         request.bank = Some(bank as usize);
-        request.frontier = version.position as u32;
         Ok(())
     }
     /// A Snapshot holds the bank's running state only (`bank_regions`).
@@ -1047,16 +1046,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(layout)
     }
     fn version(&self, work: Work) -> Result<Version> {
-        let request = self.request(work)?;
-        if let (Some(frame), Some(bank)) = (self.native_execution, request.bank) {
-            if let Some(version) = frame.version(bank as u32) {
-                return Ok(version);
-            }
-        }
-        Ok(Version {
-            position: u64::from(request.work.position),
-            ..Version::default()
-        })
+        Ok(self.request_version(self.request(work)?))
     }
     /// Park: the drained slot hands its channel back to the Image's owner.
     fn detach(&mut self) -> Result<Channel<'a>> {
