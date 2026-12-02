@@ -21,6 +21,10 @@ name = "native_image"
 path = "../tests/native_image.rs"
 
 [[test]]
+name = "graph_native_image"
+path = "../tests/graph_native_image.rs"
+
+[[test]]
 name = "qwen3"
 path = "../tests/qwen3.rs"
 

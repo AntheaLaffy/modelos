@@ -17,21 +17,39 @@ pub struct BoundTensor<'a> {
     pub source: Tensor<'a>,
     pub address: u64,
 }
+unsafe fn erase<'a>(parts: &'a [MappedPart<'a>]) -> &'static [MappedPart<'static>] {
+    core::mem::transmute(parts)
+}
 pub struct NativeBinding<'a> {
     directory: NativeDirectory<'a>,
-    parts: &'a [MappedPart<'a>],
+    /// Lifetime-erased so the model stays covariant in `'a`; `new` and
+    /// `attach` take the real borrow and every read gives it back.
+    parts: core::cell::Cell<&'static [MappedPart<'static>]>,
 }
 impl<'a> NativeBinding<'a> {
     /// The owner built `parts` from its own mappings, one per header extent,
     /// each contiguous in VA; nothing here re-checks them.
     pub fn new(directory: NativeDirectory<'a>, parts: &'a [MappedPart<'a>]) -> Self {
-        Self { directory, parts }
+        Self { directory, parts: core::cell::Cell::new(unsafe { erase(parts) }) }
+    }
+    /// A graph Image binds the model while parsing its directory, before any
+    /// bank is mapped; the owner attaches the mapped parts once, after
+    /// residency, and every tensor lookup resolves through them from then on.
+    ///
+    /// # Safety
+    /// The owner keeps these mappings through every tensor lookup, and
+    /// attaches an empty slice before they retire.
+    pub unsafe fn attach(&self, parts: &'a [MappedPart<'a>]) {
+        self.parts.set(erase(parts));
+    }
+    fn parts(&self) -> &'a [MappedPart<'a>] {
+        unsafe { core::mem::transmute(self.parts.get()) }
     }
     pub fn directory(&self) -> &NativeDirectory<'a> {
         &self.directory
     }
     pub fn mappings(&self) -> impl Iterator<Item = &'a Mapping> + '_ {
-        self.parts
+        self.parts()
             .iter()
             .flat_map(|p| core::iter::once(p.mapping).chain(p.more.iter().copied()))
     }
@@ -59,7 +77,7 @@ impl<'a> NativeBinding<'a> {
     /// The part whose header extent holds the whole tensor.
     fn part(&self, tensor: Tensor<'a>) -> Result<&'a MappedPart<'a>> {
         let end = tensor.offset + tensor.bytes;
-        self.parts
+        self.parts()
             .iter()
             .find(|part| {
                 part.source.offset <= tensor.offset && end <= part.source.offset + part.source.bytes
@@ -88,6 +106,9 @@ impl<'a> TensorBinding<'a> {
     }
     pub fn mappings(&self) -> &'a [&'a Mapping] {
         self.mappings
+    }
+    pub fn tensors(&self) -> super::Tensors<'a> {
+        self.tensors
     }
     pub fn range(
         &self,

@@ -110,6 +110,17 @@ impl<'a> Tensors<'a> {
     pub fn spans(&self) -> u32 {
         self.wire.parts
     }
+    /// The Image file range of a bank the generator wrote as one Payload
+    /// span covering the whole bank, which is how a native model's weights
+    /// and rotary tables travel in a graph Image.
+    pub fn extent(&self, bank: u32) -> Result<super::FileRange> {
+        let b = self.bank(bank)?;
+        let s = self.span(b.first)?;
+        if b.count != 1 || s.kind != 1 || s.offset != 0 || s.bytes != b.bytes {
+            return Err(Error::Invalid);
+        }
+        Ok(super::FileRange { offset: s.source, bytes: s.bytes })
+    }
     pub fn initialization(&self, index: u32) -> Result<InitSpan> {
         let s = self.span(index)?;
         let source = match s.kind {

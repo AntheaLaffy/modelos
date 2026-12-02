@@ -123,6 +123,9 @@ impl<'a> Model<'a> {
             graph,
         })
     }
+    pub unsafe fn attach(&self, parts: &'a [modelos_core::image::MappedPart<'a>]) {
+        self.binding.attach(parts);
+    }
     pub fn schema(&self) -> &Schema<'a> {
         &self.schema
     }

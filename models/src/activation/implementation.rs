@@ -17,7 +17,7 @@ use modelos_core::{
         page_tables::Mapping,
         program::{StagingLayout, Storage},
     },
-    image::{modules::Registry, Header, NativeBinding, NativeDirectory},
+    image::{modules::Registry, Header, MappedPart, NativeBinding, NativeDirectory, Program, TensorBinding},
     memory::PoolSource,
     model::{
         graph::{ShapeClass, ShapeClassId},
@@ -47,6 +47,10 @@ enum Metadata<'a> {
 /// Image's: its facts, graph, shapes and state contract.
 struct Context<'a> {
     model: UnsafeCell<Option<Live<'a>>>,
+    directory: NativeDirectory<'a>,
+    /// The weights and rotary banks as the model's tensors resolve them,
+    /// written by `bind_tensors` once residency mapped the banks.
+    parts: UnsafeCell<Option<[MappedPart<'a>; 2]>>,
     facts: Header,
     state_contract: StateContract,
     architecture: modelos_core::model::graph::Graph<'a>,
@@ -913,6 +917,9 @@ impl modelos_core::model::Factory for Models {
     /// it refuses any directory whose parts disagree, so a Qwen Image that
     /// reached here would be refused rather than misread.
     fn graph_layout(&self, directory: &modelos_core::image::Directory<'_>) -> Result<Layout> {
+        if directory.native().map_err(|_| Error::Invalid)?.is_some() {
+            return Ok(Layout::new::<Context<'static>>());
+        }
         flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
         Ok(Layout::new::<FlashContext<'static>>())
     }
@@ -926,6 +933,11 @@ impl modelos_core::model::Factory for Models {
         directory: &modelos_core::image::Directory<'a>,
         storage: &'a mut [u8],
     ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
+        // A native model's own directory rides in the Live part; its banks
+        // attach in `bind_tensors`, once residency mapped them.
+        if let Some(native) = directory.native().map_err(|_| Error::Invalid)? {
+            return bind_context(NativeBinding::new(native, &[]), storage);
+        }
         let model = flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
         let state_contract = state_contract(true, model.composed_draft_declared()?);
         let execution_rows = model.execution_rows();
@@ -1012,6 +1024,16 @@ impl modelos_core::model::Factory for Models {
         binding: NativeBinding<'a>,
         storage: &'a mut [u8],
     ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
+        bind_context(binding, storage)
+    }
+}
+/// The one native Context over `binding`, in the charged `storage`.
+unsafe fn bind_context<'a>(
+    binding: NativeBinding<'a>,
+    storage: &'a mut [u8],
+) -> Result<&'a dyn modelos_core::model::Model<'a>> {
+    {
+        let directory = *binding.directory();
         let hybrid = matches!(
             binding.directory().tensor_inline_named(b"modelos.qwen3_5"),
             Ok(Some(_))
@@ -1045,6 +1067,8 @@ impl modelos_core::model::Factory for Models {
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
         context.write(Context {
             model: UnsafeCell::new(Some(model)),
+            directory,
+            parts: UnsafeCell::new(None),
             facts,
             state_contract: contract,
             architecture,
@@ -1194,11 +1218,43 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     unsafe fn retire(&self) {
         // Runtime::detach ended all compiler/round borrows. Clear these views
         // before any original CPU frame, Mapping or backing may be retired.
+        // The model itself stays: a retained wake binds new banks to it.
         *self.preparation.get() = None;
         *self.arguments.get() = None;
         *self.inputs.get() = None;
         *self.metadata.get() = None;
-        *self.model.get() = None;
+        *self.parts.get() = None;
+        match self.live() {
+            Ok(Live::Dense(m)) => unsafe { m.attach(&[]) },
+            Ok(Live::Hybrid(m)) => unsafe { m.attach(&[]) },
+            Err(_) => {}
+        }
+    }
+    unsafe fn bind_tensors(&self, binding: TensorBinding<'a>) -> Result<()> {
+        let tensors = binding.tensors();
+        let part = |bank: u32| -> Result<MappedPart<'a>> {
+            Ok(MappedPart {
+                source: tensors.extent(bank).map_err(|_| Error::Invalid)?,
+                mapping: binding.mappings().get(bank as usize).ok_or(Error::Invalid)?,
+                more: &[],
+            })
+        };
+        let slot = &mut *self.parts.get();
+        let parts: &'a [MappedPart<'a>] = &*(slot.insert([part(0)?, part(1)?]) as *const [MappedPart<'a>]);
+        match self.live()? {
+            Live::Dense(m) => m.attach(parts),
+            Live::Hybrid(m) => m.attach(parts),
+        }
+        Ok(())
+    }
+    /// The native directory's own Program per module, in Image order.
+    fn kernel_bindings(&self, out: Option<&mut [Program<'a>]>) -> Result<usize> {
+        if let Some(out) = out {
+            for (slot, program) in out.iter_mut().zip(self.directory.programs()) {
+                *slot = program.map_err(|_| Error::Invalid)?;
+            }
+        }
+        Ok(self.directory.metadata().program_count as usize)
     }
     unsafe fn initialize_program_preparation(
         &self,

@@ -362,14 +362,33 @@ impl<'a> NativeDirectory<'a> {
         })
     }
     fn parse(data: &'a [u8], image: &ModelHeader) -> Result<Self> {
+        let range = |offset, bytes| FileRange { offset, bytes };
+        Self::with_extents(
+            data,
+            image.bytes,
+            [
+                range(image.weights_offset, image.weights_bytes),
+                range(image.rope_offset, image.rope_bytes),
+                range(image.programs_offset, image.programs_bytes),
+            ],
+        )
+    }
+    /// A native directory carried as a graph Image's `Part::Live`: the same
+    /// records, with each tensor and program offset an Image file offset
+    /// inside the weights, rotary or program bank extent.
+    pub fn embedded(data: &'a [u8], disk_bytes: u64, extents: [FileRange; 2]) -> Result<Self> {
+        let whole = FileRange { offset: 0, bytes: disk_bytes };
+        Self::with_extents(data, disk_bytes, [extents[0], extents[1], whole])
+    }
+    fn with_extents(data: &'a [u8], disk_bytes: u64, [weights, rope, programs]: [FileRange; 3]) -> Result<Self> {
         let h: Header = record(data, 0)?;
         let mut d = Self {
             header: h,
             data,
-            disk_bytes: image.bytes,
+            disk_bytes,
             strings_end: data.len(),
         };
-        let programs =
+        let program_table =
             u64::from(h.tensors) + u64::from(h.tensor_count) * size_of::<TensorRecord>() as u64;
         let strings =
             u64::from(h.programs) + u64::from(h.program_count) * size_of::<ProgramRecord>() as u64;
@@ -382,7 +401,7 @@ impl<'a> NativeDirectory<'a> {
             || h.tensor_count == 0
             || h.program_count == 0
             || h.tensors != size_of::<Header>() as u32
-            || u64::from(h.programs) != programs
+            || u64::from(h.programs) != program_table
             || u64::from(h.strings) != strings
             || data.get(h.strings as usize) != Some(&0)
         {
@@ -416,13 +435,13 @@ impl<'a> NativeDirectory<'a> {
             if !(extent(
                     t.offset,
                     t.bytes,
-                    image.weights_offset,
-                    image.weights_offset + image.weights_bytes,
+                    weights.offset,
+                    weights.offset + weights.bytes,
                 ) || extent(
                     t.offset,
                     t.bytes,
-                    image.rope_offset,
-                    image.rope_offset + image.rope_bytes,
+                    rope.offset,
+                    rope.offset + rope.bytes,
                 ))
             {
                 return Err(INVALID);
@@ -434,8 +453,8 @@ impl<'a> NativeDirectory<'a> {
             if !extent(
                     p.offset,
                     p.bytes,
-                    image.programs_offset,
-                    image.programs_offset + image.programs_bytes,
+                    programs.offset,
+                    programs.offset + programs.bytes,
                 )
             {
                 return Err(INVALID);

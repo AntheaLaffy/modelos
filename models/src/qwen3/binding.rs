@@ -56,6 +56,11 @@ impl<'a> Model<'a> {
             })?;
         Ok(Self { binding, graph })
     }
+    /// A graph Image binds this model while parsing its directory; the owner
+    /// attaches the mapped banks once residency fenced them.
+    pub unsafe fn attach(&self, parts: &'a [modelos_core::image::MappedPart<'a>]) {
+        self.binding.attach(parts);
+    }
     pub fn facts(&self) -> modelos_core::image::Header {
         self.binding.directory().metadata()
     }

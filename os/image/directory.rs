@@ -225,6 +225,18 @@ impl<'a> Directory<'a> {
     pub fn prompt_offset(&self) -> u64 {
         self.prompt.offset
     }
+    /// A native model's own directory, carried as the Live part (its weights and rotary tables are data banks 0 and 1); None for any other Live part.
+    pub fn native(&self) -> Result<Option<super::NativeDirectory<'a>>> {
+        let Some(live) = self.part(Part::Live)?.filter(|l| l.starts_with(b"MOSNDS01")) else {
+            return Ok(None);
+        };
+        super::NativeDirectory::embedded(
+            live,
+            self.initializer_bytes(),
+            [self.tensors.extent(0)?, self.tensors.extent(1)?],
+        )
+        .map(Some)
+    }
     pub fn part(&self, part: Part) -> Result<Option<&'a [u8]>> {
         let span = match part {
             Part::State => self.state,
