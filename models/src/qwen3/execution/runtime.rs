@@ -210,7 +210,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 };
 
                 let rows = if phase == Phase::Decode && native.uses_mtp() {
-                    native.mtp_rows(Work { count: 1, ..*w }, &mut spare)?
+                    native.mtp_rows(Work { count: 1, ..*w }, &mut spare)
                 } else {
                     useful
                 };

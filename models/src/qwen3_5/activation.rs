@@ -101,12 +101,7 @@ impl<'a> Model<'a> {
         } else {
             0
         };
-        let (steps, rows) = if mtp {
-            (1 + 4 * batch as usize, 4 * batch as usize)
-        } else {
-            (1, 0)
-        };
-        let extra = crate::activation::preparation::StepStorage::new(steps, rows, copies)?.bytes;
+        let extra = crate::qwen3::execution::mtp::MtpFrame::layout(mtp, batch as usize, copies)?.bytes;
         let mut layout = crate::qwen3::execution::activation::preparation_layout(
             if mtp {
                 self.mtp_program_staging_layout_for_bank(bank)

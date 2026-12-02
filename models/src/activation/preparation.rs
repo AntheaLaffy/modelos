@@ -49,10 +49,11 @@ pub(crate) struct StepStorage {
     pub release: usize,
     pub operands: usize,
     pub nodes: usize,
+    pub frame: usize,
     pub bytes: usize,
 }
 impl StepStorage {
-    pub(crate) fn new(nodes: usize, flags: usize, copies: usize) -> Result<Self> {
+    pub(crate) fn new<T>(nodes: usize, flags: usize, copies: usize) -> Result<Self> {
         fn add(at: &mut usize, bytes: usize, alignment: usize) -> Result<usize> {
             let start = (*at + alignment - 1) & !(alignment - 1);
             *at = start + bytes;
@@ -73,6 +74,7 @@ impl StepStorage {
             nodes * core::mem::size_of::<modelos_core::step::Node>(),
             core::mem::align_of::<modelos_core::step::Node>(),
         )?;
+        let frame = add(&mut at, core::mem::size_of::<T>(), core::mem::align_of::<T>())?;
         let bytes = add(&mut at, 0, 8)?;
         Ok(Self {
             flags: flag_at,
@@ -81,6 +83,7 @@ impl StepStorage {
             release,
             operands,
             nodes: node_at,
+            frame,
             bytes,
         })
     }

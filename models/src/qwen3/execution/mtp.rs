@@ -51,7 +51,6 @@ fn shape_rows(n: u32) -> Result<u32> {
 struct MtpRound<'a> {
     batch: &'a [Work],
     work: [Work; ROWS],
-    serial: u64,
     phase: Phase,
     verify: bool,
     sampled: bool,
@@ -166,7 +165,6 @@ struct Flight<'a> {
     copy: Option<WorkerCopy<'a, 'a>>,
     operands: *mut CopyOperands,
     max_copies: usize,
-    next_peer: usize,
     /// Each peer's selection is done once `asked` is 1; its declared Move then copies.
     asked: [AtomicU32; 2 * ROWS],
     moves: [Move; 2 * ROWS],
@@ -176,10 +174,7 @@ struct Flight<'a> {
 impl<'a> Flight<'a> {
     fn samples(&self, bank: usize, count: usize) -> Result<[u32; ROWS]> {
         let mut samples = [0; ROWS];
-        let cells = self
-            .output
-            .get(bank * ROWS..bank * ROWS + count)
-            .ok_or(Error::Capacity)?;
+        let cells = &self.output[bank * ROWS..bank * ROWS + count];
         validate_cells(cells, self.rounds.model.facts().vocab)?;
         read_cells(cells, &mut samples[..count]);
         Ok(samples)
@@ -357,10 +352,25 @@ impl<'a> Flight<'a> {
         Ok(copies)
     }
 }
+/// The Step slot retains both the draft payload and its coherent flag views.
+pub(crate) struct MtpFrame<'a> {
+    flight: MaybeUninit<Flight<'a>>,
+    flags: [MaybeUninit<CoherentFlag<'a>>; FLAGS],
+    flag_refs: [MaybeUninit<&'a CoherentFlag<'a>>; FLAGS],
+}
+impl MtpFrame<'_> {
+    pub(crate) fn layout(mtp: bool, capacity: usize, copies: usize) -> Result<StepStorage> {
+        if mtp {
+            StepStorage::new::<Self>(1 + 4 * capacity, 4 * capacity, copies)
+        } else {
+            StepStorage::new::<()>(1, 0, 0)
+        }
+    }
+}
 // The Context owns these AP-facing objects at fixed charged addresses.
 pub(crate) struct MtpWorker<'a> {
     queue: UnsafeCell<modelos_core::engine::CpuQueue<1>>,
-    mailbox: UnsafeCell<Option<Flight<'a>>>,
+    mailbox: UnsafeCell<Option<&'a mut Flight<'a>>>,
     /// The COPY channel's pool lease: taken with the first Step that needs it
     /// and held until detach.
     lease: UnsafeCell<Option<gpu::copy::Lease<'a>>>,
@@ -368,27 +378,24 @@ pub(crate) struct MtpWorker<'a> {
     assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>,
     stopping: Cell<bool>,
     published: Cell<bool>,
-    flags: UnsafeCell<[MaybeUninit<CoherentFlag<'a>>; FLAGS]>,
-    flag_refs: UnsafeCell<[MaybeUninit<&'a CoherentFlag<'a>>; FLAGS]>,
 }
 struct MtpKernel<'a> {
-    mailbox: &'a UnsafeCell<Option<Flight<'a>>>,
+    mailbox: &'a UnsafeCell<Option<&'a mut Flight<'a>>>,
 }
 impl modelos_core::engine::CpuKernels for MtpKernel<'_> {
-    fn run(&mut self, _kernel: u64, _args: u64, _rows: Rows) -> Poll<Result<()>> {
-        let result: Result<Poll<Result<()>>> = (|| {
+    fn run(&mut self, kernel: u64, _args: u64, _rows: Rows) -> Poll<Result<()>> {
+        let result = (|| {
             let flight = unsafe { (&mut *self.mailbox.get()).as_mut() }.ok_or(Error::State)?;
-            let count = flight.data(flight.next_peer)?;
+            let count = flight.data(kernel as usize - 1)?;
             // The peer's declared Move copies the list up to this end mark.
             if flight.copy.is_some() {
                 unsafe { flight.operands.add(count).write(CopyOperands { source: 0, destination: 0, bytes: 0 }) };
             }
-            flight.next_peer += 1;
-            Ok(Poll::Ready(Ok(())))
+            Ok(())
         })();
         // Failed metadata never releases a GPU consumer: the Op fails and the
         // owner resets.
-        result.unwrap_or(Poll::Ready(Err(Error::Engine)))
+        Poll::Ready(result.map_err(|_: Error| Error::Engine))
     }
 }
 impl<'a> MtpWorker<'a> {
@@ -401,8 +408,6 @@ impl<'a> MtpWorker<'a> {
             assignment: UnsafeCell::new(None),
             stopping: Cell::new(false),
             published: Cell::new(false),
-            flags: UnsafeCell::new([const { MaybeUninit::uninit() }; FLAGS]),
-            flag_refs: UnsafeCell::new([const { MaybeUninit::uninit() }; FLAGS]),
         }
     }
     pub(crate) unsafe fn bind(&'a self) -> Result<modelos_core::engine::CpuDevice<'a, 1>> {
@@ -444,31 +449,6 @@ impl<'a> MtpWorker<'a> {
             Err(Error::State)
         }
     }
-    unsafe fn flags(
-        &'a self,
-        range: MappedRange<'a>,
-        cpu: *mut u8,
-        offset: usize,
-        count: usize,
-    ) -> Result<&'a [&'a CoherentFlag<'a>]> {
-        for i in 0..count {
-            let atom = &*cpu.add(offset + 4 * i).cast::<AtomicU32>();
-            atom.store(0, Ordering::Release);
-            let flag = &*(*self.flags.get())[i].write(
-                CoherentFlag::after_prepare(
-                    range.sub((offset + 4 * i) as u64, 4).map_err(invalid)?,
-                    atom,
-                    1,
-                )
-                .map_err(invalid)?,
-            );
-            (*self.flag_refs.get())[i].write(flag);
-        }
-        Ok(core::slice::from_raw_parts(
-            self.flag_refs.get().cast::<&CoherentFlag>(),
-            count,
-        ))
-    }
     pub(super) unsafe fn copy(&self) -> Option<&mut WorkerCopy<'a, 'a>> {
         (&mut *self.mailbox.get()).as_mut()?.copy.as_mut()
     }
@@ -503,7 +483,9 @@ impl<'a> MtpWorker<'a> {
     }
     unsafe fn clear(&self) -> Result<()> {
         self.reclaim_copy()?;
-        *self.mailbox.get() = None;
+        if let Some(flight) = (*self.mailbox.get()).take() {
+            core::ptr::drop_in_place(flight);
+        }
         Ok(())
     }
 }
@@ -511,7 +493,7 @@ impl<'a> Native<'a> {
     pub(super) fn uses_mtp(&self) -> bool {
         self.compiler.hybrid.is_some_and(|r| r.geometry().has_mtp())
     }
-    pub(super) fn mtp_rows(&self, work: Work, spare: &mut usize) -> Result<u32> {
+    pub(super) fn mtp_rows(&self, work: Work, spare: &mut usize) -> u32 {
         let state = self.compiler.inputs.speculation(work);
         let capacity = self
             .compiler
@@ -525,7 +507,7 @@ impl<'a> Native<'a> {
             .min(*spare)
             .min(capacity.saturating_sub(1) as usize);
         *spare -= extra;
-        Ok(1 + extra as u32)
+        1 + extra as u32
     }
     /// All original passes are recorded before the Step is accepted. Peers
     /// subsequently publish only metadata, keep counts and selected data COPY.
@@ -575,7 +557,6 @@ impl<'a> Native<'a> {
         let mut round = MtpRound {
             batch,
             work: [EMPTY; ROWS],
-            serial: id.get(),
             phase,
             verify: false,
             sampled: false,
@@ -682,16 +663,23 @@ impl<'a> Native<'a> {
         } else {
             0
         };
-        let capacity = rounds.model.facts().batch as usize;
-        let layout = StepStorage::new(
-            if mtp { 1 + 4 * capacity } else { 1 },
-            if mtp { 4 * capacity } else { 0 },
-            max_copies,
-        )?;
+        let layout = MtpFrame::layout(mtp, rounds.model.facts().batch as usize, max_copies)?;
         let (extra, extra_cpu) = preparation.step_storage(&slot)?;
-        let flags = match worker {
-            Some(worker) => worker.flags(extra, extra_cpu, layout.flags, flag_count)?,
-            None => &[],
+        let frame = extra_cpu.add(layout.frame).cast::<MtpFrame<'a>>();
+        let flags = if mtp {
+            let flags = core::ptr::addr_of_mut!((*frame).flags).cast::<CoherentFlag<'a>>();
+            let refs = core::ptr::addr_of_mut!((*frame).flag_refs).cast::<&CoherentFlag<'a>>();
+            for i in 0..flag_count {
+                let atom = &*extra_cpu.add(layout.flags + 4 * i).cast::<AtomicU32>();
+                atom.store(0, Ordering::Release);
+                let flag = flags.add(i);
+                let range = extra.sub((layout.flags + 4 * i) as u64, 4).map_err(invalid)?;
+                flag.write(CoherentFlag::after_prepare(range, atom, 1).map_err(invalid)?);
+                refs.add(i).write(&*flag);
+            }
+            core::slice::from_raw_parts(refs, flag_count)
+        } else {
+            &[]
         };
         let mut port_operands = [CopyOperands {
             source: upload.source.address(),
@@ -734,7 +722,7 @@ impl<'a> Native<'a> {
             // Claim all target writers before preparing any declared draft data.
             for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
                 a.reservation()
-                    .begin_write(round.serial, w.position, w.count);
+                    .begin_write(id.get(), w.position, w.count);
             }
         }
         let program = match preparation.cached(Geometry::Hybrid(signature.0, signature.1)) {
@@ -890,7 +878,8 @@ impl<'a> Native<'a> {
         } else {
             None
         };
-        *worker.mailbox.get() = Some(Flight {
+        let flight = core::ptr::addr_of_mut!((*frame).flight).cast::<Flight<'a>>();
+        flight.write(Flight {
             round,
             rounds,
             output,
@@ -899,12 +888,12 @@ impl<'a> Native<'a> {
             copy,
             operands: extra_cpu.add(layout.operands).cast(),
             max_copies,
-            next_peer: 0,
             asked: [const { AtomicU32::new(0) }; 2 * ROWS],
             moves: [const { Move::EMPTY }; 2 * ROWS],
             stages,
             stage_count,
         });
+        *worker.mailbox.get() = Some(&mut *flight);
         let bound = preparation.bind_program(
             program,
             slot,
@@ -977,7 +966,6 @@ impl<'a> Native<'a> {
     }
     pub(super) fn retire_mtp(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let worker = self.compiler.mtp_worker.ok_or(Error::State)?;
-        let serial = proof.id();
         let flight = unsafe { (&mut *worker.mailbox.get()).as_mut() }.ok_or(Error::State)?;
         let batch = flight.round.batch;
         if !proof.succeeded() {
@@ -1031,7 +1019,6 @@ mod tests {
         let mut result = MtpRound {
             batch,
             work,
-            serial: 1,
             phase: Phase::Decode,
             verify: count > 1,
             sampled: true,

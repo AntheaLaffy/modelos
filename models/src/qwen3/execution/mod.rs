@@ -313,7 +313,7 @@ impl<'a> Native<'a> {
             destination: upload.destination.address(),
             bytes: upload.bytes,
         };
-        let step_layout = crate::activation::preparation::StepStorage::new(1, 0, 0)?;
+        let step_layout = crate::activation::preparation::StepStorage::new::<()>(1, 0, 0)?;
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
         let bound = unsafe {
             preparation.bind_program(program, slot, &[metadata], &self.compiler.storage, &[])
