@@ -107,6 +107,10 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let native_owner = std::boxed::Box::into_raw(std::boxed::Box::new(native));
         let native = unsafe { &*native_owner };
         unsafe { composition.publish_mappings(&maps, &[]) };
+        let plan = model.live().plan;
+        unsafe { native.bind_window_ports(&model, &composition,
+            modelos_core::model::Cache { va: plan.cache_base, blob: plan.cache_blob, slots: 0 },
+            0, &[]) }.unwrap();
         let mut slot = FlashSlot::device_less(&model, &composition, native);
         slot.state_banks[0] = Some(&bank);
         slot.registry = crate::flash::program::Registry { entries: &entries, functions: &functions };
@@ -345,12 +349,20 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
             let flag_range = composition.host(HostBuffer::Prelude).unwrap()
                 .sub(core::mem::offset_of!(PreludeCopies, done) as u64, 4).unwrap();
-            let workers = unsafe { native.program_workers([Ok(CoherentFlag::after_prepare(flag_range, 0))]) }.unwrap();
+            let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))]) }.unwrap();
+            // Updating the per-Step tail preserves the activation's fixed flags.
+            let fixed = workers[0] as *const _;
+            let extended = unsafe { native.program_workers(1,
+                [Ok(CoherentFlag::after_prepare(flag_range, 7))]) }.unwrap();
+            assert_eq!(extended[0] as *const _, fixed);
+            assert_eq!(extended.len(), 2);
             let mut recording = storage.record(Some(relocations), workers);
             recording.wait_external(workers[0]).unwrap();
             let copy_port = recording.copy(host.virtual_address(), workspace.virtual_address(), 4, None).unwrap();
             let patch = CopyOperands { source: host.virtual_address(), destination: workspace.virtual_address(), bytes: 4 };
             let recorded = recording.finish_template().unwrap();
+            assert_eq!(&recorded.push_words[..6],
+                modelos_core::gpu::launch::acquire_words(flag_range.address(), 0, true));
             let passes = [modelos_core::model::graph::PassShape { id: 0, rows: 1, segments: 1 }];
             let shapes = [modelos_core::model::graph::ShapeClass { id: crate::flash::arch::EXECUTION_CLASS, passes: &passes }];
             let graph = composition.graph.with_shape_classes(&shapes);
@@ -360,7 +372,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 crate::flash::arch::EXECUTION_CLASS, 1, &recorded, &[copy_port], (0, shape)) }.unwrap();
             drop(lease);
             for value in [0, 1, 0] {
-                let workers = unsafe { native.program_workers([Ok(CoherentFlag::after_prepare(flag_range, value))]) }.unwrap();
+                let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, value))]) }.unwrap();
                 let lease = preparation.slots().reserve().unwrap();
                 let (storage, _) = unsafe { preparation.slot_recording_storage(&lease,
                     DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
@@ -371,7 +383,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                     modelos_core::gpu::launch::acquire_words(flag_range.address(), value, true));
                 drop(bound);
             }
-            let workers = unsafe { native.program_workers([Ok(CoherentFlag::after_prepare(flag_range, 0))]) }.unwrap();
+            let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))]) }.unwrap();
             let lease = preparation.slots().reserve().unwrap();
             let (storage, _) = unsafe { preparation.slot_recording_storage(&lease,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },

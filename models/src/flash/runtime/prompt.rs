@@ -385,19 +385,16 @@ impl<'a> FlashSlot<'a> {
         commands.value = context.value;
         commands.initialize_context = context.initialize_context;
         let model = self.model;
-        let layers = if matches!(round.phase, Phase::Body | Phase::Prompt) { model.experts().layers() as usize } else { 0 };
+        let layers = model.experts().layers() as usize;
         let roles = model.live().roles;
         let operands = round.operands;
-        let flags = (0..layers).flat_map(|layer| [roles.seq.va, roles.flag_a.va, roles.flag.va]
-            .map(move |va| retained_range(operands, va, 4).map(|range|
-                unsafe { CoherentFlag::after_prepare(range, layer as u32 + 1) })));
         let captured_waits = round.captured.map(|i| model.image().graphs.get(i)).transpose()?;
         let captured_flags = (0..captured_waits.as_ref().map_or(0, |graph| graph.waits())).map(|i| {
             let wait = captured_waits.as_ref().unwrap().wait(i).map_err(|_| modelos_core::gpu::Error::Invalid)?;
             Ok(unsafe { CoherentFlag::after_prepare(retained_range(operands, wait.flag, 4)?, wait.value) })
         });
         let workers = unsafe {
-            frame.program_workers(flags.chain(core::iter::once(Ok(copied))).chain(captured_flags))
+            frame.program_workers(3 * layers, core::iter::once(Ok(copied)).chain(captured_flags))
         }?;
         let copied = Some(workers[3 * layers]);
         let cached = unsafe { preparation.cached((pass, shape)) };

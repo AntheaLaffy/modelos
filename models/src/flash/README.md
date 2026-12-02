@@ -162,6 +162,8 @@ separate state banks; a new prompt selects an unoccupied bank.
 Flash operations record into the shared Sequence and seal their relocation
 manifest with finish_template. The common binder patches worker and COPY
 flags from the charged frame on every binding, including cached replays.
+Activation binds the frame's fixed layer flags and references once;
+subsequent Steps update only the prelude and captured dependency tail.
 Recording parts use one bank-group slice, including a single bank at row zero, and carry shape and
 operand views; runtime Work stays with the owner. E-9 and native
 MTP stage only kernel row records, without a second retained Work copy.

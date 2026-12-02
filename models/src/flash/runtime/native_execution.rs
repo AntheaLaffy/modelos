@@ -374,12 +374,13 @@ impl<'a> NativeExecutionFrame<'a> {
     /// # Safety
     /// The preceding Step and all its worker flag readers have drained. The
     /// charged frame remains pinned through recording, binding and retirement.
+    /// Flags before `start` were initialized in this activation and retain their Mappings.
     pub(super) unsafe fn program_workers(
-        &self, flags: impl IntoIterator<Item = gpu::Result<gpu::program::CoherentFlag<'a>>>,
+        &self, start: usize, flags: impl IntoIterator<Item = gpu::Result<gpu::program::CoherentFlag<'a>>>,
     ) -> Result<&'a [&'a gpu::program::CoherentFlag<'a>]> {
         let flags_ptr = self.cpu(self.layout.workers[0]).as_mut_ptr().cast::<gpu::program::CoherentFlag<'a>>();
         let refs = self.cpu(self.layout.workers[1]).as_mut_ptr().cast::<&gpu::program::CoherentFlag<'a>>();
-        let mut count = 0;
+        let mut count = start;
         for flag in flags {
             flags_ptr.add(count).write(flag.map_err(retention_error)?);
             refs.add(count).write(&*flags_ptr.add(count));
@@ -415,38 +416,42 @@ impl<'a> NativeExecutionFrame<'a> {
         filled: u32,
         entries: &[u32],
     ) -> Result<()> {
-        let Some(layout) = self.layout.ports else {
-            return Ok(());
-        };
-        if !model.native_live.get().is_null() || filled as usize > entries.len() {
-            return Err(Error::State);
+        if let Some(layout) = self.layout.ports {
+            if !model.native_live.get().is_null() || filled as usize > entries.len() {
+                return Err(Error::State);
+            }
+            let ports = layout.initialize_with(
+                self.cpu(self.layout.ports_host),
+                self.host.sub(self.layout.ports_host.offset, self.layout.ports_host.bytes)?,
+                |_, _| Ok(-1),
+            )?;
+            let residency = ports.residency();
+            let table = core::slice::from_raw_parts_mut(
+                ports
+                    .host(crate::flash::Role {
+                        va: residency.va,
+                        bytes: residency.bytes,
+                    })?
+                    .cast::<i32>(),
+                residency.bytes as usize / 4,
+            );
+            for (slot, &entry) in entries.iter().take(filled as usize).enumerate() {
+                *table.get_mut(entry as usize).ok_or(Error::Invalid)? = slot as i32;
+            }
+            let original = model.live();
+            let plan = ports.plan(
+                cache,
+                composition.stream_ring(0)?,
+                original.plan.pcie_mode,
+                original.plan.pcie_num,
+            )?;
+            model.bind_native_live(ports.bind_live(original, plan)?);
         }
-        let ports = layout.initialize_with(
-            self.cpu(self.layout.ports_host),
-            self.host.sub(self.layout.ports_host.offset, self.layout.ports_host.bytes)?,
-            |_, _| Ok(-1),
-        )?;
-        let residency = ports.residency();
-        let table = core::slice::from_raw_parts_mut(
-            ports
-                .host(crate::flash::Role {
-                    va: residency.va,
-                    bytes: residency.bytes,
-                })?
-                .cast::<i32>(),
-            residency.bytes as usize / 4,
-        );
-        for (slot, &entry) in entries.iter().take(filled as usize).enumerate() {
-            *table.get_mut(entry as usize).ok_or(Error::Invalid)? = slot as i32;
-        }
-        let original = model.live();
-        let plan = ports.plan(
-            cache,
-            composition.stream_ring(0)?,
-            original.plan.pcie_mode,
-            original.plan.pcie_num,
-        )?;
-        model.bind_native_live(ports.bind_live(original, plan)?);
+        let roles = model.live().roles;
+        self.program_workers(0, (0..model.experts().layers()).flat_map(|layer|
+            [roles.seq.va, roles.flag_a.va, roles.flag.va].map(move |va|
+                modelos_core::image::retained_range(composition.operand_mappings(), va, 4)
+                    .map(|range| gpu::program::CoherentFlag::after_prepare(range, layer + 1)))))?;
         Ok(())
     }
     /// Keep completed adaptive assignments in the context's EXISTING cache

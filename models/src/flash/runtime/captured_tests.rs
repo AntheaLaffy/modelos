@@ -102,7 +102,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
             let shapes = [modelos_core::model::graph::ShapeClass { id: crate::flash::arch::EXECUTION_CLASS, passes: &passes }];
             let graph = graph.with_shape_classes(&shapes);
             let template = model.image().graphs.get(index).unwrap();
-            let workers = unsafe { frame.program_workers((0..template.waits()).map(|i| {
+            let workers = unsafe { frame.program_workers(0, (0..template.waits()).map(|i| {
                 let wait = template.wait(i).unwrap();
                 Ok(gpu::program::CoherentFlag::after_prepare(
                     modelos_core::image::retained_range(&mappings, wait.flag, 4).unwrap(), wait.value))
