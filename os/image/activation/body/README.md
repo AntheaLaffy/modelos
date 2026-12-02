@@ -21,6 +21,8 @@ payload backing per owner pass. One next backing can be staged while the
 current disk Step is in flight. Loaded immutable objects stay in the same
 frame through GPU upload and users; no second reader or buffer cache is made.
 This does not yet overlap the later GPU upload with the body disk pipeline.
+The native piece count, RAM asks, reservation and read selection share one
+ordered projection of the header's weight, rotary and program extents.
 
 A retained Body exposes its exact failed RAM layout admission to the Engine.
 While a parked body is being reclaimed, accepted reads continue to be polled;

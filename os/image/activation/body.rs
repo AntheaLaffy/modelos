@@ -185,18 +185,12 @@ impl Body {
         }
     }
     unsafe fn prepare_native_parts(&mut self) -> Result<()> {
-        let header = self.header_of();
-        let loads = [
-            (NativePart::Weights, header.weights()),
-            (NativePart::Rotary, header.rotary()),
-            (NativePart::Programs, header.programs()),
-        ];
         // Only weights are opaque bytes. A chunk is bounded by the original
         // large-page leaf span, so a model never needs one enormous contiguous
         // RAM Object. Modules/rotary retain their existing complete CPU views.
-        self.count = loads.iter().try_fold(0usize, |n, (kind, source)| {
-            n.checked_add(StagingRanges::new(*kind, *source)?.len()?)
-                .ok_or(Error::Capacity)
+        self.count = Self::native_pieces(self.header_of()).try_fold(0usize, |n, piece| {
+            piece?;
+            n.checked_add(1).ok_or(Error::Capacity)
         })?;
         let layout = self.metadata_layout()?;
         match self.prepare_metadata(&layout) {
@@ -250,10 +244,8 @@ impl Body {
             asks,
         )
     }
-    /// Exactly the original ordered staging requests, shared by reservation
-    /// and the retained queue's room check. Each MemoryRegion<CoherentRam> needs one aligned
-    /// extent, unlike a KV whose backing may split.
-    fn native_staging_asks(header: NativeHeader) -> impl Iterator<Item = Result<(u64, u64)>> {
+    /// The same ordered source pieces size admission and select each read.
+    fn native_pieces(header: NativeHeader) -> impl Iterator<Item = Result<(NativePart, FileRange)>> {
         [
             (NativePart::Weights, header.weights()),
             (NativePart::Rotary, header.rotary()),
@@ -269,9 +261,15 @@ impl Body {
                 .unwrap_or(1);
             (0..count).map(move |index| {
                 let range = ranges.as_ref().map_err(|e| *e)?.get(index)?;
-                let (_, _, bytes, alignment) = Self::staging(range);
-                Ok((bytes, alignment))
+                Ok((kind, range))
             })
+        })
+    }
+    /// Each staging piece needs one aligned extent, unlike a split KV.
+    fn native_staging_asks(header: NativeHeader) -> impl Iterator<Item = Result<(u64, u64)>> {
+        Self::native_pieces(header).map(|piece| {
+            let (_, _, bytes, alignment) = Self::staging(piece?.1);
+            Ok((bytes, alignment))
         })
     }
     pub(crate) fn staging_room_asks(&self) -> Result<alloc::vec::Vec<(Tier, crate::memory::Ask)>> {
@@ -340,22 +338,7 @@ impl Body {
     /// different record cannot mutate the Move borrowed by the current Step.
     unsafe fn prepare_native_read_impl(&mut self) -> Result<bool> {
         let index = self.prepared;
-        let mut piece = index;
-        let mut selected = None;
-        for (kind, whole) in [
-            (NativePart::Weights, self.header_of().weights()),
-            (NativePart::Rotary, self.header_of().rotary()),
-            (NativePart::Programs, self.header_of().programs()),
-        ] {
-            let ranges = StagingRanges::new(kind, whole)?;
-            let count = ranges.len()?;
-            if piece < count {
-                selected = Some((kind, ranges.get(piece)?));
-                break;
-            }
-            piece -= count;
-        }
-        let (kind, source) = selected.ok_or(Error::State)?;
+        let (kind, source) = Self::native_pieces(self.header_of()).nth(index).ok_or(Error::State)??;
         let logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
         let (leading, transfer, backing, alignment) = Self::staging(source);
         let demand = core::alloc::Layout::from_size_align(backing as usize, alignment as usize)
