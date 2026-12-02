@@ -244,13 +244,6 @@ impl Residency {
         }
         false
     }
-    /// Part `index`'s fenced mapping.
-    pub fn mapping(&self, index: usize) -> Result<&'static Mapping> {
-        if index >= self.mapped {
-            return Err(Error::State);
-        }
-        Ok(unsafe { *self.refs.add(index) })
-    }
     /// Every part's fenced mapping, in part order, once all are mapped.
     pub fn mappings(&self) -> Result<&'static [&'static Mapping]> {
         if let Some(error) = self.failed {
@@ -323,9 +316,6 @@ mod tests {
             .ok()
             .unwrap();
         assert_eq!((residency.count(), residency.progress()), (3, 0));
-        for i in 0..3 {
-            assert!(matches!(residency.mapping(i), Err(Error::State)));
-        }
         assert!(matches!(residency.mappings(), Err(Error::State)));
     }
 

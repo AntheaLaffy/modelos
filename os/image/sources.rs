@@ -59,9 +59,6 @@ impl<'a> Sources<'a> {
     pub fn capacity(&self) -> u64 {
         self.header.capacity
     }
-    pub fn logical_bytes(&self) -> u64 {
-        self.header.logical
-    }
     pub fn extent_count(&self) -> u32 {
         self.header.extents
     }
@@ -152,7 +149,6 @@ mod tests {
         let raw = good();
         let sources = Sources::parse(&raw).unwrap();
         assert_eq!(sources.capacity(), 8192);
-        assert_eq!(sources.logical_bytes(), 4096);
         assert_eq!((sources.extent_count(), sources.object_count()), (1, 2));
         let mut key = [0u8; 16];
         key[0] = 2;

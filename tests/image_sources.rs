@@ -101,11 +101,10 @@ fn catalogue_find_and_existing_queue_translate_fragmented_logical_read() {
     assert_eq!(
         (
             sources.capacity(),
-            sources.logical_bytes(),
             sources.extent_count(),
             sources.object_count()
         ),
-        (65536, 8192, 2, 2)
+        (65536, 2, 2)
     );
     let first = sources.object(0).unwrap();
     assert_eq!(sources.find(&first.key).unwrap(), Some(first));
