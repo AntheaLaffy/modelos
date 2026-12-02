@@ -127,19 +127,6 @@ pub(crate) struct Owner {
     events_refused: bool,
 }
 
-/// A wake's measured time, from `began` to ready, is what waking this
-/// Instance again costs, and it opens the window its demand is counted over
-/// (`policy::budget::value`).
-fn activation_ready(began: &mut Option<u64>, instance: u64) {
-    let Some(began) = began.take() else { return };
-    unsafe {
-        let now = envelope::role_now_ns();
-        if let Ok(registered) = crate::engine::owner::registry::get(instance) {
-            registered.observe_wake(now.saturating_sub(began), now);
-        }
-    }
-}
-
 /// The tier a native activation's KV is reserved in first: RAM when its
 /// Instance's VRAM share (`registry::vram_share`, design.md 6, quote 186),
 /// less what the activation already holds in VRAM, cannot hold it.
@@ -171,31 +158,6 @@ fn pending_cold_state(
         Err(error) => Err(error),
     }
 }
-
-/// A cold Image has no live KV to copy. Pending aggregate demand may prefer
-/// a larger initial pool, but that is optional: refusing that larger backing
-/// must not block reconstruction of its already retained capacity. Otherwise
-/// the one pipeline can park every neighbour for an oversized queued pool.
-/// The normal live growth/admission path still serves the queued demand.
-enum ColdState<T> {
-    Original,
-    Expanded(T),
-}
-fn reserve_cold_state<T>(
-    previous: u32,
-    pending: u64,
-    query: impl FnOnce(u32) -> crate::Result<crate::model::StateLayout>,
-    reserve: impl FnOnce(crate::model::StateLayout) -> crate::Result<Option<T>>,
-) -> crate::Result<ColdState<T>> {
-    let Some(layout) = pending_cold_state(previous, pending, query)? else {
-        return Ok(ColdState::Original);
-    };
-    match reserve(layout)? {
-        Some(state) => Ok(ColdState::Expanded(state)),
-        None => Ok(ColdState::Original),
-    }
-}
-
 
 /// Ask the other Instances for `tier` on `asker`'s behalf; when nothing is
 /// reclaimable the activation waits at `site` for room to appear.
@@ -1805,28 +1767,29 @@ impl Owner {
                     let pending = crate::engine::owner::registry::get(code.instance())
                         .map(|instance| instance.pending_state_tokens())
                         .unwrap_or(0);
+                    // A cold Image has no live KV to copy: the larger initial pool
+                    // pending demand prefers is optional, and refusing it keeps the
+                    // retained capacity (`pending_cold_state`).
                     let reservation = code.model().and_then(|model| {
-                        reserve_cold_state(
+                        pending_cold_state(
                             self.restore_tokens,
                             pending,
                             |tokens| image::activation::resources::KvLayout::backed(model, tokens),
-                            |state| {
-                                let layout =
-                                    image::activation::resources::KvLayout::over(model, state)?;
-                                let first = native_kv_tier(code, layout);
-                                image::activation::resources::Resources::reserve_state_layout_in(
-                                    layout,
-                                    first,
-                                )
-                            },
-                        )
+                        )?
+                        .map_or(Ok(None), |state| {
+                            let layout = image::activation::resources::KvLayout::over(model, state)?;
+                            let first = native_kv_tier(code, layout);
+                            image::activation::resources::Resources::reserve_state_layout_in(
+                                layout, first,
+                            )
+                        })
                     });
                     match reservation {
-                        Ok(ColdState::Expanded(state)) => {
+                        Ok(Some(state)) => {
                             self.restore_tokens = state.tokens();
                             self.restore_growth = Some(state);
                         }
-                        Ok(ColdState::Original) => {
+                        Ok(None) => {
                             // Keep the parked capacity and continue below. No
                             // channel, original state or waiting Request was
                             // surrendered to the declined optional growth.
@@ -2115,7 +2078,15 @@ impl Owner {
         envelope::role_hex(a.compute_units() as u64);
         puts(c"; model_execution_pending\n");
         // The boot ends here: the owner loop serves what this pass bound.
-        activation_ready(&mut self.began, instance);
+        // A wake's measured time, from `began` to ready, is what waking this
+        // Instance again costs, and it opens the window its demand is counted
+        // over (`policy::budget::value`).
+        if let Some(began) = self.began.take() {
+            let now = envelope::role_now_ns();
+            if let Ok(registered) = crate::engine::owner::registry::get(instance) {
+                registered.observe_wake(now.saturating_sub(began), now);
+            }
+        }
         self.boot.serving = true;
         if let Err(code) = self.continue_images() {
             self.native_catalogue_done = true;
