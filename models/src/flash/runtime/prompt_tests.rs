@@ -344,7 +344,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let flag_range = composition.host(HostBuffer::Prelude).unwrap()
                 .sub(core::mem::offset_of!(PreludeCopies, done) as u64, 4).unwrap();
             let workers = unsafe { native.program_workers([Ok(CoherentFlag::after_prepare(flag_range, 0))]) }.unwrap();
-            let mut recording = storage.record(Some(relocations), workers).unwrap();
+            let mut recording = storage.record(Some(relocations), workers);
             recording.wait_external(workers[0]).unwrap();
             let copy_port = recording.copy(host.virtual_address(), workspace.virtual_address(), 4, None).unwrap();
             let patch = CopyOperands { source: host.virtual_address(), destination: workspace.virtual_address(), bytes: 4 };
@@ -413,7 +413,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 let local = LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 };
                 {
                     let mut sequence = Sequence::new(&mut descriptors, 0, &mut push,
-                        &windows, &local, 0, 1, false).unwrap();
+                        &windows, &local, 0, 1, false);
                     sequence.wait_external(&flag).unwrap();
                 }
                 assert_eq!(push, modelos_core::gpu::launch::acquire_words(

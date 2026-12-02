@@ -42,12 +42,12 @@ impl RelocationSite {
         addresses: SlotAddresses,
         (windows, local): (&DriverWindows, &LocalStorage),
         workers: &[&CoherentFlag<'_>],
-        emit: impl FnOnce(usize, &[u32]) -> Result<()>,
+        emit: impl FnOnce(usize, &[u32]),
     ) -> Result<()> {
         match self {
             Self::Root { words, descriptor, initialize } => {
                 let qmd = addresses.descriptor(descriptor);
-                emit_root(qmd, initialize.then_some((windows, local)), |root| emit(words, root))
+                emit_root(qmd, initialize.then_some((windows, local)), |root| emit(words, root))?
             }
             Self::Acquire { words, value } => {
                 emit(words, &launch::acquire_words(addresses.signal, value, false))
@@ -62,8 +62,9 @@ impl RelocationSite {
             Self::Report { words, end } => {
                 emit(words, &dma::semaphore(addresses.report(end), 0, true))
             }
-            _ => Err(Error::Invalid),
+            _ => return Err(Error::Invalid),
         }
+        Ok(())
     }
 }
 
@@ -325,7 +326,6 @@ pub(super) fn apply(
             command => command.push_command(
                 new, (&source.layout.windows, &source.layout.local), workers, |at, words| {
                     target.push_words[at..at + words.len()].copy_from_slice(words);
-                    Ok(())
                 },
             )?,
         }

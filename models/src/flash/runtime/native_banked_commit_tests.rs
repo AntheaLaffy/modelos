@@ -505,7 +505,7 @@ pub(super) fn exercise(
             let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&frame_slot, template.windows, template.local) }.unwrap();
             commands.value = template.value;
             commands.initialize_context = template.initialize_context;
-            let mut sequence = commands.record(Some(relocations), &[]).unwrap();
+            let mut sequence = commands.record(Some(relocations), &[]);
             model.compile_graph(&[crate::flash::vocabulary::Part {
                         banks: groups,
                         rows: 3,
@@ -637,7 +637,7 @@ pub(super) fn exercise(
                 let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                 commands.value = template.value;
                 commands.initialize_context = template.initialize_context;
-                let mut sequence = commands.record(Some(relocations), &[]).unwrap();
+                let mut sequence = commands.record(Some(relocations), &[]);
             model.compile_graph(&[v::Part {
                     banks: short_groups, rows: 2,
                     graph, layers: 0..g.layers, segments, arena,

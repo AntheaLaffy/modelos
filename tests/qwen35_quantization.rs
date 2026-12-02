@@ -384,8 +384,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
         signal.virtual_address(),
         91,
         true,
-    )
-    .unwrap();
+    );
     let mut tensors = Vec::new();
     for (i, c) in cases.iter().enumerate() {
         let mut bank = vec![0; bank_bytes];

@@ -116,7 +116,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
                 let (installed, storage) = if replay {
                     (unsafe { preparation.cached((0, shape)) }.unwrap(), storage)
                 } else {
-                    let mut sequence = storage.record(Some(relocations), workers).unwrap();
+                    let mut sequence = storage.record(Some(relocations), workers);
                     model.compile_graph(&[], &[], None, registry, &mut sequence,
                         &mappings, None, Some((index, &window))).unwrap();
                     let compiled = sequence.finish_template().unwrap();

@@ -271,7 +271,7 @@ pub fn record<'a>(
     use modelos_core::gpu::program::RelocationSlot;
     let held = storage.as_mut().unwrap();
     let mut sites = vec![core::mem::MaybeUninit::uninit(); held.descriptor_bytes.len()/256 + held.push_words.len()/6 + 1024];
-    let mut sequence = held.record(Some(RelocationSlot::initialize(&mut sites)), workers)?;
+    let mut sequence = held.record(Some(RelocationSlot::initialize(&mut sites)), workers);
     let copies = emit(&mut sequence)?;
     let recorded = sequence.finish_template()?;
     assert!(!recorded.relocations.is_empty());

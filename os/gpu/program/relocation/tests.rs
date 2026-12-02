@@ -94,14 +94,13 @@ fn only_the_launch_and_semaphore_commands_are_pushed_directly() {
     RelocationSite::Release { words: 7, value: 9 }
         .push_command(SLOT, windows, &flags, |at, words| {
             got = Some((at, words.to_vec()));
-            Ok(())
         })
         .unwrap();
     let (at, words) = got.unwrap();
     assert_eq!(at, 7);
     assert_eq!(words, dma::semaphore(SLOT.signal, 9, false));
     let patched = RelocationSite::Argument { parameter: 0, port: 0, offset: 0 };
-    assert!(patched.push_command(SLOT, windows, &flags, |_, _| Ok(())).is_err());
+    assert!(patched.push_command(SLOT, windows, &flags, |_, _| {}).is_err());
     let missing = RelocationSite::WorkerAcquire { words: 0, port: 3 };
-    assert!(missing.push_command(SLOT, windows, &flags, |_, _| Ok(())).is_err());
+    assert!(missing.push_command(SLOT, windows, &flags, |_, _| {}).is_err());
 }

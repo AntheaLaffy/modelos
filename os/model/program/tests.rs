@@ -163,8 +163,8 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
     let mut recorder = Sequence::new(
         &mut descriptors, areas.descriptors.address(), &mut push, &windows, &local,
         areas.signal.address(), 91, false,
-    ).unwrap().with_relocations(RelocationSlot::initialize(&mut sites), &[]).unwrap();
-    recorder.upload_descriptors(areas.descriptor_source.unwrap().address()).unwrap();
+    ).with_relocations(RelocationSlot::initialize(&mut sites), &[]);
+    recorder.upload_descriptors(areas.descriptor_source.unwrap().address());
     let input = recorder.copy(areas.rows.address(), areas.descriptors.address() + 4096, 64, None).unwrap();
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank { address: 64, bytes: 0x390 };
@@ -278,9 +278,7 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
         &mut source.0, original.descriptors.address(), &mut source_push,
         &windows, &local, original.signal.address(), 91, false,
     )
-    .unwrap()
-    .with_relocations(RelocationSlot::initialize(&mut sites), &[])
-    .unwrap();
+    .with_relocations(RelocationSlot::initialize(&mut sites), &[]);
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank { address: 64, bytes: 0x390 };
     let kernel = Prepared {

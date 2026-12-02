@@ -304,7 +304,6 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 91,
                 true,
             )
-            .unwrap()
         });
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         let mut copies = Vec::new();

@@ -393,7 +393,6 @@ fn exercise(record: bool, whole: bool) {
                 91,
                 true,
             )
-            .unwrap()
         });
         let (mut ops, mut copies, mut resets) = (Vec::new(), 0, 0);
         recipe

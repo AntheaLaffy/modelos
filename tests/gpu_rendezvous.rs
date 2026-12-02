@@ -81,8 +81,7 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
         0x60000a000,
         91,
         true,
-    )
-    .unwrap();
+    );
     seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     seq.publish(&h).unwrap();
@@ -163,8 +162,7 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
         0x60000a000,
         91,
         true,
-    )
-    .unwrap();
+    );
     seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     seq.copy(0x600020000, 0x600030000, 4096, Some(&flag))
@@ -202,8 +200,7 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
             0x60000a000,
             91,
             false,
-        )
-        .unwrap();
+        );
         seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
             .unwrap();
         match case {
@@ -248,9 +245,8 @@ fn resident_descriptors_publish_before_one_dependent_root() {
         0x60000a000,
         91,
         true,
-    )
-    .unwrap();
-    seq.upload_descriptors(0x400000000).unwrap();
+    );
+    seq.upload_descriptors(0x400000000);
     for _ in 0..2 {
         seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
             .unwrap();
@@ -330,8 +326,8 @@ fn program_storage_charges_timing_and_descriptor_upload_words() {
     );
     assert_eq!(storage.ranges().count(), 5);
     let reports = storage.timing.unwrap().range().address();
-    let mut sequence = storage.record(None, &[]).unwrap();
-    sequence.time_interval(reports).unwrap();
+    let mut sequence = storage.record(None, &[]);
+    sequence.time_interval(reports);
     sequence.kernel(&entry(), &[0; 0x388], &[0; 8], [1; 3], [256, 1, 1], 0, None).unwrap();
     let done = sequence.finish().unwrap();
     assert_eq!((done.roots, done.copies), (1, 1));
@@ -375,9 +371,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
         91,
         true,
     )
-    .unwrap()
-    .with_relocations(RelocationSlot::initialize(&mut sites), &[])
-    .unwrap();
+    .with_relocations(RelocationSlot::initialize(&mut sites), &[]);
     let slot = seq.copy(0x400000000, 0x700000000, 4096, None).unwrap();
     seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
@@ -461,9 +455,8 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
         signal,
         91,
         false,
-    )
-    .unwrap();
-    seq.time_interval(reports).unwrap();
+    );
+    seq.time_interval(reports);
     seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     let done = seq.finish().unwrap();
@@ -529,8 +522,7 @@ fn original_cutlass_entry_keeps_all_eight_named_barriers_in_the_sequence() {
         0x60000a000,
         91,
         true,
-    )
-    .unwrap();
+    );
     // The original entry's production geometry; zero argument bytes are only
     // unpublished host input here. No device launch or numerical claim.
     sequence

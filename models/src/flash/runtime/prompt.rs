@@ -492,7 +492,7 @@ impl<'a> FlashSlot<'a> {
             let plans = unsafe {
                 core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
             };
-            let mut sequence = commands.record(Some(relocations), workers).map_err(retention_error)?;
+            let mut sequence = commands.record(Some(relocations), workers);
             let compiled = if let Some(window) = round.window {
                 (|| {
                     let roles = self.model.live().roles;

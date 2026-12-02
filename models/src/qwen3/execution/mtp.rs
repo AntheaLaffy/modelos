@@ -480,7 +480,7 @@ impl<'a> Binding<'a> {
                 Some(preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)?)
             } else { None };
             let mut sequence = recording.as_mut().map(|(storage, relocations)|
-                storage.record(Some(&mut **relocations), &[]).map_err(invalid)).transpose()?;
+                storage.record(Some(&mut **relocations), &[]));
             let ports = core::slice::from_raw_parts_mut(copy_cpu.add(capacity).cast::<MaybeUninit<CopySlot>>(), capacity);
             if let Some(sequence) = sequence.as_mut() {
                 rounds.model.append_recipe(&target, self.compiler.registry, sequence,

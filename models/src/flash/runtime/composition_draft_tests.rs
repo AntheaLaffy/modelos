@@ -365,7 +365,7 @@ fn bound_e9_matches_fresh(
         };
         let mut commands = storage(areas, &mut descriptors, &mut push, &signal, windows, local);
         let mut source_sites = vec![core::mem::MaybeUninit::uninit(); 4096];
-        let mut sequence = commands.record(Some(RelocationSlot::initialize(&mut source_sites)), &[]).unwrap();
+        let mut sequence = commands.record(Some(RelocationSlot::initialize(&mut source_sites)), &[]);
         let ports = model.compile_graph(&[part(before)], &[], None, registry,
             &mut sequence, mappings, None, None).unwrap();
         let recorded = sequence.finish_template().unwrap();

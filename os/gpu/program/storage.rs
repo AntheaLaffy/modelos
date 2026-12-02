@@ -2,7 +2,7 @@
 //! Device Program staging borrowed from charged retained Mapping owners.
 //! No model facts, allocator, upload or submission loop.
 use super::{CoherentFlag, RelocationSlot, Sequence};
-use crate::gpu::{entry::DriverWindows, launch::LocalStorage, Result};
+use crate::gpu::{entry::DriverWindows, launch::LocalStorage};
 use crate::memory::state::transfer::MappedRange;
 use core::cell::UnsafeCell;
 /// All are slices of charged private storage supplied by the existing owner.
@@ -42,7 +42,7 @@ impl<'a> Storage<'a> {
         &'s mut self,
         relocations: Option<&'s mut [RelocationSlot]>,
         workers: &'s [&'s CoherentFlag<'s>],
-    ) -> Result<Sequence<'s>> {
+    ) -> Sequence<'s> {
         let mut sequence = Sequence::new(
             self.descriptor_bytes,
             self.descriptors.address(),
@@ -52,17 +52,16 @@ impl<'a> Storage<'a> {
             self.signal.address(),
             self.value,
             self.initialize_context,
-        )?;
+        );
         if let Some(relocations) = relocations {
-            sequence = sequence.with_relocations(relocations, workers)?;
+            sequence = sequence.with_relocations(relocations, workers);
         }
         if let Some(source) = self.descriptor_source {
-            sequence.upload_descriptors(source.address())?;
+            sequence.upload_descriptors(source.address());
         }
         if let Some(timing) = self.timing {
-            sequence.time_interval(timing.range().address())?;
+            sequence.time_interval(timing.range().address());
         }
-        Ok(sequence)
+        sequence
     }
-
 }

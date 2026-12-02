@@ -161,8 +161,7 @@ fn original_nvjet_calls_encode_through_the_common_sequence_with_fresh_cb0_bases(
         signal.virtual_address(),
         91,
         true,
-    )
-    .unwrap();
+    );
     for (i, c) in cases.iter().enumerate() {
         let mut bank = vec![0; 1536];
         // Only the fixture's upload, data and MMU visibility are EMULATED.

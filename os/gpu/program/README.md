@@ -11,6 +11,8 @@ borrows charged descriptors, commands and coherent release. Neither selects
 models or placement, allocates Objects, submits work, or polls devices.
 Dependencies are the original CUBIN ABI, entry/launch/DMA encoders and fenced
 Mapping owners. Model adapters own argument semantics and source admission.
+Recorder construction and storage, relocation, timing and descriptor-upload
+setup return values directly. Encoding and sealing retain their real errors.
 
 Use the existing `qwen_module_activation`, `qwen_native_program` and
 `flash_program` Cargo targets through `models/Cargo.toml`, with the canonical Cargo

@@ -187,8 +187,8 @@ impl<'a> Sequence<'a> {
         signal: u64,
         value: u32,
         initialize: bool,
-    ) -> Result<Self> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             stage,
             base,
             push,
@@ -211,7 +211,7 @@ impl<'a> Sequence<'a> {
             workers: &[],
             descriptor_upload: None,
             relocations: None,
-        })
+        }
     }
     /// Extend this recording with an operation that can fail outside the GPU
     /// encoder, such as resolving a later graph operand.
@@ -228,10 +228,10 @@ impl<'a> Sequence<'a> {
         mut self,
         slots: &'a mut [RelocationSlot],
         workers: &'a [&'a CoherentFlag<'a>],
-    ) -> Result<Self> {
+    ) -> Self {
         self.relocations = Some(RelocationTrace::new(slots));
         self.workers = workers;
-        Ok(self)
+        self
     }
 
     fn note_relocation(&mut self, site: RelocationSite) {
@@ -246,11 +246,8 @@ impl<'a> Sequence<'a> {
 
     /// Record timestamps around device execution. The publisher validates the
     /// retained 32-byte coherent range against every command/data alias.
-    pub fn time_interval(&mut self, address: u64) -> Result<()> {
-        self.append(|sequence| {
-            sequence.timing = Some(address);
-            Ok(())
-        })
+    pub fn time_interval(&mut self, address: u64) {
+        self.timing = Some(address);
     }
     fn start_timing(&mut self) -> Result<()> {
         if self.timing.is_some() && self.kernels == 0 {
@@ -266,14 +263,11 @@ impl<'a> Sequence<'a> {
     /// `source` is the actual coherent alias backing `stage`; `base` is its
     /// distinct device destination. The owner excludes physical aliases and
     /// retains both mappings until the final Step fence. No host post or wait.
-    pub fn upload_descriptors(&mut self, source: u64) -> Result<()> {
-        self.append(|sequence| {
-            let value = sequence.value();
-            sequence.words(&[0; CopySlot::WORDS])?;
-            sequence.descriptor_upload = Some((source, value));
-            sequence.copies = 1;
-            Ok(())
-        })
+    pub fn upload_descriptors(&mut self, source: u64) {
+        let value = self.value();
+        self.words(&[0; CopySlot::WORDS]);
+        self.descriptor_upload = Some((source, value));
+        self.copies = 1;
     }
     fn value(&mut self) -> u32 {
         loop {
@@ -284,11 +278,10 @@ impl<'a> Sequence<'a> {
             }
         }
     }
-    fn words(&mut self, words: &[u32]) -> Result<()> {
+    fn words(&mut self, words: &[u32]) {
         let end = self.words + words.len();
         self.push[self.words..end].copy_from_slice(words);
         self.words = end;
-        Ok(())
     }
     fn push_command(&mut self, site: RelocationSite) -> Result<()> {
         site.push_command(self.addresses(), (self.windows, self.local), self.workers, |_, words| {
@@ -503,7 +496,7 @@ impl<'a> Sequence<'a> {
         // join orders it against the publication before it, as the
         // capture's driver had it.
         self.flush(self.packets == 0)?;
-        self.words(words)?;
+        self.words(words);
         self.packets = self.packets + 1;
         self.kernels += 1;
         Ok(())
@@ -652,7 +645,7 @@ impl<'a> Sequence<'a> {
             let wait = launch::acquire_words(flag.range().address(), flag.value(), true);
             sequence.flush(true)?;
             let words = sequence.words;
-            sequence.words(&wait)?;
+            sequence.words(&wait);
             if let Some(port) = port {
                 sequence.note_relocation(RelocationSite::WorkerAcquire { words, port });
             }
@@ -840,12 +833,9 @@ struct Invocation {
             91,
             false,
         )
-        .unwrap()
-        .with_relocations(&mut trace, &[])
-        .unwrap();
+        .with_relocations(&mut trace, &[]);
         sequence
-            .upload_descriptors(source.virtual_address())
-            .unwrap();
+            .upload_descriptors(source.virtual_address());
         let copy = sequence.copy(0x420000000, 0x710000000, 4096, None).unwrap();
         sequence
             .kernel(
@@ -959,8 +949,8 @@ struct Invocation {
         let mut push = [0; 128];
         let mut sites = [RelocationSlot::EMPTY; 16];
         let mut sequence = Sequence::new(&mut stage.0, commands.virtual_address()+2048, &mut push,
-            &op.windows, &op.local, commands.virtual_address()+512, 91, false).unwrap()
-            .with_relocations(&mut sites, &workers).unwrap();
+            &op.windows, &op.local, commands.virtual_address()+512, 91, false)
+            .with_relocations(&mut sites, &workers);
         sequence.wait_external(&second).unwrap();
         sequence.wait_external(&reconstructed).unwrap();
         sequence.copy(0x420000000, 0x710000000, 4, None).unwrap();
@@ -1067,7 +1057,7 @@ struct Invocation {
             argument: [u8; 8],
             readback: MappedRange<'_>,
         ) -> (RecordedProgram<'a>, [CopySlot; 3]) {
-            let mut sequence = storage.record(Some(trace), workers).unwrap();
+            let mut sequence = storage.record(Some(trace), workers);
             let op = op();
             let prepared = prototype();
             let constant = [0; 0x380 + 1144];
@@ -1389,7 +1379,7 @@ struct Invocation {
         let packet = [0x200100adu32, 0x123, 0x2001006c, 0];
         let bytes: std::vec::Vec<_> = packet.iter().flat_map(|word| word.to_le_bytes()).collect();
         let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
-            &op.windows, &op.local, op.release_address, 91, false).unwrap();
+            &op.windows, &op.local, op.release_address, 91, false);
         sequence.import_captured(&bytes, &mut scratch, |words| {
             words[1] = 0x456;
             Ok(())
@@ -1401,7 +1391,7 @@ struct Invocation {
         assert_eq!(&push[16..20], &[packet[0], 0x456, packet[2], packet[3]]);
         for malformed in [&bytes[..3], &bytes[..]] {
             let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
-                &op.windows, &op.local, op.release_address, 91, false).unwrap();
+                &op.windows, &op.local, op.release_address, 91, false);
             let result = sequence.import_captured(malformed, &mut scratch, |_| Err(Error::Unsupported));
             assert!(result.is_err());
             assert_eq!(sequence.finish(), Err(Error::Invalid));
@@ -1422,8 +1412,8 @@ struct Invocation {
         let mut scratch = [0; 103];
         let mut sites = [RelocationSlot::EMPTY; 16];
         let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
-            &op.windows, &op.local, op.release_address, 91, false).unwrap()
-            .with_relocations(&mut sites, &[]).unwrap();
+            &op.windows, &op.local, op.release_address, 91, false)
+            .with_relocations(&mut sites, &[]);
         sequence.import_captured(&bytes, &mut scratch, |_| Ok(())).unwrap();
         assert!(matches!(sequence.finish_template(), Err(Error::Unsupported)));
         assert_eq!(scratch[100], 0x5000000);
@@ -1460,8 +1450,7 @@ struct Invocation {
             op.release_address,
             91,
             true,
-        )
-        .unwrap();
+        );
         sequence.captured(&original, None, None).unwrap();
         // The architecture's private recording scratch may immediately change.
         let mut constants = [0xa5; 2048];
@@ -1521,8 +1510,7 @@ struct Invocation {
             op.release_address,
             91,
             true,
-        )
-        .unwrap();
+        );
         sequence
             .kernel(
                 &p,
@@ -1573,8 +1561,7 @@ struct Invocation {
             op.release_address,
             1,
             true,
-        )
-        .unwrap();
+        );
         seq.kernel(
             &p,
             &template,
