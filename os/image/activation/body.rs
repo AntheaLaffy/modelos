@@ -4,6 +4,7 @@
 //! a graph directory names bank aliases and whether staging is retained. One bounded transfer lifecycle reads every projected record.
 use super::Parts;
 use crate::{
+    disk::weights::{Plan, SourceDisk, WeightReader},
     engine::{Device, Node, Op, Status, Step},
     image::{
         loading::{ImageLoads, LoadBank, LoadSource, StagingRanges, BANK_ALIGN, BANK_GAP},
@@ -856,12 +857,6 @@ impl crate::memory::tier::resident::SlotReads for Fill<'_> {
         self.reader.read(self.step, self.disk, source, to, tag)
     }
 }
-
-/// The source disk and the weight reader over it, and the pad a load plans
-/// with: all four are `os`'s, re-exported where this module's users look.
-pub use crate::disk::weights::{
-    Plan, SourceDisk, WeightReader,
-};
 
 /// Zero bytes one owner pass may write. Chosen so a pass costs about what a
 /// 4 MiB disk slice does at the measured rate (63 us of writes at ~16 GB/s of

@@ -24,7 +24,7 @@ pub use engine::objects::{
 };
 pub use engine::{policy, step, training, worker};
 pub use gpu::channel::Channel;
-pub use image::activation::body::WeightReader;
+pub use disk::weights::WeightReader;
 pub use image::{Directory, Program};
 pub use resources::Device;
 pub use resources::{execution::{Error, Result}, Work};
