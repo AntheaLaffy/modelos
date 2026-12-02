@@ -194,10 +194,14 @@ fn drive_observe<'a>(
                 gpu.poll_batch(&mut out),
                 Err(Error::Engine)
             );
-            assert!(out.iter().all(|&t| t == u32::MAX));
+            // Failed readback may fill scratch with a valid prefix, but no
+            // invalid device token or consumed Version is published.
+            assert!(out.iter().enumerate().all(|(i, &t)| t == u32::MAX || t == 17 + i as u32));
+            assert_eq!(out[round.work.len() - 1], u32::MAX);
             for (w, v) in round.work.iter().zip(&initial) {
                 assert_eq!(gpu.model().unwrap().version(*w).unwrap(), *v);
             }
+            out.fill(u32::MAX);
         } else {
             assert_eq!(gpu.poll_batch(&mut out), Ok(true));
             if hidden {

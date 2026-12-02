@@ -27,20 +27,28 @@ mod native_inputs;
 pub use native_inputs::NativeInputs;
 mod native_rounds;
 pub use native_rounds::NativeRounds;
-fn validate_cells(cells: &[UnsafeCell<i64>], vocab: u32) -> Result<()> {
-    for cell in cells {
+// Read the fenced device result into caller scratch before publishing state.
+fn read_cells(cells: &[UnsafeCell<i64>], out: &mut [u32], vocab: u32) -> Result<()> {
+    for (index, cell) in cells.iter().enumerate() {
         let value = unsafe { core::ptr::read_volatile(cell.get()) };
         if value < 0 || value >= i64::from(vocab) {
             return Err(Error::Engine);
         }
+        out[index] = value as u32;
     }
     Ok(())
 }
-// Whole-batch validate already succeeded before Commit. The unsafe frame
-// contract excludes any other writer until this accepted Step retires.
-fn read_cells(cells: &[UnsafeCell<i64>], out: &mut [u32]) {
-    for (value, cell) in out.iter_mut().zip(cells) {
-        *value = unsafe { core::ptr::read_volatile(cell.get()) } as u32;
+
+#[cfg(test)]
+#[test]
+fn fenced_readback_checks_device_tokens_before_narrowing() {
+    let cells = [UnsafeCell::new(0), UnsafeCell::new(999)];
+    let mut out = [u32::MAX; 2];
+    assert_eq!(read_cells(&cells, &mut out, 1000), Ok(()));
+    assert_eq!(out, [0, 999]);
+    for invalid in [-1, 1000, i64::MAX] {
+        unsafe { *cells[1].get() = invalid };
+        assert_eq!(read_cells(&cells, &mut out, 1000), Err(Error::Engine));
     }
 }
 

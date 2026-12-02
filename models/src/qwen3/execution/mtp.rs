@@ -3,7 +3,7 @@
 use crate::qwen;
 use super::{
     preparation::Geometry,
-    read_cells, validate_cells, Binding, RetainedRound,
+    read_cells, Binding, RetainedRound,
 };
 use crate::{
     qwen3::{native::metadata::KvAssignment, program::InputUpload},
@@ -189,8 +189,7 @@ impl<'a> Flight<'a> {
     fn samples(&self, bank: usize, count: usize) -> Result<[u32; ROWS]> {
         let mut samples = [0; ROWS];
         let cells = &self.output[bank * ROWS..bank * ROWS + count];
-        validate_cells(cells, self.rounds.model.schema().facts().vocab)?;
-        read_cells(cells, &mut samples[..count]);
+        read_cells(cells, &mut samples[..count], self.rounds.model.schema().facts().vocab)?;
         Ok(samples)
     }
     fn collect(&mut self) -> Result<()> {

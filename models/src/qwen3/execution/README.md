@@ -14,6 +14,10 @@ Changing shape/phase discards the encoding. Each Step validates current Work,
 owns its KV writers and drains before canonical Commit/readback; cancellation
 aborts publication. There is no second scheduler or execution loop.
 
+After the device fence, sampled tokens are read and validated once into the
+caller's output scratch. The entire batch must pass before Commit; the owner
+publishes scratch only after retirement succeeds. MTP uses the same readback.
+
 NativeAcceptance charges VRAM descriptors and a separate coherent CPU source
 through Memory/Space. One CAB5 prefix and device acquire restore descriptors
 before the dependent compute root; GPU descriptor immutability is not assumed.

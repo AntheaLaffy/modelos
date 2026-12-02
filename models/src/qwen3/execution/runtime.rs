@@ -2,7 +2,7 @@
 //! Qwen implementation of the OS runtime port in caller-retained storage.
 //! The binding owns the original device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
-use super::{read_cells, validate_cells, Binding, RetainedRound};
+use super::{read_cells, Binding, RetainedRound};
 use modelos_core::{
     engine::policy::{
         batch::{PassDemand, PassLimit, ReadyRequest, TokenBudget},
@@ -275,8 +275,9 @@ impl<'a> Runtime<'a> for Binding<'a> {
         let validation = if !publish {
             Err(Error::State)
         } else if sampled {
-            validate_cells(output, self.compiler.model.facts().vocab)
+            read_cells(output, out, self.compiler.model.facts().vocab)
         } else {
+            out.fill(0);
             Ok(())
         };
         // GDN mutates its committed row in place. Append-only KV abort cannot
@@ -307,17 +308,10 @@ impl<'a> Runtime<'a> for Binding<'a> {
             }
             return Err(error);
         }
-        let result = validation.map(|()| {
-            if sampled {
-                read_cells(output, out);
-            } else {
-                out.fill(0);
-            }
-        });
         self.device.as_mut().unwrap().clear_prepared()?;
         self.retained = None;
         unsafe { self.compiler.inputs.clear_assignments() };
-        result
+        validation
     }
     unsafe fn restore(
         &mut self,
