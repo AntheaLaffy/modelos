@@ -2,6 +2,7 @@
 
 The `Engine` implementation a registered Instance drives: one serialized port
 per Instance over the runtime registry, with no second owner loop.
+Image bounds stay on the Instance; Gpu keeps only the layout key used by prefixes.
 
 ## What it is
 

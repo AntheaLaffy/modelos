@@ -399,7 +399,6 @@ pub struct Gpu<'a> {
     wait_since: u64,
     /// What the model's disk fills had counted when the Step posted.
     fill_base: (u64, u64),
-    pub(crate) bounds: Option<crate::Envelope>,
     pub(crate) image_key: u64,
     task: Option<ProgramStep<'a>>,
     spare: Storage<'a>,
@@ -428,7 +427,6 @@ impl<'a> Gpu<'a> {
             wait_ns: 0,
             wait_since: 0,
             fill_base: (0, 0),
-            bounds: None,
             image_key: 0,
             task: None,
             spare: Storage { nodes: Vec::new(), states: Vec::new() },

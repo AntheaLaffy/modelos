@@ -7,7 +7,6 @@ impl Gpu<'_> {
 
     pub fn load(&mut self, image: &Image) -> Result<()> {
         self.image_key = image.identity().layout;
-        self.bounds = Some(image.bounds());
         Ok(())
     }
     pub fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
@@ -129,7 +128,6 @@ impl Gpu<'_> {
         self.prefix.invalidate()?;
         self.release_model()?;
         self.image_key = 0;
-        self.bounds = None;
         Ok(())
     }
 }
