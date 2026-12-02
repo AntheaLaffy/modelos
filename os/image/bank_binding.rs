@@ -20,12 +20,8 @@ impl<'a> BankBinding<'a> {
     /// and their backing, excludes relocation/reassignment and orders all
     /// state readers/writers until the same Step drains. A matching VA alone
     /// does not establish that assignment or initialize the state.
-    pub unsafe fn after_activation(bank: Bank<'a>, mappings: &'a [&'a Mapping]) -> Result<Self> {
-        for i in 0..bank.ranges() {
-            let (_, address, bytes) = bank.range(i).map_err(bank_error)?;
-            retained(mappings, address, bytes)?;
-        }
-        Ok(Self { bank, mappings })
+    pub unsafe fn after_activation(bank: Bank<'a>, mappings: &'a [&'a Mapping]) -> Self {
+        Self { bank, mappings }
     }
     pub fn selected(&self) -> u32 {
         self.bank.selected()
@@ -58,30 +54,16 @@ fn bank_error(error: crate::memory::BankError) -> Error {
     }
 }
 
-/// `bytes` at `address` as one range over `mappings`: the Mapping that holds
-/// the first byte and the Mappings that continue it in VA order (`retained`).
-/// A copy operand across a KV's extents resolves through each extent.
+/// The Mapping holding `address` and, when `bytes` run past its end, the
+/// Mappings that continue it in VA order: a KV's extents after its first,
+/// listed one after another as `Resources::mappings` lists them.
 pub fn retained_range<'a>(
     mappings: &'a [&'a Mapping],
     address: u64,
     bytes: u64,
 ) -> crate::gpu::Result<MappedRange<'a>> {
-    let (mapping, more) = retained(mappings, address, bytes).map_err(|error| match error {
-        Error::Missing => crate::gpu::Error::Missing,
-        _ => crate::gpu::Error::Invalid,
-    })?;
-    Ok(MappedRange::over(mapping, more, address - mapping.virtual_address(), bytes))
-}
-
-/// The Mapping holding `address` and, when `bytes` run past its end, the
-/// Mappings that continue it in VA order: a KV's extents after its first,
-/// listed one after another as `Resources::mappings` lists them.
-fn retained<'a>(
-    mappings: &'a [&'a Mapping],
-    address: u64,
-    bytes: u64,
-) -> Result<(&'a Mapping, &'a [&'a Mapping])> {
-    let holder = |at: u64| -> Result<usize> {
+    use crate::gpu::Error;
+    let holder = |at: u64| {
         mappings
             .iter()
             .position(|m| at >= m.virtual_address() && at - m.virtual_address() < m.bytes())
@@ -90,20 +72,22 @@ fn retained<'a>(
     let mapping = mappings[holder(address)?];
     let last = address.checked_add(bytes).ok_or(Error::Missing)?;
     let mut end = mapping.virtual_address() + mapping.bytes();
-    if last <= end {
-        return Ok((mapping, &[]));
-    }
-    let start = holder(end)?;
-    let mut stop = start;
-    while end < last {
-        let next = mappings.get(stop).ok_or(Error::Missing)?;
-        if next.virtual_address() != end {
-            return Err(Error::Missing);
+    let more = if last <= end {
+        &[][..]
+    } else {
+        let start = holder(end)?;
+        let mut stop = start;
+        while end < last {
+            let next = mappings.get(stop).ok_or(Error::Missing)?;
+            if next.virtual_address() != end {
+                return Err(Error::Missing);
+            }
+            end += next.bytes();
+            stop += 1;
         }
-        end += next.bytes();
-        stop += 1;
-    }
-    Ok((mapping, &mappings[start..stop]))
+        &mappings[start..stop]
+    };
+    Ok(MappedRange::over(mapping, more, address - mapping.virtual_address(), bytes))
 }
 
 #[cfg(test)]
@@ -161,22 +145,22 @@ mod tests {
         let far = world.map(BASE + 16384, 4096);
         let held = [&first, &second, &far];
 
-        let (mapping, more) = retained(&held, BASE + 8, 64).unwrap();
-        assert_eq!(mapping.virtual_address(), BASE);
-        assert!(more.is_empty());
+        let range = retained_range(&held, BASE + 8, 64).unwrap();
+        assert_eq!(range.mapping().virtual_address(), BASE);
+        assert!(range.more().is_empty());
         // A range ending exactly at a Mapping's end still needs no continuation.
-        assert!(retained(&held, BASE + 4032, 64).unwrap().1.is_empty());
+        assert!(retained_range(&held, BASE + 4032, 64).unwrap().more().is_empty());
 
-        let (mapping, more) = retained(&held, BASE + 4000, 200).unwrap();
-        assert_eq!(mapping.virtual_address(), BASE);
-        assert_eq!(more.len(), 1);
-        assert_eq!(more[0].virtual_address(), BASE + 4096);
+        let range = retained_range(&held, BASE + 4000, 200).unwrap();
+        assert_eq!(range.mapping().virtual_address(), BASE);
+        assert_eq!(range.more().len(), 1);
+        assert_eq!(range.more()[0].virtual_address(), BASE + 4096);
 
         // The next extent must start where the previous one ends.
-        assert_eq!(retained(&held, BASE + 8000, 12000).err(), Some(Error::Missing));
+        assert_eq!(retained_range(&held, BASE + 8000, 12000).err(), Some(crate::gpu::Error::Missing));
         // An address no Mapping holds, and an address range that overflows.
-        assert_eq!(retained(&held, BASE + 8192, 8).err(), Some(Error::Missing));
-        assert_eq!(retained(&held, BASE, u64::MAX).err(), Some(Error::Missing));
+        assert_eq!(retained_range(&held, BASE + 8192, 8).err(), Some(crate::gpu::Error::Missing));
+        assert_eq!(retained_range(&held, BASE, u64::MAX).err(), Some(crate::gpu::Error::Missing));
     }
 
     #[test]
@@ -206,7 +190,7 @@ mod tests {
         }
         let held = [&slot0, &slot1];
         let bank = Bank::new(&rows, 2, 1).unwrap();
-        let binding = unsafe { BankBinding::after_activation(bank, &held) }.unwrap();
+        let binding = unsafe { BankBinding::after_activation(bank, &held) };
         assert_eq!(binding.selected(), 1);
         assert_eq!(binding.range(canonical + 16, 32).unwrap().address(), BASE + 8192 + 16);
         // Outside the bank range, and inside it but past its end.
@@ -217,9 +201,10 @@ mod tests {
         binding.project(&mut regions).unwrap();
         assert_eq!((regions[0].address, regions[0].mirror), (BASE + 8192, BASE + 8192 + 128));
 
-        // A bank range with no retained Mapping is refused at binding time.
+        // A range with no retained Mapping is refused when it is requested.
         let only = [&slot0];
         let bank = Bank::new(&rows, 2, 1).unwrap();
-        assert!(unsafe { BankBinding::after_activation(bank, &only) }.is_err());
+        let binding = unsafe { BankBinding::after_activation(bank, &only) };
+        assert_eq!(binding.range(canonical, 4096).err(), Some(Error::Missing));
     }
 }

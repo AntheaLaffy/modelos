@@ -215,8 +215,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let state_refs: Vec<_> = states.iter().collect();
             let bank = unsafe {
                 BankBinding::after_activation(model.slot_schema(0).unwrap(), &state_refs)
-            }
-            .unwrap();
+            };
             let weights = assets(&model, &mut owner, &states);
             let inputs = owner.map(0xb800000000, (16 << 20) + (256 << 10));
             let outputs = owner.map_in(Tier::Ram, 0xb900000000, 8192);

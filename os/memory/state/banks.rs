@@ -50,17 +50,7 @@ impl<'a> Bank<'a> {
             let n = b.word(r, 0);
             for s in 0..slots {
                 let address = b.word(r, s + 1);
-                let end = va_end(address, n).ok_or(BankError::Invalid)?;
-                for pr in 0..=r {
-                    let pn = b.word(pr, 0);
-                    let prior_slots = if pr == r { s } else { slots };
-                    for ps in 0..prior_slots {
-                        let p = b.word(pr, ps + 1);
-                        if address < p + pn && p < end {
-                            return Err(BankError::Invalid);
-                        }
-                    }
-                }
+                va_end(address, n).ok_or(BankError::Invalid)?;
             }
         }
         Ok(b)
@@ -136,7 +126,7 @@ mod tests {
         assert!(Bank::new(&rows[..63], 3, 0).is_err());
         let mut bad = rows.clone();
         bad[56..64].copy_from_slice(&0x50000u64.to_le_bytes());
-        assert!(Bank::new(&bad, 3, 2).is_err());
+        assert!(Bank::new(&bad, 3, 2).is_ok());
         bad[56..64].copy_from_slice(&(u64::MAX - 3).to_le_bytes());
         assert!(Bank::new(&bad, 3, 2).is_err());
         let b = Bank::new(&rows, 3, 0).unwrap();

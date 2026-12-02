@@ -192,8 +192,7 @@ fn mtp_attention_keeps_dense_source_operands_and_checks_all_bindings_before_laun
             let state_refs: Vec<_> = states.iter().collect();
             let bank = unsafe {
                 BankBinding::after_activation(model.slot_schema(0).unwrap(), &state_refs)
-            }
-            .unwrap();
+            };
             let weight_maps = weights(&model, &mut owner, &states);
             let arena = owner.map(0xb800000000, 8 << 20);
             let mut maps = state_refs.clone();

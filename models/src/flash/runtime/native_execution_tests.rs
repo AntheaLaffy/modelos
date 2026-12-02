@@ -156,7 +156,7 @@ with patch.object(flash_image,'directory',configured):
         let maps=[&state_device,&state_kv];
         let banks:Vec<_>=(0..2).map(|bank| unsafe {
             BankBinding::after_activation(model.slot_schema(bank).unwrap(),&maps)
-        }.unwrap()).collect();
+        }).collect();
         let snapshots:Vec<_>=(0..2).map(|bank|native.recovery_range_for(bank).unwrap()).collect();
         assert_eq!(native.recovery_range_for(0).unwrap().address(),snapshots[0].address());
         assert!(native.recovery_range_for(2).is_err());

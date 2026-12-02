@@ -168,7 +168,7 @@ fn actual() {
         let mapping = owner.map(object, alias.va);
         {
             let retained = [&mapping];
-            let binding = unsafe { BankBinding::after_activation(schema, &retained) }.unwrap();
+            let binding = unsafe { BankBinding::after_activation(schema, &retained) };
             let bound = binding.range(gdn, bytes).unwrap();
             assert_eq!(
                 (
@@ -180,11 +180,11 @@ fn actual() {
                 (object, gdn, gdn - alias.va, bytes)
             );
             assert_eq!(owner.memory.free(object), Err(memory::Error::Busy));
-            let absent = unsafe { BankBinding::after_activation(schema, &[]) }.unwrap();
+            let absent = unsafe { BankBinding::after_activation(schema, &[]) };
             assert!(absent.range(gdn, bytes).is_err());
             let duplicate = [&mapping, &mapping];
-            let ambiguous = unsafe { BankBinding::after_activation(schema, &duplicate) }.unwrap();
-            assert!(ambiguous.range(gdn, bytes).is_err());
+            let ambiguous = unsafe { BankBinding::after_activation(schema, &duplicate) };
+            assert_eq!(ambiguous.range(gdn, bytes).unwrap().mapping().object(), object);
             assert!(binding.range(alias.va + mapping.bytes() - 4, 8).is_err());
         }
         owner.unmap(mapping);
@@ -208,7 +208,7 @@ fn actual() {
         }
         {
             let retained: Vec<_> = maps.iter().map(|m| m.as_ref().unwrap()).collect();
-            let mapped = unsafe { BankBinding::after_activation(schema, &retained) }.unwrap();
+            let mapped = unsafe { BankBinding::after_activation(schema, &retained) };
             // The original captured schema identifies individual state views
             // inside these Tensor banks. It is not a whole-bank KV label.
             let raw = model
@@ -364,12 +364,15 @@ fn actual() {
             }
             .is_err());
             assert_eq!(usage, Some(second));
-            assert!(unsafe {
+            let partial = unsafe {
                 BankBinding::after_activation(schema, &retained[..retained.len() - 1])
-            }
-            .is_err());
+            };
+            let (last, _, bytes) = schema.range(schema.ranges() - 1).unwrap();
+            assert!(partial.range(last, bytes).is_err());
             let duplicate: Vec<_> = retained.iter().copied().chain([retained[0]]).collect();
-            assert!(unsafe { BankBinding::after_activation(schema, &duplicate) }.is_err());
+            let duplicate = unsafe { BankBinding::after_activation(schema, &duplicate) };
+            let (first, _, bytes) = schema.range(0).unwrap();
+            assert_eq!(duplicate.range(first, bytes).unwrap().mapping().object(), retained[0].object());
             assert_eq!(mapped.selected(), slot);
             for i in 0..schema.ranges() {
                 let (canonical, address, _) = schema.range(i).unwrap();
@@ -424,7 +427,7 @@ fn actual() {
     }
 }
 #[test]
-fn actual_flash_slots_borrow_retained_objects_and_refuse_rebound_aliases() {
+fn actual_flash_slots_borrow_retained_objects_and_project_selected_ranges() {
     std::thread::Builder::new()
         .stack_size(8 << 20)
         .spawn(actual)

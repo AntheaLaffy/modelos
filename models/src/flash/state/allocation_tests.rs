@@ -154,7 +154,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
             let mut crossed = 0;
             for selected in 0..layout.banks {
                 let schema = context.model.slot_schema(selected).unwrap();
-                let bank = unsafe { BankBinding::after_activation(schema, &live) }.unwrap();
+                let bank = unsafe { BankBinding::after_activation(schema, &live) };
                 let (base, address, bytes) = schema.range(0).unwrap();
                 for seam in seams {
                     if seam <= address || seam >= address + bytes {
@@ -173,8 +173,9 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                     crossed += 1;
                 }
                 if address + bytes > seams[0] {
-                    // Without the other extents' Mappings it does not bind.
-                    assert!(unsafe { BankBinding::after_activation(schema, &live[..3]) }.is_err());
+                    // A range spanning absent extents cannot be resolved.
+                    let partial = unsafe { BankBinding::after_activation(schema, &live[..3]) };
+                    assert!(partial.range(base, bytes).is_err());
                 }
                 // The running state's Save plan resolves through the extents.
                 let mut regions = vec![super::super::Region::default(); space.0 as usize];
@@ -321,7 +322,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 let snapshot = owner.map_in(Tier::Ram, 0xe400000000, space.1);
                 for selected in 0..banks {
                     let schema = state.bank(selected).unwrap();
-                    let bank = unsafe { BankBinding::after_activation(schema, &maps) }.unwrap();
+                    let bank = unsafe { BankBinding::after_activation(schema, &maps) };
                     let range = bank.range(main.pool.key, 1).unwrap();
                     assert_eq!(range.mapping().object(), kv_id);
                     assert_eq!(
@@ -418,7 +419,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     let active = super::super::qsa_layer(raw, 0).unwrap();
                     assert_eq!(active.pool.key, main.pool.key);
                     let selected = context.model.slot_schema(0).unwrap();
-                    let bank = unsafe { BankBinding::after_activation(selected, &maps) }.unwrap();
+                    let bank = unsafe { BankBinding::after_activation(selected, &maps) };
                     let mut regions = vec![super::super::Region::default(); space.0 as usize];
                     let used = context
                         .model

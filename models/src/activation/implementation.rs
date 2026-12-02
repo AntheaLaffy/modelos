@@ -651,7 +651,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             return Err(BindFailure::Channel(Error::State, channel));
         }
         // Composition borrows the actual state assignment the activation
-        // retained. Captured Images without a complete mapped schema keep
+        // retained. Captured Images without a bank schema keep
         // their existing path.
         let banks: &'a mut [Option<modelos_core::image::BankBinding<'a>>;
                     flash::runtime::MAX_REQUESTS] = &mut *self.state_banks.get();
@@ -660,9 +660,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 .model
                 .slot_schema(index as u32)
                 .ok()
-                .and_then(|schema| {
-                    modelos_core::image::BankBinding::after_activation(schema, mappings).ok()
-                });
+                .map(|schema| modelos_core::image::BankBinding::after_activation(schema, mappings));
         }
         // The per-layer walks run on the last AP, on a ring this context
         // owns, published and woken before the round can post to it.
