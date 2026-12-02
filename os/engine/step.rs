@@ -811,12 +811,6 @@ impl<'a> Gpu<'a> {
         self.placement = None;
         Ok(true)
     }
-    fn placement_request(&self) -> Option<PlacementRequest> {
-        self.placement
-            .as_ref()
-            .filter(|p| !p.complete && p.error.is_none())
-            .map(|p| p.request)
-    }
     fn complete_placement(&mut self, step: u64) -> Result<()> {
         let p = self.placement.as_mut().ok_or(Error::State)?;
         self.serial = self.serial.max(step);
@@ -864,7 +858,11 @@ impl Default for Gpu<'_> {
 impl<'a> crate::Instance<'a> {
     /// The same Instance's requested park/restore, without publishing completion.
     pub fn placement_request(&self) -> Option<PlacementRequest> {
-        self.engine.placement_request()
+        self.engine
+            .placement
+            .as_ref()
+            .filter(|p| !p.complete && p.error.is_none())
+            .map(|p| p.request)
     }
     /// Detach only after the original park request and all Request/output work
     /// drained. Refusal leaves the same model runtime and backing retained.
