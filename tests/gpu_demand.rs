@@ -155,19 +155,21 @@ fn two_faults_map_without_fake_work_fence_and_share_one_actual_replay() {
             Err((e, _)) => panic!("{e:?}"),
         };
         let mut demands = [first, second];
-        let mut batch = Batch::new(&mut demands).unwrap();
-        assert_eq!(batch.poll(&mut tables, &mut hw), Ok(Progress::Pending));
+        let mut replays = Replays::new(Location {
+            tier: Tier::Ram,
+            address: 0x1000,
+        });
+        assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Pending));
         assert_eq!(hw.replays, 0);
         hw.maps_ready = true;
-        assert_eq!(batch.poll(&mut tables, &mut hw), Ok(Progress::Pending));
+        assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Pending));
         assert_eq!(hw.replays, 0);
-        assert_eq!(batch.poll(&mut tables, &mut hw), Ok(Progress::Pending));
+        assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Pending));
         assert_eq!(hw.replays, 1);
-        assert_eq!(batch.poll(&mut tables, &mut hw), Ok(Progress::Pending));
+        assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Pending));
         hw.replay_ready = true;
-        assert_eq!(batch.poll(&mut tables, &mut hw), Ok(Progress::Replayed));
-        drop(batch);
-        assert_eq!(hw.replays, 1);
+        assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Replayed));
+                assert_eq!(hw.replays, 1);
         for demand in demands {
             let mapping = match demand.into_mapping() {
                 Ok(m) => m,
@@ -262,14 +264,16 @@ fn replay_post_error_retains_every_mapping_and_never_marks_original_work_complet
             Err((e, _)) => panic!("{e:?}"),
         };
         let mut demands = [demand];
-        let mut batch = Batch::new(&mut demands).unwrap();
-        batch.poll(&mut tables, &mut hw).unwrap();
-        assert_eq!(batch.poll(&mut tables, &mut hw), Err(Error::Uncertain));
+        let mut replays = Replays::new(Location {
+            tier: Tier::Ram,
+            address: 0x1000,
+        });
+        replays.poll(demands.iter_mut(), &mut tables, &mut hw).unwrap();
+        assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Err(Error::Uncertain));
         // The owner discards the failed batch before any further device work.
         assert!(!hw.replay_ready);
         assert_eq!(hw.replays, 1);
-        drop(batch);
-        assert_eq!(memory.free(id), Err(Error::Busy));
+                assert_eq!(memory.free(id), Err(Error::Busy));
         assert!(demands.into_iter().next().unwrap().into_mapping().is_err());
     }
 }

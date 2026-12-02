@@ -165,46 +165,22 @@ enum Phase {
     Wait,
     Done,
 }
-/// The caller supplies its charged array of pending demands. One root gets
-/// one replay only AFTER every initialization and MMU mapping is ready. An
-/// uncertain member retains the whole batch and does not release any mapping.
-pub struct Batch<'a, 'b, F> {
-    demands: &'a mut [Demand<'b, F>],
-    replays: Replays<F>,
-}
-impl<'a, 'b, F> Batch<'a, 'b, F> {
-    pub fn new(demands: &'a mut [Demand<'b, F>]) -> Result<Self, Error> {
-        let root = demands.first().ok_or(Error::Invalid)?.context.root;
-        Ok(Self {
-            demands,
-            replays: Replays::new(root),
-        })
-    }
-    pub fn poll<const T: usize, H: Hardware<Fence = F>>(
-        &mut self,
-        tables: &mut PageTables<T>,
-        hw: &mut H,
-    ) -> Result<Progress, Error> {
-        self.replays.poll(self.demands.iter_mut(), tables, hw)
-    }
-}
 /// One replay's progress across owner passes: the phase its demands are in
-/// and the replay's fence. `Batch` drives it over a borrowed array; the
-/// owner of a declared tail keeps it beside the demands it holds (`Tail`).
-struct Replays<F> {
+/// and the replay's fence. The owner of a declared tail keeps it beside the demands it holds (`Tail`).
+pub struct Replays<F> {
     root: Location,
     phase: Phase,
     fence: Option<F>,
 }
 impl<F> Replays<F> {
-    fn new(root: Location) -> Self {
+    pub fn new(root: Location) -> Self {
         Self {
             root,
             phase: Phase::Maps,
             fence: None,
         }
     }
-    fn poll<'d, 'b: 'd, const T: usize, H: Hardware<Fence = F>>(
+    pub fn poll<'d, 'b: 'd, const T: usize, H: Hardware<Fence = F>>(
         &mut self,
         demands: impl Iterator<Item = &'d mut Demand<'b, F>>,
         tables: &mut PageTables<T>,

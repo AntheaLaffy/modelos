@@ -851,7 +851,7 @@ mod tests {
         use super::{setup, Device};
         use crate::gpu::fault::{Binding, Fault};
         use crate::gpu::page_tables::demand::{
-            Batch, Context, Declared, KvTail, Placed, Progress, Touch,
+            Context, Declared, KvTail, Placed, Progress, Replays, Touch,
         };
         use crate::gpu::page_tables::{at, PageTables, PAGE};
         use crate::memory::state::kv::{KvBacking, KvPool};
@@ -1013,10 +1013,10 @@ mod tests {
             assert_eq!(blocks(&m), 1);
             assert!(declared.placed(VA + 0x1a000) && !declared.placed(VA + 0x1b000));
             let mut demands = [demand];
-            let mut batch = Batch::new(&mut demands).unwrap();
+            let mut replays = Replays::new(at(Tier::Vram, 0x80000));
             let mut progress = Progress::Pending;
             for _ in 0..4 {
-                progress = batch.poll(&mut pt, &mut hw).unwrap();
+                progress = replays.poll(demands.iter_mut(), &mut pt, &mut hw).unwrap();
             }
             assert_eq!(progress, Progress::Replayed);
             let [demand] = demands;
@@ -1106,10 +1106,10 @@ mod tests {
             };
             assert_eq!(blocks(&m), 2);
             let mut demands = [first, second];
-            let mut batch = Batch::new(&mut demands).unwrap();
+            let mut replays = Replays::new(at(Tier::Vram, 0x80000));
             let mut progress = Progress::Pending;
             for _ in 0..4 {
-                progress = batch.poll(&mut pt, &mut hw).unwrap();
+                progress = replays.poll(demands.iter_mut(), &mut pt, &mut hw).unwrap();
             }
             assert_eq!(progress, Progress::Replayed);
             let [first, second] = demands;
@@ -1173,8 +1173,8 @@ mod tests {
                 panic!("not mapped");
             };
             let mut demands = [demand];
-            let mut batch = Batch::new(&mut demands).unwrap();
-            while batch.poll(&mut pt, &mut hw).unwrap() != Progress::Replayed {}
+            let mut replays = Replays::new(at(Tier::Vram, 0x80000));
+            while replays.poll(demands.iter_mut(), &mut pt, &mut hw).unwrap() != Progress::Replayed {}
             let [demand] = demands;
             let mapping = demand.into_mapping().ok().unwrap();
             let block = m.get(mapping.object()).unwrap();
