@@ -66,6 +66,7 @@ fn write_qmd(bytes: &mut [u8], qmd: &[u32; 96]) {
 pub struct Recording {
     pub first_root: u64,
     pub bytes: usize,
+    pub start: usize,
     pub words: usize,
     pub kernels: u32,
     pub roots: u32,
@@ -732,6 +733,7 @@ impl<'a> Sequence<'a> {
         Recording {
             first_root: self.first_root,
             bytes: self.list.used,
+            start: 0,
             words: self.words,
             kernels: self.kernels,
             roots: self.roots,
@@ -933,12 +935,10 @@ struct Invocation {
             let operands = CopyOperands { source: copy_source, bytes, destination: 0x710000000 };
             let replayed = template.prepare(&mut storage, (&[operands], &[]), current, &[], None).unwrap();
             copy.write(operands, &mut expected);
-            upload.write(CopyOperands {
-                source: source.virtual_address(), destination: target.virtual_address(),
-                bytes: if current { 4 } else { replayed.bytes as u32 },
-            }, &mut expected);
+            assert_eq!(replayed.start, if current { CopySlot::WORDS } else { 0 });
+            assert_eq!(replayed.copies, done.copies - u32::from(current));
             assert_eq!(&storage.descriptor_bytes[..replayed.bytes], &before[..replayed.bytes]);
-            assert_eq!(&storage.push_words[..replayed.words], &expected[..replayed.words]);
+            assert_eq!(&storage.push_words[replayed.start..replayed.words], &expected[replayed.start..replayed.words]);
         }
     }
 

@@ -139,6 +139,105 @@ fn areas(map: &Mapping) -> SlotStorage<'_> {
 }
 
 #[test]
+fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it() {
+    use crate::{
+        gpu::{
+            channel::{Aliases, Channel, Pending, Table}, entry::{DriverWindows, Prepared},
+            execution::Flight, launch::{ConstantBank, LocalStorage},
+            program::{RelocationSlot, Sequence, Storage},
+        },
+        memory::Tier, model::graph::{ShapeClassId, TemplateKey},
+    };
+    let mut owner = test_support::Owner::new();
+    let mapping = owner.map_in(Tier::Ram, 0x500000000, 32768);
+    let areas = areas(&mapping);
+    let slots = BindingSlots::new(areas, None);
+    let windows = DriverWindows { shared: 0x5000000000, local: 0x6000000000 };
+    let local = LocalStorage {
+        address: 0x710000000, bytes: LocalStorage::requirements(256, 512).unwrap().1,
+        bytes_per_thread: 256, tpc_slots: 512,
+    };
+    let mut descriptors = [0; 8192];
+    let mut push = [0; 256];
+    let mut sites = [MaybeUninit::uninit(); 17];
+    let mut recorder = Sequence::new(
+        &mut descriptors, areas.descriptors.address(), &mut push, &windows, &local,
+        areas.signal.address(), 91, false,
+    ).unwrap().with_relocations(RelocationSlot::initialize(&mut sites), &[]).unwrap();
+    recorder.upload_descriptors(areas.descriptor_source.unwrap().address()).unwrap();
+    let input = recorder.copy(areas.rows.address(), areas.descriptors.address() + 4096, 64, None).unwrap();
+    let mut constants = [ConstantBank::default(); 8];
+    constants[0] = ConstantBank { address: 64, bytes: 0x390 };
+    let kernel = Prepared {
+        program: 0x400008000, image_bytes: 8192, constant0_bytes: 0x390, code_bytes: 8192,
+        registers: 32, barriers: 1, shared_section_bytes: 16384, local_bytes: 0,
+        parameter_base: 0x380, parameter_bytes: 16, constants,
+    };
+    recorder.kernel(&kernel, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0, None).unwrap();
+    let recorded = recorder.finish_template().unwrap();
+    let original_words = recorded.push_words.to_vec();
+    let mut retained_descriptors = [0; 8192];
+    let mut retained_push = [0; 256];
+    let mut retained_sites = [MaybeUninit::uninit(); 17];
+    let program = install(
+        TemplateKey { image: mapping.object(), shape: ShapeClassId(1), pass: None, mask: 1 },
+        &recorded, &[input], TemplateStorage {
+            descriptors: &mut retained_descriptors, push_words: &mut retained_push,
+            relocations: RelocationSlot::initialize(&mut retained_sites),
+        },
+    ).ok().unwrap();
+    let mut fifo = [0u64; 2];
+    let mut userd = [0u32; 0x90 / 4];
+    let mut doorbell = [0u32; 0x94 / 4];
+    let mut pending = [Pending::FREE];
+    let channel = unsafe { Channel::inherit_engine(
+        Aliases {
+            fifo: fifo.as_mut_ptr(), entries: 2, userd: userd.as_mut_ptr(), userd_bytes: 0x90,
+            doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 0x94, token: 7,
+        }, Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
+        crate::gpu::channel::Engine::Compute,
+    ) }.unwrap();
+    let mut gpu_flights = [Flight::FREE];
+    let mut gpu = GpuDevice::new(channel, &mut gpu_flights);
+    let mut descriptors = [0; 8192];
+    let mut push = [0; 256];
+    let signal = UnsafeCell::new(0);
+    let mappings = [&mapping];
+    let operands = crate::gpu::program::CopyOperands {
+        source: areas.rows.address(), destination: areas.descriptors.address() + 4096, bytes: 64,
+    };
+    let mut storage = Storage {
+        timing: None, descriptors: areas.descriptors, descriptor_source: areas.descriptor_source,
+        descriptor_bytes: &mut descriptors, push: areas.push, push_words: &mut push,
+        signal: areas.signal, signal_cpu: &signal, value: 91, windows, local, initialize_context: false,
+    };
+    for (round, (skip, cancel)) in [(0, false), (23, false), (23, true), (0, false), (23, false)].into_iter().enumerate() {
+        let bound = unsafe { bind(&program, slots.reserve().unwrap(), storage, (&[operands], &[]), &[]) }.unwrap();
+        assert_eq!(bound.recording.start, skip);
+        assert_eq!(&bound.storage.push_words[skip..bound.recording.words], &original_words[skip..]);
+        let key = bound.key();
+        gpu.prepare(unsafe { bound.submission(&mappings) }.unwrap()).unwrap();
+        let nodes = [Node { device: 0, op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings }, after: 0 }];
+        let serial = StepId::reserve_after(0).unwrap().get();
+        let mut step = unsafe { bound.prepare_step(crate::step::Step::open(serial, &[]).unwrap(), &nodes, None) }.ok().unwrap();
+        assert_eq!(unsafe { step.post(&mut [&mut gpu]) }, Ok(1));
+        assert_eq!(fifo[round % 2], areas.push.address() + (skip * 4) as u64
+            | (((original_words.len() - skip) as u64) << 42) | (1 << 41));
+        if cancel { step.cancel(); }
+        unsafe { step.poll(&mut [&mut gpu]) }.unwrap();
+        assert!(unsafe { step.retirement() }.is_none());
+        assert!(slots.reserve().is_none());
+        unsafe { signal.get().write_volatile(91) };
+        unsafe { step.poll(&mut [&mut gpu]) }.unwrap();
+        assert_eq!(unsafe { step.retirement() }.unwrap().succeeded(), !cancel);
+        gpu.clear_prepared().unwrap();
+        let BoundProgram { slot, storage: returned, .. } = step.retire().ok().unwrap().unwrap();
+        drop(slot);
+        storage = returned;
+    }
+}
+
+#[test]
 fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
     use crate::{
         gpu::{

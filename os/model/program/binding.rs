@@ -203,7 +203,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         }
         let mut submission = Submission::new(
             self.key(),
-            self.storage.push.commands(0, self.recording.words),
+            self.storage.push.commands((self.recording.start * 4) as u64, self.recording.words - self.recording.start),
             self.storage.signal_cpu,
             self.storage.value,
             mappings,

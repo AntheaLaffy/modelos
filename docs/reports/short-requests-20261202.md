@@ -406,3 +406,62 @@ logs are retained under coordinator/pod-agents/short-perf/verification/
 boundaries-20261202. This continuation adds 15 production lines; the task's
 previous deletions removed 20, leaving a cumulative reduction of 5 lines,
 excluding tests. There is no new device latency result for these endpoints.
+
+
+## Fenced replay without an unchanged descriptor upload
+
+Source baseline: 722b1e94e. The latest retained short-request job at this
+continuation is still bench-short-requests-modelos-1796224133452134674,
+built from 8cb27e48e. It precedes the UART/TCP changes and the additional
+request boundaries at 32da8eb05. No measured latency is assigned to this change.
+
+`ProgramTemplate::prepare` already limits a current slot to its per-Step
+patch sites. However, `relocation::apply` still encoded a four-byte descriptor
+COPY when none of those sites changed descriptor bytes. The recording's
+initial 23 words are that COPY and its acquire. A current slot has the same
+installed Program as its preceding successfully fenced Step; the unique slot
+lease excludes another writer. The next Step can therefore submit the intact
+command suffix starting at word 23. Its ordinary input COPY has its own
+release/acquire, and the timing, compute roots, worker dependencies and final
+SYS release remain in that suffix. This deletes one device COPY and one
+acquire per such replay, and 92 bytes from the submitted pushbuffer. It does
+not turn a timestamp, a timeout or a prepared-but-unfinished Step into a fence.
+
+First use, a different installed Program/slot, cancellation and overwritten
+recording storage still require the full descriptor publication. Changed
+worker/argument descriptors retain their existing partial upload. The new
+Channel/Step regression observes the actual GPFIFO address and word count
+across first use, a fenced replay, a cancelled replay, full restoration
+and another replay. The existing worker relocation tests still compare the
+materialized descriptor image with a fresh recording.
+
+The approved measured source a885b9082 runs the older C HTTP owner, which
+polls its model Step, services text, polls TCP, admits and posts, then drains
+output. Current Rust serving admits before its engine pass and drains in
+the same pass. Existing checks 43/44 expose only the outer post-to-completion-
+pass-start interval and the overlapping device interval. Their zero
+fill/copy/cpu/wait fields do not time the uninstrumented CPU work. In
+particular, they cannot divide completion-poll retirement, final sampling/
+decode, framing and transport flush. Those boundaries are already recorded
+by 32da8eb05 but have no corresponding device receipt yet. The full
+3.409916-to-2.279918 ms difference remains to be located using that receipt;
+the small redundant upload found here is not asserted to explain it.
+
+Verification and command logs: coordinator/pod-agents/short-perf/verification/
+descriptor-replay-20261202. The first local invocations used the shell's
+underlying Cargo because its default PATH omitted the coordinator wrapper.
+Subsequent baseline and delivery commands explicitly put that wrapper first
+in PATH, use four build jobs and run one Cargo at a time. All original logs
+are retained. No device was launched or benchmark setting changed.
+
+
+Delivery verification: baseline Program tests pass 25/25 in each host
+configuration; modified tests pass 26/26 in each. Qwen native integration
+is 16 passed / the same six failed at 722b1e94e and with this change;
+qwen-comparison.json records their names and no new failures. All four
+os/models plain/kernel no-run checks and the real x86_64-unknown-none
+release role build pass. Production code is 90,498 -> 90,503 (+5, excluding
+tests); the earlier short-request changes including boundary records total
+-5, so the complete task's cumulative production delta is zero. The extra
+recording extent selects the existing command suffix; no alternate execution
+path, allocation, per-request graph recording or internal validation was added.

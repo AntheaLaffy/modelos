@@ -22,6 +22,12 @@ Dependent-QMD run state and invocation encoding are private parts of that
 recorder, not a second `List`/`Append` construction interface. Existing entry,
 root, acquire and CAB5 encoders remain the hardware mechanisms it uses.
 
+A replay into the same successfully fenced slot submits past the initial
+descriptor COPY/acquire when no descriptor port changed. Its input copies,
+worker dependencies, timing and final release remain in the submitted suffix.
+First use, a different Program or slot, and changed descriptor ports retain
+the upload; ordinary input COPY operands can change without uploading QMDs.
+
 Optional `Timing` borrows two16-byte reports in the same charged coherent RAM.
 `Sequence::time_interval` records the original CAB5 report after initial producers,
 then an ordered SYS release/acquire before the first compute run. The exact tail

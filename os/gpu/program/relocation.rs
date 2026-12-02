@@ -277,6 +277,7 @@ pub(super) fn apply(
     readback: Option<u64>,
 ) -> Result<Recording> {
     let old = source.addresses;
+    let mut recording = source.recording;
     let (mut first, mut end) = (usize::MAX, 0);
     for site in sites(relocations) {
         match site {
@@ -309,8 +310,12 @@ pub(super) fn apply(
             RelocationSite::DescriptorUpload(slot) => {
                 let mut copy = new.descriptor_upload(source.recording.bytes);
                 if current {
-                    // The device holds the last Step's image: copy the worker words, or four unchanged bytes.
-                    let (first, end) = if first < end { (first, end) } else { (0, 4) };
+                    // The preceding Step fenced this slot's unchanged device image.
+                    if first >= end {
+                        recording.start = CopySlot::WORDS;
+                        recording.copies -= 1;
+                        continue;
+                    }
                     copy.source += first as u64;
                     copy.destination += first as u64;
                     copy.bytes = (end - first) as u32;
@@ -325,11 +330,9 @@ pub(super) fn apply(
             )?,
         }
     }
-    let mut recording = source.recording;
-    if !relocated {
-        return Ok(recording);
+    if relocated {
+        recording.first_root = new.descriptor((recording.first_root - old.descriptors) as usize);
     }
-    recording.first_root = new.descriptor((recording.first_root - old.descriptors) as usize);
     Ok(recording)
 }
 
