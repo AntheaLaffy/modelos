@@ -10,14 +10,17 @@
 
 /// The per-key split the composed prompt's planner publishes for one layer
 /// (the compiled default): which routed Experts run on the CPU, as
-/// `join::Target` values, and the strategy that dispatch follows.
+/// `join::Target` values, and the strategy that dispatch follows: `Resident`
+/// when every routed Expert is in VRAM, so the plan the device built from the
+/// residency table stands and the host only releases the layer, and `Probe`
+/// when some Expert missed, so the host plans the layer.
 ///
 /// The destinations are the ones `models/src/flash/runtime/prompt.rs`'s
 /// `cpu_assignment` chose, kept exactly: a resident Expert stays `Resident`;
 /// the misses keep the order their keys first routed them in; the last
 /// `misses * pcie_num / 256` of that order may go to the GPU when the probe
 /// source is warm, up to `room` of them; every other miss is `Cpu`. The
-/// mechanism is the same mixed one, which is `join::Strategy::Probe`.
+/// mechanism is `join::Strategy::Probe` unless nothing missed.
 ///
 /// `keys` are the layer's routed Expert ids (repeats allowed and ignored
 /// after the first), `resident`/`probe` are the policy's own per-key facts
@@ -70,5 +73,9 @@ pub fn join_split(
             chosen += 1;
         }
     }
-    Ok(crate::model::join::Strategy::Probe)
+    Ok(if count == 0 {
+        crate::model::join::Strategy::Resident
+    } else {
+        crate::model::join::Strategy::Probe
+    })
 }

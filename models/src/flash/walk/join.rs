@@ -57,8 +57,70 @@ pub(super) unsafe fn resident_rows(
 }
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
     use modelos_core::model::join::{Bank, Strategy};
+    /// `resident_plan_kernel` (`verify_kernels.cu`) on host words: groups in the
+    /// order their Experts first appear, each group's entries ascending, a
+    /// group's pointer its slot's offset from the cache base.
+    fn device_plan(ids: &[i32], top_k: usize, res: &[i32], offsets: &[u64], base: u64)
+        -> (std::vec::Vec<u64>, std::vec::Vec<i32>, std::vec::Vec<i32>, std::vec::Vec<i32>)
+    {
+        let (mut ptr, mut start) = (std::vec![], std::vec![]);
+        let (mut dst, mut tok) = (std::vec![0; ids.len()], std::vec![0; ids.len()]);
+        let mut at = 0;
+        for first in (0..ids.len()).filter(|&i| !ids[..i].contains(&ids[i])) {
+            ptr.push(base + offsets[res[ids[first] as usize] as usize]);
+            start.push(at as i32);
+            for i in first..ids.len() {
+                if ids[i] == ids[first] {
+                    (dst[at], tok[at]) = (i as i32, (i / top_k) as i32);
+                    at += 1;
+                }
+            }
+        }
+        start.push(ids.len() as i32);
+        (ptr, start, dst, tok)
+    }
+    #[test]
+    fn the_device_plan_and_the_host_grouping_write_the_same_tables() {
+        let ids = [5, 3, 5, 9, 3, 3, 7, 5];
+        let mut res = [-1; 16];
+        for (expert, slot) in [(3, 0), (5, 2), (7, 1), (9, 3)] {
+            res[expert] = slot;
+        }
+        let offsets = [4096, 128, 8192, 64];
+        let mut split = [Target::Cpu as u32; 16];
+        for expert in [3, 5, 7, 9] {
+            split[expert] = Target::Resident as u32;
+        }
+        let (mut pointers, mut starts, mut dst, mut tokens) = ([0; 8], [0; 9], [0; 8], [0; 8]);
+        let mut output = [1.; 16];
+        let (groups, entries, missed) = unsafe {
+            resident_rows(
+                Table::from_policy(Strategy::Resident, &split),
+                ResidentRows {
+                    ids: &ids,
+                    top_k: 4,
+                    width: 2,
+                    residency: &res,
+                    offsets: &offsets,
+                    cache_base: 0x100000,
+                    pointers: &mut pointers,
+                    starts: &mut starts,
+                    destinations: &mut dst,
+                    tokens: &mut tokens,
+                    missing_output: &mut output,
+                },
+                &mut [0; 8],
+            )
+        }
+        .unwrap();
+        starts[groups] = entries as i32;
+        let (p, s, d, t) = device_plan(&ids, 4, &res, &offsets, 0x100000);
+        assert_eq!((groups, entries, missed), (4, 8, 0));
+        assert_eq!((&pointers[..groups], &starts[..=groups], &dst[..], &tokens[..]), (&p[..], &s[..], &d[..], &t[..]));
+    }
     #[test]
     fn captured_groups_consume_targets_and_keep_original_pair_order() {
         let keys = [2, 0, 2, 1, 0, 3];

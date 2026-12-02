@@ -86,6 +86,9 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
             segment::ROUTE,
             &[b(LOGITS), b(IDS), b(WEIGHTS)],
         ),
+        // The device's plan of the layer, before the host is told: the
+        // groups of a layer whose routed Experts are all resident.
+        ("resident_plan", segment::ROUTE, &[b(IDS)]),
         (
             "route_readback",
             segment::ROUTE,

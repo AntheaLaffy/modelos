@@ -38,6 +38,53 @@ impl Route {
         Ok(Parameters(a))
     }
 }
+/// Strata's verify window plan (`resident_plan`, `verify_kernels.cu`): when
+/// every routed Expert of a layer is in the residency table, the layer's
+/// group tables (counts, starts, destinations, tokens, pointers) are written
+/// on the device, in the pool's layout and order. Otherwise the plan is left
+/// empty and `plan_err` is set, and the host plans the layer.
+pub const RESIDENT_PLAN_KEY: &str = "20resident_plan_kernelEPKiiiS3_iPKhPKyxPixPjjPVj";
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ResidentPlan {
+    pub ids: u64,
+    pub entries: u32,
+    pub top_k: u32,
+    pub residency: u64,
+    pub experts: u32,
+    pub cache_base: u64,
+    pub offsets: u64,
+    pub blob: u64,
+    pub plan: u64,
+    pub capacity: u64,
+    pub plan_err: u64,
+}
+impl ResidentPlan {
+    pub(crate) fn parameters(&self) -> Parameters<96> {
+        let mut a = super::program::ArgumentBytes::new();
+        a.wide(self.ids);
+        a.word(self.entries);
+        a.word(self.top_k);
+        a.wide(self.residency);
+        a.word(self.experts);
+        a.wide(self.cache_base);
+        a.wide(self.offsets);
+        a.wide(self.blob);
+        a.wide(self.plan);
+        a.wide(self.capacity);
+        // No skip word and no ring: the host decides from `plan_err`.
+        a.wide(0);
+        a.word(0);
+        a.wide(self.plan_err);
+        Parameters(a)
+    }
+}
+pub(in crate::flash) struct PlanInput<'a> {
+    pub layer: u32,
+    pub rows: u32,
+    pub ids: MappedRange<'a>,
+}
 pub(in crate::flash) struct RouterInput<'a> {
     pub rows: u32,
     pub logits: MappedRange<'a>,
@@ -71,6 +118,42 @@ impl super::Model<'_> {
             args.0
                 .call_with(role, [p.rows.div_ceil(8), 1, 1], [32, 8, 1], 0),
         )
+    }
+}
+impl super::Model<'_> {
+    pub(in crate::flash) fn resident_plan_calls(
+        &self,
+        p: &PlanInput<'_>,
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let g = self.geometry();
+        let live = self.live();
+        let entries = p.rows.checked_mul(g.top_k).ok_or(Error::Bounds)?;
+        // One thread per routed entry in one block of 128.
+        if entries == 0 || entries > 128 || p.layer >= live.residency.layers {
+            return Err(Error::Invalid);
+        }
+        let role = self
+            .prompt()
+            .kernel_role(RESIDENT_PLAN_KEY)
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Missing)?;
+        let row = u64::from(g.experts) * 4;
+        let args = ResidentPlan {
+            ids: p.ids.head(u64::from(entries) * 4)?.address(),
+            entries,
+            top_k: g.top_k,
+            residency: live.residency.va + u64::from(p.layer) * row,
+            experts: g.experts,
+            cache_base: live.plan.cache_base,
+            offsets: live.residency.offsets_va(),
+            blob: live.plan.cache_blob,
+            plan: live.roles.plan.va,
+            capacity: u64::from(live.plan.cap),
+            plan_err: live.roles.plan_err.va,
+        }
+        .parameters();
+        sink(args.0.call_with(role, [1, 1, 1], [128, 1, 1], 0))
     }
 }
 #[cfg(test)]

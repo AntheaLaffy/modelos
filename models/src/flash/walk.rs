@@ -32,7 +32,7 @@
 //! copies the table up; GPU group pointers use the
 //! immutable offset table, not the largest blob's stride.
 mod join;
-use modelos_core::model::join::Bank;
+use modelos_core::model::join::{Bank, Strategy};
 pub mod prompt;
 
 use core::{
@@ -1314,7 +1314,7 @@ pub(crate) struct Scratch {
     pub(super) output: [f32; MAX_ROWS * 4096],
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(crate) struct Walk<'a> {
     join: Bank<'a>,
     ids: *const i32,
@@ -1333,6 +1333,8 @@ pub(crate) struct Walk<'a> {
     flag: *const AtomicU32,
     flag_a: *const AtomicU32,
     flag_b: *const AtomicU32,
+    /// Set by the device plan when a routed Expert was not resident to it.
+    plan_err: *const AtomicU32,
     x: *const f32,
     ymiss: *mut f32,
     top_k: u32,
@@ -1464,6 +1466,7 @@ impl<'a> Walk<'a> {
             flag: view(roles.flag.va, 4)?.cast(),
             flag_a: view(roles.flag_a.va, 4)?.cast(),
             flag_b: view(roles.flag_b.va, 4)?.cast(),
+            plan_err: view(roles.plan_err.va, 4)?.cast(),
             x: view(roles.x.va, roles.x.bytes)?.cast(),
             ymiss: view(roles.ymiss.va, roles.ymiss.bytes)?.cast(),
             top_k: live.top_k,
@@ -1484,6 +1487,12 @@ impl<'a> Walk<'a> {
             pcie_num: plan.pcie_num.min(256),
             staging_cap: plan.staging_cap as usize,
         };
+        // The device plan reads each slot's offset beside the residency table.
+        let offsets = view(residency.offsets_va(), u64::from(residency.layers) * u64::from(residency.experts) * 8)?
+            .cast::<u64>();
+        for (slot, &offset) in cache_offsets.iter().take(filled as usize).enumerate() {
+            unsafe { offsets.add(slot).write_volatile(offset) };
+        }
         super::runtime::note(
             b"ROLE_GRAPH_PCIE mode=",
             &[
@@ -1553,10 +1562,7 @@ impl<'a> Walk<'a> {
     }
     /// A helper's walk: the same views, its own scratch.
     pub(crate) fn helper(&self, scratch: *mut Scratch) -> Self {
-        let mut walk = self.clone();
-        walk.scratch = scratch;
-        walk.helpers = 0;
-        walk
+        Self { scratch, helpers: 0, ..*self }
     }
     /// How many helpers take the CPU share with this walk.
     pub(crate) fn set_helpers(&mut self, helpers: u32) {
@@ -1896,6 +1902,18 @@ impl Walk<'_> {
                 priorities += 1;
             }
         }
+        // The adaptive tier's counts (Strata's `expert_pool_dispatch_multi`):
+        // every routed (token, Expert) of a decode round adds one.
+        if fills.round_decode.load(Ordering::Relaxed) != 0 {
+            if let Some(usage) = unsafe { (*self.tier).usage() } {
+                let row = step as usize * self.experts as usize;
+                for i in 0..n {
+                    if let Some(count) = usage.get_mut(row + id(i) as usize) {
+                        *count += 1.0;
+                    }
+                }
+            }
+        }
         let policy = unsafe {
             self.join.route(
                 step,
@@ -1907,6 +1925,24 @@ impl Walk<'_> {
                 &priority[..priorities],
             )
         }?;
+        // A layer the policy leaves to the device is planned: the resident
+        // plan kernel wrote its groups before this doorbell, and a routed
+        // Expert it could not place (`plan_err`) sends the layer back to the
+        // host plan below, which overwrites the whole table. Every layer
+        // reads and clears the word, so the next layer's kernel finds it clean.
+        let failed = unsafe { &*self.plan_err }.swap(0, Ordering::AcqRel) != 0;
+        if policy.strategy == Strategy::Resident && !failed {
+            fence(Ordering::SeqCst);
+            unsafe {
+                (*self.flag_a).store(step + 1, Ordering::Release);
+                (*self.flag_b).store(step + 1, Ordering::Release);
+            }
+            if step == 0 {
+                self.wait_ple()?;
+            }
+            self.mark(step, 5, 0);
+            return Ok(());
+        }
         let mut misses = [0u32; MAX_MISSES];
         let (groups, mut entries, mut missed) = unsafe {
             join::resident_rows(
@@ -1933,18 +1969,6 @@ impl Walk<'_> {
                 &mut misses,
             )
         }?;
-        // The adaptive tier's counts (Strata's `expert_pool_dispatch_multi`):
-        // every routed (token, Expert) of a decode round adds one.
-        if fills.round_decode.load(Ordering::Relaxed) != 0 {
-            if let Some(usage) = unsafe { (*self.tier).usage() } {
-                let row = step as usize * self.experts as usize;
-                for i in 0..n {
-                    if let Some(count) = usage.get_mut(row + id(i) as usize) {
-                        *count += 1.0;
-                    }
-                }
-            }
-        }
         // The route tail skip (Strata's `expert_pool_dispatch_multi`,
         // `STRATA_ROUTE_TAIL_SKIP`): a missed Expert that every row of a
         // one-Request decode window routes at rank `tail` or lower is

@@ -68,3 +68,26 @@ fn native_router_keeps_original_single_and_multi_arguments() {
         assert_eq!(c["block"], serde_json::json!([32, 8, 1]));
     }
 }
+
+#[test]
+fn resident_plan_arguments_follow_the_kernels_signature() {
+    let a = ResidentPlan {
+        ids: 1,
+        entries: 2,
+        top_k: 3,
+        residency: 4,
+        experts: 5,
+        cache_base: 6,
+        offsets: 7,
+        blob: 8,
+        plan: 9,
+        capacity: 10,
+        plan_err: 11,
+    }
+    .parameters();
+    let word = |at: usize| u64::from_le_bytes(a.bytes()[at..at + 8].try_into().unwrap());
+    assert_eq!(a.bytes().len(), 96);
+    assert_eq!([word(0), word(16), word(32), word(40), word(48), word(56), word(64), word(72), word(88)], [1, 4, 6, 7, 8, 9, 10, 0, 11]);
+    assert_eq!(&a.bytes()[8..16], &[2, 0, 0, 0, 3, 0, 0, 0]);
+    assert_eq!(&a.bytes()[24..28], &[5, 0, 0, 0]);
+}

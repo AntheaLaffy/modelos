@@ -779,6 +779,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
+            "resident_plan" => self.model.resident_plan_calls(
+                &super::native_moe::PlanInput {
+                    layer,
+                    rows,
+                    ids: range(0)?,
+                },
+                &mut sink,
+            ),
             "native_qsa_index_projection" => self.model.native_qsa_index_projection_calls(
                 &super::native_qsa::IndexProjectionInput {
                     layer,

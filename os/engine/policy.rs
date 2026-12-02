@@ -562,11 +562,22 @@ mod join_tests {
     fn a_resident_expert_stays_resident_and_a_miss_goes_to_the_cpu() {
         let resident = [true, false, true, false];
         let (strategy, out) = split(&[0, 1, 2, 3], &resident, &[false; 4], 0, 0);
-        assert_eq!(strategy, Strategy::Probe, "the mechanism is the mixed one");
+        assert_eq!(strategy, Strategy::Probe, "a miss leaves the layer to the host");
         assert_eq!(out[0], Target::Resident as u32);
         assert_eq!(out[1], Target::Cpu as u32);
         assert_eq!(out[2], Target::Resident as u32);
         assert_eq!(out[3], Target::Cpu as u32);
+    }
+
+    #[test]
+    fn a_layer_whose_routed_experts_are_all_resident_is_the_devices() {
+        let resident = [true, false, true, true];
+        let (strategy, out) = split(&[2, 0, 2, 3], &resident, &[false; 4], 256, 4);
+        assert_eq!(strategy, Strategy::Resident);
+        assert_eq!(out[0], Target::Resident as u32);
+        assert_eq!(out[1], Target::Cpu as u32, "an unrouted miss is no miss of the layer");
+        let (strategy, _) = split(&[2, 1], &resident, &[false; 4], 256, 4);
+        assert_eq!(strategy, Strategy::Probe);
     }
 
     #[test]

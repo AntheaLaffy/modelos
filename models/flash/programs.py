@@ -273,6 +273,11 @@ NATIVE_PLE_KERNELS = [
 ]
 
 # Original greedy drafter tail. These roles follow the existing PLE suffix.
+# The window's device plan of a layer whose routed Experts are all resident.
+NATIVE_PLAN_KERNELS = [
+    ('resident_plan', '6strata7kernels', 'resident_plan_kernel', '', 'verify_kernels_cu'),
+]
+
 NATIVE_MTP_HEAD_KERNELS = [
     ('mtp_top_probability', '6strata7kernels', 'row_top_prob_split_kernel', '', 'verify_kernels_cu'),
     ('mtp_map_ids', '6strata7kernels', 'map_ids_kernel', '', 'verify_kernels_cu'),
@@ -360,7 +365,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     if parallel:
         kernels += PARALLEL_KERNELS
     if kernel_modules:
-        kernels += NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS+NATIVE_MTP_EXPERT_KERNELS+NATIVE_PLE_KERNELS+NATIVE_MTP_HEAD_KERNELS
+        kernels += NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS+NATIVE_MTP_EXPERT_KERNELS+NATIVE_PLE_KERNELS+NATIVE_MTP_HEAD_KERNELS+NATIVE_PLAN_KERNELS
     chosen, entries = [], []
     for kernel, space, ident, targs, *source in kernels:
         # A namespaced kernel by its identifier (and its source file where

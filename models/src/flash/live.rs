@@ -124,6 +124,13 @@ pub struct Residency {
     pub layers: u32,
     pub experts: u32,
 }
+impl Residency {
+    /// The slot offsets the device plan reads: the frame's next 64-byte
+    /// aligned array after the table, one `u64` per Expert (`allocation`).
+    pub fn offsets_va(&self) -> u64 {
+        (self.va + self.bytes + 63) & !63
+    }
+}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Draft {

@@ -92,6 +92,15 @@ impl WindowPortsLayout {
                 .align_to(64)
                 .map_err(|_| Error::Capacity)?,
         )?;
+        // Each cache slot's byte offset from the cache base, which the
+        // device plan (`resident_plan`) reads beside the table: the walk
+        // writes it once the activation has packed the cache.
+        append(
+            &mut storage,
+            array::<u64>(u64::from(g.layers) * u64::from(g.experts))?
+                .align_to(64)
+                .map_err(|_| Error::Capacity)?,
+        )?;
         // Model's effective Live borrows a stable record in this same Object,
         // never a temporary value or a lifetime-invariant Cell<Frame<'a>>.
         let record = append(&mut storage, Layout::new::<Live>())?;
