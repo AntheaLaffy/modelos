@@ -1777,10 +1777,7 @@ impl<'c> Resources<'c> {
             return Ok(true);
         }
         let r = unsafe {
-            if matches!(
-                self.state_phase,
-                StatePhase::RestoreMap | StatePhase::RestoreCopy
-            ) {
+            if self.state_phase == StatePhase::Restoring {
                 self.advance_restore(body, space)
             } else {
                 self.advance(body, space)

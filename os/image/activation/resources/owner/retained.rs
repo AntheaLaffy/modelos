@@ -15,8 +15,7 @@ pub(super) enum Phase {
     Active,
     Saving,
     Parked,
-    RestoreMap,
-    RestoreCopy,
+    Restoring,
 }
 #[derive(Clone, Copy, Debug, Default)]
 struct Span {
@@ -383,7 +382,7 @@ impl<'c> Resources<'c> {
         self.appended = false;
         self.activation = None;
         self.step = None;
-        self.state_phase = Phase::RestoreMap;
+        self.state_phase = Phase::Restoring;
         self.started = now;
         Ok(())
     }
@@ -392,7 +391,8 @@ impl<'c> Resources<'c> {
         mut body: Option<&mut crate::image::activation::body::Placed>,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        if self.state_phase == Phase::RestoreMap {
+        // The map and the Move nodes come first, once.
+        if !self.appended {
             let plan = self.state_layout()?;
             let batch = SlotBatch::of(self.slots, plan.spans[..plan.count].iter().map(|span| span.slot));
             if !self.map.map(batch, space).map_err(|_| Error::Engine)? {
@@ -405,7 +405,6 @@ impl<'c> Resources<'c> {
                 }
             }
             self.append_state_moves(body.as_deref_mut().ok_or(Error::State)?)?;
-            self.state_phase = Phase::RestoreCopy;
         }
         let body = body.ok_or(Error::State)?;
         body.step_pass()?;
@@ -503,9 +502,6 @@ impl<'c> Resources<'c> {
         &mut self,
         body: &mut crate::image::activation::body::Placed,
     ) -> Result<()> {
-        if self.appended {
-            return Ok(());
-        }
         let retained = self.state_moves(Direction::Restore)?;
         body.gpu.as_mut().ok_or(Error::State)?.set_extra(retained);
         let moves = ptr::addr_of!(self.moves);
