@@ -148,25 +148,6 @@ pub struct FlashContext<'a> {
 pub const MAX_CACHE_SLOTS: usize = 16384;
 pub use modelos_core::model::MAX_CACHE_CHUNKS;
 impl<'a> FlashContext<'a> {
-    /// The native execution geometry for `bank` and `units`, and the
-    /// `ExecutionLayout` it alone describes.
-    fn native_execution_layout(
-        &self,
-        bank: usize,
-        units: u32,
-    ) -> Result<(flash::runtime::NativeExecutionLayout, modelos_core::model::ExecutionLayout)> {
-        let graph = modelos_core::model::graph::Graph::parse(
-            &self.architecture[..self.architecture_bytes],
-        )?;
-        let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
-        let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
-        let layout = modelos_core::model::ExecutionLayout {
-            staging: composition.staging,
-            frame: native.frame,
-            workspace_bytes: native.workspace.size() as u64,
-        };
-        Ok((native, layout))
-    }
     /// Bind the walk over the Live ports, give it a CPU ring and register the
     /// ring on AP 1, then wake it; the helpers take the other APs.
     unsafe fn start_walks(
@@ -665,7 +646,18 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         } else {
             None
         };
-        let (native, native_layout) = self.native_execution_layout(bank, units)?;
+        // The native execution geometry for `bank` and `units`, and the
+        // `ExecutionLayout` it alone describes.
+        let graph = modelos_core::model::graph::Graph::parse(
+            &self.architecture[..self.architecture_bytes],
+        )?;
+        let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
+        let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
+        let native_layout = modelos_core::model::ExecutionLayout {
+            staging: composition.staging,
+            frame: native.frame,
+            workspace_bytes: native.workspace.size() as u64,
+        };
         let mut execution = captured.unwrap_or(native_layout);
         execution.frame = native_layout.frame;
         execution.workspace_bytes = native_layout.workspace_bytes;
