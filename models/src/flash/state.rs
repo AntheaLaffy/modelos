@@ -135,14 +135,6 @@ unsafe fn running_meta(s: &Shape, tokens: u64) -> Result<(u32, u64)> {
     }
     Ok((count, bytes))
 }
-unsafe fn emit_running(s: &Shape, tokens: u64, out: &mut [Region]) {
-    let mut offset = 0;
-    for (n, slot) in out.iter_mut().enumerate().take(s.qsa_layers as usize * 3 + 2) {
-        *slot = running_region(s, tokens, n as u32);
-        slot.offset = offset;
-        offset += slot.bytes;
-    }
-}
 unsafe fn positional_span(q: &Q8, tokens: u64, part: usize) -> (u64, u64) {
     let page = q.page_size as u64 * q.kv_heads as u64 * q.head_dim as u64;
     match part {
@@ -409,18 +401,56 @@ pub fn visit_access_regions(
     }
     Ok(count)
 }
-/// A Flash Snapshot contains only running state, while the bank keeps its
-/// positional K/V (`runtime::history`). Empty output queries requirements.
-pub fn running_regions(raw: &[u8], tokens: u64, regions: &mut [Region]) -> Result<(u32, u64)> {
+/// The frozen root lives in the Snapshot's own Object. SAVE copies each
+/// committed positional page once, alongside running state; RESTORE copies
+/// into the writer's disjoint bank. Append Steps never copy this root.
+/// Image-declared page tables stay fixed between reset and retirement.
+pub fn checkpoint_regions(raw: &[u8], tokens: u64, out: &mut [Region]) -> Result<(u32, u64)> {
     let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
-    let (count, bytes) = unsafe { running_meta(&shape, tokens) }?;
-    if !regions.is_empty() {
-        if regions.len() < count as usize {
-            return Err(Error::Capacity);
+    let mut count = 0usize;
+    let mut bytes = 0;
+    let mut emit = |mut region: Region| -> Result<()> {
+        region.offset = bytes;
+        bytes += region.bytes;
+        if !out.is_empty() {
+            *out.get_mut(count).ok_or(Error::Capacity)? = region;
         }
-        unsafe { emit_running(&shape, tokens, regions) };
+        count += 1;
+        Ok(())
+    };
+    let (running, _) = unsafe { running_meta(&shape, tokens) }?;
+    for n in 0..running {
+        emit(unsafe { running_region(&shape, tokens, n) })?;
     }
-    Ok((count, bytes))
+    for layer in 0..h.positional_count {
+        let q = unsafe { positional_record(raw.as_ptr(), &h, layer) }?;
+        let page_bytes = u64::from(q.page_size) * u64::from(q.kv_heads) * u64::from(q.head_dim);
+        let pages = unsafe { core::slice::from_raw_parts(q.page_table, q.logical_pages as usize) };
+        let mut pages = pages.iter().take(tokens.div_ceil(u64::from(q.page_size)) as usize).peekable();
+        while let Some(&slot) = pages.next() {
+            let slot = slot as u64;
+            let mut end = slot + 1;
+            while pages.peek().is_some_and(|&&next| next as u64 == end) {
+                pages.next();
+                end += 1;
+            }
+            for (part, base) in [q.key, q.value, q.key_scale, q.value_scale].into_iter().enumerate() {
+                let n = if part < 2 { page_bytes } else { page_bytes / 32 };
+                emit(Region { address: base + slot * n, bytes: (end - slot) * n,
+                    role: 5 + part as u32, layer, ..Region::default() })?;
+            }
+        }
+        if q.pooled != 0 {
+            emit(Region { address: q.pooled,
+                bytes: tokens / u64::from(q.index_block) * u64::from(q.index_width) * 4,
+                role: 9, layer, ..Region::default() })?;
+        }
+        // Future appends need the complete initialized map as well as the
+        // prefix's data. The table and every copied page share the root owner.
+        emit(Region { address: q.page_table_va, bytes: u64::from(q.logical_pages) * 4,
+            role: 10, layer, ..Region::default() })?;
+    }
+    Ok((u32::try_from(count)?, bytes))
 }
 #[cfg(test)]
 #[path = "state_tests.rs"]

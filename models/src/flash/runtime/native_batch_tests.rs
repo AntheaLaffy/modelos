@@ -105,8 +105,6 @@ pub(in crate::flash::runtime) fn exercise(
         .flatten()
         .all(|r| r.bank.is_none() && slot.request_version(r).position == 0));
     let frame = slot.native_execution;
-    frame.history().truncate(0, 0);
-    frame.history().truncate(1, 0);
     let window =
         unsafe { frame.window_rows(model, &plan.tokens[..3], &plan.positions[..3], false) }
             .unwrap();
@@ -179,8 +177,6 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(frame.version(1).unwrap().history, [-1, 21]);
     slot.native = None;
 
-    assert_eq!(frame.history().tokens(0), &[11, 12]);
-    assert_eq!(frame.history().tokens(1), &[21]);
 
     // Preparing retained banks needs no COPY and hands both bank associations
     // to the Step. Requests remain unpublished until successful Commit.
@@ -330,7 +326,6 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(frame.version(0), Some(unchanged));
     assert_eq!(frame.version(1).unwrap().position, 2);
     assert_eq!(frame.version(1).unwrap().history, [21, 22]);
-    assert_eq!(frame.history().tokens(1), &[21, 22]);
     let new = slot.requests[slot.slot(replacement).unwrap()]
         .as_ref()
         .unwrap();
@@ -357,8 +352,8 @@ pub(in crate::flash::runtime) fn exercise(
 
     slot.release(works[0]).unwrap();
     slot.release(replacement).unwrap();
-    // A Store Snapshot restores only into a free bank whose cells hold its
-    // tokens, and leaves the prompt's last token to compute.
+    // The radix selected the token prefix before this call. Its complete
+    // frozen root restores into any free bank, including an unrelated one.
     let next = Work {
         request: 4,
         token: 21,
@@ -366,7 +361,7 @@ pub(in crate::flash::runtime) fn exercise(
     };
     slot.reserve(next, &[21, 22, 999], 1).unwrap();
     let saved = frame.version(1).unwrap();
-    assert_eq!(slot.snapshot_bank(next, StateCopy::Restore(saved)), Ok(1));
+    assert_eq!(slot.snapshot_bank(next, StateCopy::Restore(saved)), Ok(0));
     let layout = slot
         .checkpoint_layout(next, StateCopy::Restore(saved))
         .unwrap()
@@ -374,10 +369,10 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(layout.version, saved);
     slot.release(next).unwrap();
     slot.reserve(next, &[21, 23, 999], 1).unwrap();
-    assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)), Ok(None));
+    assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)).unwrap().unwrap().version, saved);
     slot.release(next).unwrap();
     slot.reserve(next, &[21, 22], 1).unwrap();
-    assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)), Ok(None));
+    assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)).unwrap().unwrap().version, saved);
 
     // An existing bank needs no state COPY and keeps its committed Version.
     let mut chunk = round(&works, maps, plan, window);
@@ -394,14 +389,12 @@ pub(in crate::flash::runtime) fn exercise(
         slot.reserve(batch[0], match mode { 0 => &[11, 12, 13, 14][..], 1 => &[11, 12][..], _ => &[11][..] }, 4).unwrap();
         let record = unsafe { frame.version_record(0) };
         unsafe { state::initialize(record) };
-        frame.history().truncate(0, 0);
         if mode == 2 {
             let request = slot.requests[0].as_mut().unwrap();
             let commit = state::Commit { version: record, tokens: request.prompt.as_ptr().cast(), keep: 1, position: 0 };
             unsafe { state::commit_batch(&commit, 1) };
             request.bank = Some(0);
             request.prompt[1] = 17;
-            frame.history().append(0, &[11]);
         }
         let tokens = if mode == 2 { [17, 201] } else { [11, 12] };
         let window = unsafe { frame.window_rows(model, &tokens, &[position, position + 1], false) }.unwrap();
@@ -435,7 +428,6 @@ pub(in crate::flash::runtime) fn exercise(
         let version = slot.version(batch[0]).unwrap();
         assert_eq!(version.position, u64::from(position + 2));
         assert_eq!(version.history, tokens.map(|token| token as i32));
-        assert_eq!(frame.history().tokens(0), if mode == 2 { &[11, 17, 201][..] } else { &[11, 12][..] });
         if mode == 2 { assert_eq!(&slot.requests[0].as_ref().unwrap().prompt[2..4], &[101, 102]); }
         assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(0));
         slot.requests[0].as_mut().unwrap().bank = None;
@@ -451,7 +443,6 @@ pub(in crate::flash::runtime) fn exercise(
         assert!(count > 0);
         assert_eq!(unsafe { frame.version_record(0).read() }.valid, 0);
         assert!(frame.version(0).is_none());
-        assert!(frame.history().tokens(0).is_empty());
         assert_eq!(frame.version(1), sibling);
         assert_eq!(slot.committed_output(batch[0]), Ok(None));
         slot.native = None;

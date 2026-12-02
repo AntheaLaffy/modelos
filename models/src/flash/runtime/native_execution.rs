@@ -3,7 +3,6 @@
 //! Layout and borrowing only; the Step owner orders initialization and publication.
 use super::{
     composition::Span,
-    history::{History, HistoryLayout},
     native_frame::{append, array},
     reset::{reset_spans, ZERO_BYTES},
     Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
@@ -31,7 +30,6 @@ pub struct NativeExecutionLayout {
     pub composition: CompositionLayout,
     pub window: NativeWindowLayout,
     pub mtp: Option<NativeMtpLayout>,
-    history: HistoryLayout,
     pub ports: Option<crate::flash::live::WindowPortsLayout>,
     pub frame: Layout,
     pub workspace: Layout,
@@ -49,7 +47,6 @@ pub struct NativeExecutionLayout {
     workers: [Span; 2],
     preparation: Span,
     versions: Span,
-    history_host: Span,
     ports_host: Span,
     sequences: Span,
     pub(super) reset: Span,
@@ -128,8 +125,6 @@ impl NativeExecutionLayout {
         let preparation = append(&mut frame,
             Layout::new::<Preparation<'_, (usize, super::prompt::ProgramShape)>>())?;
         let versions = append(&mut frame, array::<Version>(u64::from(banks))?)?;
-        let history = HistoryLayout::new(model, banks)?;
-        let history_host = append(&mut frame, history.storage)?;
         let ports = if model.image().graphs.count() == 0 {
             Some(
                 model
@@ -162,7 +157,6 @@ impl NativeExecutionLayout {
             composition,
             window,
             mtp,
-            history,
             ports,
             frame: frame.pad_to_align(),
             workspace: workspace.pad_to_align(),
@@ -179,7 +173,6 @@ impl NativeExecutionLayout {
             workers,
             preparation,
             versions,
-            history_host,
             ports_host,
             sequences,
             reset,
@@ -188,7 +181,7 @@ impl NativeExecutionLayout {
 }
 
 impl Model<'_> {
-    /// The bank's running-state regions at `position`, at the bank's own
+    /// The bank's complete committed root at `position`, at the bank's own
     /// addresses: the regions a Store Snapshot moves.
     pub(crate) fn bank_regions<'b, 'r>(
         &self,
@@ -197,7 +190,7 @@ impl Model<'_> {
         regions: &'r mut [Region],
     ) -> gpu::Result<&'r mut [Region]> {
         let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
-        let (count, _) = crate::flash::state::running_regions(raw, position, regions)
+        let (count, _) = crate::flash::state::checkpoint_regions(raw, position, regions)
             .map_err(|_| gpu::Error::Invalid)?;
         let regions = regions
             .get_mut(..count as usize)
@@ -222,7 +215,6 @@ pub struct NativeExecutionArguments<'a> {
     composition: CompositionFrame<'a>,
     cpu: &'a [UnsafeCell<u8>],
     host: Option<MappedRange<'a>>,
-    history: History<'a>,
 }
 impl<'a> NativeExecutionArguments<'a> {
     /// # Safety
@@ -278,16 +270,11 @@ impl<'a> NativeExecutionArguments<'a> {
             .add((layout.sequences.offset - layout.window_host.offset) as usize)
             .write_bytes(0, layout.sequences.bytes as usize);
         let cpu: &[UnsafeCell<u8>] = core::slice::from_raw_parts(native.as_ptr().cast(), native.len());
-        let at = (layout.history_host.offset - layout.window_host.offset) as usize;
         Ok(Self {
             layout,
             composition,
             cpu,
             host: None,
-            history: History::initialize(
-                layout.history,
-                &cpu[at..at + layout.history_host.bytes as usize],
-            ),
         })
     }
     /// Bind the actual argument Mapping after its MMU fence; not a state fence.
@@ -355,7 +342,6 @@ impl<'a> NativeExecutionArguments<'a> {
                 cpu: self.cpu,
                 host,
                 workspace,
-                history: self.history,
             },
         ))
     }
@@ -367,7 +353,6 @@ pub struct NativeExecutionFrame<'a> {
     cpu: &'a [UnsafeCell<u8>],
     pub(super) host: MappedRange<'a>,
     workspace: MappedRange<'a>,
-    history: History<'a>,
 }
 impl Drop for NativeExecutionFrame<'_> {
     fn drop(&mut self) {
@@ -512,9 +497,6 @@ impl<'a> NativeExecutionFrame<'a> {
     }
     pub fn layout(&self) -> NativeExecutionLayout {
         self.layout
-    }
-    pub(crate) fn history(&self) -> History<'a> {
-        self.history
     }
     /// Empty initialization is ready for Commit but has no published prefix.
     pub(crate) fn version(&self, bank: u32) -> Option<Version> {

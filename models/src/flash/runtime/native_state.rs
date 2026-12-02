@@ -18,7 +18,6 @@ impl FlashSlot<'_> {
             }
             if reset {
                 let frame = self.native_execution;
-                frame.history().truncate(bank as u32, 0);
                 // Keep the prefix unpublished through the COPY and compute fences.
                 unsafe { frame.version_record(bank as u32).write(Version {
                     history: [-1, -1], ..Version::default()
@@ -147,10 +146,6 @@ impl FlashSlot<'_> {
         unsafe { state::commit_batch(commits.as_ptr(), count as u32) };
         for group in groups.iter().flatten() {
             let end = (group.work.position + group.rows) as usize;
-            frame.history().append(
-                group.bank as u32,
-                &tokens[group.first as usize..(group.first + group.rows) as usize],
-            );
             if let Ok(index) = self.slot(group.work) {
                 let request = self.requests[index].as_mut().unwrap();
                 if !group.known {

@@ -186,9 +186,12 @@ returning kept inputs updates eligibility before the batch-specific Join.
 
 Flash retains the activation's actual runlist queue ID across its runtime binding.
 
-Bank token histories keep their committed prefix in place. Preparing a round
-leaves that prefix untouched; bank reset and fenced restore set its recorded
-length, and successful publication appends the new inputs. Native PLE preparation
+Store SAVE freezes running state, committed positional KV pages, index pools
+and page tables in the Snapshot's single charged Object under its Version.
+That complete root survives bank reuse, activation retirement and tier Moves.
+RESTORE copies it into any unoccupied private bank; subsequent Steps append
+there without sharing writable pages or copying the retained prefix. No CPU
+token-history dictionary selects a restore bank. Native PLE preparation
 consumes each predecessor pair once. Prompt E-9 metadata is prepared once before either
 replay or recording, and a cold recording reuses those prepared batch views.
 E-9 COPY operands use the frame's charged batch scratch on recording and replay.

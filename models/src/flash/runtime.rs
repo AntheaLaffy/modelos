@@ -25,7 +25,6 @@ use modelos_core::{
 mod captured;
 mod reset;
 mod composition;
-mod history;
 mod native_execution;
 mod native_frame;
 mod native_inputs;
@@ -320,6 +319,25 @@ impl<'a> FlashSlot<'a> {
     }
     fn state_bank(&self, slot: usize) -> Option<&'a modelos_core::image::BankBinding<'a>> {
         self.state_banks.get(slot).copied().flatten()
+    }
+    /// SAVE freezes the current bank. RESTORE writes the root retained by
+    /// Store into any unoccupied private bank, regardless of its prior contents.
+    fn snapshot_bank(&self, work: Work, copy: StateCopy) -> Result<u32> {
+        let index = self.slot(work)?;
+        let request = self.requests[index].as_ref().ok_or(Error::State)?;
+        if let StateCopy::Restore(_) = copy {
+            return request.bank.map(|bank| bank as u32).or_else(|| {
+                (0..self.native_execution.layout().banks).find(|&bank| {
+                    !self.requests.iter().flatten().any(|r| r.bank == Some(bank as usize))
+                })
+            }).ok_or(Error::Capacity);
+        }
+        let bank = request.bank.ok_or(Error::Capacity)? as u32;
+        let version = self.native_execution.version(bank).ok_or(Error::Capacity)?;
+        if matches!(copy, StateCopy::SavePrefix(n) if u64::from(n) != version.position) {
+            return Err(Error::Capacity);
+        }
+        Ok(bank)
     }
     fn single_request(&self, batch: &[Work]) -> bool {
         batch.len() == 1 && self.requests.iter().flatten().count() == 1
@@ -718,9 +736,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.retire_prompt(proof, out)
     }
 
-    /// Memory's Store copied the running state into the bank `checkpoint`
-    /// chose; its positional K/V already held these tokens. The Request
-    /// starts there.
+    /// Store fenced the complete frozen root into this private bank. Future
+    /// appends own these pages independently of the retained Snapshot.
     unsafe fn restore(
         &mut self,
         work: Work,
@@ -730,13 +747,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let bank = self.snapshot_bank(work, StateCopy::Restore(*version))?;
         let native = self.native_execution;
         modelos_core::memory::state::copy_version(native.version_record(bank), version);
-        native.history().truncate(bank, version.position as u32);
         let index = self.slot(work)?;
         let request = self.requests[index].as_mut().ok_or(Error::State)?;
         request.bank = Some(bank as usize);
         Ok(())
     }
-    /// A Snapshot holds the bank's running state only (`bank_regions`).
+    /// The existing Snapshot Object owns running state, positional KV and maps.
     fn checkpoint_layout(&self, work: Work, copy: StateCopy) -> Result<Option<CheckpointLayout>> {
         let Ok(bank) = self.snapshot_bank(work, copy) else {
             return Ok(None);
@@ -746,7 +762,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             StateCopy::Restore(version) => version,
             _ => native.version(bank).ok_or(Error::State)?,
         };
-        let (count, payload_bytes) = self.model.running_space()?;
+        let (count, payload_bytes) = super::state::checkpoint_regions(self.model.state()?, version.position, &mut [])?;
         Ok(Some(CheckpointLayout {
             version,
             frozen: version,

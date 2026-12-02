@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! Snapshot backing and transfer pins. The owner invalidates prepared copies
-//! when its state changes and collects the Step's completion before retirement.
+//! Frozen committed state, including model-declared positional pages, in one
+//! Snapshot Object. Its Version and data move together across tiers. Private
+//! writers restore into their own pages before appending. The owner invalidates
+//! prepared copies when its state changes and collects completion before retirement.
 use crate::memory::{state, Error as MemoryError, Lease, ObjectId, ObjectMemory};
 use crate::resources::{execution, Completion};
 use state::abi::{FrameLayout, Version};

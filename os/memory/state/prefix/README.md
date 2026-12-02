@@ -2,7 +2,10 @@
 
 The parent module holds the one exact-token radix, dependency keys, leases and
 tier accounting. Snapshot contains no second cache or allocator. Its backing
-is a charged Object from the same ObjectMemory used by every other Op.
+is a charged Object from the same ObjectMemory used by every other Op. Flash
+includes its positional KV pages, index pool and initialized page maps in that
+Object. A frozen root survives its producing activation and follows the same
+RAM/disk Move; restoration populates the writer's own bank before appending.
 
 Snapshot preparation copies the immutable schema into the Object's prefix and
 pins that Object. SAVE publishes a ready descriptor only on the exact Engine

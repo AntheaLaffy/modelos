@@ -8,7 +8,7 @@ use modelos_core::{
     memory::{state::Version, Error as MemoryError, ObjectId, ObjectMemory},
     step::{Completion, Ticket},
 };
-use modelos_models::flash::state::running_regions;
+use modelos_models::flash::state::checkpoint_regions;
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -51,7 +51,7 @@ fn raw(s: &[u64]) -> &[u8] {
 // Model decoding and backend command sizing belong to this caller. Memory
 // retains the resulting opaque layout rather than importing a GPU encoder.
 fn frame(schema: &[u64], position: u64) -> modelos_core::memory::state::abi::FrameLayout {
-    let (count, payload_bytes) = running_regions(raw(schema), position, &mut []).unwrap();
+    let (count, payload_bytes) = checkpoint_regions(raw(schema), position, &mut []).unwrap();
     modelos_core::memory::state::transfer::frame_layout(modelos_core::memory::SchemaWorkspace {
         bytes: u64::from(count) * std::mem::size_of::<modelos_core::memory::Region>() as u64,
         region_capacity: count,
@@ -72,8 +72,8 @@ fn setup() -> (
     let schema = schema();
     let version = Version {
 
-        position: 0,
-        history: [-1, -1],
+        position: 3,
+        history: [17, 18],
         valid: 1,
         ..Version::default()
     };
@@ -141,6 +141,7 @@ fn model_schema_and_exact_step_completion_preserve_save_and_restore() {
             panic!("the original copy must retire successfully");
         };
         assert_eq!(snapshot.version(), v);
+        assert_eq!(snapshot.payload_bytes(), frame(&schema, v.position).space.payload_bytes);
         m.free(snapshot.object()).unwrap();
     }
 }
@@ -171,6 +172,7 @@ fn device_failure_preserves_the_snapshot_through_disk_placement() {
             panic!("a failed restore must return its original source");
         };
         assert_eq!(snapshot.version(), v);
+        assert_eq!(snapshot.payload_bytes(), frame(&schema, v.position).space.payload_bytes);
         m.add_range(
             Tier::Disk,
             Range {

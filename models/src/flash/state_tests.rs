@@ -180,29 +180,32 @@ fn a_page_map_outside_the_declared_area_is_rejected() {
 }
 
 #[test]
-fn running_regions_pack_back_to_back_and_query_without_output() {
+fn checkpoint_regions_pack_running_state_before_positional_pages() {
     let image = image();
-    let (count, bytes) = running_regions(image.bytes(), 0, &mut []).unwrap();
-    assert_eq!(count, QSA_LAYERS * 3 + 2);
+    let running_count = QSA_LAYERS * 3 + 2;
+    let (count, bytes) = checkpoint_regions(image.bytes(), 0, &mut []).unwrap();
+    assert_eq!(count, running_count + 6);
     let row = INDEX_WIDTH as u64 * 4;
     let per_layer = (INDEX_BLOCK as u64 - 1) * row + row + 4;
-    assert_eq!(bytes, 0x100 * GDN_LAYERS as u64 + 0x40 + per_layer * QSA_LAYERS as u64);
+    let running_bytes = 0x100 * GDN_LAYERS as u64 + 0x40 + per_layer * QSA_LAYERS as u64;
+    assert_eq!(bytes, running_bytes + 3 * LOGICAL_PAGES as u64 * 4);
+    let (count, bytes) = checkpoint_regions(image.bytes(), 64, &mut []).unwrap();
     let mut regions = std::vec![Region::default(); count as usize];
-    assert_eq!(running_regions(image.bytes(), 64, &mut regions).unwrap(), (count, bytes));
+    assert_eq!(checkpoint_regions(image.bytes(), 64, &mut regions).unwrap(), (count, bytes));
     let mut offset = 0;
     for region in &regions {
         assert_eq!(region.offset, offset);
         offset += region.bytes;
     }
     assert_eq!(offset, bytes);
+    assert_eq!(regions[running_count as usize].offset, running_bytes);
     assert_eq!((regions[0].address, regions[0].role), (0x9000_0000, 0));
     assert_eq!((regions[1].address, regions[1].role), (0xa000_0000, 1));
     assert_eq!((regions[2].role, regions[3].role, regions[4].role), (2, 3, 4));
-    // The dead row mirrors the pooled row for the token's block.
     assert_eq!(regions[3].mirror, 0xb000_0300 + (64 / INDEX_BLOCK as u64) * row);
     assert_eq!(regions[5].layer, 1);
     assert!(matches!(
-        running_regions(image.bytes(), 0, &mut regions[..count as usize - 1]),
+        checkpoint_regions(image.bytes(), 64, &mut regions[..count as usize - 1]),
         Err(Error::Capacity)
     ));
 }
@@ -264,4 +267,91 @@ fn unaligned_or_missing_storage_is_rejected() {
     let start = (8 - shifted.as_ptr() as usize % 8) % 8 + 1;
     shifted[start..start + image.len].copy_from_slice(image.bytes());
     assert!(matches!(ple_history(&shifted[start..start + image.len]), Err(Error::Invalid)));
+}
+
+#[test]
+fn frozen_positional_root_restores_disjoint_writers_after_source_bank_reuse() {
+    use std::collections::BTreeMap;
+    let mut image = image();
+    let h = unsafe { ptr::read(image.bytes().as_ptr().cast::<Schema>()) };
+    let slots = [2i32, 0, 1];
+    let position = 9;
+    for layer in 0..h.positional_count {
+        let map = h.page_map_offset + layer * LOGICAL_PAGES * 4;
+        let mut w = wire(layer, map);
+        w.page_size = 8;
+        w.physical_slots = 3;
+        put(&mut image, h.positional_offset as usize + layer as usize * size_of::<WireQ8>(), w);
+        for (page, &slot) in slots.iter().enumerate() {
+            put(&mut image, map as usize + page * 4, slot);
+        }
+    }
+    let (count, bytes) = checkpoint_regions(image.bytes(), position, &mut []).unwrap();
+    let mut regions = std::vec![Region::default(); count as usize];
+    assert_eq!(checkpoint_regions(image.bytes(), position, &mut regions).unwrap(), (count, bytes));
+    let running = QSA_LAYERS * 3 + 2;
+    assert_eq!(count, running + 3 * (2 * 4 + 2));
+    let full = checkpoint_regions(image.bytes(), 17, &mut []).unwrap();
+    assert_eq!(full.0, count, "the adjacent physical pages 0/1 form one run after page 2");
+    assert!(full.1 > bytes);
+    let mut memory = BTreeMap::new();
+    let pattern = |address: u64| ((address >> 4) ^ address ^ (address >> 28)) as u8;
+    let mut end = 0;
+    for r in &regions {
+        assert_eq!(r.offset, end);
+        end += r.bytes;
+        for n in 0..r.bytes { memory.insert(r.address + n, pattern(r.address + n)); }
+    }
+    assert_eq!(end, bytes);
+    for layer in 0..h.positional_count {
+        let q = unsafe { positional_record(image.bytes().as_ptr(), &h, layer) }.unwrap();
+        let rows = u64::from(q.page_size) * u64::from(q.kv_heads) * u64::from(q.head_dim);
+        for (part, base) in [q.key, q.value, q.key_scale, q.value_scale].into_iter().enumerate() {
+            let n = if part < 2 { rows } else { rows / 32 };
+            let selected: Vec<_> = regions.iter().filter(|r| r.layer == layer && r.role == 5 + part as u32).collect();
+            assert_eq!(selected.len(), 2);
+            assert_eq!((selected[0].address, selected[1].address), (base + 2 * n, base));
+            assert!(selected.iter().all(|r| r.bytes == n));
+        }
+        let table = regions.iter().find(|r| r.layer == layer && r.role == 10).unwrap();
+        assert_eq!((table.address, table.bytes), (q.page_table_va, 12));
+        for (page, slot) in slots.into_iter().enumerate() {
+            for (i, byte) in slot.to_ne_bytes().into_iter().enumerate() {
+                memory.insert(table.address + (page * 4 + i) as u64, byte);
+            }
+        }
+    }
+    // This is the existing Store payload packing. Neither source bank nor its
+    // activation is needed once SAVE has fenced the frozen Snapshot Object.
+    let mut saved = std::vec![0u8; bytes as usize];
+    for r in &regions {
+        for n in 0..r.bytes { saved[(r.offset + n) as usize] = memory[&(r.address + n)]; }
+    }
+    let frozen = saved.clone();
+    for byte in memory.values_mut() { *byte = 0xcc; }
+    const BANK: u64 = 1 << 36;
+    for target in [BANK, 2 * BANK] {
+        for r in &regions {
+            for n in 0..r.bytes {
+                let byte = saved[(r.offset + n) as usize];
+                memory.insert(r.address + target + n, byte);
+                if r.mirror != 0 { memory.insert(r.mirror + target + n, byte); }
+            }
+        }
+        for r in &regions {
+            for n in 0..r.bytes {
+                assert_eq!(memory[&(r.address + target + n)], saved[(r.offset + n) as usize]);
+            }
+        }
+    }
+    // The private writer changes the partially committed page without touching
+    // the Snapshot or the other restored writer's committed bytes.
+    let q = qsa_layer(image.bytes(), 0).unwrap().pool;
+    let next = q.key + BANK + (position % u64::from(q.page_size)) * u64::from(q.kv_heads * q.head_dim);
+    let other = next + BANK;
+    let before = memory[&other];
+    memory.insert(next, before.wrapping_add(1));
+    assert_eq!(memory[&other], before);
+    assert_eq!(saved, frozen);
+    assert_eq!(memory[&(next - BANK)], 0xcc);
 }

@@ -196,15 +196,18 @@ with patch.object(flash_image,'directory',configured):
         let banks:Vec<_>=(0..2).map(|bank| unsafe {
             BankBinding::after_activation(model.slot_schema(bank).unwrap(),&maps)
         }).collect();
-        let (count,payload)=model.running_space().unwrap();
+        let (count,payload)=state::checkpoint_regions(model.state().unwrap(),3,&mut []).unwrap();
         let snapshots:Vec<_>=(0u32..2).map(|bank|
             owner.map((state_kv.virtual_address() + state_kv.bytes()).next_multiple_of(2 << 20)
                 + u64::from(bank) * payload.next_multiple_of(4096),payload.next_multiple_of(4096))).collect();
         let mut regions=vec![Region::default();count as usize];
         for (bank,snapshot) in banks.iter().zip(&snapshots) {
             for direction in [Direction::Save,Direction::Restore] {
-                let plan=CopyPlan::new(model.bank_regions(3,bank,&mut regions).unwrap(),full(snapshot),direction).unwrap();
-                assert_eq!(plan.copy_count(),if direction==Direction::Save {38}else{50});
+                let used=model.bank_regions(3,bank,&mut regions).unwrap();
+                let count: usize=used.iter().filter(|r| r.bytes != 0)
+                    .map(|r| 1 + usize::from(direction==Direction::Restore && r.mirror!=0)).sum();
+                let plan=CopyPlan::new(used,full(snapshot),direction).unwrap();
+                assert_eq!(plan.copy_count(),count);
                 let mut copies:Vec<_>=(0..plan.copy_count()).map(|_|gpu::program::CopyOperands {source:0,destination:0,bytes:0,}).collect();
                 plan.descriptors(&mut copies);
                 for descriptor in copies {
@@ -219,9 +222,6 @@ with patch.object(flash_image,'directory',configured):
         unsafe { modelos_core::memory::state::initialize(second_record) };
         assert_eq!(native.version(0),Some(first));
         assert!(native.version(1).is_none(), "an empty initialized bank publishes no prefix");
-        native.history().append(0,&expected);
-        assert_eq!(native.history().tokens(0),expected);
-        assert!(native.history().tokens(1).is_empty());
         banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);
         crate::flash::runtime::prompt::native_batch::tests::exercise(&model,&native,&banks,&maps,cpu,full(&host),full(&device));
         unsafe { drop(std::boxed::Box::from_raw(frame_owner)) };

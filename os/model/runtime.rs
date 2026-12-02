@@ -90,6 +90,8 @@ pub enum StateCopy {
     Restore(Version),
 }
 /// Model-derived snapshot metadata over one retained private reservation.
+/// `space` covers the complete frozen root, including positional KV and maps;
+/// Snapshot retains its Object across release, activation retirement and Moves.
 /// The Engine owns buffers, transfers and publication through its real Step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckpointLayout {

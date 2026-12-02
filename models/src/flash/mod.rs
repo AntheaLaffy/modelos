@@ -364,12 +364,6 @@ impl<'a> Model<'a> {
                 .copied()
         }
     }
-    pub(crate) fn running_space(&self) -> Result<(u32, u64)> {
-        if self.image.graphs.count() == 0 {
-            return state::allocation::StateLayout::for_model(self)?.running_space();
-        }
-        state::running_regions(self.state()?, 0, &mut [])
-    }
     pub(crate) fn state_access_count(&self) -> Result<usize> {
         if self.image.graphs.count() == 0 {
             return state::allocation::StateLayout::for_model(self)?.access_count();

@@ -110,28 +110,6 @@ impl StateLayout {
         self.bank_bytes.div_ceil(ZERO_BYTES) + 1 + usize::from(self.rotary.bytes != 0)
     }
 
-    pub fn running_space(&self) -> Result<(u32, u64)> {
-        let count = self
-            .qsa
-            .checked_mul(3)
-            .and_then(|n| n.checked_add(2))
-            .ok_or(Error::Capacity)?;
-        let per = self.main_pool.fields[4]
-            .bytes
-            .checked_add(self.main_pool.fields[5].bytes)
-            .and_then(|n| n.checked_add(self.main_pool.fields[7].bytes))
-            .ok_or(Error::Capacity)?;
-        let bytes = self
-            .gdn
-            .bytes
-            .checked_add(self.ple.bytes)
-            .and_then(|n| {
-                per.checked_mul(self.qsa as usize)
-                    .and_then(|m| n.checked_add(m))
-            })
-            .ok_or(Error::Capacity)?;
-        Ok((count, bytes as u64))
-    }
     pub fn access_count(&self) -> Result<usize> {
         (self.qsa as usize)
             .checked_mul(9)

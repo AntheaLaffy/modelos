@@ -149,7 +149,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
             // them: the first extent among the roles, the others after them.
             let live = [&maps[0], &destination, &source, &maps[1], &maps[2]];
             let seams = [maps[1].virtual_address(), maps[2].virtual_address()];
-            let space = layout.running_space().unwrap();
+            let space = super::super::checkpoint_regions(context.model.state().unwrap(), 13, &mut []).unwrap();
             let snapshot = owner.map_in(Tier::Ram, 0xe400000000, space.1);
             let mut crossed = 0;
             for selected in 0..layout.banks {
@@ -184,7 +184,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                     .bank_regions(13, &bank, &mut regions)
                     .unwrap();
                 let plan = modelos_core::memory::state::transfer::CopyPlan::new(used, full(&snapshot), Direction::Save).unwrap();
-                assert_eq!(plan.copy_count(), space.0 as usize);
+                assert_eq!(plan.copy_count(), used.iter().filter(|r| r.bytes != 0).count());
             }
             assert!(crossed > 0);
             unsafe { context.retire() };
@@ -225,10 +225,6 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 let layout =
                     StateLayout::new_with_draft(geometry, context, banks, block, page, draft)
                         .unwrap();
-                assert_eq!(
-                    layout.running_space().unwrap(),
-                    enabled.running_space().unwrap()
-                );
                 assert_eq!(layout.main_pool.layout, enabled.main_pool.layout);
                 if !draft {
                     assert!(layout.device.size() < enabled.device.size());
@@ -313,11 +309,10 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     super::super::access_region_count(state.schema()).unwrap(),
                     layout.access_count().unwrap()
                 );
-                let space = layout.running_space().unwrap();
-                assert_eq!(
-                    super::super::running_regions(state.schema(), 0, &mut []).unwrap(),
-                    space
-                );
+                let space = super::super::checkpoint_regions(state.schema(), u64::from(context.min(13)), &mut []).unwrap();
+                let complete = super::super::checkpoint_regions(state.schema(), u64::from(context), &mut []).unwrap();
+                assert_eq!(complete.0, space.0, "contiguous pages retain one COPY per plane even at 262K");
+                assert!(complete.1 >= space.1);
                 let maps = [&kv, &destination, &source];
                 let snapshot = owner.map_in(Tier::Ram, 0xe400000000, space.1);
                 for selected in 0..banks {
@@ -356,7 +351,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     };
                     assert!(zero.iter().all(|&byte| byte == 0));
                     let mut regions = vec![super::super::Region::default(); space.0 as usize];
-                    super::super::running_regions(
+                    super::super::checkpoint_regions(
                         state.schema(),
                         u64::from(context.min(13)),
                         &mut regions,
@@ -365,8 +360,8 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     bank.project(&mut regions).unwrap();
                     let plan =
                         CopyPlan::new(&regions, full(&snapshot), Direction::Save).unwrap();
-                    assert_eq!(plan.copy_count(), space.0 as usize);
-                    assert!(regions.iter().all(|region| region.address
+                    assert_eq!(plan.copy_count(), regions.iter().filter(|r| r.bytes != 0).count());
+                    assert!(regions.iter().filter(|region| region.role != 10).all(|region| region.address
                         >= kv.virtual_address() + u64::from(selected) * layout.bank_bytes as u64));
                 }
                 // Exercise the actual activation metadata hook at the Image's
@@ -412,7 +407,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         .bank_regions(13, &bank, &mut regions)
                     .unwrap();
                 let plan = modelos_core::memory::state::transfer::CopyPlan::new(used, full(&snapshot), Direction::Save).unwrap();
-                    assert_eq!(plan.copy_count(), space.0 as usize);
+                    assert_eq!(plan.copy_count(), used.iter().filter(|r| r.bytes != 0).count());
                     let mut descriptors: std::vec::Vec<_> = (0..plan.copy_count())
                         .map(|_| modelos_core::gpu::program::CopyOperands {
                             source: 0,
@@ -425,7 +420,9 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     plan.descriptors(&mut descriptors);
                     assert!(descriptors
                         .iter()
-                        .all(|copy| copy.source >= kv.virtual_address()));
+                        .all(|copy| copy.source >= kv.virtual_address()
+                            || (copy.source >= destination.virtual_address()
+                                && copy.source < destination.virtual_address() + destination.bytes())));
                     unsafe { context.retire() };
                     assert!(context.model.native_state().is_none());
                     drop(context);
