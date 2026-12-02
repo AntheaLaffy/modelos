@@ -52,37 +52,8 @@ impl<'a> DmaRing<'a> {
         self.pending = None;
         Ok(())
     }
-    /// status_mask and index_mask belong to the actual producer's register ABI.
-    pub fn peek(
-        &mut self,
-        put: u32,
-        index_mask: u32,
-        status_mask: u32,
-    ) -> Result<Option<[u32; 8]>> {
-        if put & status_mask != 0 || (put & index_mask) as usize >= self.entries() {
-            return Err(Error::Uncertain);
-        }
-        if self.pending.is_some() {
-            return Ok(self.pending);
-        }
-        let at = self.words.as_ptr().wrapping_add(self.get);
-        let info = unsafe { ptr::read_volatile(ptr::addr_of!((*at)[7])) };
-        if info & (1 << 31) == 0 {
-            return Ok(None);
-        }
-        fence(Ordering::Acquire);
-        let mut words = [0; 8];
-        for (i, word) in words.iter_mut().enumerate() {
-            *word = unsafe { ptr::read_volatile(ptr::addr_of!((*at)[i])) };
-        }
-        if words[7] != info {
-            return Err(Error::Uncertain);
-        }
-        self.pending = Some(words);
-        Ok(Some(words))
-    }
-    /// The next entry, decoded and then acknowledged by a GET store that the
-    /// register reads back. `put`, `get` are the producer's register offsets.
+    /// An empty coherent ring needs no BAR read. VALID publishes DMA;
+    /// PUT supplies device status and bounds before a complete entry is used.
     pub fn take<T>(
         &mut self,
         io: &mut impl Registers,
@@ -90,23 +61,32 @@ impl<'a> DmaRing<'a> {
         (index_mask, status_mask): (u32, u32),
         decode: impl FnOnce([u32; 8]) -> Result<T>,
     ) -> Result<Option<T>> {
-        let Some(words) = self.peek(io.read32(put)?, index_mask, status_mask)? else {
+        let at = self.words.as_ptr().wrapping_add(self.get);
+        let info = unsafe { ptr::read_volatile(ptr::addr_of!((*at)[7])) };
+        if self.pending.is_none() && info & (1 << 31) == 0 {
             return Ok(None);
+        }
+        let put = io.read32(put)?;
+        if put & status_mask != 0 || (put & index_mask) as usize >= self.entries() {
+            return Err(Error::Uncertain);
+        }
+        let words = match self.pending {
+            Some(words) => words,
+            None => {
+                fence(Ordering::Acquire);
+                let mut words = [0; 8];
+                for (i, word) in words.iter_mut().enumerate() {
+                    *word = unsafe { ptr::read_volatile(ptr::addr_of!((*at)[i])) };
+                }
+                if words[7] != info {
+                    return Err(Error::Uncertain);
+                }
+                self.pending = Some(words);
+                words
+            }
         };
         let event = decode(words)?;
-        self.acknowledge(|next| {
-            io.write32(get, next)?;
-            if io.read32(get)? & index_mask != next {
-                return Err(Error::Uncertain);
-            }
-            Ok(())
-        })?;
-        Ok(Some(event))
-    }
-    /// Clear VALID before the actual GET store. Keep the complete entry and
-    /// old cursor until its acknowledgement succeeds; failed MMIO is held.
-    pub fn acknowledge(&mut self, write_get: impl FnOnce(u32) -> Result<()>) -> Result<()> {
-        let words = self.pending.ok_or(Error::Invalid)?;
+        // Retain the entry and old cursor until the device confirms GET.
         let next = (self.get + 1) % self.entries();
         unsafe {
             ptr::write_volatile(
@@ -115,12 +95,14 @@ impl<'a> DmaRing<'a> {
             );
         }
         fence(Ordering::Release);
-        if write_get(next as u32).is_err() {
+        if io.write32(get, next as u32).is_err()
+            || !io.read32(get).is_ok_and(|value| value & index_mask == next as u32)
+        {
             return Err(Error::Uncertain);
         }
         self.get = next;
         self.pending = None;
-        Ok(())
+        Ok(Some(event))
     }
     /// Returns the still-held buffer to an explicit device recovery owner.
     /// It grants no right to reuse its bytes or fabricate completed work.
@@ -131,32 +113,48 @@ impl<'a> DmaRing<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[derive(Default)]
+    struct Port { put: u32, get: u32, reads: usize, fail_ack: bool }
+    impl Registers for Port {
+        fn read32(&mut self, offset: u64) -> Result<u32> {
+            self.reads += 1;
+            match offset { 0 => Ok(self.put), 4 => Ok(self.get), _ => Err(Error::Invalid) }
+        }
+        fn write32(&mut self, offset: u64, value: u32) -> Result<()> {
+            if self.fail_ack { return Err(Error::Uncertain); }
+            assert_eq!(offset, 4);
+            self.get = value;
+            Ok(())
+        }
+    }
+    fn take(ring: &mut DmaRing<'_>, port: &mut Port) -> Result<Option<[u32; 8]>> {
+        ring.take(port, (0, 4), (0xfffff, 0xc0000000), Ok)
+    }
     #[test]
     fn valid_put_ack_failure_and_wrap_have_separate_ownership() {
         unsafe {
             let mut words = [[0u32; 8]; 2];
             let at = words.as_mut_ptr();
             let mut ring = DmaRing::bind(&mut words, 1);
-            assert_eq!(ring.peek(0, 0xfffff, 0xc0000000), Ok(None));
+            let mut port = Port::default();
+            assert_eq!(take(&mut ring, &mut port), Ok(None));
+            assert_eq!(port.reads, 0);
             ptr::write_volatile(ptr::addr_of_mut!((*at.add(1))[7]), 0xc0000082);
-            assert_eq!(
-                ring.peek(1, 0xfffff, 0xc0000000).unwrap().unwrap()[7],
-                0xc0000082
-            );
-            ring.acknowledge(|get| {
-                assert_eq!(get, 0);
-                Ok(())
-            })
-            .unwrap();
-            assert_eq!(ring.get(), 0);
+            port.put = 1;
+            assert_eq!(take(&mut ring, &mut port).unwrap().unwrap()[7], 0xc0000082);
+            assert_eq!((ring.get(), port.get, port.reads), (0, 0, 2));
             ptr::write_volatile(ptr::addr_of_mut!((*at)[7]), 0x80000001);
-            assert!(ring.peek(0, 0xfffff, 0xc0000000).unwrap().is_some());
-            assert_eq!(
-                ring.acknowledge(|_| Err(Error::Uncertain)),
-                Err(Error::Uncertain)
-            );
+            port.put = 0;
+            port.fail_ack = true;
+            assert_eq!(take(&mut ring, &mut port), Err(Error::Uncertain));
             assert_eq!(ring.get(), 0);
             assert!(ring.pending().is_some());
+            port.fail_ack = false;
+            assert_eq!(take(&mut ring, &mut port).unwrap().unwrap()[7], 0x80000001);
+            assert_eq!((ring.get(), port.get), (1, 1));
+            let reads = port.reads;
+            assert_eq!(take(&mut ring, &mut port), Ok(None));
+            assert_eq!(port.reads, reads);
         }
     }
     #[test]
@@ -166,12 +164,13 @@ mod tests {
             words[0][7] = 1 << 31;
             let at = words.as_ptr();
             let mut ring = DmaRing::bind(&mut words, 0);
-            assert_eq!(
-                ring.peek(1 << 30, 0xfffff, 0xc0000000),
-                Err(Error::Uncertain)
-            );
+            let mut port = Port { put: 1 << 30, ..Port::default() };
+            assert_eq!(take(&mut ring, &mut port), Err(Error::Uncertain));
             assert_eq!(ptr::read_volatile(ptr::addr_of!((*at)[7])), 1 << 31);
             assert!(ring.pending().is_none());
+            port.put = 1;
+            assert_eq!(take(&mut ring, &mut port), Err(Error::Uncertain));
+            assert_eq!(ptr::read_volatile(ptr::addr_of!((*at)[7])), 1 << 31);
         }
     }
 }

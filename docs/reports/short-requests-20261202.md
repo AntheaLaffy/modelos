@@ -465,3 +465,90 @@ tests); the earlier short-request changes including boundary records total
 -5, so the complete task's cumulative production delta is zero. The extra
 recording extent selects the existing command suffix; no alternate execution
 path, allocation, per-request graph recording or internal validation was added.
+
+
+## Check 46: complete request boundaries and empty notification polls
+
+The new retained job `bench-short-requests-modelos-1796227735730800223`
+built and measured `1e1b78cee7`. Its receipt date is
+2026-12-02T16:09:12.290924+00:00. It includes the UART/TCP changes, the
+request-boundary records and the unchanged-descriptor upload removal.
+It completed all fifteen requests. This continuation reads that existing
+receipt; it launches no device and repeats no measurement. The CSV appends
+fifteen rows (645 -> 660), preserving the preceding bytes. Full original
+measurements, hexadecimal fields decoded as integers, source line numbers,
+server endpoints and per-request intervals are retained in
+`results/short-requests-boundaries-20261202.json`.
+
+The first 64/1 request latency/TTFT is 7.817172/7.771231 ms. The later four
+latencies are 3.762550, 3.724554, 3.385776 and 3.419390 ms (median
+3.571972 ms); TTFT median is 3.530459 ms. These numbers describe the measured
+commit as a whole. The existing check 45 at 8cb27e48e remains 3.409916 ms;
+this receipt does not isolate each intervening change's contribution.
+
+| Interval | Exact work bounded | Later-four 64/1 median ms |
+|---|---|---:|
+| P_R_ms | P -> R: pass start to complete-body admission entry | 0.011482 |
+| R_A_ms | R -> A: tokenizer/adopt and engine admission | 0.076865 |
+| A_S_ms | A -> S: remaining admission, Step preparation and submit return | 0.382377 |
+| S_O_ms | S -> O: submit return to completion pass start | 1.750180 |
+| O_F_ms | O -> F: serving, activation, compute poll/Commit and acknowledgement | 0.343870 |
+| F_T_ms | F -> T: remaining owner dispatch and response framing | 0.004438 |
+| T_W_ms | T -> W: terminal transport flush | 0.002608 |
+| P_W_ms | P -> W: entire measured server span | 2.579432 |
+| client_outside_P_W_ms | Client latency minus the measured server span | 0.986521 |
+
+These are medians of each interval, so the medians need not sum. Every
+individual request's seven successive server intervals do sum to W-P.
+The GPU interval median is 1.885104 ms and overlaps submission/execution;
+it is not an eighth additive interval. The client-minus-server residual has
+no pair of synchronized client/guest endpoint clocks to separate connection
+setup, ingress, host scheduling and receipt. O-F also includes work before
+compute polling; assigning all 0.343870 ms to model retirement would be wrong.
+The approved source a885b9082 has no matching per-stage clocks; its
+2.279918 ms observation is retained without another run.
+
+Source review locates an extra device operation in every current owner pass:
+activation `finish_pass` services both GPU notification rings before the
+engine polls the model Step. `DmaRing::take` previously read the producer's
+BAR PUT register before testing the coherent entry's VALID bit, even for an
+empty ring. The fault and counter consumers each use this same method, so an
+empty pair incurred two BAR reads per pass. There is no elapsed timer for
+these individual register reads in this receipt; their total time and share
+of O-F are not claimed here.
+
+The change combines the entry read with `take`, deleting the single-caller
+`peek` path and inlining its sole acknowledgement helper. An empty entry with no retained acknowledgement now returns from
+coherent RAM alone. A complete entry or pending acknowledgement still reads
+PUT, checks producer status and cursor bounds, observes the acquire fence,
+decodes the complete entry, clears VALID, writes GET and reads GET back.
+Pending entries survive acknowledgement failure. Error/status observation
+for an empty entry is deferred until there is a complete entry; no empty
+entry can be delivered or acknowledged. Both original notification mechanisms,
+producer stop/drain/restart, access attribution, fault service and Step fences
+remain. No GPU kernel, Image or benchmark setting changes.
+
+The regression uses the production DmaRing and a register seam: at the
+unmodified 1e1b78cee implementation the empty-poll assertion fails (one BAR
+read versus zero). With the change it checks zero reads before/after data,
+complete publication and wrap, failed GET and exact retry, overflow and an
+invalid producer cursor with VALID retained. Existing fault-buffer and access
+notification tests exercise their public consumers in both host configurations.
+The remaining task is to measure this named deletion in the existing
+short-requests-modelos device queue and resolve the still-unattributed part
+of the approved-to-current difference. No device speedup or recovery to
+2.279918 ms is asserted.
+
+The availability note receipt-prerequisite-20261202T160937Z.json discovered
+this new job and counted all fifteen new records but carried forward its
+preceding check-45 missing-boundary text. The complete import above corrects
+that local availability description; all original measurement records remain.
+
+Delivery checks: ordinary/kernel each pass notification 2/2, fault buffer 1/1
+and access notification 6/6. The latter two groups have the same individual
+outcomes as 1e1b78cee. The four os/models ordinary/kernel no-run builds and
+the real x86_64-unknown-none release role build pass. Verification and the
+original failing empty-poll regression are retained at
+coordinator/pod-agents/short-perf/verification/empty-notification-20261202.
+The production change removes 18 lines, excluding tests; the complete task's
+previous delta was zero, giving a cumulative reduction of 18 lines.
