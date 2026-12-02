@@ -424,7 +424,7 @@ impl<'a> FlashSlot<'a> {
             for l in 0..layers {
                 // Safety: `moves` lives in the scratch through the Step's drainage.
                 let plan = unsafe { &*core::ptr::addr_of!(body.moves[l]) };
-                nodes[2 + l] = Node { device: 2, op: Op::Move { plan }, gated: false };
+                nodes[2 + l] = Node { device: 2, op: Op::Move { plan }, after: 0 };
             }
             stage.nodes = 2 + layers;
         }
