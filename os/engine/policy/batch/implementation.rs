@@ -112,14 +112,15 @@ impl BatchIntent<'_> {
     /// Exact physical target rows already charged for this selected input.
     /// C8 consumes the frozen allocation instead of replanning after selection.
     pub fn target_rows(&self, handle: Handle, request: u32) -> Result<u32> {
-        self.passes
-            .iter()
-            .find(|p| {
-                p.pass == 0 && p.request.handle == handle && p.request.request == request
-            })
-            .map(|p| p.target_rows)
-            .ok_or(Error::Invalid)
+        self.pass_rows(handle, request, 0).ok_or(Error::Invalid)
     }
+
+    /// Physical rows of the exact selected pass; absent passes do not execute.
+    pub fn pass_rows(&self, handle: Handle, request: u32, pass: u16) -> Option<u32> {
+        self.passes.iter().find(|p| p.pass == pass && p.request.handle == handle
+            && p.request.request == request).map(|p| p.target_rows)
+    }
+
 }
 
 /// Reusable storage for batch intents.

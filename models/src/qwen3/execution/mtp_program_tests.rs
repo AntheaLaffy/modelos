@@ -105,12 +105,13 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let batch = [work];
     let key = RequestKey { session: 1, request: 1, handle: work.handle };
     let ready = [ReadyRequest { key, ready_tokens: 1, proposals: 0 }];
-    let limits = [PassLimit { pass: 0, physical_rows: 16, query_work: u64::MAX, per_request_rows: 16 }];
+    let limits = [0, 1, 2].map(|pass| PassLimit { pass, physical_rows: 128, query_work: u64::MAX, per_request_rows: 128 });
     let mut planner = Planner::new(16, 3).unwrap();
     let mut programs = Vec::new();
     let mut previous_readback: Option<u64> = None;
     for (previous, requested_slot, target_rows) in [(0,0,3),(1,1,2),(2,0,3),(3,1,2)] {
-        let demands = [PassDemand { request: key, pass: 0, target_rows, target_query_work: target_rows as u64 }];
+        let demands = [0, 1, 2].map(|pass| PassDemand { request: key, pass,
+            target_rows: if pass == 2 { 1 } else { target_rows }, target_query_work: u64::from(target_rows) });
         let mut speculation = native.compiler.inputs.speculation(work);
         speculation.previous = previous as u32;
         native.compiler.inputs.set_speculation(work, speculation);
@@ -170,7 +171,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let batch = [Work { count: 4, ..prefill }];
     let key = RequestKey { session: 1, request: 2, handle: work.handle };
     let ready = [ReadyRequest { key, ready_tokens: 4, proposals: 0 }];
-    let demands = [PassDemand { request: key, pass: 0, target_rows: 4, target_query_work: 4 }];
+    let demands = [0, 1].map(|pass| PassDemand { request: key, pass, target_rows: 4, target_query_work: 4 });
     let mut program_id = None;
     for requested_slot in [0, 1] {
         let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
@@ -195,5 +196,19 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
         drop(bound);
         drop(held);
     }
+
+    // A target-only C4 allocation omits drafts even with room and known input.
+    let target_only = &demands[..1];
+    let slot = preparation.slots().reserve().unwrap();
+    let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: target_only },
+        TokenBudget { round: StepRound::Prefill, useful_tokens: 4, passes: &limits, batch_slots: 16 }).unwrap();
+    let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(StepId::reserve_after(9001).unwrap().get(), &batch).unwrap(), (intent, slot)).unwrap();
+    let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
+    assert_eq!(flight.round.passes, 0);
+    step.cancel();
+    unsafe { step.poll(&mut []) }.unwrap();
+    assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
+    let bound = step.retire().ok().unwrap().unwrap();
+    drop(bound);
 
 }

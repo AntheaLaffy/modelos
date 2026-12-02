@@ -105,10 +105,8 @@ impl<'image> Model<'image, Hybrid<'image>> {
         work: &[Work],
         sample: bool,
         upload: Option<InputUpload<'_>>,
-        retained: bool,
         readback: modelos_core::memory::state::transfer::MappedRange<'a>,
         copies: &mut [MaybeUninit<CopySlot>],
-        tail: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
     ) -> Result<usize> {
         let mut copy_count = 0;
         if let Some(data) = upload {
@@ -141,21 +139,7 @@ impl<'image> Model<'image, Hybrid<'image>> {
             } else {
                 false
             };
-            // A hidden-only target ends in COPY. Its H must come from the
-            // final transfer, not from the earlier final-normalization QMD.
-            let copied = if history && copy_count == history_count && tail.is_some() {
-                let Step::Copy {
-                    source,
-                    destination,
-                    bytes,
-                } = command
-                else {
-                    unreachable!()
-                };
-                Some(sequence.copy(source, destination, bytes, tail)?)
-            } else {
-                super::commands::record(&command, *self.binding.directory(), registry, sequence)?
-            };
+            let copied = super::commands::record(&command, *self.binding.directory(), registry, sequence)?;
             if history {
                 copies
                     .get_mut(copy_count)
@@ -171,7 +155,7 @@ impl<'image> Model<'image, Hybrid<'image>> {
                 }
             }
             if let Step::Kernel { role: (_, op), .. } = command {
-                if retained && op == super::Op::ArgMax {
+                if op == super::Op::ArgMax {
                     sequence.readback_argument(
                         crate::qwen3::native::model::ARGMAX_OUTPUT_OFFSET,
                         readback,

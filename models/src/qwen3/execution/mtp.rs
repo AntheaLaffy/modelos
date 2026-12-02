@@ -51,6 +51,7 @@ struct MtpRound<'a> {
     phase: Phase,
     verify: bool,
     sampled: bool,
+    passes: u32, // Recorded pass presence, retained with its fenced output banks.
     keep: [u32; ROWS],
     answers: [u32; ROWS],
     next: [u32; ROWS],
@@ -95,7 +96,7 @@ impl<'a> MtpRound<'a> {
         if self.proposes(i) {
             self.states[i].drafts_at = self.work[i].position + self.keep[i];
             self.states[i].draft_input = self.next[i];
-            self.states[i].draft_count = (self.room(i) - 1).min(2);
+            self.states[i].draft_count = (self.room(i) - 1).min(if self.pass(i, false) { 2 } else { 1 });
             self.states[i].drafts = [self.first_draft, sample];
         }
     }
@@ -104,12 +105,8 @@ impl<'a> MtpRound<'a> {
         let end = w.position + w.count;
         (self.verify && w.count > 1) || (end >= self.prompt[i] && self.capacity[i] - end >= 2)
     }
-    fn second_pass(&self, i: usize) -> bool {
-        let w = self.work[i];
-        let end = w.position + w.count;
-        end < self.capacity[i]
-            && ((self.verify && w.count > 1)
-                || (end >= self.prompt[i] && self.capacity[i] - end >= 3))
+    fn pass(&self, i: usize, prime: bool) -> bool {
+        self.passes & (1 << (2 * i + usize::from(!prime))) != 0
     }
     /// Recording starts with every target row kept; replay uses the accepted
     /// prefix. Both stage the same shifted tokens into the retained draft shape.
@@ -120,6 +117,7 @@ impl<'a> MtpRound<'a> {
         prime: bool,
         output: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
+        shape_rows: u32,
     ) -> Result<(Wave<'a, 'a>, Work)> {
         let w = self.work[i];
         let count = if prime { self.keep[i] } else { 1 };
@@ -151,7 +149,7 @@ impl<'a> MtpRound<'a> {
             0,
             output,
             None,
-            Some((&ids[..count as usize], if prime { w.count } else { 1 })),
+            Some((&ids[..count as usize], shape_rows)),
             cpu,
         ).map_err(invalid)?;
         Ok((draft, input))
@@ -161,8 +159,9 @@ impl<'a> MtpRound<'a> {
         for (i, w) in self.work[..self.batch.len()].iter().enumerate() {
             rows[i] = u64::from(w.count)
                 | (u64::from(w.position + w.count >= self.prompt[i]) << 32)
-                | (u64::from(self.prime_sample(i)) << 33)
-                | (u64::from(self.second_pass(i)) << 34)
+                | (u64::from(self.pass(i, true) && self.prime_sample(i)) << 33)
+                | (u64::from(self.pass(i, false)) << 34)
+                | (u64::from(self.pass(i, true)) << 35)
                 // Slot-specific draft state remains part of the recording;
                 // previous accepted columns are rebound through COPY ports.
                 | (if self.verify || w.position == 0 {
@@ -206,14 +205,14 @@ impl<'a> Flight<'a> {
             }
         }
         self.round.accept(&samples);
-        if self.round.batch.len() < ROWS || self.round.verify {
-            for i in 0..self.round.batch.len() {
+        for i in 0..self.round.batch.len() {
+            if self.round.pass(i, true) {
                 let n = self.round.keep[i];
                 self.round.first_draft = if self.round.proposes(i) {
                     self.samples(PRIME_BANK + i, if n > 16 { 1 } else { n as usize })?
                         [if n > 16 { 0 } else { n as usize - 1 }]
                 } else { 0 };
-                let second = if self.round.second_pass(i) && self.round.proposes(i) && self.round.room(i) >= 3 {
+                let second = if self.round.pass(i, false) && self.round.proposes(i) && self.round.room(i) >= 3 {
                     self.samples(SECOND_BANK + i, 1)?[0]
                 } else { 0 };
                 self.round.second(i, second);
@@ -284,6 +283,7 @@ impl<'a> Binding<'a> {
             phase,
             verify: false,
             sampled: false,
+            passes: 0,
             keep: [0; ROWS],
             answers: [0; ROWS],
             next: [0; ROWS],
@@ -300,6 +300,9 @@ impl<'a> Binding<'a> {
             round.prompt[i] = prompt.len() as u32;
             round.capacity[i] = self.compiler.inputs.reservation(w).capacity();
             let rows = intent.target_rows(w.handle, w.request)?;
+            for pass in 1..=2 {
+                round.passes |= u32::from(intent.pass_rows(w.handle, w.request, pass).is_some()) << (2 * i + usize::from(pass - 1));
+            }
             if phase == Phase::Decode && mtp {
                 self.compiler.inputs.stage_candidates(w, rows);
                 round.verify |= rows > 1;
@@ -365,7 +368,7 @@ impl<'a> Binding<'a> {
         let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget).map_err(invalid)?) } else { None };
         let metadata_bytes = u32::try_from(rounds.metadata.bytes()).map_err(|_| Error::Capacity)?;
         let upload = InputUpload { source, destination: rounds.metadata.destination(), bytes: metadata_bytes };
-        let drafts = mtp && (batch.len() < ROWS || round.verify);
+        let drafts = round.passes != 0;
         let layout = Flight::layout(mtp);
         let (_, extra_cpu) = preparation.step_storage(&slot)?;
         let frame = extra_cpu.add(layout.frame).cast::<Flight<'a>>();
@@ -459,8 +462,7 @@ impl<'a> Binding<'a> {
             rounds.model.append_recipe(&target, self.compiler.registry, sequence,
                 &round.work[..batch.len()], round.sampled,
                 Some(InputUpload { source: upload.source, destination: upload.destination, bytes: metadata_bytes }),
-                true, readback, ports,
-                None).map_err(invalid)?;
+                readback, ports).map_err(invalid)?;
         }
         if mtp {
             for i in 0..ROWS { output[IDENTITY + i].get().write(i as i64); }
@@ -513,9 +515,9 @@ impl<'a> Binding<'a> {
         let stride = (metadata_bytes as usize).next_multiple_of(8);
         let mut snapshots = 0;
         let mut previous_hidden = None;
-        for i in 0..if drafts { batch.len() } else { 0 } {
+        for (i, w) in batch.iter().enumerate() {
             for prime in [true, false] {
-                if !prime && !round.second_pass(i) { continue; }
+                let Some(shape_rows) = intent.pass_rows(w.handle, w.request, if prime { 1 } else { 2 }) else { continue; };
                 let variants = if round.verify { round.work[i].count } else { 1 };
                 let first = METADATA * 8 + snapshots * stride;
                 let mut prepared = None;
@@ -523,7 +525,7 @@ impl<'a> Binding<'a> {
                     round.keep[i] = if round.verify { variant + 1 } else { round.work[i].count };
                     let offset = METADATA * 8 + snapshots * stride;
                     let cells = core::slice::from_raw_parts(output.as_ptr().cast::<UnsafeCell<u8>>().add(offset), metadata_bytes as usize);
-                    prepared = Some(round.draft(rounds, i, prime, readback, cells)?);
+                    prepared = Some(round.draft(rounds, i, prime, readback, cells, shape_rows)?);
                     snapshots += 1;
                 }
                 let (draft, input) = prepared.unwrap();
@@ -576,7 +578,7 @@ impl<'a> Binding<'a> {
                     }
                     previous_hidden = Some(hidden);
                     rounds.model.append_recipe(&draft, self.compiler.registry, sequence,
-                        core::slice::from_ref(&input), round.prime_sample(i), None, true, readback, &mut [], None).map_err(invalid)?;
+                        core::slice::from_ref(&input), round.prime_sample(i), None, readback, &mut []).map_err(invalid)?;
                 }
             }
         }
@@ -700,6 +702,7 @@ mod tests {
             phase: Phase::Decode,
             verify: count > 1,
             sampled: true,
+            passes: 3,
             keep: [0; ROWS],
             answers: [0; ROWS],
             next: [0; ROWS],
@@ -767,16 +770,18 @@ mod tests {
     #[test]
     fn terminal_budget_omits_a_second_pass_before_recording() {
         let batch = [input(4)];
-        let r = round(&batch, 1, 2, 5);
+        let mut r = round(&batch, 1, 2, 5);
+        r.passes = 1;
         assert!(!r.prime_sample(0));
-        assert!(!r.second_pass(0));
+        assert!(!r.pass(0, false));
         let ready = round(&batch, 1, 2, 9);
         assert!(ready.prime_sample(0));
-        assert!(ready.second_pass(0));
+        assert!(ready.pass(0, false));
         assert_ne!(ready.signature(), r.signature());
         let mut full = round(&batch, 3, 2, 7);
+        full.passes = 1;
         assert!(full.prime_sample(0));
-        assert!(!full.second_pass(0));
+        assert!(!full.pass(0, false));
         full.keep[0] = 1;
         full.first_draft = 777;
         full.second(0, 0);
@@ -787,6 +792,7 @@ mod tests {
         let batch = [input(0)];
         let mut r = round(&batch, 128, 256, 260);
         r.phase = Phase::Prefill;
+        r.passes = 1;
         r.verify = false;
         r.sampled = true;
         let sampled = r.signature();
@@ -794,7 +800,7 @@ mod tests {
         assert_ne!(r.signature(), sampled);
         r.next[0] = 55;
         assert!(!r.prime_sample(0));
-        assert!(!r.second_pass(0));
+        assert!(!r.pass(0, false));
         r.keep[0] = 128;
         r.accept(&[0; ROWS]);
         assert_eq!((r.keep[0], r.next[0], r.states[0].keep), (128, 55, 0));
