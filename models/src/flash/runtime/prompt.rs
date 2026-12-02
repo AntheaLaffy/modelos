@@ -8,7 +8,7 @@ use crate::flash::{
     expert::CpuExchange,
     native_moe::{DeclaredGroups, GroupTables, GroupWork},
     program::{flag_of, locate},
-    vocabulary::{ExpertOp, GroupPlan, Part},
+    vocabulary::{GroupPlan, Part},
     walk::MAX_LAYERS,
 };
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
@@ -475,7 +475,7 @@ impl<'a> FlashSlot<'a> {
             let declared = unsafe {
                 core::slice::from_raw_parts(declared.as_ptr().cast::<DeclaredGroups<'a, 'a>>(), layers)
             };
-            let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; MAX_LAYERS] =
+            let mut plans: [MaybeUninit<GroupPlan<'_, 'a, 'a>>; MAX_LAYERS] =
                 [const { MaybeUninit::uninit() }; MAX_LAYERS];
             for (l, groups) in declared.iter().enumerate() {
                 // The groups write the routed rows into the walk's `ymiss`,
@@ -489,14 +489,6 @@ impl<'a> FlashSlot<'a> {
                         staged: false, sub16: true,
                     },
                 };
-                ops[l].write(ExpertOp::Native { groups, work });
-            }
-            let ops = unsafe {
-                core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), layers)
-            };
-            let mut plans: [MaybeUninit<GroupPlan<'_, 'a, 'a>>; MAX_LAYERS] =
-                [const { MaybeUninit::uninit() }; MAX_LAYERS];
-            for l in 0..layers {
                 let [h, tables, x_ready] = &flags[l];
                 plans[l].write(GroupPlan {
                     layer: l as u32,
@@ -504,7 +496,8 @@ impl<'a> FlashSlot<'a> {
                     table: c.host(HostBuffer::GroupCounts)?,
                     routed: if round.window.is_some() { port(roles.ymiss.va, roles.ymiss.bytes)? } else { c.host(HostBuffer::Routed)? },
                     slots: c.host(HostBuffer::Slots)?,
-                    ops: core::slice::from_ref(&ops[l]),
+                    groups,
+                    work,
                     exchange: Some(CpuExchange {
                         input: if round.window.is_some() { port(roles.x.va, roles.x.bytes)? } else { c.host(HostBuffer::Input)? },
                         h,

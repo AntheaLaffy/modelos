@@ -155,17 +155,6 @@ pub fn write_mtp_records(
     Ok(())
 }
 
-/// Existing builders in the order the walk planned. The vocabulary does no
-/// routing or placement: membership, tables, buffers and transfers are the
-/// owner's, retained until the Program drains.
-pub enum ExpertOp<'plan, 'a, 'image> {
-    /// Original fused GU/Q81 + down over the owner's already-published tables.
-    Native {
-        groups: &'plan super::native_moe::DeclaredGroups<'a, 'image>,
-        work: super::native_moe::GroupWork<'a>,
-    },
-}
-
 /// One graph's share of a recorded Program: its `layers`, the stages of
 /// its `segments` (a bit a segment), its buffers in the arena at `arena` and
 /// the places its operands resolve through.
@@ -190,7 +179,9 @@ pub struct GroupPlan<'plan, 'a, 'image> {
     pub table: MappedRange<'a>,
     pub routed: MappedRange<'a>,
     pub slots: MappedRange<'a>,
-    pub ops: &'plan [ExpertOp<'plan, 'a, 'image>],
+    /// Original fused GU/Q81 + down over the owner's already-published tables.
+    pub groups: &'plan super::native_moe::DeclaredGroups<'a, 'image>,
+    pub work: super::native_moe::GroupWork<'a>,
     /// Input download/H before SHARED; X wait before combine.
     pub exchange: Option<CpuExchange<'plan, 'a>>,
     /// Optional for independent original-builder comparisons. Runtime groups
@@ -1336,16 +1327,10 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     .find(|p| p.layer == layer)
                     .ok_or(gpu::Error::Missing)?;
                 let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
-                match p.ops {
-                    [ExpertOp::Native { groups, work }] => {
-                        if !p.device_plan { sequence.wait_external(cpu.tables)?; }
-                        self.model.native_grouped_calls(groups, work, &mut |call| {
-                            self.model.record_call(self.registry, &mut *sequence, call)
-                        })?
-                    }
-                    _ => return Err(gpu::Error::Invalid),
-                }
-                Ok(())
+                if !p.device_plan { sequence.wait_external(cpu.tables)?; }
+                self.model.native_grouped_calls(p.groups, &p.work, &mut |call| {
+                    self.model.record_call(self.registry, &mut *sequence, call)
+                })
             }
             "shared" => {
                 let p = Shared {
