@@ -121,7 +121,6 @@ pub struct CopyPlan<'a> {
     regions: &'a [Region],
     snapshot: MappedRange<'a>,
     direction: Direction,
-    payload: u64,
     copies: usize,
 }
 impl<'a> CopyPlan<'a> {
@@ -132,28 +131,22 @@ impl<'a> CopyPlan<'a> {
         snapshot: MappedRange<'a>,
         direction: Direction,
     ) -> Result<Self> {
-        let mut payload = 0u64;
         let mut copies = 0usize;
         for r in regions {
             let mult = 1 + u64::from(direction == Direction::Restore && r.mirror != 0);
             let parts = r.bytes.div_ceil(COPY_CHUNK_BYTES);
             copies += (parts * mult) as usize;
-            payload += r.bytes;
         }
         dma::batch_words(copies)?;
         Ok(Self {
             regions,
             snapshot,
             direction,
-            payload,
             copies,
         })
     }
     pub fn copy_count(&self) -> usize {
         self.copies
-    }
-    pub fn payload_bytes(&self) -> u64 {
-        self.payload
     }
     /// Emit the descriptors in schema order into the owner's charged storage.
     pub fn descriptors(&self, copies: &mut [CopyOperands]) -> usize {

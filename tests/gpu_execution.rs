@@ -293,10 +293,9 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     assert_eq!(
         (
             plan.copy_count(),
-            modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap(),
-            plan.payload_bytes()
+            modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()
         ),
-        (2, 28, 4096)
+        (2, 28)
     );
     let mut copies: [CopyOperands; 2] = std::array::from_fn(|_| CopyOperands {
         source: 0,
@@ -321,6 +320,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         ),
         (0x30000, 0x10000, 0x30000, 0x20000)
     );
+    assert_eq!((copies[0].bytes, copies[1].bytes), (4096, 4096));
     assert_eq!(commands[10] & 3, 2);
     assert_eq!(commands[21] & 3, 1);
     assert_eq!(&commands[24..26], &[0x40000, 9]);
@@ -386,7 +386,6 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets() {
     )
     .unwrap();
     assert_eq!((plan.copy_count(), modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()), (5, 61));
-    assert_eq!(plan.payload_bytes(), bytes);
     let mut copies: Vec<_> = (0..5)
         .map(|_| CopyOperands {
             source: 0,
@@ -402,6 +401,7 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets() {
         1,
     )
     .unwrap();
+    assert_eq!(copies.iter().map(|copy| u64::from(copy.bytes)).sum::<u64>(), bytes);
     assert_eq!(copies[4].source, main.virtual_address() + (4u64 << 30));
     assert_eq!(
         copies[4].destination,

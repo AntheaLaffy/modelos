@@ -259,7 +259,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         assert_eq!(
             (
                 save_plan.copy_count(),
-                save_plan.payload_bytes()
+                copies.iter().map(|copy| u64::from(copy.bytes)).sum::<u64>()
             ),
             (copy_count as usize, payload_bytes)
         );
@@ -594,13 +594,10 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         }
         let save = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
         let load = CopyPlan::new(&target_regions, payload, Direction::Restore).unwrap();
-        assert_eq!(
-            (save.payload_bytes(), load.payload_bytes()),
-            (l.space.payload_bytes, l.space.payload_bytes)
-        );
         let release_map = owner.map_in(Tier::Ram, 0x3400000000, 4096);
         let release = MappedRange::new(&release_map, 0, 4);
-        for plan in [&save, &load] {
+        let mirrors: u64 = target_regions.iter().filter(|r| r.mirror != 0).map(|r| r.bytes).sum();
+        for (plan, extra) in [(&save, 0), (&load, mirrors)] {
             let mut copies: Vec<CopyOperands> = (0..plan.copy_count())
                 .map(|_| CopyOperands {
                     source: 0,
@@ -611,6 +608,10 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
             assert_eq!(
                 plan.descriptors(&mut copies),
                 plan.copy_count()
+            );
+            assert_eq!(
+                copies.iter().map(|copy| u64::from(copy.bytes)).sum::<u64>(),
+                l.space.payload_bytes + extra
             );
         }
         let mut unchanged = vec![

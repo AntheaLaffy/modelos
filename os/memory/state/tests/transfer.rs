@@ -136,7 +136,6 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
             .collect::<Vec<_>>();
         let mut commands = vec![0; layout.command_capacity as usize];
         let words = plan.encode(&mut copies, &mut commands, signal, 7).unwrap();
-        assert_eq!(plan.payload_bytes(), destination.bytes());
         assert_eq!(words, crate::gpu::dma::batch_words(plan.copy_count()).unwrap());
         assert_eq!(commands[10] & 3, 2);
         assert_eq!(&commands[words - 5..words - 2], &[
@@ -375,7 +374,11 @@ fn a_range_over_a_run_of_mappings_resolves_through_each_extent() {
     }];
     let frame = MappedRange::new(&snapshot, 0, 2 << 20);
     let plan = CopyPlan::new(&regions, frame, Direction::Save).unwrap();
-    assert_eq!((plan.payload_bytes(), plan.copy_count()), (2 << 20, 1));
+    let mut copies = [CopyOperands { source: 0, destination: 0, bytes: 0 }];
+    assert_eq!(plan.descriptors(&mut copies), 1);
+    assert_eq!(copies[0].source, regions[0].address);
+    assert_eq!(copies[0].destination, frame.address());
+    assert_eq!(u64::from(copies[0].bytes), regions[0].bytes);
 }
 #[test]
 fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
@@ -485,7 +488,6 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
     }];
     let frame = MappedRange::new(&snapshot, 0, 2 << 20);
     let plan = CopyPlan::new(&regions, frame, Direction::Save).unwrap();
-    assert_eq!((plan.payload_bytes(), plan.copy_count()), (2 << 20, 1));
     let release_map = world.map(11, 4096, Tier::Ram);
     let mut descriptors = [CopyOperands {
         source: 0,
@@ -494,6 +496,8 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
     }];
     assert_eq!(plan.descriptors(&mut descriptors), 1);
     assert_eq!(descriptors[0].source, regions[0].address);
+    assert_eq!(descriptors[0].destination, frame.address());
+    assert_eq!(u64::from(descriptors[0].bytes), regions[0].bytes);
     assert_eq!(
         world
             .hw

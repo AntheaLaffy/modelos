@@ -104,7 +104,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     assert_eq!(words, commands.len());
     assert_eq!(
         (
-            plan.payload_bytes(),
+            copies.iter().map(|copy| u64::from(copy.bytes)).sum::<u64>(),
             plan.copy_count()
         ),
         (2048, 4)
