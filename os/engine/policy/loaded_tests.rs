@@ -246,6 +246,29 @@ fn the_default_object_learns_drafts_and_writes_the_next_windows_lookup() {
 }
 
 #[test]
+fn measured_mtp_cost_can_disable_proposals_without_a_lookup_history() {
+    let mut policy = Policy::new(DEFAULT).unwrap();
+    for _ in 0..20 {
+        for (rows, ms) in [(1, 1.0), (2, 20.0), (3, 40.0)] {
+            let mut drafts = abi::Drafts {
+                outcome: abi::DraftOutcome { rows, accepted: 0, ms, ..Default::default() },
+                mtp: [101; abi::DRAFTS], mtp_len: 2, widest: 2,
+                ..abi::Drafts::EMPTY
+            };
+            run_drafts(&mut policy, &mut drafts, &Inputs::default());
+        }
+    }
+    let mut drafts = abi::Drafts { mtp_len: 2, widest: 2, ..abi::Drafts::EMPTY };
+    run_drafts(&mut policy, &mut drafts, &Inputs::default());
+    assert_eq!(drafts.mtp_len, 0);
+    assert_eq!(drafts.lookup_len, 0);
+    let mut fresh = Policy::new(DEFAULT).unwrap();
+    drafts.mtp_len = 2;
+    run_drafts(&mut fresh, &mut drafts, &Inputs::default());
+    assert_eq!(drafts.mtp_len, 2, "the original prior keeps its available proposals");
+}
+
+#[test]
 fn the_default_object_refines_the_one_request_share_and_a_fixed_share_holds() {
     // Strata's measured case (`pcie.rs`): a 13 GB/s link, 1.5 MB blobs,
     // 35 us a missed Expert, 0.55 refined to 0.15 after 48 windows.

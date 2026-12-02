@@ -104,7 +104,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let mut native = binding;
     let batch = [work];
     let key = RequestKey { session: 1, request: 1, handle: work.handle };
-    let ready = [ReadyRequest { key, ready_tokens: 1 }];
+    let ready = [ReadyRequest { key, ready_tokens: 1, proposals: 0 }];
     let limits = [PassLimit { pass: 0, physical_rows: 16, query_work: u64::MAX, per_request_rows: 16 }];
     let mut planner = Planner::new(16, 3).unwrap();
     let mut programs = Vec::new();
@@ -168,7 +168,7 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     native.compiler.inputs.reserve(prefill, &[1, 2, 3, 4, 5, 6, 7, 8], 16).unwrap();
     let batch = [Work { count: 4, ..prefill }];
     let key = RequestKey { session: 1, request: 2, handle: work.handle };
-    let ready = [ReadyRequest { key, ready_tokens: 4 }];
+    let ready = [ReadyRequest { key, ready_tokens: 4, proposals: 0 }];
     let demands = [PassDemand { request: key, pass: 0, target_rows: 4, target_query_work: 4 }];
     let mut program_id = None;
     for requested_slot in [0, 1] {

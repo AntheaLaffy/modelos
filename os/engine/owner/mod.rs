@@ -112,6 +112,7 @@ impl Gpu<'_> {
             self.planned_slot = native.program_slots().map(|slots| slots.reserve().ok_or(Error::State)).transpose()?;
         }
         let passes = native.program_pass_count().max(1);
+        policy.draft(&mut **self.native.as_mut().unwrap(), work, ready, inputs);
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         if self.program_demands.is_empty() {
             crate::log::note(

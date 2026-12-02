@@ -268,13 +268,14 @@ fn the_runtime_hands_the_policy_one_outcome_and_retains_its_lookup_drafts() {
             accepted: 2,
             ..Default::default()
         });
-        assert_eq!(slot.take_outcome().unwrap().accepted, 2);
-        assert!(slot.take_outcome().is_none());
-        let (history, mtp, capacity) = slot.next_window().unwrap();
-        assert_eq!(history, &[5, 6, 7, 17]);
-        assert!(mtp.is_empty());
-        assert_eq!(capacity, MAX_WINDOW - 1);
-        slot.set_lookup(&[19, 23], 3);
+        let next = Work { position: 3, token: 17, ..w };
+        let drafts = slot.drafts(next);
+        assert_eq!(drafts.outcome.accepted, 2);
+        assert_eq!(slot.drafts(next).outcome.rows, 0);
+        assert_eq!(unsafe { core::slice::from_raw_parts(drafts.history, drafts.history_len as usize) }, &[5, 6, 7, 17]);
+        assert_eq!(drafts.mtp_len, 0);
+        assert_eq!(drafts.widest, (MAX_WINDOW - 1) as u32);
+        slot.set_lookup(next, &[19, 23], 3);
         let lookup = slot.lookup.unwrap();
         assert_eq!(
             (lookup.request, lookup.at, lookup.count, lookup.matched),

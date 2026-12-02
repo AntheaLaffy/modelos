@@ -577,43 +577,29 @@ impl<'a> FlashSlot<'a> {
 }
 
 impl<'a> Runtime<'a> for FlashSlot<'a> {
-    fn take_outcome(&mut self) -> Option<modelos_core::engine::policy::DraftOutcome> {
-        self.draft_outcome.take()
-    }
-    fn next_window(&self) -> Option<(&[u32], &[u32], usize)> {
-        let mut live = self.requests.iter().flatten();
-        let request = live.next()?;
-        if live.next().is_some() {
-            return None;
-        }
+    fn drafts(&mut self, work: Work) -> modelos_core::engine::policy::abi::Drafts {
+        use modelos_core::engine::policy::abi::Drafts;
+        let mut drafts = Drafts { outcome: self.draft_outcome.take().unwrap_or_default(), ..Drafts::EMPTY };
+        let request = self.request(work).unwrap();
         let start = self.request_version(request).position as usize;
-        let context = self.model().image().description().context;
-        if start < request.count
+        if self.requests.iter().flatten().count() != 1 || start < request.count
             || start >= request.prompt.len()
-            || start as u64 + 2 * MAX_WINDOW as u64 > context
-        {
-            return None;
+            || start as u64 + 2 * MAX_WINDOW as u64 > self.model().image().description().context {
+            return drafts;
         }
-        let max_drafts = self.model().live().draft.max_drafts as usize;
-        let mtp: &[u32] = if request.draft_count == max_drafts
-            && request.drafts_at as usize == start
-            && max_drafts < MAX_WINDOW
-        {
-            &request.drafts[..max_drafts]
-        } else {
-            &[]
-        };
-        Some((&request.prompt[..=start], mtp, MAX_WINDOW - 1))
+        drafts.history = request.prompt.as_ptr();
+        drafts.history_len = (start + 1) as u32;
+        drafts.widest = (MAX_WINDOW - 1) as u32;
+        let max = self.model().live().draft.max_drafts as usize;
+        if request.draft_count == max && request.drafts_at as usize == start && max < MAX_WINDOW {
+            drafts.mtp[..max].copy_from_slice(&request.drafts[..max]);
+            drafts.mtp_len = max as u32;
+        }
+        drafts
     }
-    fn set_lookup(&mut self, tokens: &[u32], matched: usize) {
-        let Some((index, request)) = self
-            .requests
-            .iter()
-            .enumerate()
-            .find_map(|(i, r)| r.as_ref().map(|r| (i, r)))
-        else {
-            return;
-        };
+    fn set_lookup(&mut self, work: Work, tokens: &[u32], matched: usize) {
+        let index = self.slot(work).unwrap();
+        let request = self.requests[index].as_ref().unwrap();
         let count = tokens.len().min(MAX_WINDOW - 1);
         let mut l = Lookup {
             request: index,

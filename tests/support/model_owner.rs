@@ -27,6 +27,7 @@ pub(crate) fn ready_batch(
                     request: work.request,
                     handle: work.handle,
                 },
+                proposals: 0,
                 ready_tokens: if prefill {
                     work.count.saturating_sub(work.position).min(quantum)
                 } else {

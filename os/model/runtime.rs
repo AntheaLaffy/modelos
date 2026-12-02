@@ -195,12 +195,13 @@ pub trait Runtime<'a> {
     fn fill(&self) -> (u64, u64) {
         (0, 0)
     }
-    /// Take the last one-Request decode window's outcome once.
-    fn take_outcome(&mut self) -> Option<crate::engine::policy::DraftOutcome> { None }
-    /// Retained history, MTP drafts and capacity for the next window.
-    fn next_window(&self) -> Option<(&[u32], &[u32], usize)> { None }
-    /// Publish the policy's lookup drafts for the next window.
-    fn set_lookup(&mut self, _tokens: &[u32], _matched: usize) {}
+    /// Per-Request fenced proposals and the preceding window's outcome.
+    /// The owner calls this between Steps before the common batch planner.
+    fn drafts(&mut self, _work: Work) -> crate::engine::policy::abi::Drafts {
+        crate::engine::policy::abi::Drafts::EMPTY
+    }
+    /// Publish the policy's lookup drafts for this Request.
+    fn set_lookup(&mut self, _work: Work, _tokens: &[u32], _matched: usize) {}
 
     /// Preferred consumed prefix for a cache split, not a validity limit on
     /// existing Snapshots. None leaves the ordinary prompt budget intact.

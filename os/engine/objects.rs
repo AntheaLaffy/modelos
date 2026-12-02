@@ -1005,9 +1005,8 @@ impl<'a> Instance<'a> {
     pub fn policy_table(&self) -> crate::engine::policy::abi::Placement {
         self.placement
     }
-    /// One round of the policy object: the placement and adaptive-tier
-    /// tables it writes, then the draft table. Nothing of it runs on a token
-    /// path, and a refusal leaves every table as it was.
+    /// Publish placement and adaptive-tier tables between Steps. Per-Request
+    /// draft advice is handed to C4 when the next ready batch is selected.
     fn policy_round(&mut self) {
         // The model's own kept inputs, read before the object borrows the
         // engine mutably for its draft table.
@@ -1032,9 +1031,6 @@ impl<'a> Instance<'a> {
         ) {
             self.placement = next;
             self.engine.set_placement(next);
-        }
-        if let Some(native) = self.engine.native.as_mut() {
-            self.loaded.draft(&mut **native, inputs);
         }
     }
     /// Park a drained Instance while retaining its existing memory/channels.
@@ -1599,6 +1595,7 @@ impl<'a> Instance<'a> {
                         session: r.admission.session, request: r.admission.request, handle: r.handle,
                     },
                     ready_tokens: r.prompt.saturating_sub(r.position).max(1),
+                    proposals: 0,
                 }).unwrap_or_default();
         }
         self.engine.planned_slot = slot;
@@ -1707,6 +1704,7 @@ impl<'a> Instance<'a> {
                     handle: request.handle,
                 },
                 ready_tokens: work.count.min(request.prompt.saturating_sub(work.position).max(1)),
+                proposals: 0,
             };
             self.batch[index].count = request.prompt;
         }

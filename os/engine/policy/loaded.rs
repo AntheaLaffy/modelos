@@ -399,47 +399,38 @@ impl Policy {
         let choice = usize::try_from(tier.choice).ok()?;
         (choice < tier.latency_ns.len()).then_some(choice)
     }
-    /// The draft hook, after the placement one: what the last window did,
-    /// the window the model will run next, and the lookup drafts this object
-    /// picks for it. A model with no next window still hands the outcome, so
-    /// the object learns from it.
+    /// Run the draft hook for each ready Request before C4 allocates pass rows.
     pub(crate) fn draft(
         &mut self,
         table: &mut dyn crate::model::Runtime<'_>,
+        work: &[crate::Work],
+        ready: &mut [crate::engine::policy::batch::ReadyRequest],
         inputs: &Inputs,
     ) {
-        if !self.object.serves(abi::HOOK_DRAFT) {
-            return;
+        let queue = crate::engine::policy::Queue { waiting: work.len() as u32, rows: ready.iter().map(|r| u64::from(r.ready_tokens)).sum(), capacity: work.len() as u64 };
+        for (&work, ready) in work.iter().zip(ready) {
+            let mut drafts = table.drafts(work);
+            let available = drafts.mtp_len;
+            let history_len = drafts.history_len;
+            let mut context = abi::Context {
+                hooks: abi::HOOK_DRAFT,
+                queue,
+                request: crate::engine::policy::Request { request: u64::from(work.request), work: u64::from(ready.ready_tokens), ..Default::default() },
+                drafts: &mut drafts,
+                ..abi::Context::default()
+            }.with_inputs(&inputs.states, None);
+            context.kv = inputs.kv.unwrap_or_default();
+            context.kv_present = u32::from(inputs.kv.is_some());
+            if self.object.serves(abi::HOOK_DRAFT) && (self.object.entry)(&mut context) == abi::OK {
+                let len = (drafts.lookup_len as usize).min(abi::DRAFTS);
+                if len != 0 && drafts.matched <= history_len {
+                    table.set_lookup(work, &drafts.lookup[..len], drafts.matched as usize);
+                    ready.proposals = len as u32;
+                } else { ready.proposals = drafts.mtp_len.min(available); }
+            } else { ready.proposals = available; }
         }
-        let mut drafts = abi::Drafts::EMPTY;
-        drafts.outcome = table.take_outcome().unwrap_or_default();
-        let window = table.next_window();
-        if let Some((history, mtp, widest)) = window {
-            drafts.history = history.as_ptr();
-            drafts.history_len = history.len() as u32;
-            let m = mtp.len().min(abi::DRAFTS);
-            drafts.mtp[..m].copy_from_slice(&mtp[..m]);
-            drafts.mtp_len = m as u32;
-            drafts.widest = widest as u32;
-        }
-        let mut context = abi::Context {
-            hooks: abi::HOOK_DRAFT,
-            drafts: &mut drafts as *mut abi::Drafts,
-            ..abi::Context::default()
-        }
-        .with_inputs(&inputs.states, None);
-        context.kv = inputs.kv.unwrap_or_default();
-        context.kv_present = u32::from(inputs.kv.is_some());
-        let history_len = drafts.history_len as usize;
-        if (self.object.entry)(&mut context) != abi::OK || window.is_none() {
-            return;
-        }
-        let len = (drafts.lookup_len as usize).min(abi::DRAFTS);
-        if len == 0 || drafts.matched as usize > history_len {
-            return;
-        }
-        table.set_lookup(&drafts.lookup[..len], drafts.matched as usize);
     }
+
 }
 
 /// The ABI's form of one mechanism counter row.

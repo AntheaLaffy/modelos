@@ -22,12 +22,14 @@ struct InputSlot {
     prompt: u32,
     reservation: Option<KvReservation>,
     speculation: Cell<Speculation>,
+    outcome: Cell<modelos_core::engine::policy::DraftOutcome>,
 }
 impl InputSlot {
     const EMPTY: Self = Self {
         prompt: 0,
         reservation: None,
         speculation: Cell::new(Speculation::EMPTY),
+            outcome: Cell::new(modelos_core::engine::policy::abi::Drafts::EMPTY.outcome),
     };
 }
 /// Exact caller-charged arena, derived from admitted context/Request capacity.
@@ -168,6 +170,7 @@ impl<'a> Inputs<'a> {
             prompt: w.count,
             reservation: Some(reservation),
             speculation: Cell::new(Speculation::EMPTY),
+            outcome: Cell::new(modelos_core::engine::policy::abi::Drafts::EMPTY.outcome),
         };
         Ok(())
     }
@@ -193,6 +196,9 @@ impl<'a> Inputs<'a> {
     }
     pub(super) fn set_speculation(&self, w: Work, state: Speculation) {
         self.slots()[w.handle.slot as usize].speculation.set(state);
+    }
+    pub(super) fn outcome(&self, w: Work) -> &Cell<modelos_core::engine::policy::DraftOutcome> {
+        &self.slots()[w.handle.slot as usize].outcome
     }
     /// Stage a known decode input and its already fenced proposals into the
     /// Request's reserved token bank. Only Version.position exposes history.

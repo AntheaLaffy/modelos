@@ -144,21 +144,18 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
             unsafe { *cell.get() = i64::from(token) };
         }
         let mut flight = Flight {
-            round: r, rounds, output: &output_cells,
-            stages: [Pass::Target; 1 + 2 * ROWS], stage_count: 2,
+            round: r, rounds, output: &output_cells, timing: None,
         };
-        flight.stages[1] = Pass::Prime(0);
         unsafe { output_cells[COLUMN_BANK * ROWS].get().write(i64::from(keep - 1)); }
-        flight.collect(0).unwrap();
+        flight.collect().unwrap();
         assert_eq!(flight.round.keep[0], keep);
         r = flight.round;
     }
     // Malformed device columns are rejected before publishing owner state.
     for column in [-1, 3, i64::MAX] {
         unsafe { output_cells[COLUMN_BANK * ROWS].get().write(column); }
-        let mut flight = Flight { round: r, rounds, output: &output_cells,
-            stages: [Pass::Target; 1+2*ROWS], stage_count: 1 };
-        assert_eq!(flight.collect(0), Err(Error::Engine));
+        let mut flight = Flight { round: r, rounds, output: &output_cells, timing: None };
+        assert_eq!(flight.collect(), Err(Error::Engine));
         r = flight.round;
     }
     // All draft outputs remain distinct until the enclosing Step retires.
@@ -177,11 +174,9 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         (SECOND_BANK, &[333][..]), (SECOND_BANK + 1, &[444][..])] {
         for (cell, &token) in output_cells[bank * ROWS..].iter().zip(values) { unsafe { cell.get().write(token); } }
     }
-    let mut flight = Flight { round: both, rounds, output: &output_cells,
-        stages: [Pass::Target; 1 + 2 * ROWS], stage_count: 5 };
-    flight.stages[..5].copy_from_slice(&[Pass::Target, Pass::Prime(0), Pass::Second(0), Pass::Prime(1), Pass::Second(1)]);
+    let mut flight = Flight { round: both, rounds, output: &output_cells, timing: None };
     unsafe { output_cells[COLUMN_BANK * ROWS].get().write(2); output_cells[COLUMN_BANK * ROWS+1].get().write(1); }
-    for index in 0..5 { flight.collect(index).unwrap(); }
+    flight.collect().unwrap();
     assert_eq!(&flight.round.keep[..2], &[3, 2]);
     assert_eq!(flight.round.states[0].proposals(7, 103), &[113, 333]);
     assert_eq!(flight.round.states[1].proposals(6, 999), &[223, 444]);

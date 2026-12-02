@@ -25,6 +25,19 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn load(&mut self, _: &Image) -> Result<()> {
         Ok(())
     }
+    fn drafts(&mut self, w: Work) -> modelos_core::engine::policy::abi::Drafts {
+        let inputs = &self.compiler.inputs;
+        let state = inputs.speculation(w);
+        let proposals = state.proposals(w.position, w.token);
+        let mut drafts = modelos_core::engine::policy::abi::Drafts {
+            outcome: inputs.outcome(w).take(),
+            mtp_len: proposals.len() as u32,
+            widest: 2,
+            ..modelos_core::engine::policy::abi::Drafts::EMPTY
+        };
+        drafts.mtp[..proposals.len()].copy_from_slice(proposals);
+        drafts
+    }
     fn queue_id(&self) -> u32 {
         self.queue_id
     }

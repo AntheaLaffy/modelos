@@ -105,12 +105,15 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
         rounds, registry, windows, local, &mappings, inputs, &preparation) };
     let mut runtime = binding;
     assert_eq!(runtime.program_pass_count(), 9);
-    let ready = [ReadyRequest { key: RequestKey { session: 1, request: work.request, handle: work.handle }, ready_tokens: 1 }];
+    let ready = [ReadyRequest { key: RequestKey { session: 1, request: work.request, handle: work.handle }, ready_tokens: 1, proposals: 2 }];
     let mut planner = Planner::new(16, 16 * runtime.program_pass_count()).unwrap();
     for (suggestion, target_budget, expected) in [(2, 3, 3), (2, 2, 2), (2, 1, 1), (1, 3, 2), (0, 3, 1)] {
         let mut state = runtime.compiler.inputs.speculation(work);
         state.draft_count = suggestion;
         runtime.compiler.inputs.set_speculation(work, state);
+        let draft = runtime.drafts(work);
+        assert_eq!(draft.mtp_len, suggestion);
+        assert_eq!(&draft.mtp[..suggestion as usize], &state.drafts[..suggestion as usize]);
         let mut ready = ready;
         let mut demands = [PassDemand::default(); 9];
         let mut limits = [PassLimit::default(); 9];
@@ -128,5 +131,57 @@ fn request_advice_reaches_the_planner_without_model_side_allocation() {
         assert_eq!(intent.entries[0].useful_tokens, 1);
         assert_eq!(intent.target_rows(work.handle, work.request), Ok(expected));
         assert_eq!(runtime.compiler.inputs.speculation(work), state);
+        for cap in 0..=suggestion {
+            ready[0].proposals = cap;
+            let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands[..count] },
+                TokenBudget { passes: &limits, ..budget }).unwrap();
+            assert_eq!(intent.target_rows(work.handle, work.request), Ok(expected.min(1 + cap)));
+            assert_eq!(runtime.compiler.inputs.speculation(work), state);
+        }
     }
+    // Drive the actual owner, loaded default policy, C4 and retained Program.
+    // Only MMU, GPU samples/timestamps and the final device release are emulated.
+    runtime.compiler.inputs.set_speculation(work, Speculation {
+        drafts_at: work.position, draft_input: work.token, drafts: [101, 102], draft_count: 2,
+        ..Speculation::EMPTY
+    });
+    runtime.compiler.inputs.outcome(work).set(modelos_core::engine::policy::DraftOutcome {
+        rows: 1, accepted: 0, ms: 1.0, ..Default::default()
+    });
+    let image = modelos_core::Image::declared(&model.binding.directory().envelope(), header.weights().bytes, true).unwrap();
+    let mut gpu = modelos_core::engine::Gpu::new();
+    gpu.load(&image).unwrap();
+    gpu.bind_model(runtime.binding(), &image).ok().unwrap();
+    let mut owner_batch = [work; 16];
+    unsafe { gpu.bind_batch_storage(owner_batch.as_mut_ptr(), owner_batch.len()); }
+    let areas = preparation.slots().reserve().unwrap().storage();
+    let readback = unsafe { (base + (areas.readback.address() - preparation_map.virtual_address()) as usize) as *mut i64 };
+    let signal = unsafe { (base + (areas.signal.address() - preparation_map.virtual_address()) as usize) as *mut u32 };
+    let timing = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *mut u64 };
+    let mut policy = modelos_core::engine::policy::loaded::Policy::new(modelos_core::engine::policy::loaded::DEFAULT).unwrap();
+    let mut batch = [work];
+    let mut out = [u32::MAX];
+    for (expected, answer, elapsed_ms) in [(3, 101, 40), (1, 123, 1)] {
+        let mut ready = ready;
+        unsafe { signal.write_volatile(0); }
+        assert_eq!(gpu.submit_batch(1, Phase::Decode, &mut batch, &mut ready, &mut policy,
+            &modelos_core::engine::policy::loaded::Inputs::default()), Ok((1, false)));
+        assert_eq!(ready[0].proposals, expected - 1);
+        assert_eq!(ready[0].ready_tokens, 1, "logical progress excludes proposals");
+        assert_eq!(unsafe { readback.add((1 + 2 * qwen::arch::MTP_TARGET_ROWS as usize) * qwen::arch::MTP_TARGET_ROWS as usize).read_volatile() }, i64::from(expected - 1));
+        assert_eq!(gpu.poll_batch(&mut out), Ok(false));
+        unsafe {
+            readback.write_volatile(i64::from(answer));
+            readback.add((1 + 2 * qwen::arch::MTP_TARGET_ROWS as usize) * qwen::arch::MTP_TARGET_ROWS as usize).write_volatile(0);
+            timing.add(1).write_volatile(1_000_000);
+            timing.add(3).write_volatile(1_000_000 + elapsed_ms * 1_000_000);
+            signal.write_volatile(1);
+        }
+        assert_eq!(gpu.poll_batch(&mut out), Ok(true));
+        assert_eq!(out, [answer]);
+        batch[0].position += 1;
+        batch[0].token = answer;
+    }
+    gpu.release(batch[0]).unwrap();
+
 }

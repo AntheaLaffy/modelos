@@ -198,7 +198,7 @@ pub struct Swap {
     pub outgoing: u32,
 }
 
-/// What the last one-Request decode window did, as a draft policy reads it.
+/// What one Request's preceding decode window did, as its draft policy reads it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DraftOutcome {
@@ -243,8 +243,7 @@ impl Swaps {
     }
 }
 
-/// The next one-Request decode window a draft policy writes, and what the
-/// last one did.
+/// One ready Request's next decode window and preceding fenced outcome.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Drafts {
@@ -256,6 +255,7 @@ pub struct Drafts {
     pub history_len: u32,
     /// The MTP's own drafts for it, empty when it has none.
     pub mtp: [u32; DRAFTS],
+    /// Available MTP drafts on entry; the policy may shorten them to zero.
     pub mtp_len: u32,
     /// The most drafts the window carries.
     pub widest: u32,

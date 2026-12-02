@@ -21,6 +21,8 @@ pub struct ReadyRequest {
     pub key: RequestKey,
     /// Useful progress of the exact next action whose pass costs are listed.
     pub ready_tokens: u32,
+    /// Policy cap on extra verification rows; zero keeps only target progress.
+    pub proposals: u32,
 }
 
 /// Exact cost of one ready action in one model pass.
@@ -222,7 +224,8 @@ impl Planner {
                 let mut actions = demands.chunk_by(|_, next| next.pass != demands[0].pass);
                 let base = actions.next().unwrap_or(&[]);
                 let chosen = if proposals {
-                    let Some(chosen) = actions.find(fits) else { at += old; selected += 1; continue; };
+                    let Some(chosen) = actions.filter(|action| action[0].target_rows.saturating_sub(base[0].target_rows)
+                        <= request.proposals).find(fits) else { at += old; selected += 1; continue; };
                     chosen
                 } else if fits(&base) { base } else { continue };
                 for demand in &self.passes[at..at + old] {
@@ -341,6 +344,7 @@ mod tests {
                 handle: Handle { slot },
             },
             ready_tokens: 1,
+            proposals: 2,
             ..ReadyRequest::default()
         }
     }
@@ -467,6 +471,26 @@ mod tests {
             }
             assert!(intent.entries.iter().all(|entry| entry.useful_tokens == 1));
             assert_eq!(storage, (planner.entries.as_ptr(), planner.passes.as_ptr()));
+        }
+    }
+
+    #[test]
+    fn request_policy_caps_preserve_targets_and_charge_proposals_once() {
+        let mut requests = [next_request(0), next_request(1), next_request(2)];
+        let demands: Vec<_> = requests.iter().flat_map(|r| [1, 3, 2].map(|rows| PassDemand {
+            request: r.key, pass: 0, target_rows: rows, target_query_work: u64::from(rows),
+        })).collect();
+        let limits = [PassLimit { pass: 0, physical_rows: 9, query_work: 9, per_request_rows: 3 }];
+        let mut planner = Planner::new(3, 3).unwrap();
+        for caps in [[0, 1, 2], [2, 0, 1], [0, 0, 0]] {
+            for (request, cap) in requests.iter_mut().zip(caps) { request.proposals = cap; }
+            let intent = planner.plan_next(&ReadySnapshot { ready_requests: &requests, pass_demands: &demands },
+                TokenBudget { round: StepRound::Slots, useful_tokens: 3, passes: &limits, batch_slots: 3 }).unwrap();
+            assert_eq!(intent.entries.len(), 3);
+            for (request, cap) in requests.iter().zip(caps) {
+                assert_eq!(intent.target_rows(request.key.handle, request.key.request), Ok(1 + cap));
+            }
+            assert_eq!(intent.entries.iter().map(|r| r.useful_tokens).sum::<u32>(), 3);
         }
     }
 

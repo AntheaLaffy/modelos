@@ -106,7 +106,7 @@ with patch.object(flash_image,'directory',configured):
             let works = [work(1), work(2)];
             let mut ready = works.map(|work| ReadyRequest {
                 key: RequestKey { session: 1, request: work.request, handle: work.handle },
-                ready_tokens: 16,
+                ready_tokens: 16, proposals: (MAX_WINDOW - 1) as u32,
             });
             let mut demands = [PassDemand::default(); 4];
             let mut limits = [PassLimit::default(); 2];

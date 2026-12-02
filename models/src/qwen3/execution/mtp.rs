@@ -177,18 +177,11 @@ impl<'a> MtpRound<'a> {
         )
     }
 }
-#[derive(Clone, Copy)]
-enum Pass {
-    Target,
-    Prime(usize),
-    Second(usize),
-}
 pub(crate) struct Flight<'a> {
     round: MtpRound<'a>,
     rounds: Rounds<'a>,
     output: &'a [UnsafeCell<i64>],
-    stages: [Pass; 1 + 2 * ROWS],
-    stage_count: usize,
+    timing: Option<gpu::program::Timing<'a>>,
 }
 impl<'a> Flight<'a> {
     fn samples(&self, bank: usize, count: usize) -> Result<[u32; ROWS]> {
@@ -198,53 +191,31 @@ impl<'a> Flight<'a> {
         read_cells(cells, &mut samples[..count]);
         Ok(samples)
     }
-    fn collect(&mut self, index: usize) -> Result<()> {
-        match self.stages[index] {
-            Pass::Target => {
-                let count = if self.round.verify {
-                    self.round.work[..self.round.batch.len()]
-                        .iter()
-                        .map(|w| w.count as usize)
-                        .sum()
-                } else {
-                    self.round.batch.len()
-                };
-                let samples = if self.round.sampled {
-                    self.samples(0, count)?
-                } else {
-                    [0; ROWS]
-                };
-                if self.round.verify {
-                    for i in 0..self.round.batch.len() {
-                        // The accepted column is a device return, admitted once
-                        // after the enclosing GPU fence before owner publication.
-                        let column = unsafe { self.output[COLUMN_BANK * ROWS + i].get().read_volatile() };
-                        if column < 0 || column >= i64::from(self.round.work[i].count) { return Err(Error::Engine); }
-                        self.round.keep[i] = column as u32 + 1;
-                    }
-                }
-                self.round.accept(&samples);
+    fn collect(&mut self) -> Result<()> {
+        let count = if self.round.verify {
+            self.round.work[..self.round.batch.len()].iter().map(|w| w.count as usize).sum()
+        } else { self.round.batch.len() };
+        let samples = if self.round.sampled { self.samples(0, count)? } else { [0; ROWS] };
+        if self.round.verify {
+            for i in 0..self.round.batch.len() {
+                // Validate the device return once, after the enclosing GPU fence.
+                let column = unsafe { self.output[COLUMN_BANK * ROWS + i].get().read_volatile() };
+                if column < 0 || column >= i64::from(self.round.work[i].count) { return Err(Error::Engine); }
+                self.round.keep[i] = column as u32 + 1;
             }
-            Pass::Prime(i) => {
+        }
+        self.round.accept(&samples);
+        if self.round.batch.len() < ROWS || self.round.verify {
+            for i in 0..self.round.batch.len() {
                 let n = self.round.keep[i];
                 self.round.first_draft = if self.round.proposes(i) {
                     self.samples(PRIME_BANK + i, if n > 16 { 1 } else { n as usize })?
                         [if n > 16 { 0 } else { n as usize - 1 }]
-                } else {
-                    0
-                };
-                if !matches!(self.stages.get(index+1).filter(|_|index+1<self.stage_count),Some(Pass::Second(j)) if *j==i)
-                {
-                    self.round.second(i, 0);
-                }
-            }
-            Pass::Second(i) => {
-                let token = if self.round.proposes(i) && self.round.room(i) >= 3 {
+                } else { 0 };
+                let second = if self.round.second_pass(i) && self.round.proposes(i) && self.round.room(i) >= 3 {
                     self.samples(SECOND_BANK + i, 1)?[0]
-                } else {
-                    0
-                };
-                self.round.second(i, token);
+                } else { 0 };
+                self.round.second(i, second);
             }
         }
         Ok(())
@@ -395,18 +366,7 @@ impl<'a> Binding<'a> {
         let upload = rounds
             .metadata
             .copy_source_into(source, cpu, metadata_bytes);
-        let mut stages = [Pass::Target; 1 + 2 * ROWS];
-        let mut stage_count = 1;
-        if mtp && (batch.len() < ROWS || round.verify) {
-            for i in 0..batch.len() {
-                stages[stage_count] = Pass::Prime(i);
-                stage_count += 1;
-                if round.second_pass(i) {
-                    stages[stage_count] = Pass::Second(i);
-                    stage_count += 1;
-                }
-            }
-        }
+        let drafts = mtp && (batch.len() < ROWS || round.verify);
         let layout = Flight::layout(mtp);
         let (_, extra_cpu) = preparation.step_storage(&slot)?;
         let frame = extra_cpu.add(layout.frame).cast::<Flight<'a>>();
@@ -554,75 +514,73 @@ impl<'a> Binding<'a> {
         let stride = (metadata_bytes as usize).next_multiple_of(8);
         let mut snapshots = 0;
         let mut previous_hidden = None;
-        for pass in &stages[1..stage_count] {
-            let (i, prime) = match *pass {
-                Pass::Prime(i) => (i, true),
-                Pass::Second(i) => (i, false),
-                Pass::Target => unreachable!(),
-            };
-            let variants = if round.verify { round.work[i].count } else { 1 };
-            let first = METADATA * 8 + snapshots * stride;
-            let mut prepared = None;
-            for variant in 0..variants {
-                round.keep[i] = if round.verify { variant + 1 } else { round.work[i].count };
-                prepared = Some(round.draft(rounds, i, prime, readback)?);
-                let offset = METADATA * 8 + snapshots * stride;
-                let snapshot = readback.sub(offset as u64, u64::from(metadata_bytes)).map_err(invalid)?;
-                let cells = core::slice::from_raw_parts(output.as_ptr().cast::<UnsafeCell<u8>>().add(offset), metadata_bytes as usize);
-                rounds.metadata.copy_source_into(snapshot, cells, metadata_bytes);
-                snapshots += 1;
-            }
-            let (draft, input) = prepared.unwrap();
-            if let Some(sequence) = sequence.as_mut() {
-                let column = readback.sub(((COLUMN_BANK * ROWS + i) * 8) as u64, 8).map_err(invalid)?;
-                let recurrent = readback.sub(((RECURRENT_BANK * ROWS + i) * 8) as u64, 8).map_err(invalid)?;
-                let spec = rounds.model.compiled().map_err(invalid)?.unique(qwen3_5::Op::Embedding).map_err(invalid)?;
-                let recipe = rounds.model.schema().recipe().map_err(invalid)?;
-                let emit = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, slot_source: bool| -> gpu::Result<()> {
-                    qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
-                    if slot_source { sequence.readback_argument(216, readback, 8)?; }
-                    sequence.readback_argument(432, readback, 8)
-                };
-                let metadata = readback.sub(first as u64, u64::from(variants) * stride as u64).map_err(invalid)?;
-                qwen3_5::tensor::embedding(&recipe, spec.program, 1, metadata_bytes / 2, variants,
-                    spec.launch_witness().0[0], (stride / 2) as u32,
-                    if round.verify { column } else { identity()? }, metadata, rounds.metadata.destination(),
-                    &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, true)).map_err(invalid)?;
-                if prime && round.verify {
-                    rounds.model.promote_mtp(rounds.geometry(), rounds.state, input.handle.slot,
-                        [column, recurrent], &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, false)).map_err(invalid)?;
+        for i in 0..if drafts { batch.len() } else { 0 } {
+            for prime in [true, false] {
+                if !prime && !round.second_pass(i) { continue; }
+                let variants = if round.verify { round.work[i].count } else { 1 };
+                let first = METADATA * 8 + snapshots * stride;
+                let mut prepared = None;
+                for variant in 0..variants {
+                    round.keep[i] = if round.verify { variant + 1 } else { round.work[i].count };
+                    prepared = Some(round.draft(rounds, i, prime, readback)?);
+                    let offset = METADATA * 8 + snapshots * stride;
+                    let snapshot = readback.sub(offset as u64, u64::from(metadata_bytes)).map_err(invalid)?;
+                    let cells = core::slice::from_raw_parts(output.as_ptr().cast::<UnsafeCell<u8>>().add(offset), metadata_bytes as usize);
+                    rounds.metadata.copy_source_into(snapshot, cells, metadata_bytes);
+                    snapshots += 1;
                 }
-                let hidden = draft.scratch.get(Buffer::Hidden).map_err(invalid)?;
-                let row_bytes = rounds.geometry().hidden_row_bytes();
-                let ids = match &draft.round { qwen3_5::forward::Round::Draft { ids, .. } => *ids, _ => unreachable!() };
-                if prime {
-                    let first: u64 = round.work[..i].iter().map(|w| u64::from(w.count)).sum();
-                    sequence.copy(target_hidden.unwrap().address() + first * row_bytes,
-                        hidden.address(), (u64::from(input.count) * row_bytes) as u32, None).map_err(invalid)?;
-                    if round.verify {
-                        let samples = readback.sub(first * 8, u64::from(input.count) * 8).map_err(invalid)?;
-                        qwen3_5::tensor::embedding(&recipe, spec.program, input.count, 2, input.count, 1, 4,
-                            identity()?, samples, ids, &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, true)).map_err(invalid)?;
-                    } else if input.position + input.count >= round.prompt[i] {
-                        let sample = readback.sub((i * 8) as u64, 8).map_err(invalid)?;
-                        let destination = ids.sub(u64::from(input.count - 1) * 4, 4).map_err(invalid)?;
-                        qwen3_5::tensor::embedding(&recipe, spec.program, 1, 2, 1, 1, 4,
-                            identity()?, sample, destination,
+                let (draft, input) = prepared.unwrap();
+                if let Some(sequence) = sequence.as_mut() {
+                    let column = readback.sub(((COLUMN_BANK * ROWS + i) * 8) as u64, 8).map_err(invalid)?;
+                    let recurrent = readback.sub(((RECURRENT_BANK * ROWS + i) * 8) as u64, 8).map_err(invalid)?;
+                    let spec = rounds.model.compiled().map_err(invalid)?.unique(qwen3_5::Op::Embedding).map_err(invalid)?;
+                    let recipe = rounds.model.schema().recipe().map_err(invalid)?;
+                    let emit = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, slot_source: bool| -> gpu::Result<()> {
+                        qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
+                        if slot_source { sequence.readback_argument(216, readback, 8)?; }
+                        sequence.readback_argument(432, readback, 8)
+                    };
+                    let metadata = readback.sub(first as u64, u64::from(variants) * stride as u64).map_err(invalid)?;
+                    qwen3_5::tensor::embedding(&recipe, spec.program, 1, metadata_bytes / 2, variants,
+                        spec.launch_witness().0[0], (stride / 2) as u32,
+                        if round.verify { column } else { identity()? }, metadata, rounds.metadata.destination(),
+                        &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, true)).map_err(invalid)?;
+                    if prime && round.verify {
+                        rounds.model.promote_mtp(rounds.geometry(), rounds.state, input.handle.slot,
+                            [column, recurrent], &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, false)).map_err(invalid)?;
+                    }
+                    let hidden = draft.scratch.get(Buffer::Hidden).map_err(invalid)?;
+                    let row_bytes = rounds.geometry().hidden_row_bytes();
+                    let ids = match &draft.round { qwen3_5::forward::Round::Draft { ids, .. } => *ids, _ => unreachable!() };
+                    if prime {
+                        let first: u64 = round.work[..i].iter().map(|w| u64::from(w.count)).sum();
+                        sequence.copy(target_hidden.unwrap().address() + first * row_bytes,
+                            hidden.address(), (u64::from(input.count) * row_bytes) as u32, None).map_err(invalid)?;
+                        if round.verify {
+                            let samples = readback.sub(first * 8, u64::from(input.count) * 8).map_err(invalid)?;
+                            qwen3_5::tensor::embedding(&recipe, spec.program, input.count, 2, input.count, 1, 4,
+                                identity()?, samples, ids, &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, true)).map_err(invalid)?;
+                        } else if input.position + input.count >= round.prompt[i] {
+                            let sample = readback.sub((i * 8) as u64, 8).map_err(invalid)?;
+                            let destination = ids.sub(u64::from(input.count - 1) * 4, 4).map_err(invalid)?;
+                            qwen3_5::tensor::embedding(&recipe, spec.program, 1, 2, 1, 1, 4,
+                                identity()?, sample, destination,
+                                &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, true)).map_err(invalid)?;
+                        }
+                    } else {
+                        qwen3_5::tensor::embedding(&recipe, spec.program, 1, (row_bytes / 2) as u32,
+                            round.work[i].count, 1, (row_bytes / 2) as u32,
+                            column, previous_hidden.unwrap(), hidden, &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, false)).map_err(invalid)?;
+                        let rows = if round.work[i].count > 16 { 1 } else { round.work[i].count };
+                        let samples = readback.sub(((PRIME_BANK + i) * ROWS * 8) as u64, u64::from(rows) * 8).map_err(invalid)?;
+                        qwen3_5::tensor::embedding(&recipe, spec.program, 1, 2, rows, 1, 4,
+                            if rows == 1 { identity()? } else { column }, samples, ids,
                             &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, true)).map_err(invalid)?;
                     }
-                } else {
-                    qwen3_5::tensor::embedding(&recipe, spec.program, 1, (row_bytes / 2) as u32,
-                        round.work[i].count, 1, (row_bytes / 2) as u32,
-                        column, previous_hidden.unwrap(), hidden, &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, false)).map_err(invalid)?;
-                    let rows = if round.work[i].count > 16 { 1 } else { round.work[i].count };
-                    let samples = readback.sub(((PRIME_BANK + i) * ROWS * 8) as u64, u64::from(rows) * 8).map_err(invalid)?;
-                    qwen3_5::tensor::embedding(&recipe, spec.program, 1, 2, rows, 1, 4,
-                        if rows == 1 { identity()? } else { column }, samples, ids,
-                        &mut |c: gpu::program::Step<'_, (u32, qwen3_5::Op)>| emit(sequence, c, true)).map_err(invalid)?;
+                    previous_hidden = Some(hidden);
+                    rounds.model.append_recipe(&draft, self.compiler.registry, sequence,
+                        core::slice::from_ref(&input), round.prime_sample(i), None, true, readback, &mut [], None).map_err(invalid)?;
                 }
-                previous_hidden = Some(hidden);
-                rounds.model.append_recipe(&draft, self.compiler.registry, sequence,
-                    core::slice::from_ref(&input), round.prime_sample(i), None, true, readback, &mut [], None).map_err(invalid)?;
             }
         }
         let program = if let Some(sequence) = sequence {
@@ -634,7 +592,7 @@ impl<'a> Binding<'a> {
             let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
             preparation.retain_and_install(&graph,
                 if phase == Phase::Prefill { qwen::arch::HYBRID_PREFILL_CLASS }
-                else if stage_count > 1 || !mtp { qwen::arch::HYBRID_DECODE_CLASS }
+                else if drafts || !mtp { qwen::arch::HYBRID_DECODE_CLASS }
                 else { qwen::arch::HYBRID_FULL_TARGET_CLASS },
                 qwen::arch::mask(layout.is_prompt(), mtp, round.sampled),
                 &recorded, ports, &slot, Geometry::Hybrid(signature.0, signature.1))?
@@ -644,7 +602,8 @@ impl<'a> Binding<'a> {
         }
         let receipt = &output[NEXT_BANK * ROWS..NEXT_BANK * ROWS + batch.len()];
         for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
-        frame.write(Flight { round, rounds, output, stages, stage_count });
+        let timing = preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)?.0.timing;
+        frame.write(Flight { round, rounds, output, timing });
         let bound = preparation.bind_program(
             program,
             slot,
@@ -695,11 +654,9 @@ impl<'a> Binding<'a> {
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::State);
         }
-        for index in 0..flight.stage_count {
-            if let Err(error) = flight.collect(index) {
-                self.in_place_failed = true;
-                return Err(error);
-            }
+        if let Err(error) = flight.collect() {
+            self.in_place_failed = true;
+            return Err(error);
         }
         unsafe {
             self.compiler.inputs.commit_work(
@@ -712,6 +669,14 @@ impl<'a> Binding<'a> {
             self.compiler
                 .inputs
                 .set_speculation(work, flight.round.states[i]);
+            if work.position >= flight.round.prompt[i] {
+                self.compiler.inputs.outcome(work).set(modelos_core::engine::policy::DraftOutcome {
+                    rows: if flight.round.verify { work.count } else { 1 },
+                    accepted: flight.round.keep[i] - 1,
+                    ms: unsafe { flight.timing.and_then(|t| t.elapsed_ns_after_fence()).unwrap_or(0) } as f64 / 1_000_000.0,
+                    ..Default::default()
+                });
+            }
         }
         self.device.as_mut().unwrap().clear_prepared()?;
         out.copy_from_slice(&flight.round.answers[..batch.len()]);

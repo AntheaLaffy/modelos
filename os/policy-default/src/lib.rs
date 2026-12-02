@@ -169,6 +169,7 @@ impl State {
                 o.ms,
             );
         }
+        drafts.mtp_len = (self.draft.choose(1 + drafts.mtp_len.min(drafts.widest) as usize, 0, 0).t - 1) as u32;
         if drafts.history.is_null() {
             return;
         }

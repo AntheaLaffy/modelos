@@ -131,6 +131,11 @@ impl DraftPolicy {
             lookup: false,
             t: t_mtp.clamp(1, self.max_t),
         };
+        for t in 1..pick.t {
+            if self.mtp_tokens(t) / self.cost_ms(t) > self.mtp_tokens(pick.t) / self.cost_ms(pick.t) {
+                pick.t = t;
+            }
+        }
         if lookup_k == 0 {
             return pick;
         }
