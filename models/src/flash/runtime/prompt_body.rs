@@ -50,8 +50,8 @@ pub(crate) struct PromptBody<'a> {
     walked: AtomicU32,
     /// The PCIe share's COPY operands: the worker writes them and raises
     /// `asked` to the layer; the layer's declared Move reads them, copies,
-    /// and its release raises `copied`. Unused when no COPY channel was
-    /// idle, and then `pcie` is 0.
+    /// and its release raises `copied`. Unused when the policy sends no
+    /// share over PCIe (`pcie` is 0).
     list: UnsafeCell<[CopyOperands; RING]>,
     asked: AtomicU32,
     copied: AtomicU32,
@@ -222,6 +222,25 @@ impl<'a> PromptBody<'a> {
 }
 
 impl<'a> FlashSlot<'a> {
+    /// The Instance's COPY channel: taken from the pool at its first round and
+    /// kept until detach, so a Move declared in any Step finds its device.
+    pub(super) fn hold_copy(
+        &mut self,
+        checkout: &mut dyn FnMut() -> Option<Lease<'a>>,
+    ) -> Result<()> {
+        if self.copy.is_some() {
+            return Ok(());
+        }
+        let c = self.composition.ok_or(Error::State)?;
+        let mut lease = match self.copy_lease.take() {
+            Some(lease) => lease,
+            None => checkout().ok_or(Error::State)?,
+        };
+        let taken = lease.take().ok_or(Error::State)?;
+        self.copy = Some(unsafe { c.worker_copy(taken) }?);
+        self.copy_lease = Some(lease);
+        Ok(())
+    }
     /// The chunk's layers as one Program, the worker as the one CPU Op
     /// beside it. The prelude rides in layer 0's part.
     pub(super) fn prompt_body(
@@ -254,13 +273,8 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::Capacity);
         }
         let filler = self.filler.ok_or(Error::State)?;
-        // With no idle COPY channel the chunk's misses all go to the CPU.
-        r.lease = checkout();
-        r.copy = match r.lease.as_mut().and_then(Lease::take) {
-            Some(taken) => Some(unsafe { c.worker_copy(taken) }?),
-            None => None,
-        };
-        let pcie = if r.copy.is_some() { filler.prompt_pcie() } else { 0 };
+        self.hold_copy(checkout)?;
+        let pcie = filler.prompt_pcie();
         // The previous GPU Op fenced; E-9 does not use this scratch until
         // after the body.
         unsafe {

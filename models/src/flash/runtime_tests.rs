@@ -53,6 +53,8 @@ impl<'a> FlashSlot<'a> {
             planned: modelos_core::engine::policy::StepRound::Window,
             alone_windows: 0,
             cpu: None,
+            copy: None,
+            copy_lease: None,
             workers: None,
             walk_round: 0,
             filler: None,

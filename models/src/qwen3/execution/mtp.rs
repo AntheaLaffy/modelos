@@ -164,7 +164,6 @@ struct Flight<'a> {
     output_range: MappedRange<'a>,
     receipt: &'a [UnsafeCell<i64>],
     copy: Option<WorkerCopy<'a, 'a>>,
-    lease: Option<gpu::copy::Lease<'a>>,
     operands: *mut CopyOperands,
     max_copies: usize,
     next_peer: usize,
@@ -362,6 +361,9 @@ impl<'a> Flight<'a> {
 pub(crate) struct MtpWorker<'a> {
     queue: UnsafeCell<modelos_core::engine::CpuQueue<1>>,
     mailbox: UnsafeCell<Option<Flight<'a>>>,
+    /// The COPY channel's pool lease: taken with the first Step that needs it
+    /// and held until detach.
+    lease: UnsafeCell<Option<gpu::copy::Lease<'a>>>,
     kernel: UnsafeCell<Option<MtpKernel<'a>>>,
     assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>,
     stopping: Cell<bool>,
@@ -394,6 +396,7 @@ impl<'a> MtpWorker<'a> {
         Self {
             queue: UnsafeCell::new(modelos_core::engine::CpuQueue::new()),
             mailbox: UnsafeCell::new(None),
+            lease: UnsafeCell::new(None),
             kernel: UnsafeCell::new(None),
             assignment: UnsafeCell::new(None),
             stopping: Cell::new(false),
@@ -469,6 +472,16 @@ impl<'a> MtpWorker<'a> {
     pub(super) unsafe fn copy(&self) -> Option<&mut WorkerCopy<'a, 'a>> {
         (&mut *self.mailbox.get()).as_mut()?.copy.as_mut()
     }
+    /// Give the COPY channel back to the pool at detach.
+    pub(crate) fn release_copy(&self) -> Result<()> {
+        if let Some(lease) = unsafe { (&mut *self.lease.get()).take() } {
+            if let Err(lease) = unsafe { lease.release() } {
+                unsafe { *self.lease.get() = Some(lease) };
+                return Err(Error::State);
+            }
+        }
+        Ok(())
+    }
     pub(super) fn active(&self) -> bool {
         unsafe { (&*self.mailbox.get()).is_some() }
     }
@@ -479,7 +492,7 @@ impl<'a> MtpWorker<'a> {
         };
         if let Some(copy) = flight.copy.take() {
             match copy.into_parts() {
-                Ok((taken, _words)) => flight.lease.as_mut().ok_or(Error::State)?.restore(taken),
+                Ok((taken, _words)) => (&mut *self.lease.get()).as_mut().ok_or(Error::State)?.restore(taken),
                 Err(copy) => {
                     flight.copy = Some(copy);
                     return Err(Error::Engine);
@@ -490,14 +503,6 @@ impl<'a> MtpWorker<'a> {
     }
     unsafe fn clear(&self) -> Result<()> {
         self.reclaim_copy()?;
-        if let Some(flight) = (&mut *self.mailbox.get()).as_mut() {
-            if let Some(lease) = flight.lease.take() {
-                if let Err(lease) = lease.release() {
-                    flight.lease = Some(lease);
-                    return Err(Error::Engine);
-                }
-            }
-        }
         *self.mailbox.get() = None;
         Ok(())
     }
@@ -862,7 +867,6 @@ impl<'a> Native<'a> {
         let receipt =
             core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<i64>>(), batch.len());
         let worker = worker.ok_or(Error::State)?;
-        let mut lease = None;
         let copy = if stage_count > 1 {
             let words = core::slice::from_raw_parts_mut(
                 extra_cpu.add(layout.commands).cast::<u32>(),
@@ -873,11 +877,11 @@ impl<'a> Native<'a> {
                 .map_err(invalid)?;
             let release = extra.sub(layout.release as u64, 4).map_err(invalid)?;
             let release_cpu = &*extra_cpu.add(layout.release).cast::<UnsafeCell<u32>>();
-            lease = Some(checkout().ok_or(Error::State)?);
-            let loan = lease.as_mut().unwrap();
-            let taken = loan
-                .take()
-                .unwrap_or_else(|| unreachable!("fresh COPY checkout"));
+            let lease = &mut *worker.lease.get();
+            if lease.is_none() {
+                *lease = Some(checkout().ok_or(Error::State)?);
+            }
+            let taken = lease.as_mut().and_then(gpu::copy::Lease::take).ok_or(Error::State)?;
             Some(WorkerCopy::bind(
                 taken,
                 (commands, words),
@@ -893,7 +897,6 @@ impl<'a> Native<'a> {
             output_range: readback,
             receipt,
             copy,
-            lease,
             operands: extra_cpu.add(layout.operands).cast(),
             max_copies,
             next_peer: 0,

@@ -232,6 +232,11 @@ pub(crate) struct FlashSlot<'a> {
     /// (`flash::walk`), and the helpers', which compute the CPU share with
     /// it (`walk::ASSIST`).
     cpu: Option<CpuRings<'a>>,
+    /// The COPY channel this Instance takes at its first round and holds
+    /// until detach: the pool's lease and the Step device that runs the
+    /// declared Moves over its channel (device 2).
+    copy: Option<modelos_core::gpu::program::WorkerCopy<'a, 'a>>,
+    copy_lease: Option<modelos_core::gpu::copy::Lease<'a>>,
     workers: Option<&'a crate::activation::FlashContext<'a>>,
     /// Rounds with walks this slot has prepared: each round's walk and
     /// helper Ops name it.
@@ -455,6 +460,8 @@ impl<'a> FlashSlot<'a> {
             planned: modelos_core::engine::policy::StepRound::Window,
             alone_windows: 0,
             cpu,
+            copy: None,
+            copy_lease: None,
             workers: Some(workers),
             // Rounds go on from the walk's last one: its helpers stop at a
             // round's last step by that count, which a park does not reset.
@@ -1806,9 +1813,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             self.cpu
                 .as_mut()
                 .map(|c| c as &mut dyn modelos_core::engine::Device),
-            self.native
+            self.copy
                 .as_mut()
-                .and_then(|r| r.copy.as_mut())
                 .map(|c| c as &mut dyn modelos_core::engine::Device),
         )
     }
@@ -2382,6 +2388,23 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// Park: the drained slot hands its channel back to the Image's owner.
     fn detach(&mut self) -> Result<Channel<'a>> {
+        if let Some(copy) = self.copy.take() {
+            match copy.into_parts() {
+                Ok((taken, _)) => unsafe {
+                    self.copy_lease.as_mut().ok_or(Error::State)?.restore(taken)
+                },
+                Err(copy) => {
+                    self.copy = Some(copy);
+                    return Err(Error::State);
+                }
+            }
+        }
+        if let Some(lease) = self.copy_lease.take() {
+            if let Err(lease) = unsafe { lease.release() } {
+                self.copy_lease = Some(lease);
+                return Err(Error::State);
+            }
+        }
         if let Some(workers) = self.workers {
             unsafe { workers.stop_walks() }?;
         }

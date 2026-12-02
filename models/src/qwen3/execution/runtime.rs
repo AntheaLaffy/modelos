@@ -400,6 +400,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         }
         if let Some(worker) = self.native().compiler.mtp_worker {
             worker.stop()?;
+            worker.release_copy()?;
         }
         let state = core::mem::replace(&mut self.state, State::Moving);
         match state {

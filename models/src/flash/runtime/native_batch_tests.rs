@@ -28,8 +28,6 @@ fn round<'a>(
         reset_at: 0,
         phase: Phase::NativeComplete,
         layer: 0,
-        lease: None,
-        copy: None,
         sequence: 0,
         mtp: 0,
         mtp_end: 0,

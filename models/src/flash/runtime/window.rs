@@ -101,8 +101,6 @@ impl<'a> FlashSlot<'a> {
             reset_at: 0,
             phase: Phase::Done,
             layer: 0,
-            lease: None,
-            copy: None,
             sequence: 0,
             mtp: 0,
             mtp_end: 0,

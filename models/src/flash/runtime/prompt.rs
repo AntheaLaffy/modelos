@@ -51,10 +51,6 @@ pub(super) struct PromptRound<'a> {
     reset_at: usize,
     phase: Phase,
     layer: u32,
-    /// The pool's COPY channel and the Device that runs the Step's declared
-    /// COPY Moves over it.
-    lease: Option<modelos_core::gpu::copy::Lease<'a>>,
-    pub(super) copy: Option<modelos_core::gpu::program::WorkerCopy<'a, 'a>>,
     sequence: u32,
     /// The next chunk row the MTP phase drafts, the end of the current MTP
     /// Program, and Strata's `first_needed` for this prompt.
@@ -63,30 +59,6 @@ pub(super) struct PromptRound<'a> {
     first_needed: u64,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
-}
-impl<'a> PromptRound<'a> {
-    /// Give the COPY channel back to its lease once the Step's last Move
-    /// retired, then the lease to the pool.
-    /// # Safety
-    /// The Step drained: nothing else touches `copy`.
-    unsafe fn reclaim_copy(&mut self) -> Result<()> {
-        if let Some(copy) = self.copy.take() {
-            match copy.into_parts() {
-                Ok((taken, _)) => self.lease.as_mut().ok_or(Error::State)?.restore(taken),
-                Err(copy) => {
-                    self.copy = Some(copy);
-                    return Err(Error::Engine);
-                }
-            }
-        }
-        if let Some(held) = self.lease.take() {
-            if let Err(held) = held.release() {
-                self.lease = Some(held);
-                return Err(Error::Engine);
-            }
-        }
-        Ok(())
-    }
 }
 fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<RoundStage> {
     *nodes.first_mut().ok_or(Error::Capacity)? = Node {
@@ -237,8 +209,6 @@ impl<'a> FlashSlot<'a> {
             reset_at: 0,
             phase: Phase::Done,
             layer: 0,
-            lease: None,
-            copy: None,
             sequence: 0,
             mtp: 0,
             mtp_end: 0,
@@ -275,7 +245,6 @@ impl<'a> FlashSlot<'a> {
                 Ok(stage.nodes)
             }
             Err(error) => {
-                unsafe { r.reclaim_copy() }?;
                 self.reclaim_prompt_program()?;
                 unsafe { filler.finish_prompt_inputs() }?;
                 Err(error)
@@ -854,8 +823,7 @@ impl<'a> FlashSlot<'a> {
                 Phase::BodyComplete | Phase::NativeComplete => Ok(RoundStage::COMPLETE),
                 Phase::Prompt => {
                     // The worker's Op completed.
-                    unsafe { r.reclaim_copy() }?;
-                    // The draft's prompt rows read the last layer's output.
+                        // The draft's prompt rows read the last layer's output.
                     r.layer = self.model().experts().layers() - 1;
                     {
                         if self.model().image().graphs.count() == 0
@@ -935,9 +903,6 @@ impl<'a> FlashSlot<'a> {
         let publish = proof.succeeded();
         self.reclaim_prompt_program()?;
         let r = self.native.as_mut().ok_or(Error::State)?;
-        // Abort uses the same Step drain as success. Only now may the COPY
-        // channel be returned, even when compute failed first.
-        unsafe { r.reclaim_copy() }?;
         unsafe { self.filler.ok_or(Error::State)?.finish_prompt_inputs() }?;
         if publish && r.owned && r.banked.is_some() {
             self.publish_native_batch(out)?;
