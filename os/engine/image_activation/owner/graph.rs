@@ -488,9 +488,9 @@ impl Owner {
                         b"ROLE_GRAPH_RESIDENCY mapped parts=",
                         &[
                             (b"", residency.count() as u64),
-                            // Every tier's Objects share one record table.
-                            (b" objects=", crate::platform::objects::with_memory(|m| m.objects().count()) as u64),
-                            (b" capacity=", crate::platform::objects::OBJECTS as u64),
+                            (b" cache_vram_chunks=", body.cache_vram_chunks() as u64),
+                            (b" of=", body.cache_chunks() as u64),
+                            (b" vram_free=", crate::platform::objects::with_memory(|m| m.stats(crate::memory::Tier::Vram).free_bytes)),
                         ],
                     );
                 }
