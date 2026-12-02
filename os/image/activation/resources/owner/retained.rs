@@ -179,7 +179,7 @@ impl<'c> Resources<'c> {
     /// Park, after Engine detach and Model::retire, as one Step on the
     /// retained channel: Map the backup, Move each state span into it, then
     /// Unmap the state, each node appended once its predecessors fenced.
-    /// The Moves' Version is Committed between the last Move and the Unmap.
+    /// The original state stays mapped until every save Move fences.
     pub(crate) unsafe fn park_state(
         &mut self,
         space: &mut Space<'_>,
@@ -277,8 +277,6 @@ impl<'c> Resources<'c> {
                     return Err(Error::State);
                 }
             }
-            // The backup's Moves fenced: Commit them as the state's Version.
-            crate::memory::state::copy_version(&mut self.parked_version, &self.state_version);
             *channel = Some(self.take_channel()?);
             // No Request survives park. End the old broker/pool and every
             // current Program reference BEFORE retiring their physical VRAM.
@@ -439,9 +437,6 @@ impl<'c> Resources<'c> {
         self.device = Some(device);
         self.activation = Some(step.id());
         self.attach_model_views()?;
-        // The restore's Moves fenced: Commit the backup's Version as the
-        // state of record again.
-        crate::memory::state::copy_version(&mut self.state_version, &self.parked_version);
         self.state_restored = true;
         self.state_phase = Phase::Active;
         self.done = true;

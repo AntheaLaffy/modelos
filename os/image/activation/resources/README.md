@@ -18,8 +18,7 @@ the descriptor count actually emitted. All six RAM backings allocate directly
 from the same Requirements that admission consumed.
 Typed CPU aliases use the packed layout's offsets, element counts and alignment.
 Empty regions keep their existing empty slice representation.
-The fenced initialization publishes its first Version directly; publication
-has no allocation failure or separate Result wrapper.
+The initialization Step fences before the model views become available.
 Resources calculates that geometry once, after selecting the retained KV's
 backing tier, and lends it to the owner's room query before consuming the
 reservation. A wait keeps the reservation and records those exact ordered asks;
@@ -44,7 +43,7 @@ copies the retained bytes back, then attaches fresh Model views after that
 actual restore Step. It neither rebuilds entries nor zero-initializes the pool.
 The logical broker starts empty because park permits no live Requests; prefix
 Snapshots retain their own Versions independently. Capacity growth keeps the
-original reserved-new-state path. Graph placement is unchanged.
+original reserved-new-state path.
 
 The RAM state Object and its mapping stay owned by the same Resources across
 repeated parks/wakes (also while Ready), and are overwritten only after the

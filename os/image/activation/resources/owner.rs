@@ -864,11 +864,6 @@ pub(crate) struct Resources<'c> {
     backup: Option<MemoryRegion<CoherentRam>>,
     state_phase: StatePhase,
     state_restored: bool,
-    /// The Version of the state of record in VRAM, and of its RAM backup:
-    /// a park's or restore's Moves are shadow state until their fence,
-    /// then a Commit (`memory::state::copy_version`) publishes them.
-    state_version: crate::memory::state::Version,
-    parked_version: crate::memory::state::Version,
     id: u64,
     requirements: Requirements,
     experts_initialized: bool,
@@ -1142,8 +1137,6 @@ impl<'c> Resources<'c> {
             backup: None,
             state_phase: StatePhase::Active,
             state_restored: false,
-            state_version: Default::default(),
-            parked_version: Default::default(),
             id,
             requirements,
             experts_initialized: false,
@@ -1667,7 +1660,6 @@ impl<'c> Resources<'c> {
         self.device = Some(device);
         self.activation = Some(step.id());
         self.attach_model_views()?;
-        crate::memory::state::initialize(&mut self.state_version);
         self.done = true;
         Ok(true)
     }
@@ -2594,8 +2586,6 @@ mod mapping_pressure_tests {
                 backup: None,
                 state_phase: StatePhase::Active,
                 state_restored: false,
-                state_version: Default::default(),
-                parked_version: Default::default(),
                 id: id,
                 requirements: progress,
                 experts_initialized: true,
