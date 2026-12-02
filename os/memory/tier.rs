@@ -155,10 +155,10 @@ impl Sizing {
     }
     /// Name the offsets in one chunk of the slots from `first`, one
     /// `offsets` entry each; returns the bytes they take, the chunk's Object.
-    fn lay_out(&self, first: usize, offsets: &mut [u32]) -> u64 {
+    fn lay_out(&self, first: usize, offsets: &mut [u64]) -> u64 {
         let mut at = 0;
         for (slot, offset) in (first..).zip(offsets) {
-            *offset = at as u32;
+            *offset = at;
             at += self.slot_bytes(slot);
         }
         at
@@ -246,7 +246,7 @@ pub struct RamTier {
     pool: UnsafeCell<[Option<MemoryRegion<CoherentRam>>; POOL_CHUNKS]>,
     sizing: Cell<Sizing>,
     /// Each slot's byte offset in its chunk.
-    offsets: UnsafeCell<[u32; MAX_POOL]>,
+    offsets: UnsafeCell<[u64; MAX_POOL]>,
     pool_slots: Cell<u32>,
     /// `map`, `keys` and `clock`, in one RAM buffer the adoption allocates.
     tables: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
@@ -312,7 +312,7 @@ impl RamTier {
         self.pool_slots.get()
     }
     pub fn slot_offset(&self, slot: u32) -> u64 {
-        u64::from(unsafe { (*self.offsets.get())[slot as usize] })
+        unsafe { (*self.offsets.get())[slot as usize] }
     }
     pub fn slot_bytes(&self, slot: u32) -> u64 {
         self.sizing.get().slot_bytes(slot as usize)
@@ -999,5 +999,14 @@ mod tests {
             borrowed.retire().ok().unwrap();
             assert_eq!(objects::free_bytes(), free);
         }
+    }
+    #[test]
+    fn slot_offsets_preserve_the_part_of_a_chunk_above_four_gib() {
+        let sizing = Sizing { blobs: [32 << 20; MAX_LAYERS], layers: 1, experts: 256, minimum_slots: 1 };
+        let mut offsets = [0; POOL_CHUNK];
+        let bytes = sizing.lay_out(0, &mut offsets);
+        assert_eq!(bytes, 8u64 << 30);
+        assert_eq!(offsets[128], 4u64 << 30);
+        assert_eq!(offsets[255] + sizing.slot_bytes(255), bytes);
     }
 }
