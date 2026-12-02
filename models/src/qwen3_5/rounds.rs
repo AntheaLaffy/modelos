@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid live operands for the existing native compiler. No execution owner.
 use super::{
-    binding::Layer, forward::Wave, layers::Scratch, metadata::Port, prompt, sampling, state,
+    binding::Layer, forward::{Inputs, Round, Wave}, layers::Scratch, metadata::Port, sampling, state,
     workspace, Model,
 };
 use crate::qwen3::native::metadata::{KvAssignment, Metadata};
@@ -20,11 +20,6 @@ pub struct Rounds<'a> {
     layout: state::Layout,
     device: sampling::Device,
 }
-pub(crate) enum Recipe<'a> {
-    Decode(Wave<'a, 'a>),
-    Prompt(prompt::Wave<'a, 'a>),
-}
-
 impl<'a> Rounds<'a> {
     /// # Safety
     /// All mappings/aliases and original code/data are initialized/fenced.
@@ -53,6 +48,19 @@ impl<'a> Rounds<'a> {
             device,
         })
     }
+    fn wave(&self, scratch: Scratch<'a>, inputs: Inputs<'a>, initialize_slots: &'a [u32], round: Round<'a>) -> Wave<'a, 'a> {
+        Wave {
+            model: self.model,
+            layers: self.layers,
+            scratch,
+            state_layout: self.layout,
+            state: self.state,
+            inputs,
+            device: self.device,
+            initialize_slots,
+            round,
+        }
+    }
     pub(crate) fn geometry(&self) -> state::Layout {
         self.layout
     }
@@ -66,7 +74,7 @@ impl<'a> Rounds<'a> {
         decode_rows: u32,
         output: MappedRange<'a>,
         verification: Option<super::metadata::Verification<'_>>,
-    ) -> Result<Recipe<'a>> {
+    ) -> Result<Wave<'a, 'a>> {
         let f = self.model.facts();
         let common = Metadata {
             work,
@@ -120,17 +128,11 @@ impl<'a> Rounds<'a> {
             None => Scratch::bind(self.model, b.physical_rows, self.workspace)?,
         }
         .with_auxiliary(b.zeros, output);
-        let wave = Wave {
-            model: self.model,
-            layers: self.layers,
-            scratch,
-            state_layout: self.layout,
-            state: self.state,
-            inputs: b.inputs,
-            device: self.device,
-            initialize_slots: b.initial_slots,
+        let round = match b.prompt {
+            Some(p) => Round::Prompt(p.plan, p.tables),
+            None => Round::Decode,
         };
-        let mut wave = wave;
+        let mut wave = self.wave(scratch, b.inputs, b.initial_slots, round);
         // One retained launch bound; the original valid/total_rows and chunk
         // tables select this Step's live split-K work without patching QMDs.
         if wave.inputs.summary.partition {
@@ -145,14 +147,6 @@ impl<'a> Rounds<'a> {
             wave.inputs.summary.partial_rows = partials;
             wave.inputs.summary.blocks = blocks;
         }
-        let wave = match b.prompt {
-            Some(p) => Recipe::Prompt(prompt::Wave {
-                wave,
-                plan: p.plan,
-                tables: p.tables,
-            }),
-            None => Recipe::Decode(wave),
-        };
         Ok(wave)
     }
     /// Shifted MTP inputs between successful fences of the existing Step.
@@ -163,7 +157,7 @@ impl<'a> Rounds<'a> {
         tokens: &[u32],
         output: MappedRange<'a>,
         shape_rows: u32,
-    ) -> Result<super::mtp::Draft<'a, 'a>> {
+    ) -> Result<Wave<'a, 'a>> {
         let f = self.model.facts();
         let common = Metadata {
             work: core::slice::from_ref(&work),
@@ -181,20 +175,6 @@ impl<'a> Rounds<'a> {
         }
         .with_auxiliary(b.zeros, output);
         let hidden = scratch.get(workspace::Buffer::Hidden)?;
-        let wave = Wave {
-            model: self.model,
-            layers: self.layers,
-            scratch,
-            state_layout: self.layout,
-            state: self.state,
-            inputs: b.inputs,
-            device: self.device,
-            initialize_slots: &[],
-        };
-        Ok(super::mtp::Draft {
-            wave,
-            ids: b.draft_ids,
-            hidden,
-        })
+        Ok(self.wave(scratch, b.inputs, &[], Round::Draft { ids: b.draft_ids, hidden }))
     }
 }

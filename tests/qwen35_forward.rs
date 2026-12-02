@@ -6,7 +6,7 @@ use modelos_core::{
 };
 use modelos_models::qwen3_5::{
     commands::Command,
-    forward::{Inputs, Tables, Wave},
+    forward::{Inputs, Round, Tables, Wave},
     layers::Scratch,
     plan, sampling, state,
     workspace::{Buffer as B, Layout},
@@ -270,6 +270,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             inputs,
             device,
             initialize_slots: if cold { &fresh } else { &[] },
+            round: Round::Decode,
         };
         let staging = if record {
             Some(
@@ -308,7 +309,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         let mut copies = Vec::new();
         let mut last_copy = false;
         let mut kernels = 0;
-        hybrid_input::walk(&wave, &wave, true, None, |command| {
+        hybrid_input::walk(&wave, true, |command| {
             if let Some(sequence) = sequence.as_mut() {
                 command.record(directory, registry, sequence)?;
             }
@@ -351,7 +352,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             Ok(())
         })
         .unwrap();
-        hybrid_input::walk(&wave, &wave, false, None, |command| {
+        hybrid_input::walk(&wave, false, |command| {
             if let Command::Kernel(k) = command {
                 assert!(!matches!(k.op, Op::ArgMax | Op::LogitsFloat32));
             }
@@ -372,22 +373,22 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             assert!(!counts.contains_key("GatedNorm"));
             assert!(!counts.contains_key("PagedAttention"));
             assert!(!counts.contains_key("GateReduction"));
-            let draft = modelos_models::qwen3_5::mtp::Draft {
-                wave: Wave {
-                    model: &model,
-                    layers: &layers,
-                    scratch: Scratch::bind(&model, rows, scratch_range).unwrap(),
-                    state_layout,
-                    state: wave.state,
-                    inputs: Inputs {
-                        verification: None,
-                        ..wave.inputs
-                    },
-                    device,
-                    initialize_slots: &[],
+            let draft = Wave {
+                model: &model,
+                layers: &layers,
+                scratch: Scratch::bind(&model, rows, scratch_range).unwrap(),
+                state_layout,
+                state: wave.state,
+                inputs: Inputs {
+                    verification: None,
+                    ..wave.inputs
                 },
-                ids: at(20000, u64::from(rows) * 4),
-                hidden: wave.scratch.get(B::MtpTarget).unwrap(),
+                device,
+                initialize_slots: &[],
+                round: Round::Draft {
+                    ids: at(20000, u64::from(rows) * 4),
+                    hidden: wave.scratch.get(B::MtpTarget).unwrap(),
+                },
             };
             let mut attention_requests = Vec::new();
             let mut digest = 0xcbf29ce484222325u64;
@@ -405,8 +406,8 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 }
                 Ok(())
             };
-            hybrid_input::walk_mask(&draft.wave, &draft, modelos_models::qwen3_5::arch::draft_mask(true), |op, _, _| {
-                if op == "draft" { draft.block(&mut sink) } else { draft.sample(&mut sink) }
+            hybrid_input::walk_mask(&draft, modelos_models::qwen3_5::arch::draft_mask(true), |op, layer, o| {
+                draft.lower(op, layer, o, &mut sink)
             })
             .unwrap();
             assert_eq!(

@@ -604,26 +604,23 @@ fn exercise(record: bool, whole: bool) {
                 compute_units: 170,
                 max_threads_per_sm: 512,
             };
-            let full = prompt::Wave {
-                wave: forward::Wave {
-                    model: &model,
-                    layers: &layers,
-                    scratch: Scratch::bind_prompt(
-                        &model,
-                        rows,
-                        requests,
-                        shape.chunks,
-                        MappedRange::new(&workspace, 0, layout.bytes()),
-                    )
-                    .unwrap(),
-                    state_layout,
-                    state: MappedRange::new(&state, 0, state_layout.bytes()),
-                    inputs,
-                    device,
-                    initialize_slots: &fresh,
-                },
-                plan,
-                tables,
+            let full = forward::Wave {
+                model: &model,
+                layers: &layers,
+                scratch: Scratch::bind_prompt(
+                    &model,
+                    rows,
+                    requests,
+                    shape.chunks,
+                    MappedRange::new(&workspace, 0, layout.bytes()),
+                )
+                .unwrap(),
+                state_layout,
+                state: MappedRange::new(&state, 0, state_layout.bytes()),
+                inputs,
+                device,
+                initialize_slots: &fresh,
+                round: forward::Round::Prompt(plan, tables),
             };
             let (
                 mut kernels,
@@ -636,9 +633,9 @@ fn exercise(record: bool, whole: bool) {
             ) = (0, 0, 0, 0, 0, 0, 0);
             let mut final_norm = false;
             let mut gathered = 0;
-                hybrid_input::walk(&full.wave, &full, true, Some((&full.plan, full.tables)), |command|{match command{
+                hybrid_input::walk(&full, true, |command|{match command{
                 Command::Copy{source,destination,bytes:_bytes}=>{
-                    copies+=1;if source>=full.wave.scratch.get(B::Hidden).unwrap().address()&&source<full.wave.scratch.get(B::Hidden).unwrap().address()+tokens as u64*10240&&destination>=full.wave.scratch.get(B::HeadHidden).unwrap().address()&&destination<full.wave.scratch.get(B::HeadHidden).unwrap().address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
+                    copies+=1;if source>=full.scratch.get(B::Hidden).unwrap().address()&&source<full.scratch.get(B::Hidden).unwrap().address()+tokens as u64*10240&&destination>=full.scratch.get(B::HeadHidden).unwrap().address()&&destination<full.scratch.get(B::HeadHidden).unwrap().address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
                 },
                 Command::Kernel(k)=>{kernels+=1;match k.op{
                     Op::PrefillAttention=>{attentions+=1;let entry=directory.program(k.program).unwrap();let name=std::str::from_utf8(entry.entry).unwrap();assert!(name.contains("MaskModeE1ELj64"));assert_eq!((k.block,k.shared),([32,4,1],98304));assert_eq!(k.grid,[summary.blocks,1,model.facts().kv_heads]);assert_eq!(u32::from_le_bytes(k.parameters[36..40].try_into().unwrap()),requests);assert_eq!(u32::from_le_bytes(k.parameters[360..364].try_into().unwrap()),tokens);assert_eq!(k.parameters[380],0);},
@@ -651,7 +648,7 @@ fn exercise(record: bool, whole: bool) {
                     _=>{},
                 }}
             }Ok(())}).unwrap();
-            hybrid_input::walk(&full.wave, &full, false, Some((&full.plan, full.tables)), |command| {
+            hybrid_input::walk(&full, false, |command| {
             if let Command::Kernel(k) = command {
                 assert!(!matches!(k.op, Op::ArgMax | Op::LogitsFloat32));
             }

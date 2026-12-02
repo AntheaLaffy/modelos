@@ -13,7 +13,7 @@ use super::{
     workspace::Buffer as B,
     Model, Op,
 };
-use modelos_core::gpu::{program::Sequence, Error, Result};
+use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::model::graph::{compose, Places, Resolved};
 #[derive(Clone, Copy)]
@@ -63,6 +63,13 @@ pub struct Request {
     /// Zero after prefill/restore; otherwise the prior accepted input count.
     pub previous: u32,
 }
+/// What a round adds to the shared wave: nothing for decode, the chunk plan and
+/// tables for a prompt, and the shifted ids and hidden rows for an MTP draft.
+pub enum Round<'a> {
+    Decode,
+    Prompt(prompt_tables::Plan, prompt::Tables<'a>),
+    Draft { ids: MappedRange<'a>, hidden: MappedRange<'a> },
+}
 pub struct Wave<'m, 'a> {
     pub model: &'m Model<'a>,
     pub layers: &'m [Layer<'a>],
@@ -73,6 +80,7 @@ pub struct Wave<'m, 'a> {
     pub device: sampling::Device,
     /// Only newly admitted Request slots from this exact retained metadata.
     pub initialize_slots: &'m [u32],
+    pub round: Round<'a>,
 }
 fn double(words: &[u32]) -> f64 {
     f64::from_bits(words[0] as u64 | ((words[1] as u64) << 32))
@@ -591,32 +599,6 @@ impl Wave<'_, '_> {
     }
 }
 impl Wave<'_, '_> {
-    /// Record a round through the OS composer: the Image's graph with this
-    /// round's facts and the stages `mask` selects, over the scratch arena laid
-    /// out as the graph. `lower` emits each composed stage.
-    pub(crate) fn compose<'s>(
-        &self,
-        places: &dyn Places,
-        sequence: &mut Sequence<'s>,
-        mask: u32,
-        lower: impl Fn(&str, u32, &[Resolved], &mut dyn FnMut(Command<'_>) -> Result<()>) -> Result<()>,
-        record: &mut impl FnMut(&mut Sequence<'s>, Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let layout = self.scratch.layout();
-        let facts = arch::facts(&layout);
-        let graph = self
-            .model
-            .architecture()
-            .with_facts(&facts)
-            .map_err(|_| Error::Invalid)?;
-        let layers = 0..self.model.facts().layers;
-        sequence.append(|sequence| {
-            compose(&graph, places, layers, mask, layout.rows(), self.scratch.arena(), Error::from, |op, layer, _, o| {
-                lower(op, layer, o, &mut |command| record(sequence, command))
-            })
-        })
-        .map(|_| ())
-    }
     /// Lower one composed stage; its buffer operands are the composer's
     /// resolved addresses (operand order: `tools/arch/graph.rs`).
     pub fn lower(
@@ -624,11 +606,14 @@ impl Wave<'_, '_> {
         op: &str,
         layer: u32,
         o: &[Resolved],
-        prompt: Option<(&prompt_tables::Plan, prompt::Tables<'_>)>,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let s = &self.scratch;
         let v = |i: usize| s.at(o.get(i).ok_or(Error::Invalid)?);
+        let prompt = match &self.round {
+            Round::Prompt(plan, tables) => Some((plan, *tables)),
+            _ => None,
+        };
         match op {
             "embedding" => self.prelude(v(3)?, sink),
             "input_norm" => self.input_norm(layer, [v(0)?, v(1)?], sink),
@@ -638,12 +623,14 @@ impl Wave<'_, '_> {
             }
             "feed_forward" => self.feed_forward(layer, [v(0)?, v(1)?], prompt.is_some(), sink),
             "final_norm" => self.final_norm([v(0)?, v(1)?], o.get(2).map(|_| v(2)).transpose()?, sink),
-            "sample" => match prompt {
-                Some((plan, _)) => {
+            "draft" => self.draft_block(sink),
+            "sample" => match (&self.round, prompt) {
+                (Round::Draft { .. }, _) => self.draft_sample(sink),
+                (_, Some((plan, _))) => {
                     prompt::gather_head(self.model, s, plan, &mut *sink)?;
                     self.sample_hidden(&s.sample()?, v(1)?, sink)
                 }
-                None => self.sample_hidden(s, v(0)?, sink),
+                _ => self.sample_hidden(s, v(0)?, sink),
             },
             _ => Err(Error::Invalid),
         }
@@ -652,13 +639,19 @@ impl Wave<'_, '_> {
 fn place(range: Result<MappedRange<'_>>) -> modelos_core::Result<(u64, u64)> {
     range.map(|r| (r.address(), r.bytes())).map_err(|_| modelos_core::Error::Invalid)
 }
-/// The hybrid graph's state group 0 and Live ports 0..7 (`tools/arch/graph.rs`).
+/// The hybrid graph's state group 0 and Live ports (`tools/arch/graph.rs`):
+/// 0..7 for every round, a prompt's chunk tables as 8..12, a draft's ids and
+/// hidden rows as 13 and 14.
 impl Places for Wave<'_, '_> {
     fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
         place(Ok(self.state))
     }
     fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
         let i = &self.inputs;
+        let t = || match &self.round {
+            Round::Prompt(_, t) => Ok(*t),
+            _ => Err(Error::Invalid),
+        };
         place(match role {
             0 => Ok(i.ids),
             1 => Ok(i.positions),
@@ -668,24 +661,16 @@ impl Places for Wave<'_, '_> {
             5 => self.scratch.get(B::Zeros),
             6 => self.scratch.get(B::Tokens),
             7 => Ok(i.tables.indices),
+            8 => t().map(|t| t.indices),
+            9 => t().map(|t| t.has_initial),
+            10 => t().map(|t| t.indptr),
+            11 => t().map(|t| t.chunk_indices),
+            12 => t().map(|t| t.chunk_offsets),
+            13 | 14 => match &self.round {
+                Round::Draft { ids, hidden } => Ok(if role == 13 { *ids } else { *hidden }),
+                _ => Err(Error::Invalid),
+            },
             _ => Err(Error::Invalid),
         })
-    }
-}
-/// A prompt round adds its chunk tables as Live ports 8..12.
-impl Places for prompt::Wave<'_, '_> {
-    fn state(&self, group: u32) -> modelos_core::Result<(u64, u64)> {
-        self.wave.state(group)
-    }
-    fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
-        let t = &self.tables;
-        place(Ok(match role {
-            8 => t.indices,
-            9 => t.has_initial,
-            10 => t.indptr,
-            11 => t.chunk_indices,
-            12 => t.chunk_offsets,
-            _ => return self.wave.live(layer, role),
-        }))
     }
 }

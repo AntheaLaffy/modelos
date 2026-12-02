@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     qwen3::{native::metadata::KvAssignment, program::InputUpload},
-    qwen3_5::{self, compile::Recipe, rounds::Rounds, speculation::Speculation, workspace::Buffer},
+    qwen3_5::{self, forward::Round, rounds::Rounds, speculation::Speculation, workspace::Buffer},
 };
 use crate::activation::preparation::StepStorage;
 use core::{
@@ -297,10 +297,11 @@ impl<'a> Flight<'a> {
             )
         }
         .map_err(invalid)?;
-        let hidden = draft.hidden;
+        let Round::Draft { hidden, .. } = draft.round else {
+            return Err(Error::State);
+        };
         self.round.previous = Some(
             draft
-                .wave
                 .scratch
                 .get(Buffer::Hidden)
                 .map_err(invalid)?
@@ -636,7 +637,7 @@ impl<'a> Native<'a> {
                 previous[i] = (round.states[i].previous != 0).then_some(round.states[i].previous);
             }
         }
-        let mut target = rounds
+        let target = rounds
             .prepare_target(
                 &round.work[..batch.len()],
                 self.compiler.inputs.words(),
@@ -649,12 +650,8 @@ impl<'a> Native<'a> {
                 }),
             )
             .map_err(invalid)?;
-        let wave = match &mut target {
-            qwen3_5::rounds::Recipe::Decode(w) => w,
-            qwen3_5::rounds::Recipe::Prompt(p) => &mut p.wave,
-        };
         if mtp {
-            round.target = Some(wave.scratch.get(Buffer::MtpTarget).map_err(invalid)?);
+            round.target = Some(target.scratch.get(Buffer::MtpTarget).map_err(invalid)?);
         }
         let metadata_bytes = u32::try_from(rounds.metadata.bytes()).map_err(|_| Error::Capacity)?;
         let (source, cpu) = preparation.slot_rows(&slot)?;
@@ -742,15 +739,11 @@ impl<'a> Native<'a> {
                 let (mut storage, relocations) =
                     preparation.slot_recording_storage(&slot, &self.compiler.storage)?;
                 let mut sequence = storage.record(Some(relocations), flags).map_err(invalid)?;
-                let recipe = match &target {
-                    qwen3_5::rounds::Recipe::Decode(w) => Recipe::Decode(w),
-                    qwen3_5::rounds::Recipe::Prompt(p) => Recipe::Prompt(p),
-                };
                 let mut ports = [MaybeUninit::<CopySlot>::uninit(); ROWS + 1];
                 rounds
                     .model
                     .append_recipe(
-                        recipe,
+                        &target,
                         self.compiler.registry,
                         &mut sequence,
                         &round.work[..batch.len()],
@@ -808,13 +801,13 @@ impl<'a> Native<'a> {
                         .attention(true)
                         .map_err(invalid)?
                         .1;
-                    draft.wave.inputs.summary.blocks = (n
+                    draft.inputs.summary.blocks = (n
                         * (rounds.model.facts().query_heads / rounds.model.facts().kv_heads))
                         .div_ceil(tile);
                     rounds
                         .model
                         .append_recipe(
-                            Recipe::Draft(&draft),
+                            &draft,
                             self.compiler.registry,
                             &mut sequence,
                             core::slice::from_ref(&input),
@@ -836,11 +829,7 @@ impl<'a> Native<'a> {
                         .map_err(invalid)?;
                 }
                 let recorded = sequence.finish_template().map_err(invalid)?;
-                let wave = match &target {
-                    qwen3_5::rounds::Recipe::Decode(w) => w,
-                    qwen3_5::rounds::Recipe::Prompt(p) => &p.wave,
-                };
-                let layout = wave.scratch.layout();
+                let layout = target.scratch.layout();
                 let facts = qwen3_5::arch::facts(&layout);
                 let graph = rounds
                     .model

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid recipes produce the same retained native Program/Submission/Step.
 //! No channel, queue, Memory owner, execution loop or GPU kernel is added.
-use super::{arch, commands::Command, forward::Wave, prompt, workspace::Buffer, Model};
+use super::{arch, commands::Command, forward::{Round, Wave}, workspace::Buffer, Model};
 use crate::qwen3::program::InputUpload;
 use core::mem::MaybeUninit;
 use modelos_core::{
@@ -10,23 +10,9 @@ use modelos_core::{
         Error, Result,
     },
     image::modules::Registry,
+    model::graph::compose,
     Work,
 };
-#[derive(Clone, Copy)]
-pub(crate) enum Recipe<'w, 'm, 'a> {
-    Decode(&'w Wave<'m, 'a>),
-    Prompt(&'w prompt::Wave<'m, 'a>),
-    Draft(&'w super::mtp::Draft<'m, 'a>),
-}
-impl<'w, 'm, 'a> Recipe<'w, 'm, 'a> {
-    fn wave(self) -> &'w Wave<'m, 'a> {
-        match self {
-            Self::Decode(w) => w,
-            Self::Prompt(p) => &p.wave,
-            Self::Draft(d) => &d.wave,
-        }
-    }
-}
 fn clear_copies(n: u64) -> Result<usize> {
     let mut covered = n.min(4096);
     let mut count = 1usize;
@@ -107,7 +93,7 @@ impl<'image> Model<'image> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn append_recipe<'a, 's>(
         &self,
-        recipe: Recipe<'_, '_, 'a>,
+        wave: &Wave<'_, 'a>,
         registry: Registry<'a>,
         sequence: &mut Sequence<'s>,
         work: &[Work],
@@ -118,7 +104,6 @@ impl<'image> Model<'image> {
         copies: &mut [MaybeUninit<CopySlot>],
         tail: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
     ) -> Result<usize> {
-        let wave = recipe.wave();
         let mut copy_count = 0;
         if let Some(data) = upload {
             let copy = sequence.copy(
@@ -185,12 +170,19 @@ impl<'image> Model<'image> {
             }
             Ok(())
         };
-        let mask = arch::mask(wave.scratch.layout().is_prompt(), wave.model.schema().mtp()?.is_some(), sample);
-        match recipe {
-            Recipe::Draft(d) => wave.compose(d, sequence, arch::draft_mask(sample), |op, _, _, sink| if op == "draft" { d.block(&mut |c| sink(c)) } else { d.sample(&mut |c| sink(c)) }, &mut record)?,
-            Recipe::Prompt(p) => wave.compose(p, sequence, mask, |op, layer, o, sink| wave.lower(op, layer, o, Some((&p.plan, p.tables)), &mut |c| sink(c)), &mut record)?,
-            Recipe::Decode(_) => wave.compose(wave, sequence, mask, |op, layer, o, sink| wave.lower(op, layer, o, None, &mut |c| sink(c)), &mut record)?,
-        }
+        let mask = match wave.round {
+            Round::Draft { .. } => arch::draft_mask(sample),
+            _ => arch::mask(wave.scratch.layout().is_prompt(), wave.model.schema().mtp()?.is_some(), sample),
+        };
+        let layout = wave.scratch.layout();
+        let facts = arch::facts(&layout);
+        let graph = wave.model.architecture().with_facts(&facts).map_err(|_| Error::Invalid)?;
+        let layers = 0..wave.model.facts().layers;
+        sequence.append(|sequence| {
+            compose(&graph, wave, layers, mask, layout.rows(), wave.scratch.arena(), Error::from, |op, layer, _, o| {
+                wave.lower(op, layer, o, &mut |command| record(sequence, command))
+            })
+        })?;
         Ok(copy_count)
     }
 }

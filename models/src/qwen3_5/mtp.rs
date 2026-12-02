@@ -4,6 +4,7 @@
 use super::{
     binding::Tensor,
     commands::{emit, Command},
+    forward::{Round, Wave},
     gate,
     image::{wide, word, Schema},
     Model, Op,
@@ -11,7 +12,6 @@ use super::{
 use modelos_core::{
     gpu::{program::Recipe, Error, Result},
     memory::state::transfer::MappedRange,
-    model::graph::Places,
 };
 const HEADER: usize = 88;
 const RECORD: usize = 44;
@@ -279,31 +279,14 @@ impl Model<'_> {
     }
 }
 
-/// One draft head over the same borrowed native operands. IDs are int32;
-/// `hidden` is dense BF16 true-target hidden for the first draft, or the
-/// preceding draft hidden for a following approximation. The caller stages
+/// One draft head over the same borrowed native operands (a wave whose round is
+/// `Round::Draft`). IDs are int32; the hidden rows are dense BF16 true-target
+/// hidden for the first draft, or the preceding draft hidden for a following
+/// approximation. The caller stages
 /// one-dimensional positions and MTP-specific KV plan/store indices, including
 /// valid sink rows for padding, from its retained reservations. No token is
 /// accepted and no canonical target GDN/KV/Version is changed by this recipe.
-pub struct Draft<'m, 'a> {
-    pub wave: super::forward::Wave<'m, 'a>,
-    pub ids: MappedRange<'a>,
-    pub hidden: MappedRange<'a>,
-}
-/// The draft's ports beside the wave's: Live 13 is the ids, 14 the hidden.
-impl Places for Draft<'_, '_> {
-    fn state(&self, group: u32) -> modelos_core::Result<(u64, u64)> {
-        self.wave.state(group)
-    }
-    fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
-        match role {
-            13 => Ok((self.ids.address(), self.ids.bytes())),
-            14 => Ok((self.hidden.address(), self.hidden.bytes())),
-            _ => self.wave.live(layer, role),
-        }
-    }
-}
-impl Draft<'_, '_> {
+impl Wave<'_, '_> {
     fn projection(
         &self,
         w: &Weights<'_>,
@@ -321,27 +304,27 @@ impl Draft<'_, '_> {
             Weight::Down => w.down.range(),
         };
         w.descriptor
-            .projection(weight, self.wave.scratch.rows())?
+            .projection(weight, self.scratch.rows())?
             .emit(
-                self.wave.scratch.rows(),
-                &self.wave.model.schema().recipe()?,
+                self.scratch.rows(),
+                &self.model.schema().recipe()?,
                 gate::Buffers {
                     input,
                     weight: matrix,
                     output,
                 },
-                self.wave.scratch.get(B::MtpWorkspace)?,
-                self.wave.scratch.get(B::Semaphores)?,
-                self.wave.scratch.get(B::Zeros)?,
+                self.scratch.get(B::MtpWorkspace)?,
+                self.scratch.get(B::Semaphores)?,
+                self.scratch.get(B::Zeros)?,
                 sink,
             )
     }
     /// The "draft" stage: the MTP block. Result tokens of the "sample" stage
     /// are proposals; only later target verification can authorize an
     /// accepted prefix.
-    pub fn block(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
+    pub(super) fn draft_block(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
         use super::{norm, tensor, transform, workspace::Buffer as B};
-        let wave = &self.wave;
+        let wave = self;
         let m = wave.model;
         let f = m.facts();
         let s = &wave.scratch;
@@ -349,15 +332,18 @@ impl Draft<'_, '_> {
         let w = m.mtp()?.ok_or(Error::Missing)?;
         let table = m.compiled()?;
         let concat = s.get(B::MtpConcat)?;
+        let Round::Draft { ids, hidden } = wave.round else {
+            return Err(Error::Invalid);
+        };
         let (program, input) = w.descriptor.input(m.schema())?;
         let mut call = input.build(
             &m.schema().recipe()?,
             rows,
             tensor::MtpInputBuffers {
-                ids: self.ids,
+                ids,
                 embedding: m.embedding()?.range(),
                 embedding_norm: w.embedding_norm.range(),
-                hidden: self.hidden,
+                hidden,
                 hidden_norm: w.hidden_norm.range(),
                 concat,
             },
@@ -475,9 +461,9 @@ impl Draft<'_, '_> {
         )?;
         Ok(())
     }
-    pub fn sample(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
+    pub(super) fn draft_sample(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
         use super::workspace::Buffer as B;
-        let wave = &self.wave;
+        let wave = self;
         let f = wave.model.facts();
         let s = &wave.scratch;
         if s.layout().is_prompt() {

@@ -94,13 +94,6 @@ pub fn gather_head(
         sink,
     )
 }
-/// Full prompt recipe over the same forward wave and caller-retained rows.
-/// Plan owns only sixteen small CPU records, never state or a Request lease.
-pub struct Wave<'m, 'a> {
-    pub wave: super::forward::Wave<'m, 'a>,
-    pub plan: super::prompt_tables::Plan,
-    pub tables: Tables<'a>,
-}
 impl Gdn<'_, '_> {
     /// State rows and tables belong to already retained canonical Requests.
     /// Fresh rows and the immutable zero source must be initialized in the
