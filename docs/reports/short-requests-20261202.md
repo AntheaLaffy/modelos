@@ -584,3 +584,41 @@ Logs are in coordinator/pod-agents/short-perf/verification/single-channel-cursor
 The latest device receipt remains check 46 at 1e1b78cee. No new device run
 has been started, and neither a latency gain for this removal nor a complete
 attribution of 3.571972 versus 2.279918 ms is claimed.
+
+### Growth statistics with no waiting state demand, 2026-12-02 16:3x UTC
+
+Resident::poll previously queried both VRAM and RAM Stats before testing
+pending_state_tokens. The five-word retry stamp was consumed only when that
+demand was nonzero. ObjectMemory::stats calls RangeAllocator::stats_aligned,
+which sums live extents and walks their free gaps, so these were two unused
+range-table traversals on each eligible Ready-instance activation turn.
+This callback precedes the model's post and poll, putting the traversals
+inside A-S and O-F of check 46. The receipt does not time them separately.
+
+The pending-zero branch now clears the same growth_attempt/growth_wait
+values without computing the unused stamp. The existing nonzero branch
+computes the same stats and stamp, compares the same previous attempt and
+retains the same reserve, reclaim, park/wake and fence behavior. No remembered
+stats, extra condition, table, helper or scheduling delay is added. Both
+ordinary and kernel activation, retained-state and Instance test groups are
+compared with parent 348cd2455; the initial incorrect objects_tests filter
+selected zero tests and was corrected to engine::objects:: for the actual
+34-test baseline and comparison. All logs remain in
+coordinator/pod-agents/short-perf/verification/idle-growth-stats-20261202.
+
+This is a separate removal of unused owner work, not a measured attribution
+of the remaining latency difference. The existing short-requests-modelos
+device request will include both this change and 348cd2455; no new device
+measurement or benchmark-setting change is made here.
+
+Delivery: 348cd2455 passes ordinary/kernel channel 4, channel registry 1,
+copy 4 and Program 22 tests, with the previous 3 channel tests and every
+other baseline outcome unchanged. The growth-statistics change passes
+ordinary/kernel activation 12, retained-state 3 and Instance 34 tests,
+each outcome unchanged from 348cd2455. Each change also passes all four
+os/models ordinary/kernel no-run builds and the real release role build.
+The first change removes one production line; the second adds one line
+while skipping the unused traversals. This continuation's combined
+production delta is zero; the complete task remains down 18 production
+lines, excluding tests. The remaining work is the device contribution of
+these named removals and complete attribution of the measured difference.

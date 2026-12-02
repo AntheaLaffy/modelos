@@ -224,51 +224,52 @@ impl Resident {
             && instance.state() == crate::InstanceState::Ready
         {
             let pending = instance.pending_state_tokens();
-            let (stats, ram) = crate::platform::objects::with_memory(|m| {
-                (
-                    m.stats(crate::memory::Tier::Vram),
-                    m.stats(crate::memory::Tier::Ram),
-                )
-            });
-            let stamp = (
-                pending,
-                stats.free_bytes,
-                stats.largest_free,
-                ram.free_bytes,
-                ram.largest_free,
-            );
             if pending == 0 {
                 self.growth_attempt = None;
                 self.growth_wait = None;
-            }
-            if pending != 0 && self.growth_attempt != Some(stamp) {
-                self.growth_attempt = Some(stamp);
-                self.growth_wait = None;
-                if let Some(resources) = self.resources.as_ref() {
-                    match resources.reserve_growth(
-                        instance.reserved_state_tokens(resources.kv_page_tokens())?,
-                        pending,
-                        instance.largest_pending_state_tokens(),
-                    )? {
-                        Growth::Reserved(growth) => {
-                            self.state_tokens = growth.tokens();
-                            // A growth that extends the held KV takes its
-                            // extents when the park retires this pool
-                            // (`Resources::keep_kv`, `settle_kept_kv`).
-                            let extends = growth.extends();
-                            self.growth = Some(growth);
-                            self.growing = true;
-                            if extends {
-                                self.resources.as_mut().ok_or(Error::State)?.keep_kv();
+            } else {
+                let (stats, ram) = crate::platform::objects::with_memory(|m| {
+                    (
+                        m.stats(crate::memory::Tier::Vram),
+                        m.stats(crate::memory::Tier::Ram),
+                    )
+                });
+                let stamp = (
+                    pending,
+                    stats.free_bytes,
+                    stats.largest_free,
+                    ram.free_bytes,
+                    ram.largest_free,
+                );
+                if self.growth_attempt != Some(stamp) {
+                    self.growth_attempt = Some(stamp);
+                    self.growth_wait = None;
+                    if let Some(resources) = self.resources.as_ref() {
+                        match resources.reserve_growth(
+                            instance.reserved_state_tokens(resources.kv_page_tokens())?,
+                            pending,
+                            instance.largest_pending_state_tokens(),
+                        )? {
+                            Growth::Reserved(growth) => {
+                                self.state_tokens = growth.tokens();
+                                // A growth that extends the held KV takes its
+                                // extents when the park retires this pool
+                                // (`Resources::keep_kv`, `settle_kept_kv`).
+                                let extends = growth.extends();
+                                self.growth = Some(growth);
+                                self.growing = true;
+                                if extends {
+                                    self.resources.as_mut().ok_or(Error::State)?.keep_kv();
+                                }
+                                instance.quiesce()?;
+                                self.log(b"ROLE_IMAGE state_growth_reserved instance=");
                             }
-                            instance.quiesce()?;
-                            self.log(b"ROLE_IMAGE state_growth_reserved instance=");
+                            // `Retained::grow_room` asks for what it lacks.
+                            Growth::Lacking { tokens, bytes } => {
+                                self.growth_wait = Some((tokens, bytes));
+                            }
+                            Growth::Unneeded => {}
                         }
-                        // `Retained::grow_room` asks for what it lacks.
-                        Growth::Lacking { tokens, bytes } => {
-                            self.growth_wait = Some((tokens, bytes));
-                        }
-                        Growth::Unneeded => {}
                     }
                 }
             }
