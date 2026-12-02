@@ -48,13 +48,6 @@ pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
             false,
         ),
     }
-    .and_then(|instance| {
-        if instance == 0 {
-            Err(Error::State)
-        } else {
-            Ok(instance)
-        }
-    })
 }
 
 /// The actual registered request of a parked Instance, or the one its
