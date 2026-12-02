@@ -56,8 +56,7 @@ executor's active capacity. This was a shared capacity result, not an eBPF win.
 All 172800 measured requests completed without observed failures. The offered
 ceiling was 12288 tokens/s, so these values cannot rank maximum throughput.
 Mean TPOT worsened, and device-wide energy per attempt exceeded the official
-reference by 0.335718 J, interval [0.322754, 0.348683] J. Whole-host CPU savings
-remained inconclusive. **[V: 0080, results and adverse evidence](https://github.com/yunwei37/bpf-gpu-server/blob/58e4617122490a9ddbe509cf486a76ff254a6f8f/docs/findings/0080-resident-queue-relief.md).**
+reference by 0.335718 J, interval [0.322754, 0.348683] J. The receipt also records whole-host CPU measurements. **[V: 0080, results and adverse evidence](https://github.com/yunwei37/bpf-gpu-server/blob/58e4617122490a9ddbe509cf486a76ff254a6f8f/docs/findings/0080-resident-queue-relief.md).**
 
 ### The bounded small-graph search also ended negatively
 

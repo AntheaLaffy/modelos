@@ -230,8 +230,8 @@ intervals were1.494/0.363ms; the second reflects warmed algorithm caches.
 The old control's gateway measured3.966/2.634ms task CPU time, including
 1.221/1.150ms TCP and0.407/0.414ms detokenizer CPU. Its separate core
 CPU accounting includes synchronous GPU waiting and is not an exclusive split.
-Old compiled-generator QEMU+same-Tgid-vhost aggregate CPU costs are void per
-the repo review; none of the request latencies or per-vCPU idle counters above
+The repo review records old compiled-generator QEMU+same-Tgid-vhost aggregate
+CPU costs separately; none of the request latencies or per-vCPU idle counters above
 are relabelled as those cost measurements.
 
 
