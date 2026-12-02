@@ -163,7 +163,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 operands: &maps, bank: 0, rows, inputs: None, window: Some(window),
                 native_tail: Some(window::NativeTail { parts, keep: rows, generated,
                     known: generated == 0, lookup: None, started: 0 }),
-                phase: Phase::Body, sequence: 0, draft: None, fronts,
+                sequence: 0, draft: None, fronts,
             };
             let lease = native.preparation().slots().reserve().unwrap();
             assert_eq!(slot.prepare_prompt_program(&mut round, lease).err(), Some(Error::State),
@@ -200,7 +200,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 answers: [0; MAX_REQUESTS], device_plan: false,
                 operands: &maps, bank: 0, rows, inputs: Some(inputs), window: None,
                 native_tail: None,
-                phase: Phase::Prompt, sequence: 0,
+                sequence: 0,
                 draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
             };
             let lease = native.preparation().slots().reserve().unwrap();
@@ -299,7 +299,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 (intent, lease),
                 &mut || unsafe { pool.take(false) }).unwrap();
             let round = slot.native.as_ref().unwrap();
-            assert!(round.phase == Phase::Body && round.rows == rows && !round.groups[0].unwrap().reset);
+            assert!(round.window.is_some() && round.rows == rows && !round.groups[0].unwrap().reset);
             assert!(round.sequence > 0);
             assert!(slot.device.as_ref().unwrap().prepared().is_some());
             assert!(unsafe { pool.take(false) }.is_none(), "COPY stays with this Step");
@@ -475,7 +475,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 groups: [None; MAX_REQUESTS], answers: [0; MAX_REQUESTS], device_plan: false, operands: &[],
                 bank: 0, rows: 1, inputs: None, window: None,
                 native_tail: None,
-                phase: Phase::Body, sequence: 0, draft: None,
+                sequence: 0, draft: None,
                 fronts: [const { None }; MAX_WINDOW],
             };
             let mut nodes = [Node { device: 0, op: Op::Gpu {
@@ -485,7 +485,6 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             assert!(matches!(nodes[0].op, Op::Gpu { .. }));
             assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { .. }, .. }));
             assert_eq!(bound.key(), key);
-            round.phase = Phase::Body;
             composition.prelude_copies(|_| Ok(0)).unwrap();
             assert_eq!(slot.prompt_program(&mut round, &mut nodes, key).unwrap(), 1);
             assert!(matches!(nodes[0].op, Op::Gpu { program, segment, bindings }

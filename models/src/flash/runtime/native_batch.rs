@@ -68,14 +68,8 @@ impl<'a> FlashSlot<'a> {
                 continue;
             }
             let rows = if known { work.count } else if solo { target_rows } else { 1 };
-            let bank = if let Some(bank) = r.bank {
-                bank
-            } else {
-                used[..frame.layout().banks as usize]
-                    .iter()
-                    .position(|&v| !v)
-                    .ok_or(Error::Capacity)?
-            };
+            let bank = r.select_bank(frame.layout().banks as usize, |bank| used[bank])
+                .ok_or(Error::Capacity)?;
             if solo && self.state_bank(bank).is_none() {
                 return Ok(None);
             }

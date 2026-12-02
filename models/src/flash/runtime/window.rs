@@ -40,7 +40,6 @@ impl<'a> FlashSlot<'a> {
         for word in [seq, flag, flag_a, flag_b] {
             word.store(0, Ordering::Release);
         }
-        r.phase = Phase::Body;
         let cpu_at = self.prompt_program(r, nodes, key)?;
         // The walk's Op waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.

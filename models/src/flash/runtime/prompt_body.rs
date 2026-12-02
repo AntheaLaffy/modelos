@@ -287,7 +287,6 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
-        r.phase = Phase::Prompt;
         let mut stage = self.prompt_program(r, nodes, key)?;
         // The worker waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.

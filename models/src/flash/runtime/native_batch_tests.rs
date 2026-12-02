@@ -21,7 +21,6 @@ fn round<'a>(
         inputs: None,
         window: Some(window),
         native_tail: None,
-        phase: Phase::Body,
         sequence: 0,
         draft: None,
         fronts: [const { None }; MAX_WINDOW],
@@ -84,6 +83,14 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(&plan.previous[..3], &[[-1, -1], [-1, 11], [-1, -1]]);
     assert_eq!(plan.groups[0].unwrap().bank, 0);
     assert_eq!(plan.groups[1].unwrap().bank, 1);
+    slot.requests[0].as_mut().unwrap().bank = Some(1);
+    let reordered = slot.native_row_plan(&works, false, 1).unwrap().unwrap();
+    assert_eq!(reordered.groups[0].unwrap().bank, 1);
+    assert_eq!(reordered.groups[1].unwrap().bank, 0);
+    assert_eq!(slot.snapshot_bank(works[1], StateCopy::Restore(Version::default())), Ok(0));
+    assert_eq!(slot.composed_for(&works[1..], modelos_core::engine::policy::StepRound::Prefill),
+        Ok(model.prompt_bank_supported(&banks[0]).unwrap().then_some(0)));
+    slot.requests[0].as_mut().unwrap().bank = None;
     // Solo windows and slots write the same token/position/history records.
     let solo = slot.native_row_plan(&works[..1], true, 1).unwrap().unwrap();
     assert_eq!((solo.count, solo.rows, solo.drafts, solo.lookup), (1, 2, 0, None));
@@ -368,7 +375,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     // An existing bank needs no state COPY and keeps its committed Version.
     let mut chunk = round(maps, plan, window);
     chunk.window = None;
-    chunk.phase = Phase::Prompt;
     for group in chunk.groups.iter_mut().flatten() { group.reset = false; }
     assert_eq!(slot.native_bank_state(&chunk, &mut copies), Ok(0));
     assert_eq!(frame.version(1), Some(saved));

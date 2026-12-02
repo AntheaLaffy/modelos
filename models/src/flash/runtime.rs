@@ -65,6 +65,11 @@ struct Request<'a> {
     draft_count: usize,
     drafts_at: u32,
 }
+impl Request<'_> {
+    fn select_bank(&self, banks: usize, occupied: impl Fn(usize) -> bool) -> Option<usize> {
+        self.bank.or_else(|| (0..banks).find(|&bank| !occupied(bank)))
+    }
+}
 
 /// The most rows a window runs (the Live port's own token count is 8).
 const MAX_WINDOW: usize = 8;
@@ -312,11 +317,9 @@ impl<'a> FlashSlot<'a> {
         let index = self.slot(work)?;
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
         if let StateCopy::Restore(_) = copy {
-            return request.bank.map(|bank| bank as u32).or_else(|| {
-                (0..self.native_execution.layout().banks).find(|&bank| {
-                    !self.requests.iter().flatten().any(|r| r.bank == Some(bank as usize))
-                })
-            }).ok_or(Error::Capacity);
+            return request.select_bank(self.native_execution.layout().banks as usize, |bank|
+                self.requests.iter().flatten().any(|r| r.bank == Some(bank)))
+                .map(|bank| bank as u32).ok_or(Error::Capacity);
         }
         let bank = request.bank.ok_or(Error::Capacity)? as u32;
         let version = self.native_execution.version(bank).ok_or(Error::Capacity)?;

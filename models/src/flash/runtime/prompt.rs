@@ -19,15 +19,6 @@ use modelos_core::{
     resources::{Move, Producer, Release},
 };
 pub(crate) use prompt_body::PromptBody;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Phase {
-    /// A window's prelude, every layer, PLE and head in one Program, beside
-    /// the walk.
-    Body,
-    /// A prompt chunk and every E-9 batch in one Program beside its worker.
-    Prompt,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ProgramShape {
     pub(super) bank: usize,
@@ -48,7 +39,6 @@ pub(super) struct PromptRound<'a> {
     inputs: Option<PromptInputs<'a>>,
     window: Option<NativeWindowFrame<'a>>,
     native_tail: Option<window::NativeTail<'a>>,
-    phase: Phase,
     sequence: u32,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
@@ -110,13 +100,9 @@ impl<'a> FlashSlot<'a> {
         let r = self.requests[self.slot(work)?]
             .as_ref()
             .ok_or(Error::State)?;
-        let bank = match r.bank {
-            Some(bank) => bank,
-            None => match (0..self.request_capacity).find(|&bank|
-                self.requests.iter().flatten().all(|r| r.bank != Some(bank))) {
-                Some(bank) => bank,
-                None => return Ok(None),
-            },
+        let Some(bank) = r.select_bank(self.native_execution.layout().banks as usize, |bank|
+            self.requests.iter().flatten().any(|r| r.bank == Some(bank))) else {
+            return Ok(None);
         };
         let Some(binding) = self.state_bank(bank) else {
             return Ok(None);
@@ -282,7 +268,6 @@ impl<'a> FlashSlot<'a> {
             inputs,
             window,
             native_tail,
-            phase: if prompt { Phase::Prompt } else { Phase::Body },
             sequence: 0,
             draft,
             fronts,
@@ -339,7 +324,7 @@ impl<'a> FlashSlot<'a> {
             }
             Ok(count)
         })?;
-        let pass = if round.phase == Phase::Prompt { 2 } else { usize::from(round.device_plan) };
+        let pass = if round.window.is_none() { 2 } else { usize::from(round.device_plan) };
         let shape = ProgramShape {
             bank: round.bank,
             captured: round.captured,
