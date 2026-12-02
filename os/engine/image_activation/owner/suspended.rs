@@ -260,11 +260,7 @@ impl Owner {
         self.restore_failed = false;
         self.reset_image_stages();
         if initial && !self.native_catalogue_done {
-            self.start_next_image(
-                self.next_activation_step
-                    .checked_add(1)
-                    .ok_or(Error::Capacity)?,
-            )?;
+            self.start_next_image(self.next_activation_step + 1)?;
         }
         Ok(true)
     }

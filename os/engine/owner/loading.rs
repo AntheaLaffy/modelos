@@ -115,10 +115,7 @@ impl Queue {
         class: crate::engine::policy::schedule::Class,
         vram_share: Option<u64>,
     ) -> Result<Operation> {
-        let operation = u64::try_from(self.operations.len())
-            .map_err(|_| Error::Capacity)?
-            .checked_add(1)
-            .ok_or(Error::Capacity)?;
+        let operation = self.operations.len() as u64 + 1;
         self.operations
             .try_reserve(1)
             .map_err(|_| Error::Capacity)?;

@@ -619,7 +619,7 @@ impl<'a> Gpu<'a> {
         debug_assert!(!work.is_empty() && work.len() <= self.capacity && !self.batch.is_null());
         let native = self.native.as_mut().ok_or(Error::State)?;
         let previous_serial = self.serial;
-        self.serial = self.serial.checked_add(1).ok_or(Error::Capacity)?;
+        self.serial += 1;
         let plan = match reserved {
             Some(slot) => {
                 let planner = self.program_planner.as_ref().ok_or(Error::State)?;
@@ -789,11 +789,8 @@ impl<'a> Gpu<'a> {
     }
 
     pub fn post_placement(&mut self, resident: bool) -> Result<u64> {
-        let ticket = self
-            .serial
-            .checked_add(1)
-            .ok_or(Error::Capacity)?;
-        self.serial = ticket;
+        self.serial += 1;
+        let ticket = self.serial;
         self.placement = Some(Placement {
             request: PlacementRequest { ticket, resident },
             complete: false,

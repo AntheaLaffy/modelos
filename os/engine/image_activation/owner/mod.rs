@@ -322,7 +322,7 @@ impl Owner {
         let start = (|| {
             let catalogue = (&*self.system_ptr).catalogue();
             self.retained_activations = Some(super::Retained::new(&catalogue)?);
-            self.start_next_image(free_step.checked_add(1).ok_or(crate::Error::Capacity)?)
+            self.start_next_image(free_step + 1)
         })();
         if let Err(code) = start {
             self.stages.set(Stage::Image);
@@ -949,8 +949,7 @@ impl Owner {
             .and_then(|r| r.as_ref().ok())
             .ok_or(crate::Error::State)?
             .completed_id()?
-            .checked_add(1)
-            .ok_or(crate::Error::Capacity)?;
+            + 1;
         let image = self
             .native_image
             .take()
@@ -1471,11 +1470,7 @@ impl Owner {
                 self.reset_image_stages();
                 return Ok(());
             }
-            self.start_next_image(
-                self.next_activation_step
-                    .checked_add(1)
-                    .ok_or(crate::Error::Capacity)?,
-            )?;
+            self.start_next_image(self.next_activation_step + 1)?;
             if !self.native_catalogue_done {
                 self.reset_image_stages();
             }

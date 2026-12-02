@@ -194,7 +194,7 @@ pub unsafe fn prepare(
     copy: bool,
     prepare: impl FnOnce(&mut Gpu<'static>) -> Result<(u64, Image)>,
 ) -> Result<u64> {
-    let id = (*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
+    let id = *addr_of!(NEXT) + 1;
     let owner = allocate(size_of::<Entry>() as u64, align_of::<Entry>() as u64)?;
     let p = crate::platform::objects::ram_cpu_address(owner, size_of::<Entry>() as u64).cast::<Entry>();
     if p.is_null() {

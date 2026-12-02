@@ -191,7 +191,7 @@ impl Gpu<'_> {
         }
     }
     pub fn start_prefix_publish(&mut self, w: Work, scope: u64) -> Result<PrefixPublish> {
-        let ticket = self.serial.checked_add(1).ok_or(Error::Capacity)?;
+        let ticket = self.serial + 1;
         let native = self.native.as_ref().ok_or(Error::State)?;
         let result = match self.prefix.start_save(native, w, scope, ticket) {
             Ok(result) => result,
@@ -209,7 +209,7 @@ impl Gpu<'_> {
         prompt: &[u32],
         scope: u64,
     ) -> Result<PrefixRestore> {
-        let ticket = self.serial.checked_add(1).ok_or(Error::Capacity)?;
+        let ticket = self.serial + 1;
         let result = self.prefix.start_restore(w, prompt, scope, ticket)?;
         if matches!(result, PrefixRestore::Pending(_)) {
             self.serial = ticket;
