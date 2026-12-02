@@ -162,12 +162,7 @@ impl<'a> MtpRound<'a> {
                 | (u64::from(self.pass(i, true) && self.prime_sample(i)) << 33)
                 | (u64::from(self.pass(i, false)) << 34)
                 | (u64::from(self.pass(i, true)) << 35)
-                // Fresh-state clear runs still encode their slot selection.
-                | (if w.position == 0 {
-                    u64::from(w.handle.slot) + 1
-                } else {
-                    0
-                }) << 40;
+                | (u64::from(w.position == 0) << 40);
         }
         (
             u32::from(self.phase == Phase::Decode)
@@ -224,8 +219,11 @@ impl<'a> Flight<'a> {
 /// The Step slot retains the whole flight until the one GPU fence.
 impl Flight<'_> {
     pub(crate) fn copy_ports(geometry: &qwen3_5::state::Layout, batch: usize) -> usize {
-        if geometry.has_mtp() { 1 + ROWS + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) }
-        else { 1 }
+        // Metadata publishes a 4 KiB zero source; each cell doubles that prefix.
+        let clears: usize = geometry.cell_bytes().into_iter()
+            .map(|bytes| 1 + bytes.div_ceil(4096).next_power_of_two().ilog2() as usize).sum();
+        1 + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
+            + if geometry.has_mtp() { ROWS + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) } else { 0 }
     }
     pub(crate) fn readback_cells(metadata_bytes: u64) -> Result<u32> {
         u32::try_from(METADATA as u64 + 2 * ROWS as u64 * metadata_bytes.div_ceil(8))
@@ -371,8 +369,7 @@ impl<'a> Binding<'a> {
         let layout = Flight::layout(mtp);
         let (_, extra_cpu) = preparation.step_storage(&slot)?;
         let frame = extra_cpu.add(layout.frame).cast::<Flight<'a>>();
-        let capacity = 1 + if mtp { if round.verify { rows } else { batch.len() } } else { 0 }
-            + if round.verify { rounds.geometry().layer_counts()[0] as usize * (rows + 2 * batch.len()) } else { 0 };
+        let capacity = Flight::copy_ports(&rounds.geometry(), batch.len());
         let copy_cpu = extra_cpu.add(layout.bytes).cast::<CopyOperands>();
         copy_cpu.write(CopyOperands {
             source: upload.source.address(),
@@ -380,6 +377,13 @@ impl<'a> Binding<'a> {
             bytes: metadata_bytes,
         });
         let mut count = 1;
+        rounds.geometry().initialize_rows(rounds.model.schema(), target.initialize_slots,
+            rounds.state, target.scratch.get(Buffer::Zeros).map_err(invalid)?, |command| {
+                let gpu::program::Step::Copy { source, destination, bytes } = command else { unreachable!() };
+                copy_cpu.add(count).write(CopyOperands { source, destination, bytes });
+                count += 1;
+                Ok(())
+            }).map_err(invalid)?;
         let mut row = 0;
         for i in 0..if mtp { batch.len() } else { 0 } {
             let w = round.work[i];
@@ -797,7 +801,7 @@ mod tests {
         fresh.passes = 1;
         let initialized = fresh.signature();
         fresh.work[0].handle.slot = 5;
-        assert_ne!(fresh.signature(), initialized, "fresh clears still name their physical rows");
+        assert_eq!(fresh.signature(), initialized, "fresh clears bind their physical rows");
     }
     #[test]
     fn terminal_budget_omits_a_second_pass_before_recording() {

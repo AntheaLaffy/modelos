@@ -60,6 +60,8 @@ row selection while alternating both binding slots and checks Program reuse.
 Hybrid verification also binds convolution restore/snapshot COPY ports; changing
 the previous accepted column leaves the retained Program unchanged. A fresh
 Request binds its restore port to its canonical state instead of a history cell.
+First-use GDN clears also bind COPY ports. A shape retains the fresh-row pattern,
+while changing its Request slot identities only updates the existing operands.
 
 The `actual_image_06b_http128_waits_for_the_original_kv_pool` CPU fixture
 uses the Image's initial physical token capacity rather than allocating its

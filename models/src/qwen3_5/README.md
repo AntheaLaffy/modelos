@@ -200,8 +200,9 @@ hybrid operands and the existing FlashInfer plan serializer. `metadata::Port`
 retains coherent source/destination aliases and emits publication in the same
 Program. Its unsafe prepare contract retains all actual reservations/row
 leases and excludes writers through Step drainage. `state::Layout::initialize_rows`
-clears only newly admitted GDN rows, coalescing adjacent rows and doubling
-already initialized zero prefixes with the common CE recorder. The wave
+clears only newly admitted GDN rows, doubling the first fresh row's zero prefix
+and copying it to the other fresh rows with the common CE recorder. COPY ports
+bind these addresses, so adjacent and separated leases reuse one shape. The wave
 stages this before its first state reader; it does not publish a Version.
 `Scratch::with_auxiliary` borrows the published zero source and the owner's
 coherent sampled-output range. Neither constructor establishes initialization

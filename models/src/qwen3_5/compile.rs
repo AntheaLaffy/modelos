@@ -133,26 +133,23 @@ impl<'image> Model<'image, Hybrid<'image>> {
         };
         let patch_state = !copies.is_empty() && wave.inputs.verification.is_some();
         let mut state_copies = 0;
-        let mut record = |sequence: &mut Sequence<'s>, command: Step<'_, (u32, Op)>, state: bool| -> Result<()> {
+        let mut clear_count = 0;
+        let mut record = |sequence: &mut Sequence<'s>, command: Step<'_, (u32, Op)>, op: &str| -> Result<()> {
             let history = if let Step::Copy { source, .. } = command {
                 histories.is_some_and(|range| range.address() <= source && source - range.address() < range.bytes())
             } else {
                 false
             };
             let copied = super::commands::record(&command, *self.binding.directory(), registry, sequence)?;
-            if history {
-                copies
-                    .get_mut(copy_count)
-                    .ok_or(Error::Bounds)?
-                    .write(copied.ok_or(Error::Invalid)?);
+            if history || (op == "embedding" && copied.is_some() && !copies.is_empty()) {
+                copies[copy_count].write(copied.unwrap());
                 copy_count += 1;
-            } else if state && matches!(command, Step::Copy { source, destination, .. }
+                clear_count += usize::from(!history);
+            } else if patch_state && op == "gated_delta" && matches!(command, Step::Copy { source, destination, .. }
                 if [source, destination].into_iter().all(|address|
                     address >= wave.state.address() && address - wave.state.address() < wave.state.bytes())) {
-                if let Some(port) = copied {
-                    copies[1 + history_count + state_copies].write(port);
-                    state_copies += 1;
-                }
+                copies[1 + clear_count + history_count + state_copies].write(copied.unwrap());
+                state_copies += 1;
             }
             if let Step::Kernel { role: (_, op), .. } = command {
                 if op == super::Op::ArgMax {
@@ -171,7 +168,7 @@ impl<'image> Model<'image, Hybrid<'image>> {
         let layers = 0..wave.model.schema().facts().layers;
         sequence.append(|sequence| {
             compose(&graph, wave, layers, mask, layout.rows(), wave.scratch.arena(), Error::from, |op, layer, _, o| {
-                wave.lower(op, layer, o, &mut |command| record(sequence, command, patch_state && op == "gated_delta"))
+                wave.lower(op, layer, o, &mut |command| record(sequence, command, op))
             })
         })?;
         Ok(copy_count + state_copies)

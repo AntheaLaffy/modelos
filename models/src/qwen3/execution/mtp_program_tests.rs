@@ -186,19 +186,28 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     native.compiler.inputs.release(work).unwrap();
     native.compiler.inputs.release(sibling).unwrap();
     let prefill = Work { request: 2, position: 0, count: 8, token: 1, ..work };
-    native.compiler.inputs.reserve(prefill, &[1, 2, 3, 4, 5, 6, 7, 8], 16).unwrap();
-    let batch = [Work { count: 4, ..prefill }];
-    let key = RequestKey { session: 1, request: 2, handle: work.handle };
-    let ready = [ReadyRequest { key, ready_tokens: 4, proposals: 0 }];
-    let demands = [0, 1].map(|pass| PassDemand { request: key, pass, target_rows: 4, target_query_work: 4 });
+    let fresh = [prefill,
+        Work { handle: modelos_core::Handle { slot: 1 }, request: 3, ..prefill },
+        Work { handle: modelos_core::Handle { slot: 5 }, request: 4, ..prefill }];
+    for w in fresh { native.compiler.inputs.reserve(w, &[1, 2, 3, 4, 5, 6, 7, 8], 12).unwrap(); }
+    let batches = [[fresh[0], fresh[1]], [fresh[2], fresh[0]]]
+        .map(|batch| batch.map(|w| Work { count: 4, ..w }));
+    let ready = |batch: &[Work; 2]| batch.map(|w| ReadyRequest {
+        key: RequestKey { session: 1, request: w.request, handle: w.handle }, ready_tokens: 4, proposals: 0 });
+    let demands = |ready: &[ReadyRequest; 2]| ready.iter().flat_map(|r| [0, 1].map(|pass|
+        PassDemand { request: r.key, pass, target_rows: 4, target_query_work: 4 })).collect::<Vec<_>>();
+    let mut planner = Planner::new(16, 6).unwrap();
     let mut program_id = None;
-    for requested_slot in [0, 1] {
+    for (requested_slot, group) in [(0,0), (1,1), (0,1), (1,0)] {
+        let batch = &batches[group];
+        let ready = ready(batch);
+        let demands = demands(&ready);
         let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
         let slot = preparation.slots().reserve().unwrap();
         let areas = slot.storage();
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
-            TokenBudget { round: StepRound::Prefill, useful_tokens: 4, passes: &limits, batch_slots: 16 }).unwrap();
-        let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(StepId::reserve_after(9001).unwrap().get(), &batch).unwrap(), (intent, slot)).unwrap();
+            TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
+        let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(StepId::reserve_after(9001).unwrap().get(), batch).unwrap(), (intent, slot)).unwrap();
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
         assert!(!flight.round.sampled);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
@@ -207,21 +216,42 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
             let address = areas.readback.address() + offset as u64;
             assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "hidden-only slot {requested_slot} address {address:x}");
         }
+        let push = unsafe { core::slice::from_raw_parts(
+            (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,
+            areas.push.bytes() as usize / 4) };
+        let slots = batch.map(|w| w.handle.slot);
+        let extra = (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8;
+        let zero_source = unsafe { (*extra.add(Flight::layout(true).bytes).cast::<gpu::program::CopyOperands>().add(1)).source };
+        let zeros = whole(&metadata_map).sub(zero_source - metadata_map.virtual_address(), 4096).unwrap();
+        let mut cleared = 0;
+        geometry.initialize_rows(model.schema(), &slots, whole(&state), zeros, |command| {
+            let gpu::program::Step::Copy { source, destination, bytes } = command else { unreachable!() };
+            assert!(push.windows(6).any(|w| w[..4] == [(source >> 32) as u32, source as u32,
+                (destination >> 32) as u32, destination as u32] && w[5] == bytes),
+                "missing fresh clear {source:x} -> {destination:x} ({bytes})");
+            cleared += u64::from(bytes);
+            Ok(())
+        }).unwrap();
+        assert_eq!(cleared, 2 * u64::from(geometry.layer_counts()[0]) * geometry.cell_bytes().into_iter().sum::<u64>());
         step.cancel();
         unsafe { step.poll(&mut []) }.unwrap();
-        assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
+        assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
         let bound = step.retire().ok().unwrap().unwrap();
-        assert_eq!(*program_id.get_or_insert(bound.key().program), bound.key().program);
+        assert_eq!(*program_id.get_or_insert(bound.key().program), bound.key().program,
+            "adjacent and separated fresh Request slots share the original shape");
         drop(bound);
         drop(held);
     }
 
     // A target-only C4 allocation omits drafts even with room and known input.
-    let target_only = &demands[..1];
+    let batch = &batches[0];
+    let ready = ready(batch);
+    let demands = ready.map(|r| PassDemand { request: r.key, pass: 0, target_rows: 4, target_query_work: 4 });
+    let target_only = &demands;
     let slot = preparation.slots().reserve().unwrap();
     let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: target_only },
-        TokenBudget { round: StepRound::Prefill, useful_tokens: 4, passes: &limits, batch_slots: 16 }).unwrap();
-    let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(StepId::reserve_after(9001).unwrap().get(), &batch).unwrap(), (intent, slot)).unwrap();
+        TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
+    let mut step = native.prepare_hybrid_program(Phase::Prefill, modelos_core::step::Step::open(StepId::reserve_after(9001).unwrap().get(), batch).unwrap(), (intent, slot)).unwrap();
     let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
     assert_eq!(flight.round.passes, 0);
     step.cancel();

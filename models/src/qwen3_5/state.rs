@@ -32,9 +32,9 @@ pub struct Layout {
     bytes: u64,
 }
 impl Layout {
-    /// Clear just the newly admitted exclusive GDN rows. Adjacent rows share
-    /// one clear run; CAB5 copies double an already zeroed prefix, with an
-    /// ordered acquire after every producer. No GPU kernel or extra owner.
+    /// Clear just newly admitted GDN rows. CAB5 copies double the first row's
+    /// zeroed prefix, then copy it to the other fresh rows. Every producer is
+    /// acquired before its readers; no GPU kernel or extra owner is added.
     /// The caller stages this after publishing immutable zero bytes and before
     /// any state reader in the SAME Program. It publishes no Version/fence.
     pub fn initialize_rows(
@@ -48,34 +48,21 @@ impl Layout {
         if rows.is_empty() {
             return Ok(());
         }
-        let contains = |physical: u32| {
-            rows.iter()
-                .any(|&row| row + u32::from(self.has_mtp()) == physical)
-        };
         for layer in 0..schema.layers()? {
             if schema.layer(layer)? == Layer::GatedDelta {
                 let (conv, recurrent) = self.gdn(schema, layer, state)?;
-                let mut start = 0;
-                while start < self.state_slots {
-                    if !contains(start) {
-                        start += 1;
-                        continue;
-                    }
-                    let mut end = start + 1;
-                    while end < self.state_slots && contains(end) {
-                        end += 1;
-                    }
-                    for (bank, cell) in [(conv, self.conv_cell), (recurrent, self.recurrent_cell)] {
-                        let destination = bank.address() + start as u64 * cell;
-                        let bytes = (end - start) as u64 * cell;
-                        let mut cleared = bytes.min(zeros.bytes()).min(u32::MAX as u64);
+                for (bank, cell) in [(conv, self.conv_cell), (recurrent, self.recurrent_cell)] {
+                    let first = bank.address() + u64::from(self.canonical_slot(rows[0])) * cell;
+                    for (i, &row) in rows.iter().enumerate() {
+                        let destination = bank.address() + u64::from(self.canonical_slot(row)) * cell;
+                        let mut cleared = cell.min(if i == 0 { zeros.bytes() } else { cell }).min(u32::MAX as u64);
                         emit(Step::Copy {
-                            source: zeros.address(),
+                            source: if i == 0 { zeros.address() } else { first },
                             destination,
                             bytes: cleared as u32,
                         })?;
-                        while cleared < bytes {
-                            let next = cleared.min(bytes - cleared).min(u32::MAX as u64);
+                        while cleared < cell {
+                            let next = cleared.min(cell - cleared).min(u32::MAX as u64);
                             emit(Step::Copy {
                                 source: destination,
                                 destination: destination + cleared,
@@ -84,7 +71,6 @@ impl Layout {
                             cleared += next;
                         }
                     }
-                    start = end;
                 }
             }
         }
