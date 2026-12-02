@@ -500,8 +500,12 @@ pub(super) fn exercise(
                         timing: None,
                         initialize_context: true,
                     };
-            let frame_slot = native.program_slots().reserve().unwrap();
-            let mut storage = Some(unsafe { native.program_storage(&template) }.unwrap());
+            let preparation = native.preparation();
+            let frame_slot = preparation.slots().reserve().unwrap();
+            let (mut commands, _) = unsafe { preparation.slot_recording_storage(&frame_slot, template.windows, template.local) }.unwrap();
+            commands.value = template.value;
+            commands.initialize_context = template.initialize_context;
+            let mut storage = Some(commands);
             let program = model
                 .compile_graph(
                     &[crate::flash::vocabulary::Part {
@@ -582,7 +586,11 @@ pub(super) fn exercise(
                     capacity: 0, fronts: [None; crate::flash::runtime::MAX_WINDOW], draft_first: 0,
                     groups: [None; crate::flash::runtime::MAX_REQUESTS],
                 };
-                let installed = unsafe { native.install_program(2, shape, segments, &program.1.recorded(program.0), &slot) }.unwrap();
+                let passes = [modelos_core::model::graph::PassShape { id: 2, rows: 3, segments }];
+                let shapes = [modelos_core::model::graph::ShapeClass { id: arch::EXECUTION_CLASS, passes: &passes }];
+                let declared = graph.with_shape_classes(&shapes);
+                let installed = unsafe { preparation.retain_and_install(&declared,
+                    arch::EXECUTION_CLASS, segments, &program.1.recorded(program.0), &[], &slot, (2, shape)) }.unwrap();
                 let mut spare = Some(program.1);
                 let next = unsafe { native.window_rows(model, &[29, 31, 37], &[50, 51, 11], false) }.unwrap();
                 let (places, _) = unsafe { next.prepare_banked_commit(groups, &[1, 1], &Base) }.unwrap();
@@ -604,8 +612,9 @@ pub(super) fn exercise(
                 let bound = unsafe { modelos_core::model::program::bind(
                     installed, slot, second.1, &[], &[],
                 ) }.unwrap();
-                assert!(native.program_slots().reserve().is_none());
+                assert!(preparation.slots().reserve().is_none());
                 assert!(unsafe { bound.submission(&maps) }.is_ok());
+                let original_id = bound.key().program;
                 drop(bound);
                 for _ in 0..32 {
                     let commands = native.layout.commands;
@@ -613,11 +622,66 @@ pub(super) fn exercise(
                     let bytes = unsafe { native.cpu(commands[1]) };
                     let words = unsafe { core::slice::from_raw_parts(bytes.as_ptr().cast::<u32>(), push.len()) };
                     assert_eq!(words, push);
-                    let replay = unsafe { native.program_storage(&template) }.unwrap();
-                    let slot = native.program_slots().reserve().unwrap();
+                    let slot = preparation.slots().reserve().unwrap();
+                    let (mut replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                    replay.value = template.value;
+                    replay.initialize_context = template.initialize_context;
                     let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay, &[], &[]) }.unwrap();
                     assert!(unsafe { bound.submission(&maps) }.is_ok());
                     drop(bound);
+                }
+                // Record a genuinely different width, then alternate both
+                // original CUBIN command images through the same public slot.
+                let short_groups = [
+                    v::BankGroup { bank: groups.groups()[0].bank, first: 0, rows: 1 },
+                    v::BankGroup { bank: groups.groups()[1].bank, first: 1, rows: 1 },
+                ];
+                let short_groups = v::BankGroups::new(&short_groups, 2);
+                let next = unsafe { native.window_rows(model, &[29, 31], &[50, 11], false) }.unwrap();
+                let (places, short_groups) = unsafe { next.prepare_banked_commit(short_groups, &[1, 1], &Base) }.unwrap();
+                let slot = preparation.slots().reserve().unwrap();
+                let (mut commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                commands.value = template.value;
+                commands.initialize_context = template.initialize_context;
+                let mut commands = Some(commands);
+                let short_work = [Work { count: 1, ..works[0] }, works[1]];
+                let short = model.compile_graph(&[v::Part {
+                    banks: v::StateBanks::Groups(short_groups), rows: 2, work: &short_work,
+                    graph, layers: 0..g.layers, segments, arena,
+                    places,
+                }], &[], None, crate::flash::program::Registry { entries: &entries, functions: &functions },
+                    &mut commands, &maps, None).unwrap();
+                let short_descriptors = short.1.descriptor_bytes[..short.0.bytes].to_vec();
+                let short_push = short.1.push_words[..short.0.words].to_vec();
+                assert_ne!(short_descriptors, descriptors);
+                let short_shape = crate::flash::runtime::prompt::ProgramShape { rows: 2, ..shape };
+                let passes = [modelos_core::model::graph::PassShape { id: 2, rows: 2, segments }];
+                let shapes = [modelos_core::model::graph::ShapeClass { id: arch::EXECUTION_CLASS, passes: &passes }];
+                let declared = graph.with_shape_classes(&shapes);
+                let installed = unsafe { preparation.retain_and_install(&declared,
+                    arch::EXECUTION_CLASS, segments, &short.1.recorded(short.0), &[], &slot, (2, short_shape)) }.unwrap();
+                let bound = unsafe { modelos_core::model::program::bind(installed, slot, short.1, &[], &[]) }.unwrap();
+                let short_id = bound.key().program;
+                assert_ne!(short_id, original_id);
+                drop(bound);
+                for step in 0..32 {
+                    let (shape, id, descriptors, push) = if step % 2 == 0 {
+                        (shape, original_id, &descriptors, &push)
+                    } else { (short_shape, short_id, &short_descriptors, &short_push) };
+                    let installed = unsafe { preparation.cached((2, shape)) }.unwrap();
+                    let slot = preparation.slots().reserve().unwrap();
+                    let (mut commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
+                    commands.value = template.value;
+                    commands.initialize_context = template.initialize_context;
+                    let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, &[], &[]) }.unwrap();
+                    assert_eq!(bound.key().program, id);
+                    assert!(unsafe { bound.submission(&maps) }.is_ok());
+                    drop(bound);
+                    let bytes = unsafe { native.cpu(native.layout.commands[0]) };
+                    assert_eq!(&bytes[..descriptors.len()], descriptors);
+                    let bytes = unsafe { native.cpu(native.layout.commands[1]) };
+                    let words = unsafe { core::slice::from_raw_parts(bytes.as_ptr().cast::<u32>(), push.len()) };
+                    assert_eq!(words, push);
                 }
             }
         }

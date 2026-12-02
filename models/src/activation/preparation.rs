@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Qwen ownership adapter for the activation owner's charged preparation.
+//! Model ownership adapter for the activation owner's charged preparation.
 //!
 //! The CPU aliases point into C7-owned retained RAM. `BindingSlots` keeps the
 //! corresponding Mapping values, not references to these wrapper values, so
@@ -186,21 +186,16 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
     {
         let areas = slot.storage();
         let aliases = self.slot_aliases(slot)?;
-        let descriptor_source = areas.descriptor_source.ok_or(Error::Invalid)?;
-
-        let timing_range = areas
-            .extra
-            .ok_or(Error::Invalid)?
-            .head(Timing::BYTES)
-            .map_err(|_| Error::Invalid)?;
-        let timing_cpu: &[UnsafeCell<u64>; 4] =
-            aliases.extra[..4].try_into().map_err(|_| Error::Invalid)?;
-        let timing = Timing::after_mapping(timing_range, timing_cpu).map_err(retention_error)?;
+        let timing = if let Some(range) = areas.extra {
+            let range = range.head(Timing::BYTES).map_err(|_| Error::Invalid)?;
+            let cpu = aliases.extra[..4].try_into().map_err(|_| Error::Invalid)?;
+            Some(Timing::after_mapping(range, cpu).map_err(retention_error)?)
+        } else { None };
         let signal_cpu = aliases.signal.first().ok_or(Error::Invalid)?;
         let storage = Storage {
-            timing: Some(timing),
+            timing,
             descriptors: areas.descriptors,
-            descriptor_source: Some(descriptor_source),
+            descriptor_source: areas.descriptor_source,
             descriptor_bytes: aliases.descriptor_source,
             push: areas.push,
             push_words: aliases.push,

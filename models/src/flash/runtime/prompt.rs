@@ -416,9 +416,13 @@ impl<'a> FlashSlot<'a> {
             unsafe { window.prepare_banked_commit(groups, &keeps[..plan.count], self.composition.unwrap()) }?;
         }
         let frame = self.native_execution.ok_or(Error::State)?;
-        let slot = frame.program_slots().reserve().ok_or(Error::State)?;
-        let mut storage = Some(unsafe { frame.program_storage(context) }?);
-        let cached = unsafe { frame.cached_program(pass, shape) };
+        let preparation = frame.preparation();
+        let slot = preparation.slots().reserve().ok_or(Error::State)?;
+        let (mut commands, _) = unsafe { preparation.slot_recording_storage(&slot, context.windows, context.local) }?;
+        commands.value = context.value;
+        commands.initialize_context = context.initialize_context;
+        let mut storage = Some(commands);
+        let cached = unsafe { preparation.cached((pass, shape)) };
         let installed = if let Some(installed) = cached {
             installed
         } else {
@@ -685,7 +689,12 @@ impl<'a> FlashSlot<'a> {
                     return Err(Error::Invalid);
                 }
             };
-            let installed = unsafe { frame.install_program(pass, shape, segments, &compiled.1.recorded(compiled.0), &slot) }?;
+            let passes = [modelos_core::model::graph::PassShape { id: pass as u16, rows: round.rows, segments }];
+            let shapes = [modelos_core::model::graph::ShapeClass { id: crate::flash::arch::EXECUTION_CLASS, passes: &passes }];
+            let graph = c.graph.with_shape_classes(&shapes);
+            let installed = unsafe { preparation.retain_and_install(&graph,
+                crate::flash::arch::EXECUTION_CLASS, segments, &compiled.1.recorded(compiled.0),
+                &[], &slot, (pass, shape)) }?;
             storage = Some(compiled.1);
             installed
         };

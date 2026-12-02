@@ -90,10 +90,11 @@ all Image formats use the same storage, including captured-kernel Images.
 Internal views slice their retained Mappings directly; bank metadata writes
 and pointer access return their values without a fallible adapter.
 
-Flash installs its controller passes with the shared Program binder. Each pass
-retains one bounded immutable template; all passes lease the same writable
-command slot after the preceding GPU fence. Changing geometry replaces that
-pass's template instead of slicing more command storage from a finite pool.
+Flash controller passes use the same `activation::preparation::Preparation`
+as Qwen. The original charged template capacity is one shared arena; distinct
+geometries remain available until the idle owner reclaims that arena. All
+passes lease the same writable command slot after the preceding GPU fence.
+Retiring the native frame drops the shared preparation after its readers drain.
 
 The compiled Join policy publishes its destinations over each full Expert
 dictionary before the Step, using resident and kept mapped RAM sources and
@@ -101,7 +102,11 @@ pending adaptive priorities. Workers validate routed IDs and read this table;
 they do not rebuild eligibility dictionaries or select a default policy after
 a GPU doorbell. A loaded policy continues to own its published destinations.
 Flash reports useful progress and physical body/MTP rows to the common C4
-planner; its former shape/normalize budget path has been removed.
+planner, which chooses mandatory progress before proposal widths. Preparation
+consumes the frozen physical target rows and writes their token/position table
+once. Prompt and decode Requests share the native banked row table. A single
+ready long prompt can retain its wider prefill shape while other Requests own
+separate state banks; a new prompt selects an unoccupied bank.
 
 The recorder returns the OS Recording and Storage directly. Flash retains no
 private Program wrapper or separate submission port.

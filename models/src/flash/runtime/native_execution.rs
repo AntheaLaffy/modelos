@@ -8,7 +8,7 @@ use super::{
     Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
     NativeWindowFrame, NativeWindowLayout, MAX_REQUESTS, MAX_WINDOW,
 };
-use crate::flash::Model;
+use crate::{activation::preparation::Preparation, flash::Model};
 use core::{
     alloc::Layout,
     cell::{Cell, UnsafeCell},
@@ -46,8 +46,8 @@ pub struct NativeExecutionLayout {
     mtp_host: Span,
     mtp_device: Span,
     commands: [Span; 3],
-    templates: [[Span; 2]; 4],
-    programs: Span,
+    templates: [Span; 2],
+    preparation: Span,
     recovery_host: Span,
     versions: Span,
     history_host: Span,
@@ -103,25 +103,24 @@ impl NativeExecutionLayout {
         } else {
             (Span::default(), Span::default())
         };
-        // One writable binding slot; each controller pass retains an immutable template.
+        // One writable slot and the common preparation's shared template arena.
         let commands = [
             append(&mut frame, Layout::from_size_align(composition.staging.descriptors, 256)
                 .map_err(|_| Error::Capacity)?)?,
             append(&mut frame, array::<u32>(composition.staging.push_words as u64)?)?,
             append(&mut frame, array::<u32>(1)?)?,
         ];
-        let mut templates = [[Span::default(); 2]; 4];
         let native_kernels = ((MAX_WINDOW + 64) * model.experts().layers() as usize)
             .min(composition.staging.kernels);
-        for (pass, target) in templates.iter_mut().enumerate() {
-            if pass == 0 && mtp.is_none() { continue; }
-            let kernels = if pass == 3 { composition.staging.kernels } else { native_kernels };
-            let bytes = composition.staging.descriptors / composition.staging.kernels * kernels;
-            target[0] = append(&mut frame, array::<u8>(bytes as u64)?)?;
-            target[1] = append(&mut frame, array::<u32>(composition.staging.push_words as u64)?)?;
-        }
-        let programs = append(&mut frame, Layout::new::<[Option<(super::prompt::ProgramShape,
-            modelos_core::model::program::InstalledProgram<'_>)>; 4]>())?;
+        let native_bytes = composition.staging.descriptors / composition.staging.kernels * native_kernels;
+        let templates = [
+            append(&mut frame, array::<u8>((composition.staging.descriptors
+                + native_bytes * (2 + usize::from(mtp.is_some()))) as u64)?)?,
+            append(&mut frame, array::<u32>((composition.staging.push_words
+                * (3 + usize::from(mtp.is_some()))) as u64)?)?,
+        ];
+        let preparation = append(&mut frame,
+            Layout::new::<Preparation<'_, (usize, super::prompt::ProgramShape)>>())?;
         let versions = append(&mut frame, array::<Version>(u64::from(banks))?)?;
         let recovery_host = append(
             &mut frame,
@@ -175,7 +174,7 @@ impl NativeExecutionLayout {
             mtp_device,
             commands,
             templates,
-            programs,
+            preparation,
             recovery_host,
             versions,
             history_host,
@@ -259,9 +258,6 @@ impl<'a> NativeExecutionArguments<'a> {
             native.as_mut_ptr().add((span.offset - layout.window_host.offset) as usize)
                 .write_bytes(0, span.bytes as usize);
         }
-        let programs = native.as_mut_ptr().add((layout.programs.offset - layout.window_host.offset) as usize)
-            .cast::<Option<(super::prompt::ProgramShape, modelos_core::model::program::InstalledProgram<'a>)>>();
-        for pass in 0..4 { programs.add(pass).write(None); }
         native
             .as_mut_ptr()
             .add((layout.sequences.offset - layout.window_host.offset) as usize)
@@ -301,14 +297,36 @@ impl<'a> NativeExecutionArguments<'a> {
             workspace.sub(0, self.layout.composition.arena_bytes)?,
         )?;
         let commands = self.layout.commands;
-        let slots = modelos_core::model::program::BindingSlots::new(
-            modelos_core::model::program::SlotStorage {
-                rows: host.sub(self.layout.window_host.offset, self.layout.window_host.bytes)?, descriptor_source: None,
-                descriptors: host.sub(commands[0].offset, commands[0].bytes)?, push: host.sub(commands[1].offset, commands[1].bytes)?,
-                readback: composition.host(super::HostBuffer::Tokens)?,
-                signal: host.sub(commands[2].offset, commands[2].bytes)?, extra: None,
-            }, None,
-        );
+        let cpu = |span: Span| unsafe {
+            core::slice::from_raw_parts_mut(self.cpu.as_ptr().cast::<u8>()
+                .add((span.offset - self.layout.window_host.offset) as usize).cast_mut(), span.bytes as usize)
+        };
+        let push = cpu(commands[1]);
+        let template_push = cpu(self.layout.templates[1]);
+        let readback = composition.host(super::HostBuffer::Tokens)?;
+        let preparation = Preparation::new(host.mapping_at(host.address()).unwrap().object(),
+            modelos_core::model::PreparationHandoff {
+                template: gpu::program::TemplateStorage {
+                    descriptors: cpu(self.layout.templates[0]),
+                    push_words: unsafe { core::slice::from_raw_parts_mut(template_push.as_mut_ptr().cast(), template_push.len()/4) },
+                    relocations: &mut [],
+                },
+                slots: [Some(modelos_core::model::PreparationSlot {
+                    storage: modelos_core::model::program::SlotStorage {
+                        rows: host.sub(self.layout.window_host.offset, self.layout.window_host.bytes)?, descriptor_source: None,
+                        descriptors: host.sub(commands[0].offset, commands[0].bytes)?, push: host.sub(commands[1].offset, commands[1].bytes)?,
+                        readback, signal: host.sub(commands[2].offset, commands[2].bytes)?, extra: None,
+                    },
+                    rows: unsafe { core::slice::from_raw_parts_mut(cpu(self.layout.window_host).as_mut_ptr().cast(), self.layout.window_host.bytes as usize) },
+                    descriptor_source: cpu(commands[0]),
+                    push: unsafe { core::slice::from_raw_parts_mut(push.as_mut_ptr().cast(), push.len()/4) },
+                    readback: unsafe { core::slice::from_raw_parts_mut(composition.host_pointer(super::HostBuffer::Tokens).cast(), readback.bytes() as usize/8) },
+                    signal: unsafe { core::slice::from_raw_parts_mut(cpu(commands[2]).as_mut_ptr().cast(), 1) },
+                    relocations: &mut [], extra: &mut [],
+                }), None],
+            })?;
+        unsafe { cpu(self.layout.preparation).as_mut_ptr()
+            .cast::<Preparation<'a, (usize, super::prompt::ProgramShape)>>().write(preparation) };
         Ok((
             composition,
             NativeExecutionFrame {
@@ -317,7 +335,6 @@ impl<'a> NativeExecutionArguments<'a> {
                 host,
                 workspace,
                 history: self.history,
-                slots,
                 saved: Cell::new([None; MAX_REQUESTS]),
                 published: Cell::new([false; MAX_REQUESTS]),
             },
@@ -325,16 +342,22 @@ impl<'a> NativeExecutionArguments<'a> {
     }
 }
 
-/// Exclusive between-Step storage; no Program, state validity or fence proof.
+/// Model rows and the common preparation in one charged owner frame.
 pub struct NativeExecutionFrame<'a> {
     layout: NativeExecutionLayout,
     cpu: &'a [UnsafeCell<u8>],
     host: MappedRange<'a>,
     workspace: MappedRange<'a>,
     history: History<'a>,
-    slots: modelos_core::model::program::BindingSlots<'a>,
     saved: Cell<[Option<SavedBank>; MAX_REQUESTS]>,
     published: Cell<[bool; MAX_REQUESTS]>,
+}
+impl Drop for NativeExecutionFrame<'_> {
+    fn drop(&mut self) {
+        // The activation retires this frame after every Program/AP reader.
+        unsafe { core::ptr::drop_in_place(self.cpu(self.layout.preparation).as_mut_ptr()
+            .cast::<Preparation<'_, (usize, super::prompt::ProgramShape)>>()) };
+    }
 }
 #[derive(Clone, Copy)]
 pub(super) struct SavedBank {
@@ -569,76 +592,9 @@ impl<'a> NativeExecutionFrame<'a> {
             })
             .transpose()
     }
-    pub(super) fn program_slots(&self) -> &modelos_core::model::program::BindingSlots<'a> {
-        &self.slots
-    }
-    /// # Safety
-    /// The owner excludes replacement until every bound reader drains.
-    pub(super) unsafe fn cached_program(
-        &self, pass: usize, shape: super::prompt::ProgramShape,
-    ) -> Option<&modelos_core::model::program::InstalledProgram<'a>> {
-        (&*self.cpu(self.layout.programs).as_ptr()
-            .cast::<Option<(super::prompt::ProgramShape, modelos_core::model::program::InstalledProgram<'a>)>>()
-            .add(pass)).as_ref()
-            .filter(|(recorded, _)| *recorded == shape).map(|(_, program)| program)
-    }
-    /// # Safety
-    /// The preceding Program and its slot lease have drained. The supplied
-    /// recording and lease use this pass's original fixed command addresses.
-    pub(super) unsafe fn install_program(
-        &self, pass: usize, shape: super::prompt::ProgramShape, mask: u32,
-        recorded: &gpu::program::RecordedProgram<'_>,
-        slot: &modelos_core::model::program::SlotLease<'_, 'a>,
-    ) -> Result<&modelos_core::model::program::InstalledProgram<'a>> {
-        let template = self.layout.templates[pass];
-        let programs = &mut *self.cpu(self.layout.programs).as_mut_ptr()
-            .cast::<Option<(super::prompt::ProgramShape, modelos_core::model::program::InstalledProgram<'a>)>>()
-            .add(pass);
-        *programs = None;
-        let bytes = self.cpu(template[1]);
-        let storage = gpu::program::TemplateStorage {
-            descriptors: self.cpu(template[0]),
-            push_words: core::slice::from_raw_parts_mut(bytes.as_mut_ptr().cast(), bytes.len() / 4),
-            relocations: &mut [],
-        };
-        let key = modelos_core::model::graph::TemplateKey {
-            image: self.host.mapping_at(self.host.address()).unwrap().object(),
-            shape: crate::flash::arch::EXECUTION_CLASS, pass: None, mask,
-        };
-        let program = modelos_core::model::program::install(key, recorded, &[], storage, slot)
-            .map_err(|_| Error::Capacity)?;
-        Ok(&programs.insert((shape, program)).1)
-    }
-    /// Borrow the charged writable commands while holding their slot lease.
-    /// # Safety
-    /// The preceding GPU reader fenced and its prepared submission cleared.
-    /// No other Storage borrows these aliases; all mappings stay retained.
-    pub(super) unsafe fn program_storage(
-        &self,
-        template: &modelos_core::gpu::program::Storage<'_>,
-    ) -> Result<modelos_core::gpu::program::Storage<'a>> {
-        let commands = self.layout.commands;
-        let descriptors = self.cpu(commands[0]);
-        let push = self.cpu(commands[1]);
-        let signal = self.cpu(commands[2]);
-        signal.fill(0);
-        Ok(modelos_core::gpu::program::Storage {
-            descriptors: self.host.sub(commands[0].offset, commands[0].bytes)?,
-            descriptor_source: None,
-            descriptor_bytes: descriptors,
-            push: self.host.sub(commands[1].offset, commands[1].bytes)?,
-            push_words: core::slice::from_raw_parts_mut(push.as_mut_ptr().cast(), push.len() / 4),
-            signal: self.host.sub(commands[2].offset, commands[2].bytes)?,
-            signal_cpu: &*signal.as_ptr().cast::<UnsafeCell<u32>>(),
-            value: template.value,
-            windows: modelos_core::gpu::entry::DriverWindows {
-                shared: template.windows.shared,
-                local: template.windows.local,
-            },
-            local: template.local,
-            timing: None,
-            initialize_context: template.initialize_context,
-        })
+    /// The common preparation owner lives at its stable charged address.
+    pub(super) fn preparation(&self) -> &'a Preparation<'a, (usize, super::prompt::ProgramShape)> {
+        unsafe { &*self.cpu(self.layout.preparation).as_ptr().cast() }
     }
     /// Original invalid-by-default Version cells in charged owner storage.
     /// # Safety
