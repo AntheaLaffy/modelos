@@ -146,7 +146,7 @@ impl<'image> Model<'image> {
                 };
                 Some(sequence.copy(source, destination, bytes, tail)?)
             } else {
-                command.record(self.directory(), registry, sequence)?
+                command.record(*self.binding.directory(), registry, sequence)?
             };
             if history {
                 copies

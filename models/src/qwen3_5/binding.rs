@@ -70,7 +70,7 @@ pub struct Layer<'a> {
 }
 pub struct Model<'a> {
     schema: Schema<'a>,
-    binding: NativeBinding<'a>,
+    pub(super) binding: NativeBinding<'a>,
     compiled: Option<super::specialization::Table<'a>>,
     graph: modelos_core::model::graph::Graph<'a>,
 }
@@ -135,19 +135,10 @@ impl<'a> Model<'a> {
     pub fn facts(&self) -> modelos_core::image::Header {
         self.schema.facts()
     }
-    pub(crate) fn directory(&self) -> modelos_core::image::NativeDirectory<'a> {
-        *self.binding.directory()
-    }
     pub fn tensor(&self, name: &[u8]) -> Result<Tensor<'a>> {
         let view = self.schema.named(name)?;
         let range = self.schema.mapped(view.ordinal, &self.binding)?;
         Ok(Tensor { view, range })
-    }
-    pub fn embedding(&self) -> Result<Tensor<'a>> {
-        self.tensor(b"model.embed_tokens.weight")
-    }
-    pub fn final_norm(&self) -> Result<Tensor<'a>> {
-        self.tensor(b"model.norm.weight")
     }
     fn fp4_with(
         &self,

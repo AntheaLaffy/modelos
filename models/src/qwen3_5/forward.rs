@@ -392,7 +392,7 @@ impl Wave<'_, '_> {
             f.vocab,
             grid[0],
             self.inputs.ids,
-            m.embedding()?.range(),
+            m.tensor(b"model.embed_tokens.weight")?.range(),
             residual,
             sink,
         )
@@ -551,7 +551,7 @@ impl Wave<'_, '_> {
                 &m.schema().recipe()?,
                 rows,
                 norm::Kind::Residual,
-                [hidden, residual, m.final_norm()?.range()],
+                [hidden, residual, m.tensor(b"model.norm.weight")?.range()],
             )?,
             &mut *sink,
         )?;

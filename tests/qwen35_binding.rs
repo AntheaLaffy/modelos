@@ -41,11 +41,11 @@ fn bind_all() {
         ];
         let model = Model::bind(NativeBinding::new(d, &parts), &data).unwrap();
         assert_eq!(
-            model.embedding().unwrap().range().address(),
-            weight_va + model.embedding().unwrap().view().offset - h.weights().offset
+            model.tensor(b"model.embed_tokens.weight").unwrap().range().address(),
+            weight_va + model.tensor(b"model.embed_tokens.weight").unwrap().view().offset - h.weights().offset
         );
         assert_eq!(
-            model.final_norm().unwrap().view().ordinal,
+            model.tensor(b"model.norm.weight").unwrap().view().ordinal,
             model.schema().named(b"model.norm.weight").unwrap().ordinal
         );
         assert_eq!(
@@ -104,7 +104,7 @@ fn bind_all() {
         }
         actual_norms.push(
             String::from_utf8(
-                d.tensor(model.final_norm().unwrap().view().ordinal)
+                d.tensor(model.tensor(b"model.norm.weight").unwrap().view().ordinal)
                     .unwrap()
                     .name
                     .to_vec(),
@@ -202,7 +202,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
         (64, 2186, kernels)
     );
     assert_eq!(
-        model.embedding().unwrap().range().mapping().object(),
+        model.tensor(b"model.embed_tokens.weight").unwrap().range().mapping().object(),
         weights.object()
     );
     assert_eq!(

@@ -341,7 +341,7 @@ impl Wave<'_, '_> {
             rows,
             tensor::MtpInputBuffers {
                 ids,
-                embedding: m.embedding()?.range(),
+                embedding: m.tensor(b"model.embed_tokens.weight")?.range(),
                 embedding_norm: w.embedding_norm.range(),
                 hidden,
                 hidden_norm: w.hidden_norm.range(),
