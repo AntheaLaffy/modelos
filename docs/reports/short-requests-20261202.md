@@ -622,3 +622,45 @@ while skipping the unused traversals. This continuation's combined
 production delta is zero; the complete task remains down 18 production
 lines, excluding tests. The remaining work is the device contribution of
 these named removals and complete attribution of the measured difference.
+
+
+### Ordered range statistics, 2026-12-02 16:4x UTC
+
+The current activation callback invokes Retained::write_ram_shares and
+write_vram_shares on each serving pass; PrefixCache::fit_share also calls
+ObjectMemory::cache_room. These query the range allocator's statistics before
+model posting and polling, inside A-S and O-F of the check-46 boundary map.
+The approved measured source a885b9082's serve/core/http-owner.c:713-755 does
+not run this retained-Image budget callback. Its aggregate 2.279918 ms stays
+as recorded; there is no equivalent old per-function clock.
+
+RangeAllocator::stats_aligned previously summed live allocations separately
+and restarted the sorted allocation scan at every physical region. The same
+ordered tables now advance one allocation iterator across all regions and
+accumulate byte totals while measuring gaps. Each allocation is consumed
+once. No retained counter, snapshot, extra query API, internal check or
+change to allocation/admission is introduced. The same Stats fields and
+alignment rule remain, including alignment overflow near u64::MAX.
+
+The existing ordinary/kernel memory baseline passes 11 tests each. The new
+byte-occupancy oracle covers all 64 release subsets of six allocations in
+three disjoint regions, eight alignments, reversed region insertion and
+unsorted reservations; it also covers address-end alignment overflow.
+It passes against both the original and merged implementations. Modified
+memory groups pass 12 tests each; the original 11 outcomes are unchanged.
+Ordinary/kernel Image-activation groups pass the same 12 tests before and
+after. Four os/models ordinary/kernel no-run builds and the real release
+role build all pass; their original logs are retained in
+coordinator/pod-agents/short-perf/verification/range-stats-20261202.
+
+This removal has no independent device duration. The latest available
+short-request receipt remains check 46 at 1e1b78cee, before the empty-ring,
+sole-channel and unused-growth-statistics changes. Its later-four median
+latency is 3.571972 ms and P-W is 2.579432 ms, as recorded above. Neither the
+remaining difference from 2.279918 ms nor the measured 0.382377/0.343870 ms
+A-S/O-F intervals are assigned wholesale to range scanning. The existing
+short-requests-modelos request is extended to this removal; no guest is
+started and no approved measurement or benchmark setting is changed.
+
+The production change removes seven lines, excluding tests; the complete
+short-request task is down 25 production lines.

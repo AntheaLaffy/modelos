@@ -167,25 +167,18 @@ impl<const R: usize> RangeAllocator<R> {
         let align = |address: u64| {
             address.checked_next_multiple_of(alignment).unwrap_or(u64::MAX)
         };
-        let total_bytes = self.regions[..self.region_count]
-            .iter()
-            .map(|r| r.bytes)
-            .sum();
-        let allocated_bytes: u64 = self.live[..self.live_count].iter().map(|r| r.bytes).sum();
-        let mut largest_free = 0;
+        let (mut total_bytes, mut allocated_bytes, mut largest_free) = (0, 0, 0);
+        // Both tables are ordered; each allocation belongs to one region.
+        let mut live = self.live[..self.live_count].iter().peekable();
         for region in &self.regions[..self.region_count] {
+            total_bytes += region.bytes;
             let mut cursor = region.address;
             let end = region.address + region.bytes;
-            for r in &self.live[..self.live_count] {
-                if r.address >= end {
-                    break;
-                }
-                if r.address + r.bytes <= cursor {
-                    continue;
-                }
+            while let Some(r) = live.next_if(|r| r.address < end) {
+                allocated_bytes += r.bytes;
                 let gap = r.address.saturating_sub(align(cursor));
                 largest_free = largest_free.max(gap);
-                cursor = cursor.max(r.address + r.bytes);
+                cursor = r.address + r.bytes;
             }
             let gap = end.saturating_sub(align(cursor));
             largest_free = largest_free.max(gap);
@@ -1035,6 +1028,57 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fragmented_range_statistics_match_available_bytes_after_releases() {
+        let regions = [
+            Range { address: 3, bytes: 32 },
+            Range { address: 48, bytes: 32 },
+            Range { address: 96, bytes: 32 },
+        ];
+        let allocations = [
+            Range { address: 101, bytes: 5 },
+            Range { address: 8, bytes: 5 },
+            Range { address: 66, bytes: 9 },
+            Range { address: 114, bytes: 9 },
+            Range { address: 21, bytes: 9 },
+            Range { address: 53, bytes: 5 },
+        ];
+        for released in 0..1u32 << allocations.len() {
+            let mut pool = RangeAllocator::<8>::new();
+            let mut available = [false; 128];
+            for region in regions.into_iter().rev() {
+                pool.add_range(region).unwrap();
+                available[region.address as usize..(region.address + region.bytes) as usize].fill(true);
+            }
+            for allocation in allocations {
+                pool.reserve(allocation).unwrap();
+            }
+            let mut held = 0;
+            for (index, allocation) in allocations.iter().enumerate() {
+                if released & (1 << index) != 0 {
+                    pool.release(*allocation).unwrap();
+                } else {
+                    held += allocation.bytes;
+                    available[allocation.address as usize..(allocation.address + allocation.bytes) as usize].fill(false);
+                }
+            }
+            for alignment in [1, 2, 4, 8, 16, 32, 64, 256] {
+                let largest = (0..available.len()).filter(|at| at % alignment == 0)
+                    .map(|at| available[at..].iter().take_while(|&&free| free).count())
+                    .max().unwrap_or(0) as u64;
+                assert_eq!(pool.stats_aligned(alignment as u64), Stats {
+                    total_bytes: 96, allocated_bytes: held, free_bytes: 96 - held,
+                    largest_free: largest,
+                    allocations: allocations.len() - released.count_ones() as usize,
+                }, "released={released} alignment={alignment}");
+            }
+        }
+        let mut high = RangeAllocator::<2>::new();
+        high.add_range(Range { address: u64::MAX - 30, bytes: 30 }).unwrap();
+        assert_eq!(high.stats_aligned(64).largest_free, 0);
+        high.reserve(Range { address: u64::MAX - 7, bytes: 7 }).unwrap();
+        assert_eq!(high.stats_aligned(16).largest_free, 8);
+    }
     fn memory() -> ObjectMemory<8, 16> {
         let mut m = ObjectMemory::new(42);
         m.add_range(
