@@ -370,18 +370,20 @@ fn worker_copy<'a>(
     }
 }
 
-/// The GPU is device 0. A runtime with a CPU ring uses it as device 1.
+/// The GPU is device 0. A runtime with a CPU ring uses it as device 1 and its
+/// COPY channel, if it holds one, as device 2.
 fn with_round_devices<'a, R>(
     native: &mut Native<'a>,
     copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
     copy_loan: &mut Option<crate::gpu::copy::Loan<'a>>,
     run: impl FnOnce(&mut [&mut dyn Device]) -> R,
 ) -> R {
-    let (gpu, cpu) = native.devices_mut();
+    let (gpu, cpu, copy) = native.devices_mut();
     let mut gpu = unsafe { crate::gpu::copy::Device::new(gpu, copy_pool, copy_loan) };
-    match cpu {
-        Some(cpu) => run(&mut [&mut gpu, cpu]),
-        None => run(&mut [&mut gpu]),
+    match (cpu, copy) {
+        (Some(cpu), Some(copy)) => run(&mut [&mut gpu, cpu, copy]),
+        (Some(cpu), None) => run(&mut [&mut gpu, cpu]),
+        _ => run(&mut [&mut gpu]),
     }
 }
 

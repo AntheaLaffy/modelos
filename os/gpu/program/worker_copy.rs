@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! COPY selected by a CPU peer after it acquires a live Program's dependency.
+//! COPY selected by a CPU peer after it acquires a live Program's dependency,
+//! and the Step device that runs a declared Move over that channel.
 use super::CopyOperands;
 use crate::gpu::{copy::Taken, dma, Error, Result};
+use crate::resources::{Completion, Device, Op, Posted, Ticket, Work};
 use crate::memory::state::transfer::MappedRange;
 use core::{cell::UnsafeCell, task::Poll};
 
@@ -15,6 +17,8 @@ pub struct WorkerCopy<'a, 'channel> {
     release: MappedRange<'a>,
     completion: &'a UnsafeCell<u32>,
     ticket: Option<u64>,
+    /// The Step's declared Move this channel runs, until its completion is collected.
+    step: Option<Ticket>,
 }
 
 impl<'a, 'channel> WorkerCopy<'a, 'channel> {
@@ -37,6 +41,7 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
             release,
             completion,
             ticket: None,
+            step: None,
         }
     }
 
@@ -88,5 +93,36 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
             return Err(self);
         }
         Ok((self.taken, self.words))
+    }
+}
+
+/// The Step's COPY device: a declared Move runs the list its producer wrote.
+impl Device for WorkerCopy<'_, '_> {
+    fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> crate::Result<Posted> {
+        let Op::Move { plan } = *op else {
+            return Err(crate::Error::Invalid);
+        };
+        if self.step.is_some() {
+            return Ok(Posted::Busy);
+        }
+        let (list, capacity) = plan.list();
+        // Safety: the producer wrote `capacity` operands before its flag.
+        let list = unsafe { core::slice::from_raw_parts(list as *const CopyOperands, capacity as usize) };
+        let count = list.iter().position(|copy| copy.bytes == 0).unwrap_or(list.len());
+        if count != 0 {
+            WorkerCopy::post(self, &list[..count]).map_err(|_| crate::Error::Engine)?;
+        }
+        self.step = Some(ticket);
+        Ok(Posted::Accepted)
+    }
+    fn poll(&mut self) -> crate::Result<Option<Completion>> {
+        let Some(ticket) = self.step else {
+            return Ok(None);
+        };
+        if self.ticket.is_some() && WorkerCopy::poll(self).is_pending() {
+            return Ok(None);
+        }
+        self.step = None;
+        Ok(Some(Completion { ticket, result: Ok(()), busy_ns: 0 }))
     }
 }

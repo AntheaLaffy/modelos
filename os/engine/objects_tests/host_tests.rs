@@ -114,8 +114,10 @@ impl Runtime<'static> for Host {
     fn device_mut(&mut self) -> &mut GpuDevice<'static, 'static> {
         &mut self.gpu
     }
-    fn devices_mut(&mut self) -> (&mut GpuDevice<'static, 'static>, Option<&mut dyn Device>) {
-        (&mut self.gpu, Some(&mut self.cpu))
+    fn devices_mut(
+        &mut self,
+    ) -> (&mut GpuDevice<'static, 'static>, Option<&mut dyn Device>, Option<&mut dyn Device>) {
+        (&mut self.gpu, Some(&mut self.cpu), None)
     }
     fn reserve(&mut self, work: Work, prompt: &[u32], _: u32) -> Result<()> {
         self.prompts.insert(work.handle.slot, prompt.to_vec());

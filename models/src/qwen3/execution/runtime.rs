@@ -87,6 +87,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     ) -> (
         &mut GpuDevice<'a, 'a>,
         Option<&mut dyn modelos_core::Device>,
+        Option<&mut dyn modelos_core::Device>,
     ) {
         let State::Native(native) = &mut self.state else {
             panic!("loaded model handle");
@@ -96,6 +97,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             self.cpu
                 .as_mut()
                 .map(|cpu| cpu as &mut dyn modelos_core::Device),
+            None,
         )
     }
     fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {

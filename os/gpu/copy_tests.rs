@@ -365,3 +365,47 @@ fn control_capability_can_skip_the_hint_without_hiding_the_other_copy_context() 
     unsafe { control.release() }.ok().unwrap();
     unsafe { transfer.release() }.ok().unwrap();
 }
+
+#[test]
+fn a_declared_move_runs_the_list_its_worker_wrote_and_completes_its_ticket() {
+    use crate::{
+        gpu::program::{CopyOperands, WorkerCopy},
+        memory::{state::transfer::MappedRange, Tier},
+        resources::{Device as Step, Move},
+    };
+
+    let mut owner = support::Owner::new();
+    let commands = owner.map_in(Tier::Ram, 0x10000, 4096);
+    let state = owner.map(0x30000, 4096);
+    let data = MappedRange::new(&state, 0, 4096);
+    let push = MappedRange::new(&commands, 0, 192);
+    let signal = MappedRange::new(&commands, 256, 4);
+    let done = UnsafeCell::new(0);
+    let mut words = [u32::MAX; 48];
+    let pool = pool();
+    let mut lease = unsafe { pool.take(false) }.unwrap();
+    let taken = lease.take().unwrap();
+    let end = CopyOperands { source: 0, destination: 0, bytes: 0 };
+    let list = [
+        CopyOperands { source: data.address() + 256, destination: data.address() + 768, bytes: 128 },
+        end,
+    ];
+    let plan = Move::EMPTY.listed(list.as_ptr() as u64, 2);
+    let nothing = Move::EMPTY.listed(list[1..].as_ptr() as u64, 1);
+    let mut peer = unsafe { WorkerCopy::bind(taken, (push, &mut words), (signal, &done)) };
+    let ticket = Ticket { step: 7, op: 3 };
+    assert!(Step::poll(&mut peer).unwrap().is_none());
+    assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Accepted));
+    assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Busy));
+    assert!(Step::poll(&mut peer).unwrap().is_none(), "the copy has not retired");
+    let retired = !unsafe { done.get().read_volatile() };
+    unsafe { done.get().write_volatile(retired) };
+    assert_eq!(Step::poll(&mut peer).unwrap().unwrap().ticket, ticket);
+    // A layer with nothing to copy completes without a hardware post.
+    assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &nothing }, &[]), Ok(Posted::Accepted));
+    assert_eq!(Step::poll(&mut peer).unwrap().unwrap().ticket, ticket);
+    let (taken, _) = peer.into_parts().ok().unwrap();
+    assert_eq!(taken.channel.put(), 1);
+    unsafe { lease.restore(taken) };
+    unsafe { lease.release() }.ok().unwrap();
+}

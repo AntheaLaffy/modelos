@@ -116,10 +116,13 @@ pub trait Runtime<'a> {
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a>;
     /// The round's devices: the GPU one and, for a model whose rounds carry
     /// CPU Ops (Flash's per-layer walks), the CPU device over the worker
-    /// rings it was given at activation. A round's Step posts to both and
-    /// polls both.
-    fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>) {
-        (self.device_mut(), None)
+    /// rings it was given at activation, and the COPY device that runs the
+    /// Step's declared Moves (device 2, only beside the CPU one). A round's
+    /// Step posts to all of them and polls all of them.
+    fn devices_mut(
+        &mut self,
+    ) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>, Option<&mut dyn crate::Device>) {
+        (self.device_mut(), None, None)
     }
     /// Reserve private prompt/Version/KV ownership in the existing broker.
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()>;

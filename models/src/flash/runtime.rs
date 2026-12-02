@@ -1826,6 +1826,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     ) -> (
         &mut GpuDevice<'a, 'a>,
         Option<&mut dyn modelos_core::engine::Device>,
+        Option<&mut dyn modelos_core::engine::Device>,
     ) {
         (
             self.device
@@ -1833,6 +1834,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 .expect("a Flash slot's GpuDevice is bound at activation"),
             self.cpu
                 .as_mut()
+                .map(|c| c as &mut dyn modelos_core::engine::Device),
+            self.native
+                .as_mut()
+                .and_then(|r| r.copy.as_mut())
                 .map(|c| c as &mut dyn modelos_core::engine::Device),
         )
     }

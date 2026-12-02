@@ -3,8 +3,8 @@
 //! (docs/design.md §5 B, "Flash expert dependencies"). Each layer's part
 //! publishes its routing readback and expert input on `seq`. The worker, one
 //! Op on the walk's AP, plans the layer's Join and groups, asks for its
-//! missed blobs, COPYs the PCIe share into the ring on its own channel,
-//! records the routed groups into the layer's reserved run and raises
+//! missed blobs, writes the PCIe share's operands for the layer's declared
+//! COPY Move and waits for its release, records the routed groups into the layer's reserved run and raises
 //! `flag_a`, then computes the CPU share; its `flag` releases the combine.
 use super::*;
 use crate::flash::{
@@ -21,10 +21,10 @@ use modelos_core::{
         entry::DriverWindows,
         launch::LocalStorage,
         copy::Lease,
-        program::{CopyOperands, WorkerCopy, WorkerRun},
+        program::{CopyOperands, WorkerRun},
     },
     model::join::Target,
-    resources::{Producer, Release, Rows},
+    resources::{Move, Producer, Release, Rows},
 };
 
 /// Ring blobs one layer's PCIe share fills: the ring's two intervals.
@@ -53,9 +53,14 @@ pub(crate) struct PromptBody<'a> {
     pcie: u32,
     room: usize,
     walked: AtomicU32,
-    /// The worker's own COPY of the PCIe share; none when no channel was
+    /// The PCIe share's COPY operands: the worker writes them and raises
+    /// `asked` to the layer; the layer's declared Move reads them, copies,
+    /// and its release raises `copied`. Unused when no COPY channel was
     /// idle, and then `pcie` is 0.
-    copy: UnsafeCell<Option<WorkerCopy<'a, 'a>>>,
+    list: UnsafeCell<[CopyOperands; RING]>,
+    asked: AtomicU32,
+    copied: AtomicU32,
+    moves: [Move; MAX_LAYERS],
 }
 
 impl<'a> PromptBody<'a> {
@@ -132,20 +137,24 @@ impl<'a> PromptBody<'a> {
         if first != 0 {
             walk.fill(layer, &sources[..first])?;
         }
-        if gpu != 0 {
-            let bytes = self.model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
-            let ring = c.device(DeviceBuffer::StreamRing)?.address();
-            let mut copies = [CopyOperands { source: 0, destination: 0, bytes: 0 }; RING];
-            for (k, copy) in copies[..gpu].iter_mut().enumerate() {
-                *copy = CopyOperands {
-                    source: walk.filled_gpu(layer, k)?,
-                    destination: ring + k as u64 * bytes,
-                    bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)?,
-                };
+        if self.pcie != 0 {
+            let list = &mut *self.list.get();
+            if gpu != 0 {
+                let bytes = self.model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
+                let ring = c.device(DeviceBuffer::StreamRing)?.address();
+                for (k, copy) in list[..gpu].iter_mut().enumerate() {
+                    *copy = CopyOperands {
+                        source: walk.filled_gpu(layer, k)?,
+                        destination: ring + k as u64 * bytes,
+                        bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)?,
+                    };
+                }
             }
-            let copy = (*self.copy.get()).as_mut().ok_or(Error::State)?;
-            copy.post(&copies[..gpu]).map_err(|_| Error::Engine)?;
-            while copy.poll()?.is_pending() {
+            if let Some(end) = list.get_mut(gpu) {
+                end.bytes = 0;
+            }
+            self.asked.store(layer + 1, Ordering::Release);
+            while self.copied.load(Ordering::Acquire) <= layer {
                 core::hint::spin_loop();
             }
         }
@@ -173,29 +182,6 @@ impl<'a> PromptBody<'a> {
                 walk.prompt_compute(layer, k, share)?;
             }
             at += n;
-        }
-        Ok(())
-    }
-    /// Give the COPY channel back to `lease` once its last batch retired.
-    /// # Safety
-    /// The worker's Op completed: nothing else touches `copy`.
-    pub(super) unsafe fn reclaim(&self, lease: &mut Option<Lease<'a>>) -> Result<()> {
-        if let Some(copy) = (*self.copy.get()).take() {
-            match copy.into_parts() {
-                Ok((taken, _)) => {
-                    lease.as_mut().ok_or(Error::State)?.restore(taken);
-                }
-                Err(copy) => {
-                    *self.copy.get() = Some(copy);
-                    return Err(Error::Engine);
-                }
-            }
-        }
-        if let Some(held) = lease.take() {
-            if let Err(held) = held.release() {
-                *lease = Some(held);
-                return Err(Error::Engine);
-            }
         }
         Ok(())
     }
@@ -290,7 +276,7 @@ impl<'a> FlashSlot<'a> {
         use crate::flash::arch::segment as S;
         let model = self.model();
         let layers = model.experts().layers() as usize;
-        if layers == 0 || layers > MAX_LAYERS || nodes.len() < 2 {
+        if layers == 0 || layers > MAX_LAYERS || nodes.len() < 2 + layers {
             return Err(Error::Capacity);
         }
         let c = self.composition.ok_or(Error::State)?;
@@ -322,10 +308,11 @@ impl<'a> FlashSlot<'a> {
         let filler = self.filler.ok_or(Error::State)?;
         // With no idle COPY channel the chunk's misses all go to the CPU.
         r.lease = checkout();
-        let copy = match r.lease.as_mut().and_then(Lease::take) {
+        r.copy = match r.lease.as_mut().and_then(Lease::take) {
             Some(taken) => Some(unsafe { c.worker_copy(taken) }?),
             None => None,
         };
+        let pcie = if r.copy.is_some() { filler.prompt_pcie() } else { 0 };
         // The previous GPU Op fenced; E-9 does not use this scratch until
         // after the body.
         unsafe {
@@ -343,15 +330,28 @@ impl<'a> FlashSlot<'a> {
                 batch: r.batch,
                 rows: r.rows,
                 layers: layers as u32,
-                pcie: if copy.is_some() { filler.prompt_pcie() } else { 0 },
+                pcie,
                 room: (model.live().plan.staging_cap as usize).min(64),
                 walked: AtomicU32::new(0),
-                copy: UnsafeCell::new(copy),
+                list: UnsafeCell::new([CopyOperands { source: 0, destination: 0, bytes: 0 }; RING]),
+                asked: AtomicU32::new(0),
+                copied: AtomicU32::new(0),
+                moves: [const { Move::EMPTY }; MAX_LAYERS],
             });
+            // Each layer's COPY waits for the worker's `asked` and publishes `copied`.
+            if pcie != 0 {
+                for l in 0..layers {
+                    let declared = Move::EMPTY
+                        .gated(
+                            Producer::after_prepare(&(*pointer).asked, l as u32 + 1)?,
+                            Release::after_prepare(&(*pointer).copied, l as u32 + 1)?,
+                        )
+                        .listed((*pointer).list.get() as u64, RING as u32);
+                    core::ptr::addr_of_mut!((*pointer).moves[l]).write(declared);
+                }
+            }
         }
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
-        // From here the Step's retirement gives the COPY channel back.
-        r.body = Some(body);
         let operands = r.operands;
         let flag = |va, layer: usize| {
             flag_of(operands, va, layer as u32 + 1).map_err(|_| Error::Invalid)
@@ -420,6 +420,14 @@ impl<'a> FlashSlot<'a> {
             gated: false,
         };
         stage.nodes = 2;
+        if pcie != 0 {
+            for l in 0..layers {
+                // Safety: `moves` lives in the scratch through the Step's drainage.
+                let plan = unsafe { &*core::ptr::addr_of!(body.moves[l]) };
+                nodes[2 + l] = Node { device: 2, op: Op::Move { plan }, gated: false };
+            }
+            stage.nodes = 2 + layers;
+        }
         Ok(stage)
     }
 }

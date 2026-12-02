@@ -47,6 +47,7 @@ pub struct Move {
     destination: Location,
     producer: Producer,
     release: Release,
+    list: (u64, u32),
 }
 impl Move {
     /// A stand-in with no backing, for a node slot a Step may not fill: the
@@ -72,6 +73,7 @@ impl Move {
         },
         producer: Producer::NONE,
         release: Release::NONE,
+        list: (0, 0),
     };
     /// Only OS mechanisms construct a plan after retaining its backing. The
     /// Memory transaction still validates its exact pending Object/version.
@@ -81,6 +83,7 @@ impl Move {
             destination,
             producer: Producer::NONE,
             release: Release::NONE,
+            list: (0, 0),
         }
     }
     /// Declared at recording: the copy posts once `producer` has reached its
@@ -89,6 +92,16 @@ impl Move {
         self.producer = producer;
         self.release = release;
         self
+    }
+    /// Declared at recording: the copies are the `capacity` operands at `list`
+    /// (a CPU address), ended by a zero-byte entry. The producer writes them
+    /// before it publishes, so the post reads what it selected.
+    pub fn listed(mut self, list: u64, capacity: u32) -> Self {
+        self.list = (list, capacity);
+        self
+    }
+    pub(crate) fn list(&self) -> (u64, u32) {
+        self.list
     }
     pub(crate) fn flags(&self) -> (Producer, Release) {
         (self.producer, self.release)
