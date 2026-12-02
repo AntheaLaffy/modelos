@@ -187,9 +187,9 @@ pub trait Runtime<'a> {
     }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
-    /// Maximum pass-demand records per Request, including policy alternatives.
-    fn program_pass_count(&self) -> usize {
-        0
+    /// Maximum demand records per Request (including alternatives), and physical passes.
+    fn program_capacity(&self) -> (usize, usize) {
+        (0, 0)
     }
 
     /// Describe the retained Program shape for the full ready batch.

@@ -8,5 +8,5 @@ mod implementation;
 
 pub use implementation::{
     BatchIntent, PassDemand, PassLimit, PlanEntry, Planner,
-    ReadyRequest, ReadySnapshot, RequestKey, TokenBudget,
+    ReadyRequest, ReadySnapshot, RequestKey, RowPolicy, TokenBudget,
 };

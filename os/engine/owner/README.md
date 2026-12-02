@@ -53,4 +53,7 @@ metadata only until Image services the original Space and Device.
 
 C4 `Planner::plan_next` owns row allocation. The Instance supplies per-request
 progress and prefix split caps; Runtime facts supply physical pass limits.
-There is no preliminary phase/quantum division or normalization pass.
+C4 orders the full candidate set using the owner cursor, deadlines and phase
+fairness, with decode rows preceding prompt rows for native causal metadata.
+Batch and per-phase limits are charged alongside the physical pass budgets;
+Instance does not truncate or repack a provisional batch through its output table.

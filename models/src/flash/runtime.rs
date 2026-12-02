@@ -585,7 +585,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn write_swaps(&self, swaps: &modelos_core::engine::policy::abi::Swaps) {
         if let Some(filler) = self.filler { filler.write_swaps(swaps); }
     }
-    fn program_pass_count(&self) -> usize { 2 * MAX_WINDOW }
+    fn program_capacity(&self) -> (usize, usize) { (2 * MAX_WINDOW, 2) }
     fn program_facts<'p>(
         &self, _phase: Phase, work: &[Work],
         ready: &mut [modelos_core::engine::policy::batch::ReadyRequest],

@@ -321,9 +321,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY
     });
     let mut runtime = native;
-    assert_eq!(runtime.program_pass_count(), 9);
+    assert_eq!(runtime.program_capacity(), (9, 3));
     let ready = [ReadyRequest { key: RequestKey { session: 1, request: work.request, handle: work.handle }, ready_tokens: 1, proposals: 2 }];
-    let mut planner = Planner::new(16, 16 * runtime.program_pass_count()).unwrap();
+    let mut planner = Planner::new(16, 16 * runtime.program_capacity().1).unwrap();
     for (suggestion, target_budget, expected) in [(2, 3, 3), (2, 2, 2), (2, 1, 1), (1, 3, 2), (0, 3, 1)] {
         let mut state = runtime.compiler.inputs.speculation(work);
         state.draft_count = suggestion;
@@ -381,8 +381,12 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     for (expected, answer, elapsed_ms) in [(3, 101, 40), (1, 123, 1)] {
         let mut ready = ready;
         unsafe { signal.write_volatile(0); }
-        assert_eq!(gpu.submit_batch(1, Phase::Decode, &mut batch, &mut ready, &mut policy,
-            &modelos_core::engine::policy::loaded::Inputs::default()), Ok(1));
+        assert_eq!(gpu.submit_batch(1, modelos_core::engine::policy::batch::RowPolicy {
+            cursor: 0, slots: 16, policy: modelos_core::engine::objects::Policy::RoundRobin,
+            last_phase: None, mixed: true, max_batch: 16,
+            budget: modelos_core::engine::objects::StepBudget { prefill_tokens: 128, prefill_batch: 16, decode_batch: 16 },
+        }, &mut batch, &mut ready, |_| (work, 0), &mut policy,
+            &modelos_core::engine::policy::loaded::Inputs::default()), Ok(Some((Phase::Decode, 1, work.handle.slot as usize))));
         assert_eq!(ready[0].proposals, expected - 1);
         assert_eq!(ready[0].ready_tokens, 1, "logical progress excludes proposals");
         assert_eq!(unsafe { readback.add((1 + 2 * qwen::arch::MTP_TARGET_ROWS as usize) * qwen::arch::MTP_TARGET_ROWS as usize).read_volatile() }, i64::from(expected - 1));

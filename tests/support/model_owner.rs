@@ -140,6 +140,15 @@ fn drive_observe<'a>(
         .iter()
         .map(|w| gpu.model().unwrap().version(*w).unwrap())
         .collect();
+    let candidates = scheduled.clone();
+    let row_policy = modelos_core::engine::policy::batch::RowPolicy {
+        cursor: scheduled[0].handle.slot as usize, slots: image.bounds().max_batch,
+        policy: modelos_core::engine::objects::Policy::RoundRobin, last_phase: None,
+        mixed: gpu.model().unwrap().mixed(), max_batch: image.bounds().max_batch,
+        budget: modelos_core::engine::objects::StepBudget {
+            prefill_tokens: quantum, prefill_batch: image.bounds().max_batch, decode_batch: image.bounds().max_batch,
+        },
+    };
     // A malformed final result followed by a successful retry.
     // Every rejected attempt retains the same consumed prefix until drain.
     for pass in 1..if sampled { 3 } else { 2 } {
@@ -147,15 +156,16 @@ fn drive_observe<'a>(
         assert_eq!(
             gpu.submit_batch(
                 1,
-                round.phase,
+                row_policy,
                 &mut scheduled,
                 &mut ready,
+                |h| (*candidates.iter().find(|w| w.handle == h).unwrap(), 0),
                 &mut modelos_core::engine::policy::loaded::Policy::new(
                     modelos_core::engine::policy::loaded::DEFAULT,
                 ).unwrap(),
                 &modelos_core::engine::policy::loaded::Inputs::default(),
-            ),
-            Ok(scheduled.len())
+            ).map(|plan| plan.map(|(_, count, _)| count)),
+            Ok(Some(scheduled.len()))
         );
         if pass == 1 {
             // A transport can retire an unrelated finished Request while the
@@ -968,15 +978,23 @@ pub fn drive_prefill_replays<'a>(
         assert_eq!(
             gpu.submit_batch(
                 1,
-                modelos_core::Phase::Prefill,
+                modelos_core::engine::policy::batch::RowPolicy {
+                    cursor: 0, slots: image.bounds().max_batch,
+                    policy: modelos_core::engine::objects::Policy::RoundRobin, last_phase: None,
+                    mixed: true, max_batch: image.bounds().max_batch,
+                    budget: modelos_core::engine::objects::StepBudget {
+                        prefill_tokens: count, prefill_batch: 1, decode_batch: 1,
+                    },
+                },
                 &mut [work],
                 &mut ready,
+                |_| (work, 0),
                 &mut modelos_core::engine::policy::loaded::Policy::new(
                     modelos_core::engine::policy::loaded::DEFAULT,
                 ).unwrap(),
                 &modelos_core::engine::policy::loaded::Inputs::default(),
             ),
-            Ok(1)
+            Ok(Some((modelos_core::Phase::Prefill, 1, 0)))
         );
         assert_eq!(ready[0].ready_tokens, count);
         assert_eq!(gpu.poll_batch(&mut output), Ok(false));

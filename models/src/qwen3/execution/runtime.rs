@@ -79,17 +79,18 @@ impl<'a> Runtime<'a> for Binding<'a> {
         let model = self.compiler.model;
         model.facts().family == 0 || model.hybrid()
     }
-    fn program_pass_count(&self) -> usize {
+    fn program_capacity(&self) -> (usize, usize) {
         let shapes = if self.compiler.model.hybrid() {
             crate::qwen::arch::hybrid_shapes(self.uses_mtp())
         } else {
             crate::qwen::arch::dense_shapes()
         };
-        shapes
+        let passes = shapes
             .iter()
             .map(|shape| shape.passes.len())
             .max()
-            .unwrap_or(0) * if self.uses_mtp() { 3 } else { 1 }
+            .unwrap_or(0);
+        (passes * if self.uses_mtp() { 3 } else { 1 }, passes)
     }
     fn program_facts<'p>(
         &self,
@@ -123,7 +124,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 for rows in core::iter::once(request.ready_tokens).chain((2..=1 + proposals).rev()) {
                     let end = w.position + rows;
                     for pass in 0..passes {
-                        if pass != 0 && work.len() == 16 { continue; }
+                        if pass != 0 && work.len() >= 16 { continue; }
                         if pass == 2 && (end == capacity || !(phase == Phase::Decode && rows > 1)
                             && !(end >= prompt && capacity - end >= 3)) { continue; }
                         let physical = if pass == 2 { 1 } else { rows };

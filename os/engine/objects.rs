@@ -1554,153 +1554,57 @@ impl<'a> Instance<'a> {
             return Err(Error::State);
         }
         self.prepare_step()?;
-        // One rotated pass finds the next Request, the first ready prompt and
-        // the first Request in the phase other than the last Step's. A mixed
-        // engine runs every ready prompt with every ready decode row in one
-        // Prefill Step, so decode never waits a separate prefill Step. A token
-        // deadline alone can starve new prefill until the old Request ends, so
-        // at a fenced boundary a batched engine alternates ready phases;
-        // deadline/round-robin still orders Requests within the chosen phase.
-        let mixed = self.engine.mixed;
-        let alternating = if mixed || self.image.bounds.max_batch <= 1 {
-            None
-        } else {
-            self.last_phase
-        };
-        let sooner = |best: Option<usize>, i: usize, r: &Request| {
-            best.is_none_or(|b| {
-                self.policy == Policy::Deadline && r.deadline < self.requests[b].unwrap().deadline
-            })
-            .then_some(i)
-            .or(best)
-        };
-        let (mut first, mut prompt, mut alternate) = (None, None, None);
+        let mut n = 0;
         let mut restoring = false;
-        for i in rotation(self.cursor, self.request_slots) {
-            self.output[i] = i as u32;
+        for i in 0..self.request_slots {
             let Some(r) = self.requests[i] else { continue };
             restoring |= r.restoring.is_some();
-            if !self.request_ready(&r) {
-                self.ready[i].ready_tokens = 0;
-                continue;
-            }
+            if !self.request_ready(&r) { continue; }
             self.last_active_ns = now;
-            if self.ready[i].ready_tokens == 0 { continue; }
-            let is_prompt = r.phase() == Phase::Prefill;
-            first = sooner(first, i, &r);
-            if is_prompt && prompt.is_none() {
-                prompt = Some(i);
+            let mut ready = self.ready[i];
+            if ready.ready_tokens == 0 { continue; }
+            ready.ready_tokens = ready.ready_tokens.min(r.prompt.saturating_sub(r.position).max(1));
+            if r.phase() == Phase::Prefill {
+                let remaining = r.prompt - r.position;
+                if self.engine.prefix.enabled() && r.cacheable && remaining > 1 {
+                    if let Some(tokens) = self.engine.preferred_prefix_tokens(r.position, remaining - 1)? {
+                        ready.ready_tokens = ready.ready_tokens.min(tokens);
+                    }
+                }
             }
-            if alternating.is_some_and(|p| is_prompt != (p == Phase::Prefill)) {
-                alternate = sooner(alternate, i, &r);
-            }
+            self.ready[n] = ready;
+            n += 1;
         }
         // A restore still owns the model state; preparation never posts beside it.
         if restoring {
             self.engine.planned_slot = None;
             return Ok(false);
         }
-        if mixed {
-            first = prompt.or(first);
-        } else {
-            first = alternate.or(first);
-        }
-        let Some(first) = first else {
-            self.engine.planned_slot = None;
-            return Ok(false);
+        let order = crate::engine::policy::batch::RowPolicy {
+            cursor: self.cursor, slots: self.request_slots, policy: self.policy,
+            last_phase: self.last_phase, mixed: self.engine.mixed,
+            max_batch: self.image.bounds.max_batch, budget: self.budget,
         };
-        let phase = self.requests[first].unwrap().phase();
-        let limit = if phase == Phase::Prefill {
-            self.budget.prefill_batch
-        } else {
-            self.budget.decode_batch
-        };
-        let mut n = 0;
-        let mut decode_rows = 0;
-        let combined = self.image.bounds.max_batch;
-        let mixing = mixed && phase == Phase::Prefill;
-        // Native causal metadata has a decode prefix followed by prompt rows.
-        // Preserve rotation inside each class, and leave one prompt slot when
-        // choosing a Prefill Step. Both classes share the Image's batch bound.
-        for class in 0..if mixing { 2 } else { 1 } {
-            for i in rotation(first, self.request_slots) {
-                if self.ready[i].ready_tokens != 0 {
-                    let r = self.requests[i].unwrap();
-                    let p = r.phase();
-                    let take = if mixing && class == 0 {
-                        p == Phase::Decode
-                            && decode_rows < self.budget.decode_batch
-                            && n < combined.saturating_sub(1)
-                    } else {
-                        p == phase && n - decode_rows < limit && n < combined
-                    };
-                    if take {
-                        decode_rows += usize::from(mixing && class == 0);
-                        // Carry the prepared cap until the candidate table is packed.
-                        self.batch[n] = Work { count: self.ready[i].ready_tokens, ..r.work() };
-                        n += 1;
-                        self.requests[i].as_mut().unwrap().state = if p == Phase::Prefill {
-                            RequestState::Prefill
-                        } else {
-                            RequestState::Decode
-                        };
-                    }
-                }
-            }
-        }
-        // Pack the prepared records in Work order. The idle output table holds
-        // each candidate's current index through rotations and displaced rows.
-        for index in 0..n {
-            let work = self.batch[index];
-            let request = self.requests[work.handle.slot as usize].as_ref().unwrap();
-            let at = self.output[work.handle.slot as usize] as usize;
-            if self.ready[index].ready_tokens != 0 {
-                self.output[self.ready[index].key.handle.slot as usize] = at as u32;
-            }
-            self.ready.swap(index, at);
-            self.output[work.handle.slot as usize] = index as u32;
-            self.ready[index].ready_tokens = work.count.min(request.prompt.saturating_sub(work.position).max(1));
-            self.batch[index].count = request.prompt;
-        }
-        self.output[..n].fill(u32::MAX);
-        for index in 0..n {
-            let w = self.batch[index];
-            if w.position < w.count {
-                let r = self.requests[w.handle.slot as usize].as_ref().unwrap();
-                let mut cap = self.budget.prefill_tokens;
-                let remaining = r.prompt - r.position;
-                if self.engine.prefix.enabled() && r.cacheable && remaining > 1 {
-                    if let Some(tokens) = self.engine.preferred_prefix_tokens(r.position, remaining - 1)? {
-                        cap = cap.min(tokens);
-                    }
-                }
-                self.ready[index].ready_tokens = self.ready[index].ready_tokens.min(cap);
-            }
-        }
-        self.flight = Some(Flight {
-            phase,
-            first,
-            count: n,
-            complete: false,
-            publish_cursor: 0,
-            publish_ticket: None,
-            answered: false,
-        });
-        match self.engine.submit_batch(
-            self.instance,
-            phase,
-            &mut self.batch[..n],
-            &mut self.ready[..n],
-            &mut self.loaded,
-            &self.policy_inputs,
-        ) {
-            Ok(count) => {
-                let flight = self.flight.as_mut().unwrap();
-                flight.count = count;
-                if count != n { flight.first = self.batch[0].handle.slot as usize; }
-            },
+        let requests = &self.requests;
+        let planned = self.engine.submit_batch(
+            self.instance, order, &mut self.batch[..n], &mut self.ready[..n],
+            |h| { let r = requests[h.slot as usize].unwrap(); (r.work(), r.deadline) },
+            &mut self.loaded, &self.policy_inputs,
+        );
+        let (phase, count, first) = match planned {
+            Ok(Some(plan)) => plan,
+            Ok(None) => { self.engine.planned_slot = None; return Ok(false); }
             Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_submit image_layout=", error)),
+        };
+        for w in &self.batch[..count] {
+            let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
+            r.state = if r.phase() == Phase::Prefill { RequestState::Prefill } else { RequestState::Decode };
         }
+        self.output[..count].fill(u32::MAX);
+        self.flight = Some(Flight {
+            phase, first, count,
+            complete: false, publish_cursor: 0, publish_ticket: None, answered: false,
+        });
         self.prepare_step()?;
         Ok(true)
     }

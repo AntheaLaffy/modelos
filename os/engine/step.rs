@@ -481,8 +481,8 @@ impl<'a> Gpu<'a> {
     }
     /// Retain capacity for every charged Request and every declared pass.
     /// Resizing for the same or a smaller shape reuses the existing storage.
-    pub(crate) fn resize_program_facts(&mut self, passes: usize) -> Result<()> {
-        let demands = self.capacity.checked_mul(passes).ok_or(Error::Capacity)?;
+    pub(crate) fn resize_program_facts(&mut self, demands_per_request: usize, passes: usize) -> Result<()> {
+        let demands = self.capacity.checked_mul(demands_per_request).ok_or(Error::Capacity)?;
         if self.program_demands.len() == demands && self.program_limits.len() == passes {
             return Ok(());
         }

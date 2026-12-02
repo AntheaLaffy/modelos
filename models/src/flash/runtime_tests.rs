@@ -269,7 +269,7 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
                     "v5 admission charges the graph's widest supported prompt"
                 );
             }
-            assert_eq!(slot.program_pass_count(), 2 * MAX_WINDOW);
+            assert_eq!(slot.program_capacity(), (2 * MAX_WINDOW, 2));
             // The already committed row is answered from the retained sequence.
             let cached = Work {
                 position: 3,

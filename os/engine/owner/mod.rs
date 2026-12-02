@@ -24,12 +24,13 @@ impl Gpu<'_> {
     pub fn submit_batch(
         &mut self,
         instance: u64,
-        phase: Phase,
+        order: crate::engine::policy::batch::RowPolicy,
         work: &mut [Work],
         ready: &mut [crate::engine::policy::batch::ReadyRequest],
+        info: impl Fn(Handle) -> (Work, u64),
         policy: &mut crate::engine::policy::loaded::Policy,
         inputs: &crate::engine::policy::loaded::Inputs,
-    ) -> Result<usize> {
+    ) -> Result<Option<(Phase, usize, usize)>> {
         // Use the bound native compiler/Channel and the one asynchronous Step.
         let Some(native) = self.native.as_ref() else {
             return Err(Error::Engine);
@@ -37,7 +38,16 @@ impl Gpu<'_> {
         if self.planned_slot.is_none() {
             self.planned_slot = native.program_slots().map(|slots| slots.reserve().ok_or(Error::State)).transpose()?;
         }
-        let passes = native.program_pass_count().max(1);
+        let (demands_per_request, passes) = native.program_capacity();
+        let (demands_per_request, passes) = (demands_per_request.max(1), passes.max(1));
+        let entries = self.capacity;
+        let pass_capacity = entries.checked_mul(passes).ok_or(Error::Capacity)?;
+        let planner = match self.program_planner.as_mut() {
+            Some(p) if p.capacity().0 >= entries && p.capacity().1 >= pass_capacity => p,
+            _ => self.program_planner.insert(crate::engine::policy::batch::Planner::new(entries, pass_capacity)?),
+        };
+        let Some((phase, count, first)) = planner.order(work, ready, order, info) else { return Ok(None) };
+        let (work, ready) = (&mut work[..count], &mut ready[..count]);
         policy.draft(&mut **self.native.as_mut().unwrap(), work, ready, inputs);
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         if self.program_demands.is_empty() {
@@ -49,7 +59,7 @@ impl Gpu<'_> {
                 ],
             );
         }
-        self.resize_program_facts(passes)?;
+        self.resize_program_facts(demands_per_request, passes)?;
         // Planning borrows both slices only while it copies the selected
         // facts to the owner's Planner. Return their storage on every path.
         let mut demands = core::mem::take(&mut self.program_demands);
@@ -64,20 +74,18 @@ impl Gpu<'_> {
                 ready_requests: ready,
                 pass_demands: demands.get(..demand_count).ok_or(Error::Capacity)?,
             };
-            let entries = self.capacity;
-            let passes = entries.checked_mul(budget.passes.len()).ok_or(Error::Capacity)?;
-            let planner = match self.program_planner.as_mut() {
-                Some(p) if p.capacity().0 >= entries && p.capacity().1 >= passes => p,
-                _ => self.program_planner.insert(crate::engine::policy::batch::Planner::new(entries, passes)?),
-            };
-            planner.plan_next(&snapshot, budget)?;
+            self.program_planner.as_mut().unwrap().plan_next(&snapshot, budget)?;
             Ok(())
         })();
         self.program_demands = demands;
         self.program_limits = limits;
         planned?;
         let selected = self.program_planner.as_ref().unwrap().intent().select(work, ready);
-        self.post_gpu(phase, &work[..selected], policy, inputs).map(|()| selected)
+        if selected == 0 { return Ok(None); }
+        let first = if work[..selected].iter().any(|w| w.handle.slot as usize == first) {
+            first
+        } else { work[0].handle.slot as usize };
+        self.post_gpu(phase, &work[..selected], policy, inputs).map(|()| Some((phase, selected, first)))
     }
     pub fn release(&mut self, w: Work) -> Result<()> {
         self.native.as_mut().ok_or(Error::State)?.release(w)
