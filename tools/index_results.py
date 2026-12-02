@@ -63,9 +63,7 @@ def main():
             configuration=None,
             raw_data=sorted(set(evidence)) or None,
             provenance_status="not transcribed; source report/adjacent manifests must supply each measurement's provenance",
-            status="superseded",
-            superseded_by="docs/osdi/plan.md version 2; final reruns pending",
-            setup="measured under the old setup; no plan-v2 qualification",
+            setup="measured under the old setup; before docs/osdi/plan.md version 2",
         )
         section = "preamble"
         fenced = False

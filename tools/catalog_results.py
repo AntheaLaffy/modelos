@@ -85,8 +85,6 @@ def main():
                 configuration=pointer(("configuration", "config", "environment", "parameters")),
                 raw_data=[canonical],
                 qualification=pointer(("pass", "pass_", "qualified", "status", "verdict")),
-                status="superseded",
-                superseded_by="plan-v2 protocol; final reruns pending",
                 setup="historical evidence; pre-v2 measurements were measured under the old setup",
             )
         )
