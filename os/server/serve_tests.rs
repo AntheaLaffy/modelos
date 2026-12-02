@@ -6,6 +6,48 @@ use crate::net::stack::tests::Peer;
 use crate::server::stage::{Connection, Phase};
 
 #[test]
+fn idle_reads_keep_the_connection_buffer_until_the_request_retires() {
+    let mut p = Peer::new(4);
+    let (client, _) = p.connect();
+    let mut connections = [Connection::EMPTY];
+    connections[0].used = true;
+    assert_eq!(read(&mut p.net(), &mut connections, 1), Ok(0));
+    assert_eq!(connections[0].input.len(), 1024);
+    let buffer = connections[0].input.as_ptr();
+    for now in 2..10 {
+        assert_eq!(read(&mut p.net(), &mut connections, now), Ok(0));
+        assert_eq!(connections[0].input.len(), 1024);
+        assert_eq!(connections[0].input.as_ptr(), buffer);
+        assert_eq!(connections[0].have, 0);
+        assert!(!connections[0].read_eof);
+    }
+
+    p.send(client, b"GET /server_info HTTP/1.1\r\n");
+    assert_eq!(read(&mut p.net(), &mut connections, 10), Ok(0));
+    let have = connections[0].have;
+    assert!(have > 0);
+    assert_eq!(read(&mut p.net(), &mut connections, 11), Ok(0));
+    assert_eq!(connections[0].have, have);
+    assert_eq!(connections[0].input.as_ptr(), buffer);
+    p.send(client, b"\r\n");
+    assert_eq!(read(&mut p.net(), &mut connections, 12), Ok(1));
+    let mut out = [0u8; 512];
+    assert_eq!(reply(&mut p.net(), &mut connections, &mut out), Ok(1));
+    assert!(p.received(client).ends_with(b"\r\n\r\n{\"internal_states\":[]}"));
+    assert_eq!(connections[0].phase, Phase::Head);
+    assert_eq!(connections[0].input.capacity(), 0);
+    p.abort(client);
+    assert_eq!(read(&mut p.net(), &mut connections, 13), Err(Error::Engine));
+    assert_eq!(retire_connections(
+        &mut connections,
+        |index, lost| if lost { crate::net::abort(index) } else { crate::net::close(index) },
+        crate::net::reclaim_idle,
+    ), 1);
+    assert!(!connections[0].used);
+    assert_eq!(connections[0].input.capacity(), 0);
+}
+
+#[test]
 fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flush() {
     use core::cell::Cell;
     let mut p = Peer::new(4);

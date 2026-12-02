@@ -67,7 +67,6 @@ pub fn read(t: &mut Net, connections: &mut [Connection], now: u64) -> Result<usi
                 }
                 Err(Error::State) => {
                     if connection.have == 0 {
-                        *own = Vec::new();
                         continue;
                     }
                 }
