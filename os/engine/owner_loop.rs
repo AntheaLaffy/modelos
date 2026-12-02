@@ -245,7 +245,7 @@ pub fn pass<'a>(
 }
 
 /// What one pass did.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Pass {
     /// Activation advanced independently of model output publications.
     pub activation: bool,
@@ -258,19 +258,6 @@ pub struct Pass {
     /// compute Steps instead of behind them. `None` when both copy engines
     /// are busy, or the Image provisioned none.
     pub free_copy: Option<usize>,
-}
-
-impl Default for Pass {
-    fn default() -> Self {
-        Self {
-            activation: false,
-            polled: 0,
-            posted: 0,
-            events: 0,
-            overflow: false,
-            free_copy: None,
-        }
-    }
 }
 
 impl Pass {
