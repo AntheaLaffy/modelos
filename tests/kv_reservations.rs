@@ -468,15 +468,15 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
     }];
     let layout = Layout::for_work(&w, 0).unwrap();
     let input = owner.map_in(Tier::Ram, 0x300000000, layout.bytes);
+    // A Qwen3 KV declared with a tail is mapped as each plane's head, a
+    // part of an extent at a nonzero Object offset (the 8B Image's first Step
+    // refused it as Invalid on the device).
+    let head = owner.part(&maps[0], 4096, 8192, 0x400000000);
     {
         // As Resources hands the KV to the model: the first extent's Mapping
         // and the Mappings after it, one VA range.
         let more = [&maps[1], &maps[2]];
         let kv = MappedRange::over(&maps[0], &more, 0, 6 << 20);
-        // A Qwen3 KV declared with a tail is mapped as each plane's head, a
-        // part of an extent at a nonzero Object offset (the 8B Image's
-        // first Step refused it as Invalid on the device).
-        let head = owner.part(&maps[0], 4096, 8192, 0x400000000);
         let heads = KvAssignment::from_memory(&r, &slots, MappedRange::over(&head, &[], 0, 8192));
         assert!(core::ptr::eq(heads.kv().mapping(), &head));
         let assignments = [KvAssignment::from_memory(&r, &slots, kv)];
@@ -512,6 +512,7 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         );
     }
     owner.retire(input);
+    owner.unmap(head);
     pool.release(&mut owner.memory, r).ok().unwrap();
     for m in maps {
         owner.unmap(m);
