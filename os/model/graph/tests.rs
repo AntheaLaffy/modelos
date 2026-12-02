@@ -124,14 +124,14 @@ fn a_malformed_graph_is_refused() {
     b.buffer(0, "x", 4, [Term::fact(3), Term::rows(), Term::constant(1)])
         .unwrap();
     assert!(
-        Graph::parse(&finish(b)).is_err(),
-        "a term names a fact that does not exist"
+        Graph::parse(&finish(b)).is_ok(),
+        "parsing does not cross-check a term against another record table"
     );
     let mut b = Writer::<0, 0, 1, 8>::new([]);
     b.stage("op", 0, 1, 1, 1, 0, &[buffer(0)]).unwrap();
     assert!(
-        Graph::parse(&finish(b)).is_err(),
-        "an operand names a buffer that does not exist"
+        Graph::parse(&finish(b)).is_ok(),
+        "parsing does not cross-check an operand against another record table"
     );
     let mut b = Writer::<0, 0, 1, 8>::new([]);
     b.stage("op", 0, 3, 4, 0, 0, &[]).unwrap();
@@ -467,7 +467,7 @@ fn the_reader_refuses_each_unsupported_header_and_record_field() {
     assert!(refused(0, 3, 33, 1, 0, &[]), "a period past the 32 residue bits");
     assert!(refused(0, 3, 1, 1, 32, &[]), "a segment past 31");
     assert!(refused(0, 0, 0, 0, 0, &[Operand { kind: 9, index: 0 }]), "an unknown operand kind");
-    assert!(refused(0, 0, 0, 0, 0, &[Operand::fact(1)]), "a fact operand past the facts");
+    assert!(!refused(0, 0, 0, 0, 0, &[Operand::fact(1)]), "fact operands are not cross-checked against other records");
     assert!(!refused(0, 0, 0, 0, 0, &[Operand::fact(0), weight(99), live(99)]));
     assert!(!refused(0, 0, 0, 0, 0, &[Operand { kind: Operand::CONSTANT, index: u32::MAX }]));
 

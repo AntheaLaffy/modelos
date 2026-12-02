@@ -411,14 +411,12 @@ impl<'a> Graph<'a> {
             names,
             shapes: &[],
         };
-        // Every name, term and operand is checked once here, so a walk over
-        // the graph meets no malformed record.
+        // Check each record's format and its name bytes at the parse boundary.
         for b in buffers.iter().map(read::<BufferSpec, _>) {
             graph.name(b.name)?;
             for t in b.dims {
                 match t.kind {
-                    Term::CONSTANT | Term::ROWS => {}
-                    Term::FACT if t.value < header.facts => {}
+                    Term::CONSTANT | Term::ROWS | Term::FACT => {}
                     Term::BLOCKS if t.value > 0 => {}
                     _ => return Err(Error::Invalid),
                 }
@@ -435,9 +433,8 @@ impl<'a> Graph<'a> {
                 return Err(Error::Invalid);
             }
             if s.operands[..s.count as usize].iter().any(|o| match o.kind {
-                Operand::BUFFER => o.index >= header.buffers,
-                Operand::FACT => o.index >= header.facts,
-                Operand::WEIGHT | Operand::STATE | Operand::LIVE | Operand::CONSTANT => false,
+                Operand::BUFFER | Operand::FACT | Operand::WEIGHT
+                | Operand::STATE | Operand::LIVE | Operand::CONSTANT => false,
                 _ => true,
             }) {
                 return Err(Error::Invalid);
