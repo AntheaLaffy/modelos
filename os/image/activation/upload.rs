@@ -907,8 +907,7 @@ impl Upload<'static> {
     unsafe fn piece_moves(&self, index: usize) -> Result<alloc::vec::Vec<memory::Move>> {
         let part = &*self.sources.add(index);
         let target = usize::from(index >= self.weights_count);
-        let base =
-            crate::image::loading::StagingRanges::destination(self.ranges[target], part.source)?;
+        let base = part.source.offset - self.ranges[target].offset;
         let source = (*self.slots.add(self.base_maps() + index)).mapped.as_ref().unwrap().mapping();
         let start = if target == 0 { 0 } else { self.target_counts[0] };
         let count = self.target_counts[target];

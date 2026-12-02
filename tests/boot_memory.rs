@@ -540,7 +540,7 @@ fn catalogue_cursor_and_actual_native_staging_keep_all_source_extents() {
         let mut end = 0;
         for i in 0..plan.len().unwrap() {
             let part = plan.get(i).unwrap();
-            assert_eq!(StagingRanges::destination(h.weights(), part).unwrap(), end);
+            assert_eq!(part.offset - h.weights().offset, end);
             let backing = (part.bytes + (2 << 20) - 1) & !((2 << 20) - 1);
             let object = memory
                 .allocate(Kind::Program, Tier::Ram, backing, 2 << 20)
@@ -555,7 +555,6 @@ fn catalogue_cursor_and_actual_native_staging_keep_all_source_extents() {
         let whole = StagingRanges::new(NativePart::Programs, h.programs()).unwrap();
         assert_eq!(whole.len().unwrap(), 1);
         assert_eq!(whole.get(0).unwrap(), h.programs());
-        assert!(StagingRanges::destination(h.weights(), h.programs()).is_err());
     }
     assert!(pieces > 2);
     println!("actual Native headers: {} staged weight Objects fit fragmented32GiB layout; no payload reads, upload, GPU or Ready claim",pieces);

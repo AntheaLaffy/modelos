@@ -2,6 +2,8 @@
 
 `Upload::new` consumes one original inherited Channel, borrowing each Body read's original RAM Object after its disk fence. `poll` uses the same private Space/MMU,
 CAB5 builder, GpuDevice and whole Step to initialize weights/rotary in VRAM.
+Native staging pieces already come from the header extent; their destination
+is the piece offset minus that extent offset.
 Source/destination PTE fences precede CE submission. Final SYS release and
 whole-Step identity precede `tensor_parts` or channel hand-back. Partial and
 unknown ownership is retained; no Drop frees or resets resources.

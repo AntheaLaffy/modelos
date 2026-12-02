@@ -70,21 +70,6 @@ impl StagingRanges {
             bytes: (self.whole.bytes - offset).min(self.chunk),
         })
     }
-    /// Position one fenced piece in its complete logical GPU target.
-    pub fn destination(whole: FileRange, piece: FileRange) -> Result<u64> {
-        let offset = piece
-            .offset
-            .checked_sub(whole.offset)
-            .ok_or(Error::Invalid)?;
-        if piece.bytes == 0
-            || offset
-                .checked_add(piece.bytes)
-                .is_none_or(|n| n > whole.bytes)
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(offset)
-    }
 }
 
 /// Bank identities are local to the selected Image, never physical addresses.
@@ -288,23 +273,21 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
     /// an existing disk/zero/DMA Op at that bank's owner-reserved offset. Gaps
     /// stay uninitialized, not implicitly zero or safe to read. The enclosing
     /// activation owns all reservations and waits for every real final fence.
-    pub fn load(&self, index: u32) -> ImageResult<ImageLoad> {
-        if index >= self.load_count() {
-            return Err(ImageError::Invalid);
-        }
-        let programs = self.directory.program_banks();
-        if index < programs {
+    pub fn iter(&self) -> impl Iterator<Item = ImageResult<ImageLoad>> + '_ {
+        let mut base = Ok(BANK_ALIGN);
+        (0..self.directory.program_banks()).map(move |index| {
             let bank = self.directory.bank(index)?;
-            return Ok(ImageLoad {
+            let destination_offset = base?;
+            base = destination_offset.checked_add(bank.bytes)
+                .and_then(|n| n.checked_add(BANK_GAP + BANK_ALIGN - 1))
+                .map(|n| n & !(BANK_ALIGN - 1)).ok_or(ImageError::Invalid);
+            Ok(ImageLoad {
                 bank: LoadBank::Program(index),
-                // Each program bank has its own page-aligned base, so it can
-                // be mapped in place at its alias VA.
-                destination_offset: program_base(self.directory, index)?,
+                destination_offset,
                 bytes: bank.bytes,
                 source: Self::read(self.programs, bank.source, bank.bytes)?,
-            });
-        }
-        self.data_loads().nth((index - programs) as usize).ok_or(ImageError::Invalid)?
+            })
+        }).chain(self.data_loads())
     }
 }
 
@@ -342,11 +325,12 @@ mod tests {
 
     #[test]
     fn a_piece_is_placed_by_its_offset_inside_the_whole() {
-        let whole = range(1000, 500);
-        assert_eq!(StagingRanges::destination(whole, range(1000, 500)).unwrap(), 0);
-        assert_eq!(StagingRanges::destination(whole, range(1200, 300)).unwrap(), 200);
-        for bad in [range(999, 10), range(1200, 301), range(1200, 0), range(u64::MAX, 2)] {
-            assert!(StagingRanges::destination(whole, bad).is_err());
+        let span = crate::gpu::page_tables::backing_geometry().span;
+        let whole = range(1000, span * 2 + 300);
+        let pieces = StagingRanges::new(NativePart::Weights, whole).unwrap();
+        for index in 0..pieces.len().unwrap() {
+            let piece = pieces.get(index).unwrap();
+            assert_eq!(piece.offset - whole.offset, index as u64 * span);
         }
     }
 
@@ -469,8 +453,9 @@ mod tests {
             );
             assert_eq!(loads.source(), source);
             assert_eq!(loads.sources().capacity(), source_capacity);
-            for index in 0..loads.load_count() {
-                let load = loads.load(index).unwrap();
+            for (index, load) in loads.iter().enumerate() {
+                let index = index as u32;
+                let load = load.unwrap();
                 assert!(load.bytes > 0);
                 assert!(load.destination_offset >= BANK_ALIGN);
                 match load.bank {
@@ -487,7 +472,7 @@ mod tests {
                     LoadBank::Control(_) => assert!(index >= programs + tensors),
                 }
             }
-            assert_eq!(loads.load(loads.load_count()).err(), Some(ImageError::Invalid));
+            assert_eq!(loads.iter().count(), loads.load_count() as usize);
         });
     }
 
@@ -519,8 +504,8 @@ mod tests {
             let ModelSource::Graph { initializer, .. } = source else { unreachable!() };
             let start = initializer.sector * 512;
             let (mut disk, mut logical, mut zero) = (0, 0, 0);
-            for index in directory.program_banks()..loads.load_count() {
-                let load = loads.load(index).unwrap();
+            for load in loads.iter().skip(directory.program_banks() as usize) {
+                let load = load.unwrap();
                 match load.source {
                     LoadSource::Zero => zero += 1,
                     LoadSource::Disk { device, range } => {

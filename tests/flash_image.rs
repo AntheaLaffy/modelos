@@ -196,8 +196,8 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
         let loads = ImageLoads::new(source, &directory, capacity, u64at(24))
             .map_err(|_| "invalid load plan")?;
         let mut counts = [0u32; 3];
-        for index in 0..loads.load_count() {
-            let load = loads.load(index).map_err(|_| "invalid load")?;
+        for load in loads.iter() {
+            let load = load.map_err(|_| "invalid load")?;
             counts[match load.bank {
                 LoadBank::Program(_) => 0,
                 LoadBank::Tensor(_) => 1,

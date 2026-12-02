@@ -1027,8 +1027,8 @@ impl Body {
         // Each arena's size is the furthest destination its class reaches.
         // The plan's destinations are the Image's own layout, so this is a
         // measurement of that layout, never a guessed capacity.
-        for index in 0..planned {
-            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| Error::Invalid)?;
+        for load in loads.iter() {
+            let load = load.map_err(|_| Error::Invalid)?;
             if let LoadSource::LogicalDisk { .. } = load.source {
                 self.weight += 1;
             }
@@ -1119,8 +1119,8 @@ impl Body {
         // inside a payload span's union (zero bytes uncovered by payload:
         // measured 0). So the payload read is what those bytes finally hold,
         // and applying zeros during this pass would erase them.
-        for index in 0..planned {
-            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| Error::Invalid)?;
+        for load in loads.iter() {
+            let load = load.map_err(|_| Error::Invalid)?;
             let (source, zero, weight) = match load.source {
                 LoadSource::Disk { range, .. } => (range, false, false),
                 // "Zero fill is an Op, never borrowed captured live memory":
