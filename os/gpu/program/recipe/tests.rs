@@ -181,7 +181,7 @@ fn a_stage_runs_its_true_launches_in_order_over_inputs_and_operands() {
     recipe
         .stage(b"go", 8, input, &[0x40], &mut |step| {
             seen.push(match step {
-                Step::Kernel { role, launch } => (role.to_vec(), launch.grid[0], 0, 0),
+                Step::Kernel { role, grid, .. } => (role.to_vec(), grid[0], 0, 0),
                 Step::Copy { source, destination, bytes } => (std::vec![], 0, source + destination, bytes),
             });
             Ok(())

@@ -102,9 +102,10 @@ impl<'a, 'b> Builder<'a, 'b> {
         let shape = [s.prog.k(rows.into()),one,one,s.prog.k(q.threads.into()),one,one,zero];
         self.leaf(s, when, "fp8_quant", &args, &[input, quant, scale], Some(shape), qp, Op::Fp8Quant);
         if rows == 1 {
-            let (program, g) = table.fp8_vector(columns, inner).unwrap();
-            let shape = [columns.div_ceil(g.output_tile),1,1,g.threads,1,1,g.shared].map(|x| s.prog.k(x.into()));
-            self.leaf(s, when, "fp8_gemv", &[], &[output,quant,weight,alpha], Some(shape), program, Op::Fp8Gemv);
+            let spec = table.select(Op::Fp8Gemv, |c| c[..2] == [columns, inner]).unwrap();
+            let (_, block, shared) = spec.launch_witness();
+            let shape = [columns.div_ceil(spec.constants()[2]),1,1,block[0],1,1,shared].map(|x| s.prog.k(x.into()));
+            self.leaf(s, when, "fp8_gemv", &[], &[output,quant,weight,alpha], Some(shape), spec.program, Op::Fp8Gemv);
         } else {
             let workspace = s.input("Fp8Workspace");
             // Nvjet consumes weight scale before input scale, XMMA the reverse.
@@ -141,7 +142,11 @@ impl<'a, 'b> Builder<'a, 'b> {
             let args = [1,2*vh,f.hidden,32,4].map(|x| s.prog.k(x.into()));
             self.leaf(s, always, "gemv128", &args, &[input,weight,output], None, table.unique(Op::GateVector).unwrap().program, Op::GateVector);
         } else {
-            let spec = table.gate_matrix(rows, 2*vh, f.hidden).unwrap();
+            let spec = (0..table.count()).map(|i| table.get(i).unwrap()).find(|s| {
+                let c = s.constants();
+                matches!(s.op, Op::GateMatrix | Op::GateTensor) && c[..2] == [2*vh, f.hidden]
+                    && (c[4] == rows || (c[4] == 0 && rows == 16 && s.op == Op::GateMatrix))
+            }).unwrap();
             let name = std::str::from_utf8(modelos_models::qwen3_5::gate::matrix_entry(&spec).unwrap()).unwrap();
             let split = if spec.op == Op::GateMatrix {s.prog.eqk(verification,0)} else {always};
             let splits = s.prog.k(spec.constants()[2].into()); let one = s.prog.k(1);
@@ -246,13 +251,14 @@ impl<'a, 'b> Builder<'a, 'b> {
         let f = self.schema.facts(); let (q,k) = (f.query_heads*f.head_dim,f.kv_heads*f.head_dim); let packed = 2*q+2*k;
         let (hidden,projection) = (s.input("Hidden"),s.input("Packed"));
         self.fp8(&mut s, rows, packed, f.hidden, MIX, hidden, projection);
-        let (program,r) = self.schema.compiled().unwrap().qk_rope().unwrap();
+        let spec = self.schema.compiled().unwrap().unique(Op::QkRopeGate).unwrap();
+        let (_, block, shared) = spec.launch_witness();
         let (key,value) = (s.prog.addk(projection,i64::from(q)*4),s.prog.addk(projection,i64::from(2*q+k)*2));
         let args = [packed,packed,q,k,q,self.schema.rotary_geometry().unwrap()[0],rows].map(|x| s.prog.k(x.into()));
         let a = ["Query","Key","Gate","query_norm","key_norm","rotary","positions","axis_map"].map(|n| s.input(n));
-        let shape = [rows,r.query_heads+r.kv_heads,1,r.threads,1,1,r.shared].map(|x| s.prog.k(x.into()));
+        let shape = [rows,spec.constants()[0]+spec.constants()[1],1,block[0],1,1,shared].map(|x| s.prog.k(x.into()));
         let always = s.prog.k(1);
-        self.leaf(&mut s, always, "rope_packed", &args, &[projection,key,a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7]], Some(shape), program, Op::QkRopeGate);
+        self.leaf(&mut s, always, "rope_packed", &args, &[projection,key,a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7]], Some(shape), spec.program, Op::QkRopeGate);
         let scales = ["key_scale","value_scale"].map(|n| s.input(n));
         let cache = ["key_cache","value_cache"].map(|n| s.input(n));
         self.attend(&mut s,rows,value,packed,scales,cache);

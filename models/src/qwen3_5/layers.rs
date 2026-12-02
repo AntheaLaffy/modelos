@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Native hybrid projection/GDN/MLP recipes over original entry serializers.
 //! Every mutable operand borrows caller-owned scratch/state through its fence.
+use modelos_core::gpu::program::Step;
 use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::Nvfp4,
     blockscaled,
-    commands::{emit, Command},
+    commands::emit,
     image::Template,
     quantization,
     workspace::{Buffer as B, Layout},
@@ -95,7 +96,7 @@ fn fp4_multiply(
     s: &Scratch<'_>,
     w: &Nvfp4<'_>,
     output: MappedRange<'_>,
-    sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
 ) -> Result<()> {
     let v = w.weight.view();
     let columns = v.shape[0] as u32;
@@ -124,7 +125,7 @@ pub fn fp4(
     w: &Nvfp4<'_>,
     input: MappedRange<'_>,
     output: MappedRange<'_>,
-    sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
 ) -> Result<()> {
     let columns = (w.weight.view().shape[1] * 2) as u32;
     if let Some((program, t)) = model.fp4_tma(s.rows(), columns)? {

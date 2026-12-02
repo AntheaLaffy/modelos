@@ -78,21 +78,6 @@ impl<'a> Table<'a> {
         };
         Ok((self.unique(op)?, tile))
     }
-    /// Gate programs retain their witnessed row shape and factory. A decode
-    /// WMMA entry is not a prefill substitute: its BF16 split partials differ.
-    pub fn gate_matrix(&self, rows: u32, columns: u32, inner: u32) -> Result<Spec> {
-        for i in 0..self.count {
-            let spec = self.get(i)?;
-            let c = spec.constants();
-            if matches!(spec.op, Op::GateMatrix | Op::GateTensor)
-                && c[..2] == [columns, inner]
-                && (c[4] == rows || (c[4] == 0 && rows == 16 && spec.op == Op::GateMatrix))
-            {
-                return Ok(spec);
-            }
-        }
-        Err(Error::Unsupported)
-    }
     pub fn gdn(&self, schema: &Schema<'_>) -> Result<([u32; 3], gdn::Specialization)> {
         let c = self.unique(Op::Convolution)?;
         let r = self.unique(Op::Recurrence)?;
@@ -204,20 +189,6 @@ impl<'a> Table<'a> {
             },
         ))
     }
-    pub fn fp8_vector(&self, columns: u32, inner: u32) -> Result<(u32, linear::Gemv)> {
-        let s = self.select(Op::Fp8Gemv, |c| c[..2] == [columns, inner])?;
-        let c = s.constants();
-        Ok((
-            s.program,
-            linear::Gemv {
-                inner,
-                columns,
-                output_tile: c[2],
-                threads: s.facts[3],
-                shared: s.facts[6],
-            },
-        ))
-    }
     pub fn norm(&self, kind: norm::Kind) -> Result<(u32, norm::Norm)> {
         let s = self.unique(match kind {
             norm::Kind::Rms => Op::RmsNorm,
@@ -232,21 +203,6 @@ impl<'a> Table<'a> {
                 threads: s.facts[3],
                 shared: s.facts[6],
                 epsilon_bits: c[2],
-            },
-        ))
-    }
-    pub fn qk_rope(&self) -> Result<(u32, transform::QkRope)> {
-        let s = self.unique(Op::QkRopeGate)?;
-        let c = s.constants();
-        Ok((
-            s.program,
-            transform::QkRope {
-                query_heads: c[0],
-                kv_heads: c[1],
-                head_dim: c[2],
-                rotary_dim: c[3],
-                threads: s.facts[3],
-                shared: s.facts[6],
             },
         ))
     }
@@ -356,26 +312,9 @@ mod tests {
     }
 
     #[test]
-    fn gate_matrix_matches_columns_inner_and_rows() {
-        // Constants: columns, inner, _, _, rows.
-        let data = table(&[
-            simple(Op::GateMatrix, 1, [100, 200, 0, 0, 0, 0, 0, 0, 0]),
-            simple(Op::GateTensor, 2, [100, 200, 0, 0, 32, 0, 0, 0, 0]),
-        ]);
-        let t = Table::parse(&data).unwrap();
-        // Rows 0 in the record stands for the 16-row decode kernel.
-        assert_eq!(t.gate_matrix(16, 100, 200).unwrap().program, 1);
-        assert_eq!(t.gate_matrix(32, 100, 200).unwrap().program, 2);
-        assert!(matches!(t.gate_matrix(8, 100, 200), Err(Error::Unsupported)));
-        assert!(matches!(t.gate_matrix(32, 100, 201), Err(Error::Unsupported)));
-    }
-
-    #[test]
     fn leaf_builders_read_their_constants_and_resources() {
         let data = table(&[
             simple(Op::RmsNorm, 5, [1024, 2, 77, 0, 0, 0, 0, 0, 0]),
-            simple(Op::Fp8Gemv, 6, [8, 16, 4, 0, 0, 0, 0, 0, 0]),
-            simple(Op::QkRopeGate, 7, [1, 2, 3, 4, 0, 0, 0, 0, 0]),
             simple(Op::SigmoidGate, 8, [5, 6, 7, 0, 0, 0, 0, 0, 0]),
         ]);
         let t = Table::parse(&data).unwrap();
@@ -386,19 +325,6 @@ mod tests {
             (1024, 2, 4, 7, 77)
         );
         assert!(matches!(t.norm(Kind::Residual), Err(Error::Unsupported)));
-        let (program, gemv) = t.fp8_vector(8, 16).unwrap();
-        assert_eq!(program, 6);
-        assert_eq!(
-            (gemv.columns, gemv.inner, gemv.output_tile, gemv.threads, gemv.shared),
-            (8, 16, 4, 4, 7)
-        );
-        assert!(t.fp8_vector(8, 17).is_err());
-        let (program, rope) = t.qk_rope().unwrap();
-        assert_eq!(program, 7);
-        assert_eq!(
-            (rope.query_heads, rope.kv_heads, rope.head_dim, rope.rotary_dim, rope.threads, rope.shared),
-            (1, 2, 3, 4, 4, 7)
-        );
         let (program, gate) = t.sigmoid_gate().unwrap();
         assert_eq!(program, 8);
         assert_eq!((gate.hidden, gate.head_dim, gate.tile, gate.threads), (5, 6, 7, 4));

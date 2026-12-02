@@ -3,10 +3,11 @@
 //! The sole owner stages tables from real KV reservations/row leases, retains
 //! every operand and publishes the Request Version only after Step completion.
 //! Runtime order comes from `arch` through the OS composer.
+use modelos_core::gpu::program::Step;
 use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::{Layer, Mixing},
-    commands::{emit, Command},
+    commands::emit,
     gate::record,
     layers::{self, Scratch},
     norm, plan, prompt, prompt_tables, sampling, state, tensor,
@@ -87,7 +88,7 @@ impl Wave<'_, '_> {
         &self,
         s: &Scratch<'_>,
         hidden: MappedRange<'_>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
         let f = m.schema().facts();
@@ -126,7 +127,7 @@ impl Wave<'_, '_> {
     fn prelude(
         &self,
         residual: MappedRange<'_>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
@@ -160,7 +161,7 @@ impl Wave<'_, '_> {
         &self,
         i: u32,
         [residual, hidden]: [MappedRange<'_>; 2],
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
@@ -185,7 +186,7 @@ impl Wave<'_, '_> {
         &self,
         i: u32,
         prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
@@ -231,7 +232,7 @@ impl Wave<'_, '_> {
         }
         Ok(())
     }
-    fn recipe_stage(&self, name: &[u8], layer: u32, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
+    fn recipe_stage(&self, name: &[u8], layer: u32, sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
         let l = &self.layers[layer as usize];
         let input = |name: &[u8]| -> Result<i64> {
             if let Some(b) = B::ALL.into_iter().find(|b| b.name().as_bytes() == name) {
@@ -330,7 +331,7 @@ impl Wave<'_, '_> {
         &self,
         [residual, hidden]: [MappedRange<'_>; 2],
         target: Option<MappedRange<'_>>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
@@ -351,7 +352,7 @@ impl Wave<'_, '_> {
             // vLLM passes the target's final normalized hidden rows to its
             // MTP proposer. Keep every live row before the shared scratch is
             // reused for prompt KV priming and the two draft passes.
-            sink(Command::Copy {
+            sink(Step::Copy {
                 source: hidden.address(),
                 destination: target_rows.address(),
                 bytes: ((self.inputs.summary.rows * m.schema().facts().hidden) * 2),
@@ -371,7 +372,7 @@ impl Wave<'_, '_> {
                         row + request.tokens - 1
                     };
                     let target = self.state_layout.mtp_hidden(self.state, lease, column)?;
-                    sink(Command::Copy {
+                    sink(Step::Copy {
                         source: target_rows.address()
                             + source_row as u64 * self.state_layout.hidden_row_bytes(),
                         destination: target.address(),
@@ -392,7 +393,7 @@ impl Wave<'_, '_> {
         op: &str,
         layer: u32,
         o: &[Resolved],
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let s = &self.scratch;
         let v = |i: usize| s.at(o.get(i).ok_or(Error::Invalid)?);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! The sole published hybrid Image, or explicit retained producer metadata.
+use modelos_core::gpu::program::Step;
 use modelos_core::image::NativeHeader;
 use std::{
     fs::File,
@@ -101,21 +102,20 @@ pub fn walk_mask(
 pub fn walk(
     wave: &modelos_models::qwen3_5::forward::Wave<'_, '_>,
     sample: bool,
-    mut sink: impl FnMut(modelos_models::qwen3_5::commands::Command<'_>) -> modelos_core::gpu::Result<()>,
+    mut sink: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, modelos_models::qwen3_5::Op)>) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
     let layout = wave.scratch.layout();
     let mask = modelos_models::qwen::arch::mask(layout.is_prompt(), wave.model.schema().mtp().unwrap().is_some(), sample);
     let mut bytes = Vec::new();
     let result = walk_mask(wave, mask, |op, layer, o| wave.lower(op, layer, o, &mut |command| {
-        use modelos_models::qwen3_5::commands::Command;
         match &command {
-            Command::Copy { source, destination, bytes: count } => {
+            Step::Copy { source, destination, bytes: count } => {
                 bytes.push(0); bytes.extend(source.to_le_bytes()); bytes.extend(destination.to_le_bytes()); bytes.extend(count.to_le_bytes());
             }
-            Command::Kernel(k) => {
-                bytes.push(1); bytes.extend(k.program.to_le_bytes()); bytes.extend((k.op as u32).to_le_bytes());
-                bytes.extend((k.parameters.len() as u32).to_le_bytes()); bytes.extend(k.parameters);
-                for x in k.grid.into_iter().chain(k.block).chain([k.shared]) { bytes.extend(x.to_le_bytes()); }
+            Step::Kernel { role: (program, op), parameters, grid, block, shared } => {
+                bytes.push(1); bytes.extend(program.to_le_bytes()); bytes.extend((*op as u32).to_le_bytes());
+                bytes.extend((parameters.len() as u32).to_le_bytes()); bytes.extend_from_slice(parameters);
+                for x in grid.into_iter().chain(block).chain([shared]) { bytes.extend(x.to_le_bytes()); }
             }
         }
         sink(command)

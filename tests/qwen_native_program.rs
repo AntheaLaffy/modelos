@@ -554,14 +554,14 @@ fn actual_image_projection(
     let mut kernels = 0;
     let mut sink = |op: Step<'_>| {
         match op {
-            Step::Kernel { role, launch } => {
+            Step::Kernel { role, parameters, grid, block, shared } => {
                 kernels += 1;
                 let entry = entries
                     .iter()
                     .find(|e| e.source().role == role)
                     .unwrap();
                 assert_eq!(
-                    launch.bytes,
+                    parameters.len(),
                     entry.resources().parameter_bytes as usize,
                     "actual {} argument ABI",
                     String::from_utf8_lossy(role)
@@ -1338,11 +1338,11 @@ fn dense_recipe_operations_match_the_original_launch_stream() {
                         bytes.extend(source.to_le_bytes()); bytes.extend(destination.to_le_bytes());
                         bytes.extend(count.to_le_bytes());
                     }
-                    Step::Kernel { role, launch } => {
+                    Step::Kernel { role, parameters, grid, block, shared } => {
                         bytes.push(1); bytes.extend((role.len() as u32).to_le_bytes());
-                        bytes.extend(role); bytes.extend((launch.bytes as u32).to_le_bytes());
-                        bytes.extend(&launch.parameters[..launch.bytes]);
-                        for x in launch.grid.into_iter().chain(launch.block).chain([launch.shared]) { bytes.extend(x.to_le_bytes()); }
+                        bytes.extend(role); bytes.extend((parameters.len() as u32).to_le_bytes());
+                        bytes.extend(parameters);
+                        for x in grid.into_iter().chain(block).chain([shared]) { bytes.extend(x.to_le_bytes()); }
                     }
                 }
                 Ok(())

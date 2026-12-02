@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Real Memory reservations/Versions and MMU mappings; hardware is emulated.
+use modelos_core::gpu::program::Step;
 use modelos_models::qwen::binding::Model;
 use modelos_core::memory::state::KvDemand;
 use modelos_core::{
@@ -86,7 +87,7 @@ fn sixteen_contexts_and_fixed_gdn_prefix_use_all_original_layer_kinds() {
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW; run with --include-ignored"]
 fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes() {
-    use modelos_models::qwen3_5::{commands::Command, image::Layer};
+    use modelos_models::qwen3_5::{image::Layer};
     let (p, d, s) = input();
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
     let h = NativeHeader::parse(&p, bytes).unwrap();
@@ -131,7 +132,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
         let mut copies = 0;
         layout
             .initialize_rows(&schema, &rows, state, zeros, |command| {
-                let Command::Copy {
+                let Step::Copy {
                     source,
                     destination,
                     bytes: n,
@@ -196,7 +197,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW to MTP; real MMU geometry, emulated fences"]
 fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_rows() {
-    use modelos_models::qwen3_5::{commands::Command, image::Layer};
+    use modelos_models::qwen3_5::{image::Layer};
     let (p, d, s) = input();
     let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
@@ -287,7 +288,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     let mut bytes = 0;
     small
         .initialize_rows(&schema, &[0, 15], range, zeros, |c| {
-            let Command::Copy {
+            let Step::Copy {
                 source,
                 destination,
                 bytes: n,
@@ -325,7 +326,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
 fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together() {
-    use modelos_models::qwen3_5::{commands::Command, Op};
+    use modelos_models::qwen3_5::{Op};
     use modelos_core::image::NativeBinding;
     let (p, d, s) = hybrid_input::input();
     let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
@@ -342,10 +343,10 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
     for keep in 1..=3 {
         let mut selected = Vec::new();
         model.promote_mtp(layout, state, 2, columns, |command| {
-            let Command::Kernel(k) = command else { panic!("original indexed copy") };
-            assert_eq!(k.op, Op::Embedding);
-            let wide = |at| u64::from_le_bytes(k.parameters[at..at + 8].try_into().unwrap());
-            let word = |at| u32::from_le_bytes(k.parameters[at..at + 4].try_into().unwrap());
+            let Step::Kernel { role: (_, op), parameters, .. } = command else { panic!("original indexed copy") };
+            assert_eq!(op, Op::Embedding);
+            let wide = |at| u64::from_le_bytes(parameters[at..at + 8].try_into().unwrap());
+            let word = |at| u32::from_le_bytes(parameters[at..at + 4].try_into().unwrap());
             let column = if wide(432) == columns[0].address() { keep - 1 } else {
                 assert_eq!(wide(432), columns[1].address());
                 layout.recurrent_slot(2, keep - 1)

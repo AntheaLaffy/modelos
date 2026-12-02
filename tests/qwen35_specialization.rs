@@ -52,13 +52,11 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
         (128, Op::GateMatrix, 8, 1),
         (2048, Op::GateTensor, 5, 0),
     ] {
-        let gate = t.gate_matrix(rows, 96, 5120).unwrap();
+        let gate = t.select(op, |c| c[..2] == [96, 5120] && c[4] == if rows == 16 { 0 } else { rows }).unwrap();
         let c = gate.constants();
         assert_eq!((gate.op, c[2], c[5]), (op, splits, factory));
         assert!(rows == 16 || c[4] == rows);
     }
-    assert!(t.gate_matrix(64, 96, 5120).is_err());
-    assert!(t.gate_matrix(128, 192, 5120).is_err());
     let (programs, g) = t.gdn(&schema).unwrap();
     assert_eq!(programs, [12, 13, 14]);
     let actual = [
@@ -82,13 +80,9 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
         [16, 48, 128, 128, 4, 19, 256, 32, 256, 32, 32, 128, 1035273459, 897988541]
     );
     for (n, k, tile) in [(16384, 5120, 32), (5120, 6144, 8), (14336, 5120, 32)] {
-        let (_, v) = t.fp8_vector(n, k).unwrap();
-        assert_eq!(
-            (v.inner, v.columns, v.output_tile, v.threads),
-            (k, n, tile, 256)
-        );
+        let v = t.select(Op::Fp8Gemv, |c| c[..2] == [n, k]).unwrap();
+        assert_eq!((v.constants()[2], v.launch_witness().1[0]), (tile, 256));
     }
-    assert!(t.fp8_vector(5120, 5120).is_err());
     let (program, q) = t.fp8_quant(6144, 6144).unwrap();
     assert_eq!(program, 0);
     assert_eq!(
@@ -108,18 +102,9 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
             (5120, 2, 128, shared, 1e-6f32.to_bits())
         );
     }
-    let (_, qk) = t.qk_rope().unwrap();
-    assert_eq!(
-        (
-            qk.query_heads,
-            qk.kv_heads,
-            qk.head_dim,
-            qk.rotary_dim,
-            qk.threads,
-            qk.shared
-        ),
-        (24, 4, 256, 64, 128, 16)
-    );
+    let qk = t.unique(Op::QkRopeGate).unwrap();
+    assert_eq!(&qk.constants()[..4], &[24, 4, 256, 64]);
+    assert_eq!((qk.launch_witness().1[0], qk.launch_witness().2), (128, 16));
     let (_, sigmoid) = t.sigmoid_gate().unwrap();
     assert_eq!(
         (sigmoid.hidden, sigmoid.head_dim, sigmoid.tile),

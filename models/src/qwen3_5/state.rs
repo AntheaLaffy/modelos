@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid state geometry over the one Memory KV Object and Request Version.
 //! No allocation, row-slot assignment, transfer, publication or runtime loop.
+use modelos_core::gpu::program::Step;
 use crate::qwen::binding::{Model, Hybrid};
 use super::image::{Layer, Schema};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -42,9 +43,8 @@ impl Layout {
         rows: &[u32],
         state: MappedRange<'_>,
         zeros: MappedRange<'_>,
-        mut emit: impl FnMut(super::commands::Command<'_>) -> Result<()>,
+        mut emit: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, super::Op)>) -> Result<()>,
     ) -> Result<()> {
-        use super::commands::Command;
         if rows.is_empty() {
             return Ok(());
         }
@@ -69,14 +69,14 @@ impl Layout {
                         let destination = bank.address() + start as u64 * cell;
                         let bytes = (end - start) as u64 * cell;
                         let mut cleared = bytes.min(zeros.bytes()).min(u32::MAX as u64);
-                        emit(Command::Copy {
+                        emit(Step::Copy {
                             source: zeros.address(),
                             destination,
                             bytes: cleared as u32,
                         })?;
                         while cleared < bytes {
                             let next = cleared.min(bytes - cleared).min(u32::MAX as u64);
-                            emit(Command::Copy {
+                            emit(Step::Copy {
                                 source: destination,
                                 destination: destination + cleared,
                                 bytes: next as u32,
@@ -286,7 +286,7 @@ impl Model<'_, Hybrid<'_>> {
         state: MappedRange<'_>,
         lease: u32,
         indices: [MappedRange<'_>; 2],
-        mut sink: impl FnMut(super::commands::Command<'_>) -> Result<()>,
+        mut sink: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, super::Op)>) -> Result<()>,
     ) -> Result<()> {
         let spec = self.compiled()?.unique(super::Op::Embedding)?;
         let recipe = self.schema().recipe()?;

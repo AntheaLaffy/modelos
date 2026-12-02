@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! BF16 projections through the Image's recipe frames of the original cuBLAS
 //! entries. A recipe entry is named for its program; callers pick the program.
-use super::{commands::Command, Op};
+use modelos_core::gpu::program::Step;
+use super::Op;
 use modelos_core::gpu::{program::{Launch, Recipe}, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 pub struct Projection {
@@ -17,16 +18,15 @@ pub(super) fn record(
     program: u32,
     op: Op,
     l: &Launch,
-    sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
 ) -> Result<()> {
-    sink(Command::Kernel(super::commands::Kernel {
-        program,
-        op,
+    sink(Step::Kernel {
+        role: (program, op),
         parameters: &l.parameters[..l.bytes],
         grid: l.grid,
         block: l.block,
         shared: l.shared,
-    }))
+    })
 }
 /// One launch of the Image's frame `entry` over the operands' addresses, with
 /// the specialization's grid, block and shared size.
@@ -53,10 +53,8 @@ pub(super) fn frame_at<const N: usize>(
     addresses: &[u64],
     (grid, block, shared): ([u32; 3], [u32; 3], u32),
 ) -> Result<super::Invocation<N, Op>> {
-    let l = recipe.launch(recipe.entry(entry)?, args, addresses)?;
-    let mut data = [0; N];
-    data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
-    Ok(super::Invocation { op, data, used: l.bytes, grid, block, shared })
+    let l = recipe.launch_frame::<N>(recipe.entry(entry)?, args, addresses)?;
+    Ok(super::Invocation { op, data: l.parameters, used: l.bytes, grid, block, shared })
 }
 impl Projection {
     fn launch(&self, recipe: &Recipe<'_>, entry: &[u8], rows: u32, splits: u32, last: u64, addresses: &[u64]) -> Result<Launch> {
@@ -68,7 +66,7 @@ impl Projection {
         recipe: &Recipe<'_>,
         program: u32,
         b: Buffers<'_>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let args = [1, self.columns.into(), self.inner.into(), 32, 4];
         let addresses = [b.input.address(), b.weight.address(), b.output.address()];
@@ -83,7 +81,7 @@ impl Projection {
         entry: &[u8],
         program: u32,
         b: Buffers<'_>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let (input, weight, output) = (b.input.address(), b.weight.address(), b.output.address());
         let l = self.launch(recipe, entry, rows, 1, 0, &[input, weight, output, output])?;
@@ -102,7 +100,7 @@ impl Projection {
         programs: [u32; 2],
         b: Buffers<'_>,
         workspace: MappedRange<'_>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let (input, weight, output) = (b.input.address(), b.weight.address(), b.output.address());
         let multiply = self.launch(recipe, entry, rows, splits, 0, &[input, weight, output, workspace.address()])?;
@@ -123,7 +121,7 @@ impl Projection {
         program: u32,
         b: Buffers<'_>,
         semaphore: MappedRange<'_>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let (input, weight, output) = (b.input.address(), b.weight.address(), b.output.address());
         let l = self.launch(recipe, entry, rows, splits, semaphore.address(), &[input, weight, output, output])?;
@@ -142,7 +140,7 @@ impl Projection {
         b: Buffers<'_>,
         workspace: MappedRange<'_>,
         reduction: u32,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let entry = matrix_entry(&spec)?;
         self.split(recipe, rows, spec.constants()[2], (spec.op, entry), 16, [spec.program, reduction], b, workspace, sink)

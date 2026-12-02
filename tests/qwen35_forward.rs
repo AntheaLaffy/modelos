@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Full original-entry recipe with real MMU Object owners, emulated data.
+use modelos_core::gpu::program::Step;
 use modelos_models::qwen::binding::Model;
 use modelos_core::{
     image::{MappedPart, NativeBinding, NativeHeader},
     memory::state::transfer::MappedRange,
 };
 use modelos_models::qwen3_5::{
-    commands::Command,
     forward::{Inputs, Round, Tables, Wave},
     layers::Scratch,
     plan, sampling, state,
@@ -312,10 +312,10 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         let mut kernels = 0;
         hybrid_input::walk(&wave, true, |command| {
             if let Some(sequence) = sequence.as_mut() {
-                command.record(directory, registry, sequence)?;
+                modelos_models::qwen3_5::commands::record(&command, directory, registry, sequence)?;
             }
             match command {
-                Command::Copy {
+                Step::Copy {
                     source,
                     destination,
                     bytes,
@@ -323,26 +323,26 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                     copies.push((source, destination, bytes));
                     last_copy = true;
                 }
-                Command::Kernel(k) => {
+                Step::Kernel { role: (program, op), parameters, .. } => {
                     kernels += 1;
-                    *counts.entry(format!("{:?}", k.op)).or_default() += 1;
-                    assert!(!directory.program(k.program).unwrap().function_only);
-                    if matches!(k.op, Op::Fp8Gemm | Op::ArgMax) {
+                    *counts.entry(format!("{:?}", op)).or_default() += 1;
+                    assert!(!directory.program(program).unwrap().function_only);
+                    if matches!(op, Op::Fp8Gemm | Op::ArgMax) {
                         assert!(
                             last_copy,
                             "Workspace reset precedes the original dependent entry"
                         );
                     }
-                    if k.op == Op::ArgMax {
-                        assert_eq!(k.parameters.len(), 1064);
+                    if op == Op::ArgMax {
+                        assert_eq!(parameters.len(), 1064);
                         assert_eq!(
-                            u64::from_le_bytes(k.parameters[1008..1016].try_into().unwrap()),
+                            u64::from_le_bytes(parameters[1008..1016].try_into().unwrap()),
                             wave.scratch.get(B::Tokens).unwrap().address()
                         );
                     }
-                    if verify && k.op == Op::GateMatrix {
+                    if verify && op == Op::GateMatrix {
                         assert_eq!(
-                            u32::from_le_bytes(k.parameters[32..36].try_into().unwrap()),
+                            u32::from_le_bytes(parameters[32..36].try_into().unwrap()),
                             1,
                             "verification retains FP32 gate accumulation until the final BF16 store"
                         );
@@ -354,8 +354,8 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         })
         .unwrap();
         hybrid_input::walk(&wave, false, |command| {
-            if let Command::Kernel(k) = command {
-                assert!(!matches!(k.op, Op::ArgMax | Op::LogitsFloat32));
+            if let Step::Kernel { role: (_, op), .. } = command {
+                assert!(!matches!(op, Op::ArgMax | Op::LogitsFloat32));
             }
             Ok(())
         }).unwrap();
@@ -394,17 +394,17 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             let mut attention_requests = Vec::new();
             let mut raw_draft = Vec::new();
             let mut digest = 0xcbf29ce484222325u64;
-            let mut sink = |command: Command<'_>| {
+            let mut sink = |command: Step<'_, (u32, Op)>| {
                 raw_draft.extend(command_bytes(&command));
                 digest = fnv(digest, &command_bytes(&command));
-                if let Command::Kernel(k) = command {
+                if let Step::Kernel { role: (_, op), parameters, .. } = command {
                     assert!(!matches!(
-                        k.op,
+                        op,
                         Op::PagedAttention | Op::Recurrence | Op::Convolution
                     ));
-                    if k.op == Op::PrefillAttention {
+                    if op == Op::PrefillAttention {
                         attention_requests
-                            .push(u32::from_le_bytes(k.parameters[36..40].try_into().unwrap()));
+                            .push(u32::from_le_bytes(parameters[36..40].try_into().unwrap()));
                     }
                 }
                 Ok(())
@@ -596,12 +596,12 @@ fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
     }
     h
 }
-fn command_bytes(command: &Command<'_>) -> Vec<u8> {
+fn command_bytes(command: &Step<'_, (u32, Op)>) -> Vec<u8> {
     match command {
-        Command::Copy { source, destination, bytes } => format!("copy {source} {destination} {bytes}").into_bytes(),
-        Command::Kernel(k) => {
-            let mut v = format!("kernel {:?} {:?}", k.op, k.program).into_bytes();
-            v.extend_from_slice(&k.parameters);
+        Step::Copy { source, destination, bytes } => format!("copy {source} {destination} {bytes}").into_bytes(),
+        Step::Kernel { role: (program, op), parameters, .. } => {
+            let mut v = format!("kernel {:?} {:?}", op, program).into_bytes();
+            v.extend_from_slice(&parameters);
             v
         }
     }

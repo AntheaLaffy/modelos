@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Parallel GDN layer recipe, lowered to the SAME common native recorder.
 //! No allocation, scheduling, state ownership, upload or execution loop.
+use modelos_core::gpu::program::Step;
 use crate::qwen::binding::{Model, Hybrid};
 use super::{
+    Op,
     binding::GatedDelta,
-    commands::Command,
     layers::Scratch,
     prefill::Shape,
     workspace::Buffer as B,
@@ -32,20 +33,20 @@ pub(super) fn clear(
     destination: u64,
     bytes: u64,
     zeros: MappedRange<'_>,
-    sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
 ) -> Result<()> {
     if bytes == 0 {
         return Ok(());
     }
     let mut cleared = bytes.min(zeros.bytes()).min(u32::MAX as u64);
-    sink(Command::Copy {
+    sink(Step::Copy {
         source: zeros.address(),
         destination,
         bytes: cleared as u32,
     })?;
     while cleared < bytes {
         let n = cleared.min(bytes - cleared).min(u32::MAX as u64);
-        sink(Command::Copy {
+        sink(Step::Copy {
             source: destination,
             destination: destination + cleared,
             bytes: n as u32,
@@ -62,7 +63,7 @@ pub fn gather_head(
     model: &Model<'_, Hybrid<'_>>,
     scratch: &Scratch<'_>,
     tails: impl ExactSizeIterator<Item = u32>,
-    sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
 ) -> Result<()> {
     let layout = scratch.layout();
     let sequences = tails.len() as u64;
@@ -70,7 +71,7 @@ pub fn gather_head(
     let source = scratch.get(B::Hidden)?;
     let target = scratch.get(B::HeadHidden)?;
     for (i, tail) in tails.enumerate() {
-        sink(Command::Copy {
+        sink(Step::Copy {
             source: source.address() + u64::from(tail) * row,
             destination: target.address() + i as u64 * row,
             bytes: row as u32,
@@ -86,7 +87,7 @@ pub fn gather_head(
 impl Gdn<'_, '_> {
     /// The publisher lowered the original parallel GDN calls and clears into
     /// the Image stage. These inputs are this round's retained views and plan.
-    pub fn build(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
+    pub fn build(&self, sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
         let w = self.weights;
         let input = |name: &[u8]| -> Result<i64> {
             if let Some(b) = B::ALL.into_iter().find(|b| b.name().as_bytes() == name) {

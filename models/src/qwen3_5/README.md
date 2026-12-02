@@ -181,7 +181,7 @@ the original Torch ArgMax. It borrows caller-retained ids/positions, exclusive
 GDN row indices and attention tables staged from the same KV reservations.
 The owner initializes immutable zeros and fresh state cells through actual
 data fences. Every build refusal discards the complete staged DAG.
-`commands::Command::record` lowers to the common Sequence using the actual
+`commands::record` lowers to the common Sequence using the actual
 uploaded Image registry; this is a recipe, without a queue or runtime loop.
 Full-attention MLPs retain the source's BF16 activation materialization; GDN
 MLPs use the original fused SiLU quantizer. Native snapshots use the existing
@@ -443,3 +443,10 @@ COPY channel. Device IDs and accepted columns are admitted at retirement.
 
 The shared `qwen` module owns binding, architecture shape tables and checkpoint
 encoding for both families. Hybrid schema and tensor semantics stay here.
+
+Hybrid lowering uses the common recipe `Step` for kernels and COPYs. Its role
+carries the program index and operation tag to the registry lookup; there is
+no model-private command container. Leaf serializers evaluate directly into
+their ABI-sized parameter arrays, which move into the existing Invocation.
+Image-time specialization selection reads the table records directly instead
+of constructing unused runtime query objects.

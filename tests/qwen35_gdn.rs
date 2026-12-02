@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Source ABI, real Mapping views and original metadata; no GPU arithmetic.
+use modelos_core::gpu::program::Step;
 use modelos_core::gpu::{Cubin, Error};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::program::Recipe;
@@ -277,7 +278,6 @@ fn original_mtp_verification_uses_fresh_parameters_and_owned_temporal_state() {
 #[test]
 fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overwrite() {
     use modelos_models::qwen3_5::{
-        commands::Command,
         forward::Request,
         gdn::{ConvolutionBuffers, Mtp, MtpBias, MtpBuffers, MtpVerification},
     };
@@ -379,12 +379,12 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     verification
         .build(&Recipe::parse(&bytes).unwrap(), |c| {
             events.push(match c {
-                Command::Copy {
+                Step::Copy {
                     source,
                     destination,
                     bytes,
                 } => Event::Copy(source, destination, bytes),
-                Command::Kernel(k) => Event::Kernel(k.program, k.grid, k.parameters.to_vec()),
+                Step::Kernel { role: (program, _), parameters, grid, .. } => Event::Kernel(program, grid, parameters.to_vec()),
             });
             Ok(())
         })
@@ -474,8 +474,8 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     MtpVerification { requests: &fresh, ..verification }
         .build(&Recipe::parse(&bytes).unwrap(), |c| {
             fresh_events.push(match c {
-                Command::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),
-                Command::Kernel(k) => Event::Kernel(k.program, k.grid, k.parameters.to_vec()),
+                Step::Copy { source, destination, bytes } => Event::Copy(source, destination, bytes),
+                Step::Kernel { role: (program, _), parameters, grid, .. } => Event::Kernel(program, grid, parameters.to_vec()),
             });
             Ok(())
         })

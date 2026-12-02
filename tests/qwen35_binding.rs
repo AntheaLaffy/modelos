@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Original Image weights over real ObjectMemory/MMU mappings, emulated fences.
+use modelos_core::gpu::program::Step;
 use modelos_models::qwen::binding::Model;
 use modelos_core::image::{MappedPart, NativeBinding, NativeHeader};
 use modelos_models::qwen3_5::{
@@ -325,7 +326,7 @@ fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout()
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW and MODELOS_MTP_LINEARS to original production inputs"]
 fn image_mtp_recipes_reconstruct_all_original_projection_calls() {
-    use modelos_models::qwen3_5::{commands::Command, gate::Buffers, mtp::Weight};
+    use modelos_models::qwen3_5::{gate::Buffers, mtp::Weight};
 
     fn word(p: &mut &[u8]) -> u32 {
         let v = u32::from_le_bytes(p[..4].try_into().unwrap());
@@ -386,8 +387,8 @@ fn image_mtp_recipes_reconstruct_all_original_projection_calls() {
                 if n == 5 { v[4] } else { zeros },
                 zeros,
                 &mut |c| {
-                    if let Command::Kernel(k) = c {
-                        calls.push((k.grid, k.block, k.shared, k.parameters.to_vec()));
+                    if let Step::Kernel { parameters, grid, block, shared, .. } = c {
+                        calls.push((grid, block, shared, parameters.to_vec()));
                     }
                     Ok(())
                 },

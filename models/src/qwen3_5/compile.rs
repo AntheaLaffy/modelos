@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid recipes produce the same retained native Program/Submission/Step.
 //! No channel, queue, Memory owner, execution loop or GPU kernel is added.
+use modelos_core::gpu::program::Step;
 use crate::qwen::arch;
 use crate::qwen::binding::{Model, Hybrid};
-use super::{commands::Command, forward::{Round, Wave}, workspace::Buffer};
+use super::{Op, forward::{Round, Wave}, workspace::Buffer};
 use crate::qwen3::program::InputUpload;
 use core::mem::MaybeUninit;
 use modelos_core::{
@@ -134,8 +135,8 @@ impl<'image> Model<'image, Hybrid<'image>> {
         };
         let patch_state = !copies.is_empty() && wave.inputs.verification.is_some();
         let mut state_copies = 0;
-        let mut record = |sequence: &mut Sequence<'s>, command: Command<'_>, state: bool| -> Result<()> {
-            let history = if let Command::Copy { source, .. } = command {
+        let mut record = |sequence: &mut Sequence<'s>, command: Step<'_, (u32, Op)>, state: bool| -> Result<()> {
+            let history = if let Step::Copy { source, .. } = command {
                 histories.is_some_and(|range| range.address() <= source && source - range.address() < range.bytes())
             } else {
                 false
@@ -143,7 +144,7 @@ impl<'image> Model<'image, Hybrid<'image>> {
             // A hidden-only target ends in COPY. Its H must come from the
             // final transfer, not from the earlier final-normalization QMD.
             let copied = if history && copy_count == history_count && tail.is_some() {
-                let Command::Copy {
+                let Step::Copy {
                     source,
                     destination,
                     bytes,
@@ -153,7 +154,7 @@ impl<'image> Model<'image, Hybrid<'image>> {
                 };
                 Some(sequence.copy(source, destination, bytes, tail)?)
             } else {
-                command.record(*self.binding.directory(), registry, sequence)?
+                super::commands::record(&command, *self.binding.directory(), registry, sequence)?
             };
             if history {
                 copies
@@ -161,7 +162,7 @@ impl<'image> Model<'image, Hybrid<'image>> {
                     .ok_or(Error::Bounds)?
                     .write(copied.ok_or(Error::Invalid)?);
                 copy_count += 1;
-            } else if state && matches!(command, Command::Copy { source, destination, .. }
+            } else if state && matches!(command, Step::Copy { source, destination, .. }
                 if [source, destination].into_iter().all(|address|
                     address >= wave.state.address() && address - wave.state.address() < wave.state.bytes())) {
                 if let Some(port) = copied {
@@ -169,8 +170,8 @@ impl<'image> Model<'image, Hybrid<'image>> {
                     state_copies += 1;
                 }
             }
-            if let Command::Kernel(kernel) = command {
-                if retained && kernel.op == super::Op::ArgMax {
+            if let Step::Kernel { role: (_, op), .. } = command {
+                if retained && op == super::Op::ArgMax {
                     sequence.readback_argument(
                         crate::qwen3::native::model::ARGMAX_OUTPUT_OFFSET,
                         readback,

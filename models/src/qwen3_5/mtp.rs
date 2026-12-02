@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Original MTP weight/program bindings in the same model-owned Image schema.
 //! No allocation, state lease, queue, execution loop or Version publication.
+use modelos_core::gpu::program::Step;
 use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::Tensor,
-    commands::Command,
     gate,
     image::{wide, word, Schema},
     Op,
@@ -200,7 +200,7 @@ impl Projection {
         workspace: MappedRange<'_>,
         semaphores: MappedRange<'_>,
         zeros: MappedRange<'_>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
     ) -> Result<()> {
         let p = gate::Projection {
             columns: self.columns,

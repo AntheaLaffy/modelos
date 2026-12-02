@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
+use modelos_core::gpu::program::Step;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::{
-    commands::Command,
-    gate::{Buffers, Projection},
+        gate::{Buffers, Projection},
     Op,
 };
 #[path = "../tools/arch/recipe.rs"]
@@ -29,10 +29,10 @@ fn buffers<'a>(v: &[MappedRange<'a>]) -> Buffers<'a> {
     }
 }
 type Call = (Vec<u8>, [u32; 3], [u32; 3], u32);
-fn sink(out: &mut Vec<Call>) -> impl FnMut(Command<'_>) -> modelos_core::gpu::Result<()> + '_ {
+fn sink(out: &mut Vec<Call>) -> impl FnMut(Step<'_, (u32, Op)>) -> modelos_core::gpu::Result<()> + '_ {
     |command| {
-        let Command::Kernel(k) = command else { panic!("a projection records kernels only") };
-        out.push((k.parameters.to_vec(), k.grid, k.block, k.shared));
+        let Step::Kernel { parameters, grid, block, shared, .. } = command else { panic!("a projection records kernels only") };
+        out.push((parameters.to_vec(), grid, block, shared));
         Ok(())
     }
 }

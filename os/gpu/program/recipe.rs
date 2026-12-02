@@ -27,8 +27,8 @@ pub const MAX_PARAMETERS: usize = 2304;
 const NONE: u32 = u32::MAX;
 
 /// One evaluated launch.
-pub struct Launch {
-    pub parameters: [u8; MAX_PARAMETERS],
+pub struct Launch<const N: usize = MAX_PARAMETERS> {
+    pub parameters: [u8; N],
     pub bytes: usize,
     pub grid: [u32; 3],
     pub block: [u32; 3],
@@ -38,8 +38,8 @@ pub struct Launch {
 }
 
 /// What a stage evaluated to, for the caller to record.
-pub enum Step<'a> {
-    Kernel { role: &'a [u8], launch: &'a Launch },
+pub enum Step<'a, R = &'a [u8]> {
+    Kernel { role: R, parameters: &'a [u8], grid: [u32; 3], block: [u32; 3], shared: u32 },
     Copy { source: u64, destination: u64, bytes: u32 },
 }
 
@@ -141,13 +141,17 @@ impl<'a> Recipe<'a> {
     /// Evaluate entry `entry` for `args` and write each address of `addresses`
     /// at the offsets its frame names.
     pub fn launch(&self, entry: u32, args: &[i64], addresses: &[u64]) -> Result<Launch> {
+        self.launch_frame(entry, args, addresses)
+    }
+    /// Evaluate directly into a frame sized for the caller's original ABI.
+    pub fn launch_frame<const N: usize>(&self, entry: u32, args: &[i64], addresses: &[u64]) -> Result<Launch<N>> {
         let e = self.item(self.word(5)? as usize, self.word(3)?, entry)?;
         let f = self.item(FRAMES_AT, self.word(2)?, self.word(e + 2)?)?;
         let (bytes, arguments, constants, instructions) =
             (self.word(f + 1)? as usize, self.word(f + 2)? as usize, self.word(f + 4)?, self.word(f + 5)?);
         let (fields, slots, requires) = (self.word(f + 6)?, self.word(f + 7)?, self.word(f + 8)?);
         let own = self.word(e + 3)?;
-        if args.len() != arguments || bytes > MAX_PARAMETERS || self.word(f + 3)? != own {
+        if args.len() != arguments || bytes > N || self.word(f + 3)? != own {
             return Err(Error::Invalid);
         }
         let mut regs = [0i128; REGISTERS];
@@ -167,7 +171,7 @@ impl<'a> Recipe<'a> {
         self.run(at, instructions, &mut regs)?;
         at += 5 * instructions as usize;
         let mut launch = Launch {
-            parameters: [0; MAX_PARAMETERS],
+            parameters: [0; N],
             bytes,
             grid: [0; 3],
             block: [0; 3],
@@ -309,7 +313,7 @@ impl<'a> Recipe<'a> {
                         continue;
                     }
                     let given = self.text(role)?;
-                    emit(Step::Kernel { role: if given.is_empty() { self.entry_name(entry)? } else { given }, launch: &launch })?;
+                    emit(Step::Kernel { role: if given.is_empty() { self.entry_name(entry)? } else { given }, parameters: &launch.parameters[..launch.bytes], grid: launch.grid, block: launch.block, shared: launch.shared })?;
                 }
                 // The selector `a` over the arguments and the device's cores: its entry in register b, its splits in b + 1.
                 1 => {

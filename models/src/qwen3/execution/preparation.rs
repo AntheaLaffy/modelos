@@ -84,16 +84,16 @@ impl<'a> Preparation<'a, Geometry> {
         let rows = plan.config.rows;
         sequence.append(|sequence| compose(&graph, plan, layers, segments, rows, 0, gpu::Error::from, |op, layer, _, o| {
             plan.lower(&recipe, last_rows, sampled, op, layer, o, &mut |command| match command {
-                Step::Kernel { role, launch } => {
+                Step::Kernel { role, parameters, grid, block, shared } => {
                     let entry = registry.find(|s| s.role == role)?;
                     // A model-shaped original kernel declares its launch
                     // resource requirement in the Image; older records omit
                     // the hint (0) and keep the recipe's shared bytes.
                     let shared = match entry.source().dynamic_shared {
-                        0 => launch.shared,
+                        0 => shared,
                         shared => shared,
                     };
-                    entry.launch(sequence, &launch.parameters[..launch.bytes], launch.grid, launch.block, shared, None)?;
+                    entry.launch(sequence, parameters, grid, block, shared, None)?;
                     if role == b"argmax" {
                         let bytes = u64::from(plan.config.outputs) * 8;
                         sequence.readback_argument(model::ARGMAX_OUTPUT_OFFSET, readback, bytes)?;

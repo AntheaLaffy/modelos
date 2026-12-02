@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
+use modelos_core::gpu::program::Step;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::program::Recipe;
-use modelos_models::qwen3_5::{commands::Command, tensor::{embedding, silu}};
+use modelos_models::qwen3_5::{tensor::{embedding, silu}};
 #[allow(dead_code)]
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
@@ -11,8 +12,8 @@ fn launch(w: &[u32], v: [MappedRange<'_>; 3]) -> (Vec<u8>, [u32; 3], [u32; 3], u
     let mut out = None;
     let [indices, weight, output] = v;
     embedding(&Recipe::parse(&bytes).unwrap(), 0, w[0], w[1], w[2], w[3], w[1], indices, weight, output, &mut |c| {
-        if let Command::Kernel(k) = c {
-            out = Some((k.parameters.to_vec(), k.grid, k.block, k.shared));
+        if let Step::Kernel { parameters, grid, block, shared, .. } = c {
+            out = Some((parameters.to_vec(), grid, block, shared));
         }
         Ok(())
     })
@@ -100,13 +101,14 @@ fn original_index_select_row_stride_copies_only_the_int32_sample_word() {
     let indices = MappedRange::new(&map, 0, 24);
     let samples = MappedRange::new(&map, 128, 24);
     let ids = MappedRange::new(&map, 256, 12);
-    let mut parameters = Vec::new();
+    let mut collected = Vec::new();
     embedding(&Recipe::parse(&recipe::matrix()).unwrap(), 0, 3, 2, 3, 1, 4,
         indices, samples, ids, &mut |command| {
-            let Command::Kernel(kernel) = command else { panic!("original index-select") };
-            parameters.extend_from_slice(kernel.parameters);
+            let Step::Kernel { parameters, .. } = command else { panic!("original index-select") };
+            collected.extend_from_slice(parameters);
             Ok(())
         }).unwrap();
+    let parameters = collected;
     let word = |at| u32::from_le_bytes(parameters[at..at + 4].try_into().unwrap()) as usize;
     let wide = |at| u64::from_le_bytes(parameters[at..at + 8].try_into().unwrap());
     assert_eq!((wide(0), wide(216), wide(432)), (ids.address(), samples.address(), indices.address()));

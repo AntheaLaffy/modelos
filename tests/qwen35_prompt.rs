@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Model-owned prompt tables/scratch/recipe, real metadata but no GPU math.
+use modelos_core::gpu::program::Step;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::Error,
@@ -8,7 +9,6 @@ use modelos_core::{
 use modelos_models::qwen::binding::Model;
 use modelos_models::qwen3_5::{
     binding::Mixing,
-    commands::Command,
     layers::Scratch,
     prompt,
     prompt_tables::{Plan, Request, Tables},
@@ -43,13 +43,13 @@ fn verify_kkt_reset(recipe: &prompt::Gdn<'_, '_>, requests: &[Request]) {
         data.fill(poison);
         let (mut producer, mut consumer) = (0, 0);
         recipe.build(&mut |command|{match command{
-            Command::Copy{source,destination,bytes}if a.address()<=destination&&destination<a.address()+a.bytes()=>{
+            Step::Copy{source,destination,bytes}if a.address()<=destination&&destination<a.address()+a.bytes()=>{
                 let d=(destination-a.address())as usize;let n=bytes as usize;assert!(d+n<=live);
                 if source==zeros.address(){assert!(bytes as u64<=zeros.bytes());data[d..d+n].fill(0);}
                 else{let s=source.checked_sub(a.address()).unwrap()as usize;assert!(s+n<=d,"zeroing copies must consume an already initialized nonoverlapping prefix");data.copy_within(s..s+n,d);}
             },
-            Command::Kernel(k)if k.op==Op::PrefillKkt=>{
-                assert_eq!(u64::from_le_bytes(k.parameters[24..32].try_into().unwrap()),a.address());
+            Step::Kernel { role: (_, op), parameters, .. }if op==Op::PrefillKkt=>{
+                assert_eq!(u64::from_le_bytes(parameters[24..32].try_into().unwrap()),a.address());
                 assert!(data[..live].iter().all(|&b|b==0),"KKT reuses a matrix with unwritten upper tiles: each invocation needs the original wrapper's zero initialization");
                 assert!(data[live..].iter().all(|&b|b==poison),"only the live logical tensor is initialized");producer+=1;
                 let mut bos=0;
@@ -59,7 +59,7 @@ fn verify_kkt_reset(recipe: &prompt::Gdn<'_, '_>, requests: &[Request]) {
                     }
                 }}}bos+=request.tokens as usize;}
             },
-            Command::Kernel(k)if k.op==Op::PrefillRecompute=>{
+            Step::Kernel { role: (_, op), .. }if op==Op::PrefillRecompute=>{
                 assert_eq!(producer,1);let mut bos=0;
                 for request in requests{for row in 0..request.tokens as usize{for head in 0..spec.value_heads as usize{for column in 0..spec.chunk as usize{
                     let at=((bos+row)*spec.value_heads as usize+head)*spec.chunk as usize*2+column*2;
@@ -399,39 +399,39 @@ fn exercise(record: bool, whole: bool) {
         recipe
             .build(&mut |command| {
                 if let Some(s) = sequence.as_mut() {
-                    command.record(directory, registry, s)?;
+                    modelos_models::qwen3_5::commands::record(&command, directory, registry, s)?;
                 }
                 match command {
-                    Command::Kernel(k) => {
-                        if k.op == Op::PrefillGating {
+                    Step::Kernel { role: (_, op), parameters, block, shared, .. } => {
+                        if op == Op::PrefillGating {
                             assert_eq!(
-                                u64::from_le_bytes(k.parameters[24..32].try_into().unwrap()),
+                                u64::from_le_bytes(parameters[24..32].try_into().unwrap()),
                                 scratch.get(B::GateBa).unwrap().address() + 96
                             );
                             assert_eq!(
-                                u64::from_le_bytes(k.parameters[32..40].try_into().unwrap()),
+                                u64::from_le_bytes(parameters[32..40].try_into().unwrap()),
                                 scratch.get(B::GateBa).unwrap().address()
                             );
                         }
-                        if k.op == Op::PrefillNorm {
+                        if op == Op::PrefillNorm {
                             assert_eq!(
-                                u64::from_le_bytes(k.parameters[24..32].try_into().unwrap()),
+                                u64::from_le_bytes(parameters[24..32].try_into().unwrap()),
                                 scratch.get(B::Packed).unwrap().address() + 20480
                             );
                         }
-                        if matches!(k.op, Op::GateMatrix | Op::GateTensor) {
+                        if matches!(op, Op::GateMatrix | Op::GateTensor) {
                             let split =
-                                u32::from_le_bytes(k.parameters[32..36].try_into().unwrap());
+                                u32::from_le_bytes(parameters[32..36].try_into().unwrap());
                             assert_eq!(split, if rows == 128 { 8 } else { 5 });
-                            assert_eq!(k.parameters.len(), if rows == 128 { 360 } else { 440 });
+                            assert_eq!(parameters.len(), if rows == 128 { 360 } else { 440 });
                             assert_eq!(
-                                (k.block, k.shared),
+                                (block, shared),
                                 ([128, 1, 1], if rows == 128 { 33792 } else { 73728 })
                             );
                         }
-                        ops.push(k.op);
+                        ops.push(op);
                     }
-                    Command::Copy { destination, .. } => {
+                    Step::Copy { destination, .. } => {
                         copies += 1;
                         let a = scratch.get(B::PromptA).unwrap();
                         if a.address() <= destination && destination < a.address() + a.bytes() {
@@ -477,7 +477,7 @@ fn exercise(record: bool, whole: bool) {
         }
         let mut gathered = Vec::new();
         prompt::gather_head(&model, &scratch, (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
-            if let Command::Copy {
+            if let Step::Copy {
                 source,
                 destination,
                 bytes,
@@ -635,23 +635,23 @@ fn exercise(record: bool, whole: bool) {
             let mut final_norm = false;
             let mut gathered = 0;
                 hybrid_input::walk(&full, true, |command|{match command{
-                Command::Copy{source,destination,bytes:_bytes}=>{
+                Step::Copy{source,destination,bytes:_bytes}=>{
                     copies+=1;if source>=full.scratch.get(B::Hidden).unwrap().address()&&source<full.scratch.get(B::Hidden).unwrap().address()+tokens as u64*10240&&destination>=full.scratch.get(B::HeadHidden).unwrap().address()&&destination<full.scratch.get(B::HeadHidden).unwrap().address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
                 },
-                Command::Kernel(k)=>{kernels+=1;match k.op{
-                    Op::PrefillAttention=>{attentions+=1;let entry=directory.program(k.program).unwrap();let name=std::str::from_utf8(entry.entry).unwrap();assert!(name.contains("MaskModeE1ELj64"));assert_eq!((k.block,k.shared),([32,4,1],98304));assert_eq!(k.grid,[summary.blocks,1,model.schema().facts().kv_heads]);assert_eq!(u32::from_le_bytes(k.parameters[36..40].try_into().unwrap()),requests);assert_eq!(u32::from_le_bytes(k.parameters[360..364].try_into().unwrap()),tokens);assert_eq!(k.parameters[380],0);},
-                    Op::KvStore=>{kv_stores+=1;assert_eq!(u32::from_le_bytes(k.parameters[80..84].try_into().unwrap()),tokens);},
+                Step::Kernel { role: (program, op), parameters, grid, block, shared }=>{kernels+=1;match op{
+                    Op::PrefillAttention=>{attentions+=1;let entry=directory.program(program).unwrap();let name=std::str::from_utf8(entry.entry).unwrap();assert!(name.contains("MaskModeE1ELj64"));assert_eq!((block,shared),([32,4,1],98304));assert_eq!(grid,[summary.blocks,1,model.schema().facts().kv_heads]);assert_eq!(u32::from_le_bytes(parameters[36..40].try_into().unwrap()),requests);assert_eq!(u32::from_le_bytes(parameters[360..364].try_into().unwrap()),tokens);assert_eq!(parameters[380],0);},
+                    Op::KvStore=>{kv_stores+=1;assert_eq!(u32::from_le_bytes(parameters[80..84].try_into().unwrap()),tokens);},
                     Op::PrefillConvolution=>prefill_layers+=1,
-                    Op::ResidualNorm=>{if u64::from_le_bytes(k.parameters[32..40].try_into().unwrap())==model.tensor(b"model.norm.weight").unwrap().range().address(){final_norm=true;}},
-                    Op::Fp4QuantTma=>{tma_quantizers+=1;assert_eq!(rows,2048);assert_eq!(k.parameters.len(),256);assert_eq!(&k.parameters[16..24],&k.parameters[128..136]);assert_eq!(&k.parameters[52..128],&[0;76]);},
+                    Op::ResidualNorm=>{if u64::from_le_bytes(parameters[32..40].try_into().unwrap())==model.tensor(b"model.norm.weight").unwrap().range().address(){final_norm=true;}},
+                    Op::Fp4QuantTma=>{tma_quantizers+=1;assert_eq!(rows,2048);assert_eq!(parameters.len(),256);assert_eq!(&parameters[16..24],&parameters[128..136]);assert_eq!(&parameters[52..128],&[0;76]);},
                     Op::ArgMax=>{heads+=1;assert_eq!(gathered,requests);},
                     Op::Convolution|Op::Recurrence|Op::GatedNorm|Op::Fp4SiluQuant=>panic!("prompt uses parallel recurrence and original dense SiLU quantization"),
                     _=>{},
                 }}
             }Ok(())}).unwrap();
             hybrid_input::walk(&full, false, |command| {
-            if let Command::Kernel(k) = command {
-                assert!(!matches!(k.op, Op::ArgMax | Op::LogitsFloat32));
+            if let Step::Kernel { role: (_, op), .. } = command {
+                assert!(!matches!(op, Op::ArgMax | Op::LogitsFloat32));
             }
             Ok(())
         }).unwrap();
@@ -697,13 +697,13 @@ fn exercise(record: bool, whole: bool) {
                 &draft, 1 << modelos_models::qwen::arch::segment::DECODE_SAMPLE,
                 |op, layer, operands| draft.lower(op, layer, operands, &mut |command| {
                     match command {
-                        Command::Copy { source, destination, bytes }
+                        Step::Copy { source, destination, bytes }
                             if hidden.address() <= source
                                 && source < hidden.address() + hidden.bytes()
                                 && destination == head.address() => {
                             gathers.push((source, destination, bytes));
                         }
-                        Command::Kernel(k) if k.op == Op::ArgMax => picks += 1,
+                        Step::Kernel { role: (_, op), .. } if op == Op::ArgMax => picks += 1,
                         _ => {}
                     }
                     Ok(())
@@ -745,7 +745,7 @@ fn exercise(record: bool, whole: bool) {
     assert_eq!(head.rows(), 16);
     let mut copies = Vec::new();
     prompt::gather_head(&model, &scratch, (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
-        let Command::Copy {
+        let Step::Copy {
             source,
             destination,
             bytes,

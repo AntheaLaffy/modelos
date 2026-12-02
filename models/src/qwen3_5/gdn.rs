@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! SGLang fused decode convolution, packed recurrence and gated RMSNorm ABI.
 //! No GPU arithmetic: these arguments select unchanged captured entries.
+use modelos_core::gpu::program::Step;
 use modelos_core::gpu::{program::Recipe, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 
@@ -227,9 +228,8 @@ impl MtpVerification<'_, '_> {
     pub fn build(
         &self,
         recipe: &Recipe<'_>,
-        mut sink: impl FnMut(super::commands::Command<'_>) -> Result<()>,
+        mut sink: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, super::Op)>) -> Result<()>,
     ) -> Result<()> {
-        use super::commands::Command;
         let s = &self.convolution;
         let r = &self.recurrence;
         let b = self.conv;
@@ -258,10 +258,10 @@ impl MtpVerification<'_, '_> {
                 })
             };
             recipe.stage(name, 0, input, &[], &mut |step| match step {
-                modelos_core::gpu::program::Step::Copy { source, destination, bytes } => sink(Command::Copy { source, destination, bytes }),
-                modelos_core::gpu::program::Step::Kernel { role, launch } => {
+                modelos_core::gpu::program::Step::Copy { source, destination, bytes } => sink(Step::Copy { source, destination, bytes }),
+                Step::Kernel { role, parameters, grid, block, shared } => {
                     let (program,op) = if role == b"conv" { (self.programs[0],Op::Convolution) } else { (self.programs[1],Op::Recurrence) };
-                    super::gate::record(program,op,launch,&mut sink)
+                    sink(Step::Kernel { role: (program, op), parameters, grid, block, shared })
                 }
             })
         };

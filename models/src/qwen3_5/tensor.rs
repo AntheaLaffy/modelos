@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Shared original PyTorch embedding and SGLang dense SiLU call factories.
-use super::{commands::Command, gate::record, Invocation, Op};
+use modelos_core::gpu::program::Step;
+use super::{gate::record, Invocation, Op};
 use modelos_core::gpu::{program::Recipe, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 pub fn silu(
@@ -29,7 +30,7 @@ pub fn embedding(
     indices: MappedRange<'_>,
     weight: MappedRange<'_>,
     output: MappedRange<'_>,
-    sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>,
 ) -> Result<()> {
     let args = [rows.into(), columns.into(), vocab.into(), blocks.into()];
     let addresses = [output.address(), weight.address(), indices.address()];
