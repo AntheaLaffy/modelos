@@ -128,7 +128,7 @@ Reset clears the old Version and history before the first state COPY; the
 prefix stays unpublished until the same Step drains and commits. Commit and fenced Store restore need no separate publication flag.
 Execution failures reset the Instance after accepted work drains, without
 per-round recovery snapshots. Store SAVE/RESTORE remains the checkpoint path.
-A window keeps its layer views and layouts until the Program shape changes.
+A window keeps its layer views and head/PLE buffer offsets until the Program shape changes.
 Internal views slice their retained Mappings directly; bank metadata writes
 and pointer access return their values without a fallible adapter. QSA index,
 KV and attention calls consume each exact group view without slicing it again.

@@ -86,6 +86,22 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         }
                         .unwrap();
                         assert_eq!(window.inputs().rows(), rows);
+                        for (graph, arena, head) in [
+                            (window.ple(), window.ple_arena(), false),
+                            (window.head(), window.head_arena(), true),
+                        ] {
+                            let mut offsets = [0; MAX_BUFFERS];
+                            graph.layout(rows, &mut offsets).unwrap();
+                            for index in 0..graph.buffers() {
+                                let buffer = if head { window.head_buffer(index) } else { window.ple_buffer(index) }.unwrap();
+                                assert_eq!(span(buffer), (
+                                    arena.address() + offsets[index as usize],
+                                    graph.buffer_bytes(index, rows).unwrap(),
+                                ));
+                            }
+                            let missing = if head { window.head_buffer(graph.buffers()) } else { window.ple_buffer(graph.buffers()) };
+                            assert!(matches!(missing, Err(Error::Invalid)));
+                        }
                         let residual = window.inputs().residual().unwrap();
                         let mut prior_end =
                             window.inputs().arena().address() + window.inputs().arena().bytes();

@@ -44,7 +44,7 @@ impl NativeWindowLayout {
         // These are the actual retained frame descriptors, in the same charged
         // RAM Object as their backing. No depth-sized array lives on the stack.
         let frames = append(&mut host, array::<NativeLayerFrame<'_>>(u64::from(layers))?)?;
-        let parsed = append(&mut host, Layout::new::<[Graph<'_>; 3]>())?;
+        let parsed = append(&mut host, Layout::new::<([Graph<'_>; 3], [[u64; MAX_BUFFERS]; 2])>())?;
         let input_host = append(&mut host, inputs.host)?;
         let input_device = append(&mut device, inputs.device)?;
         for layer in 0..layers {
@@ -131,7 +131,7 @@ impl NativeWindowLayout {
             }
         }
         let base = cpu.as_mut_ptr();
-        let parsed = base.add(self.parsed.offset as usize).cast::<Graph<'_>>();
+        let parsed = base.add(self.parsed.offset as usize).cast::<([Graph<'_>; 3], [[u64; MAX_BUFFERS]; 2])>();
         for (index, span) in [self.ple_graph, self.head_graph, self.commit_graph].into_iter().enumerate() {
             let bytes = core::slice::from_raw_parts_mut(base.add(span.offset as usize), span.bytes as usize);
             let used = match index {
@@ -139,7 +139,7 @@ impl NativeWindowLayout {
                 1 => Self::record_head(model, bytes)?,
                 _ => arch::graph_bytes(model, 8 + model.geometry().layers * 5, bytes)?,
             };
-            parsed.add(index).write(Graph::parse(&bytes[..used])?);
+            core::ptr::addr_of_mut!((*parsed).0[index]).write(Graph::parse(&bytes[..used])?);
         }
         Ok(())
     }
@@ -182,9 +182,9 @@ pub(crate) struct NativeWindowFrame<'a> {
     layout: NativeWindowLayout,
     inputs: NativeInputFrame<'a>,
     layers: &'a [NativeLayerFrame<'a>],
-    head: Graph<'a>,
+    head: (Graph<'a>, &'a [u64; MAX_BUFFERS]),
     head_arena: MappedRange<'a>,
-    ple: Graph<'a>,
+    ple: (Graph<'a>, &'a [u64; MAX_BUFFERS]),
     ple_arena: MappedRange<'a>,
     commit: Graph<'a>,
     commit_cpu: &'a [core::cell::UnsafeCell<i32>],
@@ -258,10 +258,14 @@ impl<'a> NativeWindowFrame<'a> {
             core::slice::from_raw_parts_mut(base.add(layout.input_host.offset as usize), layout.input_host.bytes as usize),
             host.sub(layout.input_host.offset, layout.input_host.bytes)?, device.sub(layout.input_device.offset, layout.input_device.bytes)?,
         )?;
-        // The retained Program uses these same frames until its shape changes.
+        let (graphs, offsets) = &mut *base.add(layout.parsed.offset as usize).cast::<([Graph<'a>; 3], [[u64; MAX_BUFFERS]; 2])>();
+        // The retained Program uses these same frames and head/PLE offsets until its shape changes.
         let last = frames.add(layout.layers as usize - 1);
         if (*last).rows != inputs.rows() || (*last).self_commit != self_commit {
             (*last).rows = 0;
+            for (graph, offsets) in graphs.iter().zip(offsets.iter_mut()) {
+                graph.layout(inputs.rows(), offsets)?;
+            }
             let mut device_at = layout.input_device.offset + layout.input_device.bytes;
             let mut consumed = layout.input_host.offset + layout.input_host.bytes;
             for layer in 0..layout.layers {
@@ -280,7 +284,6 @@ impl<'a> NativeWindowFrame<'a> {
                 });
             }
         }
-        let [ple, head, commit] = base.add(layout.parsed.offset as usize).cast::<[Graph<'a>; 3]>().read();
         let words = |span: Span| core::slice::from_raw_parts(
             base.add(span.offset as usize).cast::<core::cell::UnsafeCell<i32>>(), span.bytes as usize / 4,
         );
@@ -292,11 +295,11 @@ impl<'a> NativeWindowFrame<'a> {
             layout,
             inputs,
             layers: core::slice::from_raw_parts(frames, layout.layers as usize),
-            head,
+            head: (graphs[1], &offsets[1]),
             head_arena: device.sub(layout.head_device.offset, layout.head_device.bytes)?,
-            ple,
+            ple: (graphs[0], &offsets[0]),
             ple_arena: device.sub(layout.ple_device.offset, layout.ple_device.bytes)?,
-            commit,
+            commit: graphs[2],
             commit_cpu,
             commit_host: host.sub(layout.commit_host.offset, layout.commit_host.bytes)?,
             commit_device: device.sub(layout.commit_device.offset, layout.commit_device.bytes)?,
@@ -452,15 +455,13 @@ impl<'a> NativeWindowFrame<'a> {
         self.layers.get(layer as usize).ok_or(Error::Invalid)
     }
     pub fn ple(&self) -> &Graph<'a> {
-        &self.ple
+        &self.ple.0
     }
     pub fn ple_arena(&self) -> MappedRange<'a> {
         self.ple_arena
     }
     pub fn ple_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        let mut offsets = [0; MAX_BUFFERS];
-        self.ple.layout(self.inputs.rows(), &mut offsets)?;
-        self.ple_arena.sub(*offsets.get(index as usize).ok_or(Error::Invalid)?, self.ple.buffer_bytes(index, self.inputs.rows())?).map_err(Error::from)
+        self.ple_arena.sub(*self.ple.1.get(index as usize).ok_or(Error::Invalid)?, self.ple.0.buffer_bytes(index, self.inputs.rows())?).map_err(Error::from)
     }
     /// Per-row post-advance PLE histories. The owner keeps these frozen until
     /// its accepted-prefix Commit drains; this view publishes no Commit.
@@ -468,15 +469,13 @@ impl<'a> NativeWindowFrame<'a> {
         self.ple_buffer(native_ple::decode_ple_buffer::SNAPSHOTS)
     }
     pub fn head(&self) -> &Graph<'a> {
-        &self.head
+        &self.head.0
     }
     pub fn head_arena(&self) -> MappedRange<'a> {
         self.head_arena
     }
     pub fn head_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        let mut offsets = [0; MAX_BUFFERS];
-        self.head.layout(self.inputs.rows(), &mut offsets)?;
-        self.head_arena.sub(*offsets.get(index as usize).ok_or(Error::Invalid)?, self.head.buffer_bytes(index, self.inputs.rows())?).map_err(Error::from)
+        self.head_arena.sub(*self.head.1.get(index as usize).ok_or(Error::Invalid)?, self.head.0.buffer_bytes(index, self.inputs.rows())?).map_err(Error::from)
     }
     /// Bind the captured head and Commit to this window's existing readback,
     /// acceptance and MTP frames, within the same recorded Program.
