@@ -368,6 +368,9 @@ impl Request {
             RequestState::Admitted | RequestState::Prefill | RequestState::Decode
         )
     }
+    fn phase(&self) -> Phase {
+        if self.position < self.prompt { Phase::Prefill } else { Phase::Decode }
+    }
     fn work(&self) -> Work {
         Work {
             handle: self.handle,
@@ -1554,20 +1557,17 @@ impl<'a> Instance<'a> {
     /// and finished Requests are not counted.
     pub fn ready_work(&self) -> ReadyWork {
         let mut ready = ReadyWork::default();
-        for r in self.requests.iter().flatten() {
-            if r.ready() {
-                if self.engine.committed_output(Work { count: 1, ..r.work() })
-                    .is_ok_and(|token| token.is_none())
-                {
-                    if r.position < r.prompt {
-                        ready.prefill += 1;
-                    } else {
-                        ready.decode += 1;
-                    }
-                }
+        for r in self.requests.iter().flatten().filter(|r| self.request_ready(r)) {
+            match r.phase() {
+                Phase::Prefill => ready.prefill += 1,
+                Phase::Decode => ready.decode += 1,
             }
         }
         ready
+    }
+    fn request_ready(&self, request: &Request) -> bool {
+        request.ready() && self.engine.committed_output(Work { count: 1, ..request.work() })
+            .is_ok_and(|token| token.is_none())
     }
     /// Limits may be updated while a Step runs; only its successor sees them.
     /// Clamp requested upper bounds to the Image's declared capacities.
@@ -1634,15 +1634,11 @@ impl<'a> Instance<'a> {
         let (mut first, mut prompt, mut alternate) = (None, None, None);
         for i in rotation(self.cursor, self.request_slots) {
             let Some(r) = self.requests[i] else { continue };
-            if self.ready[i].ready_tokens == 0
-                || !r.ready()
-                || !self.engine.committed_output(Work { count: 1, ..r.work() })
-                    .is_ok_and(|token| token.is_none())
-            {
+            if self.ready[i].ready_tokens == 0 || !self.request_ready(&r) {
                 self.ready[i].ready_tokens = 0;
                 continue;
             }
-            let is_prompt = r.position < r.prompt;
+            let is_prompt = r.phase() == Phase::Prefill;
             first = sooner(first, i, &r);
             if is_prompt && prompt.is_none() {
                 prompt = Some(i);
@@ -1660,12 +1656,7 @@ impl<'a> Instance<'a> {
             self.engine.planned_slot = None;
             return Ok(false);
         };
-        let phase = if self.requests[first].unwrap().position < self.requests[first].unwrap().prompt
-        {
-            Phase::Prefill
-        } else {
-            Phase::Decode
-        };
+        let phase = self.requests[first].unwrap().phase();
         let limit = if phase == Phase::Prefill {
             self.budget.prefill_batch
         } else {
@@ -1682,11 +1673,7 @@ impl<'a> Instance<'a> {
             for i in rotation(first, self.request_slots) {
                 if self.ready[i].ready_tokens != 0 {
                     let r = self.requests[i].unwrap();
-                    let p = if r.position < r.prompt {
-                        Phase::Prefill
-                    } else {
-                        Phase::Decode
-                    };
+                    let p = r.phase();
                     let take = if mixing && class == 0 {
                         p == Phase::Decode
                             && decode_rows < self.budget.decode_batch
