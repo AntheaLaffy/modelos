@@ -171,31 +171,14 @@ impl<'a> Buffer<'a> {
             return Err(Error::Busy);
         }
         let r = self.registers;
-        let result = (|| {
-            let put = io.read32(r.put)?;
-            let Some(words) = self.ring.peek(put, r.index_mask, r.error_mask)? else {
-                return Ok(None);
-            };
-            let event = decode(words)?;
-            self.ring.acknowledge(|get| {
-                io.write32(r.get, get)?;
-                if io.read32(r.get)? & r.index_mask != get {
-                    return Err(Error::Uncertain);
-                }
-                Ok(())
-            })?;
-            Ok(Some(event))
-        })();
-        result
+        self.ring.take(io, (r.put, r.get), (r.index_mask, r.error_mask), decode)
     }
     pub fn stop(&mut self, io: &mut impl Registers) -> Result<bool> {
         if self.stopped {
             return Ok(true);
         }
         if !self.stopping {
-            if let Err(error) = disable(io) {
-                return Err(error);
-            }
+            disable(io)?;
             self.stopping = true;
         }
         // Counter 0's last notification write landed once `NOTIFY_INFO` bit 1 is set.
@@ -225,9 +208,7 @@ impl<'a> Buffer<'a> {
             io.write32(NOTIFY_LO, physical as u32 & !4095 | 1)?;
             Ok(())
         })();
-        if let Err(error) = result {
-            return Err(error);
-        }
+        result?;
         self.stopping = false;
         Ok(())
     }

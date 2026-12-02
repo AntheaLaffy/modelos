@@ -121,22 +121,7 @@ impl<'a> FaultBuffer<'a> {
         if self.stage != Stage::Live {
             return Err(Error::Busy);
         }
-        let result = (|| {
-            let put = io.read32(PUT)?;
-            let Some(words) = self.ring.peek(put, INDEX, 0xc0000000)? else {
-                return Ok(None);
-            };
-            let event = fault::decode(words);
-            self.ring.acknowledge(|get| {
-                io.write32(GET, get)?;
-                if io.read32(GET)? & INDEX != get {
-                    return Err(Error::Uncertain);
-                }
-                Ok(())
-            })?;
-            Ok(Some(event))
-        })();
-        result
+        self.ring.take(io, (PUT, GET), (INDEX, 0xc0000000), |words| Ok(fault::decode(words)))
     }
     pub fn stop(&mut self, io: &mut impl Registers) -> Result<Progress> {
         if !matches!(

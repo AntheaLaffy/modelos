@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Shared coherent DMA entry protocol for C369 faults and C365 access counts.
 //! VALID releases the entry. PUT is a cursor/status word, not a DMA fence.
+use crate::platform::mmio::Registers;
 use crate::resources::{Error, Result};
 use core::{
     ptr,
@@ -79,6 +80,28 @@ impl<'a> DmaRing<'a> {
         }
         self.pending = Some(words);
         Ok(Some(words))
+    }
+    /// The next entry, decoded and then acknowledged by a GET store that the
+    /// register reads back. `put`, `get` are the producer's register offsets.
+    pub fn take<T>(
+        &mut self,
+        io: &mut impl Registers,
+        (put, get): (u64, u64),
+        (index_mask, status_mask): (u32, u32),
+        decode: impl FnOnce([u32; 8]) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let Some(words) = self.peek(io.read32(put)?, index_mask, status_mask)? else {
+            return Ok(None);
+        };
+        let event = decode(words)?;
+        self.acknowledge(|next| {
+            io.write32(get, next)?;
+            if io.read32(get)? & index_mask != next {
+                return Err(Error::Uncertain);
+            }
+            Ok(())
+        })?;
+        Ok(Some(event))
     }
     /// Clear VALID before the actual GET store. Keep the complete entry and
     /// old cursor until its acknowledgement succeeds; failed MMIO is held.
