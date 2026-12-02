@@ -1670,9 +1670,6 @@ impl<'a> Instance<'a> {
         if self.flight.is_some() {
             return Err(Error::State);
         }
-        if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
-            return Err(Error::State);
-        }
         if self.requests.iter().flatten().any(|r| r.restoring.is_some()) {
             return Ok(false);
         }
@@ -1936,9 +1933,6 @@ impl<'a> Instance<'a> {
         }
         events.fill(None);
         self.refresh_prefix_charge()?;
-        if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
-            return Err(Error::State);
-        }
         self.poll_prefix_restores()?;
         let Some(mut flight) = self.flight else {
             for r in self.requests.iter_mut().flatten() {
@@ -2201,8 +2195,7 @@ impl<'a> Instance<'a> {
     pub fn needs_poll(&self) -> bool {
         // Failed compute retains its Flight and therefore channel occupancy.
         // Only its existing recovery owner may retire those uncertain fences;
-        // poll_step accepts Ready/Quiescing and cannot service that failure.
-        // Repeated State errors here would stop every later Instance's turn.
+        // poll_step cannot service that failure.
         matches!(self.state, InstanceState::Ready | InstanceState::Quiescing)
             && (self.flight.is_some()
                 || self.requests.iter().flatten().any(|r| {
