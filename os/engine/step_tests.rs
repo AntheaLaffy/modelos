@@ -202,9 +202,11 @@ fn a_node_posts_once_its_producer_reached_and_publishes_its_release_on_completio
         let mut cpu = Queue::default();
         assert_eq!(step.post_ready(&mut [&mut cpu]), Ok(0), "the producer has not published");
         assert!(cpu.ticket.is_none());
+        assert!(step.flag_blocked);
         // A monotonic producer may pass the consumed value before the owner looks.
         produced.store(advanced, Ordering::Release);
         assert_eq!(step.post_ready(&mut [&mut cpu]), Ok(1));
+        assert!(!step.flag_blocked);
         assert_eq!(released.load(Ordering::Acquire), 0);
         let completion = cpu.poll().unwrap().unwrap();
         step.complete(0, completion).unwrap();
@@ -242,14 +244,17 @@ fn a_copy_posts_after_the_worker_publishes_and_its_consumer_waits_for_its_releas
     let (mut disk, mut cpu) = (Queue::default(), Queue::default());
     assert_eq!(step.post_ready(&mut [&mut disk, &mut cpu]), Ok(0), "the worker has not published");
     assert!(disk.ticket.is_none() && cpu.ticket.is_none());
+    assert!(step.flag_blocked);
     worker.store(3, Ordering::Release);
     assert_eq!(step.post_ready(&mut [&mut disk, &mut cpu]), Ok(1), "only the copy is posted");
     assert!(cpu.ticket.is_none(), "the consumer waits for the copy's release");
+    assert!(step.flag_blocked);
     let completion = disk.poll().unwrap().unwrap();
     step.complete(0, completion).unwrap();
     assert_eq!(copied.load(Ordering::Acquire), 4);
     assert_eq!(step.post_ready(&mut [&mut disk, &mut cpu]), Ok(1));
     assert!(cpu.ticket.is_some());
+    assert!(!step.flag_blocked);
 }
 #[test]
 fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
@@ -542,7 +547,7 @@ fn a_step_sorts_the_busy_time_by_the_kind_of_op_that_fenced() {
     }
     let busy = step.busy();
     assert_eq!((busy.kernel_ns, busy.copy_ns, busy.cpu_ns), (40, 0, 2));
-    assert!(!step.flag_blocked());
+    assert!(!step.flag_blocked);
 }
 
 fn gpu_node() -> Node<'static> {

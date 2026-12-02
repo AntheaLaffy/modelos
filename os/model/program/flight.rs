@@ -131,11 +131,6 @@ impl<'a, R> StepTicket<'a, R> {
         self.step.busy()
     }
 
-    /// Whether a CPU Op of this Step still waits for its producer's flag.
-    pub(crate) fn flag_blocked(&self) -> bool {
-        self.step.flag_blocked()
-    }
-
     pub fn cancel(&mut self) {
         self.step.cancel();
     }

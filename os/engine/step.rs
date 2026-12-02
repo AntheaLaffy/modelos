@@ -79,6 +79,8 @@ pub struct Step<'a> {
     flight: usize,
     done: usize,
     complete_prefix: usize,
+    /// An eligible node waited for its producer at the last posting walk.
+    pub(crate) flag_blocked: bool,
     cancelled: bool,
     declared_peers: bool,
     failure: Option<Error>,
@@ -103,6 +105,7 @@ impl<'a> Step<'a> {
             flight: 0,
             done: 0,
             complete_prefix: 0,
+            flag_blocked: false,
             cancelled: false,
             declared_peers: false,
             failure: None,
@@ -245,13 +248,6 @@ impl<'a> Step<'a> {
     pub(crate) fn busy(&self) -> Busy {
         self.busy
     }
-    /// Whether a pending CPU Op still waits for its producer's flag.
-    pub(crate) fn flag_blocked(&self) -> bool {
-        self.nodes
-            .iter()
-            .zip(&self.states)
-            .any(|(node, &state)| state == State::Pending && !node.op.flags().0.reached())
-    }
     pub(crate) fn has_posted_work(&self) -> bool {
         self.flight != 0 || self.done != 0
     }
@@ -260,6 +256,7 @@ impl<'a> Step<'a> {
     /// error fails the Step, which stays `Draining` because that Op's
     /// ownership is uncertain.
     pub fn post_ready(&mut self, devices: &mut [&mut dyn Device]) -> Result<usize> {
+        self.flag_blocked = false;
         if (self.cancelled || self.failure.is_some()) && !self.draining_peers() {
             return Ok(0);
         }
@@ -272,6 +269,7 @@ impl<'a> Step<'a> {
             // A declared producer is checked here, by the owner, before the
             // Op reaches any device; its release is published in `complete`.
             if !node.op.flags().0.reached() {
+                self.flag_blocked = true;
                 continue;
             }
             let ticket = Ticket {
@@ -608,9 +606,9 @@ impl<'a> Gpu<'a> {
     }
 
     /// Add the time since the last call to `wait_ns` while a CPU Op of the
-    /// current Step is held back by its producer's flag.
+    /// current Step was held back at its last posting walk.
     pub(crate) fn note_wait(&mut self, now: u64) {
-        let blocked = self.task.as_ref().is_some_and(|task| task.flag_blocked());
+        let blocked = self.task.as_ref().is_some_and(|task| task.step.flag_blocked);
         if blocked {
             if self.wait_since == 0 {
                 self.wait_since = now;
