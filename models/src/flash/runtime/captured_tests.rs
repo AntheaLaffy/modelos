@@ -19,23 +19,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
         let mut data = super::super::tests::physical_parts_from(
             "/local-nvme/model-disks/item9-flash-agent-8k-20261123/flash-parts.raw").unwrap();
-        // Install the current production catalogue in this in-memory fixture;
-        // captured QMDs, state, ports and raw inputs remain the archived ones.
-        let origin = u64::from_le_bytes(data[data.len()-24..data.len()-16].try_into().unwrap()) as usize;
-        let directory_bytes = u64::from_le_bytes(data[data.len()-16..data.len()-8].try_into().unwrap()) as usize;
-        let mut directory = data[origin..origin+directory_bytes].to_vec();
-        let prompt_record = u32::from_le_bytes(directory[92..96].try_into().unwrap()) as usize;
-        let catalogue = catalogue::load();
-        directory[prompt_record..prompt_record+8].copy_from_slice(&(origin as u64).to_le_bytes());
-        directory[prompt_record+8..prompt_record+16].copy_from_slice(&(catalogue.len() as u64).to_le_bytes());
-        data.truncate(origin); data.extend_from_slice(catalogue);
-        let origin = data.len().next_multiple_of(8); data.resize(origin, 0);
-        directory[16..24].copy_from_slice(&(origin as u64).to_le_bytes());
-        data.extend_from_slice(&directory);
-        let total = (data.len()+32).next_multiple_of(512); data.resize(total-32, 0);
-        data.extend_from_slice(b"MOSFLEND"); data.extend_from_slice(&(origin as u64).to_le_bytes());
-        data.extend_from_slice(&(directory_bytes as u64).to_le_bytes());
-        data.extend_from_slice(&1u32.to_le_bytes()); data.extend_from_slice(&0u32.to_le_bytes());
+        let origin = catalogue::attach(&mut data);
         let graphs = u32::from_le_bytes(data[origin+80..origin+84].try_into().unwrap()) as usize;
         let parsed = Model::parse(&data).unwrap();
         assert!(!parsed.image().graphs.captured());

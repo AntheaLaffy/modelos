@@ -12,6 +12,108 @@ use std::alloc::{alloc, dealloc, Layout};
 
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
+#[path = "../../../../tests/support/flash_registry.rs"]
+mod registry;
+use crate::flash;
+use support::Owner;
+#[path = "../../../../tests/support/flash_catalogue.rs"]
+mod catalogue;
+
+#[test]
+fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
+    std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
+        let mut data = crate::flash::runtime::tests::physical_parts().unwrap();
+        catalogue::attach(&mut data);
+        let model = Model::parse(&data).unwrap();
+        let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
+        let composition = CompositionLayout::new(&model, &graph, 170, 512).unwrap();
+        let layout = NativeExecutionLayout::new(&model, composition).unwrap();
+        let allocation = Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 4096).unwrap();
+        let cpu = unsafe { alloc(allocation) };
+        assert!(!cpu.is_null());
+        let mut owner = Owner::new();
+        owner.memory.add_range(Tier::Vram, Range { address: 1 << 40, bytes: 1 << 40 }).unwrap();
+        let physical = Range { address: cpu as u64, bytes: allocation.size() as u64 };
+        owner.memory.add_range(Tier::Ram, physical).unwrap();
+        let object = owner.memory.import(Kind::Program, Tier::Ram, physical).unwrap();
+        let host = owner.map_object(object, 0xb300000000);
+        let workspace = owner.map(0xb400000000, layout.workspace.size() as u64);
+        let aliases: std::vec::Vec<_> = (0..model.image().tensors.maps()).map(|i| {
+            let alias = model.image().tensors.alias(i).unwrap();
+            owner.map(alias.va, model.image().tensors.bank(alias.bank).unwrap().bytes)
+        }).collect();
+        let extra: std::vec::Vec<_> = (0..model.prompt().kernels())
+            .filter(|&i| model.prompt().kernel(i).unwrap().is_some()).collect();
+        let registry::Modules { modules, code, indices, mut templates, max_local } =
+            registry::modules_with(&model, &mut owner, &extra);
+        let local = owner.map(0xb500000000, LocalStorage::requirements(max_local, 512).unwrap().1);
+        let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
+        let (entries, functions) = registry::register(&model, &indices, &modules, &code,
+            &mut templates, host.virtual_address(), &windows);
+        let mut maps: std::vec::Vec<_> = aliases.iter().chain(&code).collect();
+        maps.extend([&host, &workspace, &local]);
+        let bank = unsafe { modelos_core::image::BankBinding::after_activation(
+            model.slot_schema(0).unwrap(), &maps) };
+        let mut arguments = unsafe { NativeExecutionArguments::initialize(layout, &model,
+            core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
+        unsafe { arguments.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) }.unwrap();
+        let (composition, native) = arguments.finish(graph,
+            MappedRange::new(&workspace, 0, layout.workspace.size() as u64)).unwrap();
+        let native_owner = std::boxed::Box::into_raw(std::boxed::Box::new(native));
+        let native = unsafe { &*native_owner };
+        unsafe { composition.publish_mappings(&maps, &[]) };
+        let mut slot = FlashSlot::device_less(&model, &composition, native);
+        slot.state_banks[0] = Some(&bank);
+        slot.registry = crate::flash::program::Registry { entries: &entries, functions: &functions };
+        slot.storage.windows = windows;
+        slot.storage.local = LocalStorage { address: local.virtual_address(), bytes: local.bytes(),
+            bytes_per_thread: max_local, tpc_slots: 512 };
+        // The GPU port is absent: successful preparation reaches its final
+        // device handoff and returns State, after materializing the real Program.
+        let mut previous = None;
+        for (position, rows, generated) in [(157, 1, 0), (158, 1, 4), (159, 5, 4), (170, 5, 4)] {
+            let tokens: std::vec::Vec<_> = (0..rows).map(|row| 17 + row).collect();
+            let window = unsafe { native.window_rows(&model, &tokens,
+                &(position..position + rows).collect::<std::vec::Vec<_>>(), rows == 1) }.unwrap();
+            let mut fronts = [const { None }; MAX_WINDOW];
+            for row in 0..rows - u32::from(generated != 0) {
+                let (position, input) = NativeMtpInput::from_target(&window, row).unwrap();
+                let frame = unsafe { native.mtp(Work { position, token: 17, count: 1,
+                    handle: modelos_core::Handle { slot: 0 }, request: 1 }, row, 0) }.unwrap().unwrap();
+                let input = frame.seed_input(input.residual).unwrap();
+                fronts[row as usize] = Some((frame, input, &bank, None));
+            }
+            let mut parts = [const { None }; MAX_WINDOW];
+            for draft in 0..generated {
+                parts[draft as usize] = unsafe { native.mtp(Work {
+                    position: position + draft, token: 17, count: 1,
+                    handle: modelos_core::Handle { slot: 0 }, request: 1 }, rows + draft, draft) }.unwrap();
+            }
+            let mut round = PromptRound {
+                captured: None, batch: &[], banked: None, device_plan: false,
+                operands: &maps, bank: 0, rows, position, inputs: None, window: Some(window),
+                native_tail: Some(window::NativeTail { parts, keep: rows, generated,
+                    known: generated == 0, lookup: None, started: 0 }),
+                reset: false, copies: [CopyOperands { source: 0, destination: 0, bytes: 0 }; MAX_COPIES],
+                copied: 0, reset_at: 0, phase: Phase::Body, sequence: 0, draft: None, fronts,
+            };
+            let lease = native.preparation().slots().reserve().unwrap();
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease), Err(Error::State),
+                "position={position} rows={rows} drafts={generated}");
+            assert!(native.preparation().slots().reserve().is_some());
+            let shape = ProgramShape { bank: 0, captured: None, rows, draft: (generated, 0),
+                self_commit: rows == 1, groups: [None; MAX_REQUESTS] };
+            let installed = unsafe { native.preparation().cached((0, shape)) }.unwrap() as *const _;
+            if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
+            previous = Some(installed);
+        }
+        drop(slot);
+        unsafe { drop(std::boxed::Box::from_raw(native_owner)) };
+        drop(maps);
+        for mapping in aliases.into_iter().chain(code).chain([local, workspace, host]) { owner.retire(mapping); }
+        unsafe { dealloc(cpu, allocation) };
+    }).unwrap().join().unwrap();
+}
 
 struct CopyDevice(Option<Ticket>);
 impl Device for CopyDevice {

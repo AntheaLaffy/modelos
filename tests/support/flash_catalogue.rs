@@ -102,3 +102,24 @@ pub fn source_path(alias: &str) -> std::path::PathBuf {
     }
     path
 }
+
+/// Attach the current production catalogue to an in-memory archived directory.
+/// Captured state, QMDs and ports remain the same; no Image file is written.
+pub fn attach(data: &mut Vec<u8>) -> usize {
+    let origin = u64::from_le_bytes(data[data.len()-24..data.len()-16].try_into().unwrap()) as usize;
+    let directory_bytes = u64::from_le_bytes(data[data.len()-16..data.len()-8].try_into().unwrap()) as usize;
+    let mut directory = data[origin..origin+directory_bytes].to_vec();
+    let prompt_record = u32::from_le_bytes(directory[92..96].try_into().unwrap()) as usize;
+    let catalogue = load();
+    directory[prompt_record..prompt_record+8].copy_from_slice(&(origin as u64).to_le_bytes());
+    directory[prompt_record+8..prompt_record+16].copy_from_slice(&(catalogue.len() as u64).to_le_bytes());
+    data.truncate(origin); data.extend_from_slice(catalogue);
+    let origin = data.len().next_multiple_of(8); data.resize(origin, 0);
+    directory[16..24].copy_from_slice(&(origin as u64).to_le_bytes());
+    data.extend_from_slice(&directory);
+    let total = (data.len()+32).next_multiple_of(512); data.resize(total-32, 0);
+    data.extend_from_slice(b"MOSFLEND"); data.extend_from_slice(&(origin as u64).to_le_bytes());
+    data.extend_from_slice(&(directory_bytes as u64).to_le_bytes());
+    data.extend_from_slice(&1u32.to_le_bytes()); data.extend_from_slice(&0u32.to_le_bytes());
+    origin
+}

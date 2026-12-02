@@ -175,7 +175,8 @@ length, and successful publication appends the new inputs. Native PLE preparatio
 consumes each predecessor pair once. Prompt E-9 metadata is prepared once before either
 replay or recording, and a cold recording reuses those prepared batch views.
 E-9 token and residual COPY operands bind through the common Program manifest
-in the same charged frame. Its shape records active widths and capacity;
+in the same charged frame. Native MTP keeps its fixed frame COPY operands;
+only E-9's per-Step COPY values become binding ports. Its shape records active widths and capacity;
 source offsets stay in binding data. Exact tails keep their original row count.
 
 The common binder keeps coherent command bytes at binding. Recording a new

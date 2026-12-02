@@ -627,7 +627,7 @@ impl<'a> FlashSlot<'a> {
             let graph = c.graph.with_shape_classes(&shapes);
             unsafe { preparation.retain_and_install(&graph,
                 crate::flash::arch::EXECUTION_CLASS, segments, &recorded,
-                &compiled, (pass, shape)) }?
+                &compiled[..copies.len()], (pass, shape)) }?
         };
         let bound = unsafe {
             modelos_core::model::program::bind(installed, slot, commands, (&copies, &[]), workers)

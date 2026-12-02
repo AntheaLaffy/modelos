@@ -1,0 +1,82 @@
+{
+  "check": 45,
+  "commit": "8cb27e48e",
+  "job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796223648070031575",
+  "records": [
+    {
+      "line": 70,
+      "raw": "ROLE_REQUEST_ADMITTED session=0000000000000002 request=0000000000000001 handle=0000000000000000 prompt=000000000000009e output=0000000000000080 now_ns=00000008d34a1f4b image_layout=0000000000000002"
+    },
+    {
+      "line": 76,
+      "raw": "ROLE_ROUND_PROFILE instance=0000000000000002 tokens=0000000000000000 wall_ns=0000000268cdff9e fill_ns=000000027dbc0ad2 copy_ns=00000000cdde64b5 kernel_ns=0000000000000000 cpu_ns=0000000234ef6855 wait_ns=000000024a00f750"
+    },
+    {
+      "line": 77,
+      "raw": "t=0000000b3e259192 ROLE_PANIC  at /workspaces/worktrees/codex-device/os/gpu/program/relocation.rs:293"
+    }
+  ],
+  "named_bug": {
+    "file": "os/gpu/program/relocation.rs:293",
+    "cause": "Flash installed all returned MTP COPY candidates as mutable ports. Native one-row MTP shares mtp_inputs and mtp_hidden with E9, but supplies no per-Step COPY values: its sources and destinations are fixed frame addresses. The first native preparation indexed copies[0] in an empty slice.",
+    "fix": "Install only the COPY ports with supplied per-Step values. E9 supplies its token/residual pair for every batch. Native MTP retains the original encoded fixed COPY operands, including through slot relocation and cached replay. No additional checks or COPY path.",
+    "host_reproduction": {
+      "revision": "750e20e7b",
+      "test": "flash::runtime::prompt::tests::native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values",
+      "result": "panicked at os/gpu/program/relocation.rs:293:63: index out of bounds: the len is 0 but the index is 0",
+      "log": "coordinator/pod-agents/fix-flash-arena/verification/check45/regression-before.log",
+      "changes": "Added the regression test; production source was unchanged. The original archive lacks the int32 verifier, but the COPY-port panic occurs in the first one-row preparation, before that verifier is needed."
+    },
+    "regression": "Production prepare_prompt_program with original ELF entry registration, charged preparation and actual mappings. Covers last prompt cell, one-row decode with four drafts, five-row verification and the same installed five-row Program at a later position. The absent GPU is reached only after recording, installation, binding and submission construction; it returns State without executing kernels. The archived fixture receives the current catalogue in memory using the same helper as the captured-window test; the archived catalogue lacks the int32 acceptance entry. The five-row Missing in the initial fixture is recorded in third-acceptance-diagnostic.log and is distinct from check44."
+  },
+  "check44": {
+    "commit": "878cd9845",
+    "job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796221335658521524",
+    "remaining": "Its third-round batch_poll Invalid was not identified by the original retained log. It precedes the shared manifest change that exposed the distinct check45 COPY-port panic. baa19e7ff adds rejection values at existing device-output checks and connects the activation Timing reports; check45 does not include that commit. Next queued device check must include both changes. No statement that check44 is fixed."
+  },
+  "evidence": "coordinator/pod-agents/fix-flash-arena/verification/check45/",
+  "host_results": {
+    "baseline": {
+      "revision": "750e20e7b",
+      "plain_runtime": {
+        "passed": 22,
+        "failed": 0
+      },
+      "kernel_runtime": {
+        "passed": 22,
+        "failed": 0
+      }
+    },
+    "fixed_regression_plain": {
+      "passed": 1,
+      "failed": 0,
+      "log": "regression-with-current-catalogue.log"
+    },
+    "earlier_fixture_logs": [
+      "runtime-plain.log",
+      "regression-after-diagnostic.log",
+      "third-compile-diagnostic.log",
+      "third-places-diagnostic.log",
+      "third-acceptance-diagnostic.log"
+    ],
+    "fixed_kernel_runtime": {
+      "passed": 23,
+      "failed": 0
+    },
+    "comparison": {
+      "baseline_count": 22,
+      "fixed_count": 23,
+      "changed_existing": {},
+      "new_tests": {
+        "flash::runtime::prompt::tests::native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values": "ok"
+      }
+    },
+    "compilation": {
+      "os_plain": 0,
+      "os_kernel": 0,
+      "models_plain": 0,
+      "models_kernel": 0,
+      "x86_64_unknown_none_role": 0
+    }
+  }
+}
