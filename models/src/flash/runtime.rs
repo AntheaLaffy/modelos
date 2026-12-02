@@ -2132,8 +2132,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 error
             }
         };
+        self.hold_copy(checkout).map_err(site(0))?;
         if self.composed_for(batch, self.planned).map_err(site(1))? {
-            return self.prepare_prompt(batch, serial, nodes, checkout).map_err(site(2));
+            return self.prepare_prompt(batch, serial, nodes).map_err(site(2));
         }
         if let Some(plan) = self.native_window_plan(batch).map_err(site(3))? {
             return self.prepare_native_plan(plan, batch, serial, nodes).map_err(site(4));
@@ -2151,10 +2152,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         serial: u64,
         _completed: usize,
         nodes: &mut [Node<'static>],
-        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
+        _checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::RoundStage> {
         if self.native.is_some() {
-            self.continue_prompt(nodes, checkout)
+            self.continue_prompt(nodes)
         } else {
             Ok(os_model::RoundStage::COMPLETE)
         }

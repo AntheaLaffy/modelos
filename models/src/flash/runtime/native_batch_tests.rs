@@ -266,7 +266,7 @@ pub(in crate::flash::runtime) fn exercise(
     };
     let mut nodes = [node; 2];
     // The device-less slot has no composition; the body stops there.
-    assert_eq!(slot.native_saved(&mut chunk, &mut nodes, &mut || None), Err(Error::State));
+    assert_eq!(slot.native_saved(&mut chunk, &mut nodes), Err(Error::State));
     assert_eq!(chunk.copied, 0);
     assert_eq!(frame.saved_for(1).unwrap().version, saved);
 }

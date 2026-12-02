@@ -107,7 +107,7 @@ impl<'a> FlashSlot<'a> {
             first_needed: 0,
             draft: None,
         };
-        self.begin_round(round, (inputs.ple_rows, inputs.ple_output), nodes, &mut || None)
+        self.begin_round(round, (inputs.ple_rows, inputs.ple_output), nodes)
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) unsafe fn prepare_native_window_inner(

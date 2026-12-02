@@ -376,16 +376,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     }
                     let mut offsets = [0; MAX_BUFFERS];
                     graph.layout(1, &mut offsets).unwrap();
-                    let copies: Vec<_> = top
-                        .into_iter()
-                        .map(|id| {
-                            (
-                                outputs.virtual_address() + 8188,
-                                arena.virtual_address() + offsets[id as usize],
-                                4,
-                            )
-                        })
-                        .collect();
                     for (mask, count) in cases {
                         let mut descriptor_bytes = std::vec![0;1<<20];
                         let mut push_words = std::vec![0;4096];
@@ -432,7 +422,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                 &batch,
                                 &batch,
                                 &maps,
-                                &copies,
+                                None,
                                 V::MtpRows::all(1),
                             )
                             .unwrap_or_else(|e| {
@@ -446,14 +436,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         if mode == 3 {
                             full_kernels = p.recording().kernels;
                         }
-                        assert_eq!(
-                            p.recording().copies,
-                            match mode {
-                                0 => 0,
-                                1 | 2 => 3,
-                                _ => 4,
-                            }
-                        );
+                        assert_eq!(p.recording().copies, if mode == 0 { 0 } else { 3 }, "mode={mode}");
                         assert!(unsafe { p.submission(&maps) }.is_ok());
                         assert!(unsafe { p.submission(&maps[..maps.len() - 1]) }.is_err());
                         assert!(unsafe { p.submission(&maps[state_refs.len()..]) }.is_err());
@@ -555,10 +538,11 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     mtp.work(),
                     &maps,
                     true,
+                    None,
                 )
                 .unwrap();
             assert_eq!(p.recording().kernels, full_kernels + 1); // original dense iota
-            assert_eq!(p.recording().copies, 4);
+            assert_eq!(p.recording().copies, 3);
             assert!(unsafe { p.submission(&maps) }.is_ok());
             assert!(unsafe { p.submission(&maps[..maps.len() - 1]) }.is_err());
             assert!(unsafe { p.submission(&maps[state_refs.len()..]) }.is_err());
@@ -587,6 +571,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     mtp.work(),
                     &maps,
                     false,
+                    None,
                 )
                 .unwrap();
             assert_eq!(front.recording().kernels, full_kernels + 1 - suffix);
@@ -622,7 +607,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 };
                 let mut program = mtp
                     .compile(
-                        &model, input, &bank, registry, &mut Some(storage), key, &batch, &maps, complete,
+                        &model, input, &bank, registry, &mut Some(storage), key, &batch, &maps, complete, None,
                     )
                     .unwrap();
                 assert_eq!(mtp.work()[0].position, 7);
@@ -694,7 +679,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         &batch,
                         &selected,
                         &maps,
-                        &mtp.counter_copy().unwrap(),
+                        None,
                         V::MtpRows::all(1),
                     )
                     .unwrap()

@@ -90,3 +90,12 @@ fn the_embedding_stage_reads_the_prompt_token_table() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn the_prelude_span_holds_the_copy_list_flag_and_move() {
+    with_layout(|l| {
+        let span = l.host(HostBuffer::Prelude);
+        assert!(span.bytes >= core::mem::size_of::<super::super::prompt::PreludeCopies>() as u64);
+        assert_eq!(span.offset % core::mem::align_of::<super::super::prompt::PreludeCopies>() as u64, 0);
+    });
+}

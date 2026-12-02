@@ -8,9 +8,10 @@ use crate::flash::{
     vocabulary::{ExpertOp, GroupPlan, MtpRows, Part},
     walk::prompt::GROUP,
 };
-use core::mem::MaybeUninit;
+use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
 use modelos_core::{
-    gpu::program::CoherentFlag, memory::state::transfer::MappedRange, model::RoundStage,
+    gpu::program::{CoherentFlag, CopyOperands},
+    resources::{Move, Producer, Release}, memory::state::transfer::MappedRange, model::RoundStage,
 };
 pub(crate) use prompt_body::PromptBody;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +61,14 @@ pub(super) struct PromptRound<'a> {
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
 }
+/// A stage's prelude COPY, in the host frame: the operands the owner writes
+/// (a zero-byte entry ends them), the flag the declared Move raises when they
+/// are done, and the Move. The stage's Program waits for the flag.
+pub(super) struct PreludeCopies {
+    list: UnsafeCell<[CopyOperands; MAX_COPIES + 1]>,
+    done: AtomicU32,
+    declared: Move,
+}
 fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<RoundStage> {
     *nodes.first_mut().ok_or(Error::Capacity)? = Node {
         device,
@@ -72,6 +81,49 @@ fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<R
     })
 }
 impl<'a> FlashSlot<'a> {
+    /// Stage `copies` for this Program's COPY Move: the operands, the flag
+    /// the Program waits on and the declared Move. None when there are none.
+    fn prelude_copies(
+        &self,
+        copies: &[(u64, u64, u64)],
+    ) -> Result<Option<(CoherentFlag<'a>, *const Move)>> {
+        if copies.is_empty() {
+            return Ok(None);
+        }
+        let c = self.composition.ok_or(Error::State)?;
+        let span = c.host(HostBuffer::Prelude)?;
+        let at = unsafe { c.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
+        if at.align_offset(core::mem::align_of::<PreludeCopies>()) != 0 || copies.len() > MAX_COPIES {
+            return Err(Error::Capacity);
+        }
+        let flag = unsafe {
+            let list = (*at).list.get().cast::<CopyOperands>();
+            for (k, &(source, destination, bytes)) in copies.iter().enumerate() {
+                list.add(k).write(CopyOperands {
+                    source,
+                    destination,
+                    bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)?,
+                });
+            }
+            list.add(copies.len())
+                .write(CopyOperands { source: 0, destination: 0, bytes: 0 });
+            core::ptr::addr_of_mut!((*at).done).write(AtomicU32::new(0));
+            let done = &*core::ptr::addr_of!((*at).done);
+            core::ptr::addr_of_mut!((*at).declared).write(
+                Move::EMPTY
+                    .gated(Producer::NONE, Release::after_prepare(done, 1)?)
+                    .listed(list as u64, MAX_COPIES as u32 + 1),
+            );
+            CoherentFlag::after_prepare(
+                span.sub(core::mem::offset_of!(PreludeCopies, done) as u64, 4)
+                    .map_err(|_| Error::Invalid)?,
+                done,
+                1,
+            )
+            .map_err(|_| Error::Invalid)?
+        };
+        Ok(Some((flag, unsafe { core::ptr::addr_of!((*at).declared) })))
+    }
     /// Capability only; the owner's policy still chooses this Step's round.
     pub(super) fn composed_rows(&self) -> u32 {
         let Some(request) = self.requests.iter().flatten().next() else {
@@ -145,7 +197,6 @@ impl<'a> FlashSlot<'a> {
         batch: &'a [Work],
         serial: u64,
         nodes: &mut [Node<'static>],
-        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<usize> {
         let work = *batch.first().ok_or(Error::Invalid)?;
         let request = self.slot(work)?;
@@ -215,7 +266,7 @@ impl<'a> FlashSlot<'a> {
             first_needed: 0,
             draft: None,
         };
-        self.begin_round(round, ple, nodes, checkout)
+        self.begin_round(round, ple, nodes)
     }
     /// Start the round's PLE rows and its first stage: the bank's state for
     /// an owned round, else its body. The walk (or the prompt worker) waits
@@ -225,7 +276,6 @@ impl<'a> FlashSlot<'a> {
         mut r: PromptRound<'a>,
         (rows, out): (&[u32], *mut f32),
         nodes: &mut [Node<'static>],
-        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<usize> {
         let filler = self.filler.ok_or(Error::State)?;
         unsafe { filler.start_prompt_inputs(self.model(), rows, out) }?;
@@ -237,7 +287,7 @@ impl<'a> FlashSlot<'a> {
             if r.reset {
                 self.uploaded.set(true);
             }
-            self.prompt_body(&mut r, nodes, checkout)
+            self.prompt_body(&mut r, nodes)
         };
         match stage {
             Ok(stage) => {
@@ -309,6 +359,28 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         round.sequence += 1;
+        let mut staged = [(0u64, 0u64, 0u64); MAX_COPIES];
+        let mut count = 0;
+        if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
+            // The complete MTP Program publishes its counter.
+            if round.phase == Phase::NativeDraft {
+                let tail = round.native_tail.as_ref().ok_or(Error::State)?;
+                let frame = tail.frame.as_ref().ok_or(Error::State)?;
+                let counter = frame.counter_copy().map_err(|_| Error::Invalid)?;
+                staged[..counter.len()].copy_from_slice(&counter);
+                count = counter.len();
+            }
+        } else if segments & (1 << S::PRELUDE) != 0
+            || matches!(
+                round.phase,
+                Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset
+            )
+        {
+            staged[..round.copied].copy_from_slice(&round.copies[..round.copied]);
+            count = round.copied;
+        }
+        let prelude = self.prelude_copies(&staged[..count])?;
+        let copied = prelude.as_ref().map(|(flag, _)| flag);
         let pass = self.native_execution.and_then(|frame| {
             frame.layout().mtp?;
             match round.phase {
@@ -403,6 +475,7 @@ impl<'a> FlashSlot<'a> {
                             round.operands
                         },
                         round.phase == Phase::NativeDraft,
+                        copied,
                     )
                 })()
             } else if let Some(window) = round.window {
@@ -441,15 +514,6 @@ impl<'a> FlashSlot<'a> {
                         ),
                         None => crate::flash::vocabulary::StateBanks::One(bank),
                     };
-                    let copies = if segments & (1 << S::PRELUDE) != 0
-                        || matches!(
-                            round.phase,
-                            Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset
-                        ) {
-                        &round.copies[..round.copied]
-                    } else {
-                        &[]
-                    };
                     self.model().compile_graph(
                         parts.iter().flatten(),
                         round.rows,
@@ -462,7 +526,7 @@ impl<'a> FlashSlot<'a> {
                         round.batch,
                         round.batch,
                         round.operands,
-                        copies,
+                        copied,
                         MtpRows::all(round.rows),
                     )
                 };
@@ -626,7 +690,7 @@ impl<'a> FlashSlot<'a> {
                         batch.work,
                         batch.work,
                         round.operands,
-                        &[],
+                        None,
                         crate::flash::vocabulary::MtpRows::all(batch.work[0].count),
                     )
                 })()
@@ -672,16 +736,7 @@ impl<'a> FlashSlot<'a> {
                         round.batch,
                         round.batch,
                         round.operands,
-                        if segments & (1 << S::PRELUDE) != 0
-                            || matches!(
-                                round.phase,
-                                Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset
-                            )
-                        {
-                            &round.copies[..round.copied]
-                        } else {
-                            &[]
-                        },
+                        copied,
                         MtpRows {
                             first: round.mtp,
                             end: round.mtp_end,
@@ -756,12 +811,22 @@ impl<'a> FlashSlot<'a> {
             }
             return Err(error);
         }
-        node(nodes, 0, op)
+        let stage = node(nodes, 0, op)?;
+        match prelude {
+            Some((_, plan)) => {
+                *nodes.get_mut(1).ok_or(Error::Capacity)? = Node {
+                    device: 2,
+                    op: Op::Move { plan: unsafe { &*plan } },
+                    after: 0,
+                };
+                Ok(RoundStage { nodes: 2, sealed: false })
+            }
+            None => Ok(stage),
+        }
     }
     pub(super) fn continue_prompt(
         &mut self,
         nodes: &mut [Node<'static>],
-        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<RoundStage> {
         let keep_mtp_program = self.native.as_ref().is_some_and(|round| {
             round.banked.is_none()
@@ -789,7 +854,7 @@ impl<'a> FlashSlot<'a> {
             match r.phase {
                 Phase::NativeRestore => self.native_restored(&mut r, nodes),
                 Phase::NativeReset => self.native_reset(&mut r, nodes),
-                Phase::NativeSave => self.native_saved(&mut r, nodes, checkout),
+                Phase::NativeSave => self.native_saved(&mut r, nodes),
                 Phase::Body if r.banked.is_some() => {
                     r.phase = Phase::NativeCommit;
                     self.prompt_program(&mut r, 1 << S::COMMIT, &[], nodes)

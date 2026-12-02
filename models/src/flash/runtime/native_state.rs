@@ -263,7 +263,6 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
-        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<RoundStage> {
         if r.banked.is_some() {
             return self.native_batch_saved(r, nodes);
@@ -279,7 +278,7 @@ impl<'a> FlashSlot<'a> {
         if r.window.is_some() {
             return self.native_body(r, nodes);
         }
-        self.prompt_body(r, nodes, checkout)
+        self.prompt_body(r, nodes)
     }
 }
 

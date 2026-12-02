@@ -61,6 +61,8 @@ pub enum HostBuffer {
     MtpBatch,
     /// Original transfer descriptors, commands and their own release word.
     CopyCommands,
+    /// The round's prelude COPY: operand list, done flag and declared Move.
+    Prelude,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -77,7 +79,7 @@ pub struct CompositionLayout {
     pub staging: StagingLayout,
     copy: CommandLayout,
     device: [Span; 3],
-    host: [Span; 25],
+    host: [Span; 26],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -138,7 +140,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 25];
+        let mut host = [Span::default(); 26];
         // The prompt worker's PCIe share: up to the ring's two intervals.
         let copy = modelos_core::memory::state::transfer::CommandLayout::for_regions(
             2 * super::super::walk::prompt::GROUP as u32,
@@ -194,6 +196,7 @@ impl CompositionLayout {
                 + core::mem::size_of::<modelos_core::Work>() as u64
                 + 16,
             copy.bytes,
+            core::mem::size_of::<super::prompt::PreludeCopies>() as u64,
         ]) {
             *slot = append(&mut frame, size)?;
         }

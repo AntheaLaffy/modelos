@@ -419,11 +419,11 @@ impl<'a> NativeMtpFrame<'a> {
         batch: &[Work],
         operands: &'a [&'a Mapping],
         complete: bool,
+        copied: Option<&gpu::program::CoherentFlag<'_>>,
     ) -> gpu::Result<Program<'a, 'image>> {
         let places = self
             .places(model, operands, input)
             .map_err(|_| gpu::Error::Invalid)?;
-        let copies = self.counter_copy().map_err(|_| gpu::Error::Invalid)?;
         model.compile_graph(
             &[V::Part {
                 graph: &self.graph,
@@ -446,7 +446,7 @@ impl<'a> NativeMtpFrame<'a> {
             batch,
             self.work(),
             operands,
-            if complete { &copies[..] } else { &[] },
+            copied,
             V::MtpRows::all(1),
         )
     }

@@ -1706,7 +1706,8 @@ impl<'image> Model<'image> {
     /// ROUTE_READBACK after the router, before its completion is published.
     /// `input_work` supplies kernel input metadata; `batch` validates the
     /// enclosing Work at recording. The owner retains each actual Step batch.
-    /// Planned copies precede the graph in the same Program.
+    /// `copied` is the flag the round's declared COPY Move raises when its copies
+    /// are done; the Program waits for it before its first launch.
     /// Grouped banks must cover exactly the graph's row count.
     #[allow(clippy::too_many_arguments)]
     pub fn compile_graph<'a, 'p>(
@@ -1722,16 +1723,14 @@ impl<'image> Model<'image> {
         batch: &[Work],
         input_work: &[Work],
         operands: &'a [&'a Mapping],
-        copies: &[(u64, u64, u64)],
+        copied: Option<&gpu::program::CoherentFlag<'_>>,
         mtp: MtpRows,
     ) -> gpu::Result<Program<'a, 'image>> {
         let mtp_inputs = core::cell::Cell::new([None; 2]);
         let mut program = self
             .record_sequence(registry, storage, key, batch, operands, |sequence| {
-                for &(source, destination, bytes) in copies {
-                    let source = program::locate(operands, source, bytes)?;
-                    let destination = program::locate(operands, destination, bytes)?;
-                    copy_range(source, destination, sequence)?;
+                if let Some(flag) = copied {
+                    sequence.wait_external(flag)?;
                 }
                 let vocabulary = Vocabulary {
                     model: self,

@@ -491,7 +491,7 @@ pub(super) fn exercise(
                     &works,
                     &works,
                     &maps,
-                    &[],
+                    None,
                     v::MtpRows::all(3),
                 )
                 .unwrap();

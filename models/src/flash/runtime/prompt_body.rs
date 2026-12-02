@@ -224,14 +224,17 @@ impl<'a> PromptBody<'a> {
 impl<'a> FlashSlot<'a> {
     /// The Instance's COPY channel: taken from the pool at its first round and
     /// kept until detach, so a Move declared in any Step finds its device.
-    pub(super) fn hold_copy(
+    pub(in crate::flash::runtime) fn hold_copy(
         &mut self,
         checkout: &mut dyn FnMut() -> Option<Lease<'a>>,
     ) -> Result<()> {
         if self.copy.is_some() {
             return Ok(());
         }
-        let c = self.composition.ok_or(Error::State)?;
+        // A slot with no composition frame runs no Moves.
+        let Some(c) = self.composition else {
+            return Ok(());
+        };
         let mut lease = match self.copy_lease.take() {
             Some(lease) => lease,
             None => checkout().ok_or(Error::State)?,
@@ -247,7 +250,6 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
-        checkout: &mut dyn FnMut() -> Option<Lease<'a>>,
     ) -> Result<RoundStage> {
         use crate::flash::arch::segment as S;
         let model = self.model();
@@ -273,7 +275,6 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::Capacity);
         }
         let filler = self.filler.ok_or(Error::State)?;
-        self.hold_copy(checkout)?;
         let pcie = filler.prompt_pcie();
         // The previous GPU Op fenced; E-9 does not use this scratch until
         // after the body.
