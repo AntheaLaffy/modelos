@@ -1,0 +1,1859 @@
+{
+  "source_job": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796242107838935601",
+  "commit": "390f22b87010f91373214ccac2beac7cb20d468e",
+  "framework_commit": "390f22b87010f91373214ccac2beac7cb20d468e",
+  "date": "2026-12-02T20:08:50.884559+00:00",
+  "receipt_only": true,
+  "no_remeasurement": true,
+  "prior_csv_rows": 690,
+  "csv_rows": 705,
+  "later_four_64_1": {
+    "P_R_ms": 0.013283,
+    "R_A_ms": 0.2903935,
+    "A_C_ms": 0.4579695,
+    "C_S_ms": 0.019093,
+    "S_O_ms": 1.66575,
+    "O_B_ms": 0.5340965,
+    "B_F_ms": 0.0013644999999999998,
+    "F_T_ms": 0.010294000000000001,
+    "T_W_ms": 0.002909,
+    "P_W_ms": 2.973842,
+    "client_outside_P_W_ms": 1.3254834878445716,
+    "latency_ms": 4.338417464168742,
+    "ttft_ms": 4.270790988812223,
+    "gpu_interval_ms": 1.881072
+  },
+  "endpoint_order": "PRACSOBFTW",
+  "requests": [
+    {
+      "ordinal": 0,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "latency_s": 0.00938271201448515,
+        "client_response_headers_s": [
+          0.006703
+        ],
+        "client_ttft_s": 0.009330445027444512,
+        "client_stream_tail_s": 5.2266987040638924e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 106.57899320113282,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 0,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6033709232,
+        "R": 6033728916,
+        "A": 6035793596,
+        "C": 6036655267,
+        "S": 6039352382,
+        "O": 6041269127,
+        "B": 6041618704,
+        "F": 6041620724,
+        "T": 6041652601,
+        "W": 6041656087
+      },
+      "intervals": {
+        "P_R_ms": 0.019684,
+        "R_A_ms": 2.06468,
+        "A_C_ms": 0.861671,
+        "C_S_ms": 2.697115,
+        "S_O_ms": 1.916745,
+        "O_B_ms": 0.349577,
+        "B_F_ms": 0.00202,
+        "F_T_ms": 0.031877,
+        "T_W_ms": 0.003486,
+        "P_W_ms": 7.946855,
+        "client_outside_P_W_ms": 1.4358570144851504
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 43,
+          "fields": {
+            "session": 19,
+            "request": 1,
+            "handle": 0,
+            "prompt": 64,
+            "output": 1,
+            "now_ns": 6033709232,
+            "received_ns": 6033728916,
+            "admitted_ns": 6035793596,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=0000000000000013 request=0000000000000001 handle=0000000000000000 prompt=0000000000000040 output=0000000000000001 now_ns=0000000167a318b0 received_ns=0000000167a36594 admitted_ns=0000000167c2e6bc image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 45,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6033709232,
+            "post_ns": 6036655267,
+            "submitted_ns": 6039352382
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=0000000167a318b0 post_ns=0000000167d00ca3 submitted_ns=0000000167f9343e"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 46,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 7559895,
+            "pass_ns": 6041269127,
+            "poll_ns": 6041618704,
+            "polled_ns": 6041620724,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 2021408,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=0000000000735ad7 pass_ns=0000000168167387 poll_ns=00000001681bc910 polled_ns=00000001681bd0f4 fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=00000000001ed820 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 47,
+          "fields": {
+            "session": 19,
+            "request": 1,
+            "framed_ns": 6041652601,
+            "flushed_ns": 6041656087
+          },
+          "text": "ROLE_REPLY_FLUSHED session=0000000000000013 request=0000000000000001 framed_ns=00000001681c4d79 flushed_ns=00000001681c5b17"
+        }
+      },
+      "gpu_interval_ms": 2.021408
+    },
+    {
+      "ordinal": 1,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "latency_s": 0.004440195974893868,
+        "client_response_headers_s": [
+          0.001903
+        ],
+        "client_ttft_s": 0.004394935967866331,
+        "client_stream_tail_s": 4.526000702753663e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 225.21528456272756,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 1,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6050941198,
+        "R": 6050954769,
+        "A": 6051178908,
+        "C": 6051540587,
+        "S": 6051560070,
+        "O": 6053307498,
+        "B": 6053925928,
+        "F": 6053927063,
+        "T": 6053936319,
+        "W": 6053939465
+      },
+      "intervals": {
+        "P_R_ms": 0.013571,
+        "R_A_ms": 0.224139,
+        "A_C_ms": 0.361679,
+        "C_S_ms": 0.019483,
+        "S_O_ms": 1.747428,
+        "O_B_ms": 0.61843,
+        "B_F_ms": 0.001135,
+        "F_T_ms": 0.009256,
+        "T_W_ms": 0.003146,
+        "P_W_ms": 2.998267,
+        "client_outside_P_W_ms": 1.4419289748938682
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 49,
+          "fields": {
+            "session": 24,
+            "request": 1,
+            "handle": 1,
+            "prompt": 64,
+            "output": 1,
+            "now_ns": 6050941198,
+            "received_ns": 6050954769,
+            "admitted_ns": 6051178908,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=0000000000000018 request=0000000000000001 handle=0000000000000001 prompt=0000000000000040 output=0000000000000001 now_ns=0000000168aa090e received_ns=0000000168aa3e11 admitted_ns=0000000168ada99c image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 50,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6050941198,
+            "post_ns": 6051540587,
+            "submitted_ns": 6051560070
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=0000000168aa090e post_ns=0000000168b32e6b submitted_ns=0000000168b37a86"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 51,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 2366300,
+            "pass_ns": 6053307498,
+            "poll_ns": 6053925928,
+            "polled_ns": 6053927063,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 1881056,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=0000000000241b5c pass_ns=0000000168ce246a poll_ns=0000000168d79428 polled_ns=0000000168d79897 fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=00000000001cb3e0 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 52,
+          "fields": {
+            "session": 24,
+            "request": 1,
+            "framed_ns": 6053936319,
+            "flushed_ns": 6053939465
+          },
+          "text": "ROLE_REPLY_FLUSHED session=0000000000000018 request=0000000000000001 framed_ns=0000000168d7bcbf flushed_ns=0000000168d7c909"
+        }
+      },
+      "gpu_interval_ms": 1.881056
+    },
+    {
+      "ordinal": 2,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "latency_s": 0.003925645025447011,
+        "client_response_headers_s": [
+          0.001677
+        ],
+        "client_ttft_s": 0.0038562859990634024,
+        "client_stream_tail_s": 6.935902638360858e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 254.73520746724432,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 2,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6063107392,
+        "R": 6063120387,
+        "A": 6063312713,
+        "C": 6063668604,
+        "S": 6063687307,
+        "O": 6065435806,
+        "B": 6065805751,
+        "F": 6065806875,
+        "T": 6065815457,
+        "W": 6065818226
+      },
+      "intervals": {
+        "P_R_ms": 0.012995,
+        "R_A_ms": 0.192326,
+        "A_C_ms": 0.355891,
+        "C_S_ms": 0.018703,
+        "S_O_ms": 1.748499,
+        "O_B_ms": 0.369945,
+        "B_F_ms": 0.001124,
+        "F_T_ms": 0.008582,
+        "T_W_ms": 0.002769,
+        "P_W_ms": 2.710834,
+        "client_outside_P_W_ms": 1.2148110254470108
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 54,
+          "fields": {
+            "session": 29,
+            "request": 1,
+            "handle": 2,
+            "prompt": 64,
+            "output": 1,
+            "now_ns": 6063107392,
+            "received_ns": 6063120387,
+            "admitted_ns": 6063312713,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=000000000000001d request=0000000000000001 handle=0000000000000002 prompt=0000000000000040 output=0000000000000001 now_ns=000000016963ad40 received_ns=000000016963e003 admitted_ns=000000016966cf49 image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 55,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6063107392,
+            "post_ns": 6063668604,
+            "submitted_ns": 6063687307
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=000000016963ad40 post_ns=00000001696c3d7c submitted_ns=00000001696c868b"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 56,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 2328414,
+            "pass_ns": 6065435806,
+            "poll_ns": 6065805751,
+            "polled_ns": 6065806875,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 1879200,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=000000000023875e pass_ns=000000016987349e poll_ns=00000001698cd9b7 polled_ns=00000001698cde1b fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=00000000001caca0 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 57,
+          "fields": {
+            "session": 29,
+            "request": 1,
+            "framed_ns": 6065815457,
+            "flushed_ns": 6065818226
+          },
+          "text": "ROLE_REPLY_FLUSHED session=000000000000001d request=0000000000000001 framed_ns=00000001698cffa1 flushed_ns=00000001698d0a72"
+        }
+      },
+      "gpu_interval_ms": 1.8792
+    },
+    {
+      "ordinal": 3,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "latency_s": 0.004236638953443617,
+        "client_response_headers_s": [
+          0.002079
+        ],
+        "client_ttft_s": 0.004146646009758115,
+        "client_stream_tail_s": 8.999294368550181e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 236.03616238933506,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 3,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6075881165,
+        "R": 6075892842,
+        "A": 6076249490,
+        "C": 6076803750,
+        "S": 6076821279,
+        "O": 6078222801,
+        "B": 6078807730,
+        "F": 6078812013,
+        "T": 6078827533,
+        "W": 6078830582
+      },
+      "intervals": {
+        "P_R_ms": 0.011677,
+        "R_A_ms": 0.356648,
+        "A_C_ms": 0.55426,
+        "C_S_ms": 0.017529,
+        "S_O_ms": 1.401522,
+        "O_B_ms": 0.584929,
+        "B_F_ms": 0.004283,
+        "F_T_ms": 0.01552,
+        "T_W_ms": 0.003049,
+        "P_W_ms": 2.949417,
+        "client_outside_P_W_ms": 1.2872219534436167
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 59,
+          "fields": {
+            "session": 34,
+            "request": 1,
+            "handle": 3,
+            "prompt": 64,
+            "output": 1,
+            "now_ns": 6075881165,
+            "received_ns": 6075892842,
+            "admitted_ns": 6076249490,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=0000000000000022 request=0000000000000001 handle=0000000000000003 prompt=0000000000000040 output=0000000000000001 now_ns=000000016a2696cd received_ns=000000016a26c46a admitted_ns=000000016a2c3592 image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 60,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6075881165,
+            "post_ns": 6076803750,
+            "submitted_ns": 6076821279
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=000000016a2696cd post_ns=000000016a34aaa6 submitted_ns=000000016a34ef1f"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 61,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 2341636,
+            "pass_ns": 6078222801,
+            "poll_ns": 6078807730,
+            "polled_ns": 6078812013,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 1881088,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=000000000023bb04 pass_ns=000000016a4a51d1 poll_ns=000000016a533eb2 polled_ns=000000016a534f6d fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=00000000001cb400 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 62,
+          "fields": {
+            "session": 34,
+            "request": 1,
+            "framed_ns": 6078827533,
+            "flushed_ns": 6078830582
+          },
+          "text": "ROLE_REPLY_FLUSHED session=0000000000000022 request=0000000000000001 framed_ns=000000016a538c0d flushed_ns=000000016a5397f6"
+        }
+      },
+      "gpu_interval_ms": 1.881088
+    },
+    {
+      "ordinal": 4,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "latency_s": 0.004748977022245526,
+        "client_response_headers_s": [
+          0.00254
+        ],
+        "client_ttft_s": 0.004706149979028851,
+        "client_stream_tail_s": 4.282704321667552e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 210.57166529038201,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 4,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6089964604,
+        "R": 6090007549,
+        "A": 6090500151,
+        "C": 6091237156,
+        "S": 6091266810,
+        "O": 6092850882,
+        "B": 6093334146,
+        "F": 6093335740,
+        "T": 6093347072,
+        "W": 6093349836
+      },
+      "intervals": {
+        "P_R_ms": 0.042945,
+        "R_A_ms": 0.492602,
+        "A_C_ms": 0.737005,
+        "C_S_ms": 0.029654,
+        "S_O_ms": 1.584072,
+        "O_B_ms": 0.483264,
+        "B_F_ms": 0.001594,
+        "F_T_ms": 0.011332,
+        "T_W_ms": 0.002764,
+        "P_W_ms": 3.385232,
+        "client_outside_P_W_ms": 1.3637450222455265
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 64,
+          "fields": {
+            "session": 39,
+            "request": 1,
+            "handle": 4,
+            "prompt": 64,
+            "output": 1,
+            "now_ns": 6089964604,
+            "received_ns": 6090007549,
+            "admitted_ns": 6090500151,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=0000000000000027 request=0000000000000001 handle=0000000000000004 prompt=0000000000000040 output=0000000000000001 now_ns=000000016afd7c3c received_ns=000000016afe23fd admitted_ns=000000016b05a837 image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 65,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6089964604,
+            "post_ns": 6091237156,
+            "submitted_ns": 6091266810
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=000000016afd7c3c post_ns=000000016b10e724 submitted_ns=000000016b115afa"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 66,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 2886278,
+            "pass_ns": 6092850882,
+            "poll_ns": 6093334146,
+            "polled_ns": 6093335740,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 1883360,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=00000000002c0a86 pass_ns=000000016b2986c2 poll_ns=000000016b30e682 polled_ns=000000016b30ecbc fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=00000000001cbce0 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 67,
+          "fields": {
+            "session": 39,
+            "request": 1,
+            "framed_ns": 6093347072,
+            "flushed_ns": 6093349836
+          },
+          "text": "ROLE_REPLY_FLUSHED session=0000000000000027 request=0000000000000001 framed_ns=000000016b311900 flushed_ns=000000016b3123cc"
+        }
+      },
+      "gpu_interval_ms": 1.88336
+    },
+    {
+      "ordinal": 5,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "latency_s": 0.011534924036823213,
+        "client_response_headers_s": [
+          0.006292
+        ],
+        "client_ttft_s": 0.011483268986921757,
+        "client_stream_tail_s": 5.165504990145564e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 86.69324538312313,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 0,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6105505516,
+        "R": 6105509504,
+        "A": 6107099078,
+        "C": 6107493490,
+        "S": 6109973179,
+        "O": 6114301662,
+        "B": 6115081895,
+        "F": 6115088048,
+        "T": 6115117154,
+        "W": 6115121087
+      },
+      "intervals": {
+        "P_R_ms": 0.003988,
+        "R_A_ms": 1.589574,
+        "A_C_ms": 0.394412,
+        "C_S_ms": 2.479689,
+        "S_O_ms": 4.328483,
+        "O_B_ms": 0.780233,
+        "B_F_ms": 0.006153,
+        "F_T_ms": 0.029106,
+        "T_W_ms": 0.003933,
+        "P_W_ms": 9.615571,
+        "client_outside_P_W_ms": 1.919353036823214
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 69,
+          "fields": {
+            "session": 44,
+            "request": 1,
+            "handle": 5,
+            "prompt": 512,
+            "output": 1,
+            "now_ns": 6105505516,
+            "received_ns": 6105509504,
+            "admitted_ns": 6107099078,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=000000000000002c request=0000000000000001 handle=0000000000000005 prompt=0000000000000200 output=0000000000000001 now_ns=000000016bea9eec received_ns=000000016beaae80 admitted_ns=000000016c02efc6 image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 70,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6105505516,
+            "post_ns": 6107493490,
+            "submitted_ns": 6109973179
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=000000016bea9eec post_ns=000000016c08f472 submitted_ns=000000016c2ecabb"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 71,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 8796146,
+            "pass_ns": 6114301662,
+            "poll_ns": 6115081895,
+            "polled_ns": 6115088048,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 4780960,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=00000000008637f2 pass_ns=000000016c70d6de poll_ns=000000016c7cbea7 polled_ns=000000016c7cd6b0 fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=000000000048f3a0 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 72,
+          "fields": {
+            "session": 44,
+            "request": 1,
+            "framed_ns": 6115117154,
+            "flushed_ns": 6115121087
+          },
+          "text": "ROLE_REPLY_FLUSHED session=000000000000002c request=0000000000000001 framed_ns=000000016c7d4862 flushed_ns=000000016c7d57bf"
+        }
+      },
+      "gpu_interval_ms": 4.78096
+    },
+    {
+      "ordinal": 6,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "latency_s": 0.009113539010286331,
+        "client_response_headers_s": [
+          0.003947
+        ],
+        "client_ttft_s": 0.009068970975931734,
+        "client_stream_tail_s": 4.456803435459733e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 109.7268579057283,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 1,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6129539940,
+        "R": 6129544557,
+        "A": 6130454955,
+        "C": 6131185605,
+        "S": 6131248441,
+        "O": 6135576660,
+        "B": 6136171421,
+        "F": 6136179621,
+        "T": 6136220632,
+        "W": 6136227480
+      },
+      "intervals": {
+        "P_R_ms": 0.004617,
+        "R_A_ms": 0.910398,
+        "A_C_ms": 0.73065,
+        "C_S_ms": 0.062836,
+        "S_O_ms": 4.328219,
+        "O_B_ms": 0.594761,
+        "B_F_ms": 0.0082,
+        "F_T_ms": 0.041011,
+        "T_W_ms": 0.006848,
+        "P_W_ms": 6.68754,
+        "client_outside_P_W_ms": 2.425999010286331
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 74,
+          "fields": {
+            "session": 49,
+            "request": 1,
+            "handle": 6,
+            "prompt": 512,
+            "output": 1,
+            "now_ns": 6129539940,
+            "received_ns": 6129544557,
+            "admitted_ns": 6130454955,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=0000000000000031 request=0000000000000001 handle=0000000000000006 prompt=0000000000000200 output=0000000000000001 now_ns=000000016d595b64 received_ns=000000016d596d6d admitted_ns=000000016d6751ab image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 75,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6129539940,
+            "post_ns": 6131185605,
+            "submitted_ns": 6131248441
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=000000016d595b64 post_ns=000000016d7277c5 submitted_ns=000000016d736d39"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 76,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 6036720,
+            "pass_ns": 6135576660,
+            "poll_ns": 6136171421,
+            "polled_ns": 6136179621,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 4784096,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=00000000005c1cf0 pass_ns=000000016db57854 poll_ns=000000016dbe8b9d polled_ns=000000016dbeaba5 fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=000000000048ffe0 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 77,
+          "fields": {
+            "session": 49,
+            "request": 1,
+            "framed_ns": 6136220632,
+            "flushed_ns": 6136227480
+          },
+          "text": "ROLE_REPLY_FLUSHED session=0000000000000031 request=0000000000000001 framed_ns=000000016dbf4bd8 flushed_ns=000000016dbf6698"
+        }
+      },
+      "gpu_interval_ms": 4.784096
+    },
+    {
+      "ordinal": 7,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "latency_s": 0.009299370984081179,
+        "client_response_headers_s": [
+          0.003741
+        ],
+        "client_ttft_s": 0.009240096027497202,
+        "client_stream_tail_s": 5.9274956583976746e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 107.53415491346856,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 2,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6148646554,
+        "R": 6148650935,
+        "A": 6149674506,
+        "C": 6150485911,
+        "S": 6150507917,
+        "O": 6155251009,
+        "B": 6155875694,
+        "F": 6155883301,
+        "T": 6155919997,
+        "W": 6155926219
+      },
+      "intervals": {
+        "P_R_ms": 0.004381,
+        "R_A_ms": 1.023571,
+        "A_C_ms": 0.811405,
+        "C_S_ms": 0.022006,
+        "S_O_ms": 4.743092,
+        "O_B_ms": 0.624685,
+        "B_F_ms": 0.007607,
+        "F_T_ms": 0.036696,
+        "T_W_ms": 0.006222,
+        "P_W_ms": 7.279665,
+        "client_outside_P_W_ms": 2.0197059840811793
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 79,
+          "fields": {
+            "session": 54,
+            "request": 1,
+            "handle": 7,
+            "prompt": 512,
+            "output": 1,
+            "now_ns": 6148646554,
+            "received_ns": 6148650935,
+            "admitted_ns": 6149674506,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=0000000000000036 request=0000000000000001 handle=0000000000000007 prompt=0000000000000200 output=0000000000000001 now_ns=000000016e7ce69a received_ns=000000016e7cf7b7 admitted_ns=000000016e8c960a image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 80,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6148646554,
+            "post_ns": 6150485911,
+            "submitted_ns": 6150507917
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=000000016e7ce69a post_ns=000000016e98f797 submitted_ns=000000016e994d8d"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 81,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 6604455,
+            "pass_ns": 6155251009,
+            "poll_ns": 6155875694,
+            "polled_ns": 6155883301,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 4773792,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=000000000064c6a7 pass_ns=000000016ee1ad41 poll_ns=000000016eeb356e polled_ns=000000016eeb5325 fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=000000000048d7a0 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 82,
+          "fields": {
+            "session": 54,
+            "request": 1,
+            "framed_ns": 6155919997,
+            "flushed_ns": 6155926219
+          },
+          "text": "ROLE_REPLY_FLUSHED session=0000000000000036 request=0000000000000001 framed_ns=000000016eebe27d flushed_ns=000000016eebfacb"
+        }
+      },
+      "gpu_interval_ms": 4.773792
+    },
+    {
+      "ordinal": 8,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "latency_s": 0.009216359991114587,
+        "client_response_headers_s": [
+          0.004168
+        ],
+        "client_ttft_s": 0.009144684998318553,
+        "client_stream_tail_s": 7.167499279603362e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 108.5027061620956,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 3,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6168992687,
+        "R": 6169004765,
+        "A": 6170084647,
+        "C": 6170764256,
+        "S": 6170836853,
+        "O": 6175003112,
+        "B": 6175754687,
+        "F": 6175756328,
+        "T": 6175765383,
+        "W": 6175768524
+      },
+      "intervals": {
+        "P_R_ms": 0.012078,
+        "R_A_ms": 1.079882,
+        "A_C_ms": 0.679609,
+        "C_S_ms": 0.072597,
+        "S_O_ms": 4.166259,
+        "O_B_ms": 0.751575,
+        "B_F_ms": 0.001641,
+        "F_T_ms": 0.009055,
+        "T_W_ms": 0.003141,
+        "P_W_ms": 6.775837,
+        "client_outside_P_W_ms": 2.4405229911145865
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 84,
+          "fields": {
+            "session": 59,
+            "request": 1,
+            "handle": 8,
+            "prompt": 512,
+            "output": 1,
+            "now_ns": 6168992687,
+            "received_ns": 6169004765,
+            "admitted_ns": 6170084647,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=000000000000003b request=0000000000000001 handle=0000000000000008 prompt=0000000000000200 output=0000000000000001 now_ns=000000016fb35baf received_ns=000000016fb38add admitted_ns=000000016fc40527 image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 85,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6168992687,
+            "post_ns": 6170764256,
+            "submitted_ns": 6170836853
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=000000016fb35baf post_ns=000000016fce63e0 submitted_ns=000000016fcf7f75"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 86,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 6010425,
+            "pass_ns": 6175003112,
+            "poll_ns": 6175754687,
+            "polled_ns": 6175756328,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 4779008,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=00000000005bb639 pass_ns=00000001700f11e8 poll_ns=00000001701a89bf polled_ns=00000001701a9028 fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=000000000048ec00 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 87,
+          "fields": {
+            "session": 59,
+            "request": 1,
+            "framed_ns": 6175765383,
+            "flushed_ns": 6175768524
+          },
+          "text": "ROLE_REPLY_FLUSHED session=000000000000003b request=0000000000000001 framed_ns=00000001701ab387 flushed_ns=00000001701abfcc"
+        }
+      },
+      "gpu_interval_ms": 4.779008
+    },
+    {
+      "ordinal": 9,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "latency_s": 0.009214611956849694,
+        "client_response_headers_s": [
+          0.003964
+        ],
+        "client_ttft_s": 0.009141793998423964,
+        "client_stream_tail_s": 7.281795842573047e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 108.5232893889415,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 4,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6189474539,
+        "R": 6189478845,
+        "A": 6190548028,
+        "C": 6191146096,
+        "S": 6191226582,
+        "O": 6195694832,
+        "B": 6196261151,
+        "F": 6196262802,
+        "T": 6196288269,
+        "W": 6196295529
+      },
+      "intervals": {
+        "P_R_ms": 0.004306,
+        "R_A_ms": 1.069183,
+        "A_C_ms": 0.598068,
+        "C_S_ms": 0.080486,
+        "S_O_ms": 4.46825,
+        "O_B_ms": 0.566319,
+        "B_F_ms": 0.001651,
+        "F_T_ms": 0.025467,
+        "T_W_ms": 0.00726,
+        "P_W_ms": 6.82099,
+        "client_outside_P_W_ms": 2.393621956849694
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 89,
+          "fields": {
+            "session": 64,
+            "request": 1,
+            "handle": 9,
+            "prompt": 512,
+            "output": 1,
+            "now_ns": 6189474539,
+            "received_ns": 6189478845,
+            "admitted_ns": 6190548028,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=0000000000000040 request=0000000000000001 handle=0000000000000009 prompt=0000000000000200 output=0000000000000001 now_ns=0000000170ebe2eb received_ns=0000000170ebf3bd admitted_ns=0000000170fc443c image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 90,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6189474539,
+            "post_ns": 6191146096,
+            "submitted_ns": 6191226582
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=0000000170ebe2eb post_ns=0000000171056470 submitted_ns=0000000171069ed6"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 91,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 6220293,
+            "pass_ns": 6195694832,
+            "poll_ns": 6196261151,
+            "polled_ns": 6196262802,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 4780960,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=00000000005eea05 pass_ns=00000001714accf0 poll_ns=000000017153711f polled_ns=0000000171537792 fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=000000000048f3a0 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 92,
+          "fields": {
+            "session": 64,
+            "request": 1,
+            "framed_ns": 6196288269,
+            "flushed_ns": 6196295529
+          },
+          "text": "ROLE_REPLY_FLUSHED session=0000000000000040 request=0000000000000001 framed_ns=000000017153db0d flushed_ns=000000017153f769"
+        }
+      },
+      "gpu_interval_ms": 4.78096
+    },
+    {
+      "ordinal": 10,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "latency_s": 0.01291548297740519,
+        "client_response_headers_s": [
+          0.003673
+        ],
+        "client_ttft_s": 0.012855981010943651,
+        "client_stream_tail_s": 5.950196646153927e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 77.42645023414424,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 0,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6212504159,
+        "R": 6212507995,
+        "A": 6213520383,
+        "C": 6213894841,
+        "S": 6215043878,
+        "O": 6223827054,
+        "B": 6224166755,
+        "F": 6224168501,
+        "T": 6224178913,
+        "W": 6224182158
+      },
+      "intervals": {
+        "P_R_ms": 0.003836,
+        "R_A_ms": 1.012388,
+        "A_C_ms": 0.374458,
+        "C_S_ms": 1.149037,
+        "S_O_ms": 8.783176,
+        "O_B_ms": 0.339701,
+        "B_F_ms": 0.001746,
+        "F_T_ms": 0.010412,
+        "T_W_ms": 0.003245,
+        "P_W_ms": 11.677999,
+        "client_outside_P_W_ms": 1.2374839774051907
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 94,
+          "fields": {
+            "session": 69,
+            "request": 1,
+            "handle": 10,
+            "prompt": 1024,
+            "output": 1,
+            "now_ns": 6212504159,
+            "received_ns": 6212507995,
+            "admitted_ns": 6213520383,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=0000000000000045 request=0000000000000001 handle=000000000000000a prompt=0000000000000400 output=0000000000000001 now_ns=00000001724b4a5f received_ns=00000001724b595b admitted_ns=00000001725acbff image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 95,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6212504159,
+            "post_ns": 6213894841,
+            "submitted_ns": 6215043878
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=00000001724b4a5f post_ns=00000001726082b9 submitted_ns=0000000172720b26"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 96,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 11322895,
+            "pass_ns": 6223827054,
+            "poll_ns": 6224166755,
+            "polled_ns": 6224168501,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 8962304,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=0000000000acc60f pass_ns=0000000172f8106e poll_ns=0000000172fd3f63 polled_ns=0000000172fd4635 fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=000000000088c100 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 97,
+          "fields": {
+            "session": 69,
+            "request": 1,
+            "framed_ns": 6224178913,
+            "flushed_ns": 6224182158
+          },
+          "text": "ROLE_REPLY_FLUSHED session=0000000000000045 request=0000000000000001 framed_ns=0000000172fd6ee1 flushed_ns=0000000172fd7b8e"
+        }
+      },
+      "gpu_interval_ms": 8.962304
+    },
+    {
+      "ordinal": 11,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "latency_s": 0.012278372014407068,
+        "client_response_headers_s": [
+          0.00251
+        ],
+        "client_ttft_s": 0.012206135026644915,
+        "client_stream_tail_s": 7.223698776215315e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 81.44402196208344,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 1,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6233710612,
+        "R": 6233714206,
+        "A": 6234451745,
+        "C": 6234818680,
+        "S": 6234842043,
+        "O": 6243784666,
+        "B": 6244410063,
+        "F": 6244412198,
+        "T": 6244423002,
+        "W": 6244427579
+      },
+      "intervals": {
+        "P_R_ms": 0.003594,
+        "R_A_ms": 0.737539,
+        "A_C_ms": 0.366935,
+        "C_S_ms": 0.023363,
+        "S_O_ms": 8.942623,
+        "O_B_ms": 0.625397,
+        "B_F_ms": 0.002135,
+        "F_T_ms": 0.010804,
+        "T_W_ms": 0.004577,
+        "P_W_ms": 10.716967,
+        "client_outside_P_W_ms": 1.5614050144070681
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 99,
+          "fields": {
+            "session": 74,
+            "request": 1,
+            "handle": 11,
+            "prompt": 1024,
+            "output": 1,
+            "now_ns": 6233710612,
+            "received_ns": 6233714206,
+            "admitted_ns": 6234451745,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=000000000000004a request=0000000000000001 handle=000000000000000b prompt=0000000000000400 output=0000000000000001 now_ns=00000001738ee014 received_ns=00000001738eee1e admitted_ns=00000001739a2f21 image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 100,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6233710612,
+            "post_ns": 6234818680,
+            "submitted_ns": 6234842043
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=00000001738ee014 post_ns=00000001739fc878 submitted_ns=0000000173a023bb"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 101,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 10074054,
+            "pass_ns": 6243784666,
+            "poll_ns": 6244410063,
+            "polled_ns": 6244412198,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 8992736,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=000000000099b7c6 pass_ns=00000001742897da poll_ns=00000001743222cf polled_ns=0000000174322b26 fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=00000000008937e0 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 102,
+          "fields": {
+            "session": 74,
+            "request": 1,
+            "framed_ns": 6244423002,
+            "flushed_ns": 6244427579
+          },
+          "text": "ROLE_REPLY_FLUSHED session=000000000000004a request=0000000000000001 framed_ns=000000017432555a flushed_ns=000000017432673b"
+        }
+      },
+      "gpu_interval_ms": 8.992736
+    },
+    {
+      "ordinal": 12,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "latency_s": 0.013681794051080942,
+        "client_response_headers_s": [
+          0.004015
+        ],
+        "client_ttft_s": 0.013619508012197912,
+        "client_stream_tail_s": 6.228603888303041e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 73.08982990582248,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 2,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6259251275,
+        "R": 6259262433,
+        "A": 6260760634,
+        "C": 6261414490,
+        "S": 6261448065,
+        "O": 6270239164,
+        "B": 6270904936,
+        "F": 6270906902,
+        "T": 6270918180,
+        "W": 6270921472
+      },
+      "intervals": {
+        "P_R_ms": 0.011158,
+        "R_A_ms": 1.498201,
+        "A_C_ms": 0.653856,
+        "C_S_ms": 0.033575,
+        "S_O_ms": 8.791099,
+        "O_B_ms": 0.665772,
+        "B_F_ms": 0.001966,
+        "F_T_ms": 0.011278,
+        "T_W_ms": 0.003292,
+        "P_W_ms": 11.670197,
+        "client_outside_P_W_ms": 2.0115970510809422
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 104,
+          "fields": {
+            "session": 79,
+            "request": 1,
+            "handle": 12,
+            "prompt": 1024,
+            "output": 1,
+            "now_ns": 6259251275,
+            "received_ns": 6259262433,
+            "admitted_ns": 6260760634,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=000000000000004f request=0000000000000001 handle=000000000000000c prompt=0000000000000400 output=0000000000000001 now_ns=000000017514984b received_ns=000000017514c3e1 admitted_ns=00000001752ba03a image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 105,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6259251275,
+            "post_ns": 6261414490,
+            "submitted_ns": 6261448065
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=000000017514984b post_ns=0000000175359a5a submitted_ns=0000000175361d81"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 106,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 10987889,
+            "pass_ns": 6270239164,
+            "poll_ns": 6270904936,
+            "polled_ns": 6270906902,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 9001952,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=0000000000a7a971 pass_ns=0000000175bc41bc poll_ns=0000000175c66a68 polled_ns=0000000175c67216 fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=0000000000895be0 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 107,
+          "fields": {
+            "session": 79,
+            "request": 1,
+            "framed_ns": 6270918180,
+            "flushed_ns": 6270921472
+          },
+          "text": "ROLE_REPLY_FLUSHED session=000000000000004f request=0000000000000001 framed_ns=0000000175c69e24 flushed_ns=0000000175c6ab00"
+        }
+      },
+      "gpu_interval_ms": 9.001952
+    },
+    {
+      "ordinal": 13,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "latency_s": 0.014167317014653236,
+        "client_response_headers_s": [
+          0.004338
+        ],
+        "client_ttft_s": 0.014114226039964706,
+        "client_stream_tail_s": 5.309097468852997e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 70.58499495463407,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 3,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6285712735,
+        "R": 6285723956,
+        "A": 6287091089,
+        "C": 6287880778,
+        "S": 6287903335,
+        "O": 6296826089,
+        "B": 6297587326,
+        "F": 6297589023,
+        "T": 6297602135,
+        "W": 6297605795
+      },
+      "intervals": {
+        "P_R_ms": 0.011221,
+        "R_A_ms": 1.367133,
+        "A_C_ms": 0.789689,
+        "C_S_ms": 0.022557,
+        "S_O_ms": 8.922754,
+        "O_B_ms": 0.761237,
+        "B_F_ms": 0.001697,
+        "F_T_ms": 0.013112,
+        "T_W_ms": 0.00366,
+        "P_W_ms": 11.89306,
+        "client_outside_P_W_ms": 2.2742570146532355
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 109,
+          "fields": {
+            "session": 84,
+            "request": 1,
+            "handle": 13,
+            "prompt": 1024,
+            "output": 1,
+            "now_ns": 6285712735,
+            "received_ns": 6285723956,
+            "admitted_ns": 6287091089,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=0000000000000054 request=0000000000000001 handle=000000000000000d prompt=0000000000000400 output=0000000000000001 now_ns=0000000176a85d5f received_ns=0000000176a88934 admitted_ns=0000000176bd6591 image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 110,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6285712735,
+            "post_ns": 6287880778,
+            "submitted_ns": 6287903335
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=0000000176a85d5f post_ns=0000000176c9724a submitted_ns=0000000176c9ca67"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 111,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 11113354,
+            "pass_ns": 6296826089,
+            "poll_ns": 6297587326,
+            "polled_ns": 6297589023,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 8999872,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=0000000000a9938a pass_ns=000000017751f0e9 poll_ns=00000001775d8e7e polled_ns=00000001775d951f fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=00000000008953c0 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 112,
+          "fields": {
+            "session": 84,
+            "request": 1,
+            "framed_ns": 6297602135,
+            "flushed_ns": 6297605795
+          },
+          "text": "ROLE_REPLY_FLUSHED session=0000000000000054 request=0000000000000001 framed_ns=00000001775dc857 flushed_ns=00000001775dd6a3"
+        }
+      },
+      "gpu_interval_ms": 8.999872
+    },
+    {
+      "ordinal": 14,
+      "measurement": {
+        "gpu_path": "native",
+        "batch": 1,
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "latency_s": 0.011550088005606085,
+        "client_response_headers_s": [
+          0.002197
+        ],
+        "client_ttft_s": 0.011502431996632367,
+        "client_stream_tail_s": 4.765600897371769e-05,
+        "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+        "output_tokens_per_second": 86.5794268852868,
+        "qualified": true,
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true,
+        "per_token_sse_qualified": null,
+        "token_gate": "1/1",
+        "exact_streams": 1,
+        "stream_mismatch_rate": 0.0,
+        "token_mismatch_rate": 0.0,
+        "exact_gate": "token_ids_and_text",
+        "repeat": 4,
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.0,
+          "mismatch_rate_offered": 0.0,
+          "comparison_complete_count": 1,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 0,
+          "pass_": true,
+          "goodput_with_exact": null,
+          "goodput_without_exact": null
+        }
+      },
+      "endpoints_ns": {
+        "P": 6308463412,
+        "R": 6308467653,
+        "A": 6309202929,
+        "C": 6309574601,
+        "S": 6309596541,
+        "O": 6318426163,
+        "B": 6318765329,
+        "F": 6318767325,
+        "T": 6318777528,
+        "W": 6318781373
+      },
+      "intervals": {
+        "P_R_ms": 0.004241,
+        "R_A_ms": 0.735276,
+        "A_C_ms": 0.371672,
+        "C_S_ms": 0.02194,
+        "S_O_ms": 8.829622,
+        "O_B_ms": 0.339166,
+        "B_F_ms": 0.001996,
+        "F_T_ms": 0.010203,
+        "T_W_ms": 0.003845,
+        "P_W_ms": 10.317961,
+        "client_outside_P_W_ms": 1.2321270056060847
+      },
+      "notes": {
+        "ROLE_REQUEST_ADMITTED": {
+          "line": 114,
+          "fields": {
+            "session": 89,
+            "request": 1,
+            "handle": 14,
+            "prompt": 1024,
+            "output": 1,
+            "now_ns": 6308463412,
+            "received_ns": 6308467653,
+            "admitted_ns": 6309202929,
+            "image_layout": 1
+          },
+          "text": "ROLE_REQUEST_ADMITTED session=0000000000000059 request=0000000000000001 handle=000000000000000e prompt=0000000000000400 output=0000000000000001 now_ns=0000000178038334 received_ns=00000001780393c5 admitted_ns=00000001780ecbf1 image_layout=0000000000000001"
+        },
+        "ROLE_STEP_POSTED": {
+          "line": 115,
+          "fields": {
+            "instance": 1,
+            "pass_ns": 6308463412,
+            "post_ns": 6309574601,
+            "submitted_ns": 6309596541
+          },
+          "text": "ROLE_STEP_POSTED instance=0000000000000001 pass_ns=0000000178038334 post_ns=00000001781477c9 submitted_ns=000000017814cd7d"
+        },
+        "ROLE_ROUND_PROFILE": {
+          "line": 116,
+          "fields": {
+            "instance": 1,
+            "tokens": 1,
+            "wall_ns": 9962751,
+            "pass_ns": 6318426163,
+            "poll_ns": 6318765329,
+            "polled_ns": 6318767325,
+            "fill_ns": 0,
+            "copy_ns": 0,
+            "kernel_ns": 8996800,
+            "cpu_ns": 0,
+            "wait_ns": 0
+          },
+          "text": "ROLE_ROUND_PROFILE instance=0000000000000001 tokens=0000000000000001 wall_ns=00000000009804ff pass_ns=00000001789b8833 poll_ns=0000000178a0b511 polled_ns=0000000178a0bcdd fill_ns=0000000000000000 copy_ns=0000000000000000 kernel_ns=00000000008947c0 cpu_ns=0000000000000000 wait_ns=0000000000000000"
+        },
+        "ROLE_REPLY_FLUSHED": {
+          "line": 117,
+          "fields": {
+            "session": 89,
+            "request": 1,
+            "framed_ns": 6318777528,
+            "flushed_ns": 6318781373
+          },
+          "text": "ROLE_REPLY_FLUSHED session=0000000000000059 request=0000000000000001 framed_ns=0000000178a0e4b8 flushed_ns=0000000178a0f3bd"
+        }
+      },
+      "gpu_interval_ms": 8.9968
+    }
+  ]
+}

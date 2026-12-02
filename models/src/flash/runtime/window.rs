@@ -22,7 +22,7 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
         key: modelos_core::gpu::execution::Key,
-    ) -> Result<RoundStage> {
+    ) -> Result<usize> {
         use crate::flash::walk::{ASSIST, MAX_LAYERS, ROUND};
         use core::sync::atomic::Ordering;
         use modelos_core::{
@@ -41,7 +41,7 @@ impl<'a> FlashSlot<'a> {
             word.store(0, Ordering::Release);
         }
         r.phase = Phase::Body;
-        let mut stage = self.prompt_program(r, nodes, key)?;
+        let cpu_at = self.prompt_program(r, nodes, key)?;
         // The walk's Op waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let rows = Rows { first: 0, count: r.rows };
@@ -53,7 +53,6 @@ impl<'a> FlashSlot<'a> {
         }?;
         self.walk_round = self.walk_round.wrapping_add(1);
         let args = u64::from(self.walk_round) << 16 | if r.device_plan { 0 } else { layers as u64 };
-        let cpu_at = stage.nodes;
         nodes[cpu_at] = Node {
             device: 1,
             op: Op::Cpu { kernel: ROUND, args, rows, producer, release },
@@ -72,7 +71,6 @@ impl<'a> FlashSlot<'a> {
                 after: 0,
             };
         }
-        stage.nodes = cpu_at + 1 + helpers;
-        Ok(stage)
+        Ok(cpu_at + 1 + helpers)
     }
 }

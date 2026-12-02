@@ -1,0 +1,38 @@
+{
+  "job": "bench-short-requests-modelos-1796238565658045910",
+  "build_commit": "1c955df98",
+  "serial_file_bytes": 17492,
+  "ring_bytes": 65536,
+  "labels": {
+    "ROLE_REQUEST_ADMITTED": {
+      "count": 15,
+      "bytes_with_newline": 3840
+    },
+    "ROLE_STEP_POSTED": {
+      "count": 15,
+      "bytes_with_newline": 1470
+    },
+    "ROLE_ROUND_PROFILE": {
+      "count": 15,
+      "bytes_with_newline": 4080
+    },
+    "ROLE_REPLY_FLUSHED": {
+      "count": 15,
+      "bytes_with_newline": 1860
+    },
+    "ROLE_PREFIX saved": {
+      "count": 11,
+      "bytes_with_newline": 1386
+    },
+    "ROLE_PREFIX save_cancelled": {
+      "count": 4,
+      "bytes_with_newline": 540
+    }
+  },
+  "ring_drop_records": [],
+  "interpretation": "The entire recorded serial stream is shorter than one full ring. No milliseconds are attributed to ring-full drainage. Store::record appends the saved/save_cancelled records directly with ring::record in both 1c955df98 and the current source; it does not call the synchronous note interface. No UART interval is recorded.",
+  "source_checks": [
+    "1c955df98:os/memory/tier/prefix.rs:1030-1046",
+    "788689e8a:os/memory/tier/prefix.rs:1030-1046"
+  ]
+}

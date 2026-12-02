@@ -239,7 +239,7 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
         key: modelos_core::gpu::execution::Key,
-    ) -> Result<RoundStage> {
+    ) -> Result<usize> {
         let model = self.model;
         let layers = model.experts().layers() as usize;
         if layers == 0 || layers > MAX_LAYERS || nodes.len() < 2 {
@@ -299,7 +299,7 @@ impl<'a> FlashSlot<'a> {
         // last layer's `flag`; it raises each layer's `flag` itself.
         let producer = unsafe { Producer::after_prepare(seq, 1) }?;
         let release = unsafe { Release::after_prepare(flag, layers as u32) }?;
-        nodes[stage.nodes] = Node {
+        nodes[stage] = Node {
             device: 1,
             op: Op::Cpu {
                 kernel: PROMPT,
@@ -310,15 +310,15 @@ impl<'a> FlashSlot<'a> {
             },
             after: 0,
         };
-        stage.nodes += 1;
+        stage += 1;
         if pcie != 0 {
             for l in 0..layers {
                 // Safety: `moves` lives in the scratch through the Step's drainage.
                 let plan = unsafe { &*core::ptr::addr_of!(body.moves[l]) };
-                *nodes.get_mut(stage.nodes + l).ok_or(Error::Capacity)? =
+                *nodes.get_mut(stage + l).ok_or(Error::Capacity)? =
                     Node { device: 2, op: Op::Move { plan }, after: 0 };
             }
-            stage.nodes += layers;
+            stage += layers;
         }
         Ok(stage)
     }

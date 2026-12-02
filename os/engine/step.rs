@@ -13,7 +13,7 @@ use crate::engine::policy::batch::{
 };
 use crate::model::{
     program::{next_id, ProgramStep, SlotLease},
-    runtime::{Binding, Native, RoundStage},
+    runtime::{Binding, Native},
 };
 pub use crate::resources::{
     Completion, Device, Frame, Op, Posted, Producer, Release, Rows, SlotBatch, Status, Ticket,
@@ -21,14 +21,6 @@ pub use crate::resources::{
 use crate::Phase;
 use crate::{Error, Result, Work};
 use alloc::vec::Vec;
-
-/// Nodes one service or continuation callback may add at a time.
-pub const ROUND_NODES: usize = 514;
-const IDLE: Node<'static> = Node {
-    device: 0,
-    op: Op::Gpu { program: 0, segment: 0, bindings: 0 },
-    after: 0,
-};
 
 /// One node: the device that runs `op`. It is posted only after the first
 /// `after` nodes of its Step have completed.
@@ -161,33 +153,6 @@ impl<'a> Step<'a> {
     /// once every posted Op completes.
     pub fn seal(&mut self) {
         self.sealed = true;
-    }
-    /// Ask the model for more work only at a successful frontier of an open
-    /// Step. Failed/cancelled Steps drain their existing readers without
-    /// building another Program. The callback has no device-posting role.
-    fn continue_round(
-        &mut self,
-        next: impl FnOnce(u64, usize, &mut [Node<'static>]) -> Result<RoundStage>,
-    ) -> Result<()> {
-        if self.sealed || self.done != self.nodes.len() || self.status() != Status::Ready {
-            return Ok(());
-        }
-        let mut nodes = [IDLE; ROUND_NODES];
-        let result = (|| {
-            let stage = next(self.id, self.nodes.len(), &mut nodes)?;
-            let added = nodes.get(..stage.nodes).ok_or(Error::Capacity)?;
-            added.iter().try_for_each(|&node| self.append(node).map(drop))?;
-            if stage.sealed {
-                self.seal();
-            }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            // Every prior Op already fenced. Newly discovered nodes have
-            // not posted; fail this same Step and let the runtime abort it.
-            self.failure = Some(error);
-        }
-        result
     }
     /// The owner-issued Step ID this graph was opened with; every ticket of
     /// this round carries it.
@@ -573,13 +538,6 @@ impl<'a> Gpu<'a> {
             unsafe { task.poll(devices) }
         })?;
         self.busy = task.busy();
-        // A route fence finishes its current nodes, not the round. The
-        // runtime builds the next part after devices have returned the exact
-        // completions, and the next owner pass posts those new nodes.
-        let mut pool = self.copy_pool;
-        let continued = task.step.continue_round(|serial, completed, nodes| {
-            native.continue_round(serial, completed, nodes, &mut || worker_copy(&mut pool))
-        });
         // The Instance owns the exact original task and immutable batch.
         let Some(proof) = (unsafe { task.retirement() }) else {
             return Ok(false);
@@ -588,7 +546,7 @@ impl<'a> Gpu<'a> {
             Status::Failed(error) if !proof.was_accepted() => Some(error),
             _ => None,
         };
-        let result = native.retire(proof, output).and(continued);
+        let result = native.retire(proof, output);
         self.end_task();
         refusal.map_or(result, Err)?;
         Ok(true)

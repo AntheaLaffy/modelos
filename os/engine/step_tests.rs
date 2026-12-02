@@ -663,59 +663,44 @@ fn a_node_is_inspectable_only_after_its_own_op_fenced() {
 }
 
 #[test]
-fn a_round_continues_only_at_a_successful_frontier_and_a_failed_continuation_fails_the_step() {
-    use crate::model::runtime::RoundStage;
-    let stage = |nodes, sealed| move |_: u64, _: usize, out: &mut [Node<'static>]| {
-        out[..nodes].fill(gpu_node());
-        Ok(RoundStage { nodes, sealed })
-    };
+fn an_open_step_accepts_prepared_nodes_and_a_device_failure_fails_the_step() {
     let mut step = Step::open(6, &[]).unwrap();
-    // Nothing posted yet, so the frontier is reached: two nodes are appended.
-    step.continue_round(stage(2, false)).unwrap();
+    step.append(gpu_node()).unwrap();
+    step.append(gpu_node()).unwrap();
     assert_eq!((step.status(), step.completed_node(0).err()), (Status::Ready, Some(Error::State)));
-    // Two nodes are unfinished: the callback must not run.
-    step.continue_round(|_, _, _| panic!("not at a frontier")).unwrap();
     let mut q = Queue::default();
     for _ in 0..2 {
         step.post_ready(&mut [&mut q]).unwrap();
         step.complete(0, q.poll().unwrap().unwrap()).unwrap();
     }
-    // The callback sees the Step id and the node count so far, and may seal.
-    step.continue_round(|id, done, _| {
-        assert_eq!((id, done), (6, 2));
-        Ok(RoundStage::COMPLETE)
-    })
-    .unwrap();
+    assert_eq!((step.id(), step.node_count(), step.status()), (6, 2, Status::Ready));
+    assert!(!step.is_drained(), "an activation may still append before sealing");
+    step.append(Node { after: 2, ..gpu_node() }).unwrap();
+    step.seal();
+    assert!(!step.is_drained(), "sealing does not complete its last Op");
+    step.post_ready(&mut [&mut q]).unwrap();
+    step.complete(0, q.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Complete);
-    // A sealed Step never asks again.
-    step.continue_round(|_, _, _| panic!("sealed")).unwrap();
-
-    // An error from the callback fails the same Step.
-    let mut failing = Step::open(7, &[]).unwrap();
-    assert_eq!(failing.continue_round(|_, _, _| Err(Error::Engine)), Err(Error::Engine));
+    let mut failing = Step::new(7, &[gpu_node()], &[]).unwrap();
+    failing.post_ready(&mut [&mut q]).unwrap();
+    let mut done = q.poll().unwrap().unwrap();
+    done.result = Err(Error::Engine);
+    failing.complete(0, done).unwrap();
     assert_eq!(failing.status(), Status::Failed(Error::Engine));
-    // A stage larger than the buffer is a capacity error, not a panic.
-    let mut large = Step::open(8, &[]).unwrap();
-    let too_many = |_: u64, _: usize, _: &mut [Node<'static>]| {
-        Ok(RoundStage { nodes: ROUND_NODES + 1, sealed: false })
-    };
-    assert_eq!(large.continue_round(too_many), Err(Error::Capacity));
-    assert_eq!(large.status(), Status::Failed(Error::Capacity));
+    assert!(failing.is_drained());
 }
 
 #[test]
 fn one_ticket_grows_drains_and_reuses_the_gpu_graph_storage() {
     let mut gpu = Gpu::new();
-    let mut task = ProgramStep::new(Step::open(19, &[]).unwrap(), None, None);
-    task.step.append(gpu_node()).unwrap();
+    let mut step = Step::open(19, &[]).unwrap();
+    step.append(gpu_node()).unwrap();
+    step.append(Node { after: 1, ..gpu_node() }).unwrap();
+    step.seal();
+    let mut task = ProgramStep::new(step, None, None);
     let mut queue = Queue::default();
     unsafe { task.poll(&mut [&mut queue]) }.unwrap();
-    assert!(unsafe { task.retirement() }.is_none(), "the open round has more stages");
-    task.step.continue_round(|id, completed, nodes| {
-        assert_eq!((id, completed), (19, 1));
-        nodes[0] = Node { after: 1, ..gpu_node() };
-        Ok(RoundStage { nodes: 1, sealed: true })
-    }).unwrap();
+    assert!(unsafe { task.retirement() }.is_none(), "the prepared successor has not fenced");
     let addresses = (task.step.nodes.as_ptr(), task.step.states.as_ptr());
     unsafe { task.poll(&mut [&mut queue]) }.unwrap();
     assert!(unsafe { task.retirement() }.unwrap().succeeded());
@@ -725,9 +710,10 @@ fn one_ticket_grows_drains_and_reuses_the_gpu_graph_storage() {
     assert_eq!((step.nodes.as_ptr(), step.states.as_ptr()), addresses);
     assert_eq!(step.node_count(), 0);
     assert_eq!(step.complete_prefix, 0);
+    let mut step = step;
+    step.append(gpu_node()).unwrap();
+    step.seal();
     let mut task = ProgramStep::new(step, None, None);
-    task.step.append(gpu_node()).unwrap();
-    task.step.seal();
     unsafe { task.post(&mut [&mut queue]) }.unwrap();
     task.cancel();
     assert!(unsafe { task.retirement() }.is_none(), "the accepted Op must fence");

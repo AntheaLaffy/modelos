@@ -867,3 +867,171 @@ verification/channel-pending-20261202. Production Rust delta is zero:
 Channel's occupied-prefix bookkeeping replaces the old scans without a net
 line increase; this task's prior cumulative reduction remains 29 lines,
 excluding tests and concurrent mainline changes.
+
+
+## 19:44 UTC: empty continuation on every Program poll
+
+Source at the start of this continuation: `788689e8a`. The existing per-request
+CSV, check 41/42 startup account, and checks 43–48 phase records remain as
+recorded above. No scene was started or repeated for this inspection. Check 48
+still names build `1c955df98`: later-four 64/1 latency 3.557266 ms, TTFT
+3.492495 ms, P→W 2.710684 ms and GPU interval 1.881136 ms. The GPU interval
+is inside the server interval and is not an additional summand. The approved
+2.279918 ms record is unchanged and was not run again.
+
+A current-only operation is now located in the poll/retirement path:
+`Gpu::poll_batch` calls `Step::continue_round` after every device poll. The
+only production `Runtime::continue_round` body is its default, which returns
+zero nodes and seals the Step. There are no runtime overrides. Qwen already
+seals its bound Program before posting. Flash's `prepare_round` builds all
+GPU, COPY and CPU peer nodes before returning its initial ticket; its remaining
+open flag merely causes the empty default callback after those nodes fence.
+The old measured C path calls `mos_engine_poll` directly and has no generic
+continuation scratch allocation or continuation callback.
+
+The existing role archive observed in wrapper slot 2 during this inspection has a
+`Gpu::poll_batch` stack frame of `0xa0e8` bytes (41,192 bytes), including ten
+4 KiB page-probe stores at entry. These run before the sealed-Step test.
+The source of that frame is the inlined `[IDLE; 514]` continuation buffer;
+Qwen's sealed hot path never fills it, but still enters that stack frame.
+This is a code/assembly observation, not a measurement of device latency.
+Assembly and the source/commit account are retained under
+`coordinator/pod-agents/short-perf/verification/completion-order-20261202/`.
+
+The change removes the unused runtime callback and the engine's continuation
+buffer/call. During mainline synchronization, `5939808a1` moved Flash to the
+existing bound-Program builder, which already seals its complete nodes before
+posting, just as Qwen does. That ownership change is retained; no ticket
+constructor behavior is changed in the synchronized feature. Flash's internal stage results
+carry only their node counts; the unused `sealed` field, shared `RoundStage`
+type and one-call node wrapper are removed together. Flash retains its existing
+514-node preparation capacity. The public Step append/seal mechanism used by
+activation remains; accepted work still retires only at its real device fence.
+
+The saved node/word content, dependency ordering, readback, Commit, COPY and
+worker release contracts are unchanged. This change makes no claim that the
+entire 3.557266→2.279918 ms difference came from the removed stack probes.
+The old receipt has no matching inner per-function clocks, and check 48
+predates `fe6ab6c1d`'s `poll_ns` and `post_ns` fields. The complete allocation
+of A→S and O→F to their internal functions still needs those existing queued
+short-request records. Benchmark settings, kernels, Images, the paper,
+design and top-level README are untouched.
+
+
+The 19:29 review's serial path was also checked against the existing check 48
+receipt (`results/short-requests-serial-check48-20261202.json`). Its complete
+serial file is 17,492 bytes; the ring is 65,536 bytes. The recorded stream
+contains 15 admission lines (3,840 bytes), 15 Step-post lines (1,470 bytes),
+15 round profiles (4,080 bytes) and 15 reply lines (1,860 bytes), with no ring
+drop record. These recorded bytes do not establish a ring-full flush in this
+scene. The 11 saved-prefix records and four cancelled-save records call
+`Store::record`, which directly appends with `ring::record`, in both
+`1c955df98` and the current source; these calls do not synchronously flush.
+The ordinary `note` interface does flush before and after its records, but
+that interface is not the prefix-record call path. There is no retained UART
+start/end timestamp to assign serial time to the next client's receive
+interval. The separate serial change is owned by sweep-os-engine. No part
+of the approximately 1 ms difference is assigned to serial drainage on this
+evidence alone.
+
+
+Serial is placed explicitly in the phase account. The ordinary
+`stage::pass_once` UART batch runs after `serve::drain` and its W timestamp,
+so that completion pass's batch is outside P→W. A batch from an earlier busy
+pass can fall between S and O, overlapping the GPU interval. Formatting the
+round record occurs after F and before T; check 48's later-four F→T median
+is 0.008173 ms, encompassing that formatting, observation and reply framing.
+T→W is 0.003102 ms and covers the transport flush. A ring-full drain inside
+`defer_note` could enter its caller's interval, but the recorded stream and
+15-request count above provide no occurrence or duration for one here. Thus
+UART is accounted for as work between/after the recorded endpoints, with no
+invented UART millisecond component. The 0.347115 ms O→F median still combines
+pre-poll serving/activation with Instance retirement until the queued inner
+`poll_ns` endpoint is present.
+
+
+Validation before mainline synchronization: the four os/models plain/kernel
+`cargo test --no-run --lib --tests` checks and the real freestanding release
+role build pass. Each host configuration passes Step 17, Program 4, owner-loop
+17, Instance 35, GPU execution integration 3 and model execution 29 tests;
+the same four model tests remain ignored. The two Step tests remain present,
+with the removed private callback assertions replaced by public append/seal,
+actual completion, failure, cancellation and storage-reuse checks. Baseline
+and changed results match, accounting for the one renamed Step test.
+The separate sample-policy Instance case started a nested policy build in the
+baseline; it was stopped while that build was queued, and the other 35 cases
+were compared with the same exclusion. Its original log is retained.
+
+The newly built role archive's `Gpu::poll_batch` entry reserves `0x288`
+(648) bytes, compared with the observed old `0xa0e8` (41,192) byte frame.
+The ten entry page probes are absent. This is a 40,544-byte reduction in the
+entry's local stack reservation; it is not a device-latency result. The exact
+commands, outcomes, per-case comparison and both disassemblies remain under
+`verification/completion-order-20261202/`. No additional device scene was run.
+
+
+Mainline synchronization retained `61507d87c`'s direct serial allocator and
+`5939808a1`'s BoundProgram/slot ownership inside the original Step ticket.
+All production model builders now seal through that existing bound builder;
+the synchronized change removes the empty continuation without changing the
+generic ticket constructor. Flash node helpers keep the new explicit Program
+key argument and return their same node counts directly. The public Step
+and ticket storage-reuse tests seal their prepared nodes explicitly. The
+first pre-synchronization validation and its original disassembly are retained;
+all mandatory build checks and focused tests are repeated after these source
+changes.
+
+
+The next synchronization also retains `9291771f8`'s prefill reset Move:
+worker and per-layer COPY nodes append after the actual prelude count. The
+count is now the same plain usize returned by prompt_program; the preserved
+reset Move is not overwritten. Final validation uses the mandated PATH cargo
+wrapper for both compilation and test execution. The earlier direct test
+binary invocations remain recorded as intermediate checks, followed by the
+wrapper-run delivery checks on the synchronized source.
+
+
+## 20:16 UTC: check 49 supplies the inner poll/post endpoints
+
+The existing check 49 job `bench-short-requests-modelos-1796242107838935601`
+names build/framework `390f22b87`, date 2026-12-02T20:08:50.884559+00:00.
+Its 15 requests are added to the CSV (690→705); the preceding 690 rows are
+byte-for-byte unchanged. `results/short-requests-check49-20261202.json`
+retains every measurement, endpoint, original note and log line number.
+No device scene was started or repeated for this account.
+
+For later-four 64/1 requests, latency/TTFT medians are 4.338417/4.270791 ms;
+P→W is 2.973842 ms and the overlapping GPU interval is 1.881072 ms.
+The endpoint order is P/R/A/C/S/O/B/F/T/W: C is the actual post entry and B
+the actual Instance poll entry. Their nine adjacent interval medians in ms
+are 0.013283 / 0.290394 / 0.457970 / 0.019093 / 1.665750 / 0.534097 /
+0.001364 / 0.010294 / 0.002909. Each request's nine intervals sum to its
+W−P; individual medians need not sum. The per-request client-minus-P→W
+residual median is 1.325483 ms and is not assigned to a single network call.
+
+Thus the large A→S and O→F intervals are primarily before their actual
+post/poll calls: A→C includes activation and dispatch, while O→B includes
+serving and activation before the Instance is polled. B→F is approximately
+1.4 microseconds in these requests. The removed continuation stack probes
+are extra work in that small poll interval, not an explanation of the entire
+0.534097 ms preceding it. These records precede this feature and do not
+measure its device benefit.
+
+One further source fact in that pre-poll callback is now identified for
+continued work: platform entry calls activation.runlists each pass, and
+Booted::runlists calls Contexts::get for the provisioned roles and compute
+preemption modes. Each get restarts record parsing at the beginning of the
+bootstrap operation tape, even though Contexts::parse already validated
+those records at input. Its get path and actual replay-input location are
+being checked separately; no milliseconds are assigned to it yet.
+
+
+Delivery synchronization also retains `8a89435a3`'s coherent flag aliases and
+the unified COPY Mover. On that parent, all four required no-run builds,
+the actual role build and both configurations' Step/Program/owner-loop
+38 tests and Flash prompt/composition 8 tests pass. Before this final merge,
+wrapper-run focused tests pass 105 cases per configuration with the same
+four model ignores; baseline case comparisons are identical. Production
+lines are 88,119→88,034 (−85), excluding tests and concurrent changes.
+The final archive still reserves 648 bytes for Gpu::poll_batch. Host checks
+do not measure a device latency change.

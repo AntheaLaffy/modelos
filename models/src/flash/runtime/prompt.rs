@@ -16,7 +16,7 @@ use modelos_core::{
     image::retained_range,
     gpu::program::{CoherentFlag, CopyOperands},
     memory::state::transfer::MappedRange,
-    resources::{Move, Producer, Release}, model::RoundStage,
+    resources::{Move, Producer, Release},
 };
 pub(crate) use prompt_body::PromptBody;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,17 +62,6 @@ pub(super) struct PreludeCopies {
     done: AtomicU32,
     declared: Move,
     list: UnsafeCell<[CopyOperands; 0]>,
-}
-fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<RoundStage> {
-    *nodes.first_mut().ok_or(Error::Capacity)? = Node {
-        device,
-        op,
-        after: 0,
-    };
-    Ok(RoundStage {
-        nodes: 1,
-        sealed: false,
-    })
 }
 impl<'a> Composition<'a> {
     /// Stage the COPY Move and its flag. Empty preludes wait on zero;
@@ -325,7 +314,7 @@ impl<'a> FlashSlot<'a> {
                 if solo && !prompt {
                     self.lookup = None;
                 }
-                Ok((stage.nodes, bound))
+                Ok((stage, bound))
             }
             Err(error) => {
                 unsafe { filler.finish_prompt_inputs() }?;
@@ -654,20 +643,24 @@ impl<'a> FlashSlot<'a> {
         round: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
         key: modelos_core::gpu::execution::Key,
-    ) -> Result<RoundStage> {
+    ) -> Result<usize> {
         round.sequence += 1;
         let prelude = unsafe { &*self.composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         let copy_plan = &prelude.declared;
-        let stage = node(nodes, 0, Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings })?;
+        *nodes.first_mut().ok_or(Error::Capacity)? = Node {
+            device: 0,
+            op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings },
+            after: 0,
+        };
         if unsafe { (*prelude.list.get().cast::<CopyOperands>()).bytes } != 0 {
             *nodes.get_mut(1).ok_or(Error::Capacity)? = Node {
                 device: 2,
                 op: Op::Move { plan: copy_plan },
                 after: 0,
             };
-            Ok(RoundStage { nodes: 2, sealed: false })
+            Ok(2)
         } else {
-            Ok(stage)
+            Ok(1)
         }
     }
     pub(super) fn retire_prompt(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {

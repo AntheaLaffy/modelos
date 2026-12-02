@@ -10,7 +10,6 @@ use crate::{
     memory::Region,
     memory::SchemaWorkspace,
     memory::Version,
-    step::Node,
     Error, Image, Phase, Result, Work,
 };
 use core::ops::{Deref, DerefMut};
@@ -63,20 +62,6 @@ pub struct StateContract {
     pub recurrent: HistoryWrites,
     pub draft: HistoryWrites,
 }
-/// The next part of a routing-dependent Step. Nodes are copied from the
-/// caller's buffer. `sealed` says the round has no more work to discover.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RoundStage {
-    pub nodes: usize,
-    pub sealed: bool,
-}
-impl RoundStage {
-    pub const COMPLETE: Self = Self {
-        nodes: 0,
-        sealed: true,
-    };
-}
-
 /// The caller's state-copy intent. Restore carries the exact saved Version;
 /// it does not publish it or grant a data/mapping fence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -248,25 +233,6 @@ pub trait Runtime<'a> {
         _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
     ) -> Result<ProgramStep<'a>> {
         Err(Error::State)
-    }
-    /// Continue the same Step after every node currently appended completed
-    /// successfully. The owner alone calls this, once per pass, with no device
-    /// readers left in flight. The runtime may rebuild its drained Program,
-    /// append nodes or seal the round; it never posts or polls a device here.
-    /// `completed` is the next global node index, so dependencies name nodes
-    /// in this same Step. Fully fenced descriptor prefixes may be reclaimed;
-    /// their ticket indices remain distinct. Mappings and producer flags remain retained until
-    /// the whole Step drains, also when this method fails.
-    /// `checkout_worker_copy` lends an idle COPY channel to a CPU peer the
-    /// new nodes declare, as `seal_program_step` does.
-    fn continue_round(
-        &mut self,
-        _serial: u64,
-        _completed: usize,
-        _nodes: &mut [Node<'static>],
-        _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
-    ) -> Result<RoundStage> {
-        Ok(RoundStage::COMPLETE)
     }
     /// Complete readback and Commit, or abort after real Step drainage.
     /// Validate device-returned counts and tokens before Commit or exposing `out`.
