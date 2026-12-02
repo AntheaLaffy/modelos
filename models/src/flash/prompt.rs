@@ -314,7 +314,12 @@ mod capacity_tests {
                         )
                         .unwrap();
                     let keys = vec![0; (capacity * layout.top_k) as usize];
-                    unsafe { c.import_routes(capacity, &keys) };
+                    unsafe {
+                        core::ptr::copy_nonoverlapping(
+                            keys.as_ptr(), c.host_pointer(HostBuffer::RouteIds).cast::<i32>(),
+                            keys.len(),
+                        );
+                    }
                     unsafe { c.join_bank().plan_default(0, 0,
                         |_, _| Ok(modelos_core::model::join::Eligibility::default()), |_, _| 0) }.unwrap();
                     let policy = unsafe {

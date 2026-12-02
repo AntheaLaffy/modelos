@@ -378,17 +378,6 @@ impl<'a> Composition<'a> {
             )
         }
     }
-    /// Import a native frame's fenced keys into the existing charged Join
-    /// metadata. No membership, policy or placement is computed here.
-    /// # Safety
-    /// The producer fenced and all previous policy/row readers drained. Keep
-    /// the source and this metadata pinned through their accepted consumers.
-    pub(crate) unsafe fn import_routes(&self, rows: u32, keys: &[i32]) {
-        core::ptr::copy_nonoverlapping(
-            keys.as_ptr(), self.host_pointer(HostBuffer::RouteIds).cast::<i32>(),
-            (rows * self.frame.layout.top_k) as usize,
-        );
-    }
     /// Borrow the actual CPU aliases of the declared policy ports for recording.
     /// # Safety
     /// Policy publication and route completion fenced, and no writer can change
