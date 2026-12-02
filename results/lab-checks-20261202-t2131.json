@@ -1,0 +1,558 @@
+{
+  "date": "2026-12-02",
+  "cpu_change_commit": "3cfe37398b41577b915ae41b49b0fa2ecc7dee69",
+  "reference_transfer": {
+    "files": 9,
+    "bytes": 5357823943,
+    "entries": [
+      {
+        "source": "http://10.42.10.49:18485/references/bringup/a/tape.bin",
+        "path": "/workspaces/modelos/references/bringup/a/tape.bin",
+        "bytes": 1152855626
+      },
+      {
+        "source": "http://10.42.10.49:18485/references/bringup/b/tape.bin",
+        "path": "/workspaces/modelos/references/bringup/b/tape.bin",
+        "bytes": 1153238090
+      },
+      {
+        "source": "http://10.42.10.49:18485/references/bringup/family-data.h",
+        "path": "/workspaces/modelos/references/bringup/family-data.h",
+        "bytes": 156712
+      },
+      {
+        "source": "http://10.42.10.49:18485/references/bringup/image.rs",
+        "path": "/workspaces/modelos/references/bringup/image.rs",
+        "bytes": 615
+      },
+      {
+        "source": "http://10.42.10.49:18485/references/bringup/memory.bin",
+        "path": "/workspaces/modelos/references/bringup/memory.bin",
+        "bytes": 2876921392
+      },
+      {
+        "source": "http://10.42.10.49:18485/references/bringup/plan.bin",
+        "path": "/workspaces/modelos/references/bringup/plan.bin",
+        "bytes": 173741125
+      },
+      {
+        "source": "http://10.42.10.49:18485/references/bringup/producer.json",
+        "path": "/workspaces/modelos/references/bringup/producer.json",
+        "bytes": 2190
+      },
+      {
+        "source": "http://10.42.10.49:18485/references/bringup/state-data.h",
+        "path": "/workspaces/modelos/references/bringup/state-data.h",
+        "bytes": 269465
+      },
+      {
+        "source": "http://10.42.10.49:18485/references/text-reference.json",
+        "path": "/workspaces/modelos/references/text-reference.json",
+        "bytes": 638728
+      }
+    ]
+  },
+  "hourly": {
+    "pid": 71821,
+    "cpus": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      20,
+      21,
+      22,
+      23
+    ],
+    "heartbeat": "2026-12-02T21:43:18Z",
+    "hourly": "UTC :30",
+    "mask": "0-7,20-23",
+    "lab_avoid_exists": false,
+    "script_new_taskset": true,
+    "supervisor_new_taskset": true
+  },
+  "cpu_selection": [
+    {
+      "host": "g485",
+      "profile": "small",
+      "process_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "vcpu_host_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "io_host_cpus": [
+        20,
+        21,
+        22,
+        23
+      ],
+      "unchanged_from_g485_previous": true
+    },
+    {
+      "host": "g485",
+      "profile": "offload",
+      "process_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "vcpu_host_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19
+      ],
+      "io_host_cpus": [
+        20,
+        21,
+        22,
+        23
+      ],
+      "unchanged_from_g485_previous": true
+    },
+    {
+      "host": "g485",
+      "profile": "cpu-only",
+      "process_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "vcpu_host_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "io_host_cpus": [
+        20,
+        21,
+        22,
+        23
+      ],
+      "unchanged_from_g485_previous": true
+    },
+    {
+      "host": "lab",
+      "profile": "small",
+      "process_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        20,
+        21,
+        22,
+        23
+      ],
+      "vcpu_host_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "io_host_cpus": [
+        20,
+        21,
+        22,
+        23
+      ],
+      "unchanged_from_g485_previous": true
+    },
+    {
+      "host": "lab",
+      "profile": "cpu-only",
+      "process_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        20,
+        21,
+        22,
+        23
+      ],
+      "vcpu_host_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "io_host_cpus": [
+        20,
+        21,
+        22,
+        23
+      ],
+      "unchanged_from_g485_previous": true
+    },
+    {
+      "host": "noncontiguous",
+      "profile": "small",
+      "process_cpus": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        20,
+        21,
+        22,
+        23
+      ],
+      "vcpu_host_cpus": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "io_host_cpus": [
+        20,
+        21,
+        22,
+        23
+      ],
+      "unchanged_from_g485_previous": false
+    }
+  ],
+  "avoid_tests": [
+    {
+      "case": "missing",
+      "exit": 0,
+      "output": ""
+    },
+    {
+      "case": "active",
+      "exit": 1,
+      "output": "lab-avoid: 2026-12-02T21:34:33.444195+00:00 2026-12-02T21:36:33.444195+00:00"
+    },
+    {
+      "case": "future",
+      "exit": 0,
+      "output": ""
+    },
+    {
+      "case": "past",
+      "exit": 0,
+      "output": ""
+    }
+  ],
+  "scenes": [
+    {
+      "scene": "short-requests-modelos",
+      "job_id": null,
+      "commit": "3cfe37398b41577b915ae41b49b0fa2ecc7dee69",
+      "run20_exit": "143",
+      "groups": [],
+      "pass": null,
+      "measurements": null,
+      "activation": null,
+      "receipt": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/lab-t2131-20261202T21",
+      "complete": null,
+      "latency_median_ms": null,
+      "first_token_median_ms": null,
+      "tokens_per_second": null
+    },
+    {
+      "scene": "qwen38-27b-nvfp4-modelos",
+      "job_id": "bench-qwen38-27b-nvfp4-modelos-1796247415880013124",
+      "commit": "3cfe37398b41577b915ae41b49b0fa2ecc7dee69",
+      "run20_exit": "1",
+      "groups": [],
+      "pass": false,
+      "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+      "requested_guest_memory_mib": 32768,
+      "guest_started": true,
+      "measurements": null,
+      "activation": null,
+      "receipt": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/lab-t2131-20261202T21",
+      "complete": null,
+      "latency_median_ms": null,
+      "first_token_median_ms": null,
+      "tokens_per_second": null,
+      "launcher": {
+        "profile": "small",
+        "memory_mib": 32768,
+        "vcpu_host_cpus": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "io_host_cpus": [
+          20,
+          21,
+          22,
+          23
+        ],
+        "pinned_before_boot": true,
+        "vhost_verified": null,
+        "error": null
+      },
+      "last_boot_line": "ROLE_MODEL_DISK queues=0000000000000004 capacity=00000000000000a8 request_bytes=0000000000400000 writable=0000000000000000"
+    },
+    {
+      "scene": "activation-modelos-qwen",
+      "job_id": "bench-activation-modelos-qwen-1796247601036630270",
+      "commit": "3cfe37398b41577b915ae41b49b0fa2ecc7dee69",
+      "run20_exit": "1",
+      "groups": [],
+      "pass": false,
+      "error": "RuntimeError(\"SetupError('Workspace cpuset allows [0, 1, 2, 3, 4, 5, 6, 7, 20, 21, 22, 23]; profile requires 20 vCPUs on [0, 1, 2, 3, 4, 5, 6, 7, 20, 21, 22, 23]')\")",
+      "requested_guest_memory_mib": 32768,
+      "guest_started": false,
+      "measurements": null,
+      "activation": null,
+      "receipt": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/lab-t2131-20261202T21",
+      "complete": null,
+      "latency_median_ms": null,
+      "first_token_median_ms": null,
+      "tokens_per_second": null,
+      "launcher": {
+        "profile": "offload",
+        "memory_mib": 32768,
+        "vcpu_host_cpus": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          20,
+          21,
+          22,
+          23
+        ],
+        "io_host_cpus": [
+          20,
+          21,
+          22,
+          23
+        ],
+        "pinned_before_boot": null,
+        "vhost_verified": null,
+        "error": "SetupError('Workspace cpuset allows [0, 1, 2, 3, 4, 5, 6, 7, 20, 21, 22, 23]; profile requires 20 vCPUs on [0, 1, 2, 3, 4, 5, 6, 7, 20, 21, 22, 23]')"
+      }
+    },
+    {
+      "scene": "short-requests-modelos",
+      "job_id": "bench-short-requests-modelos-1796247695196864171",
+      "commit": "1dd16c0c8bdb195fbb5b73c2cac937cda32e31f8",
+      "run20_exit": "1",
+      "groups": [],
+      "pass": false,
+      "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+      "requested_guest_memory_mib": 32768,
+      "guest_started": true,
+      "measurements": null,
+      "activation": null,
+      "receipt": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/lab-t2131-short-prebuild-20261202T21",
+      "complete": null,
+      "latency_median_ms": null,
+      "first_token_median_ms": null,
+      "tokens_per_second": null,
+      "launcher": {
+        "profile": "small",
+        "memory_mib": 32768,
+        "vcpu_host_cpus": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "io_host_cpus": [
+          20,
+          21,
+          22,
+          23
+        ],
+        "pinned_before_boot": true,
+        "vhost_verified": null,
+        "error": null
+      },
+      "last_boot_line": "ROLE_MODEL_DISK queues=0000000000000004 capacity=00000000000000a8 request_bytes=0000000000400000 writable=0000000000000000"
+    }
+  ],
+  "production_line_delta": 0,
+  "operational_script_line_delta": -10,
+  "remaining_condition": {
+    "scene": "activation-modelos-qwen",
+    "profile": "offload",
+    "required_cpus": 20,
+    "allocated_cpus": 12,
+    "scene_file": "eval/bench/experiments/activation/activation-modelos-qwen.json:47",
+    "profile_file": "eval/guest.py:65"
+  },
+  "evidence": "/workspaces/modelos/evidence/lab-checks-20261202-t2131",
+  "validation": {
+    "host_compilation": [
+      {
+        "crate": "os",
+        "kernel": false,
+        "completed": "2026-12-02T21:43:28Z",
+        "log": "/workspaces/modelos/evidence/lab-checks-20261202-t2131/final-os-host-build.log"
+      },
+      {
+        "crate": "os",
+        "kernel": true,
+        "completed": "2026-12-02T21:43:28Z",
+        "log": "/workspaces/modelos/evidence/lab-checks-20261202-t2131/final-os-kernel-build.log"
+      },
+      {
+        "crate": "models",
+        "kernel": false,
+        "completed": "2026-12-02T21:43:36Z",
+        "log": "/workspaces/modelos/evidence/lab-checks-20261202-t2131/final-models-host-build.log"
+      },
+      {
+        "crate": "models",
+        "kernel": true,
+        "completed": "2026-12-02T21:43:45Z",
+        "log": "/workspaces/modelos/evidence/lab-checks-20261202-t2131/final-models-kernel-build.log"
+      }
+    ],
+    "role_release_completed": "2026-12-02T21:35:20Z",
+    "role_release_log": "/workspaces/modelos/evidence/lab-checks-20261202-t2131/role-build.log",
+    "focused_tests": {
+      "baseline_passed": 5,
+      "current_passed": 5,
+      "current_failed": 0
+    },
+    "scene_build_commit": "1dd16c0c8bdb195fbb5b73c2cac937cda32e31f8"
+  },
+  "production_counts": [
+    "origin/ma 12-02 21:38 total 133953 test-files 27907 cfg(test) 18574 production 87472",
+    "3cfe37398 12-02 21:32 total 134062 test-files 27882 cfg(test) 18574 production 87606",
+    "3cfe37398 12-02 21:35 total 134062 test-files 27882 cfg(test) 18574 production 87606"
+  ]
+}
