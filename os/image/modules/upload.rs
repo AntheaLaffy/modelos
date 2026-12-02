@@ -379,7 +379,7 @@ impl<'a, 'image> Uploaded<'a, 'image> {
         template_va: u64,
         windows: &DriverWindows,
     ) -> Result<Entry<'entry>> {
-        let source = self.module(index)?.source;
+        let source = self.directory.program(index as u32).map_err(|_| gpu::Error::Invalid)?;
         unsafe {
             Entry::after_module_upload(
                 source,
@@ -393,7 +393,7 @@ impl<'a, 'image> Uploaded<'a, 'image> {
     }
     /// Bind the actual uploaded callable implementation, using the SAME loader.
     pub fn function(&self, index: usize) -> Result<Function<'_>> {
-        let source = self.module(index)?.source;
+        let source = self.directory.program(index as u32).map_err(|_| gpu::Error::Invalid)?;
         unsafe {
             Function::after_module_upload(source, self.payload, self.code[index])
         }

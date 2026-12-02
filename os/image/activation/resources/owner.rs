@@ -1071,11 +1071,7 @@ impl<'c> Resources<'c> {
             let mut asks = Requirements::new(ram, Self::device_bytes(kv, local_bytes, true)?);
             asks.state = Some(kv.requirements(kv_tier, held)?);
             if let Some(shape) = model.eager_preparation_shape() {
-                let mut bank = 0;
-                for index in 0..layout.modules {
-                    bank = bank.max(uploaded.module(index).map_err(|_| Error::Invalid)?.template_bytes);
-                }
-                if let Some(preparation) = model.preparation_layout(shape, state, bank)? {
+                if let Some(preparation) = model.preparation_layout(shape, state, layout.largest_constant)? {
                     asks = asks.with_prepare(PrepareRequirements::from_layout(preparation)?);
                 }
             }
