@@ -5,6 +5,8 @@ payload and actual code Mappings. Its one plan sizes, relocates and uploads
 all original modules and callable dependencies through the existing CAB5,
 GpuDevice and Step. `finish` requires the exact GPU node and successful whole
 activation Step before publishing `Uploaded`; refused work remains retained.
+External symbols resolve against the actual exports of retained callable
+modules, including `vprintf` in the NVIDIA module named by `__assertfail`.
 
 `Entry`, `Function` and `Registry` in the parent module borrow that same source
 identity, uploaded code and charged templates. Qwen consumes this shared

@@ -14,7 +14,11 @@ mod paths;
 #[path = "support/gpu_program.rs"]
 mod support;
 fn actual() {
-    for path in [paths::native_image("0.6b"), paths::native_image("8b")] {
+    for path in [
+        paths::native_image("0.6b"),
+        paths::native_image("8b"),
+        paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin"),
+    ] {
         let (h, data, payload_bytes) = support::current(&paths::present(path));
         let directory = h.bind(&data).unwrap();
         let mut owner = support::Owner::new();
@@ -32,7 +36,10 @@ fn actual() {
                 mapping: &rotary,
             },
         ];
-        let model = Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap();
+        let model = directory
+            .tensor_named(b"modelos.qwen3_5")
+            .is_err()
+            .then(|| Model::bind_dense(NativeBinding::new(directory, &parts)).unwrap());
         let payload = ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
         let layout =
             Layout::for_image(&modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key }, payload).unwrap();
@@ -47,7 +54,7 @@ fn actual() {
         let mut code = Vec::new();
         let mut slot = vec![usize::MAX; layout.modules];
         let mut va = 0x2000000000;
-        for (i, source) in model.binding.directory().programs().enumerate() {
+        for (i, source) in directory.programs().enumerate() {
             let source = source.unwrap();
             if owners[i] != i {
                 slot[i] = slot[owners[i]];
@@ -65,10 +72,10 @@ fn actual() {
         assert!(ready.code(layout.modules).is_err());
         assert_ne!(ready.code(distinct[0]).unwrap().object(), ready.code(distinct[1]).unwrap().object());
         assert_eq!(ready.layout(), layout);
-        assert_eq!(ready.image_key(), model.binding.directory().metadata().key);
+        assert_eq!(ready.image_key(), directory.metadata().key);
         for i in 0..layout.modules {
             let m = ready.module(i).unwrap();
-            assert_eq!(m.source, model.binding.directory().programs().nth(i).unwrap().unwrap());
+            assert_eq!(m.source, directory.programs().nth(i).unwrap().unwrap());
             assert_eq!(ready.code(i).unwrap().object(), refs[i].object());
             assert!(m.staging_offset + m.image_bytes <= layout.staging_bytes);
         }

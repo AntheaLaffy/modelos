@@ -363,17 +363,13 @@ impl<'a, 'image> Uploaded<'a, 'image> {
         Err(gpu::Error::Bounds)
     }
     fn resolve(&self, name: &str) -> Option<u64> {
-        for (i, source) in self.directory.iter().enumerate() {
-            let source = source.ok()?;
-            if source.function_only && source.entry == name.as_bytes() {
-                // Resolve only this admitted callable module. Its exact target
-                // was checked against all competing definitions at admission.
-                let cubin = Cubin::parse(self.payload.module(source).ok()?).ok()?;
-                let offset = cubin.function_offset(name).ok()? as u64;
-                return self.code.get(i)?.virtual_address().checked_add(offset);
-            }
-        }
-        None
+        // Callable modules export more symbols than their directory entry.
+        self.directory.iter().enumerate().find_map(|(i, source)| {
+            let source = source.ok().filter(|p| p.function_only)?;
+            let cubin = Cubin::parse(self.payload.module(source).ok()?).ok()?;
+            let offset = cubin.function_offset(name).ok()? as u64;
+            self.code.get(i)?.virtual_address().checked_add(offset)
+        })
     }
     /// Build a zero-parameter template using the ORIGINAL entry constructor.
     /// The caller retains charged template RAM and its actual constant VA.
