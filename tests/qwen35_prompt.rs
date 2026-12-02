@@ -469,7 +469,7 @@ fn exercise(record: bool, whole: bool) {
         );
         assert!(resets > 0);
         assert_eq!(copies, resets + if tokens == 125 { 5 } else { 0 });
-        if let Some(s) = sequence {
+        if let Some(mut s) = sequence {
             let r = s.finish().unwrap();
             assert_eq!((r.kernels, r.copies), (17, copies));
             println!("tokens={tokens} requests={requests} original_GDN_parallel_common_sequence_bytes={} push_words={} roots={}; EMULATED upload/data/MMU/fences",r.bytes,r.words,r.roots);

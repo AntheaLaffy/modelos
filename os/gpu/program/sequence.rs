@@ -794,16 +794,9 @@ impl<'a> Sequence<'a> {
             })
         })
     }
-    /// A nonempty source plan ends in compute or an acquired copy. On any prior failure, no Recording
-    /// is returned even if a caller ignored the earlier error. Unused private
-    /// staging may be dirty; it is never a ready Program.
-    pub fn finish(mut self) -> Result<Recording> {
-        self.finish_recording()
-    }
-
     /// Seal a Program and its complete relocation manifest for retention.
     pub fn finish_template(mut self) -> Result<RecordedProgram<'a>> {
-        let recording = self.finish_recording()?;
+        let recording = self.finish()?;
         let addresses = self.addresses();
         let descriptors = &self.stage[..recording.bytes];
         let push_words = &self.push[..recording.words];
@@ -834,7 +827,10 @@ impl<'a> Sequence<'a> {
         }
     }
 
-    fn finish_recording(&mut self) -> Result<Recording> {
+    /// A nonempty source plan ends in compute or an acquired copy. On any prior failure, no Recording
+    /// is returned even if a caller ignored the earlier error. Unused private
+    /// staging may be dirty; it is never a ready Program.
+    pub fn finish(&mut self) -> Result<Recording> {
         if self.failed || (self.kernels == 0 && self.copies == 0) {
             return Err(Error::Invalid);
         }

@@ -357,7 +357,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             }
             Ok(())
         }).unwrap();
-        if let Some(sequence) = sequence {
+        if let Some(mut sequence) = sequence {
             let recording = sequence.finish().unwrap();
             assert_eq!(recording.kernels as usize, kernels);
             assert_eq!(recording.copies as usize, copies.len());
