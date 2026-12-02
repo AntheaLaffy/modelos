@@ -59,7 +59,6 @@ struct Arena {
 
 /// One load's retained owners, from its plan to its drained Step.
 struct Read {
-    pub(super) bank: LoadBank,
     /// Which of a native Image's three extents this read stages, when the
     /// Image is native; a graph read names banks instead.
     kind: Option<NativePart>,
@@ -127,7 +126,6 @@ unsafe fn one_read(
     transfer: u64,
 ) -> Read {
     Read {
-        bank: LoadBank::Program(0),
         kind: None,
         buffer: Some(buffer),
         bytes: transfer,
@@ -419,7 +417,6 @@ impl Body {
         };
         self.waiting_ram = None;
         self.reads.add(index).write(Read {
-            bank: LoadBank::Tensor(0),
             kind: Some(kind),
             source,
             buffer: Some(buffer),
@@ -1204,7 +1201,6 @@ impl Body {
             };
             let arena = slot(load.bank, tensor_banks);
             self.reads.add(count).write(Read {
-                bank: load.bank,
                 kind: None,
                 buffer: None,
                 bytes: load.bytes,
@@ -2360,7 +2356,6 @@ mod tests {
         // 2 MiB + 512, class TENSOR - the shape the plan produces for a
         // tensor bank whose payload does not start at its own offset.
         let mut reads = [Read {
-            bank: crate::image::LoadBank::Tensor(3),
             kind: None,
             buffer: None,
             bytes: 4096,

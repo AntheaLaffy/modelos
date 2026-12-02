@@ -1941,10 +1941,6 @@ impl<'c> Resources<'c> {
                 self.entry_count += 1;
             }
         }
-        let registry = Registry {
-            entries: core::slice::from_raw_parts(self.entries, self.entry_count),
-            functions: core::slice::from_raw_parts(self.functions, self.function_count),
-        };
         self.local()?.layout().map_err(|_| Error::Invalid)?;
         let command = self.command.as_ref().unwrap();
         let signal_offset = command.physical().bytes - 4;

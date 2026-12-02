@@ -11,7 +11,6 @@ mod lifecycle;
 pub(crate) mod owner;
 /// Two Instances over one ObjectMemory, the shared scene without a GPU.
 use crate::image::activation::registration::Registration;
-pub(crate) use lifecycle::GraphMemory;
 pub use lifecycle::{Completed, Retained};
 pub(super) use owner::PrefixCache;
 

@@ -794,7 +794,6 @@ impl Code<'static> {
         if !body.gpu_node_done(self.node) {
             return Ok(false);
         }
-        let step = body.activation_step().ok_or(Error::State)?;
         let prepared = (&mut *self.prepared).take().ok_or(Error::State)?;
         let (uploaded, storage) = prepared.finish();
         self.uploaded.write(Some(uploaded));

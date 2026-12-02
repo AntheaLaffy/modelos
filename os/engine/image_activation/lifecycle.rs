@@ -11,7 +11,7 @@ use crate::image::activation::{
     residency::Residency,
     resources::{Growth, ReservedState, Resources},
     upload::Upload,
-    Activation, Parts,
+    Activation,
 };
 use crate::{
     image::{loading::NativeSources, BootCatalogue},

@@ -614,7 +614,7 @@ impl<'c> Upload<'c> {
         let (slots, end) = region(0, 1, size_of::<Allocation>(), align_of::<Allocation>())?;
         let (refs, end) = region(
             end,
-            (external.len() + 1),
+            external.len() + 1,
             size_of::<&Mapping>(),
             align_of::<&Mapping>(),
         )?;
