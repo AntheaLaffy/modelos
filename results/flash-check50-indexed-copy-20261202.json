@@ -1,0 +1,128 @@
+{
+  "scope": "Flash check 50: program arena observation and rejected accepted-prefix record",
+  "reference": {
+    "commit": "db911a90f",
+    "complete": 5,
+    "source": "task brief; no rerun"
+  },
+  "observed": {
+    "commit": "24a4a153c",
+    "job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796245234388084290",
+    "guest_log": "guest/eval-boot.log",
+    "round_profiles": 3,
+    "steps_posted": 4,
+    "keep": -1,
+    "rows": 6,
+    "position": 159,
+    "program_arena_error": 2,
+    "program_banks": 0,
+    "terminal_requests": 1,
+    "complete": 0,
+    "planned_requests": 5,
+    "unfinished_requests": 4,
+    "interrupted_signal": 15
+  },
+  "host_reproduction": {
+    "base_commit": "9a1e3a8d0",
+    "test": "flash::native_commit::tests::indexed_copy_uses_the_original_stride_before_index_and_length_abi",
+    "rows": 6,
+    "capacity": 8,
+    "accepted_draft_count": 1,
+    "count_condition": "Host fixture selects column 1; the guest did not log its accepted draft count.",
+    "before": [
+      -1,
+      -1,
+      2,
+      1,
+      159,
+      160,
+      -1,
+      -1,
+      -1,
+      -1
+    ],
+    "expected": [
+      2,
+      1,
+      159,
+      160,
+      -1,
+      -1,
+      -1,
+      -1
+    ],
+    "log": "/workspaces/.agent-state/coordinator/pod-agents/t-2141-flash-check50/verification/reproduction.log",
+    "original_encoder_commit": "836b329732"
+  },
+  "arena": {
+    "source": "os/image/activation/body.rs: Body::finish_body and Body::arena",
+    "slot": 0,
+    "meaning": "Program arena 0 has no buffer when the directory declares zero program banks. The logged value 2 is core Error::State, not Error::Capacity (1). finish_body logs this observation and returns Ok(true).",
+    "program_loading": "Flash registers its original kernels through the model kernel bindings and shared Code preparation; a zero program-bank count does not require a program-arena allocation.",
+    "modules_fenced_after_arena_log": 530,
+    "entries_fenced_after_arena_log": 527,
+    "functions_fenced_after_arena_log": 3
+  },
+  "defect": {
+    "source_abi": "copy_indexed_kernel(float *dst, const float *src, int64_t stride, const int32_t *index, int64_t n)",
+    "original_source": "/workspaces/build/core-strata/annotated-source/src/kernels/cuda/verify_kernels.cu:583",
+    "encoder": "models/src/flash/native_commit.rs: CopyIndexed::parameters",
+    "previous_order": [
+      "output",
+      "input",
+      "elements",
+      "index",
+      "stride"
+    ],
+    "correct_order": [
+      "output",
+      "input",
+      "stride",
+      "index",
+      "elements"
+    ],
+    "effect": "For six active rows and capacity eight, Commit needs eight cells from a ten-cell source record. The old encoding reads column * 8 and copies ten cells. Column 1 starts at the first record's final -1 positions, yielding keep=-1. Columns 1 and 2 both select -1 as keep.",
+    "fix": "Use the original ABI order in both the repr(C) descriptor and argument encoder; no check, fallback, scene or kernel changes.",
+    "equal_arguments": "PLE history, MTP tail records, residual/token selection and seed copies supply equal stride and length; their parameter bytes are unchanged by the correction."
+  },
+  "path_comparison": [
+    {
+      "part": "Accepted prefix",
+      "reference": "db911a90f prepares the keep/keep-1/positions cells directly from the owner acceptance result.",
+      "current": "NativeWindowFrame::prepare_acceptance stages a capacity+2-stride table; the original SGLang kernel writes the accepted draft count and CopyIndexed selects a record before Commit.",
+      "boundary": "04c821cdd adds this unequal-length/stride acceptance use of CopyIndexed."
+    },
+    {
+      "part": "Indexed copy consumers",
+      "reference": "The indexed PLE history copy has elements == stride.",
+      "current": "Acceptance has elements=rows+2 and stride=capacity+2; PLE, MTP records, residual/token and seed copies have equal values.",
+      "effect": "Existing captured-argument tests assert elements == stride and cannot distinguish the exchanged arguments."
+    },
+    {
+      "part": "Retirement",
+      "reference": "The owner publishes only after the actual head/Commit Step completes.",
+      "current": "retire_prompt reads accepted_keep after the completed Program fence, then publishes inputs and answers; the existing output bounds check rejects -1.",
+      "fix": "The check and Step/COPY/worker/GPU completion ownership remain unchanged."
+    }
+  ],
+  "validation": {
+    "status": "passed",
+    "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-2141-flash-check50/verification",
+    "base_commit": "9a1e3a8d0",
+    "compile": [
+      "os --no-run --lib --tests",
+      "os --features kernel --no-run --lib --tests",
+      "models --no-run --lib --tests",
+      "models --features kernel --no-run --lib --tests"
+    ],
+    "role": "release x86_64-unknown-none with core,alloc,compiler_builtins and compiler-builtins-mem: passed",
+    "baseline_tests_per_configuration": 5,
+    "final_tests_per_configuration": 6,
+    "new_failures": 0,
+    "comparison": "comparison.json",
+    "checks": "checks.json",
+    "post_rebase_checks": "sync-checks.json"
+  },
+  "production_code_delta": 0,
+  "device_validation": "Flash request appended to the existing unified queue after push for the named indexed-copy stride/n ABI defect. No device run or Image change by this task; device results belong to the queued check."
+}

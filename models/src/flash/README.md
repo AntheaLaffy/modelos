@@ -93,7 +93,9 @@ below its selected step, and the draft chain overwrites its future KV slots.
 
 Window acceptance uses the same OS `speculation::Greedy` recorder as Qwen.
 The original SGLang kernel writes the accepted count, and Strata's unchanged
-indexed-copy kernel selects the keep/keep-1/positions record before Commit.
+indexed-copy kernel selects the keep/keep-1/positions record before Commit,
+with the original `dst, src, stride, index, n` ABI. The source record stride
+is capacity + 2 cells; the copy length is active rows + 2 cells.
 The original indexed-copy kernel selects each draft seed from a fixed table:
 known next tokens occupy its second half and head-produced IDs its first.
 Changing seed origin changes the row selector, preserving the recorded Program.

@@ -162,18 +162,18 @@ impl IndexAppendLayers {
 pub struct CopyIndexed {
     pub output: u64,
     pub input: u64,
-    pub elements: u64,
-    pub index: u64,
     pub stride: u64,
+    pub index: u64,
+    pub elements: u64,
 }
 impl CopyIndexed {
     pub fn parameters(&self) -> ArgumentBytes<COPY_BYTES> {
         let mut bytes = ArgumentBytes::new();
         bytes.wide(self.output);
         bytes.wide(self.input);
-        bytes.wide(self.elements);
-        bytes.wide(self.index);
         bytes.wide(self.stride);
+        bytes.wide(self.index);
+        bytes.wide(self.elements);
         bytes
     }
 }

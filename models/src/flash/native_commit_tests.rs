@@ -6,6 +6,29 @@ use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]
 mod catalogue;
 
+#[test]
+fn indexed_copy_uses_the_original_stride_before_index_and_length_abi() {
+    // Six active rows in an eight-row window: the accepted-column table has
+    // ten cells per record, but Commit copies only eight cells from it.
+    let parameters = CopyIndexed {
+        output: 0x1000, input: 0x2000, stride: 10, index: 0x3000, elements: 8,
+    }.parameters();
+    let words: Vec<_> = parameters.bytes().chunks_exact(8)
+        .map(|bytes| u64::from_le_bytes(bytes.try_into().unwrap())).collect();
+    // Original verify_kernels.cu: dst, src, stride, int32_t *index, n.
+    let mut table = Vec::new();
+    for keep in 1..=8i32 {
+        let keep = keep.min(6);
+        table.extend([keep, keep - 1]);
+        table.extend((0..8).map(|row| if row < keep { 159 + row } else { -1 }));
+    }
+    let count = 1usize;
+    let start = count * words[2] as usize;
+    let copied = &table[start..start + words[4] as usize];
+    assert_eq!(copied, &[2, 1, 159, 160, -1, -1, -1, -1]);
+    assert_eq!(words, [0x1000, 0x2000, 10, 0x3000, 8]);
+}
+
 fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(|| {
