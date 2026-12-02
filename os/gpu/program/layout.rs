@@ -14,11 +14,6 @@ pub(super) fn native_offsets(used: usize, constant0_bytes: usize) -> (usize, usi
     (at, qmd, qmd + 384)
 }
 
-pub(super) fn captured_offsets(used: usize, constant0_bytes: usize) -> (usize, usize, usize) {
-    let at = used.next_multiple_of(256);
-    (at + 384, at, at + 384 + constant0_bytes)
-}
-
 pub(super) const CONTEXT_ROOT_WORDS: usize = 23;
 
 pub(super) fn emit_root(

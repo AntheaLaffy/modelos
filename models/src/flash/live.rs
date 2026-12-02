@@ -52,7 +52,7 @@ impl<'a> Iterator for DraftAppends<'a> {
         Some(parsed)
     }
 }
-/// Named MOSLIV01/v4 wire ports. Their addresses and extents are Image data;
+/// Named MOSLIV01/v6 wire ports. Their addresses and extents are Image data;
 /// the fixed schema has one field per operation, not a model-size array count.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -198,12 +198,12 @@ impl Live {
     pub fn parse(data: &[u8]) -> Result<Self> {
         let l: Live = record(data, 0)?;
         if l.magic != *b"MOSLIV01"
-            || !matches!(l.version, 4 | 5 | 6 | 7)
+            || !matches!(l.version, 6 | 7)
             || l.header != 32
             || l.bytes != data.len() as u64
             || l.top_k == 0
             || l.max_tokens == 0
-            || l.slot_end()?.checked_add(l.extension_bytes()?) != Some(data.len())
+            || (l.is_declaration() && l.slot_end()?.checked_add(8) != Some(data.len()))
         {
             return Err(Error::Invalid);
         }
@@ -214,7 +214,7 @@ impl Live {
         l.draft_appends(data)?.try_for_each(|site| site.map(drop))?;
         Ok(l)
     }
-    fn slot_end(&self) -> Result<usize> {
+    pub(super) fn slot_end(&self) -> Result<usize> {
         (self.slots.count as usize)
             .checked_add(1)
             .and_then(|n| n.checked_mul(self.slots.ranges as usize))
@@ -222,34 +222,24 @@ impl Live {
             .and_then(|n| n.checked_add(self.slots.rows as usize))
             .ok_or(Error::Invalid)
     }
-    pub(super) fn extension_bytes(&self) -> Result<usize> {
-        match self.version {
-            4 => Ok(0),
-            5 => Ok(size_of::<Role>()),
-            7 => Ok(8),
-            6 => (self.bytes as usize)
-                .checked_sub(self.slot_end()?)
-                .ok_or(Error::Invalid),
-            _ => Err(Error::Invalid),
-        }
-    }
-    /// The original MTP protocol's input allocation. A v4 Image declares no
-    /// such role; the captured window residual is never used as a substitute.
+    /// The original MTP protocol's named input allocation. An empty role
+    /// means no drafter; the captured residual is never a substitute.
     pub fn draft_input(&self, data: &[u8]) -> Result<Option<Role>> {
-        if self.version == 4 || self.is_declaration() {
+        if self.is_declaration() {
             return Ok(None);
         }
-        if !matches!(self.version, 5 | 6) || data.len() as u64 != self.bytes {
+        if data.len() as u64 != self.bytes {
             return Err(Error::Invalid);
         }
         let at = self.slot_end()?;
-        Ok(Some(record(data, at as u64)?))
+        let role: Role = record(data, at as u64)?;
+        Ok((role.bytes != 0).then_some(role))
     }
     pub fn draft_appends<'a>(&self, data: &'a [u8]) -> Result<DraftAppends<'a>> {
         if data.len() as u64 != self.bytes {
             return Err(Error::Invalid);
         }
-        if self.version != 6 {
+        if self.is_declaration() {
             return Ok(DraftAppends { data: &[], left: 0 });
         }
         let at = self

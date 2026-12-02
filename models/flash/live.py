@@ -35,24 +35,18 @@ def encode(roles, shape, max_tokens, plan, residency, draft=None, slots=None, *,
         raise ValueError('Slot view count differs from the Image slot geometry')
     body += struct.pack('<IIQQII',count,len(rows),slots['port_va'],slots['port_bytes'],752,0)
     body += b''.join(struct.pack('<'+'Q'*(count+1),size,base,*dest) for base,size,dest in rows)
-    # Protocol field 16 is MtpDrafter::Rin_, retained separately from
-    # window_R_ (field 15). Old captures keep their v4 roles unchanged.
-    version = 4
-    if draft is not None and 'input' in draft:
-        version = 5
-        body += ROLE.pack(draft['input'], draft['max_rows']*draft['hc']*draft['embedding']*4)
-        # Append patch sites belong to opaque templates. A composed-only
-        # Image keeps the same typed drafter input through the existing v5
-        # extension, without references to Programs it does not carry.
-        if 'appends' in draft and (templates is None or templates):
-            version = 6
-            appends = draft['appends']
-            body += struct.pack('<II',len(appends),0)
-            for site in appends:
-                constants = bytes.fromhex(site['constants'])
-                body += struct.pack('<4I',site['template'],site['qmd'],site['parameters'],len(constants))
-                body += constants
-    return HEADER.pack(b'MOSLIV01', version, HEADER.size, HEADER.size+len(body), max_tokens, top_k)+body
+    # One captured format: the named drafter input and append records. A
+    # package without these operands carries an empty role and append list.
+    input_bytes = (draft['max_rows']*draft['hc']*draft['embedding']*4
+                   if draft is not None and 'input' in draft else 0)
+    body += ROLE.pack(draft['input'] if input_bytes else 0, input_bytes)
+    appends = draft.get('appends', []) if draft is not None and (templates is None or templates) else []
+    body += struct.pack('<II',len(appends),0)
+    for site in appends:
+        constants = bytes.fromhex(site['constants'])
+        body += struct.pack('<4I',site['template'],site['qmd'],site['parameters'],len(constants))
+        body += constants
+    return HEADER.pack(b'MOSLIV01', 6, HEADER.size, HEADER.size+len(body), max_tokens, top_k)+body
 
 
 def native(geometry, arguments, *, cache_blob):

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Record ordered compute runs and CE transfers in ONE channel pushbuffer.
-//! Owns QMD run encoding, root, acquire and CAB5 sequencing. No allocation,
-//! upload, polling, device submission, model policy or alternate owner loop.
+//! Owns QMD run encoding, root, acquire and CAB5 sequencing. Capture import
+//! builds a temporary index; no upload, polling, submission or owner loop.
 use super::{
-    layout::{captured_offsets, emit_root, native_offsets},
+    layout::{emit_root, native_offsets},
     relocation::{SlotAddresses, Trace as RelocationTrace},
     CoherentFlag, KernelSite, RelocationSite, RelocationSlot,
 };
@@ -237,10 +237,6 @@ impl<'a> Sequence<'a> {
         }
     }
 
-    fn fixed_only(&mut self) {
-        self.relocations = None;
-    }
-
     /// Record timestamps around device execution. The publisher validates the
     /// retained 32-byte coherent range against every command/data alias.
     pub fn time_interval(&mut self, address: u64) {
@@ -395,41 +391,17 @@ impl<'a> Sequence<'a> {
             Ok(())
         })
     }
-    /// Record an Image's captured QMD with this Program's chain and release.
-    /// An optional complete CB0 is copied into this Program's descriptors and
-    /// its callback edits only that copy. Other captured operands stay intact.
-    /// Retained programs use declared worker flags for secondary releases.
-    /// A raw progress probe has an absolute destination and cannot be retained.
-    fn captured(
-        &mut self,
-        words: &[u32; 96],
-        progress: Option<(u64, u32)>,
-        constant0: Option<(&[u8], &mut dyn FnMut(&mut [u8]) -> Result<()>)>,
-    ) -> Result<()> {
+    /// Record an Image's QMD, retaining its original code and constant banks.
+    fn captured(&mut self, words: &[u32; 96]) -> Result<()> {
         self.append(|sequence| {
-            if progress.is_some() {
-                sequence.fixed_only();
-            }
             let count = sequence.next_kernel()?;
             let chained = sequence.list.last.is_some();
-            let external_bank = constant0.is_none().then(|| {
-                (u64::from(words[42]) << 6) | (u64::from(words[43] & 0x7ffff) << 38)
-            });
-            let bytes = constant0.as_ref().map_or(0, |(bytes, _)| bytes.len());
-            let (bank, qmd, end) = captured_offsets(sequence.list.used, bytes);
-            let mut words = launch::captured(words, sequence.signal, sequence.run_value, progress)?;
-            if let Some((bytes, rebind)) = constant0 {
-                let address = sequence.base + bank as u64;
-                words[42] = (address >> 6) as u32;
-                words[43] = (words[43] & !0x7ffff) | (address >> 38) as u32;
-                let bank = &mut sequence.stage[bank..end];
-                bank.copy_from_slice(bytes);
-                rebind(bank)?;
-            }
-            sequence.list.record(sequence.stage, sequence.base, qmd, end, &mut words, false);
+            let qmd = sequence.list.used.next_multiple_of(256);
+            let mut words = launch::captured(words, sequence.signal, sequence.run_value);
+            sequence.list.record(sequence.stage, sequence.base, qmd, qmd + 384, &mut words, false);
             sequence.kernels = count;
             if let Some(trace) = &mut sequence.relocations {
-                trace.kernel(RelocationSite::Captured { qmd, external_bank, next: None }, qmd, chained);
+                trace.kernel(RelocationSite::Captured { qmd, next: None }, qmd, chained);
             }
             Ok(())
         })
@@ -444,21 +416,33 @@ impl<'a> Sequence<'a> {
         mut before: impl FnMut(&mut Self, &mut [u32; 96]) -> Result<()>,
     ) -> Result<()> {
         self.append(|sequence| {
-            for rank in 0..template.qmds() {
-                let Some(q) = (rank..template.qmds()).chain(0..rank)
-                    .find(|&q| template.rank(q).is_ok_and(|r| r == rank)) else { continue };
+            // Index the rank table and worker waits once, before recording.
+            let mut indices = alloc::vec![(None::<u32>, None::<crate::image::GraphWait>);
+                template.qmds() as usize];
+            for q in 0..template.qmds() {
+                let rank = template.rank(q).map_err(|_| Error::Invalid)?;
+                if let Some(entry) = indices.get_mut(rank as usize) {
+                    entry.0.get_or_insert(q);
+                }
+            }
+            for i in 0..template.waits() {
+                let wait = template.wait(i).map_err(|_| Error::Invalid)?;
+                if let Some(entry) = indices.get_mut(wait.consumer as usize) {
+                    entry.1.get_or_insert(wait);
+                }
+            }
+            for &(q, _) in &indices {
+                let Some(q) = q else { continue };
                 let mut words = template.qmd(q).map_err(|_| Error::Invalid)?.words;
                 if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 { continue; }
                 before(sequence, &mut words)?;
-                let wait = (0..template.waits()).find_map(|i|
-                    template.wait(i).ok().filter(|w| w.consumer == q));
-                if let Some(wait) = wait {
+                if let Some(wait) = indices[q as usize].1 {
                     let flag = sequence.workers.iter().copied().find(|flag|
                         flag.range().address() == wait.flag && flag.value() == wait.value)
                         .ok_or(Error::Missing)?;
                     sequence.wait_external(flag)?;
                 } else {
-                    sequence.captured(&words, None, None)?;
+                    sequence.captured(&words)?;
                 }
             }
             Ok(())
@@ -1004,7 +988,7 @@ struct Invocation {
                 &op.local,
                 None,
             ).unwrap();
-            sequence.captured(&captured, None, None).unwrap();
+            sequence.captured(&captured).unwrap();
             sequence.publish(workers[0]).unwrap();
             sequence.wait_external(workers[1]).unwrap();
             let [first_copy, second_copy] = copies.map(|copy| {
@@ -1021,16 +1005,7 @@ struct Invocation {
                     Some(workers[2]),
                 )
                 .unwrap();
-            sequence
-                .captured(
-                    &captured,
-                    None,
-                    Some((&[0; 2048], &mut |bank| {
-                        bank[0x380..0x388].copy_from_slice(&argument);
-                        Ok(())
-                    })),
-                )
-                .unwrap();
+            sequence.captured(&captured).unwrap();
             assert_eq!(
                 sequence.append(|s| compose(&graph, &ports, 0..1, 2, 1, 0, crate::gpu::Error::from, |op, l, r, o| emit(s, op, l, r, o))),
                 Ok(1)
@@ -1334,78 +1309,6 @@ struct Invocation {
             matches!(site, RelocationSite::WorkerAcquire { port: 0, .. })));
         drop(compiled);
         owner.retire(mapping);
-    }
-
-    #[test]
-    fn rebound_captured_constants_are_owned_by_the_same_recording() {
-        let p = prototype();
-        let op = op();
-        let config = launch::Launch {
-            program: p.program,
-            code_bytes: p.code_bytes,
-            registers: p.registers,
-            barriers: p.barriers,
-            shared_bytes: p.shared_section_bytes,
-            local_bytes: 0,
-            grid: op.grid,
-            block: op.block,
-            constants: p.constants,
-            release_address: 0x206a3eedc,
-            release_value: 6,
-        };
-        let original = launch::qmd_with_local(&config, &op.local, None).unwrap();
-        let stage = &mut Stage([0; 8192]).0[1..];
-        let mut push = [0u32; 128];
-        let base = 0x500000000;
-        let mut sequence = Sequence::new(
-            stage,
-            base,
-            &mut push,
-            &op.windows,
-            &op.local,
-            op.release_address,
-            91,
-            true,
-        );
-        sequence.captured(&original, None, None).unwrap();
-        // The architecture's private recording scratch may immediately change.
-        let mut constants = [0xa5; 2048];
-        sequence
-            .captured(
-                &original,
-                None,
-                Some((&constants, &mut |bytes| {
-                    bytes[0x380..0x388].copy_from_slice(&0x740000200u64.to_le_bytes());
-                    Ok(())
-                })),
-            )
-            .unwrap();
-        constants.fill(0);
-        sequence.captured(&original, None, None).unwrap();
-        let done = sequence.finish().unwrap();
-        assert_eq!((done.kernels, done.roots), (3, 1));
-        let first = read_qmd(&stage[..384]);
-        let rebound = read_qmd(&stage[512..896]);
-        let last = read_qmd(&stage[3072..3456]);
-        assert_eq!(done.bytes, 3456);
-        assert_eq!((first[42], first[43]), (original[42], original[43]));
-        assert_eq!((last[42], last[43]), (original[42], original[43]));
-        let bank = (u64::from(rebound[42]) | (u64::from(rebound[43] & 0x7ffff) << 32)) << 6;
-        assert_eq!(bank, base + 896);
-        assert_eq!(rebound[43] >> 19, original[43] >> 19);
-        assert_eq!(
-            &stage[896 + 0x380..896 + 0x388],
-            &0x740000200u64.to_le_bytes()
-        );
-        assert!(stage[896..896 + 0x380].iter().all(|&b| b == 0xa5));
-        assert!(stage[896 + 0x388..2944].iter().all(|&b| b == 0xa5));
-        for i in (32..42).chain(44..62) {
-            assert_eq!(rebound[i], original[i], "captured field {i}");
-        }
-        assert_eq!(first[12], ((base + 512) >> 8) as u32);
-        assert_eq!(rebound[12], ((base + 3072) >> 8) as u32);
-        assert_eq!(last[12], 0);
-        assert_eq!(last[17], 91);
     }
 
     #[test]

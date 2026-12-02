@@ -163,16 +163,11 @@ pub fn qmd_with_local(
 /// 2,093 QMDs; a system-scope one on every launch measured the same. Its
 /// release becomes this Program's: release0 one word with a SYS membar to
 /// `release_address`, no release1 (`q[9] == 11`).
-///
-/// With `progress`, release1 writes the launch's ordinal (one word, SYS
-/// membar) to that address when it completes, so a stuck Program names the
-/// last launch that finished.
-pub fn captured(
+pub(super) fn captured(
     q: &[u32; 96],
     release_address: u64,
     release_value: u32,
-    progress: Option<(u64, u32)>,
-) -> Result<[u32; 96]> {
+) -> [u32; 96] {
     let mut w = *q;
     w[..9].fill(0);
     w[10] = 0;
@@ -187,17 +182,7 @@ pub fn captured(
         set(&mut w, hi, lo, value);
     }
     w[9] = 11;
-    if let Some((address, ordinal)) = progress {
-        for (hi, lo, value) in [
-            (799, 768, address as u32 as u64),
-            (824, 800, address >> 32),
-            (863, 832, ordinal as u64),
-        ] {
-            set(&mut w, hi, lo, value);
-        }
-        w[9] |= 11 << 16;
-    }
-    Ok(w)
+    w
 }
 
 /// Link two adjacent compute Ops at the producer's hardware completion.

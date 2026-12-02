@@ -72,7 +72,7 @@ class FlashParts(unittest.TestCase):
         catalogue=json.loads(Path(data['source_catalog']).with_name('catalog.json').read_text())['objects']
         cold_experts=expert_catalogue({},data['prefill']['weights']['geometry'],catalogue,native=True)
         native=live(*arguments,templates=graph['templates'])
-        self.assertEqual(struct.unpack_from('<I',native,8)[0],5)
+        self.assertEqual(struct.unpack_from('<I',native,8)[0],6)
         self.assertTrue(roles['draft']['appends'],'source metadata remains unchanged')
         with captured_initializer() as (original,base,size):
             original.seek(base+size-LOCATOR.size);locator=LOCATOR.unpack(original.read(LOCATOR.size))
@@ -144,6 +144,23 @@ class FlashParts(unittest.TestCase):
                 retained=decode(native,data['checkpoint'])
                 self.assertEqual(retained.returncode,0,retained.stderr)
                 self.assertEqual(json.loads(retained.stdout)['state_device_bytes'],out['state_device_bytes'])
+
+    def test_captured_live_uses_one_format_with_and_without_draft_operands(self):
+        from models.flash.live import encode as live
+        from tests.support.flash_image import captured_build
+        build=captured_build();roles=build['data']['live_roles']
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/'live.bin'
+            for draft,templates in ((None,None),(roles['draft'],[]),(roles['draft'],None)):
+                raw=live(roles['roles'],roles['shape'],roles['max_t'],roles['plan'],
+                         roles['residency'],draft,roles['slots'],templates=templates)
+                self.assertEqual(struct.unpack_from('<I',raw,8)[0],6)
+                path.write_bytes(raw)
+                out=json.loads(subprocess.check_output([str(self.decoder),'--live',str(path)],text=True))
+                self.assertFalse(out['declaration'])
+                self.assertEqual(out['input'],draft is not None)
+                self.assertEqual(out['rows'],roles['max_t'])
+                self.assertEqual(out['slots'],roles['slots']['count'])
 
     def test_native_live_declaration_carries_capacities_without_addresses(self):
         from models.flash.live import native

@@ -20,7 +20,7 @@ pub(super) struct KernelSite {
 #[derive(Clone, Copy)]
 pub(super) enum RelocationSite {
     Kernel(KernelSite),
-    Captured { qmd: usize, external_bank: Option<u64>, next: Option<NonZeroUsize> },
+    Captured { qmd: usize, next: Option<NonZeroUsize> },
     Argument { parameter: usize, port: u16, offset: u64 },
     Root { words: usize, descriptor: usize, initialize: bool },
     Copy {
@@ -304,9 +304,8 @@ pub(super) fn apply(
                 }
             }
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes),
-            RelocationSite::Captured { qmd, external_bank, next } => {
-                let bank = external_bank.is_none().then(|| new.descriptor(qmd + 384));
-                patch_qmd(target.descriptor_bytes, qmd, new, bank, next);
+            RelocationSite::Captured { qmd, next } => {
+                patch_qmd(target.descriptor_bytes, qmd, new, None, next);
             }
             RelocationSite::DescriptorUpload(slot) => {
                 let mut copy = new.descriptor_upload(source.recording.bytes);

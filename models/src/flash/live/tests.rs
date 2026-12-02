@@ -4,15 +4,15 @@ extern crate std;
 fn live(ranges: u32) -> std::vec::Vec<u8> {
     let mut l: Live = unsafe { core::mem::zeroed() };
     l.magic = *b"MOSLIV01";
-    l.version = 4;
+    l.version = 6;
     l.header = 32;
     l.top_k = 1;
     l.max_tokens = 1;
-    l.bytes = size_of::<Live>() as u64;
+    l.bytes = (size_of::<Live>() + size_of::<Role>() + 8) as u64;
     l.slots.count = 1;
     l.slots.ranges = ranges;
     l.slots.rows = size_of::<Live>() as u32;
-    let mut data = std::vec![0u8; size_of::<Live>()];
+    let mut data = std::vec![0u8; l.bytes as usize];
     unsafe { data.as_mut_ptr().cast::<Live>().write_unaligned(l) };
     data
 }

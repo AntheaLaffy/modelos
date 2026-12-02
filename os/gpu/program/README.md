@@ -16,6 +16,8 @@ setup return values directly. Encoding and sealing retain their real errors.
 
 `Sequence::import_captured` consumes a parsed Image template, records its QMDs
 in rank order and resolves declared waits through the same worker ports.
+A temporary index reads ranks and waits once during import. Capture constants
+stay Image-owned; the recorder has no private CB0 rebinding or progress probe.
 The model callback binds head/Commit operands before the relevant launch.
 Original code, geometry and constant banks remain Image-owned; retained slot
 relocation and final release use the same recorder as composition. The former

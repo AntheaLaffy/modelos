@@ -141,6 +141,9 @@ record feeds the original captured suffix in that same Program.
 The captured adapter passes the parsed template to `Sequence::import_captured`;
 the shared recorder owns rank ordering and worker waits. Flash retains only
 its input/output and Commit binding, without a private QMD replay loop.
+Captured Live records use v6 with a named drafter input (empty when absent)
+and an append list (empty without captured appends). Native declarations use v7;
+the captured v4/v5 alternatives are removed.
 
 Both producers reset through Image initialization descriptors and the same
 bounded COPY Step. Captured table payloads come from the immutable Image into

@@ -18,13 +18,7 @@ pub(super) fn bank<'a>(
     slot: u32,
 ) -> Result<modelos_core::memory::Bank<'a>> {
     modelos_core::memory::Bank::new(
-        data.get(
-            l.slots.rows as usize
-                ..data
-                    .len()
-                    .checked_sub(l.extension_bytes()?)
-                    .ok_or(Error::Invalid)?,
-        )
+        data.get(l.slots.rows as usize..l.slot_end()?)
         .ok_or(Error::Invalid)?,
         l.slots.count,
         slot,
