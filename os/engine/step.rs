@@ -13,7 +13,7 @@ use crate::engine::policy::batch::{
 };
 use crate::model::{
     program::{next_id, ProgramStep, SlotLease},
-    runtime::{Binding, Native},
+    runtime::Binding,
 };
 pub use crate::resources::{
     Completion, Device, Frame, Op, Posted, Producer, Release, Rows, SlotBatch, Status, Ticket,
@@ -322,7 +322,7 @@ fn worker_copy<'a>(
 /// The GPU is device 0. A runtime with a CPU ring uses it as device 1 and its
 /// COPY channel, if it holds one, as device 2.
 fn with_round_devices<'a, R>(
-    native: &mut Native<'a>,
+    native: &mut Binding<'a>,
     copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
     copy_loan: &mut Option<crate::gpu::copy::Loan<'a>>,
     run: impl FnOnce(&mut [&mut dyn Device]) -> R,
@@ -339,7 +339,7 @@ fn with_round_devices<'a, R>(
 /// One Instance's model binding and the Step each round compiles through the
 /// native Device. A `Gpu` owns at most one Step at a time.
 pub struct Gpu<'a> {
-    pub(crate) native: Option<Native<'a>>,
+    pub(crate) native: Option<Binding<'a>>,
     copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
     pub(crate) copy_loan: Option<crate::gpu::copy::Loan<'a>>,
     pub(crate) prefix: crate::memory::tier::Store,
@@ -413,7 +413,7 @@ impl<'a> Gpu<'a> {
     pub unsafe fn bind_copy_pool(&mut self, pool: &'a crate::gpu::copy::Pool<'a>) {
         self.copy_pool = Some(pool);
     }
-    fn hold_model(&mut self, native: Native<'a>) {
+    fn hold_model(&mut self, native: Binding<'a>) {
         self.mixed = native.mixed();
         self.native = Some(native);
     }
@@ -599,14 +599,14 @@ impl<'a> Gpu<'a> {
         Ok(())
     }
     fn detach_model(&mut self) -> Result<crate::gpu::channel::Channel<'a>> {
-        let native = self.native.take().ok_or(Error::State)?;
+        let mut native = self.native.take().ok_or(Error::State)?;
         match native.detach() {
             Ok(channel) => {
                 self.planned_slot = None;
                 self.mixed = false;
                 Ok(channel)
             }
-            Err((error, native)) => {
+            Err(error) => {
                 self.native = Some(native);
                 Err(error)
             }
@@ -684,19 +684,19 @@ impl<'a> crate::Instance<'a> {
             Err(pair) => return Err(pair),
         };
         if let Err(error) = self.engine.complete_placement(step) {
-            return Err((error, native.into_binding()));
+            return Err((error, native));
         }
         self.engine.hold_model(native);
         // The bound model reads its Instance's policy table from the first Step.
         self.restart_placement();
         if let Err(error) = self.poll_placement() {
             let native = self.engine.native.take().unwrap();
-            return Err((error, native.into_binding()));
+            return Err((error, native));
         }
         let bounds = self.image().bounds();
         if let Err(error) = self.placement_weights(bounds.weights_host, bounds.weights_device) {
             let native = self.engine.native.take().unwrap();
-            return Err((error, native.into_binding()));
+            return Err((error, native));
         }
         Ok(())
     }

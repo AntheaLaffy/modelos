@@ -21,7 +21,7 @@ use crate::{
         },
         ObjectId, Tier, TIERS,
     },
-    model::{runtime::Native, CheckpointLayout, StateCopy},
+    model::{runtime::Binding, CheckpointLayout, StateCopy},
     platform::objects,
     resources::{Completion, Device, Op, SlotBatch, Status, Ticket},
     step::{Node, Step},
@@ -464,7 +464,7 @@ impl Store {
     /// Retain a producing Work and choose a model-proved prefix within budget.
     pub fn start_save(
         &mut self,
-        native: &Native<'_>,
+        native: &Binding<'_>,
         work: Work,
         scope: u64,
         ticket: u64,
@@ -681,13 +681,13 @@ impl Store {
     }
     /// One service turn, from the existing Image owner and original Space.
     /// # Safety
-    /// The single owner excludes all other Store/Native accesses. Mapping,
+    /// The single owner excludes all other Store/Binding accesses. Mapping,
     /// command/region and key storage remain immovable until all accepted users
     /// drain; old compiler mappings cannot retire while a transfer is pending.
     pub unsafe fn poll<'a>(
         &mut self,
         space: &mut Space<'_>,
-        native: Option<&mut Native<'a>>,
+        native: Option<&mut Binding<'a>>,
         live: &'static [&'static Mapping],
         serial: &mut u64,
         retired: bool,
@@ -770,7 +770,7 @@ impl Store {
         &mut self,
         op: &mut Pending,
         space: &mut Space<'_>,
-        native: &mut Native<'a>,
+        native: &mut Binding<'a>,
         live: &'static [&'static Mapping],
     ) -> Result<bool> {
         let charged = op.step.is_none().then(|| self.bytes());

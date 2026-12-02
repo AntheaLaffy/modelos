@@ -274,23 +274,24 @@ pub trait Runtime<'a> {
     /// True only when no current Program or accepted reader needs drainage.
     fn is_idle(&self) -> bool;
 }
-/// Exclusive reference to an initialized retained model binding. This handle
-/// moves on admission/refusal; its model-owned storage never moves with it.
+/// Exclusive reference to a retained model runtime and its observations. This
+/// handle moves on admission/refusal; its model-owned storage never moves with it.
 pub struct Binding<'a> {
     port: &'a mut dyn Runtime<'a>,
+    pub(crate) seen: Observed,
 }
 impl<'a> Binding<'a> {
     /// The caller retains the model-owned Runtime and all its original backing
     /// for this entire borrow. This constructor does not grant Image readiness.
     pub fn after_retention(port: &'a mut dyn Runtime<'a>) -> Self {
-        Self { port }
+        Self { port, seen: Observed::default() }
     }
-    pub(crate) fn detach(&mut self) -> Result<crate::Channel<'a>> {
-        self.port.detach()
-    }
-    pub(crate) fn load(self, image: &Image) -> core::result::Result<Native<'a>, (Error, Self)> {
+    pub(crate) fn load(mut self, image: &Image) -> core::result::Result<Self, (Error, Self)> {
         match self.port.load(image) {
-            Ok(()) => Ok(Native { binding: self, seen: Observed::default() }),
+            Ok(()) => {
+                self.seen = Observed::default();
+                Ok(self)
+            }
             Err(e) => Err((e, self)),
         }
     }
@@ -305,33 +306,17 @@ pub(crate) struct Observed {
     pub(crate) state: Option<crate::memory::access::StateUsage>,
     pub(crate) heat: crate::engine::policy::kv::Heat,
 }
-/// The same exclusive model reference after successful Image admission.
-pub(crate) struct Native<'a> {
-    binding: Binding<'a>,
-    pub(crate) seen: Observed,
-}
-
-impl<'a> Native<'a> {
-    pub(crate) fn detach(mut self) -> core::result::Result<crate::Channel<'a>, (Error, Self)> {
-        self.binding.detach().map_err(|error| (error, self))
-    }
-
-    pub(crate) fn into_binding(self) -> Binding<'a> {
-        self.binding
-    }
-}
-
-impl<'a> Deref for Native<'a> {
+impl<'a> Deref for Binding<'a> {
     type Target = dyn Runtime<'a> + 'a;
 
     fn deref(&self) -> &Self::Target {
-        self.binding.port
+        self.port
     }
 }
 
-impl DerefMut for Native<'_> {
+impl DerefMut for Binding<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.binding.port
+        self.port
     }
 }
 

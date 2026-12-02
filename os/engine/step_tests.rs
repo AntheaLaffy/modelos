@@ -463,8 +463,7 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         channel: Some(channel),
         worker_stopped: worker_stopped.clone(),
     }));
-    // A loaded model: the Binding holds the retained runtime, and `load`
-    // turns it into the `Native` the Engine owns.
+    // The Engine retains the same Binding after loading its runtime.
     let image = crate::Image::candidate(
         crate::Identity {
             weights: [1; 32],
