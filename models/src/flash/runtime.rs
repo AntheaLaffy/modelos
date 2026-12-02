@@ -52,7 +52,7 @@ pub use resident::ResidentSources;
 /// because Flash commits per token, with no KV page to reserve.
 struct Request<'a> {
     work: Work,
-    prompt: RequestTokens<'a>,
+    prompt: &'a mut [u32],
     count: usize,
     budget: u32,
     /// The rows this Request's state holds: positions below `frontier` are
@@ -68,30 +68,6 @@ struct Request<'a> {
     drafts: [u32; MAX_WINDOW],
     draft_count: usize,
     drafts_at: u32,
-}
-
-/// Native sequences borrow their own part of the charged argument Object.
-/// Captured and device-less runtimes retain the existing inline storage.
-enum RequestTokens<'a> {
-    Inline([u32; MAX_PROMPT]),
-    Charged(&'a mut [u32]),
-}
-impl core::ops::Deref for RequestTokens<'_> {
-    type Target = [u32];
-    fn deref(&self) -> &[u32] {
-        match self {
-            Self::Inline(tokens) => tokens,
-            Self::Charged(tokens) => tokens,
-        }
-    }
-}
-impl core::ops::DerefMut for RequestTokens<'_> {
-    fn deref_mut(&mut self) -> &mut [u32] {
-        match self {
-            Self::Inline(tokens) => tokens,
-            Self::Charged(tokens) => tokens,
-        }
-    }
 }
 
 /// The most rows a window runs (the Live port's own token count is 8).
@@ -112,9 +88,6 @@ struct Lookup {
     matched: usize,
 }
 
-/// Inline storage for captured/device-less requests. Native requests use
-/// context-sized slices in the activation's charged argument Object.
-const MAX_PROMPT: usize = 8192;
 /// Flash's model-owned runtime, retained in the charged argument frame.
 pub(crate) struct FlashSlot<'a> {
     composition: Option<&'a Composition<'a>>,
@@ -129,6 +102,8 @@ pub(crate) struct FlashSlot<'a> {
     /// this is `None` until then and `device_mut` says so.
     device: Option<GpuDevice<'a, 'a>>,
     requests: [Option<Request<'a>>; MAX_REQUESTS],
+    /// Vacant request entries own disjoint slices of the charged token bank.
+    sequences: [Option<&'a mut [u32]>; MAX_REQUESTS],
     /// The longest prompt and the request count this slot admits. They come
     /// from the Image (its context, `slots.count`) at `load`; before a model is
     /// bound they are the storage's own, which is what a device-less slot can
@@ -356,7 +331,11 @@ impl<'a> FlashSlot<'a> {
             model: Some(model),
             device: Some(device),
             requests: [const { None }; MAX_REQUESTS],
-            longest_prompt: MAX_PROMPT,
+            sequences: core::array::from_fn(|index| {
+                (index < native_execution.layout().banks as usize)
+                    .then(|| unsafe { native_execution.request_sequence(index) })
+            }),
+            longest_prompt: native_execution.sequence_capacity().saturating_sub(1),
             request_capacity: MAX_REQUESTS,
             serial: 0,
             registry,
@@ -662,15 +641,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let live = self.model().live();
         let context = usize::try_from(self.model().image().description().context)
             .map_err(|_| Error::Invalid)?;
-        // Native token storage is charged for the declared context. Captured
-        // Images retain their original inline storage limit.
         let longest = context.saturating_sub(1);
         // Captured slot windows retain stage_slots' original bank array.
         // Native Requests use the activation's actually charged bank table.
         let slots = usize::try_from(live.slots.count).map_or(usize::MAX, |n| n);
-        let capacity = self
-            .native_execution
-            .map_or(MAX_PROMPT, NativeExecutionFrame::sequence_capacity);
+        let capacity = self.sequences[0].as_ref().map_or(0, |tokens| tokens.len());
         let banks = self
             .native_execution
             .map_or(MAX_REQUESTS, |frame| frame.layout().banks as usize);
@@ -714,13 +689,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // The limit was read from the Image at `load`: its context is the
         // positions it declares, one of which the next token needs, which is
         // the same rule `Envelope::declared` applies to a native Image.
-        // The bound is the actual retained sequence's storage, whether a
-        // native charged slice or the captured/device-less inline fallback.
-        let capacity = self
-            .native_execution
-            .map_or(MAX_PROMPT, NativeExecutionFrame::sequence_capacity);
         if prompt.is_empty()
-            || prompt.len() > capacity
             || prompt.len() > self.longest_prompt
             || budget == 0
         {
@@ -728,8 +697,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
         // The Plan declares the rows one round holds, which is the request
         // count its workspace was sized for.
-        // `MAX_REQUESTS` is the table's length, as `MAX_PROMPT` is the
-        // array's: a field naming more than it holds is still bounded by it.
         if self.requests.iter().flatten().count() >= self.request_capacity.min(MAX_REQUESTS) {
             return Err(Error::Capacity);
         }
@@ -738,15 +705,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .iter()
             .position(Option::is_none)
             .ok_or(Error::Capacity)?;
-        // The entry is vacant; every other retained Request owns a disjoint
-        // sequence. Release drops that borrow before this entry is reused.
-        let mut copy = match self.native_execution {
-            Some(frame) => match unsafe { frame.request_sequence(index) }? {
-                Some(tokens) => RequestTokens::Charged(tokens),
-                None => RequestTokens::Inline([0; MAX_PROMPT]),
-            },
-            None => RequestTokens::Inline([0; MAX_PROMPT]),
-        };
+        let copy = self.sequences[index].take().ok_or(Error::State)?;
         copy.fill(0);
         copy[..prompt.len()].copy_from_slice(prompt);
         self.requests[index] = Some(Request {
@@ -781,7 +740,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn release(&mut self, work: Work) -> Result<()> {
         let index = self.slot(work)?;
-        self.requests[index] = None;
+        self.sequences[index] = Some(self.requests[index].take().ok_or(Error::State)?.prompt);
         Ok(())
     }
     /// What Flash's rounds hold (`policy::Shape`): one Request's window

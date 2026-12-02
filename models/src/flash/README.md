@@ -64,3 +64,7 @@ Native prompt catalogues append the original SGLang greedy-chain verifier
 from the canonical `speculation/greedy.cubin`, before the final NVIDIA
 function-provider modules. Existing role IDs remain in place. Both int32 and
 int64 target variants come from the same unchanged upstream template.
+
+Every Request owns a disjoint context-sized slice of the activation's charged
+token bank. Releasing a Request returns its slice to the vacant request entry;
+all Image formats use the same storage, including captured-kernel Images.

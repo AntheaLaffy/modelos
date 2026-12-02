@@ -74,6 +74,10 @@ with patch.object(flash_image,'directory',configured):
         let mut slot=FlashSlot::device_less(Some(&model));
         assert_eq!(slot.load(&Image::declared(&model.facts().envelope(), 0, false).unwrap()),Err(Error::Capacity));
         slot.native_execution = Some(&frame);
+    slot.sequences = core::array::from_fn(|index| {
+        (index < frame.layout().banks as usize)
+            .then(|| unsafe { frame.request_sequence(index) })
+    });
         slot.load(&Image::declared(&model.facts().envelope(), 0, false).unwrap()).unwrap();
         assert_eq!(slot.request_capacity,8);
         slot.registry=Registry {entries:&[],functions:&[]};

@@ -64,6 +64,10 @@ pub(in crate::flash::runtime) fn exercise(
     ];
     let mut slot = FlashSlot::device_less(Some(model));
     slot.native_execution = Some(native);
+    slot.sequences = core::array::from_fn(|index| {
+        (index < native.layout().banks as usize)
+            .then(|| unsafe { native.request_sequence(index) })
+    });
     let mut bindings = [None; MAX_REQUESTS];
     bindings[0] = Some(&banks[0]);
     bindings[1] = Some(&banks[1]);

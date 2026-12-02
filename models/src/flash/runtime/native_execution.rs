@@ -6,7 +6,7 @@ use super::{
     history::{History, HistoryLayout},
     native_frame::{append, array, range},
     Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
-    NativeWindowFrame, NativeWindowLayout, MAX_PROMPT, MAX_REQUESTS, MAX_WINDOW,
+    NativeWindowFrame, NativeWindowLayout, MAX_REQUESTS, MAX_WINDOW,
 };
 use crate::flash::Model;
 use core::{
@@ -39,7 +39,7 @@ pub struct NativeExecutionLayout {
     pub frame: Layout,
     pub workspace: Layout,
     pub banks: u32,
-    /// Token cells per native Request; captured frames keep inline storage.
+    /// Token cells per Request in the charged argument frame.
     pub sequence_capacity: u32,
     window_host: Span,
     window_device: Span,
@@ -144,7 +144,7 @@ impl NativeExecutionLayout {
         } else {
             Span::default()
         };
-        let sequence_capacity = if ports.is_some() { context } else { 0 };
+        let sequence_capacity = context;
         let sequences = append(
             &mut frame,
             array::<u32>(u64::from(sequence_capacity) * u64::from(banks))?,
@@ -326,36 +326,20 @@ pub(super) struct SavedBank {
 }
 impl<'a> NativeExecutionFrame<'a> {
     pub(super) fn sequence_capacity(&self) -> usize {
-        if self.layout.sequence_capacity == 0 {
-            MAX_PROMPT
-        } else {
-            self.layout.sequence_capacity as usize
-        }
+        self.layout.sequence_capacity as usize
     }
     /// One request table entry's context-sized sequence, distinct from every
     /// other entry, all device ports and the retained checkpoint keys.
     /// # Safety
-    /// That request entry is vacant, with no retained sequence borrow. Only
+    /// `index` is below the layout's bank count and has no retained sequence borrow. Only
     /// its admitted Request may borrow this slice until release/detach, while
     /// the charged argument Object remains pinned for all runtime users.
-    pub(super) unsafe fn request_sequence(&self, index: usize) -> Result<Option<&'a mut [u32]>> {
+    pub(super) unsafe fn request_sequence(&self, index: usize) -> &'a mut [u32] {
         let capacity = self.layout.sequence_capacity as usize;
-        if capacity == 0 {
-            return Ok(None);
-        }
-        if index >= self.layout.banks as usize {
-            return Err(Error::Capacity);
-        }
-        let at = (self.layout.sequences.offset - self.layout.window_host.offset) as usize
-            + index * capacity * size_of::<u32>();
-        let bytes = self
-            .cpu
-            .get(at..at + capacity * size_of::<u32>())
-            .ok_or(Error::Invalid)?;
-        Ok(Some(core::slice::from_raw_parts_mut(
-            bytes.as_ptr().cast::<u32>().cast_mut(),
+        core::slice::from_raw_parts_mut(
+            self.cpu(self.layout.sequences).as_mut_ptr().cast::<u32>().add(index * capacity),
             capacity,
-        )))
+        )
     }
     /// Bind fresh coherent ports only after the argument Mapping and Expert
     /// transfers fenced. Cache chunks keep their existing per-Expert leases.

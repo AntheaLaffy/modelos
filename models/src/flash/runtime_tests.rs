@@ -8,6 +8,8 @@ use modelos_core::Handle;
 
 extern crate std;
 
+const MAX_PROMPT: usize = 8192;
+
 
 
 fn work(handle: u32, request: u32) -> Work {
@@ -34,6 +36,9 @@ impl<'a> FlashSlot<'a> {
             model,
             device: None,
             requests: [const { None }; MAX_REQUESTS],
+            sequences: core::array::from_fn(|_| {
+                Some(std::boxed::Box::leak(std::vec![0; MAX_PROMPT].into_boxed_slice()))
+            }),
             longest_prompt: MAX_PROMPT,
             request_capacity: MAX_REQUESTS,
             serial: 0,
@@ -112,6 +117,8 @@ mod paths {
         "/../tests/support/paths.rs"
     ));
     extern crate std;
+
+const MAX_PROMPT: usize = 8192;
 }
 
 pub(crate) fn physical_parts() -> Option<std::vec::Vec<u8>> {
