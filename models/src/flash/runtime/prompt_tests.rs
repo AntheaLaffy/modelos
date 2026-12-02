@@ -22,6 +22,11 @@ mod catalogue;
 #[test]
 fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
+        use modelos_core::{
+            engine::{CpuQueue, policy::{batch::*, StepRound}},
+            gpu::{channel::{Aliases, Channel, Engine, Pending}, copy::{Pool, Taken},
+                execution::{Flight, GpuDevice}},
+        };
         let mut data = crate::flash::runtime::tests::physical_parts().unwrap();
         catalogue::attach(&mut data);
         let model = Model::parse(&data).unwrap();
@@ -38,9 +43,23 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let object = owner.memory.import(Kind::Program, Tier::Ram, physical).unwrap();
         let host = owner.map_object(object, 0xb300000000);
         let workspace = owner.map(0xb400000000, layout.workspace.size() as u64);
+        // Back the controller's existing aliases with actual coherent RAM.
+        let roles = model.live().roles;
+        let mut control_pages = std::vec::Vec::new();
         let aliases: std::vec::Vec<_> = (0..model.image().tensors.maps()).map(|i| {
             let alias = model.image().tensors.alias(i).unwrap();
-            owner.map(alias.va, model.image().tensors.bank(alias.bank).unwrap().bytes)
+            let bytes = model.image().tensors.bank(alias.bank).unwrap().bytes;
+            if [roles.seq, roles.flag, roles.flag_a, roles.flag_b].iter()
+                .any(|role| role.va >= alias.va && role.va - alias.va < bytes) {
+                let page = Layout::from_size_align(bytes.next_multiple_of(4096) as usize, 4096).unwrap();
+                let pointer = unsafe { std::alloc::alloc_zeroed(page) };
+                assert!(!pointer.is_null());
+                let physical = Range { address: pointer as u64, bytes: page.size() as u64 };
+                owner.memory.add_range(Tier::Ram, physical).unwrap();
+                let object = owner.memory.import(Kind::Program, Tier::Ram, physical).unwrap();
+                control_pages.push((pointer, page));
+                owner.map_object(object, alias.va)
+            } else { owner.map(alias.va, bytes) }
         }).collect();
         let extra: std::vec::Vec<_> = (0..model.prompt().kernels())
             .filter(|&i| model.prompt().kernel(i).unwrap().is_some()).collect();
@@ -50,6 +69,32 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
         let (entries, functions) = registry::register(&model, &indices, &modules, &code,
             &mut templates, host.virtual_address(), &windows);
+        let mut fifo = [[0u64; 4]; 2];
+        let mut userd = [[0u32; 36]; 2];
+        let mut doorbell = [[0u32; 37]; 2];
+        let mut pending = [[Pending::FREE; 3]; 2];
+        let mut channels = std::vec::Vec::new();
+        for (i, (((fifo, userd), doorbell), pending)) in fifo.iter_mut().zip(&mut userd)
+            .zip(&mut doorbell).zip(&mut pending).enumerate() {
+            channels.push(unsafe { Channel::inherit_engine(Aliases {
+                fifo: fifo.as_mut_ptr(), entries: 4,
+                userd: userd.as_mut_ptr(), userd_bytes: 144,
+                doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 148, token: 1,
+            }, modelos_core::resources::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+                if i == 0 { Engine::Compute } else { Engine::Copy }) }.unwrap());
+        }
+        let pool = Pool::new();
+        unsafe { pool.install(Taken { id: 7, rm_handle: 71, compute: None,
+            channel: channels.pop().unwrap() }) };
+        let mut flights = [Flight::FREE; 3];
+        let filler = crate::flash::walk::Filler::new();
+        #[cfg(not(feature = "kernel"))]
+        let _sources = unsafe { filler.test_source_pool(4096, 1, 16) };
+        let mut queues: [_; 1 + crate::flash::walk::MAX_HELPERS] =
+            core::array::from_fn(|_| CpuQueue::<1>::new());
+        let work = Work { position: 157, token: 17, count: 1,
+            handle: modelos_core::Handle { slot: 0 }, request: 1 };
+        let batches = [157, 158, 159].map(|position| [Work { position, ..work }]);
         let mut maps: std::vec::Vec<_> = aliases.iter().chain(&code).collect();
         maps.extend([&host, &workspace, &local]);
         let bank = unsafe { modelos_core::image::BankBinding::after_activation(
@@ -107,10 +152,62 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
             previous = Some(installed);
         }
+        // Exercise the Runtime entry after the prefill has committed a bank:
+        // this first stage goes straight to GPU + walk, not a reset Move.
+        // Its CPU aliases require the host map, not the kernel direct map.
+        #[cfg(not(feature = "kernel"))]
+        {
+        let mut rings = [const { None }; 1 + crate::flash::walk::MAX_HELPERS];
+        for (ring, queue) in rings.iter_mut().zip(&mut queues) {
+            *ring = Some(queue.split().unwrap().0);
+        }
+        slot.cpu = Some(CpuRings { rings, poll: 0, filler: &filler, model: &model });
+        slot.filler = Some(&filler);
+        slot.mappings = &maps;
+        slot.device = Some(GpuDevice::new(channels.pop().unwrap(), &mut flights));
+        let mut planner = Planner::new(1, 1).unwrap();
+        let intent = planner.plan_next(&ReadySnapshot { ready_requests: &[], pass_demands: &[] },
+            TokenBudget { round: StepRound::Window, useful_tokens: 1, passes: &[], batch_slots: 1 }).unwrap();
+        slot.reserve(work, &std::vec![17; 158], 128).unwrap();
+        // The real Commit/publication path is covered by native_batch_tests;
+        // this fixture enters with exactly its retained-bank result.
+        slot.requests[0].as_mut().unwrap().bank = Some(0);
+        // CPU aliases resolve through the boot's canonical Object table.
+        unsafe { modelos_core::platform::objects::with_memory(|memory|
+            core::mem::swap(memory, &mut owner.memory)) };
+        for (i, (position, rows)) in [(157, 1), (158, 1), (159, 5)].into_iter().enumerate() {
+            let batch = &batches[i];
+            assert_eq!(batch[0].position, position);
+            slot.planned_rows = rows;
+            let step = Step::open(100 + i as u64, batch).unwrap();
+            let lease = native.preparation().slots().reserve();
+            slot.prepare_program_step(lease.as_ref().unwrap()).unwrap();
+            let prepared = slot.seal_program_step(modelos_core::Phase::Decode, step,
+                (intent, lease),
+                &mut || unsafe { pool.take(false) }).unwrap();
+            let round = slot.native.as_ref().unwrap();
+            assert!(round.phase == Phase::Body && round.rows == rows && !round.reset);
+            assert!(round.sequence > 0);
+            assert!(slot.device.as_ref().unwrap().prepared().is_some());
+            assert!(unsafe { pool.take(false) }.is_none(), "COPY stays with this Step");
+            // No device was posted. Cancellation can return every original owner.
+            drop(prepared);
+            slot.reclaim_prompt_program().unwrap();
+            slot.native = None;
+            unsafe { filler.finish_prompt_inputs() }.unwrap();
+            slot.release_copy().unwrap();
+            slot.requests[0].as_mut().unwrap().bank = Some(0);
+            assert!(native.preparation().slots().reserve().is_some());
+        }
+        slot.release(work).unwrap();
+        unsafe { modelos_core::platform::objects::with_memory(|memory|
+            core::mem::swap(memory, &mut owner.memory)) };
+        }
         drop(slot);
         unsafe { drop(std::boxed::Box::from_raw(native_owner)) };
         drop(maps);
         for mapping in aliases.into_iter().chain(code).chain([local, workspace, host]) { owner.retire(mapping); }
+        for (pointer, page) in control_pages { unsafe { dealloc(pointer, page) }; }
         unsafe { dealloc(cpu, allocation) };
     }).unwrap().join().unwrap();
 }

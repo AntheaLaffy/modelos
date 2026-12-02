@@ -105,6 +105,8 @@ COPY channel ownership still move out only after their real readers drain.
 Every Request owns a disjoint context-sized slice of the activation's charged
 token bank. Releasing a Request returns its slice to the vacant request entry;
 all Image formats use the same storage, including captured-kernel Images.
+The owner's initial preparation and continuations use the same Step node capacity:
+an existing bank starts directly with its GPU, COPY and CPU worker Ops.
 Admission writes the prompt prefix; publication initializes each following token.
 Prompt chunks, solo windows and banked batches share one Commit/publication
 loop. It admits all returned tokens before committing any bank, then publishes

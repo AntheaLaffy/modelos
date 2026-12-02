@@ -1,0 +1,49 @@
+{
+  "device_commit": "1e1b78cee",
+  "job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796227250366036795",
+  "records": [
+    {
+      "line": 77,
+      "text": "ROLE_ROUND_PROFILE instance=0000000000000002 tokens=0000000000000000 wall_ns=000000026df07a63 pass_ns=0000000b18153c39 polled_ns=0000000b181dd531 fill_ns=000000026a7a8234 copy_ns=00000000d4c4df10 kernel_ns=0000000254cbc100 cpu_ns=000000023c305b8e wait_ns=0000000250fba7cf"
+    },
+    {
+      "line": 78,
+      "text": "t=0000000b1a28edca ROLE_PANIC  at /workspaces/worktrees/codex-device/models/src/flash/runtime/window.rs:59"
+    }
+  ],
+  "cause": {
+    "introduced_by": "11c67ff650",
+    "file": "models/src/flash/runtime.rs",
+    "initial_node_capacity": 1,
+    "body": "GPU node followed by CPU ROUND; MTP may also add a counter COPY and CPU helpers",
+    "first_write_beyond_capacity": "models/src/flash/runtime/window.rs:59",
+    "next_change": "Use the existing owner continuation capacity ROUND_NODES for the initial preparation too."
+  },
+  "host_regression": {
+    "baseline_commit": "10a8431c0",
+    "test": "flash::runtime::prompt::tests::native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values",
+    "original_result": "window.rs:59: index out of bounds: the len is 1 but the index is 1",
+    "cases": [
+      {
+        "position": 157,
+        "rows": 1
+      },
+      {
+        "position": 158,
+        "rows": 1
+      },
+      {
+        "position": 159,
+        "rows": 5
+      }
+    ],
+    "conditions": "Real Flash Image parts and catalogue; production Runtime preparation, retained bank, RAM controller flags, inherited GPU/COPY channels; no device submissions.",
+    "fixed_result": "23/23 Flash runtime tests passed in ordinary and kernel configurations; ordinary configuration includes the retained-bank Runtime entry regression.",
+    "kernel_configuration": "Original recording cases remain; Runtime entry with inherited CPU aliases needs the host memory map."
+  },
+  "verification": {
+    "compile": "os and models: --no-run --lib --tests, with and without kernel; all four passed",
+    "role": "x86_64-unknown-none release build passed",
+    "device": "Requested from the shared device-check queue after publication."
+  }
+}

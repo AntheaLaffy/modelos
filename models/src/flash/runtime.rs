@@ -716,10 +716,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let batch = step.batch();
         let single = self.single_request(batch);
         self.borrow_copy(checkout).map_err(site(0))?;
-        // The first stage is one restore/reset/save Move; peers follow its fence.
+        // A retained bank starts with GPU, COPY and workers, like a continuation.
         let mut nodes = [Node {
             device: 0, op: Op::Gpu { program: 0, segment: 0, bindings: 0 }, after: 0,
-        }; 1];
+        }; modelos_core::step::ROUND_NODES];
         let filled = self.prepare_round(batch, step.id(), &mut nodes, single, plan.1.unwrap())
             .inspect_err(|_| {
                 // No node has been posted by prepare; return the idle checkout.
