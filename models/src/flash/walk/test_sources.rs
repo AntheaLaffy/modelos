@@ -95,26 +95,31 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     const STRIDE: u64 = 4096;
     let filler = Filler::new();
     let pool = unsafe { filler.test_source_pool(STRIDE, 2, 8) };
-    pool.bind_gpu(GPU);
     let mut owner = support::Owner::new();
     let alias = owner.map(GPU, pool.range.bytes);
-    let mappings = [&alias];
     // The earlier chunk's request for layer 1 reads Expert 3 into a slot
     // the clock may later hand to another key.
     filler.test_serve(1, &[3]);
     let slot = filler.tier.slot_of(1, 3).unwrap();
     assert!(!filler.tier.kept(slot));
-    assert!(!filler.prompt_gpu_source(1, 3, &mappings));
-    assert_eq!(filler.fills.kept_gpu(&filler.tier, 1, 3), None);
+    assert_eq!(filler.tier.kept_gpu(1, 3), None);
     // Kept, it is read in place at its slot's GPU alias.
     filler.tier.keep(slot);
-    assert!(filler.prompt_gpu_source(1, 3, &mappings));
+    assert_eq!(filler.tier.kept_gpu(1, 3), None);
+    pool.bind_gpu(alias.virtual_address());
     filler.test_serve(1, &[3]);
     assert_eq!(
-        filler.fills.kept_gpu(&filler.tier, 1, 3),
+        filler.tier.kept_gpu(1, 3),
         Some((GPU + u64::from(slot) * STRIDE, STRIDE))
     );
+    // Removing a fenced alias hides a kept source immediately.
+    pool.bind_gpu(0);
+    assert_eq!(filler.tier.kept_gpu(1, 3), None);
+    pool.bind_gpu(alias.virtual_address());
+    assert!(filler.tier.kept_gpu(1, 3).is_some());
     // Placement may return kept inputs after the tier hook and before Join.
     assert_eq!(modelos_core::memory::tier::seed::return_surplus(&filler.tier, 0, |_| 0), 1);
-    assert!(!filler.prompt_gpu_source(1, 3, &mappings));
+    assert_eq!(filler.tier.kept_gpu(1, 3), None);
+    pool.bind_gpu(0);
+    owner.retire(alias);
 }

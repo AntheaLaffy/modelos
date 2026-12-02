@@ -55,7 +55,9 @@ CPU Experts consume those grouped intervals directly, preserving the complete
 Expert's singleton choice across scratch batches. The walk derives CPU layouts
 and checks capabilities at binding; each batch borrows the admitted layout.
 Residency coverage changes with the owner's slot replacements, so native
-windows read the maintained count rather than scanning the dictionary.
+windows read the maintained count rather than scanning the dictionary. Join
+reads kept sources from the tier owner's fenced GPU address publication;
+resident Experts need no probe and source lookups do not rescan Mappings.
 
 Activation publishes the retained operand Mapping list. Pool changes replace
 it at the existing Step boundary after prior readers drain; rounds borrow the

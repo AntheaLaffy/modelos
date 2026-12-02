@@ -568,7 +568,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work]) -> Result<()> {
         let filler = self.filler.ok_or(Error::State)?;
-        let c = self.composition;
         let single = self.single_request(batch);
         let prompt = self.composed_for(batch, self.planned)?.is_some();
         let alone = single && self.planned != modelos_core::engine::policy::StepRound::Slots && !prompt;
@@ -578,7 +577,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         for layer in 0..join.layers {
             for key in 0..join.entries {
                 let resident = self.resident.slot(layer, key)?.is_some();
-                let probe = filler.prompt_gpu_source(layer, key, c.operand_mappings());
+                let probe = !resident && filler.tier.kept_gpu(layer, key).is_some();
                 modelos_core::engine::policy::abi::Join::set_fact(&mut join.resident, layer, key, resident);
                 modelos_core::engine::policy::abi::Join::set_fact(&mut join.probe, layer, key, probe);
             }

@@ -242,26 +242,6 @@ impl Fills {
         }
         Ok(true)
     }
-    /// The GPU address of (`layer`, `expert`)'s blob when the GPU may read
-    /// it in place. Strata's share over PCIe and its adaptive fetch take
-    /// only a blob its source pinned (`d.src->pinned(layer, e)`,
-    /// `expert_source.cpp`): only a blob the tier keeps (`RamTier::kept`,
-    /// the profile's ranked set) in a chunk the activation mapped. A slot
-    /// the clock can hand to another key is the CPU's: its blob can be
-    /// replaced by a later read while a GPU reader still names its address.
-    fn kept_gpu(
-        &self,
-        tier: &modelos_core::memory::tier::RamTier,
-        layer: u32,
-        expert: u32,
-    ) -> Option<(u64, u64)> {
-        let slot = tier.slot_of(layer, expert)?;
-        if !tier.kept(slot) {
-            return None;
-        }
-        let base = tier.gpu(slot as usize / POOL_CHUNK);
-        (base != 0).then(|| (base + tier.slot_offset(slot), tier.slot_bytes(slot)))
-    }
 }
 
 /// What the owner's waiting line prints about the walk and the fills.
@@ -791,13 +771,6 @@ impl Filler {
             PCIE_IMAGE => self.fills.pcie_image.load(Ordering::Relaxed).min(256),
             share => share.min(256),
         }
-    }
-    /// A prompt layer's PCIe source: a kept blob (`Fills::kept_gpu`, the
-    /// rule the worker's copy reads it by) whose GPU alias `mappings` hold.
-    pub(crate) fn prompt_gpu_source(&self, layer: u32, expert: u32, mappings: &[&Mapping]) -> bool {
-        self.fills.kept_gpu(&self.tier, layer, expert).is_some_and(|gpu| {
-            modelos_core::image::retained_range(mappings, gpu.0, gpu.1).is_ok()
-        })
     }
     /// After a round fenced: the swaps it fetched take their slots, since a
     /// later round must not read an outgoing Expert from a slot its fetch
@@ -1490,7 +1463,7 @@ impl<'a> Walk<'a> {
     /// The GPU address of (`layer`, `expert`)'s blob where the pool holds it
     /// in a chunk the GPU maps and keeps it.
     fn pool_gpu(&self, layer: u32, expert: u32) -> Option<u64> {
-        unsafe { (*self.fills).kept_gpu(&*self.tier, layer, expert) }.map(|gpu| gpu.0)
+        unsafe { &*self.tier }.kept_gpu(layer, expert).map(|gpu| gpu.0)
     }
     /// One PCIe group of the plan's second list: `expert`'s rows, its blob
     /// at `blob`, staged into `into` (0: the staging ring). Its rows are the
@@ -1985,7 +1958,7 @@ impl Filler {
                 if self.residency(layer, expert).is_some_and(|slot| slot < filled) {
                     out.resident[byte] |= bit;
                 }
-                if self.fills.kept_gpu(&self.tier, layer, expert).is_some() {
+                if self.tier.kept_gpu(layer, expert).is_some() {
                     out.at_hand[byte] |= bit;
                 }
             }

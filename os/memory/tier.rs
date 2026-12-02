@@ -8,9 +8,8 @@
 //!
 //! The Expert pool moved from `models/src/flash/walk.rs` with G5 (docs/todo.md:46): the
 //! pool, its key tables and its eviction policy are `os`'s, not one model's.
-//! The walk keeps the request channel (`Fills`) and the pool chunks' GPU
-//! addresses, because its kernels read them; this tier owns the chunks'
-//! RAM, the tables, and which slot a key is in.
+//! The walk keeps the request channel (`Fills`); this tier owns the chunks'
+//! RAM, fenced GPU addresses, tables and which slot each key occupies.
 mod migration;
 mod placement;
 mod prefix;
@@ -587,7 +586,8 @@ impl RamTier {
             .as_ref()
             .map(|buffer| (buffer.object(), buffer.bytes()))
     }
-    /// Chunk `index`'s GPU address once the activation mapped it (0: none).
+    /// Publish a chunk's GPU address after its mapping fence; clear it before
+    /// unmapping. The owner retains the mapped chunk until Step readers drain.
     pub fn set_gpu(&self, index: usize, va: u64) {
         if let Some(chunk) = self.gpu.get(index) {
             chunk.store(va, Ordering::Release);
@@ -596,6 +596,21 @@ impl RamTier {
     /// Chunk `index`'s GPU address, 0 before its map fenced.
     pub fn gpu(&self, index: usize) -> u64 {
         self.gpu.get(index).map_or(0, |chunk| chunk.load(Ordering::Acquire))
+    }
+    /// The GPU address of (`layer`, `expert`)'s blob when the GPU may read
+    /// it in place. Strata's share over PCIe and its adaptive fetch take
+    /// only a blob its source pinned (`d.src->pinned(layer, e)`,
+    /// `expert_source.cpp`): only a blob the tier keeps (`RamTier::kept`,
+    /// the profile's ranked set) in a chunk the activation mapped. A slot
+    /// the clock can hand to another key is the CPU's: its blob can be
+    /// replaced by a later read while a GPU reader still names its address.
+    pub fn kept_gpu(&self, layer: u32, expert: u32) -> Option<(u64, u64)> {
+        let slot = self.slot_of(layer, expert)?;
+        if !self.kept(slot) {
+            return None;
+        }
+        let base = self.gpu(slot as usize / POOL_CHUNK);
+        (base != 0).then(|| (base + self.slot_offset(slot), self.slot_bytes(slot)))
     }
     /// The tables' own Object: the pool names every slot in them, and C7
     /// charges them as the pool's last backing. `None` before adoption.
