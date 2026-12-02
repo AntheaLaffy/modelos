@@ -567,10 +567,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             .filter(|o| o.location.tier == tier)
             .fold((0, 0), |(count, bytes), o| (count + 1, bytes + o.bytes))
     }
-    /// An Object's live GPU mappings.
-    pub fn ledger(&self, id: ObjectId) -> Result<u16> {
-        Ok(self.entries[self.index(id)?].maps)
-    }
     pub fn hold(&mut self, owner: u64, bytes: u64) -> Result<()> {
         if let Some(hold) = self.holds.iter_mut().find(|h| h.0 == owner) {
             *hold = if bytes == 0 { (0, 0) } else { (owner, bytes) };

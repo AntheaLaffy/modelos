@@ -4,6 +4,7 @@
 pins. `RangeAllocator` and `AddressReservations` are the same range/ticket
 mechanism for backing bytes, GPU VA domains and logical KV token domains.
 Devices own mapping, DMA and completion; Memory owns publication and reuse.
+Live mappings keep backing busy until their device fences drain.
 Range statistics consume the sorted region and allocation tables in one
 forward scan, including aligned free gaps, without retained counters or a
 snapshot of the ledger.

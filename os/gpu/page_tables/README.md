@@ -15,3 +15,5 @@ Use the `gpu_mmu`, `gpu_bar` and `gpu_demand` Cargo test targets, plus
 `cargo test --lib gpu::page_tables`, in `os/Cargo.toml` with the canonical
 Cargo target directory. Actual
 hardware qualification is recorded separately with its guest receipt.
+Mapping tests exercise retained backing through `ObjectMemory::free` and pool
+retirement, including release and remapping after the MMU fence.

@@ -1012,8 +1012,8 @@ mod tests {
                 (Kind::KvBlock, Tier::Vram)
             );
             assert!(pool.extents().iter().all(|extent| extent.id != block.id));
-            // The ledger holds the mapping first_touch published.
-            assert_eq!(m.ledger(block.id), Ok(1));
+            // First-touch backing stays retained while its mapping is live.
+            assert_eq!(m.free(block.id), Err(Error::Busy));
             // Each of its four pages is a VRAM leaf to the new block.
             for page in 0..4 {
                 let leaf = (block.location.address + page * PAGE) | 1;
@@ -1166,7 +1166,7 @@ mod tests {
                 let leaf = (block.location.address + page * PAGE) | 1 | (2 << 1) | (1 << 3);
                 assert!(hw.words.values().any(|word| *word == leaf));
             }
-            assert_eq!(m.ledger(block.id), Ok(1));
+            assert_eq!(m.free(block.id), Err(Error::Busy));
         }
     }
 }
