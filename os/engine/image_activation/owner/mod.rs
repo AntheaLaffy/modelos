@@ -927,14 +927,7 @@ impl Owner {
                 }
             }
         }
-        if let Some(Ok(body)) = self.body.as_ref() {
-            if !body.is_native() && body.failed().is_none()
-                && self.retained_activations.as_mut().is_some_and(|images| {
-                    images.request_graph_aliases(body.instance(), &body.directory())
-                }) {
-                return;
-            }
-        }
+        if self.graph_body() && !self.stages.has(Stage::Residency) { return; }
         let Some(result) = self.body.as_mut() else {
             return;
         };
@@ -1011,7 +1004,7 @@ impl Owner {
                     return;
                 }
                 if !body.is_native() {
-                    if !self.stages.has(Stage::Residency) || !self.stages.has(Stage::Body) {
+                    if !self.stages.has(Stage::Residency) {
                         return;
                     }
                     if !body

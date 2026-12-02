@@ -116,15 +116,15 @@ pub const BANK_ALIGN: u64 = 2 << 20;
 /// to 511 bytes past a span's end, and up to 504 before the next span's start,
 /// receive the source's neighbouring bytes.
 pub const BANK_GAP: u64 = 1024;
-/// The banks whose RAM copy the residency maps as staging (tier 1 with an
-/// alias: their initial content goes up to VRAM), in directory order,
+/// The banks whose Image keeps a RAM staging mapping (tier 1 with an alias
+/// and `keep_staging`), in directory order,
 /// tensors then controls, as `(control, bank)`.
 pub fn staged_banks<'a>(directory: &'a Directory<'_>) -> impl Iterator<Item = (bool, u32)> + 'a {
     [(false, &directory.tensors), (true, directory.controls())]
         .into_iter()
         .flat_map(|(control, tensors)| {
             (0..tensors.banks())
-                .filter(move |&b| tensors.bank(b).is_ok_and(|bank| bank.tier == 1 && bank.aliases != 0))
+                .filter(move |&b| tensors.bank(b).is_ok_and(|bank| bank.tier == 1 && bank.aliases != 0 && bank.keep_staging != 0))
                 .map(move |b| (control, b))
         })
 }
@@ -208,19 +208,15 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
         if source_capacity != sources.capacity() || pe > metadata_capacity || ie > metadata_capacity {
             return Err(ImageError::Invalid);
         }
-        let loads = directory
-            .program_banks()
-            .checked_add(directory.tensors.spans())
-            .and_then(|n| n.checked_add(directory.controls().spans()))
-            .ok_or(ImageError::Invalid)?;
-        Ok(Self {
+        let mut this = Self {
             directory,
             programs,
             initializer,
-            source_device,
-            loads,
+            source_device, loads: 0,
             sources,
-        })
+        };
+        this.loads = directory.program_banks().checked_add(u32::try_from(this.data_loads().count()).map_err(|_| ImageError::Invalid)?).ok_or(ImageError::Invalid)?;
+        Ok(this)
     }
     pub fn sources(&self) -> &Sources<'image> {
         &self.sources
@@ -253,50 +249,47 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
             range: FileRange { offset, bytes },
         })
     }
-    fn tensor(&self, tensors: &Tensors<'_>, index: u32, control: bool) -> ImageResult<ImageLoad> {
-        let span = tensors.initialization(index)?;
-        let bank = (0..tensors.banks())
-            .find(|&i| {
-                tensors
-                    .bank(i)
-                    .is_ok_and(|b| index >= b.first && index - b.first < b.count)
-            })
-            .ok_or(ImageError::Invalid)?;
-        let source = match span.source {
-            Initialization::Zero => LoadSource::Zero,
-            Initialization::Payload(offset) => Self::read(self.initializer, offset, span.bytes)?,
-            Initialization::Source(offset) => {
-                // Source offsets are logical. The same admitted catalogue
-                // supplies the existing read-only ExtentQueue's physical map.
-                LoadSource::LogicalDisk {
-                    device: self.source_device,
-                    range: FileRange {
-                        offset,
-                        bytes: span.bytes,
-                    },
-                }
-            }
-        };
-        Ok(ImageLoad {
-            bank: if control {
-                LoadBank::Control(bank)
-            } else {
-                LoadBank::Tensor(bank)
-            },
-            // The span's offset is inside its own bank.
-            destination_offset: BANK_ALIGN
-                .checked_add(span.offset)
-                .ok_or(ImageError::Invalid)?,
-            bytes: span.bytes,
-            source,
-        })
+    fn data_loads(&self) -> impl Iterator<Item = ImageResult<ImageLoad>> + '_ + use<'_, 'a, 'image> {
+        [(false, self.directory.tensors), (true, *self.directory.controls())].into_iter()
+            .flat_map(move |(control, tensors)| Self::tensor_loads(tensors, control, self.initializer, self.source_device))
+    }
+    fn tensor_loads(tensors: Tensors<'image>, control: bool, initializer: BootSegment, source_device: u32)
+        -> impl Iterator<Item = ImageResult<ImageLoad>> + 'image {
+                (0..tensors.banks()).flat_map(move |bank| {
+                    let b = tensors.bank(bank).unwrap();
+                    (b.first..b.first + b.count).flat_map(move |index| {
+                        let span = tensors.initialization(index);
+                        let chunk = if b.keep_staging == 0 {
+                            crate::gpu::page_tables::backing_geometry().span
+                        } else { u64::MAX };
+                        let count = span.as_ref().map_or(1, |s| s.bytes.div_ceil(chunk));
+                        (0..count).map(move |piece| {
+                            let span = span.as_ref().map_err(|e| *e)?;
+                            let offset = piece * chunk;
+                            let bytes = (span.bytes - offset).min(chunk);
+                            let source = match span.source {
+                                Initialization::Zero => LoadSource::Zero,
+                                Initialization::Payload(at) => Self::read(initializer, at.checked_add(offset).ok_or(ImageError::Invalid)?, bytes)?,
+                                Initialization::Source(at) => LoadSource::LogicalDisk {
+                                    device: source_device,
+                                    range: FileRange { offset: at.checked_add(offset).ok_or(ImageError::Invalid)?, bytes },
+                                },
+                            };
+                            Ok(ImageLoad {
+                                bank: if control { LoadBank::Control(bank) } else { LoadBank::Tensor(bank) },
+                                destination_offset: BANK_ALIGN.checked_add(span.offset).and_then(|at| at.checked_add(offset)).ok_or(ImageError::Invalid)?,
+                                bytes, source,
+                            })
+                        })
+                    })
+                })
     }
     /// Each bank reservation/alias comes from directory(), and each load is
     /// an existing disk/zero/DMA Op at that bank's owner-reserved offset. Gaps
     /// stay uninitialized, not implicitly zero or safe to read. The enclosing
     /// activation owns all reservations and waits for every real final fence.
     pub fn load(&self, index: u32) -> ImageResult<ImageLoad> {
-        if index >= self.loads {
+        if index >= self.load_count() {
             return Err(ImageError::Invalid);
         }
         let programs = self.directory.program_banks();
@@ -311,16 +304,7 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
                 source: Self::read(self.programs, bank.source, bank.bytes)?,
             });
         }
-        let index = index - programs;
-        if index < self.directory.tensors.spans() {
-            self.tensor(&self.directory.tensors, index, false)
-        } else {
-            self.tensor(
-                self.directory.controls(),
-                index - self.directory.tensors.spans(),
-                true,
-            )
-        }
+        self.data_loads().nth((index - programs) as usize).ok_or(ImageError::Invalid)?
     }
 }
 
@@ -363,6 +347,44 @@ mod tests {
         assert_eq!(StagingRanges::destination(whole, range(1200, 300)).unwrap(), 200);
         for bad in [range(999, 10), range(1200, 301), range(1200, 0), range(u64::MAX, 2)] {
             assert!(StagingRanges::destination(whole, bad).is_err());
+        }
+    }
+
+    #[test]
+    fn streaming_splits_io_without_splitting_a_banks_logical_extent() {
+        let chunk = crate::gpu::page_tables::backing_geometry().span;
+        let bytes = chunk * 2 + 91;
+        let segment = BootSegment { kind: 0, device: 17, physical: 0,
+            bytes: bytes + 4096, sector: 7, crc: 0, source_device: 0 };
+        for keep in [0u32, 1] {
+            for kind in [0u32, 1, 2] {
+                let mut raw = Vec::new();
+                for n in [0u64, bytes, bytes] { raw.extend_from_slice(&n.to_le_bytes()); }
+                for n in [1u32, 1, 1, 0, 0, 0] { raw.extend_from_slice(&n.to_le_bytes()); }
+                raw.extend_from_slice(&(bytes + 17).to_le_bytes());
+                for n in [0u32, 1, 0, 1, 1, keep] { raw.extend_from_slice(&n.to_le_bytes()); }
+                for n in [17u64, bytes, 1001] { raw.extend_from_slice(&n.to_le_bytes()); }
+                for n in [kind, 0, 0, 0] { raw.extend_from_slice(&n.to_le_bytes()); }
+                raw.extend_from_slice(&0u64.to_le_bytes());
+                let tensors = Tensors::parse(&raw, 0).unwrap();
+                let loads: Vec<_> = ImageLoads::tensor_loads(tensors, false, segment, 11)
+                    .collect::<ImageResult<_>>().unwrap();
+                assert_eq!(loads.len(), if keep == 0 { 3 } else { 1 });
+                let mut at = 0;
+                for load in loads {
+                    assert_eq!(load.bank, LoadBank::Tensor(0));
+                    assert_eq!(load.destination_offset, BANK_ALIGN + 17 + at);
+                    let expected = if keep == 0 { (bytes - at).min(chunk) } else { bytes };
+                    assert_eq!(load.bytes, expected);
+                    assert_eq!(load.source, match kind {
+                        0 => LoadSource::Zero,
+                        1 => LoadSource::Disk { device: 17, range: range(7 * 512 + 1001 + at, expected) },
+                        _ => LoadSource::LogicalDisk { device: 11, range: range(1001 + at, expected) },
+                    });
+                    at += load.bytes;
+                }
+                assert_eq!(at, bytes);
+            }
         }
     }
 

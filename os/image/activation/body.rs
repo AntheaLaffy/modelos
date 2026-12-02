@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! One loader for either Image format: its parts into pinned RAM through the
 //! SAME reader and DiskDevice/Move/Step. A native header names three extents;
-//! a graph directory names banks that alias each other, so each class gets one
-//! arena. One bounded transfer lifecycle reads every projected record.
+//! a graph directory names bank aliases and whether staging is retained. One bounded transfer lifecycle reads every projected record.
 use super::Parts;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
@@ -22,8 +21,8 @@ use core::{
 /// belong to the immutable payload; transfer/page padding is not model data.
 pub struct LoadedPart {
     pub source: FileRange,
-    owner: &'static MemoryRegion<CoherentRam>,
-    payload: MemoryRegion<&'static CoherentRam>,
+    pub(super) owner: &'static MemoryRegion<CoherentRam>,
+    pub(super) payload: MemoryRegion<&'static CoherentRam>,
 }
 impl LoadedPart {
     /// Whole original backing identity, not an address-derived copy.
@@ -56,9 +55,8 @@ struct Read {
     /// Which of a native Image's three extents this read stages, when the
     /// Image is native; a graph read names banks instead.
     kind: Option<NativePart>,
-    /// A native read owns one backing of its own, which it retains until
-    /// `retire` releases it; a graph read lands in an `arena` instead, and
-    /// the two are never both set.
+    /// Native and disposable graph reads own their backing; retained graph
+    /// reads land in an arena. Only one destination is set.
     pub(super) buffer: Option<MemoryRegion<CoherentRam>>,
     bytes: u64,
     /// Which arena the destination lives in, and where inside it.
@@ -271,7 +269,7 @@ impl Body {
     }
     pub(crate) fn staging_room_asks(&self) -> Result<alloc::vec::Vec<(Tier, crate::memory::Ask)>> {
         if !self.is_native() {
-            let requests = graph_ram_requests(self.arenas.iter().map(|a| a.bytes), self.metadata_layout()?.layout)?;
+            let requests = graph_ram_requests(self.arenas.iter().enumerate().map(|(i, a)| if self.keeps_arena(i) { a.bytes } else { 0 }), self.metadata_layout()?.layout)?;
             let mut asks = alloc::vec::Vec::new();
             asks.try_reserve(requests.len()).map_err(|_| Error::Capacity)?;
             for index in graph_arena_order(&requests)? {
@@ -665,7 +663,7 @@ impl Body {
             return Ok(false);
         }
         self.reserved_ram.clear();
-        if self.is_native() && self.prepared != 0 {
+        if self.prepared != 0 {
             MemoryRegion::retire_slot(&mut (*self.reads.add(self.prepared - 1)).buffer)
                 .map_err(|_| Error::Engine)?;
             self.prepared -= 1;
@@ -1089,7 +1087,7 @@ impl Body {
         // weight port or creating a partial body. Cache chunks already leave
         // room for descriptors and later activation stages.
         let metadata = self.metadata_layout()?;
-        let requests = graph_ram_requests(self.arenas.iter().map(|a| a.bytes), metadata.layout)?;
+        let requests = graph_ram_requests(self.arenas.iter().enumerate().map(|(i, a)| if self.keeps_arena(i) { a.bytes } else { 0 }), metadata.layout)?;
         let order = graph_arena_order(&requests)?;
         let room = objects::with_memory(|m| {
             m.needs_room_for_asks(Tier::Ram, order.iter().map(|&index| Ok(requests[index].into())))
@@ -1110,17 +1108,9 @@ impl Body {
         for &index in &order[..self.arenas.len()] {
             let arena = &mut self.arenas[index];
             let (bytes, alignment) = requests[index];
-            if arena.bytes == 0 {
+            if bytes == 0 {
                 continue;
             }
-            // A class arena is mapped for the GPU, so its backing must let
-            // the page tables take 2 MiB leaves: `PageTables::map` takes
-            // large leaves only when the VA AND the physical base are both
-            // 2 MiB aligned, and otherwise falls back to 4 KiB leaves -
-            // 1.5 GiB needs about 770 leaf tables, which is `Capacity`.
-            // The extent is what the object must be, and `Move` checks the
-            // transfer against the OBJECT's bytes, so the rounding must be
-            // in the size, not only in the alignment request.
             arena.bytes = bytes;
             arena.buffer = Some(MemoryRegion::allocate(4, bytes, alignment).map_err(|_| Error::Capacity)?);
         }
@@ -1182,14 +1172,6 @@ impl Body {
                 finished: false,
             });
             let read = &mut *self.reads.add(count);
-            if zero {
-                // Written at the end of `prepare`, after every arena exists.
-                // The destination's own bytes, inside the arena, so an
-                // overlapping payload span reads zeros exactly where the
-                // Image says the span is zero.
-                count += 1;
-                continue;
-            }
             // The source is the disk this load comes from: the metadata disk
             // for a payload span, the weight source for a logical one.
             let planned = Plan::of(source);
@@ -1229,13 +1211,15 @@ impl Body {
         // 2.0 GB plan no longer holds the owner for ~265 ms while other
         // models serve; the next pass continues at `zero_at`.
         if self.current < self.count && (*self.reads.add(self.current)).zero {
-            let read = &*self.reads.add(self.current);
-            let arena = self.arenas[read.arena].buffer.as_mut().ok_or(Error::State)?;
+            if !self.prepare_streamed_read(self.current)? { return Ok(false); }
+            let read = &mut *self.reads.add(self.current);
+            let destination = if read.buffer.is_some() { 0 } else { read.destination };
+            let arena = read.buffer.as_mut().or_else(|| self.arenas[read.arena].buffer.as_mut()).ok_or(Error::State)?;
             let start = self.zero_at;
             let left = read.bytes.saturating_sub(start);
             let chunk = left.min(ZERO_CHUNK as u64);
             if chunk != 0 {
-                let mut write = arena.slice_mut(read.destination + start, chunk)
+                let mut write = arena.slice_mut(destination + start, chunk)
                     .map_err(|_| Error::Invalid)?;
                 core::ptr::write_bytes(write.cpu_mut(), 0, chunk as usize);
             }
@@ -1289,8 +1273,11 @@ impl Body {
         let lanes = self.weight_disk.as_ref().map_or(0, |d| d.lanes);
         while self.appended < self.prepared {
             let index = self.appended;
+            if self.directory.is_some() && !(*self.reads.add(index)).zero
+                && !self.prepare_streamed_read(index)? { break; }
             let read = &*self.reads.add(index);
             if read.zero {
+                if !read.finished { break; }
                 self.appended += 1;
                 continue;
             }
@@ -1612,6 +1599,48 @@ impl Body {
     pub fn failed(&self) -> Option<Error> {
         self.failed
     }
+    unsafe fn prepare_streamed_read(&mut self, index: usize) -> Result<bool> {
+        let read = &mut *self.reads.add(index);
+        if self.arenas[read.arena].buffer.is_none() && read.buffer.is_none() {
+            if (0..self.prepared).filter(|&i| (*self.reads.add(i)).buffer.is_some()).count() == 2 { return Ok(false); }
+            read.buffer = Some(MemoryRegion::allocate(4, read.transfer.next_multiple_of(BANK_ALIGN), BANK_ALIGN).map_err(|_| Error::Capacity)?);
+        }
+        Ok(true)
+    }
+    fn keeps_arena(&self, slot: usize) -> bool {
+        if slot == 0 { return true; }
+        let directory = self.directory();
+        let (tensors, bank) = if slot <= directory.tensors.banks() as usize {
+            (directory.tensors, slot - 1)
+        } else { (*directory.controls(), slot - 1 - directory.tensors.banks() as usize) };
+        let bank = tensors.bank(bank as u32).unwrap();
+        bank.keep_staging != 0 || bank.tier != 1 || bank.aliases == 0
+    }
+    pub(crate) unsafe fn allocate_arena(&mut self, slot: usize) -> Result<()> {
+        let arena = &mut self.arenas[slot];
+        if arena.buffer.is_none() && arena.bytes != 0 {
+            arena.bytes = arena.bytes.next_multiple_of(BANK_ALIGN);
+            arena.buffer = Some(MemoryRegion::allocate(4, arena.bytes, BANK_ALIGN).map_err(|_| Error::Capacity)?);
+        }
+        Ok(())
+    }
+    pub(crate) fn arena_buffer(&self, slot: usize) -> &MemoryRegion<CoherentRam> {
+        self.arenas[slot].buffer.as_ref().unwrap()
+    }
+    pub(crate) unsafe fn streamed_read(&self, index: usize) -> Option<(usize, u64)> {
+        let read = &*self.reads.add(index);
+        (read.arena != 0 && self.arenas[read.arena].buffer.is_none())
+            .then_some((read.arena, read.destination - BANK_ALIGN))
+    }
+    pub(crate) unsafe fn read_source(&self, index: usize) -> Option<LoadedPart> {
+        let read = &*self.reads.add(index);
+        if !read.finished { return None; }
+        let owner = read.buffer.as_ref()?;
+        Some(LoadedPart { source: read.source, owner, payload: owner.slice(read.leading as u64, read.bytes).ok()? })
+    }
+    pub(crate) unsafe fn release_read(&mut self, index: usize) -> Result<()> {
+        MemoryRegion::retire_slot(&mut (*self.reads.add(index)).buffer).map_err(|_| Error::Engine)
+    }
     /// One arena's extent, for a caller that maps it. Slot 0 is the program
     /// arena: a graph Image's banks ARE its modules, so a registry maps it.
     /// A tensor or control bank's slot is `bank_slot`.
@@ -1826,6 +1855,80 @@ mod tests {
     use super::touches;
     use crate::disk::weights::FRONT;
     use crate::image::FileRange;
+
+    #[test]
+    fn streamed_reads_bound_ram_and_keep_backing_until_its_mapping_pin_leaves() {
+        let _pool = objects::HostPool::new(32 << 20);
+        unsafe {
+            let source = MemoryRegion::allocate(4, 4096, 4096).unwrap();
+            let lease = objects::with_memory(|m| m.pin(source.object())).unwrap();
+            let lease = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(lease));
+            let mut body = Body::empty(SourceDisk::without_io_fixture(4096), &*lease, 1, 1, 0);
+            body.arenas.resize_with(2, Arena::default);
+            let mut reads = alloc::vec::Vec::new();
+            for index in 0..3 {
+                let buffer = MemoryRegion::allocate(4, 4096, 4096).unwrap();
+                let mut read = one_read(buffer, 21, 700, 1024);
+                MemoryRegion::retire_slot(&mut read.buffer).unwrap();
+                read.arena = 1;
+                read.bytes = 700;
+                read.destination = BANK_ALIGN + 17 + index * 700;
+                reads.push(read);
+            }
+            body.reads = reads.as_mut_ptr();
+            body.count = reads.len();
+            body.prepared = reads.len();
+            assert!(body.prepare_streamed_read(0).unwrap());
+            assert!(body.prepare_streamed_read(1).unwrap());
+            assert!(!body.prepare_streamed_read(2).unwrap());
+            assert!(body.read_source(0).is_none(), "an unfinished disk read has no upload source");
+            let buffer = reads[0].buffer.as_ref().unwrap();
+            assert_eq!(buffer.bytes(), BANK_ALIGN);
+            ptr::write_bytes(buffer.pointer().add(21), 0x6b, 700);
+            let id = buffer.object();
+            let mapping_pin = objects::with_memory(|m| m.pin(id)).unwrap();
+            reads[0].finished = true; // Emulated disk fence.
+            let part = body.read_source(0).unwrap();
+            assert_eq!(part.offset(), 21);
+            assert_eq!(part.bytes(), &[0x6b; 700]);
+            assert_eq!(body.streamed_read(0), Some((1, 17)));
+            assert_eq!(body.release_read(0), Err(Error::Engine));
+            assert_eq!(reads[0].buffer.as_ref().unwrap().object(), id);
+            assert!(!body.prepare_streamed_read(2).unwrap());
+            objects::with_memory(|m| m.unpin(mapping_pin)).unwrap(); // Emulated MMU retirement.
+            body.release_read(0).unwrap();
+            assert!(objects::with_memory(|m| m.get(id)).is_err());
+            assert!(body.prepare_streamed_read(2).unwrap());
+            for index in 0..3 { body.release_read(index).unwrap(); }
+            drop(body);
+            objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease))).unwrap();
+            source.retire().ok().unwrap();
+        }
+    }
+
+    #[test]
+    fn retiring_a_graph_body_releases_unuploaded_read_buffers() {
+        let _pool = objects::HostPool::new(32 << 20);
+        unsafe {
+            let source = MemoryRegion::allocate(4, 4096, 4096).unwrap();
+            let lease = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(
+                objects::with_memory(|m| m.pin(source.object())).unwrap()));
+            let mut body = Body::empty(SourceDisk::without_io_fixture(4096), &*lease, 1, 1, 0);
+            let buffer = MemoryRegion::allocate(4, 4096, 4096).unwrap();
+            let id = buffer.object();
+            let mut read = one_read(buffer, 0, 700, 1024);
+            body.reads = &mut read;
+            body.count = 1;
+            body.prepared = 1;
+            // No native directory: a graph read may fail before Upload consumes it.
+            assert!(!body.retire().unwrap());
+            assert!(read.buffer.is_none());
+            assert!(objects::with_memory(|m| m.get(id)).is_err());
+            assert!(body.retire().unwrap());
+            objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease))).unwrap();
+            source.retire().ok().unwrap();
+        }
+    }
 
     #[test]
     fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payload() {

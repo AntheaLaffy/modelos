@@ -37,7 +37,7 @@ def convert(source, output):
     name = live[d['name']:live.index(b'\0', d['name'])].decode()
     payload = size + 512
     catalogue = CATALOGUE.pack(b'MOSCAT02', 2, 128, 128, 0, 0, 0, 0, 128, 128, bytes(64))
-    banks = [dict(bytes=b, first=i, count=1, alias=i, aliases=1, tier=1)
+    banks = [dict(bytes=b, first=i, count=1, alias=i, aliases=1, tier=1, keep_staging=False)
              for i, (_, b) in enumerate((weights, rope))]
     spans = [dict(offset=0, bytes=b, source=at, kind=1) for at, b in (weights, rope)]
     tail = flash_descriptor.encode(

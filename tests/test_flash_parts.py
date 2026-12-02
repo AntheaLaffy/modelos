@@ -17,6 +17,20 @@ def inputs(root,physical=512):
     init.write_bytes(prefix+footer);code=root/'programs.bin';code.write_bytes(b'program'+bytes(4096-7))
     return pack,code,init
 
+class StagingPolicy(unittest.TestCase):
+    def test_publication_keeps_flash_staging_and_accepts_explicit_release(self):
+        from kernels.capture.image.flash_descriptor import ROOT, DATA_SOURCE, DATA_BANK
+        for keep in (None, False, True):
+            data = tensors(0x100000)
+            if keep is not None:
+                data['banks'][0]['keep_staging'] = keep
+            footer = encode(payload_bytes=4096, name='Flash', context=8192, vocab=100,
+                            programs=None, data=data, controls=None, graphs=dict(templates=[]))
+            root = ROOT.unpack_from(footer)
+            bank = DATA_BANK.unpack_from(footer, root[13] + DATA_SOURCE.size)
+            self.assertEqual(bank[-1], 0 if keep is False else 1)
+
+
 class FlashParts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

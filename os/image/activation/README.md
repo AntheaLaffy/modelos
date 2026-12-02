@@ -54,8 +54,9 @@ catalogue activation and cold wake. A shortage suspends the original Body,
 reader, read-table frame, channel and placement ticket in Resident; another
 fitting Image may proceed. No byte-only admission or pre-read reader return
 creates a second deferred activation. Native staging reserves the exact pieces
-before the first disk read and channel handoff; graph arenas retain their
-largest-first order.
+before the first disk read and channel handoff. Graph placement precedes its
+reads; retained arenas keep their largest-first order, and disposable VRAM
+sources use two bounded RAM pieces through disk, Copy and unmap fences.
 
 Native activation asks for room using the upload's actual aligned weight and
 rotary extents before consuming its channel. On RAM refusal or insufficient

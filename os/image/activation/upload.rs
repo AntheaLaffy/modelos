@@ -71,114 +71,44 @@ struct CacheStream {
     /// Whether the model wrote its first round's tables into the banks'
     /// RAM copies (`Model::initial_content`).
     initial: bool,
-    /// The next bank to copy up (`bank_copy`).
+    /// The next retained bank to copy up.
     bank: usize,
+    read: usize,
+    source: Option<super::residency::Residency>,
 }
 
-/// The `index`-th bank the activation placed in VRAM, as one copy from its
-/// RAM staging (the class arena holding its initial content, mapped whole)
-/// to its alias: the program banks once each, then the VRAM-tier (tier 1)
-/// tensor and control banks. `None` past the last.
-/// The most program banks the activation places in VRAM: `bank_copy` marks
-/// each one it copied up in a table this long.
 pub(crate) const MAX_PROGRAM_BANKS: usize = 64;
 
-/// Where a graph Image's tensor parts start in its residency mappings:
-/// after the program aliases and, when the program arena went to VRAM, that
-/// arena's staging part. Each bank's aliases follow in class order
-/// (`graph_residency`), the order `bind_graph_tensors` binds them in.
-unsafe fn first_tensor_part(body: &Body, mappings: &[&Mapping]) -> usize {
-    let programs = body.directory().program_aliases() as usize;
-    let staged = body.arena(0).ok().is_some_and(|(object, _)| {
-        mappings
-            .get(programs)
-            .is_some_and(|m| m.object() == object && m.object_offset() == 0)
-    });
-    programs + usize::from(staged)
-}
-
-unsafe fn bank_copy(
-    body: &Body,
-    mappings: &[&Mapping],
-    index: usize,
-) -> Result<Option<(u64, u64, u64)>> {
+/// Retained program and bank content, copied with the same Object Moves as
+/// streamed reads. Only banks whose Image retains staging reach this path.
+unsafe fn bank_move(body: &Body, mappings: &[&Mapping], index: usize) -> Result<Option<memory::Move>> {
     let directory = body.directory();
-    let in_vram = |va: u64| {
-        mappings
-            .iter()
-            .find(|m| m.virtual_address() == va)
-            .is_some_and(|m| {
-                crate::platform::objects::with_memory(|memory| memory.get(m.object()))
-                    .is_ok_and(|object| object.location.tier == Tier::Vram)
-            })
-    };
-    let program_staging = || -> Result<u64> {
-        let (object, bytes) = body.arena(0)?;
-        mappings
-            .iter()
-            .find(|m| m.object() == object && m.object_offset() == 0 && m.bytes() >= bytes)
-            .map(|m| m.virtual_address())
-            .ok_or(Error::State)
-    };
-    let mut seen = 0usize;
-    let mut banks = [false; MAX_PROGRAM_BANKS];
-    for a in 0..directory.program_aliases() {
-        let alias = directory.alias(a).map_err(|_| Error::Invalid)?;
-        let b = alias.bank as usize;
-        if *banks.get(b).ok_or(Error::Capacity)? || !in_vram(alias.va) {
-            continue;
-        }
-        banks[b] = true;
-        if seen == index {
-            let base =
-                crate::image::program_base(&directory, alias.bank).map_err(|_| Error::Invalid)?;
-            let bytes = directory
-                .bank(alias.bank)
-                .map_err(|_| Error::Invalid)?
-                .bytes;
-            return Ok(Some((
-                program_staging()?.checked_add(base).ok_or(Error::Capacity)?,
-                alias.va,
-                bytes,
-            )));
-        }
+    let mut seen = 0;
+    let mut programs = [false; MAX_PROGRAM_BANKS];
+    let mut copy = |slot: usize, offset: u64, target: &Mapping, bytes: u64| {
+        if !objects::with_memory(|m| m.get(target.object())).is_ok_and(|o| o.location.tier == Tier::Vram) { return Ok(None); }
+        let next = seen;
         seen += 1;
+        if next != index { return Ok(None); }
+        objects::with_memory(|m| m.copy_range(
+            &body.arena_buffer(slot).slice(offset, bytes)?,
+            &mut m.region(target.owner(), target.object_offset(), bytes),
+        )).map(Some).map_err(|_| Error::Invalid)
+    };
+    for a in 0..directory.program_aliases() {
+        let alias = directory.alias(a)?;
+        let copied = programs.get_mut(alias.bank as usize).ok_or(Error::Capacity)?;
+        if *copied { continue; }
+        *copied = true;
+        if let Some(movement) = copy(0, crate::image::program_base(&directory, alias.bank)?, mappings[a as usize], directory.bank(alias.bank)?.bytes)? { return Ok(Some(movement)); }
     }
-    // A tensor bank's mapping is found by its position, not by VA: a native
-    // Image declares no VA for its banks (alias VA 0, the broker placed
-    // them), so the VA lookup found none of its 54 tier-1 banks (R3's census)
-    // and the dense groups residency placed in VRAM were never filled from
-    // their staging: layer 0 read zero weights and its QKV went NaN.
-    let mut at = first_tensor_part(body, mappings);
     for (control, tensors) in [(false, &directory.tensors), (true, directory.controls())] {
         for b in 0..tensors.banks() {
-            let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
-            let first = at;
-            at += bank.aliases as usize;
-            if bank.tier != 1 || bank.aliases == 0 {
-                continue;
-            }
-            let Some(&m) = mappings.get(first) else {
-                continue;
-            };
-            let on_vram = crate::platform::objects::with_memory(|memory| memory.get(m.object()))
-                .is_ok_and(|object| object.location.tier == Tier::Vram);
-            if !on_vram {
-                continue;
-            }
-            if seen == index {
-                let staging = crate::image::staging(&directory, mappings, control, b)
-                    .ok_or(Error::State)?;
-                return Ok(Some((
-                    staging
-                        .virtual_address()
-                        .checked_add(crate::image::BANK_ALIGN)
-                        .ok_or(Error::Capacity)?,
-                    m.virtual_address(),
-                    bank.bytes,
-                )));
-            }
-            seen += 1;
+            let bank = tensors.bank(b)?;
+            if bank.tier != 1 || bank.aliases == 0 || bank.keep_staging == 0 { continue; }
+            let slot = body.bank_slot(control, b);
+            let target = super::residency::bank_mapping(body, mappings, slot);
+            if let Some(movement) = copy(slot, crate::image::BANK_ALIGN, target, bank.bytes)? { return Ok(Some(movement)); }
         }
     }
     Ok(None)
@@ -299,7 +229,7 @@ impl<'c> Upload<'c> {
             if let Some(mappings) = mappings {
                 let mut banks = 0;
                 loop {
-                    match bank_copy(body, mappings, banks) {
+                    match bank_move(body, mappings, banks) {
                         Ok(Some(_)) => banks += 1,
                         Ok(None) => break,
                         Err(error) => return Err((error, None, Some(taken))),
@@ -316,7 +246,7 @@ impl<'c> Upload<'c> {
                     if resident {
                         0
                     } else {
-                        body.resident.vram() + banks
+                        body.resident.vram() + banks + body.load_count()
                     },
                     Some(CacheStream {
                         mappings,
@@ -326,6 +256,8 @@ impl<'c> Upload<'c> {
                         node: None,
                         initial: resident,
                         bank: if resident { banks } else { 0 },
+                        read: if resident { body.load_count() } else { 0 },
+                        source: None,
                     }),
                 )
             } else {
@@ -617,6 +549,10 @@ impl<'c> Upload<'c> {
         &mut self,
         space: &mut Space<'_>,
     ) -> Result<bool> {
+        if let Some(source) = self.cache.as_mut().and_then(|c| c.source.as_mut()) {
+            if !source.retire(space)? { return Ok(false); }
+            self.cache.as_mut().unwrap().source = None;
+        }
         self.done = false;
         if !self.map.unmap(SlotBatch::new(self.slots, 0, self.mapped), space)? {
             return Ok(false);
@@ -669,6 +605,41 @@ impl Upload<'static> {
         self.fence = Some(id);
         Ok(())
     }
+    unsafe fn feed_reads(&mut self, body: &mut Body, space: &mut Space<'_>) -> Result<bool> {
+        loop {
+            let cache = self.cache.as_mut().unwrap();
+            let index = cache.read;
+            if index == body.load_count() { return Ok(true); }
+            let Some((slot, offset)) = body.streamed_read(index) else { cache.read += 1; continue; };
+            let Some(source) = body.read_source(index) else { return Ok(false); };
+            if cache.source.is_none() {
+                cache.source = Some(super::residency::Residency::new(1, |_| Ok(super::residency::Part {
+                    object: source.object(), offset: 0,
+                    bytes: source.owner.bytes(), va: 0,
+                }))?);
+            }
+            let residency = cache.source.as_mut().unwrap();
+            if cache.node.is_none() {
+                if !residency.poll(space)? { return Ok(false); }
+                body.gpu.as_mut().unwrap().set_extra(residency.mappings()?);
+                let target = super::residency::bank_mapping(body, cache.mappings, slot);
+                let movement = objects::with_memory(|m| target_moves(m, &source.payload,
+                    &mut [m.region(target.owner(), target.object_offset(), target.bytes())], offset))
+                    .map_err(|_| Error::Invalid)?.pop().unwrap();
+                let node = self.append_move(body, movement)?;
+                self.cache.as_mut().unwrap().node = Some(node);
+                body.step_pass()?;
+                return Ok(false);
+            }
+            if !body.gpu_node_done(cache.node.unwrap()) { return Ok(false); }
+            body.gpu.as_mut().unwrap().set_extra(&[]);
+            if !residency.retire(space)? { return Ok(false); }
+            cache.source = None;
+            cache.node = None;
+            body.release_read(index)?;
+            cache.read += 1;
+        }
+    }
     /// Append cache reads and bank Moves to the body's same activation Step.
     unsafe fn feed_cache(&mut self, body: &mut Body) -> Result<bool> {
         loop {
@@ -708,8 +679,6 @@ impl Upload<'static> {
                 if !body.gpu_node_done(node) {
                     return Ok(false);
                 }
-                self.bytes_uploaded += body.resident.target(chunk).ok_or(Error::State)?.0;
-                self.copied += 1;
             }
             let cache = self.cache.as_mut().ok_or(Error::State)?;
             cache.chunk += 1;
@@ -729,10 +698,9 @@ impl Upload<'static> {
         loop {
             let cache = self.cache.as_ref().ok_or(Error::State)?;
             let (bank, mappings) = (cache.bank, cache.mappings);
-            let Some(copy) = bank_copy(body, mappings, bank)? else {
+            let Some(movement) = bank_move(body, mappings, bank)? else {
                 break;
             };
-            let movement = self.va_move(copy)?;
             self.append_move(body, movement)?;
             self.cache.as_mut().ok_or(Error::State)?.bank += 1;
         }
@@ -749,32 +717,6 @@ impl Upload<'static> {
         self.nodes.push(node);
         self.appended += 1;
         Ok(node)
-    }
-    /// A copy between two VAs this upload maps, as a Memory Move between
-    /// the objects those mappings name.
-    unsafe fn va_move(
-        &self,
-        (source, destination, bytes): (u64, u64, u64),
-    ) -> Result<memory::Move> {
-        let live = self.cache_mappings()?;
-        let at = |va: u64| {
-            live.iter()
-                .find(|m| {
-                    va >= m.virtual_address()
-                        && (va - m.virtual_address())
-                            .checked_add(bytes)
-                            .is_some_and(|end| end <= m.bytes())
-                })
-                .map(|m| (m.object(), m.object_offset() + (va - m.virtual_address())))
-                .ok_or(Error::State)
-        };
-        let ((from, from_offset), (to, to_offset)) = (at(source)?, at(destination)?);
-        objects::with_memory(|m| {
-            let source = live.iter().find(|p| p.object() == from).unwrap();
-            let target = live.iter().find(|p| p.object() == to).unwrap();
-            m.copy_range(&m.region(source.owner(), from_offset, bytes),
-                &mut m.region(target.owner(), to_offset, bytes))
-        }).map_err(|_| Error::Invalid)
     }
     pub fn poll(&mut self, body: &mut Body, space: &mut Space<'_>, now: u64) -> Result<bool> {
         if let Some(e) = self.failed {
@@ -838,7 +780,7 @@ impl Upload<'static> {
         body.gpu.as_mut().ok_or(Error::State)?.set_live(live);
         if self.cache.is_some() {
             body.step_pass()?;
-            if !self.feed_cache(body)? {
+            if !self.feed_reads(body, space)? || body.completed() != body.load_count() || !self.feed_cache(body)? {
                 return Ok(false);
             }
         } else {

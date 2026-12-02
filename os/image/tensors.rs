@@ -15,7 +15,8 @@ pub struct Bank {
     pub alias: u32,
     pub aliases: u32,
     pub tier: u32,
-    reserved: u32,
+    /// The publisher retains RAM for tables and Request state restoration.
+    pub keep_staging: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]

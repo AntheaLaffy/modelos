@@ -2,7 +2,7 @@
 //! An activation's RAM-tier parts, mapped for the GPU in place: no copy, no
 //! second allocator. A part is a range of an existing RAM Object whose owner
 //! keeps it, mapped at the VA the Image declares for it. A graph Image's banks
-//! share one class arena and each appears at its own alias VA, which is where
+//! have individual backing and appear at their alias VAs, which is where
 //! the model's recorded launches address it. This owner holds the
 //! reservations, MMU tickets and mappings on the same `Allocation` slots the
 //! other activation stages use, in one charged frame sized by the part count.
@@ -104,6 +104,22 @@ pub(crate) unsafe fn bind_tensors(
         directory.tensors,
         mappings.get(first..end).ok_or(Error::Invalid)?,
     ))
+}
+
+/// A tensor/control bank's first alias, in the residency's class order.
+pub(crate) fn bank_mapping<'a>(body: &super::body::Body, mappings: &[&'a Mapping], slot: usize) -> &'a Mapping {
+    let directory = body.directory();
+    let mut at = directory.program_aliases() as usize + usize::from(body.banks.programs.is_some());
+    let mut current = 1;
+    for tensors in [&directory.tensors, directory.controls()] {
+        for b in 0..tensors.banks() {
+            let bank = tensors.bank(b).unwrap();
+            if current == slot { return mappings[at]; }
+            current += 1;
+            at += bank.aliases as usize;
+        }
+    }
+    unreachable!()
 }
 
 /// One part: `bytes` of `object`, starting `offset` bytes into it, to appear

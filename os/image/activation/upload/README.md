@@ -1,7 +1,6 @@
 # Native tensor activation
 
-`Upload::new` consumes one original inherited Channel, borrowing the already
-fenced Body's original RAM Objects. `poll` uses the same private Space/MMU,
+`Upload::new` consumes one original inherited Channel, borrowing each Body read's original RAM Object after its disk fence. `poll` uses the same private Space/MMU,
 CAB5 builder, GpuDevice and whole Step to initialize weights/rotary in VRAM.
 Source/destination PTE fences precede CE submission. Final SYS release and
 whole-Step identity precede `tensor_parts` or channel hand-back. Partial and
@@ -53,3 +52,12 @@ KV, local-storage and metadata allocations against the same physical range
 ledger, in their construction order, preserving the existing 256MiB margin.
 Already admitted native backing is included in current free VRAM. The same
 charged graph Program table serves demand preview and Code construction.
+
+Graph bank copies are ordinary Object Moves, using the same target intersections
+as native pieces. The publisher's bank `keep_staging` bit retains Flash banks
+for residency tables and Request restoration; Qwen weights and rotary clear it.
+Only retained banks have permanent staging mappings. Other bank reads map one
+source at a time, copy at their original bank offset, wait for Copy and MMU
+retirement, then release their RAM backing. Cold loading preserves each bank's
+continuous GPU alias, including banks larger than a RAM staging piece. Fast
+park/wake reuses the resident banks without reading or uploading them again.

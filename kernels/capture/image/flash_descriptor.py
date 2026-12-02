@@ -128,7 +128,7 @@ def _data(source, at):
     header = DATA_SOURCE.pack(0,source['pack_bytes'],source['initialized_bytes'],
                               len(banks),len(spans),len(aliases),bank_at,span_at,alias_at)
     bank_data = b''.join(DATA_BANK.pack(b['bytes'],b['first'],b['count'],b['alias'],
-                                      b['aliases'],b['tier'],0) for b in banks)
+                                      b['aliases'],b['tier'],int(b.get('keep_staging', True))) for b in banks)
     span_data = b''.join(SPAN.pack(s['offset'],s['bytes'],s['source'],s['kind'],0) for s in spans)
     alias_data = b''.join(ALIAS.pack(a['bank'],0,a['va']) for a in aliases)
     return bytearray(header+bank_data+span_data+alias_data)

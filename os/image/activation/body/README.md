@@ -20,7 +20,11 @@ Preparation charges the descriptor frame once, then prepares at most one
 payload backing per owner pass. One next backing can be staged while the
 current disk Step is in flight. Loaded immutable objects stay in the same
 frame through GPU upload and users; no second reader or buffer cache is made.
-This does not yet overlap the later GPU upload with the body disk pipeline.
+For graph banks whose Image clears `keep_staging`, each initialization span is
+split at the existing large-page leaf span. VRAM placement precedes reads;
+RAM fallback keeps its original arena. VRAM sources use at most two transient
+RAM Objects. Upload retires each temporary GPU mapping after its Copy fence,
+then returns that Object before Body admits another piece.
 The native piece count, RAM asks, reservation and read selection share one
 ordered projection of the header's weight, rotary and program extents.
 
@@ -28,3 +32,8 @@ A retained Body exposes its exact failed RAM layout admission to the Engine.
 While a parked body is being reclaimed, accepted reads continue to be polled;
 the unaccepted target can retry. Fully loaded immutable backings expose actual
 charged bytes and validate their original Object versions before reuse.
+
+Metadata admission still reads the complete graph initializer in
+`activation/mod.rs`; its Directory input and module offsets retain that buffer.
+The bounded Body stream removes its second weight mirror, while total cold-start
+RAM still includes that initializer until metadata admission is separated.

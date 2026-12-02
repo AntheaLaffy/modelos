@@ -47,12 +47,11 @@ impl Owner {
         // lanes are that Step's devices (`native_resources`).
     }
 
-    /// Start the upload once the body is adopted.
-    /// Map the graph body's tensor and control arenas for the GPU, once its
-    /// disk Steps drained. The program arena is not mapped: the one module
-    /// loader uploads the modules straight from the Image's bytes.
+    /// Place graph banks before disk reads. RAM banks retain arenas; VRAM
+    /// banks stream through disposable read buffers unless the Image keeps
+    /// their staging for the model's tables and Request restoration.
     pub(super) unsafe fn graph_residency(&mut self) {
-        if self.stages.has(Stage::Residency) || !self.stages.has(Stage::Body) || !self.graph_body() {
+        if self.stages.has(Stage::Residency) || !self.body_admitted || !self.graph_body() {
             return;
         }
         let (Some(Ok(body)), Some(Ok(space))) = (self.body.as_mut(), self.gpu_space.as_mut())
@@ -62,6 +61,9 @@ impl Owner {
         if body.failed().is_some() || body.is_native() {
             return;
         }
+        if self.retained_activations.as_mut().is_some_and(|images| {
+            images.request_graph_aliases(body.instance(), &body.directory())
+        }) { return; }
         // Keep partial placement with the Body even when this turn defers.
         let mut banks = core::mem::replace(&mut body.banks, image::activation::residency::Banks::EMPTY);
         (|| {
@@ -284,7 +286,9 @@ impl Owner {
                                             });
                                         }
                                     }
-                                    let (object, _) = body.arena(body.bank_slot(n == 1, b))?;
+                                    let slot = body.bank_slot(n == 1, b);
+                                    body.allocate_arena(slot)?;
+                                    let (object, _) = body.arena(slot)?;
                                     return Ok(image::activation::residency::Part {
                                         object,
                                         offset: image::BANK_ALIGN,
