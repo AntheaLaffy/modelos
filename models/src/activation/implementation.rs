@@ -98,8 +98,7 @@ const fn state_contract(recurrent: bool, draft: bool) -> StateContract {
 pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
     state_contract: modelos_core::model::StateContract,
-    architecture: [u8; flash::arch::GRAPH_BYTES],
-    architecture_bytes: usize,
+    architecture: modelos_core::model::graph::Graph<'a>,
     execution_pass: modelos_core::model::graph::PassShape,
     execution_shape: modelos_core::model::graph::ShapeClass<'a>,
     composition_layout: core::cell::Cell<Option<flash::runtime::NativeExecutionLayout>>,
@@ -254,8 +253,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         shape: modelos_core::model::graph::ShapeClassId,
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
         graph_binding(
-            modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
-                .map_err(|_| modelos_core::gpu::Error::Invalid)?,
+            self.architecture,
             core::slice::from_ref(&self.execution_shape),
             shape,
         )
@@ -509,9 +507,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     ) -> Result<modelos_core::model::ExecutionLayout> {
         // The native execution geometry for `bank` and `units`, and the
         // `ExecutionLayout` it alone describes.
-        let graph = modelos_core::model::graph::Graph::parse(
-            &self.architecture[..self.architecture_bytes],
-        )?;
+        let graph = self.architecture;
         let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
         let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
         let execution = modelos_core::model::ExecutionLayout {
@@ -609,9 +605,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         use modelos_core::model::BindFailure;
         let admitted = (|| {
             let frame = (*self.composition_frame.get()).ok_or(Error::State)?;
-            let graph = modelos_core::model::graph::Graph::parse(
-                &self.architecture[..self.architecture_bytes],
-            )?;
+            let graph = self.architecture;
             let (composition, native) = frame.finish(graph, workspace)?;
             let original = &self.model.live().plan;
             native.bind_window_ports(
@@ -753,6 +747,7 @@ impl modelos_core::model::Factory for Models {
             return bind_context(NativeBinding::new(native, &[]), storage);
         }
         let model = flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
+        let architecture = modelos_core::model::graph::Graph::parse(model.architecture(0)?)?;
         let state_contract = state_contract(true, model.composed_draft_declared()?);
         let execution_rows = model.execution_rows();
         // The pool this Image's Expert grid sizes, at the floor `adopt` never
@@ -772,8 +767,7 @@ impl modelos_core::model::Factory for Models {
         context.write(FlashContext {
             model,
             state_contract,
-            architecture: [0; flash::arch::GRAPH_BYTES],
-            architecture_bytes: 0,
+            architecture,
             execution_pass: modelos_core::model::graph::PassShape {
                 id: 0,
                 rows: execution_rows,
@@ -811,8 +805,6 @@ impl modelos_core::model::Factory for Models {
         // the Image's one shape at the pass stored in that same frame.
         let pass: &'a modelos_core::model::graph::PassShape = &(*context).execution_pass;
         (*context).execution_shape.passes = core::slice::from_ref(pass);
-        (*context).architecture_bytes =
-            flash::arch::prompt_pass(&(*context).model, &mut (*context).architecture)?;
         core::ptr::write_bytes((*(*context).scratch.get()).as_mut_ptr(), 0, 1);
         let named = (*context)
             .model

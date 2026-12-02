@@ -259,9 +259,7 @@ mod capacity_tests {
                     model.prompt.header.chunk = chunk;
                     assert_eq!(model.prompt().chunk(), chunk);
                     assert_eq!(model.execution_rows(), capacity);
-                    let mut raw = vec![0; arch::GRAPH_BYTES];
-                    let n = arch::prompt_pass(&model, &mut raw).unwrap();
-                    let graph = Graph::parse(&raw[..n]).unwrap();
+            let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
                     let layout = CompositionLayout::new(&model, &graph, 80, 512).unwrap();
                     assert_eq!(layout.rows, chunk);
                     assert_eq!(layout.capacity, capacity);

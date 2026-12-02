@@ -57,20 +57,10 @@ fn e9_graph_keeps_capacity_and_exact_branch_rows() {
     let model = Model::parse(&data).unwrap();
     let g = model.prompt().weights().geometry().unwrap();
     for stream in [false, true] {
-        let mut bytes = vec![0; arch::GRAPH_BYTES];
-        let used = arch::draft_prefix_graph(
-            &model,
-            2949,
-            170,
-            Options {
-                hidden_per_stream: stream,
-                rotate_cache: true,
-            },
-            true,
-            &mut bytes,
-        )
-        .unwrap();
-        let graph = Graph::parse(&bytes[..used]).unwrap();
+        let facts = arch::draft_facts(&model, 2949, 170).unwrap();
+        let graph = arch::draft_graph(&model, Options {
+            hidden_per_stream: stream, rotate_cache: true,
+        }, true, &facts).unwrap();
         let mut previous = None;
         for rows in [2949, 64, 3] {
             let mut offsets = [0; MAX_BUFFERS];

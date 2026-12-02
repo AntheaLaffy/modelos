@@ -72,12 +72,18 @@ def registered_footer(geometry, cache_blob, *, mtp=True, prompt=None, head=True)
     with captured_initializer() as (original,base,size):
         original.seek(base+size-LOCATOR.size);locator=LOCATOR.unpack(original.read(LOCATOR.size))
         original.seek(base+locator[1]);root=ROOT.unpack(original.read(ROOT.size))
+        original.seek(base+locator[1]+root[18]);prompt_origin,_=struct.unpack('<QQ',original.read(16))
+        original.seek(base+prompt_origin);prompt_header=original.read(96)
+        weights_at,weights_size=struct.unpack_from('<QQ',prompt_header,80)
+        original.seek(base+prompt_origin+weights_at);architecture_weights=original.read(weights_size)
     prompt_at=(data['tokenizer']['offset']+data['tokenizer']['bytes']+7)&~7
     arguments=['--max-context','8192','--spec','6','--spec-min-p','0.7']
     if mtp:arguments+=['--mtp','/model/mtp/rt']
     addition=b'';payload_bytes=root[3]
     prompt_source=dict(offset=prompt_at,bytes=data['prefill']['bytes'])
     if prompt is not None:
+        weights_at,weights_size=struct.unpack_from('<QQ',prompt,80)
+        architecture_weights=prompt[weights_at:weights_at+weights_size]
         import io
         payload=io.BytesIO()
         if head:
@@ -100,6 +106,58 @@ def registered_footer(geometry, cache_blob, *, mtp=True, prompt=None, head=True)
         data=tensor_source,controls=None,graphs=dict(context=build['graph']['source']['context'],templates=[]),
         text=dict(offset=data['tokenizer']['offset'],bytes=data['tokenizer']['bytes']),
         prompt=prompt_source,catalog=data['catalog'],
+        architecture_weights=architecture_weights,
         live=native(geometry,arguments,
                     cache_blob=cache_blob),experts=experts({},geometry,objects,native=True))
     return struct.pack('<Q',root[3])+addition+footer
+
+
+def architecture_footer(parts):
+    """Declare graphs over an archived parts fixture without changing its file.
+
+    Return the retained payload length and its replacement directory suffix.
+    Host tests retain the original opaque payload and use the production data
+    encoder to give those unchanged banks their current graph declarations.
+    """
+    from kernels.capture.image.flash_descriptor import ROOT, LOCATOR
+    from tools.arch.flash import catalogue, from_weights
+    with open(parts, 'rb') as stream:
+        header = stream.read(512)
+        if header.startswith(b'MOSFLC01'):
+            base, size = struct.unpack_from('<QQ', header, 48)
+        else:
+            base, size = 0, stream.seek(0, 2)
+        stream.seek(base + size - LOCATOR.size)
+        _, origin, extent, _, _ = LOCATOR.unpack(stream.read(LOCATOR.size))
+        stream.seek(base + origin)
+        directory = bytearray(stream.read(extent))
+        root = list(ROOT.unpack_from(directory))
+        prompt_at, _ = struct.unpack_from('<QQ', directory, root[18])
+        stream.seek(base + prompt_at)
+        prompt_header = stream.read(96)
+        weights_at, weights_size = struct.unpack_from('<QQ', prompt_header, 80)
+        stream.seek(base + prompt_at + weights_at)
+        weights = stream.read(weights_size)
+        block = struct.unpack_from('<Q', directory, root[20] + 32 + 6 * 8)[0]
+        templates = struct.unpack_from('<I', directory, root[15])[0]
+        pooled = root[5] // block + 2
+        if templates:
+            state_at, _ = struct.unpack_from('<QQ', directory, root[16])
+            stream.seek(base + state_at + 96 + 36)
+            pooled = struct.unpack('<I', stream.read(4))[0]
+    insertion = root[22] or root[20]
+    graphs = from_weights(weights, pooled, block)
+    table = catalogue(graphs, insertion)
+    delta = len(table) - (root[20] - insertion)
+    directory = directory[:insertion] + table + directory[root[20]:]
+    for key in (7, 20, 21):
+        if root[key]:
+            root[key] += delta
+    root[22] = insertion
+    ROOT.pack_into(directory, 0, *root)
+    total = (origin + len(directory) + LOCATOR.size + 511) & ~511
+    for offset in (root[13], root[14]):
+        struct.pack_into('<Q', directory, offset, total)
+    return (struct.pack('<Q', origin) + directory
+            + bytes(total - origin - len(directory) - LOCATOR.size)
+            + LOCATOR.pack(b'MOSFLEND', origin, len(directory), 1, 0))

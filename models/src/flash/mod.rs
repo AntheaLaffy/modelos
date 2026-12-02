@@ -95,6 +95,10 @@ pub struct Model<'a> {
     native_live: core::cell::Cell<*const Live>,
 }
 impl<'a> Model<'a> {
+    /// Immutable architecture data from this Image's directory.
+    pub fn architecture(&self, index: u32) -> Result<&'a [u8]> {
+        self.image.architecture(index).map_err(|_| Error::Invalid)
+    }
     /// Immutable geometry already admitted with the Image's weight records.
     pub(crate) fn geometry(&self) -> WeightGeometry {
         self.prompt

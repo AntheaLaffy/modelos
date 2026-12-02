@@ -31,7 +31,7 @@ struct Root {
     catalog: u32,
     live: u32,
     experts: u32,
-    reserved: u32,
+    architectures: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -216,6 +216,18 @@ impl<'a> Directory<'a> {
     pub fn input(&self) -> &'a [u8] {
         self.input
     }
+    /// A declaration graph retained in the Image directory, not GPU commands.
+    pub fn architecture(&self, index: u32) -> Result<&'a [u8]> {
+        let at = self.root.architectures as usize;
+        if at == 0 || index >= record::<u32>(self.directory, at)? {
+            return Err(Error::Invalid);
+        }
+        let [offset, bytes]: [u32; 2] = record(self.directory, at + 4 + index as usize * 8)?;
+        if bytes == 0 {
+            return Err(Error::Invalid);
+        }
+        self.directory.get(offset as usize..offset as usize + bytes as usize).ok_or(Error::Invalid)
+    }
     pub fn controls(&self) -> &Tensors<'a> {
         &self.controls
     }
@@ -310,7 +322,7 @@ mod tests {
             catalog: 0,
             live: 0,
             experts: 0,
-            reserved: 0,
+            architectures: 0,
         };
         let mut state = [0u8; 16];
         state[8..].copy_from_slice(&64u64.to_le_bytes());
@@ -427,6 +439,28 @@ mod tests {
         let got = directory.bank(0).unwrap();
         assert_eq!((got.source, got.bytes, got.first, got.count), (8, 4096, 0, 1));
         assert_eq!(directory.alias(0).unwrap().va, 0x10_0000);
+    }
+    #[test]
+    fn architecture_records_borrow_the_image_and_reject_missing_or_truncated_extents() {
+        let image = wide(|r, data| {
+            r.architectures = 312;
+            for (slot, value) in data.chunks_exact_mut(4).zip([1u32, 324, 4, 0x12345678]) {
+                slot.copy_from_slice(&value.to_le_bytes());
+            }
+        });
+        let directory = Directory::parse(&image).unwrap();
+        let record = directory.architecture(0).unwrap();
+        assert_eq!(record, &0x12345678u32.to_le_bytes());
+        assert_eq!(record.as_ptr(), image[4096 + 324..].as_ptr());
+        assert!(directory.architecture(1).is_err());
+        let truncated = wide(|r, data| {
+            r.architectures = 312;
+            for (slot, value) in data.chunks_exact_mut(4).zip([1u32, 352, 4]) {
+                slot.copy_from_slice(&value.to_le_bytes());
+            }
+        });
+        assert!(Directory::parse(&truncated).unwrap().architecture(0).is_err());
+        assert!(Directory::parse(&wide(|_, _| {})).unwrap().architecture(0).is_err());
     }
     #[test]
     fn live_and_experts_parts_are_directory_spans_ending_at_the_next_part() {

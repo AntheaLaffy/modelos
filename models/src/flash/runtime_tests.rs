@@ -129,6 +129,7 @@ pub(crate) fn physical_parts() -> Option<std::vec::Vec<u8>> {
 
 pub(crate) fn physical_parts_from(path: impl AsRef<std::path::Path>) -> Option<std::vec::Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
+    let path = path.as_ref();
     let mut file = std::fs::File::open(path).ok()?;
     let capacity = file.metadata().ok()?.len();
     let mut header = [0u8; 512];
@@ -141,8 +142,12 @@ pub(crate) fn physical_parts_from(path: impl AsRef<std::path::Path>) -> Option<s
     let mut input = std::vec![0; usize::try_from(bytes).ok()?];
     file.seek(SeekFrom::Start(directory)).ok()?;
     file.read_exact(&mut input).ok()?;
+    architecture::declare(&mut input, path);
     Some(input)
 }
+
+#[path = "../../../tests/support/flash_arch.rs"]
+mod architecture;
 
 /// The G2 probe build, when this host has it: the one Image family with
 /// `prefill` templates (505 and 512 rows) and no window wider than 8.

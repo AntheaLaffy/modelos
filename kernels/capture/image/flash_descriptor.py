@@ -134,7 +134,7 @@ def _data(source, at):
     return bytearray(header+bank_data+span_data+alias_data)
 
 
-def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, text=None, state=None, prompt=None, catalog=None, live=None, experts=None, key=2, initialization=None):
+def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, text=None, state=None, prompt=None, catalog=None, live=None, experts=None, key=2, initialization=None, architecture_weights=None, pooled_rows=None):
     """Return the append-only directory suffix, with no kernel C binding."""
     if (type(payload_bytes) is not int or not 0 < payload_bytes <= 0xffffffffffffffff or
             type(key) is not int or not 0 < key <= 0xffffffffffffffff or
@@ -201,13 +201,27 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
                 raise ValueError('Source catalogue exceeds immutable model input')
             catalog_at=graphs_at+len(graph_data)+len(state_data)+len(text_data)+len(prompt_data)
             catalog_data=TEXT.pack(offset,size)
+        architectures = []
+        if architecture_weights is not None:
+            from tools.arch.flash import from_weights
+            block = struct.unpack_from('<Q', live, 32 + 6 * 8)[0]
+            pooled = context // block + 2 if pooled_rows is None else pooled_rows
+            architectures = from_weights(architecture_weights, pooled, block)
+        architecture_at = graphs_at+len(graph_data)+len(state_data)+len(text_data)+len(prompt_data)+len(catalog_data)
+        architecture_data = bytearray()
+        if architectures:
+            from tools.arch.flash import catalogue
+            architecture_data = catalogue(architectures, architecture_at)
+        else:
+            architecture_at = 0
+        catalog_data += architecture_data
         live_data = bytes(live) if live is not None else b''
         live_at = graphs_at+len(graph_data)+len(state_data)+len(text_data)+len(prompt_data)+len(catalog_data) if live_data else 0
         expert_data=bytes(experts) if experts is not None else b''
         expert_at=graphs_at+len(graph_data)+len(state_data)+len(text_data)+len(prompt_data)+len(catalog_data)+len(live_data) if expert_data else 0
         name_at = graphs_at + len(graph_data) + len(state_data) + len(text_data) + len(prompt_data) + len(catalog_data) + len(live_data) + len(expert_data)
         root = ROOT.pack(b'MOSFLS01',11,ROOT.size,payload_bytes,key,context,vocab,name_at,
-                         programs['bytes'],len(banks),len(aliases),bank_at,alias_at,data_at,control_at,graphs_at,state_at,text_at,prompt_at,catalog_at,live_at,expert_at,0)
+                         programs['bytes'],len(banks),len(aliases),bank_at,alias_at,data_at,control_at,graphs_at,state_at,text_at,prompt_at,catalog_at,live_at,expert_at,architecture_at)
         bank_data = b''.join(BANK.pack(b['source'],b['bytes'],b['first'],b['count']) for b in banks)
         alias_data = b''.join(ALIAS.pack(a['bank'],0,a['va']) for a in aliases)
     except (struct.error, OverflowError) as error:

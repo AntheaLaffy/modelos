@@ -130,9 +130,8 @@ impl CompositionLayout {
         }
         let mut stream_bytes = bytes(&[blob, super::super::walk::prompt::GROUP as u64]);
         if let Some(options) = model.prompt().weights().draft_options() {
-            let mut draft = [0; arch::GRAPH_BYTES];
-            let used = arch::draft_prefix_graph(model, 64, units, options, true, &mut draft)?;
-            let graph = Graph::parse(&draft[..used])?;
+            let facts = arch::draft_facts(model, 64, units)?;
+            let graph = arch::draft_graph(model, options, true, &facts)?;
             let required = graph.layout(64, &mut offsets)?;
             stream_bytes = stream_bytes.max(required).max(
                 super::super::mtp::scratch_row(&g).map_err(|_| Error::Capacity)? * 64,
@@ -203,8 +202,7 @@ impl CompositionLayout {
                 core::mem::size_of::<modelos_core::memory::access::StateCounter>() as u64,
             ]),
             row * 4,
-            super::super::arch::GRAPH_BYTES as u64
-                + core::mem::size_of::<super::PromptBody<'_>>() as u64
+            core::mem::size_of::<super::PromptBody<'_>>() as u64
                 + u64::from(rows.div_ceil(64)) * (core::mem::size_of::<modelos_core::Work>() as u64 + 16),
             copy_bytes,
             core::mem::size_of::<super::prompt::PreludeCopies>() as u64,

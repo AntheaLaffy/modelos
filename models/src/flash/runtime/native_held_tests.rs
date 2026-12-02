@@ -44,9 +44,7 @@ with patch.object(flash_image,'directory',configured):
         drop(original);data.truncate(payload);data.extend_from_slice(&output.stdout[8..]);
         let model=Model::parse(&data).unwrap();
         assert_eq!((model.image().graphs.count(),model.live().slots.count),(0,8));
-        let mut graph_bytes=std::vec![0;crate::flash::arch::GRAPH_BYTES];
-        let n=crate::flash::arch::prompt_pass(&model,&mut graph_bytes).unwrap();
-        let graph=Graph::parse(&graph_bytes[..n]).unwrap();
+        let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
         let composition=CompositionLayout::new(&model,&graph,170,2048).unwrap();
         let layout=NativeExecutionLayout::new(&model,composition).unwrap();
         assert_eq!(layout.banks,8);

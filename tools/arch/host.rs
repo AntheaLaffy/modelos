@@ -95,7 +95,9 @@ fn dump(kind: &str, output: &Path, rows: u32) {
         f.seek(SeekFrom::Start(u(48))).unwrap();
         f.read_exact(&mut data).unwrap();
         let model = flash::Model::parse(&data).unwrap();
-        let n = flash::arch::prompt_pass(&model, &mut bytes).unwrap();
+        let architecture = model.architecture(0).unwrap();
+        let n = architecture.len();
+        bytes[..n].copy_from_slice(architecture);
         let f = model.facts();
         (
             n,

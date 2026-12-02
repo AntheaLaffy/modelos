@@ -289,3 +289,25 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
         .join()
         .unwrap();
 }
+
+impl<'a> NativeInputFrame<'a> {
+    /// # Safety
+    /// The CPU slice/host Mapping are the same exclusive charged RAM; device
+    /// is its charged prelude frame, all MMU-fenced. Prior users have drained.
+    /// Hold the Objects, mappings and immutable records through every accepted
+    /// reader, including cancellation/error. The fixed graph is initialized
+    /// before binding; this performs no upload or launch.
+    pub unsafe fn initialize(
+        layout: NativeInputLayout,
+        model: &Model<'_>,
+        tokens: &[u32],
+        position: u32,
+        cpu: &'a mut [u8],
+        host: MappedRange<'a>,
+        device: MappedRange<'a>,
+    ) -> Result<Self> {
+        let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
+        let end = position.checked_add(rows).ok_or(Error::Invalid)?;
+        Self::initialize_positioned(layout, model, tokens, position..end, cpu, host, device)
+    }
+}

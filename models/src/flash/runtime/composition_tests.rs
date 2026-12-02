@@ -11,9 +11,7 @@ fn with_layout(check: impl FnOnce(&CompositionLayout) + Send + 'static) {
         .spawn(move || {
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let model = Model::parse(&data).unwrap();
-            let mut graph_bytes = vec![0; crate::flash::arch::GRAPH_BYTES];
-            let used = crate::flash::arch::prompt_pass(&model, &mut graph_bytes).unwrap();
-            let graph = Graph::parse(&graph_bytes[..used]).unwrap();
+            let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
             check(&CompositionLayout::new(&model, &graph, 170, 512).unwrap());
         })
         .unwrap()
@@ -74,9 +72,7 @@ fn the_embedding_stage_reads_the_prompt_token_table() {
             use modelos_core::model::graph::Operand;
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let model = Model::parse(&data).unwrap();
-            let mut bytes = vec![0; crate::flash::arch::GRAPH_BYTES];
-            let used = crate::flash::arch::prompt_pass(&model, &mut bytes).unwrap();
-            let graph = Graph::parse(&bytes[..used]).unwrap();
+            let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
             let stage = (0..graph.stages())
                 .map(|i| graph.stage(i).unwrap())
                 .find(|s| graph.name(s.op).unwrap() == "embedding")

@@ -1,9 +1,9 @@
 # Architecture graph tools
 
-`modelos-arch-host dump <q27|q27-prompt|flash> <output-dir> [rows]` builds the
-graph of a real hybrid Image (`MODELOS_QWEN35_IMAGE`) or of the Flash parts file
-(`MODELOS_FLASH_PARTS`) with the production writer and stores its bytes and a
-JSON description. It runs on the host, without a GPU.
+`modelos-arch-host dump <q27|q27-prompt|flash> <output-dir> [rows]` exports the
+graph of a real hybrid Image (`MODELOS_QWEN35_IMAGE`) or the declared graph in
+the Flash parts file (`MODELOS_FLASH_PARTS`), with a JSON description. It runs
+on the host, without a GPU.
 
 ```bash
 export CARGO_TARGET_DIR=/local-nvme/lane-targets/<name>
@@ -22,6 +22,22 @@ PYTHONPATH=. python3 tools/arch/publish.py SOURCE_DIR OUTPUT_DIR modelos.arch=<o
 
 The graph stores structure only: stages, operands, ports. Each round supplies
 its rows, requests and outputs through `Graph::with_facts`.
+
+`flash.py` declares Flash's buffers, ports and stage selectors as data in the
+same MOSARC01 format. The Image builder writes the records into its directory:
+prompt at index 0, the two hidden-normalization E-9 forms (prefix/full) at 1–4,
+native prelude at 5, head at 6, then three records per layer (GDN without/with
+solo Commit, QSA). An inapplicable attention form has no record bytes. Native
+prelude replaces its row-capacity fact; E-9 replaces its capacity, quantized
+extent, stream count and unit-count facts. Its topology remains in the Image.
+
+All architecture ports use the existing buffer, weight, state, Live, fact and
+constant operand kinds. The launch-frame format in `recipe.rs` has no Flash
+entry catalogue or host Join/Expert-group callback protocol; those operations
+retain their original vocabulary/ABI lowering. `flash.py` declares their ports
+without adding a second graph walker or launch interpreter. The host fixture
+helper in `tests/support/flash_image.py` declares the same graphs in memory,
+leaving their opaque banks and original files untouched.
 
 The hybrid graph holds every stage variant in one record. `arch::segment` names
 the segments and `arch::mask(prompt, mtp, sample)` selects the ones a round

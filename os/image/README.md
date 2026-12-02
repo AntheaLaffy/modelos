@@ -5,6 +5,11 @@ tensor, state and text descriptions. Native headers and Graph directories are
 borrowed checked data, not model readiness. GraphLoads describes exact bank
 loads without running a device or owning a second activation loop.
 
+Graph directories also retain architecture declaration records, independently
+of captured command templates. `Directory::architecture` bounds each requested
+record within the directory and borrows its bytes; the graph parser admits its
+names, terms and ports before the shared composer uses it.
+
 `activation::Activation::open` is the runtime activation entry. The same retained
 reader flows through payload loads, mapping/upload, module/template/local/KV
 initialization and final native binding to one registered Instance. All real

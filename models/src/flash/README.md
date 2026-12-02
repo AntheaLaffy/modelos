@@ -5,6 +5,12 @@ records. Program builders lower original embedding, PLE, HC, GDN, QSA, Rows
 and Expert operations into the shared GPU recorder. H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
 
+Prompt, E-9 and native prelude/attention/head graphs are immutable Image
+directory records produced by `tools/arch/flash.py`. Activation borrows the
+prompt graph; E-9 binds capacity and unit-count facts to its recorded template.
+Native fragments retain their declared layer and ports when the common Writer
+assembles a layer/front. These declarations are read from the Image at runtime.
+
 The public interface is `Model::{parse, loads, bind_slot}`, the Program builders
 and CPU Expert gathering (`cpu_layer`). Bank binding requires retained Object leases and actual fenced
 Mappings; nominal addresses grant no copy or Commit proof. Full Flash GPU

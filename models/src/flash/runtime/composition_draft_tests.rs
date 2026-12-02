@@ -34,9 +34,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
         .spawn(|| {
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let model = Model::parse(&data).unwrap();
-            let mut graph_bytes = vec![0; arch::GRAPH_BYTES];
-            let used = arch::prompt_pass(&model, &mut graph_bytes).unwrap();
-            let graph = Graph::parse(&graph_bytes[..used]).unwrap();
+            let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
             let layout = CompositionLayout::new(&model, &graph, 170, 512).unwrap();
             let allocation =
                 Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 2 << 20)
@@ -114,7 +112,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                         .unwrap()
                         .unwrap();
                 assert_eq!(draft.capacity(), 128);
-                let worker = unsafe { c.host_pointer(HostBuffer::MtpBatch).add(arch::GRAPH_BYTES) };
+                let worker = unsafe { c.host_pointer(HostBuffer::MtpBatch) };
                 let worker_bytes = core::mem::size_of::<crate::flash::runtime::PromptBody<'_>>();
                 unsafe { core::ptr::write_bytes(worker, 0x73, worker_bytes) };
                 let mut retained = Vec::new();
@@ -132,8 +130,8 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     // The real Image tensor records resolve against retained
                     // mappings; the fixture executes no tensor arithmetic.
                     // Rebinding row data needs no tensor discovery on replay.
-                    assert!(unsafe { draft.prepare(batch, &model, &[]) }.is_ok());
-                    let prepared = unsafe { draft.prepare(batch, &model, &mappings) }.unwrap();
+                    assert!(unsafe { draft.prepare(batch, &model, &[], layout.units) }.is_ok());
+                    let prepared = unsafe { draft.prepare(batch, &model, &mappings, layout.units) }.unwrap();
                     assert_eq!(
                         prepared.work,
                         [Work {
@@ -145,7 +143,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     );
                     let slot = layout.host(HostBuffer::MtpBatch);
                     let binding = ((first - 1) / draft.capacity()) as usize;
-                    let work_at = slot.offset as usize + arch::GRAPH_BYTES + worker_bytes
+                    let work_at = slot.offset as usize + worker_bytes
                         + binding * (core::mem::size_of::<Work>() + 16);
                     assert_eq!(prepared.work.as_ptr() as usize, unsafe { cpu.add(work_at) }
                         as usize);
@@ -192,8 +190,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     );
                     let size = *graph_size.get_or_insert(prepared.arena.bytes());
                     assert_eq!(size, prepared.arena.bytes());
-                    let graph_bytes = unsafe { core::slice::from_raw_parts_mut(c.host_pointer(HostBuffer::MtpBatch), arch::GRAPH_BYTES) };
-                    let graph = prepared.record_graph(layout.units, graph_bytes).unwrap();
+                    let graph = prepared.record_graph().unwrap();
                     assert!(unsafe { core::slice::from_raw_parts(worker, worker_bytes) }.iter().all(|&byte| byte == 0x73));
                     let probe = Walk::default();
                     assert_eq!(

@@ -41,15 +41,15 @@ pub struct DraftBatch<'a, 'image> {
     pub work: &'a [Work],
     pub segments: u32,
     pub capacity: u32,
+    facts: [[u8; 4]; 9],
     options: mtp::Options,
     ports: [MappedRange<'a>; 6],
 }
 impl DraftBatch<'_, '_> {
     /// Lower an E-9 shape only when its Program is first recorded. Replays
     /// prepare the Work/bounds/row tables and rebind the two COPY inputs.
-    pub(in crate::flash::runtime) fn record_graph<'g>(&self, units: u32, bytes: &'g mut [u8]) -> Result<Graph<'g>> {
-        let used = arch::draft_prefix_graph(self.model, self.capacity, units, self.options, true, bytes)?;
-        let graph = Graph::parse(&bytes[..used])?;
+    pub(in crate::flash::runtime) fn record_graph(&self) -> Result<Graph<'_>> {
+        let graph = arch::draft_graph(self.model, self.options, true, &self.facts)?;
         let mut offsets = [0; MAX_BUFFERS];
         if graph.layout(self.capacity, &mut offsets)? > self.arena.bytes() {
             return Err(Error::Capacity);
@@ -134,7 +134,7 @@ impl<'a> Composition<'a> {
         };
         let cpu = self.host_pointer(HostBuffer::MtpBatch);
         let row_bytes = bytes(&[u64::from(g.n), u64::from(g.hc), 4]);
-        let work_offset = (arch::GRAPH_BYTES + core::mem::size_of::<super::super::PromptBody<'_>>()) as u64;
+        let work_offset = core::mem::size_of::<super::super::PromptBody<'_>>() as u64;
         let bounds_offset = work_offset + core::mem::size_of::<Work>() as u64;
         Ok(Some(DraftRound {
             arena: region,
@@ -179,6 +179,7 @@ impl<'a> DraftRound<'a> {
         batch: mtp::Batch,
         model: &'a Model<'image>,
         operands: &'a [&'a Mapping],
+        units: u32,
     ) -> Result<DraftBatch<'a, 'image>> {
         let end = batch.first.checked_add(batch.rows).ok_or(Error::Capacity)?;
         if batch.rows == 0
@@ -223,6 +224,7 @@ impl<'a> DraftRound<'a> {
         work_cpu.write(work);
         core::slice::from_raw_parts_mut(bounds_cpu, 4).copy_from_slice(&[0, rows, 0, streams]);
         Ok(DraftBatch {
+            facts: arch::draft_facts(model, self.capacity, units)?,
             options: self.options,
             arena: self.arena,
             work: core::slice::from_raw_parts(work_cpu, 1),

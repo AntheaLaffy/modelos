@@ -330,10 +330,12 @@ def prepare(config, header, *, programs=None, graphs=None):
         parser.add_argument('--max-context',type=int,required=True)
         context=parser.parse_known_args(arguments)[0].max_context
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
+        pooled = None if not prefill_bytes or not graphs['templates'] else struct.unpack_from('<I', checkpoint_bytes, 96 + 36)[0]
         footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,
             data=tensor_source,catalog=catalog_source,live=live_binding,experts=expert_binding,controls=control_report['source'] if control_report else None,graphs=graphs,
             prompt=dict(offset=prompt_offset,bytes=prefill_bytes) if prefill_bytes else None,
-            text=dict(offset=text_offset,bytes=text_bytes),state=checkpoint_source,initialization=payload,**description)
+            text=dict(offset=text_offset,bytes=text_bytes),state=checkpoint_source,initialization=payload,
+            architecture_weights=weight_data if prefill_bytes else None,pooled_rows=pooled,**description)
         combined = header.parent/'strata-model-initialization.bin'
         temporary = combined.with_suffix('.next')
         try:

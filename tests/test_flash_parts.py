@@ -34,8 +34,11 @@ class StagingPolicy(unittest.TestCase):
 class FlashParts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        subprocess.run(['cargo','build','--manifest-path','models/Cargo.toml','--example','flash-image-decoder'],check=True)
-        cls.decoder=Path('/workspaces/core/mtp-build/cargo/debug/examples/flash-image-decoder')
+        build=subprocess.run(['cargo','build','--manifest-path','models/Cargo.toml','--example','flash-image-decoder',
+                              '--message-format=json'],check=True,capture_output=True,text=True)
+        cls.decoder=next(Path(row['executable']) for line in build.stdout.splitlines()
+                         if (row:=json.loads(line)).get('target',{}).get('name')=='flash-image-decoder'
+                         and row.get('executable'))
 
     def test_registered_model_factory_admits_typed_live_without_captured_append_sites(self):
         from tools.paths import paths
@@ -68,6 +71,9 @@ class FlashParts(unittest.TestCase):
             original.seek(base+locator[1]+root[21]);experts=original.read(root[7]-root[21])
             prompt_at=(data['tokenizer']['offset']+data['tokenizer']['bytes']+7)&~7
             prompt=dict(offset=prompt_at,bytes=data['prefill']['bytes'])
+            original.seek(base+prompt_at);prompt_header=original.read(96)
+            weights_at,weights_size=struct.unpack_from('<QQ',prompt_header,80)
+            original.seek(base+prompt_at+weights_at);architecture_weights=original.read(weights_size)
             # Anonymous sparse host input, never an Image/parts publication.
             # Only immutable Prompt/State/Catalogue/Live/Expert metadata is
             # read; no captured Program or model tensor payload is copied.
@@ -80,7 +86,8 @@ class FlashParts(unittest.TestCase):
                     footer=directory(payload_bytes=payload_bytes,**data['description'],programs=None,
                         data=data['source'],controls=controls,graphs=graph,
                         state=state,text=dict(offset=data['tokenizer']['offset'],bytes=data['tokenizer']['bytes']),
-                        prompt=prompt,catalog=data['catalog'],live=live_bytes,experts=expert_bytes)
+                        prompt=prompt,catalog=data['catalog'],live=live_bytes,experts=expert_bytes,
+                        architecture_weights=architecture_weights)
                     fixture.seek(payload_bytes);fixture.write(footer);fixture.truncate();fixture.flush()
                     return subprocess.run([str(self.decoder),'--initializer',f'/proc/self/fd/{fixture.fileno()}'],
                         pass_fds=(fixture.fileno(),),capture_output=True,text=True)

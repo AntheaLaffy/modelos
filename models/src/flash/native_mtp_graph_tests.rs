@@ -322,15 +322,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     let mut top = None;
                     let n = match mode {
                         0 => draft_rest(&model, capacity, 3, &mut raw).unwrap().0,
-                        1 => draft_prefix_graph(
-                            &model,
-                            1,
-                            80,
-                            w.draft_options().unwrap(),
-                            false,
-                            &mut raw,
-                        )
-                        .unwrap(),
+                        1 => 0,
                         2 => draft_front(&model, 80, &mut raw).unwrap().0,
                         _ => {
                             let (n, p) = draft_forward(&model, 80, capacity, 3, &mut raw).unwrap();
@@ -338,7 +330,12 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             n
                         }
                     };
-                    let graph = Graph::parse(&raw[..n]).unwrap();
+                    let facts = draft_facts(&model, 1, 80).unwrap();
+                    let graph = if mode == 1 {
+                        draft_graph(&model, w.draft_options().unwrap(), false, &facts).unwrap()
+                    } else {
+                        Graph::parse(&raw[..n]).unwrap()
+                    };
                     let size = graph.layout(1, &mut [0; MAX_BUFFERS]).unwrap();
                     let arena = owner.map(
                         0xba00000000

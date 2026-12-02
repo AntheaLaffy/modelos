@@ -265,8 +265,8 @@ impl<'a> FlashSlot<'a> {
             word(va)?.store(0, Ordering::Release);
         }
         let scratch = c.host(HostBuffer::MtpBatch)?;
-        let pointer = unsafe { c.host_pointer(HostBuffer::MtpBatch).add(crate::flash::arch::GRAPH_BYTES).cast::<PromptBody<'a>>() };
-        if scratch.bytes() < (crate::flash::arch::GRAPH_BYTES + core::mem::size_of::<PromptBody<'a>>()) as u64
+        let pointer = unsafe { c.host_pointer(HostBuffer::MtpBatch).cast::<PromptBody<'a>>() };
+        if scratch.bytes() < core::mem::size_of::<PromptBody<'a>>() as u64
             || pointer.align_offset(core::mem::align_of::<PromptBody<'a>>()) != 0
         {
             return Err(Error::Capacity);

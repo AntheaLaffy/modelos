@@ -302,7 +302,7 @@ impl<'a> FlashSlot<'a> {
         } else { None };
         if let Some(draft) = &draft {
             for batch in draft.clone() {
-                unsafe { draft.prepare(batch, self.model(), operands) }?;
+                unsafe { draft.prepare(batch, self.model(), operands, c.layout().units) }?;
             }
         }
         let mut fronts = [const { None }; MAX_WINDOW];
@@ -679,16 +679,12 @@ impl<'a> FlashSlot<'a> {
                     let mut batches = Vec::new();
                     if let Some(draft) = &round.draft {
                         for batch in draft.clone() {
-                            batches.push(unsafe { draft.prepare(batch, self.model(), round.operands) }
+                            batches.push(unsafe { draft.prepare(batch, self.model(), round.operands, c.layout().units) }
                                 .map_err(|_| modelos_core::gpu::Error::Invalid)?);
                         }
                     }
-                    let graph = batches.first().map(|batch| {
-                        let bytes = unsafe { core::slice::from_raw_parts_mut(
-                            c.host_pointer(HostBuffer::MtpBatch), crate::flash::arch::GRAPH_BYTES,
-                        ) };
-                        batch.record_graph(c.layout().units, bytes)
-                    }).transpose().map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                    let graph = batches.first().map(|batch| batch.record_graph())
+                        .transpose().map_err(|_| modelos_core::gpu::Error::Invalid)?;
                     for batch in &batches {
                         parts.push(Part {
                             banks: crate::flash::vocabulary::StateBanks::One(bank),

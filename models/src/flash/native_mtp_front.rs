@@ -43,15 +43,15 @@ pub fn draft_front(
     let options = weights.draft_options().ok_or(Error::Invalid)?;
     let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Capacity)?;
     let mut w = Writer::<0, 17, 16, 2048>::new([]);
-    let mut raw = [0; GRAPH_BYTES];
-    let n = draft_prefix_graph(model, 1, units, options, false, &mut raw)?;
+    let facts = draft_facts(model, 1, units)?;
+    let prefix = draft_graph(model, options, false, &facts)?;
     // The input-only prefix never reads these old HC/cache suffix buffers.
     let mut unused = [(b(0), c(0)); 9];
     for (slot, index) in unused.iter_mut().zip(I::GATED..=I::VALUE) {
         *slot = (b(index), c(0));
     }
     let mut input = [Operand::default(); 18];
-    w.append(&Graph::parse(&raw[..n])?, &unused, &mut input)?;
+    w.append(&prefix, &unused, &mut input)?;
     let one = Term::constant(1);
     for (i, name, columns, element) in [
         (9, "mtp_front_low", g.lr, 4),
