@@ -337,23 +337,6 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         ));
                     }
                 }
-                for (tokens, commit) in [(&[][..], false), (&[u32::MAX][..], false)] {
-                    assert!(matches!(
-                        unsafe {
-                            NativeWindowFrame::initialize(
-                                layout,
-                                &model,
-                                tokens,
-                                0,
-                                commit,
-                                core::slice::from_raw_parts_mut(cpu, layout.host.size()),
-                                full(&host),
-                                full(&device),
-                            )
-                        },
-                        Err(Error::Invalid)
-                    ));
-                }
                 // An internal logical span does not revalidate allocated geometry;
                 // the actual Mapping still retains the whole device frame.
                 let backed = unsafe {

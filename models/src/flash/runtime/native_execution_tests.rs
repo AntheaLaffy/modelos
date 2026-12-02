@@ -140,7 +140,9 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(slot.requests[0].as_ref().unwrap().prompt[16384],17+16384%97);
         assert_eq!(slot.prompt(work(2)).unwrap()[32766],29);
         slot.release(work(3)).unwrap();slot.release(work(2)).unwrap();
-        assert!(slot.reserve(work(4),&vec![1;32768],1).is_err());
+        slot.reserve(work(4),&first,1).unwrap();
+        assert_eq!(slot.prompt(work(4)).unwrap(), &first);
+        slot.release(work(4)).unwrap();
         drop(slot);
         let native=frame;
         // Each selected bank has its own real transfer regions and snapshot

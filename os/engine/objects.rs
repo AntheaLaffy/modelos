@@ -1324,7 +1324,7 @@ impl<'a> Instance<'a> {
             || n.checked_add(a.output)
                 .filter(|n| *n <= b.max_sequence)
                 .is_none()
-            || prompt.iter().any(|t| *t >= b.vocab)
+            || prompt.iter().any(|t| *t >= b.vocab || *t > i32::MAX as u32)
             || u64::from(n) + u64::from(a.output) > self.state_ceiling()
         {
             return Err(Error::Invalid);

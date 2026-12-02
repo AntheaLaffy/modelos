@@ -98,7 +98,6 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                         let frame = unsafe {
                             NativeInputFrame::initialize(
                                 layout,
-                                &model,
                                 &tokens,
                                 position,
                                 core::slice::from_raw_parts_mut(cpu, layout.host.size()),
@@ -240,27 +239,10 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                         assert_eq!(places.live(3, V::JOIN_TABLE), Base.live(3, V::JOIN_TABLE));
                     }
                 }
-                for tokens in [&[][..], &[u32::MAX][..]] {
-                    assert!(matches!(
-                        unsafe {
-                            NativeInputFrame::initialize(
-                                layout,
-                                &model,
-                                tokens,
-                                0,
-                                core::slice::from_raw_parts_mut(cpu, layout.host.size()),
-                                full(&host),
-                                full(&device),
-                            )
-                        },
-                        Err(Error::Invalid)
-                    ));
-                }
                 assert!(matches!(
                     unsafe {
                         NativeInputFrame::initialize(
                             layout,
-                            &model,
                             &[17],
                             u32::MAX,
                             core::slice::from_raw_parts_mut(cpu, layout.host.size()),
@@ -289,7 +271,6 @@ impl<'a> NativeInputFrame<'a> {
     /// before binding; this performs no upload or launch.
     pub unsafe fn initialize(
         layout: NativeInputLayout,
-        model: &Model<'_>,
         tokens: &[u32],
         position: u32,
         cpu: &'a mut [u8],
@@ -298,6 +279,6 @@ impl<'a> NativeInputFrame<'a> {
     ) -> Result<Self> {
         let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
         let end = position.checked_add(rows).ok_or(Error::Invalid)?;
-        Self::initialize_positioned(layout, model, tokens, position..end, cpu, host, device)
+        Self::initialize_positioned(layout, tokens, position..end, cpu, host, device)
     }
 }

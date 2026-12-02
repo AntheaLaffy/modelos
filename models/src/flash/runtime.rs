@@ -98,11 +98,7 @@ pub(crate) struct FlashSlot<'a> {
     requests: [Option<Request<'a>>; MAX_REQUESTS],
     /// Vacant request entries own disjoint slices of the charged token bank.
     sequences: [Option<&'a mut [u32]>; MAX_REQUESTS],
-    /// The longest prompt and the request count this slot admits. They come
-    /// from the Image (its context, `slots.count`) at `load`; before a model is
-    /// bound they are the storage's own, which is what a device-less slot can
-    /// honestly promise.
-    longest_prompt: usize,
+    /// The Image's request count, bounded by the charged bank table at load.
     request_capacity: usize,
     serial: u64,
     /// The one recorder's inputs, bound at activation: the activation's
@@ -326,7 +322,6 @@ impl<'a> FlashSlot<'a> {
                 (index < native_execution.layout().banks as usize)
                     .then(|| unsafe { native_execution.request_sequence(index) })
             }),
-            longest_prompt: native_execution.sequence_capacity().saturating_sub(1),
             request_capacity: MAX_REQUESTS,
             serial: 0,
             registry,
@@ -616,7 +611,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn load(&mut self, image: &Image) -> Result<()> {
         // The admission limits are the Image's: the positions it declares,
         // less the one the next token needs, and the rows its Plan holds.
-        // They are read once, here, so `reserve` needs no model.
+        // Request admission applies these bounds before calling `reserve`.
         let live = self.model().live();
         let context = usize::try_from(self.model().image().description().context)
             .map_err(|_| Error::Invalid)?;
@@ -631,7 +626,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if longest > capacity || slots > MAX_REQUESTS || slots > banks {
             return Err(Error::Capacity);
         }
-        self.longest_prompt = longest;
         self.request_capacity = slots;
         Ok(())
     }
@@ -663,15 +657,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .expect("a Flash slot's GpuDevice is bound at activation")
     }
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()> {
-        // The limit was read from the Image at `load`: its context is the
-        // positions it declares, one of which the next token needs, which is
-        // the same rule `Envelope::declared` applies to a native Image.
-        if prompt.is_empty()
-            || prompt.len() > self.longest_prompt
-            || budget == 0
-        {
-            return Err(Error::Invalid);
-        }
         // The Plan declares the rows one round holds, which is the request
         // count its workspace was sized for.
         if self.requests.iter().flatten().count() >= self.request_capacity.min(MAX_REQUESTS) {

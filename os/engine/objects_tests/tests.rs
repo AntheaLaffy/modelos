@@ -153,6 +153,21 @@ fn admission(request: u32, deadline: u64) -> Admission {
 }
 
 #[test]
+fn admission_checks_token_ids_before_model_preparation() {
+    let mut c = instance(Policy::Deadline, 2);
+    for prompt in [&[][..], &[100][..], &[u32::MAX][..], &[1; 17][..]] {
+        assert_eq!(c.admit(admission(1, 1), prompt), Err(Error::Invalid));
+    }
+    assert_eq!(c.admit(Admission { output: 0, ..admission(1, 1) }, &[1]), Err(Error::Invalid));
+    assert_eq!(c.accounting().admitted, 0);
+    // A wide declared vocabulary still cannot pass a negative i32 ABI token.
+    c.image.bounds.vocab = u32::MAX;
+    assert_eq!(c.admit(admission(1, 1), &[i32::MAX as u32 + 1]), Err(Error::Invalid));
+    c.admit(admission(1, 1), &[i32::MAX as u32]).unwrap();
+    assert_eq!(c.accounting().admitted, 1);
+}
+
+#[test]
 fn requests_complete_cancel_and_release_their_reservations() {
     let mut c = instance(Policy::Deadline, 1);
     let mut events = [None; TEST_ROWS];

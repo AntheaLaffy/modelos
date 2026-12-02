@@ -254,7 +254,7 @@ impl<'a> NativeWindowFrame<'a> {
         let base = cpu.as_mut_ptr();
         let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
         let inputs = NativeInputFrame::initialize_positioned(
-            layout.inputs, model, tokens, positions,
+            layout.inputs, tokens, positions,
             core::slice::from_raw_parts_mut(base.add(layout.input_host.offset as usize), layout.input_host.bytes as usize),
             host.sub(layout.input_host.offset, layout.input_host.bytes)?, device.sub(layout.input_device.offset, layout.input_device.bytes)?,
         )?;

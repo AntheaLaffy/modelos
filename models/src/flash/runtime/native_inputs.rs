@@ -128,25 +128,17 @@ impl<'a> NativeInputFrame<'a> {
     /// # Safety
     /// CPU and host alias this exact charged layout, with no earlier readers.
     /// The graph belongs to this Model; retain all mappings through the Step.
+    /// Tokens and row count are admitted by the Instance and Planner;
     /// `positions` supplies exactly one position per token.
     pub(super) unsafe fn initialize_positioned(
         layout: NativeInputLayout,
-        model: &Model<'_>,
         tokens: &[u32],
         positions: impl ExactSizeIterator<Item = u32> + Clone,
         cpu: &'a mut [u8],
         host: MappedRange<'a>,
         device: MappedRange<'a>,
     ) -> Result<Self> {
-        let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
-        if rows == 0
-            || rows > layout.capacity
-            || tokens
-                .iter()
-                .any(|&t| i32::try_from(t).is_err() || t >= model.image().description().vocab)
-        {
-            return Err(Error::Invalid);
-        }
+        let rows = tokens.len() as u32;
         let words = core::slice::from_raw_parts_mut(
             cpu.as_mut_ptr()
                 .add(layout.steps.offset as usize)

@@ -40,7 +40,6 @@ impl<'a> FlashSlot<'a> {
             sequences: core::array::from_fn(|_| {
                 Some(std::boxed::Box::leak(std::vec![0; MAX_PROMPT].into_boxed_slice()))
             }),
-            longest_prompt: MAX_PROMPT,
             request_capacity: MAX_REQUESTS,
             serial: 0,
             registry: modelos_core::image::modules::Registry { entries: &[], functions: &[] },
@@ -73,11 +72,11 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
     let w = work(1, 2);
     slot.reserve(w, &prompt, 16).unwrap();
     assert_eq!(slot.prompt(w).unwrap(), &prompt[..], "the retained copy");
-    // A prompt past the declared bound is refused.
-    let long = [1u32; MAX_PROMPT + 1];
-    assert!(slot.reserve(work(3, 4), &long, 16).is_err());
-    assert!(slot.reserve(work(5, 6), &[], 16).is_err());
-    assert!(slot.reserve(work(7, 8), &prompt, 0).is_err());
+    // A second admitted request owns a distinct retained token slice.
+    slot.reserve(work(3, 4), &[8, 9], 16).unwrap();
+    assert_eq!(slot.prompt(w).unwrap(), &prompt[..]);
+    assert_eq!(slot.prompt(work(3, 4)).unwrap(), &[8, 9]);
+    slot.release(work(3, 4)).unwrap();
     slot.release(w).unwrap();
     assert!(
         slot.prompt(w).is_err(),

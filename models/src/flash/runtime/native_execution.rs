@@ -365,9 +365,6 @@ pub(super) struct SavedBank {
     pub version: Version,
 }
 impl<'a> NativeExecutionFrame<'a> {
-    pub(super) fn sequence_capacity(&self) -> usize {
-        self.layout.sequence_capacity as usize
-    }
     /// One request table entry's context-sized sequence, distinct from every
     /// other entry, all device ports and the retained checkpoint keys.
     /// # Safety

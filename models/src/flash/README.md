@@ -154,3 +154,7 @@ a separate descriptor upload still becomes current only at its Step fence.
 Native row filling consumes the Planner's admitted input intervals and row budget.
 Input frames borrow their constructed storage geometry. Captured state reset
 resolves each VRAM range's staging source once before building its copy record.
+
+Request admission checks token IDs once, including the signed kernel ABI limit.
+Flash row preparation consumes the admitted sequence and frozen row interval
+without rescanning tokens or repeating prompt limits.

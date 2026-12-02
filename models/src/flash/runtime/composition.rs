@@ -431,7 +431,9 @@ impl<'a> Composition<'a> {
     /// # Safety
     /// Exclusive owner after all prior readers drain. Keep this frame pinned
     /// and these metadata buffers unchanged through the next Step's drainage,
-    /// including failure/cancel. The returned PLE output is a destination,
+    /// including failure/cancel. The Instance admitted the sequence and the
+    /// Planner selected these rows, including their known next token.
+    /// The returned PLE output is a destination,
     /// not initialized embedding data or a disk-completion receipt.
     pub unsafe fn prompt_inputs(
         &self,
@@ -442,16 +444,6 @@ impl<'a> Composition<'a> {
     ) -> Result<PromptInputs<'a>> {
         use super::super::{ple, qsa::PositionRows, vocabulary::write_mtp_records};
         let end = (u64::from(position) + u64::from(rows)) as usize;
-        if rows == 0 || rows > self.frame.layout.capacity || end >= sequence.len() {
-            return Err(Error::Invalid);
-        }
-        let vocab = model.image().description().vocab;
-        if sequence[position.saturating_sub(2) as usize..=end]
-            .iter()
-            .any(|&t| t >= vocab || t > i32::MAX as u32)
-        {
-            return Err(Error::Invalid);
-        }
         let g = model
             .prompt()
             .weights()
