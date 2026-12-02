@@ -26,7 +26,8 @@ fn geometry() -> Geometry {
 }
 
 fn weight(data: u64, native: u64, ne0: u32) -> Weight {
-    Weight { data, native, ne0, ne1: 1, kind: 24, reserved: 0 }
+    Weight { data, native, ne0, ne1: 1, kind: 24,
+        reserved: u32::from(data != 0) | (u32::from(native != 0) << 16) }
 }
 
 /// A whole weights part of the given version and flags with a distinct
@@ -53,9 +54,7 @@ fn part(version: u32, flags: u32) -> Vec<u8> {
     let state = base + body.len() as u32;
     body.extend_from_slice(&[0; size_of::<StateOperands>()]);
     body.extend_from_slice(&[0xab; 16]);
-    if version == 6 {
-        body.extend_from_slice(&[0; 8]);
-    }
+    body.extend_from_slice(&[0; 8]);
     let header = Header {
         magic: *b"MOSWGT01",
         version,
@@ -81,14 +80,14 @@ fn part(version: u32, flags: u32) -> Vec<u8> {
 
 #[test]
 fn a_damaged_header_or_geometry_is_refused_at_the_boundary() {
-    let good = part(3, 0);
+    let good = part(6, 0);
     assert!(parse(&good).is_ok());
     assert!(matches!(parse(&good[..size_of::<Header>() - 1]), Err(Error::Invalid)));
     assert!(matches!(parse(&good[..good.len() - 1]), Err(Error::Invalid)));
     let mut bad = good.clone();
     bad[0] ^= 1;
     assert!(matches!(parse(&bad), Err(Error::Invalid)));
-    for version in [0, 2, 7] {
+    for version in [0, 2, 3, 4, 5, 7] {
         assert!(matches!(parse(&part(version, 0)), Err(Error::Invalid)));
     }
     let mut bad = good.clone();
@@ -105,15 +104,15 @@ fn a_damaged_header_or_geometry_is_refused_at_the_boundary() {
 
 #[test]
 fn tables_read_back_by_layer_and_role_and_stop_at_their_declared_counts() {
-    let data = part(3, 0);
+    let data = part(6, 0);
     let w = parse(&data).unwrap();
     assert_eq!((w.roles(), w.globals(), w.sources(), w.blocks()), (ROLES, GLOBALS, 1, 2));
     // Layer-major: layer 1 role 2 is the sixth record.
-    assert_eq!(w.tensor(1, 2).unwrap().data, 0x105);
+    assert_eq!(w.tensor(1, 2).unwrap().ne0, 15);
     assert_eq!(w.tensor(0, 1).unwrap().ne0, 11);
     assert!(matches!(w.tensor(LAYERS, 0), Err(Error::Invalid)));
     assert!(matches!(w.tensor(0, ROLES), Err(Error::Invalid)));
-    assert_eq!(w.global(4).unwrap().data, 0x204);
+    assert_eq!(w.global(4).unwrap().ne0, 24);
     assert!(w.global(4).unwrap().has_native());
     assert!(matches!(w.global(GLOBALS), Err(Error::Invalid)));
     let source = w.source(0).unwrap();
@@ -126,7 +125,7 @@ fn tables_read_back_by_layer_and_role_and_stop_at_their_declared_counts() {
 
 #[test]
 fn a_table_that_runs_past_the_part_is_refused_when_read() {
-    let mut data = part(3, 0);
+    let mut data = part(6, 0);
     let at = 52; // tensor_at in the header
     let past = (data.len() as u32 - 8).to_le_bytes();
     data[at..at + 4].copy_from_slice(&past);
@@ -147,35 +146,26 @@ fn geometry_derives_its_channels_and_selection_capacity() {
 }
 
 #[test]
-fn drafter_options_and_the_rotary_table_follow_the_version_and_flags() {
-    assert!(parse(&part(3, 7)).unwrap().draft_options().is_none());
-    assert!(parse(&part(3, 0)).unwrap().rotary_table().is_none());
-    let v4_data = part(4, 1);
-    let v4 = parse(&v4_data).unwrap();
-    let options = v4.draft_options().unwrap();
-    assert!(options.hidden_per_stream && !options.rotate_cache);
-    assert!(v4.rotary_table().is_none());
-    assert!(parse(&part(5, 0)).unwrap().draft_options().is_none());
-    let v5_data = part(5, 6);
-    let v5 = parse(&v5_data).unwrap();
-    assert!(!v5.draft_options().unwrap().hidden_per_stream);
-    assert!(v5.draft_options().unwrap().rotate_cache);
-    assert_eq!(v5.rotary_table().unwrap(), &[0xab; 16]);
-    assert!(!v5.is_relative());
-    let v6_data = part(6, 8);
-    let v6 = parse(&v6_data).unwrap();
-    assert!(v6.is_relative());
-    assert_eq!(v6.rotary_table().unwrap(), &[0xab; 16]);
+fn drafter_options_and_the_rotary_table_follow_the_flags() {
+    assert!(parse(&part(6, 0)).unwrap().draft_options().is_none());
     assert!(parse(&part(6, 0)).unwrap().rotary_table().is_none());
+    let data = part(6, 13);
+    let w = parse(&data).unwrap();
+    let options = w.draft_options().unwrap();
+    assert!(options.hidden_per_stream && !options.rotate_cache);
+    assert_eq!(w.rotary_table().unwrap(), &[0xab; 16]);
+    let data = part(6, 6);
+    let options = parse(&data).unwrap().draft_options().unwrap();
+    assert!(!options.hidden_per_stream && options.rotate_cache);
 }
 
 #[test]
 fn the_head_globals_sit_after_the_four_main_ones_or_after_the_drafter_block() {
     use crate::flash::native_head::Tensor;
-    let plain = part(3, 0);
+    let plain = part(6, 0);
     // Five globals cannot hold the three head views after four main ones.
     assert!(matches!(parse(&plain).unwrap().head_global(Tensor::Full), Err(Error::Invalid)));
-    let drafter = part(4, 0);
+    let drafter = part(6, 4);
     assert!(matches!(parse(&drafter).unwrap().head_global(Tensor::Full), Err(Error::Invalid)));
     // Only the first drafter global fits among five.
     assert_eq!(parse(&drafter).unwrap().draft_global(0).unwrap(), 4);

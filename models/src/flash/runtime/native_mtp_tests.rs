@@ -36,6 +36,9 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let mut model = Model::parse(&data).unwrap();
             model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
+            let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
+            let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
+            unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
             let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
             let composition = CompositionLayout::new(&model, &graph, 80, 512).unwrap();
             for (capacity, position) in [(64, 0), (64, 63), (8192, 4096)] {

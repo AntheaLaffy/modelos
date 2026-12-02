@@ -20,7 +20,7 @@ fn full(mapping: &Mapping) -> MappedRange<'_> { MappedRange::new(mapping, 0, map
 fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
         let mut data = super::super::tests::physical_parts_from(
-            "/local-nvme/model-disks/item9-flash-agent-8k-20261123/flash-parts.raw").unwrap();
+            "/workspaces/modelos/cache/flash-wire6-captured/flash-parts.raw").unwrap();
         let origin = catalogue::attach(&mut data);
         let graphs = u32::from_le_bytes(data[origin+80..origin+84].try_into().unwrap()) as usize;
         // Regenerate only the new declaration from the retained capture recipe;

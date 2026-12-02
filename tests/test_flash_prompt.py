@@ -4,6 +4,10 @@ import json,struct,subprocess,tempfile,unittest
 from unittest.mock import patch
 from models.flash.prompt import encode,HEADER,NATIVE_HEADER
 from models.flash.weights import encode as encode_weights,draft_weights,DRAFT,GEOMETRY,ROLES,GLOBALS,BINDING_HEADER
+
+def unbound(state):
+    return dict(state, ple_conv=0, rotary=dict(state['rotary'], mrope=0, cos=0, sin=0))
+
 def rotary_data(width):
     return dict(theta_scale=0x3f1a1b1c,freq_scale=0x3f800000,corr_low=0,corr_high=0,
                 ext_factor=0,attn_factor=0x3f800000,max_pos=width*256,
@@ -19,14 +23,17 @@ def weight_data(layers,width):
     tensors[0][0]=(0x2000,0,width,1,0)
     return encode_weights(tensors,[(0x1000,0,width,512,0)]*len(GLOBALS),
         [(0,1,bytes(range(16)))],geometry,eps=1e-6,rope_base=1e6,
-        ple_scale=0x3d000000,attn_scale=0x3d3504f3,blocks=[(0,1,4),(12,256,144)],execution=state_data(width))
+        ple_scale=0x3d000000,attn_scale=0x3d3504f3,blocks=[(0,1,4),(12,256,144)],execution=state_data(width),aliases=[(1,1<<32)])
 
 class Prompt(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();cls.root=Path(cls.temp.name)
-        subprocess.run(['cargo','build','--manifest-path','models/Cargo.toml','--example','flash-image-decoder'],check=True)
-        cls.decoder=Path('/workspaces/core/mtp-build/cargo/debug/examples/flash-image-decoder')
+        build=subprocess.run(['cargo','build','--manifest-path','models/Cargo.toml','--example','flash-image-decoder',
+                              '--message-format=json'],check=True,capture_output=True,text=True)
+        cls.decoder=next(Path(row['executable']) for line in build.stdout.splitlines()
+                         if (row:=json.loads(line)).get('target',{}).get('name')=='flash-image-decoder'
+                         and row.get('executable'))
     @classmethod
     def tearDownClass(cls):cls.temp.cleanup()
     def data(self,chunk=128,extra=False,native_mmvq=None):
@@ -47,9 +54,9 @@ class Prompt(unittest.TestCase):
             self.assertEqual((out['chunk'],out['modules'],out['kernels']),(chunk,3 if extra else 2,6 if extra else 5))
             self.assertEqual(out['names'][:3],['base',None,'mmq'])
             self.assertEqual((out['layers'],out['hidden']),(3 if extra else 2,width))
-            self.assertEqual(out['first_tensor'],0x2000);self.assertEqual(out['global_columns'],512)
+            self.assertEqual(out['first_tensor'],0);self.assertEqual(out['global_columns'],512)
             self.assertEqual(out['source'],bytes(range(16)).hex())
-            self.assertEqual(out['state'],state_data(width))
+            self.assertEqual(out['state'],unbound(state_data(width)))
             self.assertIsNone(out['draft'])
             modules=[b'original-module-one',b'original-module-two']+([b'original-module-three'] if extra else [])
             self.assertEqual(out['module_bytes'],list(map(len,modules)))
@@ -80,14 +87,14 @@ class Prompt(unittest.TestCase):
             weights=encode_weights([[(0x2000,0,n,1,0)]+[None]*(len(ROLES)-1)],
                 [(0x1000,0,n,512,0)]*len(GLOBALS)+tensors,[],geometry,
                 eps=1e-6,rope_base=1e6,ple_scale=0x3d000000,attn_scale=0x3d3504f3,
-                blocks=[(8,32,34)],execution=state_data(n),draft_flags=flags)
+                blocks=[(8,32,34)],execution=state_data(n),draft_flags=flags,aliases=[(1,1<<32)])
             def prompt(w):
                 return encode([b'original-a',b'original-b'],[(0,'mmq'),(0,'fixup'),(0,'quantize')],
                     [(8,0,64,128,256,1,16384,0,0,1)],[(2,2)],nv_module=0,nv_asm=1,
                     chunk=2949,parallel=False,weights=w)
             out=self.decode(prompt(weights))['draft']
             self.assertEqual((out['hidden_per_stream'],out['rotate_cache']),(hidden,rotate))
-            self.assertEqual(out['tensors'],[list(t) for t in tensors])
+            self.assertEqual(out['tensors'],[[0,0,*t[2:]] for t in tensors])
             head=BINDING_HEADER.unpack_from(weights)
             # A wrong original tensor type or projection extent cannot be admitted.
             for offset in (head[12]+4*32+24,head[12]+5*32+16):
@@ -101,7 +108,7 @@ class Prompt(unittest.TestCase):
         # file reader supplies an index; no tensor arithmetic/GPU is emulated.
         root=self.root/'state-weights';root.mkdir(exist_ok=True)
         raw=root/'raw.bin';raw.write_bytes(bytes(4096))
-        manifest=dict(raw=str(raw),banks=[dict(allocation=1,aliases=[dict(va=0x100000)])],
+        manifest=dict(raw=str(raw),banks=[dict(allocation=1,backing_bytes=1<<24,aliases=[dict(va=0x100000)])],
             spans=[dict(allocation=1,kind='pack',logical=1<<30,bytes=65536,offset=0)])
         catalogue=root/'catalog.json'
         for n,s,hv,offset in ((32,8,4,1024),(64,16,8,8192)):
@@ -145,8 +152,8 @@ class Prompt(unittest.TestCase):
                     [(42,0,64,128,256,1,16384,0,0,1)],[(2,2)],
                     nv_module=0,nv_asm=1,chunk=128,parallel=False,weights=binding)
                 actual=self.decode(prompt)['state']
-                self.assertEqual(actual,dict(rotary=rotary_data(n),gdn_conv_offset=offset,ple_conv=0x100000+5*4096))
-                self.assertEqual(bound['execution'],actual)
+                self.assertEqual(actual,unbound(bound['execution']))
+                self.assertEqual(bound['execution'],dict(rotary=rotary_data(n),gdn_conv_offset=offset,ple_conv=0x100000+5*4096))
                 self.assertEqual(execution,dict(rotary=rotary_data(n)),'caller metadata stays unchanged')
             # Native producer takes no captured execution/rotary addresses.
             binding,bound=prepare(native=True)
@@ -155,19 +162,13 @@ class Prompt(unittest.TestCase):
                 chunk=128,parallel=False,weights=binding)
             out=self.decode(prompt)
             self.assertEqual(out['rotary_table_bytes'],19*(geometry['rope_dims']//2)*4*2)
-            self.assertEqual(out['state'],bound['execution'])
+            self.assertEqual(out['state'],unbound(bound['execution']))
             self.assertEqual(tuple(out['state']['rotary'][k] for k in ('max_pos','mrope','cos','sin')),(19,0,0,0))
             self.assertEqual(execution,dict(rotary=rotary_data(n)))
             # Offsets, including offset zero, retain availability but expose
             # no device address before the actual Tensor mapping bind.
-            declared=weights.declaration(binding,[(0x100000,65536)])
-            self.assertEqual(weights.BINDING_HEADER.unpack_from(declared)[1],6)
-            relative_prompt=encode([b'original-a',b'original-b'],[(0,'mmq'),(0,'fixup'),(0,'quantize')],
-                [(8,0,64,128,256,1,16384,0,0,1)],[(2,2)],nv_module=0,nv_asm=1,
-                chunk=128,parallel=False,weights=declared)
-            relative=self.decode(relative_prompt)
-            self.assertEqual(relative['state']['ple_conv'],0)
-            self.assertEqual(relative['rotary_table_bytes'],out['rotary_table_bytes'])
+            self.assertEqual(weights.BINDING_HEADER.unpack_from(binding)[1],6)
+            self.assertEqual(out['state']['ple_conv'],0)
             for kind,bits,conv_bytes in ((4,0,conv_bytes),(2,0,conv_bytes*2),(0,1,conv_bytes),(5,0,conv_bytes-2)):
                 with self.subTest(kind=kind,bits=bits,bytes=conv_bytes):
                     with self.assertRaisesRegex(ValueError,'original F16 dense pool'):
@@ -289,14 +290,14 @@ class Prompt(unittest.TestCase):
                 binding=encode_weights([[(0x2000,0,32,1,0)]+[None]*(len(ROLES)-1)],
                     globals_,[],geometry,eps=1e-6,rope_base=1e6,ple_scale=0x3d000000,attn_scale=0x3d3504f3,
                     blocks=[(8,32,34)],execution=dict(rotary=rotary,gdn_conv_offset=1024,ple_conv=0x600000),
-                    draft_flags=flags,rotary_table=payload)
+                    draft_flags=flags,rotary_table=payload,aliases=[(1,1<<32)])
                 def prompt(w):
                     return encode([b'original-a',b'original-b'],[(0,'mmq'),(0,'fixup'),(0,'quantize')],
                         [(8,0,64,128,256,1,16384,0,0,1)],[(2,2)],nv_module=0,nv_asm=1,
                         chunk=128,parallel=False,weights=w)
                 out=self.decode(prompt(binding))
                 self.assertEqual(out['rotary_table_bytes'],len(payload))
-                self.assertEqual(out['state']['rotary'],rotary)
+                self.assertEqual(out['state']['rotary'],unbound(dict(rotary=rotary))['rotary'])
                 self.assertEqual(out['draft'] is None,flags is None)
                 if flags is not None:
                     self.assertEqual((out['draft']['hidden_per_stream'],out['draft']['rotate_cache']),
@@ -323,5 +324,5 @@ class Prompt(unittest.TestCase):
             (weight_at+weights[10]+len(GEOMETRY)*4,0x7f800001),(weight_at+weights[11]+28,1)]:
             with self.subTest(at=at):
                 broken=bytearray(data);struct.pack_into('<I',broken,at,value);self.decode(broken,2)
-        for version in (1,2,3,4):
+        for version in (1,2,3,4,5):
             broken=bytearray(data);struct.pack_into('<I',broken,8,version);self.decode(broken,2)

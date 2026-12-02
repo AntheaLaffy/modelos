@@ -357,9 +357,8 @@ def from_weights(data, pooled, block):
     geometry_at = struct.unpack_from('<I', data, 48)[0]
     geometry = dict(zip((field for field, _ in GEOMETRY),
                         struct.unpack_from('<20I', data, geometry_at)))
-    version = struct.unpack_from('<I', data, 8)[0]
     globals_count, flags = struct.unpack_from('<I8xI', data, 32)
-    has_draft = version == 4 or version >= 5 and flags & 4
+    has_draft = flags & 4
     head_role = 14 if has_draft else 4
     globals_at = struct.unpack_from('<I', data, 56)[0]
     head = (struct.unpack_from('<I', data, globals_at + head_role * 32 + 20)[0], head_role) if globals_count >= head_role + 3 else None

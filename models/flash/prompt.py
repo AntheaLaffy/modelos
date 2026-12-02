@@ -20,7 +20,7 @@ def encode(modules, entries, mmq, quantize, *, nv_module, nv_asm, chunk, paralle
     for kind, columns, outputs, warp_rows in native:
         if not 1 <= columns <= 8 or outputs <= 0 or warp_rows not in (0,1,2,4):
             raise ValueError('Invalid original native MMVQ row')
-    ma = HEADER.size + (NATIVE_HEADER.size if native_mmvq is not None else 0)
+    ma = HEADER.size + NATIVE_HEADER.size
     ea = ma + len(modules)*MODULE.size
     qa = ea + len(entries)*ENTRY.size
     za = qa + len(mmq)*MMQ.size
@@ -50,10 +50,10 @@ def encode(modules, entries, mmq, quantize, *, nv_module, nv_asm, chunk, paralle
         cursor += len(blobs[-1])
     if nv_module == nv_asm or not all(0 <= i < len(modules) for i in (nv_module,nv_asm)):
         raise ValueError('Invalid NVIDIA prompt module ownership')
-    header = HEADER.pack(b'MOSPRM01',6 if native_mmvq is not None else 5,ma,cursor,len(modules),len(entries),
+    header = HEADER.pack(b'MOSPRM01',6,ma,cursor,len(modules),len(entries),
         len(mmq),len(quantize),ma,ea,qa,za,na,pa,nv_module,nv_asm,chunk,int(parallel),weight_at,len(weights))
-    if native_mmvq is not None:
-        header += NATIVE_HEADER.pack(len(native),native_at,native_mmvq['device_class'],0)
+    header += NATIVE_HEADER.pack(len(native),native_at,
+                                 native_mmvq['device_class'] if native_mmvq is not None else 0,0)
     return (header+b''.join(rows)+b''.join(erows)+b''.join(MMQ.pack(*r) for r in mmq)+
             b''.join(QUANTIZE.pack(*r) for r in quantize)+
             b''.join(NATIVE_MMVQ.pack(*r) for r in native)+names+weights+b''.join(blobs))

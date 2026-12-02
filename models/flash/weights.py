@@ -3,9 +3,9 @@
 Strata keeps two forms of a dense tensor. Its pack (pack/index.txt in the
 model disk) places float and BF16 tensors in one pool loaded from dense.bin;
 quantized ones keep their GGUF blocks (WeightRef::native_data), uploaded
-verbatim. Native Images declare compact banks of original source extents
-and typed alias/offset references. The retained captured path instead maps
-the data manifest's bytes to its original allocations and GPU addresses.
+verbatim. Native Images declare compact banks of original source extents;
+captured inputs retain their original allocation layout. Both producers
+encode typed alias/offset references for the activation's actual Mappings.
 Layer count, roles present per layer, shapes and types all come from the
 model; the roles the prompt path reads are listed once, in ROLES.
 """
@@ -338,7 +338,7 @@ def draft_experts(objects, place, arguments):
     return place.logical(source['logical'], source['bytes']), 0, source['bytes'], 1, 24
 
 
-def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft_profile=None, native_rotary=False, native_bindings=False, payload=None):
+def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft_profile=None, native_rotary=False, payload=None):
     pack = Ext4(pack_disk)
     rows = {}
     for line in (() if manifest is None else pack.lookup('pack/index.txt').decode().splitlines()):
@@ -452,9 +452,10 @@ def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft
     binding=encode(table,globals_,sources,geometry,
         execution=execution,eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
         ple_scale=scale,attn_scale=attn,blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())],
-        draft_flags=draft_flags, heads=heads, draft_rest=rest,rotary_table=rotary_table,references=direct)
-    if native_bindings and not direct:
-        binding=declaration(binding,[(a['va'],b['backing_bytes']) for b in manifest['banks'] for a in b['aliases']])
+        draft_flags=draft_flags, heads=heads, draft_rest=rest,rotary_table=rotary_table,
+        aliases=[] if direct else [(a['va'],b['backing_bytes'])
+            for b in manifest['banks'] if b['allocation'] not in manifest.get('excluded_expert_allocations',())
+            for a in b['aliases']])
     present=sum(w is not None for row in table for w in row)
     all_globals = globals_ + (heads or []) + (rest or [])
     report=dict(layers=layers,roles=len(ROLES),tensors=present+sum(w is not None for w in all_globals),
@@ -484,7 +485,7 @@ BINDING_ROTARY = struct.Struct('<8I3Q')
 BINDING_GEOMETRY = struct.Struct('<'+'I'*len(GEOMETRY)+'ffII')
 
 def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks, execution,
-           draft_flags=None, heads=None, draft_rest=None, rotary_table=None, references=False):
+           draft_flags=None, heads=None, draft_rest=None, rotary_table=None, aliases=()):
     """Original tensor views and scalar bits, independent of kernel compilation."""
     if (not table or len(globals_) != len(GLOBALS)+(len(DRAFT) if draft_flags is not None else 0)
         or not blocks or (draft_flags is not None and draft_flags & ~3)):
@@ -510,12 +511,15 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
     empty=(0,0,0,0,0)
     def reference(value):
         if not value:return 0,0
-        if not isinstance(value,Reference) or not 0<=value.alias<0xffff or value.offset<0:
+        if not isinstance(value,Reference):
+            matches=[Reference(i,value-base) for i,(base,size) in enumerate(aliases) if base<=value<base+size]
+            if len(matches)!=1:raise ValueError('Immutable weight has no unique Tensor view')
+            value=matches[0]
+        if not 0<=value.alias<0xffff or value.offset<0:
             raise ValueError('Expected typed immutable Tensor reference')
         return value.offset,value.alias+1
     def weight(w):
         data,native,ne0,ne1,kind=w or empty
-        if not references:return BINDING_WEIGHT.pack(data,native,ne0,ne1,kind,0)
         data,dt=reference(data);native,nt=reference(native)
         return BINDING_WEIGHT.pack(data,native,ne0,ne1,kind,dt|(nt<<16))
     blob=(BINDING_GEOMETRY.pack(*(geometry[field] for field,_ in GEOMETRY),eps,rope_base,ple_scale,attn_scale)+
@@ -527,7 +531,7 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
     ra=BINDING_HEADER.size+len(blob)
     rotary=execution['rotary']
     views=[rotary[k] for k in ('mrope','cos','sin')]+[execution['ple_conv']]
-    values,tags=zip(*(reference(v) for v in views)) if references else (views,[])
+    values,tags=zip(*(reference(v) for v in views))
     blob+=BINDING_ROTARY.pack(*(rotary[k] for k in ROTARY_FIELDS),0,
                              *values[:3])
     blob+=struct.pack('<QQ',execution['gdn_conv_offset'],values[3])
@@ -536,46 +540,8 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
         if len(rotary_table)!=expected or any(rotary[k] for k in ('cos','sin','mrope')):
             raise ValueError('Native rotary table differs from its declared text geometry')
         blob+=rotary_table
-    version=5 if rotary_table is not None else (4 if draft_flags is not None else 3)
-    flags=(draft_flags or 0) | (4 if version==5 and draft_flags is not None else 0)
-    if references:
-        blob+=struct.pack('<4H',*tags)
-        flags|=(4 if draft_flags is not None else 0)|(8 if rotary_table is not None else 0)
-        version=6
-    return BINDING_HEADER.pack(b'MOSWGT01',version,
+    blob+=struct.pack('<4H',*tags)
+    flags=(draft_flags or 0)|(4 if draft_flags is not None else 0)|(8 if rotary_table is not None else 0)
+    return BINDING_HEADER.pack(b'MOSWGT01',6,
         BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
         len(table),len(ROLES),len(globals_),len(sources),len(blocks),flags,ga,ta,wa,sa,ba,ra)+blob
-
-
-def declaration(binding, aliases):
-    """Encode typed alias indices/byte offsets instead of retained source VAs.
-
-    The existing producer may hand in old immutable views; actual GPU addresses
-    belong only to the later residency binding, never to these offset fields.
-    """
-    h=list(BINDING_HEADER.unpack_from(binding))
-    if h[1] not in (3,4,5):raise ValueError('Expected original weight declaration')
-    def reference(address):
-        if address==0:return 0,0
-        matches=[(i+1,address-base) for i,(base,size) in enumerate(aliases) if base<=address<base+size]
-        if len(matches)!=1:raise ValueError('Immutable weight has no unique Tensor view')
-        tag,offset=matches[0]
-        if tag>0xffff:raise ValueError('Tensor alias index exceeds reference field')
-        return tag,offset
-    result=bytearray(binding)
-    for at,count in ((h[11],h[4]*h[5]),(h[12],h[6])):
-        for i in range(count):
-            row=list(BINDING_WEIGHT.unpack_from(binding,at+i*BINDING_WEIGHT.size))
-            data,row[0]=reference(row[0]);native,row[1]=reference(row[1])
-            row[5]=data|(native<<16)
-            BINDING_WEIGHT.pack_into(result,at+i*BINDING_WEIGHT.size,*row)
-    tags=[]
-    for offset in (32,40,48,64):
-        address,=struct.unpack_from('<Q',binding,h[15]+offset)
-        tag,value=reference(address);tags.append(tag)
-        struct.pack_into('<Q',result,h[15]+offset,value)
-    result+=struct.pack('<4H',*tags)
-    h[9]=(h[9]|4 if h[1]==4 else h[9])|(8 if h[1]==5 else 0)
-    h[1]=6;h[3]=len(result)
-    BINDING_HEADER.pack_into(result,0,*h)
-    return bytes(result)

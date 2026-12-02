@@ -467,7 +467,6 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
             let directory = Directory::parse(&input).unwrap();
             let parsed = flash::Model::parse(&input).unwrap();
             assert_eq!(parsed.image().graphs.count(), 0);
-            assert!(parsed.prompt().weights().is_relative());
             let state = flash::state::allocation::StateLayout::for_model(&parsed).unwrap();
             let mut owner = activation_owner::Owner::new();
             let mut tensors = Vec::new();
@@ -537,7 +536,7 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                     )
                 };
                 initialize().unwrap();
-                assert_eq!(initialize(), Err(modelos_core::Error::State));
+                assert_eq!(initialize(), Ok(()));
                 // The actual activation callback clears the typed tensor and metadata views.
                 // No resource Object or MMU mapping has been retired between cycles.
                 unsafe { model.retire() };

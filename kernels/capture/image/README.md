@@ -37,12 +37,15 @@ Publish those cold inputs with `modelos capture parts --weights PACK
 --initializer INITIALIZER --output DIRECTORY`. Omit `--programs` for a native
 graph; retained captured Images can still supply their opaque Program payload.
 `rebuild.json` retains the captured recipe used by the replay host fixtures.
-Those fixtures prefer retained raw parts at
-`{model_disks}/item9-flash-agent-8k-20261123/flash-parts.raw` and their original
-`{jobs}/item9-flash-agent-8k-20261123/cold-rebuild.json` receipt when present.
-They read the parts disk's kind8 subrange, independently of a replacement native
-initializer in the canonical build. `MODELOS_FLASH_PARTS` still overrides the
-replay input.
+Replay fixtures read `{cache}/flash-wire6-captured/flash-parts.raw` and its
+`rebuild.json`, regenerated from that recipe through the current producers.
+Both captured and composed inputs contain v6 weight declarations (Tensor tags
+and byte offsets) and a v6 prompt with its explicit native header, including
+an empty native table when unused. No runtime reader accepts older formats.
+The archived parts and receipts remain at
+`{model_disks}/item9-flash-agent-8k-20261123/` and
+`{jobs}/item9-flash-agent-8k-20261123/`; they are no longer fixture inputs.
+`MODELOS_FLASH_PARTS` overrides the replay input.
 
 Entry-library provenance records original paths/module IDs and launch ABI. It
 compares original bytes and decoded entry referents directly; no input, output

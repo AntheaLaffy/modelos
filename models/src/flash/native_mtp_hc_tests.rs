@@ -101,6 +101,9 @@ fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
             let data = flash::runtime::tests::physical_parts().unwrap();
             let mut model = Model::parse(&data).unwrap();
             model.prompt = flash::Prompt::parse(catalogue::load()).unwrap();
+            let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
+            let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
+            unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
             let mut owner = Owner::new();
             let pool = dense_pool(&model, &mut owner);
             let arena = owner.map(0xb800000000, 2 << 20);

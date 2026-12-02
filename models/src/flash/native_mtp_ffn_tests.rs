@@ -228,7 +228,11 @@ const SEGMENTS: u32 = (1 << segment::SHARED)
 fn mtp_ffn_graph_connects_original_router_shared_and_resident_s2_calls() {
     std::thread::Builder::new().stack_size(16<<20).spawn(||{
         let data=flash::runtime::tests::physical_parts().unwrap();let mut model=Model::parse(&data).unwrap();
-        model.prompt=flash::Prompt::parse(catalogue::load()).unwrap();let mut owner=Owner::new();let weights=assets(&model,&mut owner);
+        model.prompt=flash::Prompt::parse(catalogue::load()).unwrap();
+        let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
+        let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
+        unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
+        let mut owner=Owner::new();let weights=assets(&model,&mut owner);
         let mixed=owner.map(0xb800000000,2560*4);let mut bytes=std::vec![0;GRAPH_BYTES];let n=draft_ffn(&model,&mut bytes).unwrap();
         let graph=Graph::parse(&bytes[..n]).unwrap();let mut offsets=[0;MAX_BUFFERS];let size=graph.layout(1,&mut offsets).unwrap();
         let arena=owner.map(0xb900000000,size);let mut maps:Vec<_>=weights.iter().collect();maps.extend([&mixed,&arena]);

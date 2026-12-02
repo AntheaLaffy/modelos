@@ -1,0 +1,74 @@
+{
+  "synchronized_base_commit": "1de472ddc",
+  "format": {
+    "weights": 6,
+    "prompt": 6,
+    "prompt_header_bytes": 112,
+    "operand_encoding": "Tensor alias tags and byte offsets"
+  },
+  "capture": {
+    "parts": "/workspaces/modelos/cache/flash-wire6-captured/flash-parts.raw",
+    "receipt": "/workspaces/modelos/cache/flash-wire6-captured/rebuild.json",
+    "parts_bytes": 788699136,
+    "previous_weights_version": 4,
+    "globals": 37,
+    "aliases": 374,
+    "templates": 12,
+    "nonempty_weight_operands_compared": 1110,
+    "state_operands_compared": 4
+  },
+  "composition": {
+    "parts": "/local-nvme/model-disks/flash-parts.raw",
+    "already_used_v6": true
+  },
+  "archived_parts_and_raw_inputs_retained": true,
+  "host_validation": {
+    "compilation_status": {
+      "os": 0,
+      "os_kernel": 0,
+      "models": 0,
+      "models_kernel": 0,
+      "x86_64_unknown_none_role": 0
+    },
+    "flash": {
+      "passed": 119,
+      "failed": 3,
+      "remaining_failure_baseline_commit": "e9cf47aa1",
+      "same_baseline_failures": [
+        "flash::mmq::tests::dense_projection_accepts_stream_rows_and_original_kernel_abis",
+        "flash::prompt::capacity_tests::native_row_storage_keeps_the_logical_prompt_budget",
+        "flash::walk::round_tests::the_runtime_swap_records_use_the_current_residency_and_keep_their_rounds"
+      ],
+      "full_run_base_commit": "e4aefa88d"
+    },
+    "prompt_producer": {
+      "test_methods": 8,
+      "failure_records": 15,
+      "baseline_failure_records": 15
+    },
+    "head_producer": {
+      "passed": 2,
+      "failed": 0
+    },
+    "binding_lifecycle": {
+      "passed": 1,
+      "failed": 0,
+      "fixture_update": "Retain both metadata initialization calls and expect the existing successful result, then exercise retirement and rebinding of the same backing twice."
+    },
+    "device_execution": false,
+    "row_input_synchronization": {
+      "base_commit": "1de472ddc",
+      "os_sources_unchanged_from_four_way_build": true,
+      "models_compile_status": 0,
+      "models_kernel_compile_status": 0,
+      "role_compile_status": 0,
+      "focused_passed": 32,
+      "focused_failed": 0
+    }
+  },
+  "production_lines_removed": {
+    "rust": 47,
+    "python": 35,
+    "excludes_tests": true
+  }
+}

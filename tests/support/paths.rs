@@ -11,7 +11,7 @@
 // this file with `include!`, which cannot carry inner doc comments.
 use std::{
     collections::BTreeMap,
-    eprintln, format, fs, panic,
+    format, fs, panic,
     path::{Path, PathBuf},
     string::{String, ToString},
     sync::LazyLock,
@@ -93,22 +93,11 @@ pub fn native_image(model: &str) -> PathBuf {
         .join("image.bin")
 }
 
-/// Replay fixtures use the retained raw parts when the native build replaces
-/// the installed disk. An explicit `MODELOS_FLASH_PARTS` still selects its input.
+/// Replay fixtures use the captured input rebuilt with the current schema.
+/// An explicit `MODELOS_FLASH_PARTS` still selects its input.
 pub fn flash_parts() -> PathBuf {
-    match std::env::var_os("MODELOS_FLASH_PARTS") {
-        Some(value) => PathBuf::from(value),
-        None => {
-            let saved = root("model_disks").join("item9-flash-agent-8k-20261123/flash-parts.raw");
-            let path = if saved.is_file() {
-                saved
-            } else {
-                root("model_disks").join("flash-parts.raw")
-            };
-            eprintln!("MODELOS_FLASH_PARTS unset; reading {}", path.display());
-            path
-        }
-    }
+    std::env::var_os("MODELOS_FLASH_PARTS").map(PathBuf::from)
+        .unwrap_or_else(|| root("cache").join("flash-wire6-captured/flash-parts.raw"))
 }
 
 /// `path` as a string, asserting it exists: a test that needs an asset names

@@ -58,7 +58,7 @@ pub struct PromptMmq {
     pub fixup: u32,
 }
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct NativeHeader {
     count: u32,
     offset: u32,
@@ -85,18 +85,14 @@ impl<'a> Prompt<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let h: Header = read(data, 0)?;
         if h.magic != *b"MOSPRM01"
-            || !matches!((h.version, h.header), (5, 96) | (6, 112))
+            || (h.version, h.header) != (6, 112)
             || h.bytes != data.len() as u64
             || h.weights > u64::from(h.payload)
             || h.payload as usize > data.len()
         {
             return Err(Error::Invalid);
         }
-        let native = if h.version == 6 {
-            read(data, size_of::<Header>() as u64)?
-        } else {
-            NativeHeader::default()
-        };
+        let native: NativeHeader = read(data, size_of::<Header>() as u64)?;
         let p = Prompt {
             data,
             header: h,

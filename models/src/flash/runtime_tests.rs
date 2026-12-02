@@ -193,6 +193,29 @@ mod architecture;
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;
 
+/// Real host MMU mappings for the selected declaration's Tensor aliases.
+pub(crate) fn mapped_aliases(aliases: impl IntoIterator<Item = (u64, u64)>)
+    -> (std::boxed::Box<support::Owner>, std::vec::Vec<Mapping>)
+{
+    let aliases: std::vec::Vec<_> = aliases.into_iter().collect();
+    std::thread::Builder::new().stack_size(32 << 20).spawn(move || {
+        let mut owner = std::boxed::Box::new(support::Owner::new());
+        let maps = aliases.into_iter().enumerate().map(|(i, (va, bytes))| {
+            owner.map(if va == 0 { 0x200000000000 + i as u64 * 0x1000000000 } else { va }, bytes)
+        }).collect();
+        (owner, maps)
+    }).unwrap().join().unwrap()
+}
+pub(crate) fn mapped_weights(model: &Model<'_>)
+    -> (std::boxed::Box<support::Owner>, std::vec::Vec<Mapping>)
+{
+    let source = &model.image().tensors;
+    mapped_aliases((0..source.maps()).map(|i| {
+        let alias = source.alias(i).unwrap();
+        (alias.va, source.bank(alias.bank).unwrap().bytes)
+    }))
+}
+
 // Use the production charged frame and Version for publication-facing tests.
 fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut FlashSlot<'_>)) {
     use modelos_core::{

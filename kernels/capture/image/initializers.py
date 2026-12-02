@@ -210,7 +210,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         with (raw.open('wb') if direct else nullcontext()) as payload:
             weight_data,weight_report=prefill_weights(
                 m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),None if direct else m,execution=state_report['execution'],
-                arguments=arguments,draft_profile=draft_profile,native_rotary=native_rotary,native_bindings=native_rotary,payload=payload)
+                arguments=arguments,draft_profile=draft_profile,native_rotary=native_rotary,payload=payload)
         prefill_source,prefill_lines,prefill_report=prefill_modules(
             config['prefill_executable'],header.parent,expert_types,config.get('prefill_gemm_modules',()),
             chunk=prompt_chunk(arguments,graphs),weights=weight_data,

@@ -4,22 +4,19 @@ import struct,tempfile
 from kernels.capture.image.flash_descriptor import encode as directory,CONTEXT_FIELDS
 
 def captured_build():
-    """Receipt of the retained replay input, independently of the native build."""
+    """Receipt of the capture rebuilt with the current schema."""
     import json
     from tools.paths import paths
-    saved=paths['jobs']/'item9-flash-agent-8k-20261123/cold-rebuild.json'
-    return json.loads((saved if saved.is_file() else paths['build']/'capture/flash-8k/rebuild.json').read_text())
+    return json.loads((paths['cache']/'flash-wire6-captured/rebuild.json').read_text())
 
 
 def captured_initializer():
-    """The raw recording's kind8 subrange; never the new native initializer."""
+    """The rebuilt capture's kind8 subrange, independent of the native initializer."""
     import os
     from contextlib import contextmanager
     from tools.paths import paths
     from kernels.capture.image.flash_parts import HEADER
-    saved=paths['model_disks']/'item9-flash-agent-8k-20261123/flash-parts.raw'
-    path=Path(os.environ['MODELOS_FLASH_PARTS']) if 'MODELOS_FLASH_PARTS' in os.environ else (
-        saved if saved.is_file() else paths['model_disks']/'flash-parts.raw')
+    path=Path(os.environ.get('MODELOS_FLASH_PARTS',paths['cache']/'flash-wire6-captured/flash-parts.raw'))
     @contextmanager
     def opened():
         with path.open('rb') as stream:

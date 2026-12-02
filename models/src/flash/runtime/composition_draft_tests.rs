@@ -38,6 +38,9 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
         .spawn(|| {
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let model = Model::parse(&data).unwrap();
+            let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
+            let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
+            unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
             let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
             let layout = CompositionLayout::new(&model, &graph, 170, 512).unwrap();
             let allocation =

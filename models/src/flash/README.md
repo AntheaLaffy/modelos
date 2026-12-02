@@ -280,3 +280,9 @@ original kernel specializations; their prefix offsets are derived, not key field
 COPY source offsets, tokens, positions and worker flags stay in binding data.
 Appending a template preserves each slot's prepared prefix and copies only the new
 suffix. Reclaiming the full arena clears those prefixes.
+
+Flash weight and prompt catalogues use v6 only. Both capture and composition
+encode weight operands as Tensor tags and offsets; activation retains the
+original Mapping slice until its readers drain. Binding stores that slice
+without rereading every weight or state record. The prompt always carries
+its native table header, even when the table is empty.

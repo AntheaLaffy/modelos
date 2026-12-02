@@ -93,6 +93,9 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
             use flash::arch::{self, window_input as B};
             let data = flash::runtime::tests::physical_parts().expect("Workspace Flash parts");
             let model = Model::parse(&data).unwrap();
+            let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
+            let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
+            unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
             let mut owner = Owner::new();
             let g = model.prompt().weights().geometry().unwrap();
             let weight = model.prompt().weights().global(0).unwrap();

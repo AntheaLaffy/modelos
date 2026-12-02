@@ -40,6 +40,9 @@ fn source_bytes(rows: u32) -> Vec<u8> {
 fn final_mixer_source_has_global_weights_and_no_injection_or_write() {
     let data = flash::runtime::tests::physical_parts().unwrap();
     let model = Model::parse(&data).unwrap();
+    let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
+    let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
+    unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
     let weights = model.prompt().weights();
     let globals = [1, 2, 3].map(|role| weights.global(role).unwrap());
     for rows in [1, 2, 4, 5, 6] {

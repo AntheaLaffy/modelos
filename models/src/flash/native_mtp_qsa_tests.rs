@@ -163,6 +163,9 @@ fn mtp_attention_keeps_original_dense_source_operands() {
             let data = flash::runtime::tests::physical_parts().unwrap();
             let mut model = Model::parse(&data).unwrap();
             model.prompt = flash::Prompt::parse(catalogue::load()).unwrap();
+            let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
+            let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
+            unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
             let mut owner = Owner::new();
             let states = state_maps(&model, &mut owner);
             let state_refs: Vec<_> = states.iter().collect();

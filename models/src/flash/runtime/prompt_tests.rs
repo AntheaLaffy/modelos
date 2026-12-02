@@ -32,6 +32,9 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut data = crate::flash::runtime::tests::physical_parts().unwrap();
         catalogue::attach(&mut data);
         let model = Model::parse(&data).unwrap();
+        let (_weight_owner, weight_maps) = crate::flash::runtime::tests::mapped_weights(&model);
+        let weight_refs: std::vec::Vec<_> = weight_maps.iter().collect();
+        unsafe { model.prompt().weights().bind(&weight_refs) }.unwrap();
         let graph = Graph::parse(model.architecture(0).unwrap()).unwrap();
         let composition = CompositionLayout::new(&model, &graph, 170, 512).unwrap();
         let layout = NativeExecutionLayout::new(&model, composition).unwrap();
