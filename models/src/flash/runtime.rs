@@ -97,33 +97,9 @@ impl core::ops::DerefMut for RequestTokens<'_> {
 /// The most rows a window runs (the Live port's own token count is 8).
 const MAX_WINDOW: usize = 8;
 
-/// The most rows one prefill round runs. A prefill's rows are not a Live
-/// port's: they arrive as the copies the runtime stages itself (one 4-byte
-/// copy per row, `prefill_row_copies`), so this is storage, and it is the
-/// Image's own widest prefill template that has to fit. The prefill
-/// templates shipped so far run 505 or 512 rows, and one round of either is
-/// one template, so the round arrays hold the widest. A window's rows are
-/// still `MAX_WINDOW`: the two widths are different questions, and only the
-/// window's is the token port's.
+/// Maximum prompt chunk storage; windows keep their independent row budget.
 pub(crate) const MAX_PREFILL: usize = 512;
-
-/// The widest prefill round the runtime runs: the template's own rows. Every
-/// publication is part of the forward (each runs 24 of the template's QMDs),
-/// so a round's packet words do not follow its rows; a round is cut into
-/// `Submission`-sized publication runs instead (`packet_run`). This bound is
-/// the round storage's, and the template is what sets the real width.
 pub(crate) const PREFILL_ROWS: u32 = MAX_PREFILL as u32;
-
-/// The words a run of packets spends before its first packet and after its
-/// last: the context setup (7), the root and its acquire (16 + 6), and the
-/// Program's own release (8).
-pub(crate) const PACKET_FRAME: usize = 7 + 22 + 8;
-/// Command headroom used by the captured Image's staging estimate.
-pub(crate) const PACKET_TAIL: usize = (MAX_COPIES + 2) * 23 + 13 + 4096;
-pub(crate) const PACKET_BUDGET: usize =
-    modelos_core::gpu::channel::PUSH_WORD_LIMIT as usize - 1
-        - (PACKET_TAIL + PACKET_FRAME + 4096);
-
 
 /// Lookup drafts the draft policy wrote for a Request's next window, at
 /// the position that window feeds.
@@ -419,33 +395,12 @@ impl<'a> FlashSlot<'a> {
     fn single_request(&self, batch: &[Work]) -> bool {
         batch.len() == 1 && self.requests.iter().flatten().count() == 1
     }
-    /// The available native window or captured window/prefill capacity.
-    /// Composed prompt chunks are offered separately by composed_rows.
-    /// A slot with no model keeps the storage's bound.
-    fn window_rows(&self, prefill: bool) -> Result<u32> {
-        let Some(model) = self.model else {
-            return Ok(MAX_REQUESTS as u32);
-        };
-        let graphs = &model.image().graphs;
-        // A window's rows are staged into the Live port's own token array, so
-        // a window wider than that array cannot run. A prefill template fills
-        // its own token buffer and is not bound by it.
-        let port = u32::try_from(model.live().roles.tok.bytes / 4).unwrap_or(0);
-        let mut rows = self
-            .native_execution
-            .map_or(0, |f| f.layout().window.capacity);
-        for index in 0..graphs.count() {
-            let template = graphs.get(index).map_err(|_| Error::Invalid)?;
-            let window = template.kind() == modelos_core::image::TEMPLATE_WINDOW;
-            let wide = prefill && template.kind() == modelos_core::image::TEMPLATE_PREFILL;
-            if (window && template.rows() <= port) || wide {
-                rows = rows.max(template.rows());
-            }
-        }
-        if rows == 0 {
-            return Err(Error::Capacity);
-        }
-        Ok(rows)
+    /// Native window capacity; prompt chunks have their separate row budget.
+    fn window_rows(&self) -> u32 {
+        self.native_execution.map_or_else(
+            || self.model.map_or(MAX_REQUESTS as u32, |model| model.live().max_tokens.min(MAX_WINDOW as u32)),
+            |frame| frame.layout().window.capacity,
+        )
     }
     /// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
     /// mapped there in place, through its Object's direct-map alias.
@@ -842,12 +797,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// of the live Requests in its own state slot, as at `4ca8f338`. The
     /// the ready-batch policy picks among them for each Step.
     fn shape(&self) -> modelos_core::engine::policy::Shape {
-        let window = self.window_rows(false).unwrap_or(1);
+        let window = self.window_rows();
         modelos_core::engine::policy::Shape {
             window,
             each: window,
             prefill: if modelos_core::engine::Policy::any_prefill() {
-                self.window_rows(true).unwrap_or(0).max(self.composed_rows())
+                self.window_rows().max(self.composed_rows())
             } else {
                 0
             },
@@ -966,12 +921,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // Positions run to the Image's context, not the window's rows.
         let limit = u32::try_from(self.model().image().description().context).unwrap_or(u32::MAX);
         // A prompt round takes up to the largest window's rows: the 6- and
-        // 8-row templates commit their kept rows themselves (the commit
-        // port), and the 1-row template advances its state inside its own
-        // graph. A decode round is one token, as Qwen's `round_rows`: the
-        // engine hands the prompt's length as the Work's count every round.
-        // The `batch` hook planned this Step's round (`plan_round`); the
-        // bound is that round's widest template.
+        // Decode selects one input token; prompt chunks use their declared
+        // logical budget while a native window uses its charged capacity.
         let mut row_capacity = PREFILL_ROWS;
         let window = match self.planned {
             modelos_core::engine::policy::StepRound::Prefill => {
@@ -989,10 +940,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 if graph != 0 {
                     row_capacity = graph;
                 }
-                self.window_rows(true)?.max(graph)
+                self.window_rows().max(graph)
             }
             modelos_core::engine::policy::StepRound::Window
-            | modelos_core::engine::policy::StepRound::Slots => self.window_rows(false)?,
+            | modelos_core::engine::policy::StepRound::Slots => self.window_rows(),
         };
         let rows = |work: &Work| -> Result<u32> {
             let request = self.request(*work)?;

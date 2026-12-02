@@ -220,24 +220,9 @@ impl<'a> Model<'a> {
     /// and context, its weights' geometry, and its Live port's token and slot
     /// counts — so a caller comparing an admitted `Image` against this is
     /// comparing it against the Image, not against a formula.
-    /// The widest admitted round: the composed prompt chunk, any captured
-    /// prefill template, and the Live declaration's window rows (kVerifyMaxT).
+    /// The prompt chunk and native window share one execution binding.
     fn widest_round(&self) -> u32 {
-        let graphs = &self.image.graphs;
-        let mut rows = self.live.max_tokens;
-        // Native graphs charge the whole logical prompt chunk. Captured
-        // v5 inputs also support it even with only narrow window templates.
-        if self.image.graphs.count() == 0 || self.draft_input().ok().flatten().is_some() {
-            rows = rows.max(self.prompt.chunk());
-        }
-        for index in 0..graphs.count() {
-            if let Ok(template) = graphs.get(index) {
-                if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
-                    rows = rows.max(template.rows());
-                }
-            }
-        }
-        rows
+        self.live.max_tokens.max(self.prompt.chunk())
     }
     pub fn facts(&self) -> modelos_core::image::Header {
         let description = self.image.description();

@@ -169,7 +169,7 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
         0,
         "missing source/bank/CPU bindings offer no graph capacity"
     );
-    assert_eq!(slot.shape().prefill, slot.window_rows(true).unwrap());
+    assert_eq!(slot.shape().prefill, slot.window_rows());
     // The already committed row is answered from the retained sequence.
     let cached = Work { position: 3, token: 17, count: 1, ..work(1, 1) };
     slot.reserve(cached, &[5, 6, 7], 4).unwrap();

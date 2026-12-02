@@ -218,14 +218,7 @@ impl CompositionLayout {
         }
         // Bound one segment from the existing builders: the grouped Experts'
         // three launches, embedding/scalar row launches, or captured MTP.
-        let mut kernels = (rows as usize + 64).max(4);
-        for i in 0..model.image().graphs.count() {
-            let t = model.image().graphs.get(i).map_err(|_| Error::Invalid)?;
-            if t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT {
-                kernels = kernels
-                    .max(rows.min(super::MTP_ROWS) as usize * t.qmds().div_ceil(t.rows()) as usize);
-            }
-        }
+        let kernels = (rows as usize + 64).max(4);
         let copies = (g.experts as usize * 3)
             .max(rows.min(super::MTP_ROWS) as usize * 4)
             .max(super::MAX_COPIES);

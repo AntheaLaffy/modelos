@@ -12,10 +12,10 @@ use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{
-        channel::{Channel, PUSH_WORD_LIMIT},
+        channel::Channel,
         execution::Flight,
         page_tables::Mapping,
-        program::{StagingLayout, Storage},
+        program::Storage,
     },
     image::{modules::Registry, Header, MappedPart, NativeBinding, NativeDirectory, Program, TensorBinding},
     memory::PoolSource,
@@ -249,134 +249,6 @@ impl<'a> FlashContext<'a> {
         } else {
             Err(Error::State)
         }
-    }
-    /// One Flash round's capacity in the one recorder's wire (`Sequence`,
-    /// which `flash::program` records into): every template's launches keep a
-    /// resident descriptor, at the stride of the largest admitted constant
-    /// bank; one Program runs one template, so the largest template bounds
-    /// its pushes. The templates' own captured QMD and push words are checked
-    /// here as admission, and their counts are what the recorder replays.
-    fn captured_layout(&self, bank: usize) -> Result<modelos_core::model::ExecutionLayout> {
-        let graphs = &self.model.image().graphs;
-        let (mut kernels, mut round, mut replay, mut packets) = (0usize, 0usize, 0usize, 0usize);
-        for index in 0..graphs.count() {
-            let template = graphs.get(index).map_err(|_| Error::Invalid)?;
-            let qmds = template.qmds() as usize;
-            let pushes = template.pushes() as usize;
-            if qmds == 0 || pushes == 0 {
-                return Err(Error::Invalid);
-            }
-            for q in 0..template.qmds() {
-                template.qmd(q).map_err(|_| Error::Invalid)?;
-            }
-            for p in 0..template.pushes() {
-                template.push(p).map_err(|_| Error::Invalid)?;
-            }
-            // A round's launches are the template's captured packets, not
-            // its QMDs: the prefill template publishes one packet per
-            // publication (6,897) and carries 165,528 resident descriptors,
-            // so sizing the push stream by the QMD count overstates it 24×
-            // and crosses the recorder's 2²¹-word bound.
-            //
-            // Only a template this build can run sizes the arena: a prefill
-            // once a policy lets the owner pick it for a Step
-            // (`Policy::any_prefill`). The
-            // prefill's own figures are large — 6,804 packets are 8.4 MB of
-            // push and 163,296 QMDs are 601 MB of descriptors — and sizing
-            // for them took the VRAM the RAM tier's slots live in: 0x400
-            // slots instead of 0x300, and the window rounds' second round
-            // named a tier slot past them (`tier=0x1b00`, `PASS_ERROR
-            // code=5`). A window round's arena is what a window round needs.
-            let runs = template.kind() != modelos_core::image::TEMPLATE_PREFILL
-                || modelos_core::engine::Policy::any_prefill();
-            if !runs {
-                continue;
-            }
-            round = round.max(pushes);
-            // A prefill round replays the packets of the publications that
-            // deliver its own rows, so its push words follow the widest round
-            // the runtime runs, not the template's full height.
-            if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
-                // One run's packets: the largest prefix a submission takes.
-                // The runtime's own budget, so the arena and the run it
-                // sizes are the same width: a run also spends its frame
-                // (context setup, root, root acquire, release) outside the
-                // packets, and an arena sized by a wider run refuses the
-                // narrower one with `Bounds`.
-                let run = flash::program::packet_run(&template, flash::runtime::PACKET_BUDGET)
-                    .map_err(|_| Error::Capacity)?;
-                replay = replay.max(
-                    flash::program::replay_words(&template, (0, run))
-                        .map_err(|_| Error::Capacity)?,
-                );
-                packets = packets.max(run as usize);
-                // One descriptor a launch, and a prefill publication launches
-                // eight of its twenty-four QMDs (all of them for a window).
-                // A run replays `run` publications and nothing wider, so the
-                // staging holds what one run launches: the template's whole
-                // 163,296 QMDs are 631 MB of descriptors, and charging them
-                // beside the native model left the Flash Instance's own
-                // acceptance with no room (`prepare_error code=2`, Capacity).
-                kernels = kernels
-                    .checked_add((run as usize).checked_mul(8).ok_or(Error::Capacity)?)
-                    .ok_or(Error::Capacity)?;
-            } else {
-                // A window launches every QMD, so its staging follows the
-                // template's own count.
-                kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
-            }
-        }
-        // A prefill round's push stream is its replayed packets plus the
-        // recorder's own tail (the local pushbuffer, each run's root, the
-        // descriptor publication and the timer). `for_launches` sizes a
-        // window's at 14 words a launch; a replayed packet is far larger, so
-        // the arena is the larger of the two rules.
-        let staging = StagingLayout::for_launches(bank, kernels, round, flash::runtime::MAX_COPIES)
-            .map_err(|_| Error::Capacity)?;
-        let staging = StagingLayout {
-            push_words: staging
-                .push_words
-                .max(
-                    // Each replayed packet is rooted and flushed on its own
-                    // (`Sequence::packet`), so the run spends one frame a
-                    // packet, not one a run: rooting only the first packet
-                    // left the rest unpublished, and reserving one frame
-                    // overflowed the arena at packet 4,968
-                    // (`PACKET_REFUSE step=packet code=2`).
-                    replay
-                        .checked_add(flash::runtime::PACKET_TAIL)
-                        .and_then(|n| {
-                            n.checked_add(flash::runtime::PACKET_FRAME.checked_mul(packets)?)
-                        })
-                        .ok_or(Error::Capacity)?,
-                )
-                .min(PUSH_WORD_LIMIT as usize - 1),
-            ..staging
-        };
-        flash::runtime::note(
-            b"ROLE_GRAPH_LAYOUT push=",
-            &[
-                (b"", staging.push_words as u64),
-                (b" replay=", replay as u64),
-                (b" launch_rule=", 0),
-                (b" round=", round as u64),
-                (b" kernels=", kernels as u64),
-                (b" desc=", staging.descriptors as u64),
-            ],
-        );
-        Ok(modelos_core::model::ExecutionLayout {
-            // A round's copies: the activation's upload of every VRAM-tier
-            // bank, or a Request's slot state (`FlashSlot::round_copies`).
-            staging,
-            // Flash's argument views are the Live port's own declared
-            // arrays: `plan.arrays[n]` names each one's virtual address and
-            // `plan.sizes[n]` its bytes, and the ledger already proves every
-            // one of them lies inside the `plan` role without overlap. The
-            // frame therefore charges nothing of its own; what the device
-            // scratch needs is the plan's own declared staging capacity.
-            frame: Layout::new::<()>(),
-            workspace_bytes: u64::from(self.model.live().plan.staging_cap),
-        })
     }
 }
 impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
@@ -641,11 +513,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         bank: usize,
         units: u32,
     ) -> Result<modelos_core::model::ExecutionLayout> {
-        let captured = if self.model.image().graphs.count() != 0 {
-            Some(self.captured_layout(bank)?)
-        } else {
-            None
-        };
         // The native execution geometry for `bank` and `units`, and the
         // `ExecutionLayout` it alone describes.
         let graph = modelos_core::model::graph::Graph::parse(
@@ -653,23 +520,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         )?;
         let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
         let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
-        let native_layout = modelos_core::model::ExecutionLayout {
+        let execution = modelos_core::model::ExecutionLayout {
             staging: composition.staging,
             frame: native.frame,
             workspace_bytes: native.workspace.size() as u64,
         };
-        let mut execution = captured.unwrap_or(native_layout);
-        execution.frame = native_layout.frame;
-        execution.workspace_bytes = native_layout.workspace_bytes;
-        execution.staging.descriptors = execution
-            .staging
-            .descriptors
-            .max(native_layout.staging.descriptors);
-        execution.staging.push_words = execution
-            .staging
-            .push_words
-            .max(native_layout.staging.push_words);
-        execution.staging.kernels = execution.staging.kernels.max(native_layout.staging.kernels);
         self.composition_layout.set(Some(native));
         Ok(execution)
     }
