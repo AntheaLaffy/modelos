@@ -112,7 +112,9 @@ impl Room {
         };
         Admission::query(*records, Some(instance), asks.iter().copied())
     }
-    fn ready(&self) -> Result<bool> {
+    /// Query errors must reach the original stage and its failure receipt;
+    /// callers resume that owner rather than leaving it in a capacity wait.
+    pub(crate) fn ready(&self) -> Result<bool> {
         match self {
             Self::Allocations { records, asks } => {
                 Ok(Admission::query(*records, None, asks.iter().copied())? == Admission::Fits)
@@ -131,13 +133,6 @@ pub(crate) struct Suspension {
     pub(crate) began: Option<u64>,
     pub(crate) room: Room,
 }
-impl Suspension {
-    pub(crate) fn ready(&self) -> bool {
-        // Invalid geometry must reach the original stage and its real failure
-        // receipt; it must not be hidden forever as a capacity wait.
-        self.room.ready().unwrap_or(true)
-    }
-}
 impl Owner {
     /// Called only after all stage borrows end. Real accepted I/O must drain
     /// in the original pipeline; a wait never cancels or rebases its Step.
@@ -151,7 +146,7 @@ impl Owner {
         let Some(Ok(body)) = self.body.as_ref() else {
             return Ok(false);
         };
-        if body.gpu_in_flight() || body.disk_in_flight() {
+        if body.gpu.as_ref().is_some_and(|gpu| gpu.in_flight()) || body.disk_in_flight() {
             return Ok(false);
         }
         if self.native_upload.as_ref().is_some_and(|r| r.is_err())

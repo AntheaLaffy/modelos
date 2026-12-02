@@ -290,7 +290,7 @@ impl Body {
     }
     pub(crate) fn staging_room_asks(&self) -> Result<alloc::vec::Vec<(Tier, crate::memory::Ask)>> {
         if !self.is_native() {
-            let requests = self.graph_ram_asks()?;
+            let requests = graph_ram_requests(self.arenas.iter().map(|a| a.bytes), self.count)?;
             let mut asks = alloc::vec::Vec::new();
             asks.try_reserve(requests.len()).map_err(|_| Error::Capacity)?;
             for index in graph_arena_order(&requests)? {
@@ -313,10 +313,6 @@ impl Body {
             asks.push((Tier::Ram, ask?.into()));
         }
         Ok(asks)
-    }
-    /// Mandatory graph arenas and the read table, before any target or I/O.
-    fn graph_ram_asks(&self) -> Result<alloc::vec::Vec<(u64, u64)>> {
-        graph_ram_requests(self.arenas.iter().map(|a| a.bytes), self.count)
     }
     unsafe fn reserve_pieces(
         held: &mut alloc::vec::Vec<Option<MemoryRegion<CoherentRam>>>,
@@ -422,27 +418,15 @@ impl Body {
         self.next += 1;
         Ok(true)
     }
-    /// for drainage/reset rather than fabricating a read or freeing its target.
-    pub(crate) fn retained_ram(&self) -> (usize, u64) {
+    /// Charged RAM retained by the original staging pieces or graph arenas.
+    pub(crate) fn retained_ram(&self) -> u64 {
         if !self.is_native() {
-            let mut count = 0;
-            let mut bytes = 0;
-            for buffer in self.arenas.iter().filter_map(|arena| arena.buffer.as_ref())
+            return self.arenas.iter().filter_map(|arena| arena.buffer.as_ref())
                 .chain(self.metadata.iter()).chain(self.resident.buffers())
-            {
-                count += 1;
-                bytes += buffer.bytes();
-            }
-            return (count, bytes);
+                .map(MemoryRegion::bytes).sum();
         }
-        let mut count = 0usize;
-        let mut bytes = 0u64;
-        for index in 0..self.prepared {
-            let read = unsafe { &*self.reads.add(index) };
-            count += 1;
-            bytes += read.buffer.as_ref().map_or(0, |buffer| buffer.bytes());
-        }
-        (count, bytes)
+        (0..self.prepared).map(|index| unsafe { &*self.reads.add(index) })
+            .filter_map(|read| read.buffer.as_ref()).map(MemoryRegion::bytes).sum()
     }
     /// One original Device/Step action per existing owner pass. Cancellation
     /// deadline is policy and never retires source/target or fabricates data.
@@ -707,7 +691,7 @@ pub struct Body {
     /// disk and DMA Ops"): every load is a node of it, appended once it is
     /// safe to post (`append_ready`). Device 0 is the Image's own disk and
     /// the weight disk's lanes follow.
-    step: Option<Step<'static>>,
+    pub(super) step: Option<Step<'static>>,
     /// Loads appended to the Step, a prefix of the plan.
     appended: usize,
     /// Whether the Step was sealed after its last load.
@@ -1353,20 +1337,6 @@ impl Body {
         self.gpu = Some(gpu);
         Ok(())
     }
-    pub(crate) fn gpu_attached(&self) -> bool {
-        self.gpu.is_some()
-    }
-    pub(crate) fn gpu_in_flight(&self) -> bool {
-        self.gpu.as_ref().is_some_and(|gpu| gpu.in_flight())
-    }
-    /// The mappings Upload's Moves resolve through.
-    pub(crate) fn set_gpu_live(
-        &mut self,
-        live: &'static [&'static crate::gpu::page_tables::Mapping],
-    ) -> Result<()> {
-        self.gpu.as_mut().ok_or(Error::State)?.set_live(live);
-        Ok(())
-    }
     /// One of Upload's Moves, a node of this Step on the copy engine.
     pub(crate) fn append_gpu(&mut self, plan: &'static Move) -> Result<u16> {
         let device = 1 + self.weight_disk.as_ref().map_or(0, |d| d.lanes);
@@ -1387,22 +1357,6 @@ impl Body {
     pub(crate) fn gpu_device(&self) -> usize {
         1 + self.weight_disk.as_ref().map_or(0, |d| d.lanes)
     }
-    /// This Step's id, which a joined stage's Program key names.
-    pub(crate) fn step_id(&self) -> Option<u64> {
-        self.step.as_ref().map(|step| step.id())
-    }
-    /// Hold a stage's prepared Program for its node on the copy engine.
-    pub(crate) fn prepare_gpu(
-        &mut self,
-        submission: crate::gpu::execution::Submission<'static>,
-    ) -> Result<()> {
-        self.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(submission);
-        Ok(())
-    }
-    /// A stage's Program as a node of this Step on the copy engine.
-    pub(crate) fn append_gpu_op(&mut self, node: Node<'static>) -> Result<u16> {
-        self.step.as_mut().ok_or(Error::State)?.append(node)
-    }
     /// Close this Step to further nodes: the joined stage's last node is in.
     pub(crate) fn seal_gpu(&mut self) -> Result<()> {
         if !self.sealed {
@@ -1410,10 +1364,6 @@ impl Body {
             self.sealed = true;
         }
         Ok(())
-    }
-    /// This Step, for a stage that checks its own node in it.
-    pub(crate) fn activation_step(&self) -> Option<&Step<'static>> {
-        self.step.as_ref()
     }
     /// Once the sealed Step fenced every node and every load finished, the
     /// channel's device and the Step itself: the Step is the activation's
@@ -1468,33 +1418,6 @@ impl Body {
         }
         Ok(())
     }
-    /// The model's RAM tier chunks as parts to map for the GPU in place
-    /// (`Model::ram_tier`); `None` when the model keeps none.
-    ///
-    /// # Safety
-    /// The chunks stay allocated until the Residency's maps retired, which
-    /// the lifecycle does before this body releases the model's reader.
-    pub(crate) unsafe fn ram_tier_residency(&self) -> Result<Option<super::residency::Residency>> {
-        let Some(tier) = self.ram_tier() else {
-            return Ok(None);
-        };
-        let count = self.ram_tier_chunks();
-        if count == 0 {
-            return Ok(None);
-        }
-        let residency = unsafe {
-            super::residency::Residency::new(count, |index| {
-                let (object, bytes) = tier.chunk(index).ok_or(Error::State)?;
-                Ok(super::residency::Part {
-                    object,
-                    offset: 0,
-                    bytes,
-                    va: 0,
-                })
-            })
-        }?;
-        Ok(Some(residency))
-    }
     /// # Safety
     /// Fenced pool Residency and its reference slice stay retained through
     /// model readers; an empty publication follows their actual drainage.
@@ -1504,12 +1427,6 @@ impl Body {
     ) {
         if let Some(model) = self.model {
             model.set_ram_tier_mappings(mappings);
-        }
-    }
-    /// Give the model chunk `index`'s GPU address (0: about to unmap).
-    pub(crate) fn publish_ram_tier(&self, index: usize, va: u64) {
-        if let Some(tier) = self.ram_tier() {
-            tier.set_gpu(index, va);
         }
     }
     /// The model's RAM tier, if it keeps one.
@@ -1826,9 +1743,10 @@ mod tests {
             let mut body = Self::with_native_plan(parts, header, 0);
             assert!(body.is_native());
             body.attach_gpu(mover).ok().unwrap();
-            body.prepare_gpu(submission).unwrap();
-            body.append_gpu_op(crate::step::Node {
-                device: body.gpu_device(),
+            body.gpu.as_mut().unwrap().prepare_gpu(submission);
+            let device = body.gpu_device();
+            body.step.as_mut().unwrap().append(crate::step::Node {
+                device,
                 op: crate::step::Op::Gpu {
                     program: key.program,
                     segment: key.segment,

@@ -30,7 +30,7 @@ impl Copies {
     /// # Safety
     /// The startup owner retains this immovable Box for every registered
     /// Instance, including failed users, through reset.
-    unsafe fn pool(&self) -> &'static Pool<'static> {
+    pub(super) unsafe fn pool(&self) -> &'static Pool<'static> {
         &*(&*self.pool as *const Pool<'static>)
     }
 
@@ -63,11 +63,6 @@ impl Copies {
             pool.install(taken);
             crate::log::note(b"ROLE_COPY_POOL channel=", &[(b"", id as u64)]);
         }
-    }
-    /// Install before the Instance can dispatch its first Step.
-    pub(super) unsafe fn bind_instance(&self, id: u64) -> Result<()> {
-        crate::engine::owner::registry::get(id)?.engine.bind_copy_pool(self.pool());
-        Ok(())
     }
     unsafe fn give_back(
         lease: &mut Option<Lease<'static>>,

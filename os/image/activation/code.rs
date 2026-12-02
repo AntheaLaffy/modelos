@@ -318,7 +318,7 @@ impl<'c> Code<'c> {
             )
         };
         let layout = Layout::for_image(&programs, payload).map_err(|_| (Error::Invalid, None))?;
-        let id = body.step_id().ok_or((Error::State, None))?;
+        let id = body.step.as_ref().map(|step| step.id()).ok_or((Error::State, None))?;
         let tensors_step = tensors.completed_step().map_err(|e| (e, None))?;
         let channel = tensors.channel_facts();
         let instance = body.instance();
@@ -612,7 +612,7 @@ impl<'c> Code<'c> {
         body: &mut Body,
         next: &mut u64,
     ) -> Result<Option<Taken<'c>>> {
-        if body.gpu_attached() {
+        if body.gpu.is_some() {
             body.seal_gpu()?;
             body.step_pass()?;
             let Some((device, step)) = body.take_gpu_step()? else {
@@ -808,8 +808,9 @@ impl Code<'static> {
         self.prepared.write(Some(prepared));
         let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();
         let submission = prepared.submission()?;
-        body.prepare_gpu(submission)?;
-        self.node = body.append_gpu_op(prepared.node(body.gpu_device()))?;
+        body.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(submission);
+        let device = body.gpu_device();
+        self.node = body.step.as_mut().ok_or(Error::State)?.append(prepared.node(device))?;
         self.appended = true;
         Ok(())
     }

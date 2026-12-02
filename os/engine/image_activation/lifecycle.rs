@@ -188,7 +188,7 @@ impl Resident {
     /// pipeline wakes it over whatever its park retained (`take_wake`).
     pub(crate) fn wakeable(&self) -> bool {
         if let Some(pause) = &self.suspended {
-            return pause.ready();
+            return pause.room.ready().unwrap_or(true);
         }
         self.down.is_none() && self.shrinking.is_none()
             && self.operation.is_none()
@@ -205,14 +205,6 @@ impl Resident {
         self.acceptance.is_none()
             && self.code.as_ref().is_none_or(|code| code.parked())
             && self.resources.as_ref().is_none_or(|resources| resources.parked_state())
-    }
-    /// Acceptance hands its Binding to the Engine on normal activation too.
-    /// Only the Engine releasing that binding makes those stages recyclable.
-    pub(crate) fn recycled_acceptance(
-        acceptance: &Acceptance,
-        engine: &crate::engine::Gpu<'_>,
-    ) -> bool {
-        engine.native.is_none() && acceptance.is_prepared() && !acceptance.has_binding()
     }
     /// Retain the same original owners, without copying or reconstructing
     /// them. A native Image retains its tensor Upload; a graph Image retains
@@ -434,7 +426,7 @@ impl Resident {
                 && (self
                     .acceptance
                     .as_ref()
-                    .is_some_and(|a| Self::recycled_acceptance(a, &instance.engine))
+                    .is_some_and(|a| instance.engine.native.is_none() && a.is_prepared() && !a.has_binding())
                     || instance.state() == crate::InstanceState::Retired))
         {
             // Retirement allocates its own MMU/VA serials above `next`, and
@@ -516,12 +508,17 @@ impl Resident {
             return;
         }
         if memory.pool.is_none() {
-            match unsafe { body.ram_tier_residency() } {
-                Ok(Some(pool)) => memory.pool = Some(pool),
-                Ok(None) => {
-                    memory.pool_settled = true;
-                    return;
-                }
+            let count = body.ram_tier_chunks();
+            let Some(tier) = body.ram_tier().filter(|_| count != 0) else {
+                memory.pool_settled = true;
+                return;
+            };
+            // These chunks stay owned until the pool's mappings retire.
+            match Residency::new(count, |index| {
+                let (object, bytes) = tier.chunk(index).ok_or(Error::State)?;
+                Ok(crate::image::activation::residency::Part { object, offset: 0, bytes, va: 0 })
+            }) {
+                Ok(pool) => memory.pool = Some(pool),
                 Err(error) => {
                     memory.pool_settled = true;
                     crate::log::note(b"ROLE_GRAPH_RAM_TIER_MAP refused=", &[(b"", error as u64)]);
@@ -537,8 +534,10 @@ impl Resident {
                 let Ok(mappings) = pool.mappings() else {
                     return;
                 };
-                for (index, mapping) in mappings.iter().enumerate() {
-                    body.publish_ram_tier(index, mapping.virtual_address());
+                if let Some(tier) = body.ram_tier() {
+                    for (index, mapping) in mappings.iter().enumerate() {
+                        tier.set_gpu(index, mapping.virtual_address());
+                    }
                 }
                 body.publish_ram_tier_mappings(mappings);
                 memory.pool_published = true;
@@ -644,8 +643,10 @@ impl Resident {
         }
         if let (Some(pool), Some(body)) = (graph.memory.pool.as_ref(), self.body.as_ref()) {
             unsafe { body.publish_ram_tier_mappings(&[]) };
-            for index in 0..pool.count() {
-                body.publish_ram_tier(index, 0);
+            if let Some(tier) = body.ram_tier() {
+                for index in 0..pool.count() {
+                    tier.set_gpu(index, 0);
+                }
             }
         }
         graph.memory.pool_published = false;
@@ -656,7 +657,7 @@ impl Resident {
         let body = self
             .body
             .as_ref()
-            .map_or(0, |body| body.retained_ram().1);
+            .map_or(0, |body| body.retained_ram());
         let state = self
             .resources
             .as_ref()
@@ -1579,7 +1580,7 @@ impl Retained {
         let Some(pause) = wake.suspended.as_ref() else {
             return false;
         };
-        if pause.ready() {
+        if pause.room.ready().unwrap_or(true) {
             return false;
         }
         let tier = if pause.site == super::owner::suspended::Site::Upload {

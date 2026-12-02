@@ -706,9 +706,7 @@ impl Upload<'static> {
             self.device = mover.into_device().ok();
             return Err((Error::State, None));
         }
-        if let Err(error) = body.set_gpu_live(live) {
-            return Err((error, None));
-        }
+        body.gpu.as_mut().ok_or((Error::State, None))?.set_live(live);
         self.fence = Some(id);
         Ok(())
     }
@@ -738,7 +736,7 @@ impl Upload<'static> {
                         node
                     }
                 };
-                let step = body.activation_step().ok_or(Error::State)?;
+                let step = body.step.as_ref().ok_or(Error::State)?;
                 if let Some(error) = step.failure() {
                     return Err(error);
                 }
@@ -868,7 +866,7 @@ impl Upload<'static> {
         } else {
             self.live()?
         };
-        if !body.gpu_attached() {
+        if body.gpu.is_none() {
             let mover = self.mover(live, push_at)?;
             if let Err(mover) = body.attach_gpu(mover) {
                 self.device = mover.into_device().ok();
@@ -878,7 +876,7 @@ impl Upload<'static> {
                 self.first_post.get_or_insert(now);
             }
         }
-        body.set_gpu_live(live)?;
+        body.gpu.as_mut().ok_or(Error::State)?.set_live(live);
         if self.cache.is_some() {
             body.step_pass()?;
             if !self.feed_cache(body)? {
@@ -893,7 +891,7 @@ impl Upload<'static> {
             }
         }
         body.step_pass()?;
-        if !self.posted && body.gpu_in_flight() {
+        if !self.posted && body.gpu.as_ref().is_some_and(|gpu| gpu.in_flight()) {
             self.posted = true;
             self.first_post.get_or_insert(now);
             self.disk_outstanding_at_posts += usize::from(body.disk_in_flight());

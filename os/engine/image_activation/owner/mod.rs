@@ -965,7 +965,7 @@ impl Owner {
         let mut graph = false;
         let parts = (|| {
             let instance = result?;
-            self.copies.bind_instance(instance)?;
+            crate::engine::owner::registry::get(instance)?.engine.bind_copy_pool(self.copies.pool());
             let image = self
                 .native_image
                 .as_mut()
@@ -2275,6 +2275,19 @@ mod cold_tests {
             drop(entries);
         }
     }
+    #[test]
+    fn suspended_activations_resume_their_original_ticket_and_reader_after_room_returns() {
+        unsafe {
+            suspended_geometry(Stage::Registered, 3001);
+            suspended_geometry(Stage::Waking, 3011);
+        }
+    }
+
+    #[test]
+    fn a_delayed_cold_wake_advances_the_original_reader_to_its_new_ticket() {
+        unsafe { delayed_wake_cursor(3021, 32768, 10000) }
+    }
+
     unsafe fn suspended_geometry(stage: Stage, source: u64) {
         use super::suspended::{Room, Site};
         use crate::engine::owner::registry;

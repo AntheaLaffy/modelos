@@ -26,7 +26,10 @@ both Image formats, and cache placement and upload use its retained cache state.
 Both parsed formats transfer through `Activation::take_parts`; their registered
 Instance and source reader have one handoff. Binding moves the completed stage
 owners directly into Resident before the same owner advances the catalogue.
-Code and Resources always advance through their borrowed Body and its Step. Engine boot
+Code and Resources borrow Body's Step and Mover directly for node submission;
+the retained lifecycle maps and publishes the model's RamTier directly. Room
+readiness belongs to the saved allocation plan across suspension and wake.
+Engine boot
 retains disk/System/GPU startup and passes their original ports into it. The
 callback runs every stage each pass in dependency order (`f0babd42`), so a
 stage whose input the one before it just finished starts in the same pass;
