@@ -98,7 +98,7 @@ arithmetic match. The native random-input approximately5.01ms/step figure
 uses different inputs; its small timing difference is not a causal OS gain.
 The earlier matched92ms engine body and current engine improvements retain
 their original scopes. All39 mixed retained probe files match actual bytes/
-digests; retention preserves both passing and failed/superseded cases.
+digests; retention preserves both passing and failed cases.
 
 ## Broader DPS input fails with the same pinned cubin
 

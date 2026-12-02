@@ -35,8 +35,8 @@ missing or has not been transcribed from the owner evidence.** This audit does
 not certify historical reproducibility. In particular, a document date or
 Git blob commit is never substituted for the measurement date/source commit.
 Follow the owner's exact PASS/FAIL/not_run verdict and stated limitations.
-`superseded` by the v2 protocol means reruns are pending, not that a replacement
-measurement already exists. Rows whose numerical gate failed are recorded with that gate result.
+Historical v2 protocol labels remain attached to their original rows and
+measurement conditions. Rows whose numerical gate failed are recorded with that gate result.
 
 ## Final result destinations
 
@@ -66,8 +66,8 @@ The snippet is a field example, not a measurement. Include client dispatch
 error, actual vCPU/I/O placement, environment/model/image paths and producer commits, repeats,
 token failures and literal qualification status where required. All final rows
 need the shared launcher and quiet-host receipts. Record a later
-replacement with `superseded_by` pointing to the replacement **result id**, or
-record the condition in `setup`; preserve the original number. Another lane's
+measurement under its own **result id** and condition in `setup`; preserve the
+original number. Existing `superseded_by` links identify related result ids. Another lane's
 row keeps its failed stream, changed setup or missing raw artifact as recorded. Large data
 stays outside Git, with durable locations and producer commits in the row.
 

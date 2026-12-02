@@ -118,8 +118,8 @@ their bounded summaries and hashes are retained with the run.
 Machine/date/version: **g485 RTX 5090 VFIO, 2026-11-01 UTC, SGLang 0.5.23,
 Torch 2.14.1+cu130, Triton 3.8.0, BF16, attention=triton, chunked-prefill=8192**.
 The original uninstrumented 128/128 B1 matrix delivers 757.31 output token/s, with
-median ITL 1.2753 ms. This supersedes vLLM as the B1 reference for ceiling
-calculations. The dedicated
+median ITL 1.2753 ms. The ceiling calculations use this SGLang B1 result; the vLLM result
+retains its own configuration. The dedicated
 [`20261101T200049Z-sglang`](results/20261101T200049Z-sglang/trace-summary-v2.json)
 profile uses a fresh 128-token prompt and 32 outputs (one prefill plus 31 decode
 forwards), with native CUDA graphs and prefix cache retained. It is a diagnostic

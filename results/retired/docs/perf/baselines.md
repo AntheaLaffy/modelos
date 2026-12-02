@@ -50,8 +50,8 @@ The actual run [203224](results/20261101T203224Z-trtllm/manifest.json) then
 completed all requested shapes on the 5090, with autotuning and CUDA graph
 capture for 34 batch sizes in its server log. Thus **this TRT-LLM 1.2.1 BF16
 PyTorch configuration does execute on SM120**. Earlier MPI/library/JIT-header
-startup failures are environment diagnostics, superseded by that run, not
-evidence that the GPU is unsupported.
+startup failures retain their MPI/library/JIT-header conditions alongside
+that completed run.
 
 [AutoMegaKernel](https://github.com/RightNow-AI/AutoMegaKernel) was also checked:
 its current advertised importer covers the Llama family on CUDA through SM120.
@@ -218,8 +218,8 @@ maximum ITL check, so its fixed-batch goodput equals throughput for this run.
 This does not establish open-loop service capacity. The raw measured cells,
 versions, commands and post-exit checks are in
 [`20261101T192856Z-eager`](results/20261101T192856Z-eager/metrics.json).
-This supersedes the first eager run's timing/energy presentation: the corrected
-meter takes a final sample, and measured energy spans cover 99.87–101.44% of the
+The first eager run and this run retain their own timing/energy boundaries:
+this meter takes a final sample, and measured energy spans cover 99.87–101.44% of the
 inference intervals. Very short intervals still carry NVML counter resolution
 uncertainty; longer runs are needed for precise energy comparisons.
 

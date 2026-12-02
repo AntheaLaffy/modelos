@@ -159,7 +159,7 @@ not by itself establish long-term maximum sustainable load.
 TTFT starts at actual tokenized request submission and ends at the first
 nonempty token event, including HTTP, scheduling, prefill and delivery.
 Scheduled-arrival-to-first-token latency and client dispatch delay are separate
-metrics; the old arrival-based TTFT is superseded by the
+metrics; the old arrival-based TTFT uses the boundary documented in the
 [A07/A08 corrections](metric-corrections.md).
 ITL uses consecutive single-token event timestamps. vLLM and SGLang return
 delta token IDs, so the benchmark does not request costly logprobs. TRT 1.2.1's
@@ -257,6 +257,6 @@ its `/start_profile` CPU/GPU options in profile-only mode.
 Each run directory holds its console, manifest, commands, environment and small
 machine-readable metrics. Raw per-request timestamps/IDs, compiler caches and
 large profiles are under `/workspaces/traces/perf/<run>` or the perf build cache.
-Reports identify successful, failed and superseded trials. Do not stage raw
+Reports identify each trial and its recorded outcome. Do not stage raw
 weights, VM roots/disks, cores or Python caches. Use explicit owned paths,
 Workspace Git identity, `git pull --rebase` before each commit and normal pushes.

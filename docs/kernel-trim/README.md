@@ -768,7 +768,7 @@ are in [measurements.tsv](measurements.tsv). These are warm-cache startup
 measurements on a shared host, not evidence of inference acceleration or a
 causal speedup from Rust. The C bzImage is about **1.06 MiB**, **92.24% smaller**
 than this defconfig bzImage; compression and compiler settings also differ.
-The body retains failed/superseded trials so their boundaries remain auditable.
+The body retains passing and failed trials so their boundaries remain auditable.
 
 ## K1: approach and primary sources
 
@@ -936,8 +936,8 @@ is committed. `X86_MPPARSE` alone was insufficient in this environment.
 | bytes | 1,360,896 | 13,114,168 | 4,703,121 | 1,801,472 | 622,592 |
 
 Four-CPU KVM wall times: **0.672618, 0.624561, 0.600801 s**; median
-**0.624561 s**. Guest ready uptimes: 0.21, 0.19 and 0.19 s. This supersedes the
-single-CPU trial for comparison with the baseline. See the final
+**0.624561 s**. Guest ready uptimes: 0.21, 0.19 and 0.19 s. These are four-CPU trials; the
+single-CPU trial retains its own CPU configuration. See the final
 [tiny-kvm.log](logs/tiny-kvm.log). Boot attempts also now wait for the VM lock,
 so concurrent build completions queue their boots instead of creating competing
 guests or failing at a busy lock.

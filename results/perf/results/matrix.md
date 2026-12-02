@@ -205,7 +205,7 @@ g485 RTX 5090, 20261101T193826Z; Torch 2.14.1, Transformers 5.19.0. harness comp
 
 ## 20261101T194359Z-vllm / vllm 0.32.0
 
-g485 RTX 5090, 20261101T194359Z; Torch 2.13.0, Transformers 5.19.0. failed/superseded attempt. Contract: submission-ttft-half-open-arrivals-v2. Energy qualified: True. [Command](20261101T194359Z-vllm/server-command.json), [environment](20261101T194359Z-vllm/environment.json).
+g485 RTX 5090, 20261101T194359Z; Torch 2.13.0, Transformers 5.19.0. failed attempt. Contract: submission-ttft-half-open-arrivals-v2. Energy qualified: True. [Command](20261101T194359Z-vllm/server-command.json), [environment](20261101T194359Z-vllm/environment.json).
 
 | Input/output | Batch or offered rps | Drain-inclusive output t/s | TTFT P50/P99 ms | ITL P50/P99 ms | SLO goodput t/s (row window) | NVML activity % | Guest server/direct CPU ms/token | Physical host QEMU CPU ms/token | Output tokens/board J |
 | --- | --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: |
