@@ -100,13 +100,6 @@ impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
     /// publication. Never drop a possibly published registration on failure.
     pub unsafe fn publish(&self, core: u32) -> Result<()> {
         let slot = core as usize;
-        if slot == 0 || slot >= MAX_CPUS {
-            return Err(Error::Invalid);
-        }
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if core >= CPUS.load(Ordering::Acquire) {
-            return Err(Error::Invalid);
-        }
         self.state
             .compare_exchange(NEW, LIVE, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Error::State)?;
@@ -168,13 +161,6 @@ pub fn online_workers() -> usize {
 /// may run that core's body. The owner obeys publish/stop retention contracts.
 pub unsafe fn poll(core: u32) -> bool {
     let slot = core as usize;
-    if slot == 0 || slot >= MAX_CPUS {
-        return false;
-    }
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    if crate::platform::processor::core_slot() != Some(core) {
-        return false;
-    }
     let mut pointer = ASSIGNED[slot].load(Ordering::Acquire);
     if pointer.is_null() {
         return false;
