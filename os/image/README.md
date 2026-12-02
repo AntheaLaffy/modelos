@@ -47,7 +47,8 @@ actual runtime ownership, DMA and publication remain in activation.
 
 Metadata, graph templates and retained bank bindings return `image::Result`
 with named `image::Error` classes. Invalid, missing and no-device
-remain distinct; no parsing or extent predicate changes with this interface.
+remain distinct. `TensorBinding::range` projects a caller's subrange through
+the retained alias Mapping without rereading directory aliases or bank bounds.
 Only the existing numeric boot/control boundaries convert the stable error
 representation to their status value. Rust consumers do not use errno aliases.
 

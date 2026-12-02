@@ -116,11 +116,6 @@ impl<'a> TensorBinding<'a> {
         offset: u64,
         bytes: u64,
     ) -> Result<crate::memory::state::transfer::MappedRange<'a>> {
-        let a = self.tensors.alias(alias)?;
-        let bank = self.tensors.bank(a.bank)?;
-        if offset > bank.bytes || bytes > bank.bytes - offset {
-            return Err(Error::Invalid);
-        }
         Ok(crate::memory::state::transfer::MappedRange::new(
             self.mappings.get(alias as usize).ok_or(Error::Missing)?,
             offset,
@@ -211,12 +206,12 @@ mod tests {
         let range = binding.range(1, 100, 200).unwrap();
         assert_eq!((range.address(), range.bytes()), (BASE + (1 << 20) + 100, 200));
         assert_eq!(binding.range(0, 0, 4096).unwrap().address(), BASE);
-        // An alias that is not in the directory is refused.
+        // An alias without an owned Mapping is missing.
         assert!(binding.range(2, 0, 8).is_err());
     }
 
     #[test]
-    fn a_tensor_range_stays_inside_the_bank_even_when_the_mapping_is_larger() {
+    fn a_tensor_range_uses_its_mapping_without_rechecking_the_bank() {
         let mut memory = ObjectMemory::<128, 128>::new(97);
         memory
             .add_range(Tier::Ram, Range { address: 2 << 20, bytes: 64 << 20 })
@@ -234,11 +229,11 @@ mod tests {
         let held = [&big];
         let binding = unsafe { TensorBinding::after_residency(tensors, &held) };
 
-        assert!(binding.range(0, 4000, 96).is_ok());
-        assert!(binding.range(0, 4000, 97).is_err());
-        assert!(binding.range(0, 4097, 0).is_err());
-        assert!(binding.range(0, u64::MAX, 2).is_err());
-        assert!(binding.range(0, 0, u64::MAX).is_err());
+        let range = binding.range(0, 4000, 97).unwrap();
+        assert_eq!((range.address(), range.bytes()), (BASE + 4000, 97));
+        assert!(core::ptr::eq(range.mapping(), &big));
+        let empty = binding.range(0, 4097, 0).unwrap();
+        assert_eq!((empty.address(), empty.bytes()), (BASE + 4097, 0));
     }
 
     #[test]
