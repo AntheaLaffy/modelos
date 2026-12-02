@@ -18,6 +18,7 @@ pub(super) struct ResidentRows<'a> {
 }
 /// Materialize the original groups by reading published destinations. The
 /// current cache assignment remains the source proof; a target alone is not.
+/// The caller has validated device IDs and fenced the readback through this use.
 pub(super) unsafe fn resident_rows(
     join: Table<'_>,
     p: ResidentRows<'_>,
@@ -25,9 +26,6 @@ pub(super) unsafe fn resident_rows(
 ) -> Result<(usize, usize, usize)> {
     let (mut groups, mut entries, mut missed) = (0, 0, 0);
     for (first, &expert) in p.ids.iter().enumerate() {
-        if expert < 0 || expert as usize >= p.residency.len() {
-            return Err(Error::Invalid);
-        }
         if p.ids[..first].contains(&expert) {
             continue;
         }
