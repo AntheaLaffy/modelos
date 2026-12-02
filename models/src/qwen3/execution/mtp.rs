@@ -37,9 +37,7 @@ const EMPTY: Work = Work {
     count: 0,
     token: 0,
 };
-fn invalid(_: gpu::Error) -> Error {
-    Error::Invalid
-}
+use qwen3_5::invalid;
 fn shape_rows(n: u32) -> Result<u32> {
     if n > 16 {
         qwen3_5::workspace::prompt_rows(n)
