@@ -108,6 +108,7 @@ pub fn return_surplus(tier: &RamTier, share: u16, rank: impl Fn(usize) -> u32) -
             let rank = rank_of(slot);
             if (ties && rank == low) || (!ties && rank > low) {
                 clock[slot] = 1;
+                tier.publish_source(keys[slot], false);
                 returned += 1;
             }
         }

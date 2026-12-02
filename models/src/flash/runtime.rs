@@ -574,13 +574,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         join.pcie = filler.pcie_share(alone, prompt);
         join.room = self.model.live().plan.staging_cap.min(if prompt { 2 * super::walk::prompt::GROUP as u32 } else { 64 });
         if !prompt { join.priority_len = filler.join_priority(&mut join.priority) as u32; }
-        for layer in 0..join.layers {
-            for key in 0..join.entries {
-                let resident = self.resident.slot(layer, key)?.is_some();
-                let probe = !resident && filler.tier.kept_gpu(layer, key).is_some();
-                modelos_core::engine::policy::abi::Join::set_fact(&mut join.resident, layer, key, resident);
-                modelos_core::engine::policy::abi::Join::set_fact(&mut join.probe, layer, key, probe);
-            }
+        let (resident, probe) = filler.sources();
+        join.resident = *resident;
+        for ((out, &source), &held) in join.probe.iter_mut().zip(probe).zip(resident) {
+            *out = source & !held;
         }
         Ok(())
     }

@@ -168,9 +168,9 @@ nonempty preludes acquire one after their COPY Move completes.
 Reset and prelude lists use the same `CopyOperands` records;
 the prelude borrows each list directly before staging its declared Move.
 
-Tier observations precede placement. Returning kept inputs can change GPU
-source eligibility before the batch-specific Join publication, so Join reads
-the owner's current source view after planning.
+Source owners publish residency on slot replacement and kept GPU eligibility
+on keep, mapping and return. Placement and Join copy these current facts;
+returning kept inputs updates eligibility before the batch-specific Join.
 
 Flash retains the activation's actual runlist queue ID across its runtime binding.
 

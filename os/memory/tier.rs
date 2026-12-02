@@ -21,6 +21,7 @@ pub(crate) use prefix::{Medium, Store};
 
 use crate::memory::{CoherentRam, MemoryRegion};
 use crate::platform::objects;
+use crate::engine::policy::abi::{Join, JOIN_BITS};
 use core::{
     cell::{Cell, UnsafeCell},
     sync::atomic::{AtomicU64, Ordering},
@@ -259,6 +260,7 @@ pub struct RamTier {
     evictions: Cell<u64>,
     /// Each pool chunk's GPU address once the activation mapped it (0: none).
     gpu: [AtomicU64; POOL_CHUNKS],
+    sources: UnsafeCell<[u8; JOIN_BITS]>,
 }
 
 impl RamTier {
@@ -274,6 +276,7 @@ impl RamTier {
             evictions: Cell::new(0),
             held: Cell::new(0),
             gpu: [const { AtomicU64::new(0) }; POOL_CHUNKS],
+            sources: UnsafeCell::new([0; JOIN_BITS]),
         }
     }
     /// Return the Expert tier's own RAM after all model readers and held
@@ -293,6 +296,7 @@ impl RamTier {
         {
             MemoryRegion::retire_slot(chunk)?;
         }
+        (*self.sources.get()).fill(0);
         self.pool_slots.set(0);
         self.sizing.set(Sizing::NONE);
         self.hand.set(0);
@@ -588,6 +592,11 @@ impl RamTier {
     pub fn set_gpu(&self, index: usize, va: u64) {
         if let Some(chunk) = self.gpu.get(index) {
             chunk.store(va, Ordering::Release);
+            if let Some((_, keys, clock)) = self.tier() {
+                for slot in index * POOL_CHUNK..((index + 1) * POOL_CHUNK).min(self.slots() as usize) {
+                    self.publish_source(keys[slot], clock[slot] & KEPT != 0 && va != 0);
+                }
+            }
         }
     }
     /// Chunk `index`'s GPU address, 0 before its map fenced.
@@ -632,7 +641,17 @@ impl RamTier {
     /// Retain an already landed profile-selected blob. The existing fill
     /// release must have completed; this metadata call supplies no I/O fence.
     pub fn keep(&self, slot: u32) {
-        self.tier().unwrap().2[slot as usize] |= KEPT;
+        let (_, keys, clock) = self.tier().unwrap();
+        clock[slot as usize] |= KEPT;
+        self.publish_source(keys[slot as usize], self.gpu(slot as usize / POOL_CHUNK) != 0);
+    }
+    /// Owner-published source eligibility; readers retain it through their Step.
+    pub fn sources(&self) -> &[u8; JOIN_BITS] { unsafe { &*self.sources.get() } }
+    fn publish_source(&self, key: usize, held: bool) {
+        if let Some(key) = key.checked_sub(1) {
+            let experts = self.experts() as usize;
+            unsafe { Join::set_fact(&mut *self.sources.get(), (key / experts) as u32, (key % experts) as u32, held); }
+        }
     }
     pub fn kept(&self, slot: u32) -> bool {
         slot < self.pool_slots.get()
@@ -815,9 +834,10 @@ impl RamTier {
             for &k in need {
                 let slot = slots.get(k as usize).copied().unwrap_or(0) as usize;
                 if slot < MAX_POOL && keys[slot] != 0 {
+                    clock[slot] = 0;
+                    self.publish_source(keys[slot], false);
                     map[keys[slot] - 1] = 0;
                     keys[slot] = 0;
-                    clock[slot] = 0;
                 }
             }
         }

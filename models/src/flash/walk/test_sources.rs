@@ -103,10 +103,13 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     let slot = filler.tier.slot_of(1, 3).unwrap();
     assert!(!filler.tier.kept(slot));
     assert_eq!(filler.tier.kept_gpu(1, 3), None);
+    let eligible = || modelos_core::engine::policy::abi::Join::fact(filler.sources().1, 1, 3);
+    assert!(!eligible());
     // Kept, it is read in place at its slot's GPU alias.
     filler.tier.keep(slot);
     assert_eq!(filler.tier.kept_gpu(1, 3), None);
     pool.bind_gpu(alias.virtual_address());
+    assert!(eligible());
     filler.test_serve(1, &[3]);
     assert_eq!(
         filler.tier.kept_gpu(1, 3),
@@ -114,12 +117,46 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     );
     // Removing a fenced alias hides a kept source immediately.
     pool.bind_gpu(0);
+    assert!(!eligible());
     assert_eq!(filler.tier.kept_gpu(1, 3), None);
     pool.bind_gpu(alias.virtual_address());
     assert!(filler.tier.kept_gpu(1, 3).is_some());
     // Placement may return kept inputs after the tier hook and before Join.
     assert_eq!(modelos_core::memory::tier::seed::return_surplus(&filler.tier, 0, |_| 0), 1);
     assert_eq!(filler.tier.kept_gpu(1, 3), None);
+    assert!(!eligible());
+    // The returned slot can be overwritten without reviving the old fact.
+    let mut slots = [0];
+    let mut need = [0];
+    filler.tier.set_lru(true);
+    for expert in 0..8 {
+        filler.tier.assign(0, &[expert], &mut slots, &mut need).unwrap();
+        filler.tier.release(&slots, &need, false);
+    }
+    assert!(!eligible());
     pool.bind_gpu(0);
     owner.retire(alias);
+}
+
+#[test]
+fn resident_replacement_publishes_only_after_the_swap_fence() {
+    use modelos_core::engine::policy::abi::Join;
+    let filler = Filler::new();
+    let mut table = [0i32, -1];
+    filler.fills.residency_at.store(table.as_mut_ptr() as u64, Ordering::Relaxed);
+    filler.fills.geometry.store(1u64 << 32 | 2, Ordering::Relaxed);
+    filler.fills.cache_filled.store(1, Ordering::Relaxed);
+    filler.resident.set(1);
+    unsafe { Join::set_fact(&mut *filler.resident_sources.get(), 0, 0, true); }
+    let pending = Pending { layer: 0, incoming: 1, outgoing: 0, slot: 0, landed: false };
+    filler.fills.pending[0].store(pending.pack(), Ordering::Release);
+    assert_eq!(filler.land_swaps(false), 0);
+    assert!(Join::fact(filler.sources().0, 0, 0));
+    assert!(!Join::fact(filler.sources().0, 0, 1));
+    filler.fills.pending[0].store(Pending { landed: true, ..pending }.pack(), Ordering::Release);
+    assert_eq!(filler.land_swaps(false), 1);
+    assert!(!Join::fact(filler.sources().0, 0, 0));
+    assert!(Join::fact(filler.sources().0, 0, 1));
+    assert_eq!(filler.resident.get(), 1);
+    assert_eq!(table, [-1, 0]);
 }

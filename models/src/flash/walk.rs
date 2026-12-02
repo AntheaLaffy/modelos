@@ -284,6 +284,7 @@ pub struct Filler {
     pub(crate) tier: modelos_core::memory::tier::RamTier,
     /// Current filled residency entries, maintained by the owner at slot writes.
     pub(crate) resident: Cell<u32>,
+    resident_sources: UnsafeCell<[u8; modelos_core::engine::policy::abi::JOIN_BITS]>,
     /// The entries of the request being served that need a read.
     need: UnsafeCell<[usize; MAX_MISSES]>,
     need_count: Cell<u32>,
@@ -360,6 +361,7 @@ impl Filler {
             seed: UnsafeCell::new(None),
             seed_error: Cell::new(None),
             resident: Cell::new(0),
+            resident_sources: UnsafeCell::new([0; modelos_core::engine::policy::abi::JOIN_BITS]),
             ram_keep: Cell::new(0),
             tier: modelos_core::memory::tier::RamTier::new(),
             need: UnsafeCell::new([0; MAX_MISSES]),
@@ -794,6 +796,7 @@ impl Filler {
                     let cell = table.add(at(p.layer, expert));
                     let present = |slot: i32| slot >= 0 && (slot as u32) < filled;
                     self.resident.set(self.resident.get() - u32::from(present(cell.read())) + u32::from(present(slot)));
+                    modelos_core::engine::policy::abi::Join::set_fact(&mut *self.resident_sources.get(), p.layer, expert, present(slot));
                     cell.write(slot);
                 };
                 replace(p.outgoing, -1);
@@ -1450,12 +1453,16 @@ impl<'a> Walk<'a> {
             .cache_filled
             .store(walk.cache_slots, Ordering::Relaxed);
         let total = u64::from(walk.layers) * u64::from(walk.experts);
-        let resident = (0..total as usize)
-            .filter(|&at| {
-                let slot = unsafe { walk.residency.add(at).read_volatile() };
-                slot >= 0 && (slot as u32) < walk.cache_slots
-            })
-            .count() as u64;
+        let mut resident = 0u64;
+        let sources = unsafe { &mut *filler.resident_sources.get() };
+        sources.fill(0);
+        for at in 0..total as usize {
+            let slot = unsafe { walk.residency.add(at).read_volatile() };
+            let held = slot >= 0 && (slot as u32) < walk.cache_slots;
+            modelos_core::engine::policy::abi::Join::set_fact(sources,
+                at as u32 / walk.experts, at as u32 % walk.experts, held);
+            resident += u64::from(held);
+        }
         filler.resident.set(resident as u32);
         walk.tail_eligible = resident < total && resident * 10 < total * 9;
         Ok(walk)
@@ -1938,6 +1945,9 @@ impl Filler {
         }
         count
     }
+    pub(super) fn sources(&self) -> (&[u8; modelos_core::engine::policy::abi::JOIN_BITS], &[u8; modelos_core::engine::policy::abi::JOIN_BITS]) {
+        (unsafe { &*self.resident_sources.get() }, self.tier.sources())
+    }
     pub(super) fn read_swaps(&self, out: &mut modelos_core::engine::policy::abi::Swaps) -> bool {
         if self.fills.residency_at.load(Ordering::Relaxed) == 0 { return false; }
         let g = self.fills.geometry.load(Ordering::Relaxed);
@@ -1949,21 +1959,9 @@ impl Filler {
             let n = usage.len().min(count);
             out.usage[..n].copy_from_slice(&usage[..n]);
         }
-        let filled = self.fills.cache_filled.load(Ordering::Relaxed);
-        for layer in 0..layers.min(64) {
-            for expert in 0..experts.min(512) {
-                let at = layer as usize * 512 + expert as usize;
-                let (byte, bit) = (at / 8, 1u8 << (at % 8));
-                out.resident[byte] &= !bit;
-                out.at_hand[byte] &= !bit;
-                if self.residency(layer, expert).is_some_and(|slot| slot < filled) {
-                    out.resident[byte] |= bit;
-                }
-                if self.tier.kept_gpu(layer, expert).is_some() {
-                    out.at_hand[byte] |= bit;
-                }
-            }
-        }
+        let (resident, probe) = self.sources();
+        out.resident = *resident;
+        out.at_hand = *probe;
         for (i, entry) in self.fills.pending.iter().enumerate() {
             match Pending::unpack(entry.load(Ordering::Acquire)) {
                 Some(p) => {
