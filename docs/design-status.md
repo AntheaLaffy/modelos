@@ -90,7 +90,7 @@ new measurements.
 | Direct channels, GPFIFO, semaphores | `os/gpu/channel.rs`, execution/device ports and Step tickets are in all successful model runs. | Current sealed Steps still need per-shape device submission counts; the historical staged counts are recorded below. A window's spin waits (Strata's `wait_flag_ge_kernel` on the Live `flag`, `flag_a`, `flag_b`) are device semaphore acquires (`Sequence::wait_external`) imported by `runtime/captured.rs::Model::record_captured` through `Sequence::import_captured`, using the captured launch declarations; the unused `gpu/waits.rs` cut-list patcher is deleted. Gaps: a window with a host rendezvous keeps its waits, and a prefill publication's own waits are still the captured ones. Device check requested in `test-requests.md`. |
 | Multiple copy engines | `gpu/device/channels.rs::take_copy`, activation `owner/copies.rs`, prefix movement and Flash copy pool retain original COPY4/COPY5 contexts; `Pass::free_copy` now feeds `copy_table.preferred`. | A CPU worker holds a lent COPY context for its Step (`gpu::copy::Lease`: Qwen's MTP worker, Flash's prompt worker for its PCIe share) and posts beside compute; the Device's separate prepared-COPY slot and its `ROLE_COPY_OVERLAP` receipt are gone. Earlier receipts showed submission overlap only, not whole-round fill/compute overlap. |
 | Runlist priority and CTA preemption | `policy/schedule.rs`, `owner_loop::schedule_plan`, bootstrap execution/preemption and acknowledged schedules are connected. Cargo ablations select their recorded tables. | RQ3 default/off receipts below do not establish two concurrent business contenders; no hardware scheduling gain can be attributed from those points. |
-| Large pages, BAR and polled NVMe | Large-page leaves, PCI BAR CPU mappings and the System NVMe queue are connected. The peer BAR Window and `PeerDma` have host coverage only. | The recorded guest configuration lacks a usable NVMe-to-GPU BAR DMA mapping: `gpu-bootstrap-r1/guest/eval-boot.log:1–2` and `native-channels-r1/guest/eval-boot.log:1–2` report the VFIO BAR DMA map returning `-22` and unsupported BAR peer transactions. The disks are file-backed emulated NVMe/virtio devices, not a passed-through NVMe. See the exact platform and runtime gaps below; this is a limit of that configuration, not every VFIO/KVM platform. |
+| Large pages, BAR and polled NVMe | Large-page leaves, PCI BAR CPU mappings and the System NVMe queue are connected. The peer BAR Window and `PeerDma` have host coverage only. | Missing: exclusive BAR1 instance/PDB handoff, its matching walk format, an NVMe-domain peer route and GPU cache visibility. The 2026-12-02 23:28 UTC read-only pod inventory sees only g485's host-storage NVMe; lab inventory is unavailable because SSH authentication is refused. The recorded guest uses file-backed disks and its GPU BAR DMA mapping returns `-22`. Commands, ownership limits and evidence are recorded below. |
 | Replayable GPU faults | `gpu/device/events.rs` drains the ring; `image/activation/resources.rs` lays out an optional declared tail; owner/lifecycle route and replay it on every run (the `demand-faults` feature is gone). | Hybrid recurrent-prefix layouts fall back to fully backed state (`Layout::within`); the existence of a tail test is not full-context hybrid first-touch qualification. |
 | Access counters / KV heat | GPU event drain feeds `memory/access.rs` and `policy/kv.rs`; cold-idle park selection reads the heat table. | Heat currently ranks whole idle Instances rather than producing a per-KV-block tier migration table. No selected receipt here establishes a real nonzero notification-to-useful-eviction benefit. Do not label that absence “the ring is unwired”; item 7 needs a bounded batch checkpoint if still material. |
 | CPU workers and waits | Implementation: bounded `UMONITOR`/`UMWAIT`, with a pause fallback when WAITPKG is absent. Production: `dispatch::poll` visits all shared AP registrations, then waits on a descriptor state word only when all rings are idle; unassigned APs wait on the cache/TLB request word. Shared AP registrations were fixed in `75186fe94`. | Host tests cover descriptor dispatch, idle/pending decisions, shared rings, stop acknowledgement and the wait's monitor/recheck race. Device coverage for this address-wait wiring is requested for 0.6B short requests and 27B; no hardware benefit is recorded yet. The prior count-4 bindings crossed the second-Instance State refusal, without proving all long-request deadlines. |
@@ -110,6 +110,28 @@ the `data_disks` loop. The host NVMe `01:00.0` remains bound to `nvme`
 `docs/history/todo-to-2026-11-22.md`, item 4 at line 943, records that it holds
 host storage. No device was detached or new guest started for this check.
 
+The follow-up read-only inventory at 2026-12-02 23:28 UTC enumerated every
+`/sys/bus/pci/devices/*/class`: the only NVMe-class function visible from
+this pod is `0000:01:00.0` (`0x010802`), bound to `nvme`, in IOMMU group 13.
+`/sys/class/nvme/nvme0/model` identifies CT2000T710SSD8; its only visible
+namespace is `nvme0n1`, NSID 1. `lsblk -o NAME,TYPE,SIZE,MOUNTPOINTS,MODEL`
+reports 1.8 TiB and three partitions. Although their host mountpoints are
+absent from the pod's `lsblk` view, `/sys/class/block/dm-0/slaves/nvme0n1p3`
+and `dm-0/dm/name` tie partition 3 to `ubuntu--vg-ubuntu--lv`, which
+`/proc/mounts` shows mounted at `/local-nvme`. That device is in use and is
+not a passthrough candidate. No unused NVMe function or active namespace is
+visible; this sysfs inventory does not enumerate inactive namespaces inside
+the controller. `lspci` is not installed, so PCI class/driver/group data came
+from sysfs. The read-only `ssh -o BatchMode=yes -o ConnectTimeout=5 lab
+'hostname; lsblk -o NAME,TYPE,SIZE,MOUNTPOINTS,MODEL; lspci -Dnn | grep -i
+non-volatile'` attempt exited 255 with `Permission denied (publickey,password)`;
+lab's devices, including the protected `nvme1n1`, were not inspected. This is
+an access limit, not evidence that lab has no spare NVMe. Raw command output
+and the sysfs snapshot remain in
+`/workspaces/.agent-state/coordinator/pod-agents/t-2259-bar1-pdb/evidence/`
+(`platform.json`, `lsblk.log`, `lab.log`). No driver binding, namespace,
+mount, guest configuration or Image was changed.
+
 The runtime gaps are separate from that platform refusal.
 `gpu/page_tables/bar.rs::Resource::inherit` requires the actual BAR1 PDB,
 exclusive ownership and a qualified NVMe-domain bus address/route; PCI CPU
@@ -128,6 +150,28 @@ fence. Direct NVMe-to-VRAM runtime wiring remains unimplemented; changing
 only the queue type cannot satisfy these prerequisites. Revisit it when a
 platform supplies the qualified resource and route, and exercise that same
 Move on device before reporting direct peer DMA.
+
+The GPU-side gap also exists independently of the absent NVMe route.
+`gpu/bootstrap/domain.rs::Domain` imports nine private-VAS words;
+`gpu/device/space.rs::Space::prepare` takes that root and the original MMU,
+not a BAR1 owner. The retained NVIDIA source's
+`src/nvidia/src/kernel/gpu/bus/arch/hopper/kern_bus_gh100.c::kbusBar1InstBlkBind_GH100`
+binds a separate instance block through BAR0 registers `0xb80f60/0xb80f64`
+(LOW first, HIGH triggers, then both pending/outstanding must clear).
+`src/nvidia/src/kernel/gpu/bus/kern_bus.c::kbusPatchBar1Pdb_GSPCLIENT`
+uses GSP's `bar1PdeBase` and the BAR VAS's root format. Reading those
+registers identifies an instance block; it does not transfer GSP's BAR VAS
+ownership or establish the 57-bit walk assumed by `page_tables.rs::slot`.
+The current bootstrap handoff has no BAR1 ownership/format record or
+acknowledged relinquishment of its existing mappings. Consequently no
+production PDB handoff or full-VRAM BAR mapping was added in this follow-up:
+substituting the private root, or rebinding BAR1 without resolving those
+existing owners, would not implement the required handoff. This prerequisite
+remains at `bar.rs::Resource::inherit` and the bootstrap producer, before
+`Space::prepare` can safely call `map_bar`. The separate 42-bit launcher,
+named-bootstrap and replacement-Image change described in `disk/README.md`
+has not been made. A 27B weight-loading device request records these remaining
+prerequisites; no peer-DMA hardware benefit is reported.
 
 ## 2. Execution structure and avoidable complexity
 
