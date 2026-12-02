@@ -4,18 +4,17 @@
 //! every operand and publishes the Request Version only after Step completion.
 //! Runtime order comes from `arch` through the OS composer.
 use super::{
-    arch, attention,
-    binding::{FullAttention, Layer, Mixing},
+    binding::{Layer, Mixing},
     commands::{emit, Command},
     gate::record,
     layers::{self, Scratch},
-    norm, plan, prompt, prompt_tables, sampling, state, tensor, transform,
+    norm, plan, prompt, prompt_tables, sampling, state, tensor,
     workspace::Buffer as B,
     Model, Op,
 };
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::graph::{compose, Places, Resolved};
+use modelos_core::model::graph::{Places, Resolved};
 #[derive(Clone, Copy)]
 pub struct Tables<'a> {
     pub query_indptr: MappedRange<'a>,
@@ -82,249 +81,7 @@ pub struct Wave<'m, 'a> {
     pub initialize_slots: &'m [u32],
     pub round: Round<'a>,
 }
-fn double(words: &[u32]) -> f64 {
-    f64::from_bits(words[0] as u64 | ((words[1] as u64) << 32))
-}
 impl Wave<'_, '_> {
-    fn attention(
-        &self,
-        layer: u32,
-        requests: u32,
-        w: &FullAttention<'_>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let m = self.model;
-        let f = m.facts();
-        let s = &self.scratch;
-        let rows = s.rows();
-        let h = f.head_dim;
-        let q = f.query_heads * h;
-        let k = f.kv_heads * h;
-        let packed = 2 * q + 2 * k;
-        let table = m.compiled()?;
-        layers::fp8(m, s, &w.qkv, s.get(B::Hidden)?, s.get(B::Packed)?, sink)?;
-        let (program, qk) = table.qk_rope()?;
-        let packed_view = s.get(B::Packed)?;
-        let key = packed_view.sub(
-            2 * q as u64 * 2,
-            ((rows - 1) as u64 * packed as u64 + k as u64) * 2,
-        )?;
-        let value = packed_view.sub(
-            (2 * q + k) as u64 * 2,
-            ((rows - 1) as u64 * packed as u64 + k as u64) * 2,
-        )?;
-        emit(
-            program,
-            &qk.build(
-                &m.schema().recipe()?,
-                rows,
-                transform::QkStrides {
-                    query_gate: packed,
-                    key: packed,
-                    query_output: q,
-                    key_output: k,
-                    gate: q,
-                    cos_sin: m.schema().rotary_geometry()?[0],
-                    position_axis: rows,
-                },
-                transform::QkBuffers {
-                    query_gate: packed_view,
-                    key,
-                    query_output: s.get(B::Query)?,
-                    key_output: s.get(B::Key)?,
-                    gate: s.get(B::Gate)?,
-                    query_weight: w.query_norm.range(),
-                    key_weight: w.key_norm.range(),
-                    cos_sin: w.rotary.range(),
-                    positions: self.inputs.positions,
-                    axis_map: w.axis_map.range(),
-                },
-            )?,
-            sink,
-        )?;
-        let (key_cache, value_cache) = self.state_layout.kv(m.schema(), layer, self.state)?;
-        self.attend(
-            requests,
-            value,
-            packed,
-            [w.key_scale.range(), w.value_scale.range()],
-            [key_cache, value_cache],
-            sink,
-        )?;
-        layers::fp8(
-            m,
-            s,
-            &w.output,
-            s.get(B::Normalized)?,
-            s.get(B::Hidden)?,
-            sink,
-        )
-    }
-    /// Shared original FP8-KV attention tail. MTP lends its own cache pair;
-    /// this function has no state-row, publication or scheduling authority.
-    pub(super) fn attend(
-        &self,
-        requests: u32,
-        value: MappedRange<'_>,
-        value_stride: u32,
-        scales: [MappedRange<'_>; 2],
-        cache: [MappedRange<'_>; 2],
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let m = self.model;
-        let f = m.facts();
-        let s = &self.scratch;
-        let h = f.head_dim;
-        let q = f.query_heads * h;
-        let k = f.kv_heads * h;
-        let table = m.compiled()?;
-        let t = self.inputs.tables;
-        let summary = self.inputs.summary;
-        let rows = summary.rows;
-        let recipe = m.schema().recipe()?;
-        let launch = |entry: &[u8], args: &[i64], addresses: &[u64]| recipe.launch(recipe.entry(entry)?, args, addresses);
-        let division = table.unique(Op::KvDivide)?.program;
-        let conversion = table.unique(Op::KvFloat8)?;
-        let c = conversion.constants();
-        for (input, stride, scale, divided, fp8) in [
-            (s.get(B::Key)?, k, scales[0], B::KeyDiv, B::KeyFp8),
-            (value, value_stride, scales[1], B::ValueDiv, B::ValueFp8),
-        ] {
-            let (divided, fp8) = (s.get(divided)?.address(), s.get(fp8)?.address());
-            let l = launch(b"kv_divide", &[rows, k, stride, k].map(i64::from), &[divided, input.address(), scale.address()])?;
-            record(division, Op::KvDivide, &l, sink)?;
-            let l = launch(b"float8", &[rows * k, c[1], c[2]].map(i64::from), &[fp8, divided])?;
-            record(conversion.program, Op::KvFloat8, &l, sink)?;
-        }
-        let [key_cache, value_cache] = cache;
-        let store = table.unique(Op::KvStore)?;
-        let (_, block, _) = store.launch_witness();
-        // Strides key, value, key cache, value cache and indices; rows; slots;
-        // no reserved slot; the entry's threads and the CTA's warps.
-        let w = i64::from(k);
-        let args = [w, w, w, w, 1, rows.into(), self.state_layout.kv_tokens() as i64 + 1, 0, store.constants()[2].into(), block[1].into()];
-        let addresses = [s.get(B::KeyFp8)?, s.get(B::ValueFp8)?, key_cache, value_cache, self.inputs.store_indices].map(|v| v.address());
-        record(store.program, Op::KvStore, &launch(b"kv_store_fp8", &args, &addresses)?, sink)?;
-        let (spec, _) = table.attention(self.inputs.causal)?;
-        let c = spec.constants();
-        let (_, block, shared) = spec.launch_witness();
-        let partial = if summary.partition {
-            B::AttentionPartial
-        } else {
-            B::Attention
-        };
-        let a = attention::Attention {
-            rows,
-            requests,
-            heads: f.query_heads,
-            query_strides: [q, h],
-            query_dim: c[0],
-            output_dim: c[1],
-            same_kv_strides: true,
-            cache: attention::CacheShape {
-                pages: self.state_layout.kv_tokens() + 1,
-                page_size: 1,
-                heads: f.kv_heads,
-                indices: summary.indices,
-                key_strides: [k, k, h],
-                value_strides: [k, k, h],
-            },
-            plan: attention::PlanShape {
-                blocks: summary.blocks,
-                partial_rows: summary.partial_rows,
-                partition: summary.partition,
-            },
-            launch: attention::Launch {
-                grid: [summary.blocks, 1, f.kv_heads],
-                block,
-                shared,
-            },
-            sm_scale: double(&c[2..4]),
-            rope_rcp_scale: double(&c[4..6]),
-            rope_rcp_theta: double(&c[6..8]),
-            window_left: c[8] as i32,
-        };
-        let mut call = a.build(&m.schema().recipe()?, attention::Buffers {
-            query: s.get(B::Query)?,
-            cache: attention::CacheBuffers {
-                key: key_cache,
-                value: value_cache,
-                indices: t.indices,
-                indptr: t.kv_indptr,
-                last_page: t.last_page,
-                rope_offsets: None,
-            },
-            query_indptr: t.query_indptr,
-            output: s.get(partial)?,
-            lse: if summary.partition {
-                Some(s.get(B::AttentionLse)?)
-            } else {
-                None
-            },
-            plan: attention::PlanBuffers {
-                requests: t.requests,
-                query_tiles: t.query_tiles,
-                kv_tiles: t.kv_tiles,
-                merge_indptr: t.merge_indptr,
-                output_indptr: t.output_indptr,
-                valid_mask: Some(t.valid),
-                chunk_size: t.chunk_size,
-                total_rows: Some(t.total_rows),
-            },
-        })?;
-        call.op = spec.op;
-        emit(spec.program, &call, sink)?;
-        if summary.partition {
-            let spec = table.unique(Op::AttentionMerge)?;
-            let (_, block, shared) = spec.launch_witness();
-            emit(
-                spec.program,
-                &attention::Merge {
-                    rows,
-                    partial_rows: summary.partial_rows,
-                    heads: f.query_heads,
-                    head_dim: h,
-                    launch: attention::Launch {
-                        grid: [self.device.compute_units, 1, 1],
-                        block,
-                        shared,
-                    },
-                }
-                .build(&m.schema().recipe()?, attention::MergeBuffers {
-                    partial: s.get(B::AttentionPartial)?,
-                    lse: s.get(B::AttentionLse)?,
-                    indptr: t.merge_indptr,
-                    output: s.get(B::Attention)?,
-                    output_lse: None,
-                    total_rows: Some(t.total_rows),
-                })?,
-                sink,
-            )?;
-        }
-        let (program, gate) = table.sigmoid_gate()?;
-        emit(
-            program,
-            &gate.build(
-                &m.schema().recipe()?,
-                rows,
-                q,
-                q,
-                s.get(B::Attention)?,
-                s.get(B::Gate)?,
-                s.get(B::Normalized)?,
-            )?,
-            sink,
-        )?;
-        if rows < s.rows() {
-            super::prompt::clear(
-                s.get(B::Normalized)?.address() + rows as u64 * q as u64 * 2,
-                (s.rows() - rows) as u64 * q as u64 * 2,
-                s.get(B::Zeros)?,
-                sink,
-            )?;
-        }
-        Ok(())
-    }
     pub(super) fn sample_hidden(
         &self,
         s: &Scratch<'_>,
@@ -426,7 +183,6 @@ impl Wave<'_, '_> {
     fn mixing(
         &self,
         i: u32,
-        requests: u32,
         prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -447,76 +203,128 @@ impl Wave<'_, '_> {
                     }
                     .build(&mut *sink)?;
                 } else if let Some(v) = self.inputs.verification {
-                    layers::gated_delta_verification(
-                        m,
-                        s,
-                        w,
-                        [conv, recurrent],
-                        self.inputs.gdn_indices,
-                        v,
-                        self.state_layout
-                            .convolution_histories(m.schema(), i, self.state)?,
-                        &mut *sink,
-                    )?;
+                    self.recipe_stage(b"gdn_projections", i, sink)?;
+                    let (programs, convolution) = m.compiled()?.gdn(m.schema())?;
+                    let (program, recurrence) = m.schema().mtp()?.ok_or(Error::Missing)?.gdn(m.schema())?;
+                    super::gdn::MtpVerification {
+                        convolution, recurrence, programs: [programs[0], program], requests: v.requests,
+                        conv: super::gdn::ConvolutionBuffers {
+                            projected_qkvz: s.get(B::Packed)?, projected_ba: s.get(B::GateBa)?,
+                            state: conv, weight: w.convolution.range(), indices: self.inputs.gdn_indices,
+                            qkv: s.get(B::Qkv)?, z: s.get(B::Z)?, b: s.get(B::B)?, a: s.get(B::A)?,
+                        },
+                        histories: self.state_layout.convolution_histories(m.schema(), i, self.state)?,
+                        gdn: super::gdn::MtpBuffers {
+                            mixed_qkv: s.get(B::Qkv)?, a: s.get(B::A)?, b: s.get(B::B)?,
+                            a_log: w.a_log.range(), dt_bias: w.dt_bias.range(),
+                            state_indices: v.state_indices, cu_seqlens: v.cu_seqlens, accepted: v.accepted,
+                            state: recurrent, gate: s.get(B::Z)?, norm_weight: w.norm.range(), output: s.get(B::Normalized)?,
+                        },
+                    }.build(&m.schema().recipe()?, &mut *sink)?;
+                    self.recipe_stage(b"gdn_output", i, sink)?;
                 } else {
-                    layers::gated_delta(
-                        m,
-                        s,
-                        &w,
-                        [conv, recurrent],
-                        self.inputs.gdn_indices,
-                        &mut *sink,
-                    )?;
+                    self.recipe_stage(b"gated_delta", i, sink)?;
                 }
             }
-            Mixing::Attention(w) => self.attention(i, requests, &w, &mut *sink)?,
+            Mixing::Attention(_) => self.recipe_stage(b"attention", i, sink)?,
         }
         Ok(())
     }
-    fn feed_forward(
-        &self,
-        i: u32,
-        [residual, hidden]: [MappedRange<'_>; 2],
-        prompt: bool,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let m = self.model;
-        let s = &self.scratch;
-        let rows = s.rows();
-        let table = m.compiled()?;
-        let layer = &self.layers[i as usize];
-        // Use original dense SiLU and the witnessed shape quantizer for prompt rows;
-        // the decode fused masked quantizer keeps its witnessed policy.
-        let activation = if prompt {
-            layers::Activation::MaterializedBf16
-        } else {
-            match &layer.mixing {
-                Mixing::GatedDelta(_) => layers::Activation::FusedQuant,
-                Mixing::Attention(_) => layers::Activation::MaterializedBf16,
+    fn recipe_stage(&self, name: &[u8], layer: u32, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
+        let l = &self.layers[layer as usize];
+        let input = |name: &[u8]| -> Result<i64> {
+            if let Some(b) = B::ALL.into_iter().find(|b| b.name().as_bytes() == name) {
+                return Ok(self.scratch.get(b)?.address() as i64);
             }
+            let name = core::str::from_utf8(name).map_err(|_| Error::Invalid)?;
+            if let Some(field) = name.strip_prefix("table.") {
+                let t = self.inputs.tables;
+                let v = match field {
+                    "indices" => t.indices, "kv_indptr" => t.kv_indptr, "last_page" => t.last_page,
+                    "query_indptr" => t.query_indptr, "requests" => t.requests, "query_tiles" => t.query_tiles,
+                    "kv_tiles" => t.kv_tiles, "merge_indptr" => t.merge_indptr, "output_indptr" => t.output_indptr,
+                    "valid" => t.valid, "chunk_size" => t.chunk_size, "total_rows" => t.total_rows, _ => return Err(Error::Invalid),
+                };
+                return Ok(v.address() as i64);
+            }
+            if let Some((group, field)) = name.split_once('.') {
+                if group == "mtp" {
+                    let w = self.model.mtp()?.ok_or(Error::Missing)?;
+                    let v = match field {
+                        "fc" => w.fc, "qkv" => w.qkv, "output" => w.output, "gate_up" => w.gate_up, "down" => w.down,
+                        "input_norm" => w.input_norm, "output_norm" => w.output_norm, "norm" => w.norm,
+                        "embedding_norm" => w.embedding_norm, "hidden_norm" => w.hidden_norm, _ => return Err(Error::Invalid),
+                    };
+                    return Ok(v.range().address() as i64);
+                }
+                let v = match group {
+                    "gate_up" | "down" => {
+                        let w = if group == "gate_up" { &l.gate_up } else { &l.down };
+                        match field { "weight" => w.weight, "scale" => w.input_scale_inv, "alpha" => w.alpha, "weight_scale" => w.weight_scale, _ => return Err(Error::Invalid) }
+                    }
+                    "mix" | "out" => {
+                        let (mix, out) = match &l.mixing { Mixing::GatedDelta(w) => (&w.qkvz,&w.output), Mixing::Attention(w) => (&w.qkv,&w.output) };
+                        let w = if group == "mix" { mix } else { out };
+                        match field { "weight" => w.weight, "scale" => w.input_scale, "alpha" => w.alpha, "weight_scale" => w.weight_scale, _ => return Err(Error::Invalid) }
+                    }
+                    _ => return Err(Error::Invalid),
+                };
+                return Ok(v.range().address() as i64);
+            }
+            Ok(match name {
+                "tokens" => self.inputs.summary.rows.into(),
+                "requests" => match &self.round {
+                    Round::Draft { .. } if !self.inputs.requests.is_empty() => self.inputs.requests.len() as i64,
+                    Round::Prompt(p,_) => self.requests(Some(p)).into(), _ => self.requests(None).into(),
+                },
+                "partition" => i64::from(self.inputs.summary.partition),
+                "blocks" => self.inputs.summary.blocks.into(),
+                "cores" => self.device.compute_units.into(),
+                "causal" => i64::from(self.inputs.causal),
+                "kv_slots" => i64::from(self.state_layout.kv_tokens())+1,
+                "positions" => self.inputs.positions.address() as i64,
+                "store_indices" => self.inputs.store_indices.address() as i64,
+                "key_cache" | "value_cache" => {
+                    let (k,v) = if matches!(self.round,Round::Draft {..}) {
+                        self.state_layout.mtp_kv(self.state)?
+                    } else { self.state_layout.kv(self.model.schema(), layer, self.state)? };
+                    if name == "key_cache" {k.address() as i64} else {v.address() as i64}
+                }
+                "query_norm" | "key_norm" | "rotary" | "axis_map" | "key_scale" | "value_scale" => {
+                    let v = if matches!(self.round,Round::Draft {..}) {
+                        let w = self.model.mtp()?.ok_or(Error::Missing)?;
+                        match name { "query_norm" => w.query_norm, "key_norm" => w.key_norm, "rotary" => w.rotary, "key_scale" => w.key_scale, "value_scale" => w.value_scale, _ => return Err(Error::Invalid) }
+                    } else {
+                        let Mixing::Attention(w) = &l.mixing else { return Err(Error::Invalid); };
+                        match name { "query_norm" => w.query_norm, "key_norm" => w.key_norm, "rotary" => w.rotary, "axis_map" => w.axis_map, "key_scale" => w.key_scale, _ => w.value_scale }
+                    };
+                    v.range().address() as i64
+                }
+                "output_norm" => l.output_norm.range().address() as i64,
+                "expert_mask" => self.inputs.expert_mask.address() as i64,
+                "materialized" => i64::from(matches!(self.round, Round::Prompt(..)) || matches!(l.mixing, Mixing::Attention(_))),
+                "embedding" => self.model.tensor(b"model.embed_tokens.weight")?.range().address() as i64,
+                "draft_ids" | "draft_hidden" => {
+                    let Round::Draft {ids,hidden} = self.round else { return Err(Error::Invalid); };
+                    if name == "draft_ids" {ids.address() as i64} else {hidden.address() as i64}
+                }
+                "semaphore_bytes" => self.scratch.get(B::Semaphores)?.bytes() as i64,
+                "zero_bytes" => self.scratch.get(B::Zeros)?.bytes() as i64,
+                "gdn_indices" => self.inputs.gdn_indices.address() as i64,
+                "conv_state" | "recurrent_state" => {
+                    let (conv, recurrent) = self.state_layout.gdn(self.model.schema(), layer, self.state)?;
+                    if name == "conv_state" { conv.address() as i64 } else { recurrent.address() as i64 }
+                }
+                "ba" | "conv_weight" | "a_log" | "dt_bias" | "gdn_norm" => {
+                    let Mixing::GatedDelta(w) = &l.mixing else { return Err(Error::Invalid); };
+                    match name { "ba" => w.ba, "conv_weight" => w.convolution, "a_log" => w.a_log, "dt_bias" => w.dt_bias, _ => w.norm }.range().address() as i64
+                }
+                _ => return Err(Error::Invalid),
+            })
         };
-        let (program, n) = table.norm(norm::Kind::Residual)?;
-        emit(
-            program,
-            &n.build(
-                &m.schema().recipe()?,
-                rows,
-                norm::Kind::Residual,
-                [hidden, residual, layer.output_norm.range()],
-            )?,
-            &mut *sink,
-        )?;
-        layers::mlp(
-            m,
-            s,
-            &layer.gate_up,
-            &layer.down,
-            activation,
-            self.inputs.expert_mask,
-            &mut *sink,
-        )?;
-        Ok(())
+        super::commands::stage(&self.model.schema().recipe()?, name, self.scratch.rows(), self.device.compute_units, input, sink)
     }
+
     fn final_norm(
         &self,
         [residual, hidden]: [MappedRange<'_>; 2],
@@ -595,12 +403,11 @@ impl Wave<'_, '_> {
             "embedding" => self.prelude(v(3)?, sink),
             "input_norm" => self.input_norm(layer, [v(0)?, v(1)?], sink),
             "gated_delta" | "attention" => {
-                let requests = self.requests(prompt.map(|(plan, _)| plan));
-                self.mixing(layer, requests, prompt, sink)
+                self.mixing(layer, prompt, sink)
             }
-            "feed_forward" => self.feed_forward(layer, [v(0)?, v(1)?], prompt.is_some(), sink),
+            "feed_forward" => self.recipe_stage(b"feed_forward", layer, sink),
             "final_norm" => self.final_norm([v(0)?, v(1)?], o.get(2).map(|_| v(2)).transpose()?, sink),
-            "draft" => self.draft_block(sink),
+            "draft" => self.recipe_stage(b"draft", 0, sink),
             "sample" if s.layout().is_prompt() => {
                 let sequences = prompt.map_or(1, |(plan, _)| plan.shape().sequences);
                 let tails = (0..sequences).map(|i| {

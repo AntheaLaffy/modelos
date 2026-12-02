@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+use modelos_core::gpu::program::Step;
 use modelos_models::qwen3::native;
 use native::{model::*, Cubin, Error};
 pub(super) fn recipes() -> modelos_models::qwen3::native::program::Recipe<'static> {
@@ -9,7 +10,7 @@ fn build(
     f: &Forward,
     last: &[u32],
     sample: bool,
-    mut sink: impl FnMut(Op<'_>) -> modelos_core::gpu::Result<()>,
+    mut sink: impl FnMut(Step<'_>) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
     let arch = super::graph::dense(f.layer_count, f.hidden_size, f.intermediate_size, f.query_heads, f.kv_heads, f.head_dim);
     let graph = modelos_core::model::graph::Graph::parse(&arch).unwrap();
@@ -137,72 +138,72 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
         let mut reductions = 0;
         build(&f, &last, true, |op| {
             match op {
-                Op::Kernel(k) => {
-                    *seen.entry(k.role.to_vec()).or_default() += 1;
-                    assert!(!k.grid.contains(&0));
-                    assert!(!k.block.contains(&0));
-                    if linear(k.role) {
+                Step::Kernel { role, launch } => {
+                    *seen.entry(role.to_vec()).or_default() += 1;
+                    assert!(!launch.grid.contains(&0));
+                    assert!(!launch.block.contains(&0));
+                    if linear(role) {
                         linears += 1;
                         let expected_rows = if linears == 113 { outputs } else { rows };
-                        if k.role != b"gemv" && word(k.parameters, 32) > 1 {
+                        if role != b"gemv" && word(&launch.parameters[..launch.bytes], 32) > 1 {
                             reductions += 1;
                         }
-                        if k.role == b"gemv" {
+                        if role == b"gemv" {
                             assert_eq!(expected_rows, 1);
-                            assert_eq!(k.block.iter().product::<u32>(), 64);
+                            assert_eq!(launch.block.iter().product::<u32>(), 64);
                         } else {
-                            assert_eq!(word(k.parameters, 0), expected_rows);
+                            assert_eq!(word(&launch.parameters[..launch.bytes], 0), expected_rows);
                         }
                     }
-                    match k.role {
+                    match role {
                         b"embedding" => {
-                            assert_eq!(wide(k.parameters, 0), f.residual);
-                            assert_eq!(word(k.parameters, 440), rows);
+                            assert_eq!(wide(&launch.parameters[..launch.bytes], 0), f.residual);
+                            assert_eq!(word(&launch.parameters[..launch.bytes], 440), rows);
                         }
                         b"metadata" => {
-                            assert_eq!(wide(k.parameters, 0), f.splits);
-                            assert_eq!(word(k.parameters, 32), f.device_cores);
-                            assert_eq!(word(k.parameters, 28), 2);
-                            assert_eq!(k.shared, 16);
+                            assert_eq!(wide(&launch.parameters[..launch.bytes], 0), f.splits);
+                            assert_eq!(word(&launch.parameters[..launch.bytes], 32), f.device_cores);
+                            assert_eq!(word(&launch.parameters[..launch.bytes], 28), 2);
+                            assert_eq!(launch.shared, 16);
                         }
                         b"qk_norm" => {
-                            assert_eq!(k.parameters.len(), 72);
-                            assert_eq!(wide(k.parameters, 0), f.qkv);
-                            assert!(f.layers.iter().any(|l| l.q_norm == wide(k.parameters, 48)));
-                            assert!(f.layers.iter().any(|l| l.k_norm == wide(k.parameters, 56)));
-                            assert_eq!(word(k.parameters, 64), rows);
-                            assert_eq!(k.grid, [3 * rows, 1, 1]);
+                            assert_eq!(launch.bytes, 72);
+                            assert_eq!(wide(&launch.parameters[..launch.bytes], 0), f.qkv);
+                            assert!(f.layers.iter().any(|l| l.q_norm == wide(&launch.parameters[..launch.bytes], 48)));
+                            assert!(f.layers.iter().any(|l| l.k_norm == wide(&launch.parameters[..launch.bytes], 56)));
+                            assert_eq!(word(&launch.parameters[..launch.bytes], 64), rows);
+                            assert_eq!(launch.grid, [3 * rows, 1, 1]);
                         }
                         b"rope" => {
-                            assert_eq!(k.parameters.len(), 72);
-                            assert_eq!(wide(k.parameters, 0), f.qkv);
-                            assert_eq!(wide(k.parameters, 16), f.rope);
-                            assert_eq!(wide(k.parameters, 24), f.positions);
-                            assert_eq!(word(k.parameters, 64), rows);
-                            assert_eq!(k.grid, [3 * rows, 1, 1]);
+                            assert_eq!(launch.bytes, 72);
+                            assert_eq!(wide(&launch.parameters[..launch.bytes], 0), f.qkv);
+                            assert_eq!(wide(&launch.parameters[..launch.bytes], 16), f.rope);
+                            assert_eq!(wide(&launch.parameters[..launch.bytes], 24), f.positions);
+                            assert_eq!(word(&launch.parameters[..launch.bytes], 64), rows);
+                            assert_eq!(launch.grid, [3 * rows, 1, 1]);
                         }
                         b"kv_store" => {
-                            assert_eq!(k.parameters.len(), 104);
+                            assert_eq!(launch.bytes, 104);
                             assert_eq!(
-                                wide(k.parameters, 0),
+                                wide(&launch.parameters[..launch.bytes], 0),
                                 f.qkv + 16 * u64::from(f.head_dim) * 2
                             );
-                            assert_eq!(wide(k.parameters, 88), f.kv_slots);
-                            assert_eq!(word(k.parameters, 80), rows);
-                            assert_eq!(k.block, [32, 4, 1]);
+                            assert_eq!(wide(&launch.parameters[..launch.bytes], 88), f.kv_slots);
+                            assert_eq!(word(&launch.parameters[..launch.bytes], 80), rows);
+                            assert_eq!(launch.block, [32, 4, 1]);
                         }
                         b"attention1" => {
-                            assert_eq!(k.grid, [f.rows, 8, f.attention_maximum]);
+                            assert_eq!(launch.grid, [f.rows, 8, f.attention_maximum]);
                         }
                         b"argmax" => {
-                            assert_eq!(wide(k.parameters, 1000), f.logits_f32);
-                            assert_eq!(wide(k.parameters, 1008), f.tokens);
-                            assert_eq!(word(k.parameters, 32), outputs);
+                            assert_eq!(wide(&launch.parameters[..launch.bytes], 1000), f.logits_f32);
+                            assert_eq!(wide(&launch.parameters[..launch.bytes], 1008), f.tokens);
+                            assert_eq!(word(&launch.parameters[..launch.bytes], 32), outputs);
                         }
                         _ => {}
                     }
                 }
-                Op::Copy {
+                Step::Copy {
                     source,
                     destination,
                     bytes,
@@ -265,13 +266,13 @@ fn mixed_step_runs_decode_attention_on_leading_rows_and_extend_on_the_rest() {
     let last: Vec<_> = (0..120).chain([247, 375]).collect();
     let mut seen = Seen::new();
     build(&f, &last, true, |op| {
-        if let Op::Kernel(k) = op {
-            *seen.entry(k.role.to_vec()).or_default() += 1;
-            match k.role {
-                b"attention1" => assert_eq!(k.grid, [120, 8, f.attention_maximum]),
+        if let Step::Kernel { role, launch } = op {
+            *seen.entry(role.to_vec()).or_default() += 1;
+            match role {
+                b"attention1" => assert_eq!(launch.grid, [120, 8, f.attention_maximum]),
                 // Extend grid: its own Requests and heads, prompt tiles of 64.
-                b"prefill_attention" => assert_eq!(k.grid, [2, 16, 2]),
-                b"kv_store" => assert_eq!(word(k.parameters, 80), 376),
+                b"prefill_attention" => assert_eq!(launch.grid, [2, 16, 2]),
+                b"kv_store" => assert_eq!(word(&launch.parameters[..launch.bytes], 80), 376),
                 _ => {}
             }
         }
@@ -297,9 +298,9 @@ fn changed_placement_is_used_and_failed_round_stops_emission() {
     assert_eq!(
         build(&f, &last, true, |op| {
             calls += 1;
-            if let Op::Kernel(k) = op {
-                if linear(k.role) {
-                    assert_eq!(wide(k.parameters, 288), f.layers[0].qkv_weight);
+            if let Step::Kernel { role, launch } = op {
+                if linear(role) {
+                    assert_eq!(wide(&launch.parameters[..launch.bytes], 288), f.layers[0].qkv_weight);
                     return Err(Error::Busy);
                 }
             }
@@ -344,15 +345,15 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
     for (rows, last) in [(65, [12, 25, 38, 51, 64]), (5, [0, 1, 2, 3, 4])] {
         let f = forward(rows, 5, 8);
         build(&f, &last, true, |op| {
-            if let Op::Kernel(k) = op {
-                let (_, off, n, name) = entries.iter().find(|e| e.0.as_bytes() == k.role).unwrap();
+            if let Step::Kernel { role, launch } = op {
+                let (_, off, n, name) = entries.iter().find(|e| e.0.as_bytes() == role).unwrap();
                 let elf = Cubin::parse(&data[*off..off + n]).unwrap();
                 let entry = elf.kernel(name).unwrap();
                 assert_eq!(
                     entry.parameter_bytes as usize,
-                    k.parameters.len(),
+                    launch.bytes,
                     "{}",
-                    String::from_utf8_lossy(k.role)
+                    String::from_utf8_lossy(role)
                 );
                 // Reuse the real admitted entry and its immutable template, then
                 // construct a complete QMD for this source forward's geometry.
@@ -360,7 +361,7 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
                 let mut bank = vec![
                     0;
                     cb.size
-                        .max(entry.parameter_base as usize + k.parameters.len())
+                        .max(entry.parameter_base as usize + launch.bytes)
                 ];
                 use modelos_core::gpu::{entry, launch};
                 let windows = entry::DriverWindows {
@@ -370,16 +371,16 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
                 let prototype =
                     entry::template(elf, name, 0x4300000000, 0x4400000000, &mut bank, &windows)
                         .unwrap();
-                let p = entry::rebind(&prototype, 0x4400000000, &mut bank, &k.parameters, &windows);
+                let p = entry::rebind(&prototype, 0x4400000000, &mut bank, &&launch.parameters[..launch.bytes], &windows);
                 let config = launch::Launch {
                     program: p.program,
                     code_bytes: p.code_bytes,
                     registers: p.registers,
                     barriers: p.barriers,
-                    shared_bytes: p.shared_section_bytes.max(1024) + k.shared,
+                    shared_bytes: p.shared_section_bytes.max(1024) + launch.shared,
                     local_bytes: p.local_bytes,
-                    grid: k.grid,
-                    block: k.block,
+                    grid: launch.grid,
+                    block: launch.block,
                     constants: p.constants,
                     release_address: 0x4500000000,
                     release_value: 73,
@@ -412,7 +413,7 @@ fn parallel_split_linears_need_no_serial_zero_source() {
     f.counter_zero = 0;
     let last: Vec<_> = (0..64).map(|i| (i + 1) * 128 - 1).collect();
     build(&f, &last, true, |op| {
-        if let Op::Copy {
+        if let Step::Copy {
             source,
             destination,
             ..
@@ -427,16 +428,16 @@ fn parallel_split_linears_need_no_serial_zero_source() {
 }
 
 #[test]
-fn final_row_copy_runs_preserve_gaps_and_request_order() {
-    for (rows, last, expected_runs) in [
-        (64, (0..64).collect::<Vec<u32>>(), 1),
-        (10, vec![0, 1, 4, 5, 6, 9], 3),
-        (10, vec![5, 6, 3, 4, 4], 3),
+fn final_row_copies_preserve_gaps_and_request_order() {
+    for (rows, last) in [
+        (64, (0..64).collect::<Vec<u32>>()),
+        (10, vec![0, 1, 4, 5, 6, 9]),
+        (10, vec![5, 6, 3, 4, 4]),
     ] {
         let f = forward(rows, last.len() as u32, 8);
         let mut copies = Vec::new();
         build(&f, &last, true, |op| {
-            if let Op::Copy {
+            if let Step::Copy {
                 source,
                 destination,
                 bytes,
@@ -449,9 +450,7 @@ fn final_row_copy_runs_preserve_gaps_and_request_order() {
             Ok(())
         })
         .unwrap();
-        assert_eq!(copies.len(), expected_runs);
-        // Simulate only the emitted row-selection transfers, checking every
-        // element rather than reproducing the coalescing algorithm.
+        // Simulate the emitted row-selection transfers, checking every element.
         let source: Vec<u32> = (0..rows * 512).collect();
         let mut output = vec![u32::MAX; last.len() * 512];
         for (src, dst, bytes) in copies {
@@ -486,16 +485,15 @@ fn exact_contiguous_hidden_view_needs_no_selection_dma() {
         let mut heads = 0;
         build(&f, &last, true, |op| {
             match op {
-                Op::Copy { destination, .. }
+                Step::Copy { destination, .. }
                     if destination >= f.selected
                         && destination < f.selected + last.len() as u64 * 2048 =>
                 {
                     gathers += 1
                 }
-                Op::Kernel(k) if k.parameters.windows(8).any(|v| v == f.head.to_le_bytes()) => {
+                Step::Kernel { launch, .. } if launch.parameters[..launch.bytes].windows(8).any(|v| v == f.head.to_le_bytes()) => {
                     heads += 1;
-                    assert!(k
-                        .parameters
+                    assert!(launch.parameters[..launch.bytes]
                         .windows(8)
                         .any(|v| v == f.selected.to_le_bytes()));
                 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual 0.6B Image -> original SGLang calls/copies -> ONE Program/Step.
 //! Full original CUBIN relocation is real CPU work; upload/execution are mock.
+use modelos_core::gpu::program::Step;
 use modelos_core::gpu::page_tables::Mapping;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
@@ -22,7 +23,7 @@ use modelos_core::{
 };
 use modelos_models::qwen3::{
     self,
-    native::model::{Forward, ForwardConfig, Layer, Op},
+    native::model::{Forward, ForwardConfig, Layer},
 };
 use std::cell::UnsafeCell;
 #[path = "support/model_modules.rs"]
@@ -548,22 +549,22 @@ fn actual_image_projection(
         None
     };
     let mut kernels = 0;
-    let mut sink = |op: Op<'_>| {
+    let mut sink = |op: Step<'_>| {
         match op {
-            Op::Kernel(call) => {
+            Step::Kernel { role, launch } => {
                 kernels += 1;
                 let entry = entries
                     .iter()
-                    .find(|e| e.source().role == call.role)
+                    .find(|e| e.source().role == role)
                     .unwrap();
                 assert_eq!(
-                    call.parameters.len(),
+                    launch.bytes,
                     entry.resources().parameter_bytes as usize,
                     "actual {} argument ABI",
-                    String::from_utf8_lossy(call.role)
+                    String::from_utf8_lossy(role)
                 );
             }
-            Op::Copy { .. } => {}
+            Step::Copy { .. } => {}
         };
         Ok(())
     };
@@ -1209,7 +1210,7 @@ fn build(
     f: &Forward,
     last: &[u32],
     sample: bool,
-    mut sink: impl FnMut(Op<'_>) -> modelos_core::gpu::Result<()>,
+    mut sink: impl FnMut(Step<'_>) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
     let arch = graph::dense(f.layer_count, f.hidden_size, f.intermediate_size, f.query_heads, f.kv_heads, f.head_dim);
     let graph = modelos_core::model::graph::Graph::parse(&arch).unwrap();
@@ -1304,16 +1305,16 @@ fn dense_recipe_operations_match_the_original_launch_stream() {
             let mut bytes = Vec::new();
             build(&f, &last, sample, |op| {
                 match op {
-                    Op::Copy { source, destination, bytes: count } => {
+                    Step::Copy { source, destination, bytes: count } => {
                         bytes.push(0);
                         bytes.extend(source.to_le_bytes()); bytes.extend(destination.to_le_bytes());
                         bytes.extend(count.to_le_bytes());
                     }
-                    Op::Kernel(k) => {
-                        bytes.push(1); bytes.extend((k.role.len() as u32).to_le_bytes());
-                        bytes.extend(k.role); bytes.extend((k.parameters.len() as u32).to_le_bytes());
-                        bytes.extend(k.parameters);
-                        for x in k.grid.into_iter().chain(k.block).chain([k.shared]) { bytes.extend(x.to_le_bytes()); }
+                    Step::Kernel { role, launch } => {
+                        bytes.push(1); bytes.extend((role.len() as u32).to_le_bytes());
+                        bytes.extend(role); bytes.extend((launch.bytes as u32).to_le_bytes());
+                        bytes.extend(&launch.parameters[..launch.bytes]);
+                        for x in launch.grid.into_iter().chain(launch.block).chain([launch.shared]) { bytes.extend(x.to_le_bytes()); }
                     }
                 }
                 Ok(())

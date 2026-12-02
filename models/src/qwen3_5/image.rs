@@ -187,7 +187,8 @@ impl<'a> Schema<'a> {
         let end = self.compiled_parts()?.1;
         super::mtp::Descriptor::parse(self.data.get(end..).ok_or(Error::Bounds)?).map(Some)
     }
-    pub fn template(&self, index: u32) -> Result<(u32, Template<'a>)> {
+    /// Original address-free template record, also consumed by the Image publisher.
+    pub fn template_record(&self, index: u32) -> Result<(u32, u32, &'a [u8])> {
         if index >= self.templates()? {
             return Err(Error::Bounds);
         }
@@ -199,7 +200,11 @@ impl<'a> Schema<'a> {
             .data
             .get(offset..offset.checked_add(bytes).ok_or(Error::Bounds)?)
             .ok_or(Error::Bounds)?;
-        let template = match word(self.data, at)? {
+        Ok((program, word(self.data, at)?, frame))
+    }
+    pub fn template(&self, index: u32) -> Result<(u32, Template<'a>)> {
+        let (program, kind, frame) = self.template_record(index)?;
+        let template = match kind {
             1 => {
                 let t = blockscaled::Template::parse(frame)?;
                 Template::Fp4(t)

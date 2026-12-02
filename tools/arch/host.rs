@@ -122,12 +122,15 @@ fn main() {
             a.get(4).map(|s| s.parse().unwrap()).unwrap_or(1),
         ),
         Some("dense-recipe") => fs::write(&a[2], recipe::matrix()).unwrap(),
-        Some("dense-graph") => dense_graph(Path::new(&a[2]), Path::new(&a[3])),
+        Some("dense-graph") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| {
+            let f = d.metadata(); graph::dense(f.layers, f.hidden, f.intermediate, f.query_heads, f.kv_heads, f.head_dim)
+        }),
+        Some("hybrid-recipe") => image_record(Path::new(&a[2]), Path::new(&a[3]), recipe::hybrid),
         _ => panic!("dump <q27|q27-prompt|flash> <output-dir> [rows]"),
     }
 }
 /// The dense `modelos.arch` record of an Image, from its directory's geometry.
-fn dense_graph(image: &Path, output: &Path) {
+fn image_record(image: &Path, output: &Path, record: impl FnOnce(modelos_core::image::NativeDirectory<'_>) -> Vec<u8>) {
     let mut file = fs::File::open(image).unwrap();
     let mut page = vec![0; 4096];
     file.read_exact(&mut page).unwrap();
@@ -135,7 +138,5 @@ fn dense_graph(image: &Path, output: &Path) {
     let mut directory = vec![0; h.directory().bytes as usize];
     file.seek(SeekFrom::Start(h.directory().offset)).unwrap();
     file.read_exact(&mut directory).unwrap();
-    let f = h.bind(&directory).unwrap().metadata();
-    let bytes = graph::dense(f.layers, f.hidden, f.intermediate, f.query_heads, f.kv_heads, f.head_dim);
-    fs::write(output, bytes).unwrap();
+    fs::write(output, record(h.bind(&directory).unwrap())).unwrap();
 }

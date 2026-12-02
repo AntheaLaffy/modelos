@@ -1,12 +1,15 @@
 # Qwen3.5 native architecture
 
-The launch parameter frames of every hybrid kernel except the exact shape
-templates (GDN, prefill GDN, Q/K rotary, KV store, paged attention, FP8 and FP4
-quantization, GEMV, pointwise, norm, SiLU, embedding, sampling and the BF16
-matrices) come from the Image's `modelos.recipe` through `Recipe::launch`;
-`gate::frame` is the one call that turns a frame, its operands and the
-specialization's grid into an `Invocation`. The generator is
-`tools/arch/recipe.rs`. The Image's records (`Schema`, `specialization::Table`,
+The Image's `modelos.recipe` carries the ordered launches and copies for
+mixing, feed-forward, draft and prompt GDN stages. `tools/arch/hybrid.rs`
+lowers the specialization and exact matrix templates when the Image is
+published. At runtime the OS composer walks `modelos.arch`; `Wave` supplies
+retained addresses and round facts to `Recipe::stage`. Variable-length GDN
+verification visits the same data stages for every Request and candidate,
+restoring all prior selections before replacing histories. Leaf frame
+serializers also use `Recipe::launch` through `gate::frame`.
+
+The Image's records (`Schema`, `specialization::Table`,
 `mtp::Descriptor`, the shape templates) are checked only for their own header
 and record bounds; their fields are not cross-checked against each other or
 against the model facts, and operand sizes are not re-checked at build time.
@@ -177,7 +180,7 @@ exported alternative for other original entry conventions. The source fixture
 `tests/fixtures/qwen35-norm-weights.txt` records all 129 norm operands.
 
 `workspace::Layout` describes one owner's scratch for the original 1/16-row
-matrix shapes. `forward::Wave` composes all 64 layers, head, FP32 casting and
+matrix shapes. `forward::Wave` binds the composed stages for all 64 layers, head, FP32 casting and
 the original Torch ArgMax. It borrows caller-retained ids/positions, exclusive
 GDN row indices and attention tables staged from the same KV reservations.
 The owner initializes immutable zeros and fresh state cells through actual

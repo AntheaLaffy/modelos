@@ -105,5 +105,24 @@ pub fn walk(
 ) -> modelos_core::gpu::Result<()> {
     let layout = wave.scratch.layout();
     let mask = modelos_models::qwen3_5::arch::mask(layout.is_prompt(), wave.model.schema().mtp().unwrap().is_some(), sample);
-    walk_mask(wave, mask, |op, layer, o| wave.lower(op, layer, o, &mut sink))
+    let mut bytes = Vec::new();
+    let result = walk_mask(wave, mask, |op, layer, o| wave.lower(op, layer, o, &mut |command| {
+        use modelos_models::qwen3_5::commands::Command;
+        match &command {
+            Command::Copy { source, destination, bytes: count } => {
+                bytes.push(0); bytes.extend(source.to_le_bytes()); bytes.extend(destination.to_le_bytes()); bytes.extend(count.to_le_bytes());
+            }
+            Command::Kernel(k) => {
+                bytes.push(1); bytes.extend(k.program.to_le_bytes()); bytes.extend((k.op as u32).to_le_bytes());
+                bytes.extend((k.parameters.len() as u32).to_le_bytes()); bytes.extend(k.parameters);
+                for x in k.grid.into_iter().chain(k.block).chain([k.shared]) { bytes.extend(x.to_le_bytes()); }
+            }
+        }
+        sink(command)
+    }));
+    if let Some(dir) = std::env::var_os("MODELOS_OP_RECORDS") {
+        let file = format!("hybrid-{}-{mask}-{}-{}-{}.bin", layout.rows(), wave.inputs.summary.rows, wave.inputs.verification.is_some(), wave.initialize_slots.len());
+        std::fs::write(std::path::Path::new(&dir).join(file), bytes).unwrap();
+    }
+    result
 }

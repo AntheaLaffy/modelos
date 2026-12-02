@@ -3,15 +3,13 @@
 //! No allocation, scheduling, state ownership, upload or execution loop.
 use super::{
     binding::GatedDelta,
-    commands::{emit, Command},
-    gate,
-    layers::{self, Scratch},
-    prefill::{Shape, Stage},
-    prefill_qkv::Strides,
+    commands::Command,
+    layers::Scratch,
+    prefill::Shape,
     workspace::Buffer as B,
-    Model, Op,
+    Model,
 };
-use modelos_core::gpu::Result;
+use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 #[derive(Clone, Copy)]
 pub struct Tables<'a> {
@@ -28,16 +26,6 @@ pub struct Gdn<'m, 'a> {
     pub state: [MappedRange<'a>; 2],
     pub tables: Tables<'a>,
     pub shape: Shape,
-}
-fn strided<'a>(
-    v: MappedRange<'a>,
-    offset: u64,
-    rows: u32,
-    stride: u32,
-    width: u32,
-) -> Result<MappedRange<'a>> {
-    let bytes = ((((rows - 1) as u64) * stride as u64) + width as u64) * 2;
-    v.sub(offset, bytes)
 }
 pub(super) fn clear(
     destination: u64,
@@ -95,241 +83,44 @@ pub fn gather_head(
     )
 }
 impl Gdn<'_, '_> {
-    /// State rows and tables belong to already retained canonical Requests.
-    /// Fresh rows and the immutable zero source must be initialized in the
-    /// SAME Program before these readers. Any refusal discards the unpublished
-    /// whole recipe, even if earlier command bytes were already staged.
+    /// The publisher lowered the original parallel GDN calls and clears into
+    /// the Image stage. These inputs are this round's retained views and plan.
     pub fn build(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
-        let m = self.model;
-        let s = self.scratch;
         let w = self.weights;
-        let shape = self.shape;
-        let t = self.tables;
-        let table = m.compiled()?;
-        let (programs, spec) = table.prefill(m.schema())?;
-        let recipe = m.schema().recipe()?;
-        let (qkv_program, materializer) = table.prefill_qkv(m.schema())?;
-        let keys = spec.key_heads * spec.key_dim;
-        let values = spec.value_heads * spec.value_dim;
-        let channels = (keys * 2) + values;
-        let packed = channels + values;
-        let ba_stride = spec.value_heads * 2;
-        // The original merged projection is [b,a], as both its loader and
-        // witnessed gating addresses show (a is96 bytes after b here).
-        let b = strided(
-            s.get(B::GateBa)?,
-            0,
-            shape.tokens,
-            ba_stride,
-            spec.value_heads,
-        )?;
-        let a = strided(
-            s.get(B::GateBa)?,
-            spec.value_heads as u64 * 2,
-            shape.tokens,
-            ba_stride,
-            spec.value_heads,
-        )?;
-        let z = strided(
-            s.get(B::Packed)?,
-            channels as u64 * 2,
-            shape.tokens,
-            packed,
-            values,
-        )?;
-        let q = strided(s.get(B::Qkv)?, 0, shape.tokens, channels, keys)?;
-        let k = strided(
-            s.get(B::Qkv)?,
-            keys as u64 * 2,
-            shape.tokens,
-            channels,
-            keys,
-        )?;
-        let v = strided(
-            s.get(B::Qkv)?,
-            keys as u64 * 4,
-            shape.tokens,
-            channels,
-            values,
-        )?;
-        let build = |stage: Stage, views: &[MappedRange<'_>], sink: &mut _| -> Result<()> {
-            emit(
-                programs[stage as usize],
-                &spec.build(&recipe, stage, shape, views)?,
-                sink,
-            )
+        let input = |name: &[u8]| -> Result<i64> {
+            if let Some(b) = B::ALL.into_iter().find(|b| b.name().as_bytes() == name) {
+                return Ok(self.scratch.get(b)?.address() as i64);
+            }
+            let name = core::str::from_utf8(name).map_err(|_| Error::Invalid)?;
+            if let Some(field) = name.strip_prefix("prompt.") {
+                return Ok(match field {
+                    "tokens" => self.shape.tokens.into(), "sequences" => self.shape.sequences.into(),
+                    "chunks" => self.shape.chunks.into(), "maximum" => self.shape.maximum.into(),
+                    "indices" => self.tables.indices.address() as i64,
+                    "has_initial" => self.tables.has_initial.address() as i64,
+                    "indptr" => self.tables.indptr.address() as i64,
+                    "chunk_indices" => self.tables.chunk_indices.address() as i64,
+                    "chunk_offsets" => self.tables.chunk_offsets.address() as i64,
+                    _ => return Err(Error::Invalid),
+                });
+            }
+            if let Some((group,field)) = name.split_once('.') {
+                let p = match group { "mix" => &w.qkvz, "out" => &w.output, _ => return Err(Error::Invalid) };
+                let v = match field { "weight" => p.weight, "scale" => p.input_scale, "alpha" => p.alpha, "weight_scale" => p.weight_scale, _ => return Err(Error::Invalid) };
+                return Ok(v.range().address() as i64);
+            }
+            Ok(match name {
+                "ba" => w.ba.range().address() as i64,
+                "conv_state" => self.state[0].address() as i64,
+                "recurrent_state" => self.state[1].address() as i64,
+                "conv_weight" => w.convolution.range().address() as i64,
+                "a_log" => w.a_log.range().address() as i64,
+                "dt_bias" => w.dt_bias.range().address() as i64,
+                "gdn_norm" => w.norm.range().address() as i64,
+                "zero_bytes" => self.scratch.get(B::Zeros)?.bytes() as i64,
+                _ => return Err(Error::Invalid),
+            })
         };
-        layers::fp8(m, s, &w.qkvz, s.get(B::Hidden)?, s.get(B::Packed)?, sink)?;
-        let projection = gate::Projection {
-            columns: ba_stride,
-            inner: m.facts().hidden,
-        };
-        let gate_spec = table.gate_matrix(s.rows(), projection.columns, projection.inner)?;
-        projection.emit(
-            &recipe,
-            s.rows(),
-            gate_spec,
-            gate::Buffers {
-                input: s.get(B::Hidden)?,
-                weight: w.ba.range(),
-                output: s.get(B::GateBa)?,
-            },
-            s.get(B::GateWorkspace)?,
-            table.unique(Op::GateReduction)?.program,
-            sink,
-        )?;
-        build(
-            Stage::Convolution,
-            &[
-                s.get(B::Packed)?,
-                w.convolution.range(),
-                self.state[0],
-                t.indices,
-                t.has_initial,
-                t.indptr,
-                s.get(B::Qkv)?,
-            ],
-            sink,
-        )?;
-        let strides = [Strides {
-            token: channels,
-            head: spec.key_dim,
-        }; 3];
-        emit(
-            qkv_program,
-            &materializer.build(
-                &recipe,
-                shape.tokens,
-                strides,
-                [q, k, v],
-                [s.get(B::PromptQ)?, s.get(B::PromptK)?, s.get(B::PromptV)?],
-            )?,
-            sink,
-        )?;
-        build(
-            Stage::L2,
-            &[s.get(B::PromptQ)?, s.get(B::PromptQNorm)?],
-            sink,
-        )?;
-        build(
-            Stage::L2,
-            &[s.get(B::PromptK)?, s.get(B::PromptKNorm)?],
-            sink,
-        )?;
-        build(
-            Stage::Gating,
-            &[
-                s.get(B::PromptG)?,
-                s.get(B::PromptBeta)?,
-                w.a_log.range(),
-                a,
-                b,
-                w.dt_bias.range(),
-            ],
-            sink,
-        )?;
-        build(
-            Stage::Cumsum,
-            &[
-                s.get(B::PromptG)?,
-                s.get(B::PromptCumulative)?,
-                t.indptr,
-                t.chunk_indices,
-            ],
-            sink,
-        )?;
-        // The original wrapper allocates A with torch.zeros EACH call. KKT
-        // stores only ten lower/diagonal16x16 tiles; Recompute reads the full
-        // matrix. A reused arena can contain a previous layer/varlen layout's
-        // lower tiles where this call leaves upper tiles unwritten.
-        let matrix = s.get(B::PromptA)?;
-        let bytes =
-            ((u64::from(shape.tokens) * u64::from(spec.value_heads)) * u64::from(spec.chunk)) * 2;
-        clear(matrix.address(), bytes, s.get(B::Zeros)?, sink)?;
-        build(
-            Stage::Kkt,
-            &[
-                s.get(B::PromptKNorm)?,
-                s.get(B::PromptCumulative)?,
-                s.get(B::PromptBeta)?,
-                s.get(B::PromptA)?,
-                t.indptr,
-                t.chunk_indices,
-            ],
-            sink,
-        )?;
-        build(
-            Stage::Recompute,
-            &[
-                s.get(B::PromptKNorm)?,
-                s.get(B::PromptV)?,
-                s.get(B::PromptBeta)?,
-                s.get(B::PromptW)?,
-                s.get(B::PromptU)?,
-                s.get(B::PromptA)?,
-                s.get(B::PromptCumulative)?,
-                t.indptr,
-                t.chunk_indices,
-            ],
-            sink,
-        )?;
-        build(
-            Stage::State,
-            &[
-                s.get(B::PromptKNorm)?,
-                s.get(B::PromptU)?,
-                s.get(B::PromptW)?,
-                s.get(B::PromptVNew)?,
-                s.get(B::PromptCumulative)?,
-                s.get(B::PromptH)?,
-                self.state[1],
-                t.indices,
-                t.indptr,
-                t.chunk_offsets,
-            ],
-            sink,
-        )?;
-        build(
-            Stage::Output,
-            &[
-                s.get(B::PromptQNorm)?,
-                s.get(B::PromptKNorm)?,
-                s.get(B::PromptVNew)?,
-                s.get(B::PromptH)?,
-                s.get(B::PromptCumulative)?,
-                s.get(B::Value)?,
-                t.indptr,
-                t.chunk_indices,
-            ],
-            sink,
-        )?;
-        build(
-            Stage::Norm,
-            &[
-                s.get(B::Value)?,
-                s.get(B::Normalized)?,
-                w.norm.range(),
-                z,
-                s.get(B::Rstd)?,
-            ],
-            sink,
-        )?;
-        // Matrix rows stay at an original physical shape. Initialize only its
-        // unused normalized tail before the original quantizer reads it; no
-        // dummy state row or Request is invented for those matrix lanes.
-        if shape.tokens < s.rows() {
-            let destination =
-                s.get(B::Normalized)?.address() + shape.tokens as u64 * values as u64 * 2;
-            let bytes = (s.rows() - shape.tokens) as u64 * values as u64 * 2;
-            clear(destination, bytes, s.get(B::Zeros)?, sink)?;
-        }
-        layers::fp8(
-            m,
-            s,
-            &w.output,
-            s.get(B::Normalized)?,
-            s.get(B::Hidden)?,
-            sink,
-        )
+        super::commands::stage(&self.model.schema().recipe()?, b"gdn_prompt", self.scratch.rows(), 0, input, sink)
     }
 }

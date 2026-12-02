@@ -63,3 +63,26 @@ pub(super) fn emit<const N: usize>(
         shared: call.shared,
     }))
 }
+
+/// Evaluate an Image stage and translate its program/op tags into this
+/// architecture's commands. The row suffix selects an exact original shape.
+pub(super) fn stage(
+    recipe: &modelos_core::gpu::program::Recipe<'_>, name: &[u8], rows: u32,
+    cores: u32, input: impl Fn(&[u8]) -> Result<i64>,
+    sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+) -> Result<()> {
+    let mut key = [0; 64];
+    key[..name.len()].copy_from_slice(name);
+    key[name.len()..name.len()+4].copy_from_slice(&rows.to_le_bytes());
+    recipe.stage(&key[..name.len()+4], cores, input, &[], &mut |step| {
+        use modelos_core::gpu::program::Step;
+        match step {
+            Step::Copy { source, destination, bytes } => sink(Command::Copy { source, destination, bytes }),
+            Step::Kernel { role, launch } => {
+                let program = u32::from_le_bytes(role.get(..4).ok_or(Error::Invalid)?.try_into().unwrap());
+                let op = Op::from_word(u32::from_le_bytes(role.get(4..8).ok_or(Error::Invalid)?.try_into().unwrap()))?;
+                super::gate::record(program, op, launch, sink)
+            }
+        }
+    })
+}

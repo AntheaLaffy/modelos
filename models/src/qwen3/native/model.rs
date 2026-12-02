@@ -3,7 +3,7 @@
 //! placement and causal metadata, never captured launches or an Image DAG.
 //! The owner stages the emitted Ops and publishes only after build succeeds.
 use crate::qwen3::native::{
-    program::{Launch, Recipe, Step},
+    program::{Recipe, Step},
     Error, Result,
 };
 use modelos_core::model::graph::{Places, Resolved, OPERANDS};
@@ -98,24 +98,6 @@ impl core::ops::DerefMut for Forward<'_> {
         &mut self.config
     }
 }
-/// CUDA launch payload has by-value ABI padding initialized by the source
-/// factories. The consumer checks its length against the admitted ELF entry.
-pub struct Kernel<'a> {
-    /// The program role the Image's registry runs this launch with.
-    pub role: &'a [u8],
-    pub parameters: &'a [u8],
-    pub grid: [u32; 3],
-    pub block: [u32; 3],
-    pub shared: u32,
-}
-pub enum Op<'a> {
-    Kernel(Kernel<'a>),
-    Copy {
-        source: u64,
-        destination: u64,
-        bytes: u32,
-    },
-}
 /// Where the argmax frame carries the token address the readback reads.
 pub const ARGMAX_OUTPUT_OFFSET: usize = 1008;
 /// Partition capacity the decode and metadata kernels were compiled with
@@ -134,9 +116,6 @@ fn scale_bits(dim: u32) -> i64 {
     }
     i64::from(((1.0 / root) as f32).to_bits())
 }
-fn kernel(role: &[u8], l: &Launch, sink: &mut impl FnMut(Op<'_>) -> Result<()>) -> Result<()> {
-    sink(Op::Kernel(Kernel { role, parameters: &l.parameters[..l.bytes], grid: l.grid, block: l.block, shared: l.shared }))
-}
 /// The dense graph's live ports and weight roles, numbered as `modelos.arch`
 /// declares them (`tools/arch/graph.rs`). A layer's K and V are its KV ports.
 impl Places for Forward<'_> {
@@ -154,9 +133,6 @@ impl Places for Forward<'_> {
 
     fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
         let f = &self.config;
-        let kv = |pick: fn(&Layer) -> u64| {
-            self.layers.get(layer as usize).map(pick).ok_or(modelos_core::Error::Invalid)
-        };
         let ports = [
             f.ids, f.positions, f.slots, f.lengths, f.indptr, f.indices, f.splits, f.uneven,
             f.residual, f.hidden, f.qkv, f.attention, f.gate_up, f.activation, f.mid, f.lse,
@@ -164,8 +140,10 @@ impl Places for Forward<'_> {
         ];
         Ok((
             match role {
-                24 => kv(|l| l.k)?,
-                25 => kv(|l| l.v)?,
+                24 | 25 => {
+                    let l = self.layers.get(layer as usize).ok_or(modelos_core::Error::Invalid)?;
+                    [l.k, l.v][role as usize - 24]
+                }
                 _ => *ports.get(role as usize).ok_or(modelos_core::Error::Invalid)?,
             },
             0,
@@ -189,7 +167,7 @@ impl Forward<'_> {
         op: &str,
         layer: u32,
         o: &[Resolved],
-        sink: &mut impl FnMut(Op<'_>) -> Result<()>,
+        sink: &mut impl FnMut(Step<'_>) -> Result<()>,
     ) -> Result<()> {
         let f = self;
         let a = |i: usize| o.get(i).map(|r| r.value).ok_or(Error::Invalid);
@@ -207,7 +185,7 @@ impl Forward<'_> {
                 // One port per output keeps the recording independent of
                 // which rows happen to be adjacent in this round.
                 for (i, &row) in last_rows.iter().enumerate().filter(|_| !alias) {
-                    sink(Op::Copy { source: rows + u64::from(row) * hidden_bytes,
+                    sink(Step::Copy { source: rows + u64::from(row) * hidden_bytes,
                         destination: selected + i as u64 * hidden_bytes, bytes: hidden_bytes as u32 })?;
                 }
                 Ok(())
@@ -247,10 +225,7 @@ impl Forward<'_> {
                 };
                 let mut addresses = [0; OPERANDS];
                 addresses.iter_mut().zip(o).for_each(|(a, r)| *a = r.value);
-                recipe.stage(op.as_bytes(), f.device_cores, input, &addresses[..o.len().min(OPERANDS)], &mut |step| match step {
-                    Step::Kernel { role, launch } => kernel(role, launch, sink),
-                    Step::Copy { source, destination, bytes } => sink(Op::Copy { source, destination, bytes }),
-                })
+                recipe.stage(op.as_bytes(), f.device_cores, input, &addresses[..o.len().min(OPERANDS)], sink)
             }
         }
     }

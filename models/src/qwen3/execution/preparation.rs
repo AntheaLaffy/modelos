@@ -5,7 +5,7 @@ use crate::{
     qwen3::{native::model, program::InputUpload, Model},
 };
 use modelos_core::{
-    gpu::{self, entry::DriverWindows, launch::LocalStorage, program::CopySlot},
+    gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopySlot, Step}},
     model::graph::compose,
     image::modules::Registry,
     model::program::{InstalledProgram, SlotLease},
@@ -82,23 +82,23 @@ impl<'a> Preparation<'a, Geometry> {
         let rows = plan.config.rows;
         sequence.append(|sequence| compose(&graph, plan, layers, segments, rows, 0, gpu::Error::from, |op, layer, _, o| {
             plan.lower(&recipe, last_rows, sampled, op, layer, o, &mut |command| match command {
-                model::Op::Kernel(call) => {
-                    let entry = registry.find(|s| s.role == call.role)?;
+                Step::Kernel { role, launch } => {
+                    let entry = registry.find(|s| s.role == role)?;
                     // A model-shaped original kernel declares its launch
                     // resource requirement in the Image; older records omit
                     // the hint (0) and keep the recipe's shared bytes.
                     let shared = match entry.source().dynamic_shared {
-                        0 => call.shared,
+                        0 => launch.shared,
                         shared => shared,
                     };
-                    entry.launch(sequence, call.parameters, call.grid, call.block, shared, None)?;
-                    if call.role == b"argmax" {
+                    entry.launch(sequence, &launch.parameters[..launch.bytes], launch.grid, launch.block, shared, None)?;
+                    if role == b"argmax" {
                         let bytes = u64::from(plan.config.outputs) * 8;
                         sequence.readback_argument(model::ARGMAX_OUTPUT_OFFSET, readback, bytes)?;
                     }
                     Ok(())
                 }
-                model::Op::Copy { source, destination, bytes } => {
+                Step::Copy { source, destination, bytes } => {
                     let port = sequence.copy(source, destination, bytes, None)?;
                     if op == "select" {
                         copies[copy_count].write(port);

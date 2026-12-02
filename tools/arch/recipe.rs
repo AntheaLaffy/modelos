@@ -83,6 +83,7 @@ impl Prog {
     fn sub(&mut self, a: R, b: R) -> R { self.bin(SUB, a, b) }
     fn mul(&mut self, a: R, b: R) -> R { self.bin(MUL, a, b) }
     fn divc(&mut self, a: R, b: R) -> R { self.bin(DIVC, a, b) }
+    fn divck(&mut self, a: R, b: i64) -> R { let b = self.k(b); self.divc(a, b) }
     fn lt(&mut self, a: R, b: R) -> R { self.bin(LT, a, b) }
     fn le(&mut self, a: R, b: R) -> R { self.bin(LE, a, b) }
     fn eq(&mut self, a: R, b: R) -> R { self.bin(EQ, a, b) }
@@ -131,6 +132,7 @@ struct Frame {
     shared: R,
     workspace: Option<R>,
     semaphore: Option<R>,
+    seed: Vec<u8>,
 }
 impl Frame {
     fn words(&self) -> Vec<u32> {
@@ -156,13 +158,14 @@ impl Frame {
             w.extend([*operand, *offset]);
         }
         w.extend(self.requires.iter().map(|x| r(*x)));
+        w.extend(self.seed.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())));
         w[0] = w.len() as u32;
         w
     }
 }
 
 fn frame(bytes: u32, prog: Prog, grid: [R; 3], block: [R; 3], shared: R) -> Frame {
-    Frame { bytes, prog, fields: vec![], slots: vec![], requires: vec![], grid, block, shared, workspace: None, semaphore: None }
+    Frame { bytes, prog, fields: vec![], slots: vec![], requires: vec![], grid, block, shared, workspace: None, semaphore: None, seed: vec![] }
 }
 
 /// CUTLASS WMMA 16x16x128-family params, 360 bytes. Arguments: m n k splits.
@@ -1063,8 +1066,8 @@ fn selector() -> Vec<u32> {
     w
 }
 
-fn words_of(name: &str, body: &mut Vec<u32>) {
-    body.extend(name.as_bytes().chunks(4).map(|c| {
+fn words_of(name: impl AsRef<[u8]>, body: &mut Vec<u32>) {
+    body.extend(name.as_ref().chunks(4).map(|c| {
         let mut word = [0u8; 4];
         word[..c.len()].copy_from_slice(c);
         u32::from_le_bytes(word)
@@ -1073,7 +1076,7 @@ fn words_of(name: &str, body: &mut Vec<u32>) {
 
 /// A graph op's launches. Its registers are the named inputs, then its operands.
 struct Stage {
-    name: &'static str,
+    name: Vec<u8>,
     inputs: Vec<&'static str>,
     operands: u32,
     prog: Prog,
@@ -1091,11 +1094,11 @@ struct StageLaunch {
     args: Vec<R>,
     addrs: Vec<R>,
     ops: Vec<[u32; 5]>,
-    role: &'static str,
+    role: Vec<u8>,
 }
 impl Stage {
     fn new(name: &'static str, inputs: &[&'static str], operands: u32) -> Self {
-        Self { name, inputs: inputs.to_vec(), operands, prog: Prog::new(inputs.len() as u32 + operands, 0, 0), launches: vec![] }
+        Self { name: name.as_bytes().to_vec(), inputs: inputs.to_vec(), operands, prog: Prog::new(inputs.len() as u32 + operands, 0, 0), launches: vec![] }
     }
     fn i(&self, name: &str) -> R {
         R::A(self.inputs.iter().position(|i| *i == name).unwrap() as u32)
@@ -1116,7 +1119,7 @@ impl Stage {
     /// Add a launch of `kind`; the instructions written since `mark` become its own.
     fn launch(&mut self, mark: usize, kind: u32, when: R, entry: R, args: &[R], addrs: &[R], role: &'static str) -> &mut StageLaunch {
         let ops = self.prog.ops.split_off(mark);
-        self.launches.push(StageLaunch { kind, when, entry, raw: 0, out: R::K(0), args: args.to_vec(), addrs: addrs.to_vec(), ops, role });
+        self.launches.push(StageLaunch { kind, when, entry, raw: 0, out: R::K(0), args: args.to_vec(), addrs: addrs.to_vec(), ops, role: role.as_bytes().to_vec() });
         self.launches.last_mut().unwrap()
     }
     /// An always-run launch of `entry`, named by `role`.
@@ -1140,14 +1143,14 @@ impl Stage {
             ops(&mut w, &l.ops);
             w.extend(l.args.iter().chain(&l.addrs).map(|x| r(*x)));
             w.push(l.role.len() as u32);
-            words_of(l.role, &mut w);
+            words_of(&l.role, &mut w);
             w[at] = (w.len() - at) as u32;
         }
         for input in &self.inputs {
             w.push(input.len() as u32);
             words_of(input, &mut w);
         }
-        words_of(self.name, &mut w);
+        words_of(&self.name, &mut w);
         w[0] = w.len() as u32;
         w
     }
@@ -1326,8 +1329,16 @@ fn stages(entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
 }
 
 /// The record for the BF16 matrix family.
-pub fn matrix() -> Vec<u8> {
-    let frames = [
+pub fn matrix() -> Vec<u8> { record(None) }
+#[path = "hybrid.rs"]
+mod hybrid;
+pub fn hybrid(directory: modelos_core::image::NativeDirectory<'_>) -> Vec<u8> {
+    let bytes = directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();
+    let schema = modelos_models::qwen3_5::image::Schema::parse(bytes, directory).unwrap();
+    record(Some(&schema))
+}
+fn record(schema: Option<&modelos_models::qwen3_5::image::Schema<'_>>) -> Vec<u8> {
+    let mut frames = [
         wmma(), tensor(), splitk(), gemv(), norm_cute(false), norm_cute(true), norm_upstream(false), norm_upstream(true),
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
         embedding(), cast(), argmax(), gdn_convolution(), gdn_recurrence(), gdn_norm(), gdn_mtp(),
@@ -1361,6 +1372,7 @@ pub fn matrix() -> Vec<u8> {
     ].into_iter().chain(PREFILL.map(|p| p.0)).enumerate() {
         entries.push(Entry { name, frame: 4 + frame as u32, consts: vec![] });
     }
+    let hybrid_stages = schema.map(|s| hybrid::stages(s, &mut frames, &mut entries)).unwrap_or_default();
     // The library's candidate table: every WMMA entry and the ten candidate tensor entries.
     let mut select = selector();
     let mut candidates = 0;
@@ -1400,7 +1412,9 @@ pub fn matrix() -> Vec<u8> {
     out[6] = out.len() as u32;
     out.extend(select);
     let index = |name: &str| entries.iter().position(|e| e.name == name).unwrap() as i64;
-    let stages = stages(&index);
+    let mut stages = stages(&index);
+    stages.extend(hybrid_stages);
+    stages.extend(hybrid::verification(&index));
     out.push(stages.len() as u32);
     stages.iter().for_each(|s| out.extend(s.words()));
     out.iter().flat_map(|w| w.to_le_bytes()).collect()

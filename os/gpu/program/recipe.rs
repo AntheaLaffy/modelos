@@ -20,10 +20,10 @@
 use crate::gpu::{Error, Result};
 
 const MAGIC: [u8; 8] = *b"MOSRCP01";
-const REGISTERS: usize = 192;
+const REGISTERS: usize = 384;
 const FRAMES_AT: usize = 7;
 /// The largest parameter frame of any recipe.
-pub const MAX_PARAMETERS: usize = 1064;
+pub const MAX_PARAMETERS: usize = 2304;
 const NONE: u32 = u32::MAX;
 
 /// One evaluated launch.
@@ -175,6 +175,10 @@ impl<'a> Recipe<'a> {
             workspace_bytes: 0,
             semaphore_bytes: 0,
         };
+        let seed_at = at + 3 * fields as usize + 2 * slots as usize + requires as usize;
+        let end = f + self.word(f)? as usize;
+        let seed = self.words.get(seed_at..end).ok_or(Error::Invalid)?.as_flattened();
+        launch.parameters[..bytes].get_mut(..seed.len()).ok_or(Error::Invalid)?.copy_from_slice(seed);
         for _ in 0..fields {
             let (offset, kind, source) = (self.word(at)? as usize, self.word(at + 1)?, register(&regs, self.word(at + 2)?)?);
             let (width, signed) = ((kind & 0xff) as usize, kind >> 8 != 0);
@@ -271,7 +275,7 @@ impl<'a> Recipe<'a> {
             if register(&regs, when)? == 0 {
                 continue;
             }
-            let (mut args, mut addresses) = ([0i64; 24], [0u64; 24]);
+            let (mut args, mut addresses) = ([0i64; 32], [0u64; 24]);
             if n_args > args.len() || n_addresses > addresses.len() {
                 return Err(Error::Invalid);
             }
@@ -284,9 +288,21 @@ impl<'a> Recipe<'a> {
             let (args, addresses) = (&args[..n_args], &addresses[..n_addresses]);
             match kind {
                 // A kernel of the entry in register `a`, run as the launch's role or the entry's name.
-                0 | 3 => {
+                0 | 3 | 4 => {
                     let entry = u32::try_from(register(&regs, a)?).map_err(|_| Error::Bounds)?;
-                    let launch = self.launch(entry, args, addresses)?;
+                    let (shape, args) = if kind == 4 {
+                        (Some(args.get(..7).ok_or(Error::Invalid)?), args.get(7..).ok_or(Error::Invalid)?)
+                    } else { (None, args) };
+                    let mut launch = self.launch(entry, args, addresses)?;
+                    if let Some(shape) = shape {
+                        let mut values = [0; 7];
+                        for (out, value) in values.iter_mut().zip(shape) {
+                            *out = u32::try_from(*value).map_err(|_| Error::Bounds)?;
+                        }
+                        launch.grid.copy_from_slice(&values[..3]);
+                        launch.block.copy_from_slice(&values[3..6]);
+                        launch.shared = values[6];
+                    }
                     if kind == 3 {
                         // A probe records nothing: it leaves the sizes the launch asks for in registers b and b + 1.
                         regs.get_mut(b as usize..b as usize + 2).ok_or(Error::Invalid)?.copy_from_slice(&[i128::from(launch.workspace_bytes), i128::from(launch.semaphore_bytes)]);
@@ -303,6 +319,20 @@ impl<'a> Recipe<'a> {
                 2 if args.len() == 1 && addresses.len() == 2 => {
                     let [source, destination, bytes] = [addresses[0], addresses[1], u64::from(u32::try_from(args[0]).map_err(|_| Error::Bounds)?)];
                     emit(Step::Copy { source, destination, bytes: bytes as u32 })?;
+                }
+                6 if args.len() == 2 && addresses.len() == 2 => {
+                    let (source, destination) = (addresses[0], addresses[1]);
+                    let bytes = u64::try_from(args[0]).map_err(|_| Error::Bounds)?;
+                    let mut cleared = bytes.min(u64::try_from(args[1]).map_err(|_| Error::Bounds)?).min(u32::MAX as u64);
+                    if bytes != 0 {
+                        if cleared == 0 { return Err(Error::Invalid); }
+                        emit(Step::Copy { source, destination, bytes: cleared as u32 })?;
+                    }
+                    while cleared < bytes {
+                        let n = cleared.min(bytes - cleared).min(u32::MAX as u64);
+                        emit(Step::Copy { source: destination, destination: destination + cleared, bytes: n as u32 })?;
+                        cleared += n;
+                    }
                 }
                 _ => return Err(Error::Invalid),
             }

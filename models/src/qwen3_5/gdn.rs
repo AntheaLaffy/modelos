@@ -229,105 +229,55 @@ impl MtpVerification<'_, '_> {
         recipe: &Recipe<'_>,
         mut sink: impl FnMut(super::commands::Command<'_>) -> Result<()>,
     ) -> Result<()> {
-        use super::commands::{emit, Command};
+        use super::commands::Command;
         let s = &self.convolution;
         let r = &self.recurrence;
         let b = self.conv;
-        let values = (s.value_heads as u64) * (128);
-        let channels = ((s.key_heads as u64) * (256)) + values;
-        let widths = [
-            (channels + values),
-            2 * s.value_heads as u64,
-            channels,
-            values,
-            s.value_heads as u64,
-            s.value_heads as u64,
+        let g = &self.gdn;
+        let pointers = [
+            (b"projected_qkvz" as &[u8], b.projected_qkvz), (b"projected_ba", b.projected_ba),
+            (b"conv_state", b.state), (b"conv_weight", b.weight), (b"indices", b.indices),
+            (b"conv.qkv", b.qkv), (b"conv.z", b.z), (b"conv.b", b.b), (b"conv.a", b.a),
+            (b"histories", self.histories), (b"qkv", g.mixed_qkv), (b"a", g.a), (b"b", g.b),
+            (b"a_log", g.a_log), (b"dt_bias", g.dt_bias), (b"state_indices", g.state_indices),
+            (b"cu_seqlens", g.cu_seqlens), (b"accepted", g.accepted), (b"recurrent_state", g.state),
+            (b"z", g.gate), (b"norm_weight", g.norm_weight), (b"normalized", g.output),
         ];
-        let cell = (channels) * ((s.conv_width - 1) as u64) * (2);
-        let recurrence = r.build(
-            recipe,
-            self.requests.len() as u32,
-            MtpStrides {
-                mixed_row: channels,
-                a_row: s.value_heads as u64,
-                b_row: s.value_heads as u64,
-                gate_row: values,
-                state_slot: ((values) * (128)),
-            },
-            MtpBuffers {
-                mixed_qkv: self.gdn.mixed_qkv,
-                a: self.gdn.a,
-                b: self.gdn.b,
-                gate: self.gdn.gate,
-                a_log: self.gdn.a_log,
-                dt_bias: self.gdn.dt_bias,
-                state_indices: self.gdn.state_indices,
-                cu_seqlens: self.gdn.cu_seqlens,
-                accepted: self.gdn.accepted,
-                state: self.gdn.state,
-                norm_weight: self.gdn.norm_weight,
-                output: self.gdn.output,
-            },
-        )?;
-        let row = |token: u32, request: usize| -> Result<Invocation<96, Op>> {
-            let inputs = [b.projected_qkvz, b.projected_ba, b.qkv, b.z, b.b, b.a];
-            let mut v = [b.qkv; 6];
-            for (i, width) in widths.into_iter().enumerate() {
-                let bytes = (width) * (2);
-                v[i] = inputs[i].sub((token as u64) * (bytes), bytes)?;
-            }
-            s.convolution(
-                recipe,
-                1,
-                ConvolutionBuffers {
-                    projected_qkvz: v[0],
-                    projected_ba: v[1],
-                    state: b.state,
-                    weight: b.weight,
-                    indices: b.indices.sub((request as u64) * (4), 4)?,
-                    qkv: v[2],
-                    z: v[3],
-                    b: v[4],
-                    a: v[5],
-                },
-            )
+        let mut run = |name: &[u8], request: usize, q: &super::forward::Request, token: u32, column: u32| {
+            let input = |name: &[u8]| -> Result<i64> {
+                if let Some((_,v)) = pointers.iter().find(|(n,_)| *n == name) { return Ok(v.address() as i64); }
+                Ok(match name {
+                    b"key_heads" => s.key_heads.into(), b"value_heads" => s.value_heads.into(),
+                    b"conv_width" => s.conv_width.into(), b"state_columns" => r.state_columns.into(),
+                    b"slot" => q.slot.into(), b"previous" => q.previous.into(), b"column" => column.into(),
+                    b"token" => token.into(), b"request" => request as i64, b"requests" => self.requests.len() as i64,
+                    b"conv_tile" => s.conv_tile.into(), b"conv_threads" => s.conv_threads.into(),
+                    b"bias" => r.bias.code().into(), b"norm_bfloat16" => r.norm_bfloat16.into(),
+                    b"scale_bits" => r.scale_bits.into(), b"epsilon_bits" => r.epsilon_bits.into(),
+                    _ => return Err(modelos_core::gpu::Error::Invalid),
+                })
+            };
+            recipe.stage(name, 0, input, &[], &mut |step| match step {
+                modelos_core::gpu::program::Step::Copy { source, destination, bytes } => sink(Command::Copy { source, destination, bytes }),
+                modelos_core::gpu::program::Step::Kernel { role, launch } => {
+                    let (program,op) = if role == b"conv" { (self.programs[0],Op::Convolution) } else { (self.programs[1],Op::Recurrence) };
+                    super::gate::record(program,op,launch,&mut sink)
+                }
+            })
         };
-        let history = |slot: u32, column: u32| -> Result<u64> {
-            Ok(self.histories.address()
-                + ((slot as u64 * r.state_columns as u64 + column as u64) * (cell)))
-        };
-        // Restore all old selections before replacing any history bank.
-        for q in self.requests {
-            let canonical = b.state.address() + q.slot as u64 * cell;
-            sink(Command::Copy {
-                source: if q.previous == 0 { canonical } else { history(q.slot, q.previous - 1)? },
-                destination: canonical,
-                bytes: cell as u32,
-            })?;
-        }
-        let mut first = 0u32;
+        // Restore every prior selection before replacing any history bank.
         for (i, q) in self.requests.iter().enumerate() {
-            for t in 0..q.tokens {
-                emit(self.programs[0], &row(first + t, i)?, &mut sink)?;
-                sink(Command::Copy {
-                    source: b.state.address() + q.slot as u64 * cell,
-                    destination: history(q.slot, t)?,
-                    bytes: cell as u32,
-                })?;
+            run(b"gdn_verify_begin", i, q, 0, 0)?;
+        }
+        let mut token = 0;
+        for (i, q) in self.requests.iter().enumerate() {
+            for column in 0..q.tokens {
+                run(b"gdn_verify_row", i, q, token + column, column)?;
             }
-            first += q.tokens;
+            token += q.tokens;
         }
-        // A verification Step first publishes just one consumed input. Keep
-        // its convolution history canonical even when later candidates were
-        // computed. Cached accepted outputs promote their own saved history
-        // before their later publication; discarding a CPU cache is harmless.
-        for q in self.requests {
-            sink(Command::Copy {
-                source: history(q.slot, 0)?,
-                destination: b.state.address() + q.slot as u64 * cell,
-                bytes: cell as u32,
-            })?;
-        }
-        emit(self.programs[1], &recurrence, &mut sink)
+        for (i,q) in self.requests.iter().enumerate() { run(b"gdn_verify_end",i,q,0,0)?; }
+        let empty = super::forward::Request { slot: 0, tokens: 0, previous: 0 };
+        run(b"gdn_verify_finish",0,self.requests.first().unwrap_or(&empty),0,0)
     }
 }
