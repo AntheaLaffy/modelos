@@ -50,8 +50,8 @@ pub unsafe fn update_state_demand(
     for (info, _, instance) in owner::registry::entries() {
         if let Some(instance) = instance {
             let (pending, largest) = tokens_for(info.id);
-            instance.set_pending_state_tokens(pending);
-            instance.set_largest_pending_state_tokens(largest);
+            instance.pending_state_tokens = pending;
+            instance.largest_pending_state_tokens = largest;
         }
     }
     Ok(())

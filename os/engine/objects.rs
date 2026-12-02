@@ -610,9 +610,9 @@ pub struct Instance<'a> {
     admission_cursor: usize,
     request_slots: usize,
     accounting: Accounting,
-    pending_state_tokens: u64,
+    pub(crate) pending_state_tokens: u64,
     /// The largest single waiting request's share of it.
-    largest_pending_state_tokens: u64,
+    pub(crate) largest_pending_state_tokens: u64,
     /// Its short-Step baseline, from the owner-measured post-to-fence times
     /// of its Steps that emitted tokens (`observe`, `step_baseline`); 0 until
     /// one has.
@@ -859,11 +859,6 @@ impl<'a> Instance<'a> {
                 .ok_or(Error::Capacity)
         })
     }
-    /// Replace the data observation for this pass; a completed waiter is not
-    /// accumulated again on each failed reservation attempt.
-    pub(crate) fn set_pending_state_tokens(&mut self, tokens: u64) {
-        self.pending_state_tokens = tokens;
-    }
     /// The largest single request among the buffered demand
     /// (`server::stage::largest_state_tokens`), for the KV growth rule.
     pub fn largest_pending_state_tokens(&self) -> u64 {
@@ -905,9 +900,6 @@ impl<'a> Instance<'a> {
     /// Its short-Step baseline (`step_baseline`); 0 until a Step emitted.
     pub fn step_ns(&self) -> u64 {
         self.step_ns
-    }
-    pub(crate) fn set_largest_pending_state_tokens(&mut self, tokens: u64) {
-        self.largest_pending_state_tokens = tokens;
     }
     /// A growth of this Instance's KV for `tokens` of demand that nothing
     /// reclaimable could back (`Retained::grow_room`): the server ends the

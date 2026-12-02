@@ -313,7 +313,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     );
     // Buffered growth demand drives the SAME park/reactivate handshake as
     // Completed::poll. No new Instance or copied Binding is substituted.
-    instance.set_pending_state_tokens(0x8000);
+    instance.pending_state_tokens = 0x8000;
     assert_eq!(instance.pending_state_tokens(), 0x8000);
     instance.park().unwrap();
     let ticket = instance.placement_request().unwrap().ticket;
