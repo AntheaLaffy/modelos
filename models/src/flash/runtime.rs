@@ -107,8 +107,6 @@ pub(crate) struct FlashSlot<'a> {
     windows: DriverWindows,
     local: LocalStorage,
     pub(crate) mappings: &'a [&'a Mapping],
-    /// The round's compiled Program, held until its Step drains.
-    program: Option<os_model::program::BoundProgram<'a, 'a, 'a>>,
     /// The CPU rings the activation gave this slot, device 1 of the round's
     /// Step: the walk's, where each round's per-layer walks run
     /// (`flash::walk`), and the helpers', which compute the CPU share with
@@ -301,7 +299,6 @@ impl<'a> FlashSlot<'a> {
             windows,
             local,
             mappings,
-            program: None,
             native: None,
             draft_outcome: None,
             lookup: None,
@@ -699,7 +696,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn seal_program_step(
         &mut self,
         _phase: Phase,
-        mut step: modelos_core::step::Step<'a>,
+        step: modelos_core::step::Step<'a>,
         plan: (modelos_core::engine::policy::batch::BatchIntent<'_>, Option<os_model::program::SlotLease<'a, 'a>>),
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
@@ -719,13 +716,21 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let mut nodes = [Node {
             device: 0, op: Op::Gpu { program: 0, segment: 0, bindings: 0 }, after: 0,
         }; modelos_core::step::ROUND_NODES];
-        let filled = self.prepare_round(batch, step.id(), &mut nodes, plan.0, plan.1.unwrap())
+        let (filled, bound) = self.prepare_round(batch, step.id(), &mut nodes, plan.0, plan.1.unwrap())
             .inspect_err(|_| {
                 // No node has been posted by prepare; return the idle checkout.
                 let _ = self.release_copy();
             }).map_err(site(1))?;
-        for node in &nodes[..filled] { step.append(*node)?; }
-        Ok(os_model::program::ProgramStep::new(step, None, None))
+        match unsafe { bound.prepare_step(step, &nodes[..filled], None) } {
+            Ok(ticket) => Ok(ticket),
+            Err((error, _bound)) => {
+                self.device.as_mut().unwrap().clear_prepared()?;
+                self.native = None;
+                unsafe { self.filler.unwrap().finish_prompt_inputs() }?;
+                self.release_copy()?;
+                Err(error)
+            }
+        }
     }
     /// Drain the round, and when the caller publishes, read the tokens the
     /// graph left in the `out` role's cells.
@@ -807,7 +812,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
     }
     fn is_idle(&self) -> bool {
-        self.program.is_none() && self.native.is_none()
+        self.native.is_none()
     }
 }
 

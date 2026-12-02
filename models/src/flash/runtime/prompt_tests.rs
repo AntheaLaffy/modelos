@@ -150,7 +150,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 phase: Phase::Body, sequence: 0, draft: None, fronts,
             };
             let lease = native.preparation().slots().reserve().unwrap();
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease), Err(Error::State),
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease).err(), Some(Error::State),
                 "position={position} rows={rows} drafts={generated}");
             assert!(native.preparation().slots().reserve().is_some());
             let shape = ProgramShape { bank: 0, captured: None, rows, draft: (generated, 0),
@@ -188,7 +188,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
             };
             let lease = native.preparation().slots().reserve().unwrap();
-            assert_eq!(slot.prepare_prompt_program(&mut round, lease), Err(Error::State));
+            assert_eq!(slot.prepare_prompt_program(&mut round, lease).err(), Some(Error::State));
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let shape = ProgramShape { bank: 0, captured: None, rows, draft: draft_shape,
@@ -238,8 +238,10 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert!(slot.device.as_ref().unwrap().prepared().is_some());
             assert!(unsafe { pool.take(false) }.is_none(), "COPY stays with this Step");
             // No device was posted. Cancellation can return every original owner.
+            assert!(native.preparation().slots().reserve().is_none(), "the Step ticket owns the binding slot");
             drop(prepared);
-            slot.reclaim_prompt_program().unwrap();
+            slot.device.as_mut().unwrap().clear_prepared().unwrap();
+            assert!(native.preparation().slots().reserve().is_some(), "an unposted ticket returns its slot");
             slot.native = None;
             unsafe { filler.finish_prompt_inputs() }.unwrap();
             slot.release_copy().unwrap();
@@ -391,8 +393,8 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let (storage, _) = unsafe { preparation.slot_recording_storage(&lease,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
-            slot.program = Some(unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &[]), workers) }.unwrap());
-            let key = slot.program.as_ref().unwrap().key();
+            let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &[]), workers) }.unwrap();
+            let key = bound.key();
             let mut round = PromptRound {
                 captured: None,
                 groups: [None; MAX_REQUESTS], answers: [0; MAX_REQUESTS], device_plan: false, operands: &[],
@@ -404,20 +406,20 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let mut nodes = [Node { device: 0, op: Op::Gpu {
                 program: key.program, segment: key.segment, bindings: key.bindings }, after: 0 }; 2];
             composition.prelude_copies(|out| { out[0] = copies[0]; Ok(1) }).unwrap();
-            assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap().nodes, 2);
+            assert_eq!(slot.prompt_program(&mut round, &mut nodes, key).unwrap().nodes, 2);
             assert!(matches!(nodes[0].op, Op::Gpu { .. }));
             assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { .. }, .. }));
-            assert_eq!(slot.program.as_ref().unwrap().key(), key);
+            assert_eq!(bound.key(), key);
             round.phase = Phase::Body;
             composition.prelude_copies(|_| Ok(0)).unwrap();
-            assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap().nodes, 1);
+            assert_eq!(slot.prompt_program(&mut round, &mut nodes, key).unwrap().nodes, 1);
             assert!(matches!(nodes[0].op, Op::Gpu { program, segment, bindings }
                 if (program, segment, bindings) == (key.program, key.segment, key.bindings)));
             slot.native = Some(round);
             assert!(slot.continue_round(93, 1, &mut nodes, &mut || None).unwrap().sealed);
-            assert_eq!(slot.program.as_ref().unwrap().key(), key);
+            assert_eq!(bound.key(), key);
             slot.native = None;
-            slot.program = None;
+            drop(bound);
             assert!(slots.reserve().is_some(), "drain returns the same slot to the owner");
             for count in [0, 1, MAX_COPIES, 0, 1] {
                 let (flag, plan) = composition.prelude_copies(|out| { out[..count].copy_from_slice(&copies[..count]); Ok(count) }).unwrap();

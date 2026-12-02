@@ -21,6 +21,7 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
+        key: modelos_core::gpu::execution::Key,
     ) -> Result<RoundStage> {
         use crate::flash::walk::{ASSIST, MAX_LAYERS, ROUND};
         use core::sync::atomic::{AtomicU32, Ordering};
@@ -43,7 +44,7 @@ impl<'a> FlashSlot<'a> {
             word(va)?.store(0, Ordering::Release);
         }
         r.phase = Phase::Body;
-        let mut stage = self.prompt_program(r, nodes)?;
+        let mut stage = self.prompt_program(r, nodes, key)?;
         // The walk's Op waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let rows = Rows { first: 0, count: r.rows };

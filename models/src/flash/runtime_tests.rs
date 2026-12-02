@@ -63,7 +63,6 @@ impl<'a> FlashSlot<'a> {
             windows: DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
             local: LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 },
             mappings: &[],
-            program: None,
             native: None,
             draft_outcome: None,
             lookup: None,

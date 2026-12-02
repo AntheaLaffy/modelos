@@ -138,6 +138,8 @@ Flash controller passes use the same `activation::preparation::Preparation`
 as Qwen. The original charged template capacity is one shared arena; distinct
 geometries remain available until the idle owner reclaims that arena. While a
 Step runs, the owner prepares immutable commands in the other charged slot.
+The shared Step ticket owns each bound Program and its slot through drainage;
+the runtime clears the device submission when retiring that same Step.
 After predecessor Commit, sealing binds current rows, workers and writers;
 continuation passes reuse their Step's slot after its preceding GPU fence.
 Retiring the native frame drops the shared preparation after its readers drain.

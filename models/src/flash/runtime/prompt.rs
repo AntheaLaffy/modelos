@@ -146,7 +146,7 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
         plan: modelos_core::engine::policy::batch::BatchIntent<'_>,
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
-    ) -> Result<usize> {
+    ) -> Result<(usize, os_model::program::BoundProgram<'a, 'a, 'a>)> {
         let prompt_bank = self.composed_for(batch, plan.round)?;
         let prompt = prompt_bank.is_some();
         let solo = self.single_request(batch) && plan.round != modelos_core::engine::policy::StepRound::Slots;
@@ -307,35 +307,36 @@ impl<'a> FlashSlot<'a> {
         unsafe { filler.start_prompt_inputs(ple.0, ple_output) }?;
         // Both producers are bound before the Step's first COPY.
         let stage = self.prepare_prompt_program(&mut r, slot)
-            .and_then(|()| if r.window.is_some() { self.native_body(&mut r, nodes) }
-                else { self.prompt_body(&mut r, nodes) });
+            .and_then(|bound| {
+                let key = bound.key();
+                let stage = if r.window.is_some() { self.native_body(&mut r, nodes, key) }
+                    else { self.prompt_body(&mut r, nodes, key) };
+                match stage {
+                    Ok(stage) => Ok((stage, bound)),
+                    Err(error) => {
+                        self.device.as_mut().unwrap().clear_prepared()?;
+                        Err(error)
+                    }
+                }
+            });
         match stage {
-            Ok(stage) => {
+            Ok((stage, bound)) => {
                 self.native = Some(r);
                 if solo && !prompt {
                     self.lookup = None;
                 }
-                Ok(stage.nodes)
+                Ok((stage.nodes, bound))
             }
             Err(error) => {
-                self.reclaim_prompt_program()?;
                 unsafe { filler.finish_prompt_inputs() }?;
                 Err(error)
             }
         }
     }
 
-    /// Called only after the actual GPU prefix fenced (or whole Step drained).
-    pub(in crate::flash::runtime) fn reclaim_prompt_program(&mut self) -> Result<()> {
-        if self.program.is_some() {
-            self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
-            self.program = None;
-        }
-        Ok(())
-    }
     /// Record and bind the compute while the owner still prepares the Step.
     /// All reset COPY dependencies belong to the same initial Step.
-    fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>) -> Result<()> {
+    fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         let segments = (1 << S::PRELUDE) | (1 << S::ATTENTION) | (1 << S::ROUTE)
             | (1 << S::SHARED) | (1 << S::GROUPS) | (1 << S::EXPERTS);
         let counter = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref())
@@ -633,19 +634,8 @@ impl<'a> FlashSlot<'a> {
         let bound = unsafe {
             modelos_core::model::program::bind(installed, slot, commands, (copies, &[]), workers)
         }?;
-        self.program = Some(bound);
-        let prepared = (|| {
-            let submission = unsafe {
-                self.program
-                    .as_ref()
-                    .unwrap()
-                    .submission(round.operands)
-            };
-            self.device
-                .as_mut()
-                .ok_or(Error::State)?
-                .prepare(submission)
-        })();
+        let prepared = self.device.as_mut().ok_or(Error::State)?
+            .prepare(unsafe { bound.submission(round.operands) });
         if let Err(error) = prepared {
             note(
                 b"ROLE_GRAPH_COMPOSED prepare_error serial=",
@@ -655,20 +645,19 @@ impl<'a> FlashSlot<'a> {
                     (b" code=", error as u64),
                 ],
             );
-            self.program = None;
             return Err(error);
         }
-        Ok(())
+        Ok(bound)
     }
     fn prompt_program(
         &mut self,
         round: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
+        key: modelos_core::gpu::execution::Key,
     ) -> Result<RoundStage> {
         round.sequence += 1;
         let prelude = unsafe { &*self.composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         let copy_plan = &prelude.declared;
-        let key = self.program.as_ref().unwrap().key();
         let stage = node(nodes, 0, Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings })?;
         if unsafe { (*prelude.list.get().cast::<CopyOperands>()).bytes } != 0 {
             *nodes.get_mut(1).ok_or(Error::Capacity)? = Node {
@@ -683,7 +672,7 @@ impl<'a> FlashSlot<'a> {
     }
     pub(super) fn retire_prompt(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let publish = proof.succeeded();
-        self.reclaim_prompt_program()?;
+        self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
         let r = self.native.as_mut().ok_or(Error::State)?;
         if publish {
             if let (Some(window), Some(tail)) = (r.window.filter(|window| !window.self_commits()), r.native_tail.as_mut()) {
