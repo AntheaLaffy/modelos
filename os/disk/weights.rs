@@ -16,7 +16,10 @@ use crate::{
     platform::objects,
     Error, Result,
 };
-use core::mem::{align_of, size_of};
+use core::{
+    mem::{align_of, size_of},
+    ptr,
+};
 
 /// The front pad a read's arena must leave: one sector, so a payload that
 /// starts part-way into its sector still has its whole command in the arena.
@@ -332,11 +335,56 @@ impl Plan {
     }
 }
 
+/// A sector read's completion owns either its bounce payload or the saved
+/// neighbours of a direct DMA. Both are published only after the same node fences.
+pub(crate) struct ReadCompletion<const PAD: usize = 1024> {
+    node: u16,
+    geometry: Plan,
+    to: *mut u8,
+    bounce: Option<*const u8>,
+    padding: [u8; PAD],
+}
+impl<const PAD: usize> ReadCompletion<PAD> {
+    /// `to` is the transfer start for direct DMA, the payload destination for
+    /// a bounce. A private direct backing uses its whole transfer as payload.
+    ///
+    /// # Safety
+    /// Owner core, before posting; both buffers stay live until completion.
+    /// Direct DMA has 1024 padding bytes; bounce reads need none.
+    pub(crate) unsafe fn new(
+        node: u16, geometry: Plan, to: *mut u8, bounce: Option<*const u8>,
+    ) -> Self {
+        let mut read = Self { node, geometry, to, bounce, padding: [0; PAD] };
+        if bounce.is_none() {
+            let end = geometry.leading + geometry.logical;
+            ptr::copy_nonoverlapping(to, read.padding.as_mut_ptr(), geometry.leading);
+            ptr::copy_nonoverlapping(to.add(end), read.padding.as_mut_ptr().add(512),
+                geometry.transfer as usize - end);
+        }
+        read
+    }
+    /// Finish only this read's fenced node. Its owner removes this completion
+    /// before reusing either buffer or publishing its tag/payload.
+    pub(crate) unsafe fn landed(&self, step: &Step<'_>) -> bool {
+        if step.completed_node(self.node).is_err() { return false; }
+        let Plan { leading, logical, transfer } = self.geometry;
+        if let Some(from) = self.bounce {
+            ptr::copy_nonoverlapping(from.add(leading), self.to, logical);
+        } else {
+            let end = leading + logical;
+            ptr::copy_nonoverlapping(self.padding.as_ptr(), self.to, leading);
+            ptr::copy_nonoverlapping(self.padding.as_ptr().add(512), self.to.add(end),
+                transfer as usize - end);
+        }
+        true
+    }
+}
+
 /// One allocation holds the bounce then the live `Move` a Step borrows, and
 /// where the read in flight lands: its payload bytes and the caller's tag.
 struct ReaderLane {
     bounce: Option<MemoryRegion<CoherentRam>>,
-    pending: Option<(*mut u8, u64, u32)>,
+    pending: Option<(ReadCompletion<0>, u32)>,
 }
 /// The reader's bounce: a sector of room, the largest read, and its tail.
 const READER_BOUNCE: u64 = 8 << 20;
@@ -347,8 +395,6 @@ const READER_BOUNCE: u64 = 8 << 20;
 /// node fenced and its payload landed.
 pub struct ReadLanes {
     slots: [Option<ReaderLane>; LANES],
-    /// The node each lane's read in flight is, in a caller's Step.
-    nodes: [u16; LANES],
     /// The Step's device index of lane 0.
     first: usize,
 }
@@ -370,7 +416,6 @@ impl ReadLanes {
         }
         Ok(Self {
             slots,
-            nodes: [0; LANES],
             first,
         })
     }
@@ -401,6 +446,7 @@ impl ReadLanes {
         let slot = self.slots[lane].as_mut().unwrap();
         let planned = Plan::of(source);
         let from = disk._pin.as_ref().unwrap();
+        let cell = slot.bounce.as_ref().unwrap().pointer().add(READER_BOUNCE as usize).cast::<Move>();
         let mut target = slot
             .bounce
             .as_mut()
@@ -409,14 +455,13 @@ impl ReadLanes {
         let plan = objects::with_memory(|m| {
             m.copy_range(&m.region(from, source.offset & !511, target.bytes()), &mut target)
         })?;
-        let cell = slot.bounce.as_ref().unwrap().pointer().add(READER_BOUNCE as usize).cast::<Move>();
         cell.write(plan);
-        slot.pending = Some((to, source.bytes, tag));
-        self.nodes[lane] = step.append(Node {
+        let node = step.append(Node {
             device: self.first + lane,
             op: Op::Move { plan: &*cell },
             after: 0,
         })?;
+        slot.pending = Some((ReadCompletion::new(node, planned, to, Some(target.cpu_mut())), tag));
         Ok(true)
     }
     /// The tag and byte count of a read whose node fenced, its payload copied out of the
@@ -429,13 +474,10 @@ impl ReadLanes {
         step: &Step<'static>,
     ) -> Result<Option<(u32, u64)>> {
         if let Some(error) = step.failure() { return Err(error); }
-        for (lane, slot) in self.slots.iter_mut().enumerate() {
-            let Some(slot) = slot.as_mut() else { continue };
-            if slot.pending.is_some() && step.completed_node(self.nodes[lane]).is_ok() {
-                let (to, bytes, tag) = slot.pending.take().unwrap();
-                let from = slot.bounce.as_ref().unwrap().slice(BOUNCE_FRONT, bytes);
-                core::ptr::copy_nonoverlapping(from.cpu(), to, bytes as usize);
-                return Ok(Some((tag, bytes)));
+        for slot in self.slots.iter_mut().flatten() {
+            if slot.pending.as_ref().is_some_and(|(read, _)| read.landed(step)) {
+                let (read, tag) = slot.pending.take().unwrap();
+                return Ok(Some((tag, read.geometry.logical as u64)));
             }
         }
         Ok(None)

@@ -4,7 +4,7 @@
 //! a graph directory names bank aliases and whether staging is retained. One bounded transfer lifecycle reads every projected record.
 use super::Parts;
 use crate::{
-    disk::weights::{Plan, SourceDisk, WeightReader},
+    disk::weights::{Plan, ReadCompletion, SourceDisk, WeightReader},
     engine::{Device, Node, Op, Status, Step},
     image::{
         loading::{ImageLoads, LoadBank, LoadSource, StagingRanges, BANK_ALIGN, BANK_GAP},
@@ -72,15 +72,8 @@ struct Read {
     zero: bool,
     /// Read through the weight source disk rather than the metadata disk.
     weight: bool,
-    /// The neighbours' bytes this read's sector rounding overwrote, kept with
-    /// the read rather than with the body: two reads in flight at once each
-    /// round their own ends, so the saved bytes belong to the one that
-    /// overwrote them. `[0..512)` is the front, `[512..1024)` the back.
-    saved: [u8; 1024],
-    saved_front: usize,
-    saved_back: usize,
-    /// This load's node in the body's Step, `NO_NODE` until it is appended.
-    node: u16,
+    /// The disk reader owns padding and publication until this node fences.
+    completion: Option<ReadCompletion>,
     /// Its node fenced and its neighbours' bytes are restored.
     finished: bool,
 }
@@ -89,24 +82,7 @@ impl Read {
     fn target_offset(&self) -> u64 {
         if self.buffer.is_some() { 0 } else { self.destination - self.leading as u64 }
     }
-
-    /// Restore only this transfer's neighbours after its original node fenced.
-    unsafe fn finish(&mut self, arena: Option<&mut MemoryRegion<CoherentRam>>) -> Result<()> {
-        let start = self.target_offset();
-        let end = self.destination + self.bytes;
-        let target = self.buffer.as_mut().or(arena).ok_or(Error::State)?;
-        if self.saved_front != 0 {
-            let mut front = target.slice_mut(start, self.saved_front as u64);
-            core::ptr::copy_nonoverlapping(self.saved.as_ptr(), front.cpu_mut(), self.saved_front);
-        }
-        if self.saved_back != 0 {
-            let mut back = target.slice_mut(end, self.saved_back as u64);
-            core::ptr::copy_nonoverlapping(self.saved.as_ptr().add(512), back.cpu_mut(), self.saved_back);
-        }
-        Ok(())
-    }
 }
-
 
 impl Body {
     /// Project this Image's admitted directory into the common load records.
@@ -334,10 +310,7 @@ impl Body {
             destination: 0,
             zero: false,
             weight: false,
-            saved: [0; 1024],
-            saved_front: 0,
-            saved_back: 0,
-            node: u16::MAX,
+            completion: None,
             finished: false,
         });
         self.prepared += 1;
@@ -1141,10 +1114,7 @@ impl Body {
                 transfer: 0,
                 zero,
                 weight,
-                saved: [0; 1024],
-                saved_front: 0,
-                saved_back: 0,
-                node: u16::MAX,
+                completion: None,
                 finished: false,
             });
             let read = &mut *self.reads.add(count);
@@ -1274,8 +1244,20 @@ impl Body {
             } else {
                 0
             };
-            self.plan_read(index)?;
-            let plan: &'static Move = &*(*self.reads.add(index)).plan.as_ptr();
+            let read = &mut *self.reads.add(index);
+            let destination = read.target_offset();
+            let shared = read.buffer.is_none();
+            let target = read.buffer.as_mut()
+                .or_else(|| self.arenas.get_mut(read.arena)?.buffer.as_mut())
+                .ok_or(Error::State)?;
+            let source = if read.weight {
+                self.weight_disk.as_ref().ok_or(Error::State)?._pin.as_ref().ok_or(Error::State)?
+            } else { &self.source };
+            let mut write = target.slice_mut(destination, read.transfer);
+            read.plan.write(objects::with_memory(|m| {
+                m.copy_range(&m.region(source, read.source.offset & !511, read.transfer), &mut write)
+            }).map_err(|_| Error::Invalid)?);
+            let plan: &'static Move = &*read.plan.as_ptr();
             let node = self
                 .step
                 .as_mut()
@@ -1285,7 +1267,10 @@ impl Body {
                     op: Op::Move { plan },
                     after: 0,
                 })?;
-            (*self.reads.add(index)).node = node;
+            let geometry = if shared { Plan::of(read.source) } else {
+                Plan { leading: 0, logical: read.transfer as usize, transfer: read.transfer }
+            };
+            read.completion = Some(ReadCompletion::new(node, geometry, write.cpu_mut(), None));
             self.appended += 1;
         }
         Ok(())
@@ -1429,10 +1414,8 @@ impl Body {
         let step: *const Step<'static> = self.step.as_ref().ok_or(Error::State)?;
         for index in self.current..self.appended {
             let read = &mut *self.reads.add(index);
-            if read.finished || read.zero || (*step).completed_node(read.node).is_err() {
-                continue;
-            }
-            read.finish(self.arenas.get_mut(read.arena).and_then(|a| a.buffer.as_mut()))?;
+            if !read.completion.as_ref().is_some_and(|read| read.landed(&*step)) { continue; }
+            read.completion = None;
             read.finished = true;
             self.read_bytes += read.transfer;
             if let Some(started) = self.read_started.take() {
@@ -1497,54 +1480,6 @@ impl Body {
         )
     }
 
-    /// Plan one read: reserve its Move into the class arena, save the
-    /// neighbours' bytes its sector rounding will overwrite, and record the
-    /// Step id it is posted under.
-    ///
-    /// # Safety
-    /// Owner core, before the Step that posts this read is built.
-    unsafe fn plan_read(&mut self, index: usize) -> Result<()> {
-        let read = &mut *self.reads.add(index);
-        let destination = read.target_offset();
-        let shared = read.buffer.is_none();
-        let target = read
-            .buffer
-            .as_mut()
-            .or_else(|| self.arenas.get_mut(read.arena)?.buffer.as_mut())
-            .ok_or(Error::State)?;
-        let source = if read.weight {
-            self.weight_disk.as_ref().ok_or(Error::State)?._pin.as_ref().ok_or(Error::State)?
-        } else { &self.source };
-        let mut write = target.slice_mut(destination, read.transfer);
-        let plan = objects::with_memory(|m| {
-            m.copy_range(&m.region(source, read.source.offset & !511, read.transfer), &mut write)
-        }).map_err(|_| Error::Invalid)?;
-        read.plan.write(plan);
-        // The transfer starts `leading` bytes before the payload and ends at a
-        // sector boundary after it; those bytes are a neighbour's.
-        // graph-native-route-r47: span 1162's payload starts 336 bytes into
-        // its sector, and its read wrote 336 foreign bytes over the end of
-        // layer 3's v projection (row 511 of 512), whose one non-finite
-        // output the Hadamard rotation spread over its head.
-        if shared {
-            let start = destination as usize;
-            let end = (read.destination + read.bytes) as usize;
-            let stop = start + read.transfer as usize;
-            let front = read.leading;
-            let back = stop - end;
-            if front != 0 {
-                let before = target.slice(start as u64, front as u64);
-                read.saved[..front].copy_from_slice(core::slice::from_raw_parts(before.cpu(), front));
-            }
-            if back != 0 {
-                let after = target.slice(end as u64, back as u64);
-                read.saved[512..512 + back].copy_from_slice(core::slice::from_raw_parts(after.cpu(), back));
-            }
-            read.saved_front = front;
-            read.saved_back = back;
-        }
-        Ok(())
-    }
     pub fn failed(&self) -> Option<Error> {
         self.failed
     }

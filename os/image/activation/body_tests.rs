@@ -178,7 +178,8 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             }))
         }
     }
-    for owned in [true, false] {
+    for (leading, logical) in [(0, 512), (0, 1), (21, 700), (511, 1), (511, 700)] {
+      for owned in [true, false] {
         unsafe {
             let source = MemoryRegion::allocate(4, 4096, 512).unwrap();
             let target = MemoryRegion::allocate(4, 4096, 512).unwrap();
@@ -186,74 +187,69 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
                 *source.pointer().add(i) = (i % 251 + 1) as u8;
             }
             ptr::write_bytes(target.pointer(), 0x5a, 4096);
-            let mut read = one_read(target, 21, 700, 1024);
-            let mut arena = None;
+            let transfer = Plan::of(FileRange { offset: leading as u64, bytes: logical }).transfer;
+            let mut read = one_read(target, leading, logical as usize, transfer);
+            let lease = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(
+                objects::with_memory(|m| m.pin(source.object())).unwrap()));
+            let mut body = Body::empty(SourceDisk::without_io_fixture(4096), &*lease, 1, 1, 0);
+            body.arenas.push(Arena::default());
             if !owned {
-                arena = read.buffer.take();
-                read.destination = 277;
-                read.bytes = 700;
-                read.saved.fill(0x5a);
-                read.saved_front = 21;
-                read.saved_back = 303;
+                body.arenas[0].buffer = read.buffer.take();
+                read.destination = 256 + leading as u64;
+                read.bytes = logical;
             }
-            let target = read.buffer.as_ref().or(arena.as_ref()).unwrap();
-            let offset = read.target_offset();
-            let plan = objects::with_memory(|m| {
-                m.copy_range(&source.slice(0, read.transfer),
-                    &mut m.region(target.lease().unwrap(), offset, read.transfer))
-            }).unwrap();
-            read.plan.write(plan);
-            let plan = &*read.plan.as_ptr();
-            // The load is node 0 of the body's Step; the rest may still run.
-            let mut step = Step::open(29, &[]).unwrap();
-            read.node = step
-                .append(Node {
-                    device: 0,
-                    op: Op::Move { plan },
-                    after: 0,
-                })
-                .unwrap();
+            body.reads = &mut read;
+            body.count = 1;
+            body.prepared = 1;
+            body.step = Some(Step::open(29, &[]).unwrap());
+            body.append_ready().unwrap();
             let mut disk = Disk { ticket: None };
-            step.post_ready(&mut [&mut disk]).unwrap();
-            assert_eq!(step.status(), Status::Running);
-            assert!(step.completed_node(read.node).is_err());
-            if !owned {
-                assert_ne!(
-                    *target.pointer().add(256),
-                    0x5a,
-                    "accepted data cannot restore alias neighbours before its fence"
-                );
+            body.step.as_mut().unwrap().post_ready(&mut [&mut disk]).unwrap();
+            assert_eq!(body.step.as_ref().unwrap().status(), Status::Running);
+            body.finish_fenced(10).unwrap();
+            assert_eq!(body.current, 0);
+            assert!(!read.finished);
+            assert!(read.completion.is_some());
+            let target = read.buffer.as_ref().or(body.arenas[0].buffer.as_ref()).unwrap();
+            if !owned && leading != 0 {
+                assert_ne!(*target.pointer().add(256), 0x5a,
+                    "accepted data cannot restore alias neighbours before its fence");
             }
-            step.complete(0, disk.poll().unwrap().unwrap()).unwrap();
-            assert!(step.completed_node(read.node).is_ok());
-            read.finish(arena.as_mut()).unwrap();
-            let target = read.buffer.as_ref().or(arena.as_ref()).unwrap();
-            let payload = if owned { 21 } else { 277 };
+            body.step.as_mut().unwrap().complete(0, disk.poll().unwrap().unwrap()).unwrap();
+            body.finish_fenced(20).unwrap();
+            assert_eq!(body.current, 1);
+            assert!(read.finished);
+            assert!(read.completion.is_none());
+            assert_eq!(body.read_bytes, transfer);
+            body.finish_fenced(30).unwrap();
+            assert_eq!(body.read_bytes, transfer, "a completion is consumed exactly once");
+            let target = read.buffer.as_ref().or(body.arenas[0].buffer.as_ref()).unwrap();
+            let payload = if owned { leading } else { 256 + leading };
             assert_eq!(
-                core::slice::from_raw_parts(target.pointer().add(payload), 700),
-                core::slice::from_raw_parts(source.pointer().add(21), 700)
+                core::slice::from_raw_parts(target.pointer().add(payload), logical as usize),
+                core::slice::from_raw_parts(source.pointer().add(leading), logical as usize)
             );
             if !owned {
-                assert!(core::slice::from_raw_parts(target.pointer(), 277)
-                    .iter()
-                    .all(|v| *v == 0x5a));
-                assert!(
-                    core::slice::from_raw_parts(target.pointer().add(977), 4096 - 977)
-                        .iter()
-                        .all(|v| *v == 0x5a)
-                );
+                assert!(core::slice::from_raw_parts(target.pointer(), payload)
+                    .iter().all(|v| *v == 0x5a));
+                let end = payload + logical as usize;
+                assert!(core::slice::from_raw_parts(target.pointer().add(end), 4096 - end)
+                    .iter().all(|v| *v == 0x5a));
             }
-            drop(step);
+            body.step = None;
             let id = target.object();
             let extra = objects::with_memory(|m| m.pin(id)).unwrap();
-            let slot = if owned { &mut read.buffer } else { &mut arena };
+            let slot = if owned { &mut read.buffer } else { &mut body.arenas[0].buffer };
             assert!(MemoryRegion::retire_slot(slot).is_err());
             assert_eq!(slot.as_ref().unwrap().object(), id);
             objects::with_memory(|m| m.unpin(extra)).unwrap();
             MemoryRegion::retire_slot(slot).unwrap();
             assert!(slot.is_none());
+            drop(body);
+            objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease))).unwrap();
             assert!(source.retire().is_ok());
         }
+      }
     }
 }
 
@@ -491,10 +487,7 @@ fn a_module_body_resolves_to_the_arena_offset_that_holds_it() {
         transfer: 4608,
         zero: false,
         weight: false,
-        saved: [0; 1024],
-        saved_front: 0,
-        saved_back: 0,
-        node: u16::MAX,
+        completion: None,
         finished: false,
     }];
     let base = reads.as_mut_ptr();
@@ -532,8 +525,8 @@ unsafe fn one_read(
         arena: PROGRAM,
         destination: 0,
         source: FileRange {
-            offset: 0,
-            bytes: transfer,
+            offset: leading as u64,
+            bytes: logical as u64,
         },
         plan: MaybeUninit::uninit(),
         leading,
@@ -541,10 +534,7 @@ unsafe fn one_read(
         transfer,
         zero: false,
         weight: false,
-        saved: [0; 1024],
-        saved_front: 0,
-        saved_back: 0,
-        node: u16::MAX,
+        completion: None,
         finished: false,
     }
 }

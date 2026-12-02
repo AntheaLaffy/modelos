@@ -198,6 +198,11 @@ can accept another read while its peers run. Only fenced successful reads copy
 from the retained bounce to the destination. Once every tag is collected, the
 reader seals the Step and keeps its node/state storage for the next reads.
 ReadTiming retains summed device busy time, payload-copy time and logical bytes.
+The same completion record owns each Body direct DMA's saved sector neighbours;
+it restores only those edge bytes after the original node fences. Private Body
+backings retain direct DMA without a payload copy or neighbour snapshot. Body
+removes the record before publishing its payload, just as ReadLanes removes it
+before returning the tag.
 
 System GPT and catalogue reads also use DiskDevice and StepTicket, advanced
 once per startup owner pass. DMA writes the retained metadata allocations
