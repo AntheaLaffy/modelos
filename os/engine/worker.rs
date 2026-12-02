@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Fixed-core CPU Ops. One owner and one worker per statically allocated ring.
-//! The role entry enables the FPU once; this loop never schedules, allocates,
-//! blocks or changes FPU ownership. Kernels resolve Image IDs to production code.
+//! The role entry enables the FPU once; this loop never schedules, allocates or
+//! changes FPU ownership. Kernels resolve Image IDs to production code.
 use crate::step::{Completion, Device, Op, Posted, Rows, Ticket};
 use crate::{
     memory::{Location, Object},
@@ -42,7 +42,7 @@ pub unsafe fn enable_role_fpu() -> Result<()> {
 }
 
 const FREE: u32 = 0;
-const POSTED: u32 = 1;
+pub(super) const POSTED: u32 = 1;
 const DONE: u32 = 2;
 
 #[derive(Clone, Copy)]
@@ -63,8 +63,8 @@ enum CpuWork {
     },
 }
 #[repr(align(64))]
-struct Slot {
-    state: AtomicU32,
+pub(super) struct Slot {
+    pub(super) state: AtomicU32,
     descriptor: UnsafeCell<MaybeUninit<Descriptor>>,
     completion: UnsafeCell<MaybeUninit<Completion>>,
 }
@@ -84,7 +84,7 @@ unsafe impl Sync for Slot {}
 
 /// A fixed ring of `N` slots, one worker core draining it.
 pub struct CpuQueue<const N: usize> {
-    slots: [Slot; N],
+    pub(super) slots: [Slot; N],
 }
 impl<const N: usize> CpuQueue<N> {
     /// An empty ring with every slot free.
@@ -189,8 +189,8 @@ pub trait CpuKernels {
 }
 /// The consumer half of one ring; the worker core owns it.
 pub struct Worker<'a, const N: usize> {
-    queue: &'a CpuQueue<N>,
-    next: usize,
+    pub(super) queue: &'a CpuQueue<N>,
+    pub(super) next: usize,
     busy_ns: u64,
 }
 impl<const N: usize> Worker<'_, N> {

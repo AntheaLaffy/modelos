@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Bounded address waits; only the owning Op's exact completion is accepted.
+//! Bounded address waits on coherent publication words.
 use core::sync::atomic::{AtomicU32, Ordering};
 
 #[cfg(not(test))]
@@ -46,8 +46,7 @@ mod arch {
 /// 0 after a bounded/spurious wake, or -22 for an invalid address.
 ///
 /// The word stays live throughout the call; CPU publishers use atomic stores.
-/// The authoritative channel poll still retires the ticket. In particular,
-/// !expected is the channel's initial poison and must never count as completion.
+/// Equality wakes the caller; its queue poll or completion ticket owns retirement.
 pub unsafe extern "C" fn mos_role_wait_word(word: *const u32, expected: u32, cycles: u32) -> i32 {
     if word.is_null() || word as usize & 3 != 0 {
         return -22;
@@ -76,4 +75,4 @@ pub unsafe extern "C" fn mos_role_wait_word(word: *const u32, expected: u32, cyc
 #[path = "wait_tests.rs"]
 mod tests;
 #[cfg(test)]
-use tests::arch;
+pub(crate) use tests::arch;

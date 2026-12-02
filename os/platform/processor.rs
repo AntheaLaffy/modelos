@@ -513,37 +513,25 @@ pub unsafe fn cache_tlb_fence() -> crate::resources::Result<()> {
     Ok(())
 }
 
-/// One AP's turn after it is up: serve the cache/TLB rendezvous, then wait
-/// again. The wait is the same bounded one a row worker uses, rechecked after
-/// it, so an interrupt that arrives inside it is not missed and a rendezvous
-/// that lands between the check and the sleep is still seen.
-///
-/// The C's three commands - change role, copy RAM, run a function pointer -
-/// are gone with the C envelope. What an AP takes work from is the engine's
-/// `CpuQueue`, whose slots a worker core drains; this loop is what an AP does
-/// when it is in no ring, which is every AP until an owner provisions one.
+/// Serve cache/TLB work and registered CPU rings. Idle workers wait on their
+/// descriptor word; an unassigned AP waits on the next rendezvous request.
+/// Both waits are bounded so publication and stop need no matching store.
 unsafe fn ap_idle(slot: u32) {
     if serve_cache_tlb(slot) {
         return;
     }
-    // Before parking, take this AP's assigned ring if it has one: an
-    // Assignment keeps a core on its ring until it stops, so a true here
-    // returns to the caller rather than falling through to `hlt`.
-    if let Some(core) = core_slot() {
-        if unsafe { crate::engine::cpu::dispatch::poll(core) } {
-            return;
-        }
+    if crate::engine::cpu::dispatch::poll(slot) {
+        return;
     }
+    let request = CACHE_TLB.request.load(Ordering::Acquire);
     if CACHE_TLB.pending(slot as usize).is_none() {
-        // Sleep until an interrupt: the cache/TLB rendezvous arrives as one,
-        // so an AP with no ring costs nothing and still answers a fence.
-        core::arch::asm!("sti", "hlt", options(nomem, nostack, preserves_flags));
-        core::arch::asm!("cli", options(nomem, nostack, preserves_flags));
+        crate::platform::wait::mos_role_wait_word(
+            CACHE_TLB.request.as_ptr(), request.wrapping_add(1), 4096,
+        );
     }
 }
 
-/// Wake one AP from its idle `hlt` with the role's wake vector, so it polls
-/// the ring just published for it (`engine::cpu::dispatch`).
+/// Send the role's wake vector to an AP after publishing its first ring.
 /// # Safety
 /// The boot/owner core, after the APs are up. `core` is an online AP slot.
 pub unsafe fn wake(core: u32) -> crate::resources::Result<()> {
@@ -580,6 +568,23 @@ pub fn halt() -> ! {
 #[cfg(test)]
 mod tests {
     use super::core_slot_in;
+
+    #[test]
+    fn an_unassigned_ap_waits_on_the_rendezvous_address() {
+        use crate::platform::wait::arch;
+        arch::reset(0, 0);
+        unsafe { super::ap_idle(31) };
+        assert_eq!(arch::snapshot().monitors, 1);
+        assert_eq!(arch::snapshot().sleeps, 1);
+        assert_eq!(
+            arch::snapshot().watched,
+            super::CACHE_TLB.request.as_ptr().cast_const()
+        );
+        arch::set_available(false);
+        unsafe { super::ap_idle(31) };
+        assert_eq!(arch::snapshot().pauses, 1);
+        assert_eq!(arch::snapshot().sleeps, 1);
+    }
 
     #[test]
     fn nonzero_boot_id_and_zero_ap_id_keep_their_distinct_slots() {

@@ -5,7 +5,7 @@
 //! entries borrow the same kernel interface through their stop acknowledgement.
 use crate::platform::processor::{CPUS, MAX_CPUS};
 use crate::{
-    engine::{CpuDevice, CpuKernels, CpuQueue, Worker},
+    engine::{worker::POSTED, CpuDevice, CpuKernels, CpuQueue, Worker},
     Error, Result,
 };
 use core::{
@@ -110,8 +110,10 @@ pub fn online_workers() -> usize {
     (CPUS.load(Ordering::Acquire) as usize).saturating_sub(1)
 }
 
-/// Poll each of this AP's registered rings once; true keeps it on these rings.
-/// Unassigned APs return to the platform's existing fence/idle path.
+/// Service every registered ring, then wait on a descriptor word if all idle.
+/// The bounded wait lets other rings, publication, stop and cache/TLB requests
+/// be serviced on the next AP turn, even when they do not store to this word.
+/// False leaves an unassigned AP on the platform's rendezvous wait.
 ///
 /// # Safety
 /// Called only by the actual dedicated AP identified by core, once per turn.
@@ -124,6 +126,8 @@ pub unsafe fn poll(core: u32) -> bool {
         return false;
     }
     let mut previous: *mut Assignment<'static> = ptr::null_mut();
+    let mut idle = None;
+    let mut active = false;
     while !pointer.is_null() {
         let assignment = &*pointer;
         let next = assignment.next.load(Ordering::Acquire);
@@ -148,10 +152,20 @@ pub unsafe fn poll(core: u32) -> bool {
             assignment.state.store(STOPPED, Ordering::Release);
         } else {
             let (worker, kernels) = &mut *assignment.context.get();
-            worker.run_one(&mut **kernels);
+            active |= worker.run_one(&mut **kernels);
+            let word = &worker.queue.slots[worker.next].state;
+            // A Pending kernel still owns a POSTED descriptor and needs another
+            // turn; its release word is not a new-descriptor notification.
+            active |= word.load(Ordering::Acquire) == POSTED;
+            idle = Some(word.as_ptr());
             previous = pointer;
         }
         pointer = next;
+    }
+    if !active {
+        if let Some(word) = idle {
+            crate::platform::wait::mos_role_wait_word(word, POSTED, 4096);
+        }
     }
     true
 }
@@ -162,9 +176,75 @@ mod tests {
     use crate::engine::{cpu::Expert, Device, Rows};
 
     #[test]
+    fn shared_ap_waits_once_only_when_every_ring_is_idle() {
+        use crate::platform::wait::arch;
+        use crate::step::{Op, Posted, Producer, Release, Ticket};
+        use core::task::Poll;
+        struct Kernel(bool);
+        impl CpuKernels for Kernel {
+            fn run(&mut self, _: u64, _: u64, _: Rows) -> Poll<Result<()>> {
+                if core::mem::take(&mut self.0) {
+                    Poll::Pending
+                } else {
+                    Poll::Ready(Ok(()))
+                }
+            }
+        }
+        let core = 6;
+        let mut qa = CpuQueue::<1>::new();
+        let mut qb = CpuQueue::<1>::new();
+        let mut ka = Kernel(true);
+        let mut kb = Kernel(false);
+        let (mut da, a) = Assignment::with_kernels(&mut qa, &mut ka).unwrap();
+        let (mut db, b) = Assignment::with_kernels(&mut qb, &mut kb).unwrap();
+        unsafe {
+            a.publish(core).unwrap();
+            b.publish(core).unwrap();
+        }
+        arch::reset(0, 0);
+        assert!(unsafe { poll(core) });
+        assert_eq!(arch::snapshot().monitors, 1, "one wait after all rings, not per ring");
+        assert_eq!(arch::snapshot().sleeps, 1);
+        assert_eq!(
+            arch::snapshot().watched,
+            unsafe { (&*a.context.get()).0.queue.slots[0].state.as_ptr() }.cast_const(),
+            "the wait monitors the descriptor's own atomic publication word"
+        );
+        let op = Op::Cpu {
+            kernel: 7, args: 0, rows: Rows { first: 0, count: 1 },
+            producer: Producer::NONE, release: Release::NONE,
+        };
+        let ticket = Ticket { step: 1, op: 0 };
+        assert_eq!(db.post(ticket, &op, &[]), Ok(Posted::Accepted));
+        arch::reset(0, 0);
+        unsafe { poll(core) };
+        assert_eq!(arch::snapshot().monitors, 0, "an idle tail must not hide head work");
+        assert_eq!(db.poll().unwrap().unwrap().ticket, ticket);
+        assert_eq!(da.post(ticket, &op, &[]), Ok(Posted::Accepted));
+        unsafe { poll(core) };
+        assert_eq!(arch::snapshot().monitors, 0, "a Pending kernel stays runnable");
+        assert!(da.poll().unwrap().is_none());
+        unsafe { poll(core) };
+        assert_eq!(arch::snapshot().monitors, 0);
+        assert_eq!(da.poll().unwrap().unwrap().ticket, ticket);
+        unsafe { poll(core) };
+        assert_eq!(arch::snapshot().monitors, 1, "drained rings wait again");
+        arch::reset(0, 0);
+        unsafe {
+            let _ = a.stop();
+            let _ = b.stop();
+            poll(core);
+        }
+        assert_eq!(arch::snapshot().monitors, 0, "retired storage must never be monitored");
+        assert_eq!(unsafe { a.stop() }, Ok(()));
+        assert_eq!(unsafe { b.stop() }, Ok(()));
+        assert!(!unsafe { poll(core) });
+    }
+
+    #[test]
     fn a_published_assignment_holds_its_ring_until_the_stop_is_acknowledged() {
         // `ap_idle` calls `poll` once per turn and reads one bit: remain on
-        // the ring, or fall through to the platform's fence and `hlt`. An AP
+        // the ring, or fall through to the platform's rendezvous wait. An AP
         // with no Assignment must fall through; a published one must stay;
         // the stop is acknowledged by exactly one more true, and the next
         // poll is false again so the idle path resumes.

@@ -9,9 +9,14 @@ extracts Q2 scratch capacity and layout from the unchanged production headers;
 no vendor geometry is repeated in Rust.
 Callers borrow completed values through `Expert::output`; scratch stays in the backend.
 
-`dispatch.rs` is the per-AP side: one `Assignment` per online worker core,
-holding that core's `CpuQueue<1>` worker and a borrowed `CpuKernels` body, plus
+`dispatch.rs` is the per-AP side: one `Assignment` per Instance ring on a core,
+holding its `CpuQueue<1>` worker and a borrowed `CpuKernels` body, plus
 `poll(core)` for the AP loop and `online_workers()` for the owner's sizing.
+Each AP visits every registered ring before waiting. When none has work, it
+uses the next descriptor's atomic state word with the bounded platform address
+wait; a pending kernel stays runnable. The bound also keeps other rings,
+registration stops and cache/TLB rendezvous serviced. An AP with no registered
+ring waits on the rendezvous request word instead of halting.
 
 Expert arrays implement `CpuKernels` directly; every AP uses the same borrowed
 kernel body and registration path until its last completion. `Op::Cpu`

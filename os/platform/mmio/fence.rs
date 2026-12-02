@@ -5,7 +5,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 /// One serialized owner and one acknowledger per actual online core.
 /// No reset, thread creation, owner loop or inferred hardware completion.
 pub(crate) struct Rendezvous<const C: usize> {
-    request: AtomicU32,
+    pub(crate) request: AtomicU32,
     online: AtomicU32,
     ack: [AtomicU32; C],
 }

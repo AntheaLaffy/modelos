@@ -5,7 +5,7 @@ use super::mos_role_wait_word;
 // The CPU instruction substitute belongs to the calling test thread. Workers
 // also call this production wait algorithm, so a lock held only by these
 // platform tests cannot keep their simulated writes out of worker fixtures.
-pub(super) mod arch {
+pub(crate) mod arch {
     extern crate std;
     use core::cell::Cell;
     #[derive(Clone, Copy)]
@@ -17,7 +17,7 @@ pub(super) mod arch {
         pub sleeps: u32,
         pub pauses: u32,
         pub deadline: u64,
-        watched: *const u32,
+        pub watched: *const u32,
     }
     const EMPTY: State = State {
         available: true,
