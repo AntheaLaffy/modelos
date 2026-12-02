@@ -116,12 +116,11 @@ unsafe fn argument(mut p:*const u8)->usize {let mut n=0;while *p>=b'0'&&*p<=b'9'
     let id = wire[4];
     let ids = &wire[7..7 + count];
     let mut frame = [0u8; 4096];
+    let mut size = 0;
     for (i, &token) in ids.iter().enumerate() {
-        let size = mos_text_http_event(id, 16, i as u32 + 1, token, frame.as_mut_ptr(), frame.len());
+        size = mos_text_http_event(id, 16, i as u32 + 1, token, frame.as_mut_ptr(), frame.len());
         if size <= 0 || size as usize > frame.len() { stats(); leave(79) }
     }
-    let size = mos_text_http_event(id, 17, count as u32, 0, frame.as_mut_ptr(), frame.len());
-    if size <= 0 || size as usize > frame.len() { stats(); leave(79) }
     mos_text_http_drop(id);
     let key = br#""text":""#;
     let Some(at) = frame[..size as usize].windows(key.len()).position(|part| part == key) else {

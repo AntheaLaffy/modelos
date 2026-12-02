@@ -30,13 +30,11 @@ fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flu
         terminal: true,
         cancelled: false,
     };
-    let token = std::format!("data: {{\"text\":\"{}\"}}\n\n", "x".repeat(10000));
     let finish = std::format!(
         "data: {{\"text\":\"{}\",\"finish\":true}}\n\n",
         "x".repeat(12000)
     );
     let fed = Cell::new(0);
-    let ended = Cell::new(0);
     let released = Cell::new(0);
     let dropped = Cell::new(0);
     let mut output = std::vec![0u8; 8192];
@@ -56,15 +54,9 @@ fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flu
                 16 => {
                     assert_eq!(value, 42);
                     fed.set(fed.get() + 1);
-                    token.as_bytes()
-                }
-                18 => token.as_bytes(),
-                17 => {
-                    assert_eq!(value, 0);
-                    ended.set(ended.get() + 1);
                     finish.as_bytes()
                 }
-                19 => finish.as_bytes(),
+                18 => finish.as_bytes(),
                 _ => panic!("unexpected decoder operation"),
             };
             if payload.len() <= out.len() {
@@ -81,8 +73,8 @@ fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flu
     .unwrap();
     assert!(output.len() > 8192);
     assert_eq!(
-        (fed.get(), ended.get(), released.get(), dropped.get()),
-        (1, 1, 1, 1)
+        (fed.get(), released.get(), dropped.get()),
+        (1, 1, 1)
     );
     let written = p.received(client);
     assert!(written
@@ -337,15 +329,14 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
     let released = RefCell::new(std::vec::Vec::new());
     let dropped = RefCell::new(std::vec::Vec::new());
     let decode =
-        |id: u32, op: u32, _sequence: u32, value: u32, out: &mut [u8]| -> Result<Option<usize>> {
+        |id: u32, op: u32, sequence: u32, value: u32, out: &mut [u8]| -> Result<Option<usize>> {
             let at = (id - 101) as usize;
             assert!(at < 16);
-            if op == 16 {
-                seen.borrow_mut()[at] += 1;
-                assert!(seen.borrow()[at] <= 128);
-                assert_eq!(value, at as u32);
-            } else {
-                assert_eq!(op, 17);
+            assert_eq!(op, 16);
+            seen.borrow_mut()[at] += 1;
+            assert!(seen.borrow()[at] <= 128);
+            assert_eq!(value, at as u32);
+            if at == 0 || sequence == 128 {
                 assert!(!finished.borrow()[at]);
                 finished.borrow_mut()[at] = true;
             }
@@ -713,18 +704,17 @@ fn chunked_frames(stream: &[u8]) -> Option<(std::vec::Vec<std::string::String>, 
 
 /// A cumulative decoder like the text component's: each token's frame
 /// carries every token so far, about 8 KB near the end, as Flash's did.
-fn cumulative(op: u32, sequence: u32, value: u32, out: &mut [u8]) -> Result<Option<usize>> {
-    let frame = match op {
-        16 | 18 => std::format!(
-            "data: {{\"completion_tokens\":{sequence},\"text\":\"{}\"}}\n\n",
-            "x".repeat(700 * sequence as usize)
-        ),
-        17 | 19 => std::format!(
-            "data: {{\"completion_tokens\":{sequence},\"finish_reason\":\"{}\"}}\n\n",
-            if value == 0 { "length" } else { "abort" }
-        ),
+fn cumulative(op: u32, sequence: u32, budget: u32, out: &mut [u8]) -> Result<Option<usize>> {
+    let finish = match op {
+        16 | 18 if sequence == budget => "\"length\"",
+        16 | 18 => "null",
+        17 | 19 => "\"abort\"",
         _ => panic!("unexpected decoder operation"),
     };
+    let frame = std::format!(
+        "data: {{\"completion_tokens\":{sequence},\"text\":\"{}\",\"finish_reason\":{finish}}}\n\n",
+        "x".repeat(700 * sequence as usize)
+    );
     if frame.len() <= out.len() {
         out[..frame.len()].copy_from_slice(frame.as_bytes());
     }
@@ -781,9 +771,9 @@ fn a_frame_the_send_buffer_takes_in_parts_reaches_the_peer_whole_and_in_order() 
                 released += 1;
                 Ok(())
             },
-            |id, op, sequence, value, out| {
+            |id, op, sequence, _value, out| {
                 assert_eq!(id, 101);
-                cumulative(op, sequence, value, out)
+                cumulative(op, sequence, OUTPUT, out)
             },
             |id| assert_eq!(id, 101),
         )

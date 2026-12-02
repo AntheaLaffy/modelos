@@ -35,8 +35,7 @@ fn open(binding: usize, prompt: &str, output: u32) -> Vec<u32> {
 
 fn published_text(id: u32) -> serde_json::Value {
     let mut output = [0; 512];
-    assert!(unsafe { mos_text_http_event(id, 16, 1, 1, output.as_mut_ptr(), output.len()) } > 0);
-    let bytes = unsafe { mos_text_http_event(id, 17, 1, 0, output.as_mut_ptr(), output.len()) };
+    let bytes = unsafe { mos_text_http_event(id, 16, 1, 1, output.as_mut_ptr(), output.len()) };
     assert!(bytes > 8);
     serde_json::from_slice(&output[6..bytes as usize - 2]).unwrap()
 }
@@ -145,20 +144,60 @@ fn cumulative_frames_report_actual_size_and_retries_keep_one_publication() {
             serde_json::from_slice(&output[6..bytes as usize - 2]).unwrap();
         assert_eq!(row["meta_info"]["completion_tokens"], sequence);
         assert_eq!(row["output_ids"].as_array().unwrap().len(), sequence as usize);
+        assert_eq!(row["meta_info"]["finish_reason"].is_null(), sequence != 1148);
     }
     assert!(grew);
     let required = unsafe {
-        mos_text_http_event(id, 17, 1148, 0, output.as_mut_ptr(), output.len())
+        mos_text_http_event(id, 18, 1148, 1, output.as_mut_ptr(), output.len())
     };
     assert!(required > 0);
     output.resize(required as usize, 0);
     let bytes = unsafe {
-        mos_text_http_event(id, 19, 1148, 0, output.as_mut_ptr(), output.len())
+        mos_text_http_event(id, 18, 1148, 1, output.as_mut_ptr(), output.len())
     };
     assert_eq!(bytes, required);
     let row: serde_json::Value =
         serde_json::from_slice(&output[6..bytes as usize - 2]).unwrap();
     assert_eq!(row["meta_info"]["finish_reason"]["length"], 1148);
     assert_eq!(row["output_ids"].as_array().unwrap().len(), 1148);
+    mos_text_http_drop(id);
+}
+
+#[test]
+fn final_token_decodes_complete_utf8_and_render_retries_keep_length_or_abort() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut json: serde_json::Value = serde_json::from_slice(&input("Ã")).unwrap();
+    json["model"]["vocab"] = serde_json::json!({"<unk>":0,"Ã":1,"©":2});
+    json["decoder"] = serde_json::json!({"type":"ByteLevel","add_prefix_space":true,
+                                       "trim_offsets":true,"use_regex":true});
+    bind(&serde_json::to_vec(&json).unwrap(), 1, 4);
+    for (budget, expected) in [(1, "�"), (2, "é")] {
+        let id = open(1, "Ã", budget)[4];
+        let mut out = [0u8; 512];
+        for sequence in 1..budget {
+            let n = unsafe { mos_text_http_event(id, 16, sequence, sequence, out.as_mut_ptr(), out.len()) };
+            let row: serde_json::Value = serde_json::from_slice(&out[6..n as usize - 2]).unwrap();
+            assert!(row["meta_info"]["finish_reason"].is_null());
+        }
+        let required = unsafe { mos_text_http_event(id, 16, budget, budget, out.as_mut_ptr(), 1) };
+        assert!(required > 1);
+        for op in [18, 16] {
+            let n = unsafe { mos_text_http_event(id, op, budget, budget, out.as_mut_ptr(), out.len()) };
+            assert_eq!(n, required);
+            let row: serde_json::Value = serde_json::from_slice(&out[6..n as usize - 2]).unwrap();
+            assert_eq!(row["text"], expected);
+            assert_eq!(row["output_ids"].as_array().unwrap().len(), budget as usize);
+            assert_eq!(row["meta_info"]["finish_reason"], serde_json::json!({"length":budget,"type":"length"}));
+        }
+        mos_text_http_drop(id);
+    }
+    let id = open(1, "Ã", 2)[4];
+    let mut out = [0u8; 512];
+    for op in [17, 19] {
+        let n = unsafe { mos_text_http_event(id, op, 0, 1, out.as_mut_ptr(), out.len()) };
+        let row: serde_json::Value = serde_json::from_slice(&out[6..n as usize - 2]).unwrap();
+        assert_eq!(row["output_ids"], serde_json::json!([]));
+        assert_eq!(row["meta_info"]["finish_reason"], serde_json::json!({"type":"abort"}));
+    }
     mos_text_http_drop(id);
 }

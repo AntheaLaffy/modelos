@@ -14,6 +14,9 @@ binding establishes initial decoder credit. The serving owner's connection-table
 reservation grows that same table through `mos_text_http_reserve`, before more
 JSON bodies are prepared. Allocation refusal retains the old logical credit;
 growth never truncates other bindings' live decoder slots.
+The token event at the output budget decodes the complete IDs and serializes
+the final frame once. Earlier tokens use the upstream incremental stream;
+abort events consume no token. Render retries retain the same finish reason.
 There is no data digest, second tokenizer cache or diagnostic export.
 
 A distinct tokenizer still parses synchronously. Sharing removes repeated

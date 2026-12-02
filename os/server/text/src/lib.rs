@@ -279,8 +279,9 @@ struct SseEvent<'a> {
     text: &'a str,
 }
 
-/// Counts above capacity report required bytes, not copied bytes. Ops 18/19
-/// render current state without consuming another token.
+/// Counts above capacity report required bytes, not copied bytes. Op 16
+/// consumes a token and finishes at the budget; 17 aborts without a token.
+/// Ops 18/19 render the same token/abort frame without consuming again.
 /// # Safety
 /// `output` must be writable for `capacity` bytes during this serialized call.
 #[no_mangle]
@@ -308,17 +309,17 @@ pub unsafe extern "C" fn mos_text_http_event(
         } else if sequence == request.ids.len() + 1 && request.ids.len() < request.budget {
 
             request.ids.push(value);
-            match request.stream.step(value) {
-                Ok(Some(chunk)) => request.text.push_str(&chunk),
-                Ok(None) => (),
-                Err(_) => return -6,
-            }
             if request.ids.len() == request.budget {
-                let complete = match request.tokenizer.decode(&request.ids, true) {
+                request.text = match request.tokenizer.decode(&request.ids, true) {
                     Ok(value) => value,
                     Err(_) => return -6,
                 };
-                request.text = complete;
+            } else {
+                match request.stream.step(value) {
+                    Ok(Some(chunk)) => request.text.push_str(&chunk),
+                    Ok(None) => (),
+                    Err(_) => return -6,
+                }
             }
 
         } else {
@@ -328,10 +329,11 @@ pub unsafe extern "C" fn mos_text_http_event(
         return -6;
     }
 
-    let finish_reason = if matches!(op, 17 | 19) {
+    let aborted = matches!(op, 17 | 19);
+    let finish_reason = if aborted || request.ids.len() == request.budget {
         Some(SseFinish {
-            length: (value == 0).then_some(request.ids.len()),
-            kind: if value == 0 { "length" } else { "abort" },
+            length: (!aborted).then_some(request.ids.len()),
+            kind: if aborted { "abort" } else { "length" },
         })
     } else {
         None

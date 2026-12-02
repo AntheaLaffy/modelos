@@ -480,29 +480,16 @@ fn frame_event(
     decode: &mut impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
 ) -> Result<Option<usize>> {
     if held != 0 {
-        let mut payload = None;
-        // The terminal successful Event includes its last token.
-        // Feed it once, then serialize the completed cumulative IDs.
-        if !event.cancelled {
-            payload = decode_frame(
-                event.request,
-                16,
-                event.sequence,
-                event.token,
-                output,
-                &mut *decode,
-            )?;
-        }
-        if event.terminal {
-            payload = decode_frame(
-                event.request,
-                17,
-                event.sequence,
-                u32::from(event.cancelled),
-                output,
-                &mut *decode,
-            )?;
-        }
+        // The decoder knows the output budget: its final token already
+        // returns the completed frame. Cancellation consumes no token.
+        let payload = decode_frame(
+            event.request,
+            if event.cancelled { 17 } else { 16 },
+            event.sequence,
+            if event.cancelled { 1 } else { event.token },
+            output,
+            &mut *decode,
+        )?;
         if let Some(n) = payload {
             let half = output.len() / 2;
             let (piece_at, frame_at) = output.split_at_mut(half);

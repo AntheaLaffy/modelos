@@ -28,8 +28,9 @@ optional scheduling headers in one pass.
   complete request body before `serve::admit_body` submits rows in order to the
   Instance. A refusal retains the pending suffix on the connection.
 
-Core's last successful Event contains the final token. Drain feeds that token
-to the retained decoder, then emits its final JSON and the normal DONE/zero
+Core's last successful Event contains the final token. Drain feeds each token
+to the retained decoder once; at the output budget it returns the final JSON
+directly, followed by the normal DONE/zero
 chunk. Every SSE payload uses the one HTTP chunk encoder. The owner confirms
 publication first. After the terminal frame is accepted and transport flush
 succeeds, drain separately acknowledges the Request to release its input/KV

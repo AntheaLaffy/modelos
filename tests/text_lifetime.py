@@ -48,7 +48,7 @@ def open_request():
  return lib.mos_text_http_adopt(wire,n,1)
 assert open_request()>0;owner=struct.unpack_from('<I',wire.raw,16)[0]
 assert lib.mos_text_http_event(owner,16,1,264,event,len(event))>0
-assert lib.mos_text_http_event(owner,17,1,0,event,len(event))>0
+assert json.loads(event.value[6:])['meta_info']['finish_reason']==dict(length=1,type='length')
 assert open_request()==-11,'Full decoder table must report transient credit exhaustion'
 queued=ctypes.create_string_buffer(len(wire))
 n = prepare(prompt, queued, 1)
