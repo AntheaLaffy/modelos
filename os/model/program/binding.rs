@@ -218,10 +218,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// The original GPU/CPU aliases and dependency ordering meet
     /// `Submission::new` for this binding. Keep the whole BoundProgram
     /// until the matching Step is drained and its submission cleared.
-    pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Result<Submission<'d>> {
-        if self.recording.kernels == 0 {
-            return Err(Error::Invalid);
-        }
+    pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Submission<'d> {
         let mut submission = Submission::new(
             self.key(),
             self.storage.push.commands((self.recording.start * 4) as u64, self.recording.words - self.recording.start),
@@ -232,7 +229,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         if let Some(timing) = self.storage.timing {
             submission = submission.with_timing(timing);
         }
-        Ok(submission)
+        submission
     }
 }
 

@@ -13,6 +13,8 @@ Dependencies are the original CUBIN ABI, entry/launch/DMA encoders and fenced
 Mapping owners. Model adapters own argument semantics and source admission.
 Recorder construction and storage, relocation, timing and descriptor-upload
 setup return values directly. Encoding and sealing retain their real errors.
+`Timing::after_mapping` and `BoundProgram::submission` also return their values
+directly; device preparation and posting retain their errors.
 
 `Sequence::import_captured` consumes a parsed Image template, records its QMDs
 in rank order and resolves declared waits through the same worker ports.

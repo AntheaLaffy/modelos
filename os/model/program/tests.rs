@@ -214,7 +214,7 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
         assert_eq!(bound.recording.start, skip);
         assert_eq!(&bound.storage.push_words[skip..bound.recording.words], &original_words[skip..]);
         let key = bound.key();
-        gpu.prepare(unsafe { bound.submission(&mappings) }.unwrap()).unwrap();
+        gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node { device: 0, op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings }, after: 0 }];
         let serial = StepId::reserve_after(0).unwrap().get();
         let mut step = unsafe { bound.prepare_step(crate::step::Step::open(serial, &[]).unwrap(), &nodes, None) }.ok().unwrap();
@@ -389,7 +389,7 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
         }.unwrap();
         let mut gpu = GpuDevice::new(channel);
         let mappings = [mapping];
-        gpu.prepare(unsafe { bound.submission(&mappings) }.unwrap()).unwrap();
+        gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node {
             device: 0,
             op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings },

@@ -603,7 +603,7 @@ pub(super) fn exercise(
                     installed, slot, second.1, (&[], &[]), &[],
                 ) }.unwrap();
                 assert!(preparation.slots().reserve().is_none());
-                assert!(unsafe { bound.submission(&maps) }.is_ok());
+                assert_eq!(unsafe { bound.submission(&maps) }.key(), bound.key());
                 let original_id = bound.key().program;
                 drop(bound);
                 for _ in 0..32 {
@@ -617,7 +617,7 @@ pub(super) fn exercise(
                     replay.value = template.value;
                     replay.initialize_context = template.initialize_context;
                     let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay, (&[], &[]), &[]) }.unwrap();
-                    assert!(unsafe { bound.submission(&maps) }.is_ok());
+                    assert_eq!(unsafe { bound.submission(&maps) }.key(), bound.key());
                     drop(bound);
                 }
                 // Record a genuinely different width, then alternate both
@@ -660,7 +660,7 @@ pub(super) fn exercise(
                     commands.initialize_context = template.initialize_context;
                     let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &[]), &[]) }.unwrap();
                     assert_eq!(bound.key().program, id);
-                    assert!(unsafe { bound.submission(&maps) }.is_ok());
+                    assert_eq!(unsafe { bound.submission(&maps) }.key(), bound.key());
                     drop(bound);
                     let bytes = unsafe { native.cpu(native.layout.commands[0]) };
                     assert_eq!(&bytes[..descriptors.len()], descriptors);

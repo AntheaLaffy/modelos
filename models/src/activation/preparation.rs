@@ -182,7 +182,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         let timing = if let Some(range) = areas.extra {
             let range = range.head(Timing::BYTES).map_err(|_| Error::Invalid)?;
             let cpu = aliases.extra[..4].try_into().map_err(|_| Error::Invalid)?;
-            Some(Timing::after_mapping(range, cpu).map_err(retention_error)?)
+            Some(Timing::after_mapping(range, cpu))
         } else { None };
         let signal_cpu = aliases.signal.first().ok_or(Error::Invalid)?;
         let storage = Storage {

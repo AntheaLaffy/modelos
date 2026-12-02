@@ -539,8 +539,7 @@ fn actual_image_projection(
                     MappedRange::new(&frame, (4 << 20) + 32768 + 16, 32),
                     &reports.0,
                 )
-            }
-            .unwrap(),
+            },
         )
     } else {
         None

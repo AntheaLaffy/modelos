@@ -321,8 +321,7 @@ fn program_storage_charges_timing_and_descriptor_upload_words() {
                 MappedRange::new(&command, 528, 32),
                 &reports.0,
             )
-        }
-        .unwrap(),
+        },
     );
     assert_eq!(storage.ranges().count(), 5);
     let reports = storage.timing.unwrap().range().address();
@@ -430,7 +429,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
             program::bind(&installed, slots.reserve().unwrap(), storage, (&[operands], &[]), &[])
         }.unwrap();
         let mappings = [&frame, &source, &destination];
-        assert!(unsafe { bound.submission(&mappings) }.is_ok());
+        assert_eq!(unsafe { bound.submission(&mappings) }.key(), bound.key());
         drop(bound);
         assert_eq!(&push[..17], &expected);
         assert_eq!(&push[17..39], &commands[17..39]);

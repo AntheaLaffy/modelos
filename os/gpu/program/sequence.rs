@@ -889,7 +889,7 @@ struct Invocation {
                 let op = op();
                 let (descriptor, source, commands) = maps;
                 let reports = MappedRange::new(commands, 1040, 32);
-                let timing = unsafe { Timing::after_mapping(reports, &self.reports.0) }.unwrap();
+                let timing = unsafe { Timing::after_mapping(reports, &self.reports.0) };
                 Storage {
                     timing: Some(timing),
                     descriptors: MappedRange::new(descriptor, 0, 8192),

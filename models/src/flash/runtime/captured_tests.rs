@@ -127,7 +127,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
                 };
                 let push = (storage.push_words.as_ptr(), storage.push_words.len());
                 let bound = unsafe { modelos_core::model::program::bind(installed, slot, storage, (&[], &[]), workers) }.unwrap();
-                let _submission = unsafe { bound.submission(&mappings) }.unwrap();
+                let _submission = unsafe { bound.submission(&mappings) };
                 let words = unsafe { core::slice::from_raw_parts(push.0, push.1) }.to_vec();
                 if let Some(expected) = &expected { assert_eq!(&words, expected); }
                 else { expected = Some(words); }

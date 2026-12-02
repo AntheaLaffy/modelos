@@ -665,7 +665,7 @@ impl<'a> Binding<'a> {
             let bound = modelos_core::model::program::bind(
                 program, slot, storage, (&port_operands[..count], arguments), &[],
             )?;
-            let submission = bound.submission(self.compiler.mappings)?;
+            let submission = bound.submission(self.compiler.mappings);
             self.device.as_mut().unwrap().prepare(submission)?;
             let key = bound.key();
             let destination = extra_cpu.add(layout.nodes).cast::<Node<'a>>();

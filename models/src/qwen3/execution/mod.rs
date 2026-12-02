@@ -175,7 +175,7 @@ impl<'a> Binding<'a> {
 
         let output = &output[..batch.len()];
         let assignments = self.compiler.inputs.assignments();
-        let submission = unsafe { bound.submission(self.compiler.mappings) }.map_err(stage(8))?;
+        let submission = unsafe { bound.submission(self.compiler.mappings) };
         let serial = step.id();
         let key = bound.key();
 

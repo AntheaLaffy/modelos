@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 //! Two original CE timestamp reports in caller-charged coherent RAM.
-use crate::gpu::Result;
 use crate::memory::state::transfer::MappedRange;
 use core::cell::UnsafeCell;
 /// Each NVIDIA timestamp report writes 16 bytes; its second u64 is time in ns.
@@ -22,8 +21,8 @@ impl<'a> Timing<'a> {
     pub unsafe fn after_mapping(
         range: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u64>; 4],
-    ) -> Result<Self> {
-        Ok(Self { range, cpu })
+    ) -> Self {
+        Self { range, cpu }
     }
     pub fn range(self) -> MappedRange<'a> {
         self.range

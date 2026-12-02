@@ -640,18 +640,7 @@ impl<'a> FlashSlot<'a> {
                     .as_ref()
                     .unwrap()
                     .submission(round.operands)
-            }
-            .inspect_err(|error| {
-                note(
-                    b"ROLE_GRAPH_COMPOSED submission_error serial=",
-                    &[
-                        (b"", self.serial),
-                        (b" sequence=", u64::from(round.sequence)),
-                        (b" code=", *error as u64),
-                    ],
-                );
-            })
-            .map_err(|_| Error::Invalid)?;
+            };
             self.device
                 .as_mut()
                 .ok_or(Error::State)?
