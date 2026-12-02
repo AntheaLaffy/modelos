@@ -318,8 +318,6 @@ impl Policy {
         let join = &mut *self.join;
         join.layers = layers as u32;
         join.entries = entries as u32;
-        join.resident.fill(0);
-        join.probe.fill(0);
         join.priority_len = 0;
         join.pcie = 0;
         join.room = 0;
