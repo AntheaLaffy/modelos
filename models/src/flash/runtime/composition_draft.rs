@@ -28,8 +28,8 @@ pub struct DraftRound<'a> {
     fixup: MappedRange<'a>,
     pub(in crate::flash::runtime) batches: mtp::Batches,
     hc: u32,
-    options: mtp::Options,
-    facts: [[u8; 4]; 9],
+    pub(in crate::flash::runtime) options: mtp::Options,
+    pub(in crate::flash::runtime) facts: [[u8; 4]; 9],
 }
 
 /// One batch's row data and retained operand mappings. The row tables stay in the
@@ -40,17 +40,7 @@ pub struct DraftBatch<'a, 'image> {
     pub arena: MappedRange<'a>,
     pub rows: u32,
     pub segments: u32,
-    pub copies: [CopyOperands; 2],
-    facts: [[u8; 4]; 9],
-    options: mtp::Options,
     ports: [MappedRange<'a>; 6],
-}
-impl DraftBatch<'_, '_> {
-    /// Lower an E-9 shape only when its Program is first recorded. Replays
-    /// prepare the bounds/row tables and rebind the two COPY inputs.
-    pub(in crate::flash::runtime) fn record_graph(&self) -> Result<Graph<'_>> {
-        arch::draft_graph(self.model, self.options, true, &self.facts)
-    }
 }
 impl Places for DraftBatch<'_, '_> {
     fn weight(&self, _: u32, role: u32) -> Result<(u64, u64)> {
@@ -155,36 +145,34 @@ impl<'a> DraftRound<'a> {
     /// from every other batch in this chunk. Previous Step readers drained;
     /// the model, mappings and row data stay retained through the whole Step.
     /// The Program orders consecutive batches' shared GPU scratch use.
-    pub unsafe fn prepare<'image>(
-        &self,
-        batch: mtp::Batch,
-        model: &'a Model<'image>,
-        operands: &'a [&'a Mapping],
-    ) -> Result<DraftBatch<'a, 'image>> {
+    pub unsafe fn prepare(&self, batch: mtp::Batch) -> Result<[CopyOperands; 2]> {
         let rows = batch.rows as i32;
         let streams = (batch.rows * self.hc) as i32;
         let tokens = core::slice::from_raw_parts(self.token_cpu.add(batch.first as usize).cast::<u32>(), batch.rows as usize);
         let record_offset = u64::from(batch.first - self.first) * (u64::from(self.heads) + 5) * 4;
-        let records = self.records.sub(record_offset, u64::from(batch.rows) * (u64::from(self.heads) + 5) * 4)
-            .map_err(|_| Error::Invalid)?;
         vocabulary::write_mtp_records(
             core::slice::from_raw_parts_mut(self.records_cpu.cast::<u8>().add(record_offset as usize).cast(), batch.rows as usize * (self.heads as usize + 5)),
             tokens, batch.position, self.heads,
         ).map_err(|_| Error::Invalid)?;
         let index = ((batch.first - self.first) / self.capacity) as usize;
-        let stride = 16;
         let bounds_cpu = self.bounds_cpu.add(index * 4);
         core::slice::from_raw_parts_mut(bounds_cpu, 4).copy_from_slice(&[0, rows, 0, streams]);
         let sources = [
-            self.tokens.sub(u64::from(batch.first) * 4, u64::from(batch.rows) * 4)?,
-            self.residual.sub(u64::from(batch.first) * self.row_bytes, u64::from(batch.rows) * self.row_bytes)?,
+            (self.tokens.address() + u64::from(batch.first) * 4, u64::from(batch.rows) * 4),
+            (self.residual.address() + u64::from(batch.first) * self.row_bytes, u64::from(batch.rows) * self.row_bytes),
         ];
+        Ok(core::array::from_fn(|i| CopyOperands {
+            source: sources[i].0, destination: self.destinations[i], bytes: sources[i].1 as u32,
+        }))
+    }
+    /// Borrow recording ports; replay only updates row records and COPY inputs.
+    pub(in crate::flash::runtime) fn record<'image>(
+        &self, batch: mtp::Batch, model: &'a Model<'image>, operands: &'a [&'a Mapping],
+    ) -> Result<DraftBatch<'a, 'image>> {
+        let record_offset = u64::from(batch.first - self.first) * (u64::from(self.heads) + 5) * 4;
+        let records = self.records.sub(record_offset, u64::from(batch.rows) * (u64::from(self.heads) + 5) * 4)?;
+        let index = u64::from((batch.first - self.first) / self.capacity);
         Ok(DraftBatch {
-            copies: core::array::from_fn(|i| CopyOperands {
-                source: sources[i].address(), destination: self.destinations[i], bytes: sources[i].bytes() as u32,
-            }),
-            facts: self.facts,
-            options: self.options,
             arena: self.arena,
             rows: batch.rows,
             segments: (1 << arch::segment::MTP)
@@ -196,8 +184,9 @@ impl<'a> DraftRound<'a> {
             model,
             operands,
             ports: [
-                sources[0], sources[1],
-                self.bounds.sub((index * stride) as u64, 16)?,
+                self.tokens.sub(u64::from(batch.first) * 4, u64::from(batch.rows) * 4)?,
+                self.residual.sub(u64::from(batch.first) * self.row_bytes, u64::from(batch.rows) * self.row_bytes)?,
+                self.bounds.sub(index * 16, 16)?,
                 self.fixup,
                 records.sub(u64::from(batch.rows) * 20, u64::from(batch.rows) * u64::from(self.heads) * 4)?,
                 records.sub(u64::from(batch.rows) * 4, u64::from(batch.rows) * 16)?,

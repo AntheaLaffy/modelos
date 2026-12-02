@@ -392,9 +392,8 @@ impl<'a> FlashSlot<'a> {
         let mut copies = Vec::new();
         if let Some(draft) = &round.draft {
             for batch in draft.batches.clone() {
-                let prepared = unsafe { draft.prepare(batch, self.model, round.operands) }?;
-                copies.extend_from_slice(&prepared.copies);
-                if cached.is_none() { batches.push(prepared); }
+                copies.extend_from_slice(&unsafe { draft.prepare(batch) }?);
+                if cached.is_none() { batches.push(draft.record(batch, self.model, round.operands)?); }
             }
         }
         let installed = if let Some(installed) = cached {
@@ -606,7 +605,7 @@ impl<'a> FlashSlot<'a> {
                             places: crate::flash::vocabulary::PlanPlaces::new(c),
                         });
                     }
-                    let graph = batches.first().map(|batch| batch.record_graph())
+                    let graph = round.draft.as_ref().map(|draft| crate::flash::arch::draft_graph(self.model, draft.options, true, &draft.facts))
                         .transpose().map_err(|_| modelos_core::gpu::Error::Invalid)?;
                     for batch in &batches {
                         parts.push(Part {
