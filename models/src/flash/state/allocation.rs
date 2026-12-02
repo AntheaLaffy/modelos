@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Fresh state in the activation's KV/metadata Objects. No allocation or post.
 use modelos_core::gpu::program::CopyOperands;
-use super::{Qsa, Schema, WireQ8};
+use super::{Qsa, Shape, WireQ8};
 use crate::flash::{Model, WeightGeometry};
-use core::{alloc::Layout, cell::UnsafeCell, mem::size_of};
+use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{memory::state::transfer::MappedRange, Error, Result};
 
 const ZERO_BYTES: usize = 2 << 20;
@@ -225,7 +225,7 @@ impl StateLayout {
         let device = aligned(product(&[bank_bytes as u64, u64::from(banks)])?, 4096)?;
         let map_bytes = array::<i32>(product(&[u64::from(pages), positional_count])?)?.size();
         let table_stride = aligned(map_bytes as u64, 4096)?.size();
-        let mut schema_layout = Layout::new::<Schema>();
+        let mut schema_layout = Layout::from_size_align(0, 8).map_err(|_| Error::Capacity)?;
         let qsa_at = append(&mut schema_layout, array::<Qsa>(u64::from(qsa))?)?.at;
         let positional_at = append(&mut schema_layout, array::<WireQ8>(positional_count)?)?.at;
         let maps_at = append(&mut schema_layout, array::<i32>((map_bytes / 4) as u64)?)?.at;
@@ -318,26 +318,6 @@ impl StateLayout {
         core::ptr::write_bytes(p, 0, cpu.len());
         core::ptr::copy_nonoverlapping(rotary.as_ptr(), p.add(self.rotary.at), rotary.len());
         let schema = p.add(self.schema.at);
-        schema.cast::<Schema>().write(Schema {
-            magic: *b"MOSCKPT1",
-            version: 2,
-            header_bytes: size_of::<Schema>() as u32,
-            context: u64::from(self.context),
-            gdn: kv.address() + self.gdn.at as u64,
-            gdn_layer_bytes: self.gdn_layer_bytes,
-            ple: kv.address() + self.ple.at as u64,
-            ple_bytes: self.ple.bytes as u64,
-            gdn_layers: self.gdn_layers,
-            qsa_count: self.qsa,
-            index_width: self.geometry.idx_dim,
-            index_block: self.index_block,
-            qsa_offset: self.qsa_at as u32,
-            positional_count: self.qsa + u32::from(self.draft_pool.is_some()),
-            positional_offset: self.positional_at as u32,
-            page_map_bytes: self.map_bytes as u32,
-            page_map_offset: self.maps_at as u32,
-            bytes: self.schema.bytes as u32,
-        });
         let maps = schema.add(self.maps_at).cast::<i32>();
         for layer in 0..self.qsa + u32::from(self.draft_pool.is_some()) {
             let (pool, at) = if layer == self.qsa {
@@ -428,15 +408,30 @@ impl StateLayout {
         }
         let frame = StateFrame {
             layout: self,
+            shape: Shape {
+                gdn: kv.address() + self.gdn.at as u64,
+                gdn_layer_bytes: self.gdn_layer_bytes,
+                ple: kv.address() + self.ple.at as u64,
+                ple_bytes: self.ple.bytes as u64,
+                gdn_layers: self.gdn_layers,
+                qsa_layers: self.qsa,
+                index_width: self.geometry.idx_dim,
+                index_block: self.index_block,
+                qsa: core::slice::from_raw_parts(
+                    schema.add(self.qsa_at).cast::<Qsa>(), self.qsa as usize,
+                ),
+                context: u64::from(self.context),
+                positional: core::slice::from_raw_parts(
+                    schema.add(self.positional_at).cast::<WireQ8>(),
+                    self.qsa as usize + usize::from(self.draft_pool.is_some()),
+                ),
+                raw: core::slice::from_raw_parts(schema, self.schema.bytes),
+            },
             source,
             cpu,
             destination,
             kv,
         };
-        super::qsa_layer(frame.schema(), 0)?;
-        if self.draft_pool.is_some() {
-            super::draft_pool(frame.schema())?;
-        }
         frame.bank(0)?;
         p.add(self.record.at).cast::<StateFrame<'a>>().write(frame);
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
@@ -446,6 +441,7 @@ impl StateLayout {
 #[derive(Clone, Copy)]
 pub struct StateFrame<'a> {
     layout: StateLayout,
+    shape: Shape<'a>,
     source: MappedRange<'a>,
     cpu: &'a [UnsafeCell<u8>],
     destination: MappedRange<'a>,
@@ -471,13 +467,8 @@ impl<'a> StateFrame<'a> {
     pub fn layout(&self) -> StateLayout {
         self.layout
     }
-    pub fn schema(&self) -> &'a [u8] {
-        unsafe {
-            core::slice::from_raw_parts(
-                self.cpu.as_ptr().cast::<u8>().add(self.layout.schema.at),
-                self.layout.schema.bytes,
-            )
-        }
+    pub fn shape(&self) -> &Shape<'a> {
+        &self.shape
     }
     pub fn bank(&self, bank: u32) -> Result<modelos_core::memory::Bank<'a>> {
         let bytes = unsafe {

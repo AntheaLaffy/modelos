@@ -5,7 +5,7 @@ use super::{
     linear::{Input, Projection, WeightId},
     product,
     program::{Arguments as Args, Call},
-    state, Model,
+    Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
@@ -142,8 +142,7 @@ impl<'image> Model<'image> {
         }
         let state = weights.state().map_err(|_| gpu::Error::Invalid)?;
         let conv = modelos_core::image::retained_range(operands, state.ple_conv, d * 4 * 2)?;
-        let schema = self.state().map_err(|_| gpu::Error::Invalid)?;
-        let (canonical, bytes) = state::ple_history(schema).map_err(|_| gpu::Error::Invalid)?;
+        let (canonical, bytes) = self.state().map_err(|_| gpu::Error::Invalid)?.ple_history();
         let history = p.bank.range(canonical, bytes).map_err(|_| gpu::Error::Invalid)?;
         let rows = u64::from(p.rows);
         let nb = rows.min(128);

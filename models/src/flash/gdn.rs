@@ -5,7 +5,7 @@ use super::{
     linear::{Input, Projection, WeightId},
     product,
     program::{self, Arguments as Args},
-    state, Model,
+    Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
@@ -48,9 +48,7 @@ impl<'image> Model<'image> {
         let heads = g.hv / g.hk;
         // Original compiled launch tiling, not a new policy or model geometry.
         let index = p.layer - p.layer / g.attention_interval;
-        let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
-        let (canonical, state_bytes) =
-            state::gdn_layer(raw, index).map_err(|_| gpu::Error::Invalid)?;
+        let (canonical, state_bytes) = self.state().map_err(|_| gpu::Error::Invalid)?.gdn_layer(index);
         let state = p.bank.range(canonical, state_bytes).map_err(|_| gpu::Error::Invalid)?;
         let conv_offset = weights
             .state()

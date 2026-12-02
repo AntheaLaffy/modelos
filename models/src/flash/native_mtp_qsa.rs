@@ -68,8 +68,7 @@ impl<'image> Model<'image> {
         let value = p.value.head(key.bytes());
         let positions = p.positions.head(u64::from(p.rows) * u64::from(g.kv_heads) * 4);
         let steps = p.steps.head(u64::from(p.rows) * 16);
-        let raw = self.state().map_err(|_| Error::Invalid)?;
-        let pool = super::state::draft_pool(raw).map_err(|_| Error::Invalid)?;
+        let pool = self.state().map_err(|_| Error::Invalid)?.draft_pool();
         let [keys, values, key_scale, value_scale, pages] = self.mtp_bank_ranges(p.bank)?;
         let role = |key| self.prompt().kernel_role(key).map_err(|_| Error::Invalid)?.ok_or(Error::Missing);
         let norm_role = role(native_qsa::norm_rope_key(true))?;
@@ -103,8 +102,7 @@ impl<'image> Model<'image> {
         let w = self.prompt().weights();
         let g = self.geometry();
         let options = w.draft_options().ok_or(Error::Missing)?;
-        let raw = self.state().map_err(|_| Error::Invalid)?;
-        let s = super::state::draft_pool(raw).map_err(|_| Error::Invalid)?;
+        let s = self.state().map_err(|_| Error::Invalid)?.draft_pool();
         let pool_bytes = u64::from(s.physical_slots)
             * u64::from(s.page_size)
             * u64::from(s.kv_heads)

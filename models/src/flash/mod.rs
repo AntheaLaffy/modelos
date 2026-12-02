@@ -85,6 +85,7 @@ pub struct Model<'a> {
     live: Live,
     experts: Experts<'a>,
     slot_data: &'a [u8],
+    state: Option<state::Shape<'a>>,
     sources: modelos_core::image::Sources<'a>,
     // Parse results borrowed from the immutable E-9 Image declarations.
     draft_graphs: [Result<modelos_core::model::graph::Graph<'a>>; 4],
@@ -207,7 +208,9 @@ impl<'a> Model<'a> {
                 image.architecture(index as u32 + 1).map_err(|_| Error::Invalid)?,
             )
         });
+        let state = image.part(Part::State)?.map(state::Shape::parse).transpose()?;
         Ok(Self {
+            state,
             draft_graphs,
             sources,
             image,
@@ -348,29 +351,28 @@ impl<'a> Model<'a> {
         slots::bank(self.slot_data, &self.live, slot)
     }
     /// Effective state is owned by this activation, or the retained Image.
-    pub(crate) fn state(&self) -> Result<&'a [u8]> {
-        self.state_opt()?.ok_or(Error::Invalid)
+    pub(crate) fn state(&self) -> Result<&state::Shape<'a>> {
+        self.state_opt().ok_or(Error::Invalid)
     }
-    pub(crate) fn state_opt(&self) -> Result<Option<&'a [u8]>> {
+    pub(crate) fn state_opt(&self) -> Option<&state::Shape<'a>> {
         if let Some(state) = self.native_state() {
-            return Ok(Some(state.schema()));
+            return Some(state.shape());
         }
-        Ok(self.image.part(modelos_core::image::Part::State)?)
+        self.state.as_ref()
     }
-    pub(crate) fn native_state(&self) -> Option<state::allocation::StateFrame<'a>> {
+    pub(crate) fn native_state(&self) -> Option<&state::allocation::StateFrame<'a>> {
         unsafe {
             self.native_state
                 .get()
                 .cast::<state::allocation::StateFrame<'a>>()
                 .as_ref()
-                .copied()
         }
     }
     pub(crate) fn state_access_count(&self) -> Result<usize> {
         if self.image.graphs.count() == 0 {
             return state::allocation::StateLayout::for_model(self)?.access_count();
         }
-        state::access_region_count(self.state()?)
+        self.state()?.access_region_count()
     }
     /// # Safety
     /// Exclusive activation before any state/Program reader. Retain all of
@@ -394,7 +396,7 @@ impl<'a> Model<'a> {
                 .ok_or(Error::Capacity)?;
             Ok((block, g.idx_dim, rows))
         } else {
-            state::index_shape(self.state()?, layer)
+            Ok(self.state()?.index_shape(layer))
         }
     }
     /// State extents of a selected slot. A solo Image has identity addresses
@@ -413,7 +415,7 @@ impl<'a> Model<'a> {
             }
         } else {
             let raw = self.state()?;
-            state::visit_access_regions(raw, |_, region| {
+            raw.visit_access_regions(|_, region| {
                 each(region.address, region.address, region.bytes)
             })?;
         }

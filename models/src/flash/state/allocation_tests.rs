@@ -2,6 +2,7 @@
 //! Actual Objects/MMU/Bank/CopyPlan ownership; no emulated tensor arithmetic.
 extern crate std;
 use super::*;
+use core::mem::size_of;
 use modelos_core::{
     gpu::page_tables::Mapping,
     image::{BankBinding, Directory, Graphs, Part, ProgramContext},
@@ -149,7 +150,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
             // them: the first extent among the roles, the others after them.
             let live = [&maps[0], &destination, &source, &maps[1], &maps[2]];
             let seams = [maps[1].virtual_address(), maps[2].virtual_address()];
-            let space = super::super::checkpoint_regions(context.model.state().unwrap(), 13, &mut []).unwrap();
+            let space = context.model.state().unwrap().checkpoint_regions(13, &mut []).unwrap();
             let snapshot = owner.map_in(Tier::Ram, 0xe400000000, space.1);
             let mut crossed = 0;
             for selected in 0..layout.banks {
@@ -275,7 +276,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 let state =
                     unsafe { layout.bind(full(&source), cpu, full(&destination), full(&kv)) }
                         .unwrap();
-                let main = super::super::qsa_layer(state.schema(), 0).unwrap();
+                let main = state.shape().qsa_layer(0);
                 assert_eq!(
                     (
                         main.context,
@@ -288,29 +289,29 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         context.div_ceil(page)
                     )
                 );
-                let draft_pool = super::super::draft_pool(state.schema());
-                assert_eq!(draft_pool.is_ok(), draft);
-                if let Ok(pool) = draft_pool {
+                assert_eq!(state.shape().positional.len(), layout.qsa as usize + usize::from(draft));
+                if draft {
+                    let pool = state.shape().draft_pool();
                     assert_eq!(pool.logical_pages, main.pool.logical_pages);
                     assert_eq!(pool.pooled, 0);
                 }
                 let positional_count = layout.qsa + u32::from(draft);
                 for layer in 0..positional_count {
                     let q = if layer == layout.qsa {
-                        super::super::draft_pool(state.schema()).unwrap()
+                        state.shape().draft_pool()
                     } else {
-                        super::super::qsa_layer(state.schema(), layer).unwrap().pool
+                        state.shape().qsa_layer(layer).pool
                     };
                     for index in 0..q.logical_pages {
                         assert_eq!(unsafe { *q.page_table.add(index as usize) }, index as i32);
                     }
                 }
                 assert_eq!(
-                    super::super::access_region_count(state.schema()).unwrap(),
+                    state.shape().access_region_count().unwrap(),
                     layout.access_count().unwrap()
                 );
-                let space = super::super::checkpoint_regions(state.schema(), u64::from(context.min(13)), &mut []).unwrap();
-                let complete = super::super::checkpoint_regions(state.schema(), u64::from(context), &mut []).unwrap();
+                let space = state.shape().checkpoint_regions(u64::from(context.min(13)), &mut []).unwrap();
+                let complete = state.shape().checkpoint_regions(u64::from(context), &mut []).unwrap();
                 assert_eq!(complete.0, space.0, "contiguous pages retain one COPY per plane even at 262K");
                 assert!(complete.1 >= space.1);
                 let maps = [&kv, &destination, &source];
@@ -351,11 +352,8 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     };
                     assert!(zero.iter().all(|&byte| byte == 0));
                     let mut regions = vec![super::super::Region::default(); space.0 as usize];
-                    super::super::checkpoint_regions(
-                        state.schema(),
-                        u64::from(context.min(13)),
-                        &mut regions,
-                    )
+                    state.shape().checkpoint_regions(u64::from(context.min(13)),
+                        &mut regions)
                     .unwrap();
                     bank.project(&mut regions).unwrap();
                     let plan =
@@ -387,9 +385,9 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     }
                     .unwrap();
                     let raw = context.model.state().unwrap();
-                    assert_eq!(super::super::draft_pool(raw).is_ok(), draft);
+                    assert_eq!(raw.positional.len(), layout.qsa as usize + usize::from(draft));
                     assert_ne!(
-                        raw.as_ptr(),
+                        raw.raw.as_ptr(),
                         original
                             .image()
                             .part(Part::State)
@@ -397,7 +395,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                             .unwrap()
                             .as_ptr()
                     );
-                    let active = super::super::qsa_layer(raw, 0).unwrap();
+                    let active = raw.qsa_layer(0);
                     assert_eq!(active.pool.key, main.pool.key);
                     let selected = context.model.slot_schema(0).unwrap();
                     let bank = unsafe { BankBinding::after_activation(selected, &maps) };

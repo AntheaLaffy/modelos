@@ -482,7 +482,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         bytes: u64,
     ) -> Result<Option<modelos_core::memory::access::StateView<'_>>> {
         let model = self.model;
-        let Some(raw) = model.state_opt()? else {
+        let Some(raw) = model.state_opt() else {
             return Ok(None);
         };
         for (slot, bank) in self.state_banks.iter().enumerate() {
@@ -505,10 +505,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let Some(canonical) = canonical else {
                 continue;
             };
-            let Some((index, region)) = super::state::access_region_index(raw, canonical, bytes)?
+            let Some((index, region)) = raw.access_region_index(canonical, bytes)?
             else {
                 continue;
             };
+            let counters = self.composition.state_counts();
+            let stride = counters.len() / self.native_execution.layout().banks as usize;
             return Ok(Some(modelos_core::memory::access::StateView {
                 range: bank
                     .range(region.address, region.bytes)
@@ -516,8 +518,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 bank: slot as u32,
                 role: region.role,
                 layer: region.layer,
-                counter: super::state::access_region_count(raw).ok().and_then(|count|
-                    self.composition.state_counts().row(slot * count + index)),
+                counter: counters.row(slot * stride + index),
             }));
         }
         Ok(None)
@@ -709,7 +710,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             StateCopy::Restore(version) => version,
             _ => native.version(bank).ok_or(Error::State)?,
         };
-        let (count, payload_bytes) = super::state::checkpoint_regions(self.model.state()?, version.position, &mut [])?;
+        let (count, payload_bytes) = self.model.state()?.checkpoint_regions(version.position, &mut [])?;
         Ok(Some(CheckpointLayout {
             version,
             frozen: version,

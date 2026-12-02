@@ -258,7 +258,7 @@ impl super::Model<'_> {
         let ssm_a = tensor(16, g.hv, 1, 0)?;
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let ordinal = p.layer - p.layer / g.attention_interval;
-        let (address, n) = super::state::gdn_layer(raw, ordinal).map_err(|_| Error::Invalid)?;
+        let (address, n) = raw.gdn_layer(ordinal);
         let state = p.bank.range(address, n).map_err(|_| Error::Invalid)?;
         let at = weights.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
         let rows = u64::from(p.rows);

@@ -149,8 +149,7 @@ impl<'image> Model<'image> {
         let n = u64::from(g.n) * 4;
         let d = n * u64::from(g.hc);
         let (_, history) =
-            crate::flash::state::ple_history(self.state().map_err(|_| Error::Invalid)?)
-                .map_err(|_| Error::Invalid)?;
+            self.state().map_err(|_| Error::Invalid)?.ple_history();
         // Original PLE history is per slot; its one-row scratch is reused only
         // after the preceding group's ordered consumers have completed.
         for group in groups.groups() {
@@ -193,9 +192,7 @@ impl<'image> Model<'image> {
             w.state().map_err(|_| Error::Invalid)?.ple_conv,
             d * 4 * 2,
         )?;
-        let schema = self.state().map_err(|_| Error::Invalid)?;
-        let (canonical, history_bytes) =
-            crate::flash::state::ple_history(schema).map_err(|_| Error::Invalid)?;
+        let (canonical, history_bytes) = self.state().map_err(|_| Error::Invalid)?.ple_history();
         let history = p.bank.range(canonical, history_bytes).map_err(|_| Error::Invalid)?;
         let input = p.input.sub(0, rows * n * 4);
         let residual = p.residual.sub(0, rows * d * 4);

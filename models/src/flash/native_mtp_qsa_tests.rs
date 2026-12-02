@@ -60,7 +60,7 @@ fn state_maps(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
             .collect();
     }
     let mut regions = Vec::new();
-    state::visit_access_regions(model.image().part(Part::State).unwrap().unwrap(), |_, r| {
+    crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().visit_access_regions(|_, r| {
         regions.push(r);
         Ok(())
     })
@@ -240,7 +240,7 @@ fn mtp_attention_keeps_original_dense_source_operands() {
             }
             assert!(groups > 0);
             std::println!("Original dense MTP attention sequences: {groups}");
-            let s = state::draft_pool(model.image().part(Part::State).unwrap().unwrap()).unwrap();
+            let s = crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().draft_pool();
             let chunk = flash::record::<Chunks>(&calls[2].bytes, 0).unwrap();
             assert_eq!(
                 (chunk.capacity, chunk.chunks, chunk.scratch_stride),

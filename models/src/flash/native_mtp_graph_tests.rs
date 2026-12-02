@@ -49,7 +49,7 @@ fn state_maps(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
             .collect();
     }
     let mut regions = Vec::new();
-    state::visit_access_regions(model.image().part(Part::State).unwrap().unwrap(), |_, r| {
+    crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().visit_access_regions(|_, r| {
         regions.push(r);
         Ok(())
     })

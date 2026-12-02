@@ -211,10 +211,7 @@ impl Model<'_> {
         for group in groups.groups() {
             let records = records(groups.commit_record(group, p.records)?, group.rows);
             let w = self.prompt().weights();
-            let raw = self.state().map_err(|_| Error::Invalid)?;
-            let (canonical, bytes) =
-                crate::flash::state::gdn_layer(raw, p.layer - p.layer / g.attention_interval)
-                    .map_err(|_| Error::Invalid)?;
+            let (canonical, bytes) = self.state().map_err(|_| Error::Invalid)?.gdn_layer(p.layer - p.layer / g.attention_interval);
             let state = group.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
             let offset = w.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
             let recurrent = u64::from(g.hv) * u64::from(g.s) * u64::from(g.s) * 4;
@@ -271,9 +268,7 @@ impl Model<'_> {
         for group in groups.groups() {
             let records = records(groups.commit_record(group, p.records)?, group.rows);
             let w = self.prompt().weights();
-            let raw = self.state().map_err(|_| Error::Invalid)?;
-            let s = crate::flash::state::qsa_layer(raw, p.layer / g.attention_interval)
-                .map_err(|_| Error::Invalid)?;
+            let s = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
             let width = u64::from(g.idx_dim);
             let tail_bytes = u64::from(s.index_block - 1) * width * 4;
             let tail = group.bank.range(s.running.tail, tail_bytes).map_err(|_| Error::Invalid)?;
@@ -336,9 +331,7 @@ impl Model<'_> {
     ) -> Result<()> {
         for group in groups.groups() {
             let records = records(groups.commit_record(group, p.records)?, group.rows);
-            let raw = self.state().map_err(|_| Error::Invalid)?;
-            let (canonical, bytes) =
-                crate::flash::state::ple_history(raw).map_err(|_| Error::Invalid)?;
+            let (canonical, bytes) = self.state().map_err(|_| Error::Invalid)?.ple_history();
             let history = group.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
             let snapshots = group.slice(p.snapshots, bytes);
 

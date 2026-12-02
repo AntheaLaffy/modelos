@@ -24,7 +24,7 @@ fn state_maps(model: &Model<'_>, owner: &mut support::Owner) -> Vec<Mapping> {
             .collect();
     }
     let (at, bytes) =
-        flash::state::ple_history(model.image().part(Part::State).unwrap().unwrap()).unwrap();
+        crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().ple_history();
     let lo = at & !4095;
     std::vec![owner.map(lo, (at + bytes).next_multiple_of(4096) - lo)]
 }
@@ -153,8 +153,7 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                     .unwrap();
                 assert_eq!(calls.len(), 2 + 8 * rows as usize);
                 let history =
-                    flash::state::ple_history(model.image().part(Part::State).unwrap().unwrap())
-                        .unwrap()
+                    crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().ple_history()
                         .0;
                 for row in 0..rows as usize {
                     let c = &calls[2 + 8 * row..2 + 8 * (row + 1)];

@@ -25,7 +25,7 @@ fn access_region(
     address: u64,
     bytes: u64,
 ) -> modelos_core::Result<Option<modelos_core::memory::Region>> {
-    Ok(flash::state::access_region_index(raw, address, bytes)?.map(|(_, region)| region))
+    Ok(flash::state::Shape::parse(raw)?.access_region_index(address, bytes)?.map(|(_, region)| region))
 }
 fn current() -> Vec<u8> {
     let path = parts_path();
@@ -145,7 +145,7 @@ fn actual() {
             .part(modelos_core::image::Part::State)
             .unwrap()
             .unwrap();
-        let (gdn, bytes) = flash::state::gdn_layer(raw, 0).unwrap();
+        let (gdn, bytes) = flash::state::Shape::parse(raw).unwrap().gdn_layer(0);
         let tensors = &model.image().tensors;
         let alias = (0..tensors.maps())
             .map(|i| tensors.alias(i).unwrap())
@@ -216,7 +216,7 @@ fn actual() {
                 .part(modelos_core::image::Part::State)
                 .unwrap()
                 .unwrap();
-            let (gdn, bytes) = flash::state::gdn_layer(raw, 0).unwrap();
+            let (gdn, bytes) = flash::state::Shape::parse(raw).unwrap().gdn_layer(0);
             let region = access_region(raw, gdn, 4).unwrap().unwrap();
             assert_eq!(
                 (region.address, region.bytes, region.role, region.layer),
@@ -226,7 +226,7 @@ fn actual() {
                 .unwrap()
                 .is_none());
             assert!(access_region(raw, u64::MAX - 3, 8).is_err());
-            let q = flash::state::qsa_layer(raw, 0).unwrap();
+            let q = flash::state::Shape::parse(raw).unwrap().qsa_layer(0);
             assert_eq!(mapped.selected(), slot);
             for (address, role) in [
                 (q.running.tail, 2),
@@ -245,10 +245,10 @@ fn actual() {
                 assert_eq!((view.role, view.layer), (role, 0));
                 mapped.range(view.address, view.bytes).unwrap();
             }
-            let (ple, ple_bytes) = flash::state::ple_history(raw).unwrap();
+            let (ple, ple_bytes) = flash::state::Shape::parse(raw).unwrap().ple_history();
             let ple = access_region(raw, ple, 4).unwrap().unwrap();
             assert_eq!((ple.role, ple.bytes), (1, ple_bytes));
-            let draft = flash::state::draft_pool(raw).unwrap();
+            let draft = flash::state::Shape::parse(raw).unwrap().draft_pool();
             let draft_view = access_region(raw, draft.key, 4)
                 .unwrap()
                 .unwrap();

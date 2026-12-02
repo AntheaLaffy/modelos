@@ -109,7 +109,7 @@ fn image() -> Built {
 #[test]
 fn header_damage_is_rejected_at_the_boundary() {
     let good = image();
-    assert!(ple_history(good.bytes()).is_ok());
+    assert!(Shape::parse(good.bytes()).is_ok());
     for damage in [
         |h: &mut Schema| h.magic[0] = b'X',
         |h: &mut Schema| h.version = 3,
@@ -125,28 +125,27 @@ fn header_damage_is_rejected_at_the_boundary() {
     ] {
         let mut image = image();
         damage(image.header());
-        assert!(matches!(ple_history(image.bytes()), Err(Error::Invalid)));
+        assert!(matches!(Shape::parse(image.bytes()), Err(Error::Invalid)));
     }
     let short = &good.bytes()[..size_of::<Schema>() - 1];
-    assert!(matches!(ple_history(short), Err(Error::Invalid)));
+    assert!(matches!(Shape::parse(short), Err(Error::Invalid)));
 }
 
 #[test]
 fn gdn_and_ple_extents_come_from_the_header() {
     let image = image();
-    assert_eq!(ple_history(image.bytes()).unwrap(), (0xa000_0000, 0x40));
-    assert_eq!(gdn_layer(image.bytes(), 0).unwrap(), (0x9000_0000, 0x100));
-    assert_eq!(gdn_layer(image.bytes(), 1).unwrap(), (0x9000_0100, 0x100));
-    let mut huge = image;
-    huge.header().gdn = u64::MAX;
-    assert!(matches!(gdn_layer(huge.bytes(), 1), Err(Error::Invalid)));
+    let shape = Shape::parse(image.bytes()).unwrap();
+    assert_eq!(shape.ple_history(), (0xa000_0000, 0x40));
+    assert_eq!(shape.gdn_layer(0), (0x9000_0000, 0x100));
+    assert_eq!(shape.gdn_layer(1), (0x9000_0100, 0x100));
 }
 
 #[test]
 fn qsa_layer_and_draft_pool_read_their_own_records() {
     let image = image();
+    let shape = Shape::parse(image.bytes()).unwrap();
     for layer in 0..QSA_LAYERS {
-        let q = qsa_layer(image.bytes(), layer).unwrap();
+        let q = shape.qsa_layer(layer);
         assert_eq!(q.running.tail, 0xb000_0000 + layer as u64 * 0x1000);
         assert_eq!(q.pool.layer, layer);
         assert_eq!(q.pool.key, 0x1000_0000 * (layer as u64 + 1));
@@ -158,8 +157,7 @@ fn qsa_layer_and_draft_pool_read_their_own_records() {
             + layer as usize * LOGICAL_PAGES as usize * 4;
         assert_eq!(q.pool.page_table as usize - image.bytes().as_ptr() as usize, offset);
     }
-    assert_eq!(draft_pool(image.bytes()).unwrap().layer, QSA_LAYERS);
-    assert!(matches!(qsa_layer(image.bytes(), 3), Err(Error::Invalid)));
+    assert_eq!(shape.draft_pool().layer, QSA_LAYERS);
 }
 
 #[test]
@@ -169,29 +167,29 @@ fn a_page_map_outside_the_declared_area_is_rejected() {
     let map = image.header().page_map_offset;
     // Starts before the area, then runs past its end.
     put(&mut image, record, wire(0, map - 4));
-    assert!(matches!(qsa_layer(image.bytes(), 0), Err(Error::Invalid)));
+    assert!(matches!(Shape::parse(image.bytes()), Err(Error::Invalid)));
     let end = map + image.header().page_map_bytes;
     put(&mut image, record, wire(0, end - 4));
-    assert!(matches!(qsa_layer(image.bytes(), 0), Err(Error::Invalid)));
+    assert!(matches!(Shape::parse(image.bytes()), Err(Error::Invalid)));
     put(&mut image, record, wire(0, map));
-    assert!(qsa_layer(image.bytes(), 0).is_ok());
-    // Other records are unaffected by the damaged one.
-    assert!(qsa_layer(image.bytes(), 1).is_ok());
+    assert!(Shape::parse(image.bytes()).is_ok());
+    assert_eq!(Shape::parse(image.bytes()).unwrap().qsa_layer(1).pool.layer, 1);
 }
 
 #[test]
 fn checkpoint_regions_pack_running_state_before_positional_pages() {
     let image = image();
+    let shape = Shape::parse(image.bytes()).unwrap();
     let running_count = QSA_LAYERS * 3 + 2;
-    let (count, bytes) = checkpoint_regions(image.bytes(), 0, &mut []).unwrap();
+    let (count, bytes) = shape.checkpoint_regions(0, &mut []).unwrap();
     assert_eq!(count, running_count + 6);
     let row = INDEX_WIDTH as u64 * 4;
     let per_layer = (INDEX_BLOCK as u64 - 1) * row + row + 4;
     let running_bytes = 0x100 * GDN_LAYERS as u64 + 0x40 + per_layer * QSA_LAYERS as u64;
     assert_eq!(bytes, running_bytes + 3 * LOGICAL_PAGES as u64 * 4);
-    let (count, bytes) = checkpoint_regions(image.bytes(), 64, &mut []).unwrap();
+    let (count, bytes) = shape.checkpoint_regions(64, &mut []).unwrap();
     let mut regions = std::vec![Region::default(); count as usize];
-    assert_eq!(checkpoint_regions(image.bytes(), 64, &mut regions).unwrap(), (count, bytes));
+    assert_eq!(shape.checkpoint_regions(64, &mut regions).unwrap(), (count, bytes));
     let mut offset = 0;
     for region in &regions {
         assert_eq!(region.offset, offset);
@@ -205,7 +203,7 @@ fn checkpoint_regions_pack_running_state_before_positional_pages() {
     assert_eq!(regions[3].mirror, 0xb000_0300 + (64 / INDEX_BLOCK as u64) * row);
     assert_eq!(regions[5].layer, 1);
     assert!(matches!(
-        checkpoint_regions(image.bytes(), 64, &mut regions[..count as usize - 1]),
+        shape.checkpoint_regions(64, &mut regions[..count as usize - 1]),
         Err(Error::Capacity)
     ));
 }
@@ -213,10 +211,11 @@ fn checkpoint_regions_pack_running_state_before_positional_pages() {
 #[test]
 fn access_regions_are_counted_visited_and_found_by_range() {
     let image = image();
-    let count = access_region_count(image.bytes()).unwrap();
+    let shape = Shape::parse(image.bytes()).unwrap();
+    let count = shape.access_region_count().unwrap();
     let mut seen = Vec::new();
     assert_eq!(
-        visit_access_regions(image.bytes(), |i, r| {
+        shape.visit_access_regions(|i, r| {
             seen.push((i, r));
             Ok(())
         })
@@ -232,17 +231,18 @@ fn access_regions_are_counted_visited_and_found_by_range() {
     assert_eq!(seen[9].1.role, 5);
     assert_eq!(seen[9].1.bytes, 64 * 2 * 32 * 2);
 
-    let (index, region) = access_region_index(image.bytes(), 0x9000_0100 + 0x10, 0x20).unwrap().unwrap();
+    let (index, region) = shape.access_region_index(0x9000_0100 + 0x10, 0x20).unwrap().unwrap();
     assert_eq!((index, region.layer), (1, 1));
-    assert!(access_region_index(image.bytes(), 0x9000_0100 + 0xf0, 0x20).unwrap().is_none());
-    assert!(access_region_index(image.bytes(), 0x10, 4).unwrap().is_none());
+    assert!(shape.access_region_index(0x9000_0100 + 0xf0, 0x20).unwrap().is_none());
+    assert!(shape.access_region_index(0x10, 4).unwrap().is_none());
 }
 
 #[test]
 fn a_visitor_error_stops_the_walk() {
     let image = image();
+    let shape = Shape::parse(image.bytes()).unwrap();
     let mut calls = 0;
-    let result = visit_access_regions(image.bytes(), |_, _| {
+    let result = shape.visit_access_regions(|_, _| {
         calls += 1;
         if calls == 3 {
             Err(Error::Capacity)
@@ -266,7 +266,7 @@ fn unaligned_or_missing_storage_is_rejected() {
     let mut shifted = std::vec![0u8; image.len + 8];
     let start = (8 - shifted.as_ptr() as usize % 8) % 8 + 1;
     shifted[start..start + image.len].copy_from_slice(image.bytes());
-    assert!(matches!(ple_history(&shifted[start..start + image.len]), Err(Error::Invalid)));
+    assert!(matches!(Shape::parse(&shifted[start..start + image.len]), Err(Error::Invalid)));
 }
 
 #[test]
@@ -286,12 +286,12 @@ fn frozen_positional_root_restores_disjoint_writers_after_source_bank_reuse() {
             put(&mut image, map as usize + page * 4, slot);
         }
     }
-    let (count, bytes) = checkpoint_regions(image.bytes(), position, &mut []).unwrap();
+    let (count, bytes) = Shape::parse(image.bytes()).unwrap().checkpoint_regions(position, &mut []).unwrap();
     let mut regions = std::vec![Region::default(); count as usize];
-    assert_eq!(checkpoint_regions(image.bytes(), position, &mut regions).unwrap(), (count, bytes));
+    assert_eq!(Shape::parse(image.bytes()).unwrap().checkpoint_regions(position, &mut regions).unwrap(), (count, bytes));
     let running = QSA_LAYERS * 3 + 2;
     assert_eq!(count, running + 3 * (2 * 4 + 2));
-    let full = checkpoint_regions(image.bytes(), 17, &mut []).unwrap();
+    let full = Shape::parse(image.bytes()).unwrap().checkpoint_regions(17, &mut []).unwrap();
     assert_eq!(full.0, count, "the adjacent physical pages 0/1 form one run after page 2");
     assert!(full.1 > bytes);
     let mut memory = BTreeMap::new();
@@ -304,7 +304,7 @@ fn frozen_positional_root_restores_disjoint_writers_after_source_bank_reuse() {
     }
     assert_eq!(end, bytes);
     for layer in 0..h.positional_count {
-        let q = unsafe { positional_record(image.bytes().as_ptr(), &h, layer) }.unwrap();
+        let q = Shape::parse(image.bytes()).unwrap().positional_record(layer);
         let rows = u64::from(q.page_size) * u64::from(q.kv_heads) * u64::from(q.head_dim);
         for (part, base) in [q.key, q.value, q.key_scale, q.value_scale].into_iter().enumerate() {
             let n = if part < 2 { rows } else { rows / 32 };
@@ -346,7 +346,7 @@ fn frozen_positional_root_restores_disjoint_writers_after_source_bank_reuse() {
     }
     // The private writer changes the partially committed page without touching
     // the Snapshot or the other restored writer's committed bytes.
-    let q = qsa_layer(image.bytes(), 0).unwrap().pool;
+    let q = Shape::parse(image.bytes()).unwrap().qsa_layer(0).pool;
     let next = q.key + BANK + (position % u64::from(q.page_size)) * u64::from(q.kv_heads * q.head_dim);
     let other = next + BANK;
     let before = memory[&other];

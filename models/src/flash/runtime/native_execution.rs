@@ -172,7 +172,7 @@ impl Model<'_> {
         regions: &'r mut [Region],
     ) -> gpu::Result<&'r mut [Region]> {
         let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
-        let (count, _) = crate::flash::state::checkpoint_regions(raw, position, regions)
+        let (count, _) = raw.checkpoint_regions(position, regions)
             .map_err(|_| gpu::Error::Invalid)?;
         let regions = regions
             .get_mut(..count as usize)

@@ -256,7 +256,7 @@ pub(super) fn exercise(
                 }, groups, &maps, &mut sink)
             .unwrap();
         assert_eq!(calls.len(), 28);
-        let (canonical, bytes) = crate::flash::state::ple_history(model.state().unwrap()).unwrap();
+        let (canonical, bytes) = model.state().unwrap().ple_history();
         assert_eq!(bytes, history);
         for (group, start) in groups.groups().iter().zip([0, 18]) {
             let bank = group.bank.range(canonical, bytes).unwrap();
@@ -318,11 +318,7 @@ pub(super) fn exercise(
                             }, commit_groups, [role(c::CONV_KEY), role(c::STEP_KEY)], &mut sink)
                         .unwrap();
                     assert_eq!(calls.len(), 4);
-                    let (a, bytes) = crate::flash::state::gdn_layer(
-                        model.state().unwrap(),
-                        layer - layer / g.attention_interval,
-                    )
-                    .unwrap();
+                    let (a, bytes) = model.state().unwrap().gdn_layer(layer - layer / g.attention_interval);
                     for (i, group) in groups.groups().iter().enumerate() {
                         let conv = args::<c::ConvLayers>(&calls[i * 2]);
                         let step = args::<c::StepLayers>(&calls[i * 2 + 1]);
@@ -363,11 +359,7 @@ pub(super) fn exercise(
                             }, commit_groups, role(c::index_key(true)), &maps, &mut sink)
                         .unwrap();
                     assert_eq!(calls.len(), 2);
-                    let state = crate::flash::state::qsa_layer(
-                        model.state().unwrap(),
-                        layer / g.attention_interval,
-                    )
-                    .unwrap();
+                    let state = model.state().unwrap().qsa_layer(layer / g.attention_interval);
                     let tail = u64::from(state.index_block - 1) * u64::from(state.index_width) * 4;
                     for (i, group) in groups.groups().iter().enumerate() {
                         let p = args::<c::IndexAppendLayers>(&calls[i]);

@@ -478,8 +478,7 @@ impl super::Model<'_> {
                 ),
             };
             self.native_qsa_index_prefix(&p, [roles[0], roles[1], roles[2]], operands, sink)?;
-            let raw = self.state().map_err(|_| Error::Invalid)?;
-            let state = super::state::qsa_layer(raw, p.layer / g.attention_interval).map_err(|_| Error::Invalid)?;
+            let state = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
             let blocks = u64::from(state.running.pooled_rows);
             let pooled = p.bank.range(state.running.pooled, blocks * u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?;
             let dead = p.bank.range(state.running.dead, u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?;
@@ -524,9 +523,7 @@ impl super::Model<'_> {
         let weights = self.prompt().weights();
         let g = self.geometry();
         // These are the dimensions compiled into the original native indexer.
-        let raw = self.state().map_err(|_| Error::Invalid)?;
-        let state = super::state::qsa_layer(raw, p.layer / g.attention_interval)
-            .map_err(|_| Error::Invalid)?;
+        let state = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
         let r = state.running;
         let width = u64::from(g.idx_dim);
         let blocks = u64::from(r.pooled_rows);
@@ -705,9 +702,7 @@ impl super::Model<'_> {
     ) -> Result<()> {
         let (gamma, scaling, table) = self.native_qsa_norm(p.layer, 22, operands)?;
         let g = self.geometry();
-        let raw = self.state().map_err(|_| Error::Invalid)?;
-        let state = super::state::qsa_layer(raw, p.layer / g.attention_interval)
-            .map_err(|_| Error::Invalid)?;
+        let state = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
         let pool = state.pool;
         let width = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Bounds)?;
         let bytes = u64::from(pool.physical_slots) * u64::from(pool.page_size) * u64::from(width);
@@ -873,8 +868,7 @@ impl super::Model<'_> {
             };
             // The original attention entry is compiled for HD256/G12.
             let raw = self.state().map_err(|_| Error::Invalid)?;
-            let s = super::state::qsa_layer(raw, p.layer / g.attention_interval)
-                .map_err(|_| Error::Invalid)?
+            let s = raw.qsa_layer(p.layer / g.attention_interval)
                 .pool;
             let pool_bytes = u64::from(s.physical_slots)
                 * u64::from(s.page_size)
