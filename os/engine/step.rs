@@ -552,28 +552,23 @@ impl<'a> Gpu<'a> {
         let native = self.native.as_mut().ok_or(Error::State)?;
         let previous_serial = self.serial;
         self.serial += 1;
-        let plan = self.program_planner.as_ref().map(|planner| planner.intent());
-        if let Some(intent) = plan { native.plan_round(intent); }
+        let plan = self.program_planner.as_ref().unwrap().intent();
+        native.plan_round(plan);
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
-        if let Some(intent) = &plan {
-            for ((row, source), entry) in rows.iter_mut().zip(work).zip(intent.entries) {
-                *row = Work { count: entry.useful_tokens, ..*source };
-            }
-        } else {
-            rows.copy_from_slice(work);
-            native.normalize(rows, self.quantum)?;
+        for ((row, source), entry) in rows.iter_mut().zip(work).zip(plan.entries) {
+            *row = Work { count: entry.useful_tokens, ..*source };
         }
         let batch: &'a [Work] = rows;
         policy.join(&**native, batch, self.table, inputs)?;
-        let serial = if plan.is_some() && reserved.is_some() {
+        let serial = if reserved.is_some() {
             StepId::reserve_after(previous_serial)?.get()
         } else { self.serial };
         self.serial = serial;
         let mut step = Step::open_in(serial, batch, core::mem::take(&mut self.spare))?;
         let mut pool = self.copy_pool;
-        let task = if let (Some(intent), Some(slot)) = (plan, reserved) {
+        let task = if let Some(slot) = reserved {
             native.prepare_program_step(
-                phase, step, (intent, slot), &mut || worker_copy(&mut pool),
+                phase, step, (plan, slot), &mut || worker_copy(&mut pool),
             )?
         } else {
             // A native round fills one node; a graph round fills every Op its
