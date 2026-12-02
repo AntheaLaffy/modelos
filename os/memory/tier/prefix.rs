@@ -5,7 +5,7 @@
 use crate::{
     gpu::{
         program::CopyOperands,
-        execution::{Key, Submission},
+        execution::Submission,
         page_tables::Mapping,
     },
     memory::{
@@ -855,13 +855,8 @@ impl Store {
                 f.refs.extend_from_slice(live);
                 f.refs.push(cmd_map);
                 let refs: &'a [&'a Mapping] = slice::from_raw_parts(f.refs.as_ptr(), f.refs.len());
-                let key = Key {
-                    program: self.image,
-                    segment: u32::MAX,
-                    bindings: op.ticket,
-                };
                 let submission = Submission::new(
-                    key, false,
+                    false,
                     crate::memory::MemoryRegion::mapped(cmd_map, commands_at, (words as u64) * 4),
                     signal,
                     1,
@@ -871,11 +866,7 @@ impl Store {
                     op.ticket,
                     &[Node {
                         device: 0,
-                        op: Op::Gpu {
-                            program: key.program,
-                            segment: key.segment,
-                            bindings: key.bindings,
-                        },
+                        op: Op::Gpu,
                         after: 0,
                     }],
                     &[],
@@ -1444,7 +1435,7 @@ mod tests {
                 ticket.step,
                 &[Node {
                     device: 0,
-                    op: Op::Gpu { program: 9, segment: 0, bindings: ticket.step },
+                    op: Op::Gpu,
                     after: 0,
                 }],
                 &[],

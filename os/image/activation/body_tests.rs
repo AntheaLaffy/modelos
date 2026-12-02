@@ -16,7 +16,6 @@ impl Body {
         parts: Parts,
         mover: crate::gpu::device::mover::Mover<'static, 'static>,
         submission: crate::gpu::execution::Submission<'static>,
-        key: crate::gpu::execution::Key,
         signal: &'static core::cell::UnsafeCell<u32>,
         value: u32,
     ) -> Self {
@@ -42,11 +41,7 @@ impl Body {
         let device = body.gpu_device();
         body.step.as_mut().unwrap().append(crate::step::Node {
             device,
-            op: crate::step::Op::Gpu {
-                program: key.program,
-                segment: key.segment,
-                bindings: key.bindings,
-            },
+            op: crate::step::Op::Gpu,
             after: 0,
         })
         .unwrap();

@@ -58,7 +58,7 @@ fn owner_polls_fanout_backpressure_and_join() {
         producer: Producer::NONE,
         release: Release::NONE,
     };
-    let gpu_op = Op::Gpu { program: 9, segment: 0, bindings: 4096 };
+    let gpu_op = Op::Gpu;
     let nodes = [
         Node { device: 3, op: gpu_op, after: 0 },
         Node { device: 0, op: Op::Move { plan: &plan }, after: 0 },
@@ -102,11 +102,7 @@ fn owner_polls_fanout_backpressure_and_join() {
 fn cancellation_drains_the_accepted_ticket() {
     let nodes = [Node {
         device: 0,
-        op: Op::Gpu {
-            program: 1,
-            segment: 0,
-            bindings: 0,
-        },
+        op: Op::Gpu,
         after: 0,
     }];
     let mut q = Queue::default();
@@ -261,20 +257,12 @@ fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
     let nodes = [
         Node {
             device: 0,
-            op: Op::Gpu {
-                program: 1,
-                segment: 0,
-                bindings: 0,
-            },
+            op: Op::Gpu,
             after: 0,
         },
         Node {
             device: 1,
-            op: Op::Gpu {
-                program: 1,
-                segment: 1,
-                bindings: 0,
-            },
+            op: Op::Gpu,
             after: 0,
         },
         Node {
@@ -528,7 +516,7 @@ fn a_step_sorts_the_busy_time_by_the_kind_of_op_that_fenced() {
         producer: Producer::NONE,
         release: Release::NONE,
     };
-    let gpu = Op::Gpu { program: 9, segment: 0, bindings: 0 };
+    let gpu = Op::Gpu;
     let nodes = [
         Node { device: 0, op: gpu, after: 0 },
         Node { device: 0, op: gpu, after: 0 },
@@ -550,7 +538,7 @@ fn a_step_sorts_the_busy_time_by_the_kind_of_op_that_fenced() {
 fn gpu_node() -> Node<'static> {
     Node {
         device: 0,
-        op: Op::Gpu { program: 1, segment: 0, bindings: 0 },
+        op: Op::Gpu,
         after: 0,
     }
 }

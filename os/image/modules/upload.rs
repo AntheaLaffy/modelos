@@ -8,7 +8,7 @@ use crate::{
         self,
         dma::{self, DmaCopy},
         entry::DriverWindows,
-        execution::{Key, Submission},
+        execution::Submission,
         page_tables::Mapping,
         Cubin, Result,
     },
@@ -195,7 +195,6 @@ pub struct Prepared<'a, 'image, 's> {
     modules: Uploaded<'a, 'image>,
     storage: UploadStorage<'s>,
     retained: &'s [&'s Mapping],
-    key: Key,
 }
 impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     /// Prepare original modules on the existing activation Step.
@@ -206,7 +205,7 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     pub unsafe fn new(
         directory: Programs<'image>, payload: ProgramPayload<'image>,
         code: &'a [&'a Mapping], layout: Layout, storage: UploadStorage<'s>,
-        retained: &'s [&'s Mapping], key: Key,
+        retained: &'s [&'s Mapping],
     ) -> Result<Self> {
         let modules = Uploaded { directory, payload, code, layout };
         let l = layout;
@@ -264,7 +263,6 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
             modules,
             storage,
             retained,
-            key,
         })
     }
 
@@ -272,11 +270,7 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     pub fn node(&self, device: usize) -> Node<'static> {
         Node {
             device,
-            op: Op::Gpu {
-                program: self.key.program,
-                segment: self.key.segment,
-                bindings: self.key.bindings,
-            },
+            op: Op::Gpu,
             after: 0,
         }
     }
@@ -284,7 +278,7 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     pub fn submission(&self) -> Submission<'_> {
         unsafe {
             Submission::new(
-                self.key, false,
+                false,
                 self.storage.push.commands(0, self.modules.layout.push_words),
                 self.storage.signal_cpu,
                 self.storage.value,

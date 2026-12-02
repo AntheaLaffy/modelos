@@ -3,7 +3,7 @@
 use super::flight::next_id;
 use crate::{
     gpu::{
-        execution::{Key, Submission},
+        execution::Submission,
         page_tables::Mapping,
         program::{
             CoherentFlag, CopyOperands, CopySlot, ProgramTemplate, RecordedProgram, Recording,
@@ -225,12 +225,9 @@ pub struct BoundProgram<'s, 'a, 'd> {
 }
 
 impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
-    pub fn key(&self) -> Key {
-        Key {
-            program: self.record.program,
-            segment: 0,
-            bindings: self.slot.index() as u64,
-        }
+    /// The installed Program's cache identity, independent of its binding slot.
+    pub fn program(&self) -> u64 {
+        self.record.program
     }
 
     /// # Safety
@@ -239,7 +236,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// until the matching Step is drained and its submission cleared.
     pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Submission<'d> {
         let mut submission = Submission::new(
-            self.key(), true,
+            true,
             self.storage.push.commands((self.recording.start * 4) as u64, self.recording.words - self.recording.start),
             self.storage.signal_cpu,
             self.storage.value,

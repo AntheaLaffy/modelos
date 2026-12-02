@@ -6,7 +6,7 @@ use modelos_core::{
     engine::{Device, Node, Op, Status, Step, Ticket},
     gpu::{
         channel::{Aliases, Channel, Pending, Table},
-        execution::{GpuDevice, Key, Submission},
+        execution::{GpuDevice, Submission},
         page_tables::{Hardware, Mapping, PageTables, Quiescent},
     },
     memory::{self, Kind, Location, ObjectMemory, Range, Tier},
@@ -186,21 +186,6 @@ impl Registers {
         }
     }
 }
-fn key(i: usize) -> Key {
-    Key {
-        program: 30 + i as u64,
-        segment: 2,
-        bindings: 99,
-    }
-}
-fn op(i: usize) -> Op<'static> {
-    let k = key(i);
-    Op::Gpu {
-        program: k.program,
-        segment: k.segment,
-        bindings: k.bindings,
-    }
-}
 unsafe fn release(word: &UnsafeCell<u32>, v: u32) {
     core::ptr::write_volatile(word.get(), v);
 }
@@ -236,16 +221,21 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
 
     let mut device = GpuDevice::new(channel);
     assert_eq!(device.depth(), 3);
-    let nodes: Vec<_> = (0..4).map(|i| Node { device: 0, op: op(i), after: 0 }).collect();
+    let nodes: Vec<_> = (0..4).map(|_| Node { device: 0, op: Op::Gpu, after: 0 }).collect();
     // Each Program is prepared only after the prior ticket's actual fence.
     for i in 0..4 {
         device.prepare(unsafe {
-            Submission::new(key(i), true, MemoryRegion::mapped(&mapping, i as u64 * 32, 32),
+            Submission::new(true, MemoryRegion::mapped(&mapping, i as u64 * 32, 32),
                 &words[i], 7, &mappings)
         }).unwrap();
         let mut step = Step::new(81 + i as u64, &nodes[i..i + 1], &[]).unwrap();
         assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
         assert_eq!(device.in_flight(), 1);
+        assert_eq!(registers.fifo(i), (mapping.virtual_address() + i as u64 * 32)
+            | (8 << 42) | (1 << 41));
+        assert_eq!(device.prepare(unsafe {
+            Submission::new(true, MemoryRegion::mapped(&mapping, 0, 32), &words[0], 7, &mappings)
+        }), Err(Error::State));
         assert_eq!(device.poll(), Ok(None));
         assert!(device.clear_prepared().is_err());
         assert_eq!(owner.memory.free(mapping.object()), Err(memory::Error::Busy));
@@ -331,7 +321,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     // copy payload. The actual GPU program end supplies this release in use.
     let submission = unsafe {
         Submission::new(
-            key(0), true,
+            true,
             MemoryRegion::mapped(&push, 0, (words as u64) * 4),
             &release_word,
             9,
@@ -346,7 +336,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         61,
         &[Node {
             device: 0,
-            op: op(0),
+            op: Op::Gpu,
             after: 0,
         }],
         &[],

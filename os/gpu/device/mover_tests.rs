@@ -169,7 +169,6 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             assert!(mover.poll().unwrap().is_none());
         }
         // A stage Program retains its reports and final fence between Moves.
-        let key = crate::gpu::execution::Key { program: 7, segment: 1, bindings: 7 };
         let reports = &*command.pointer().add(2048).cast::<[UnsafeCell<u64>; 4]>();
         reports[1].get().write_volatile(100);
         reports[3].get().write_volatile(180);
@@ -177,16 +176,16 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             MappedRange::new(&maps[2], 2048, 32), reports,
         );
         mover.prepare_gpu(Submission::new(
-            key, false, MemoryRegion::mapped(&maps[2], 0, 16), signal, 1, &live,
+            false, MemoryRegion::mapped(&maps[2], 0, 16), signal, 1, &live,
         ).with_timing(timing));
-        let program = Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings };
+        let program = Op::Gpu;
         let ticket = Ticket { step: 8, op: 0 };
         let mut share = crate::gpu::channel::Share { outstanding: 3, views: 2 };
         mover.device.channel.attach(&mut share);
         let put = mover.device.channel().put();
         for _ in 0..2 {
             assert_eq!(mover.post(ticket, &program, &[]), Ok(Posted::Busy));
-            assert_eq!(mover.device.prepared().unwrap().key(), key);
+            assert!(!mover.device.prepared().unwrap().requires_compute());
             assert!(mover.gpu.is_none());
             assert!(mover.poll().unwrap().is_none());
             assert_eq!(mover.device.channel().put(), put);

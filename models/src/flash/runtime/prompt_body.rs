@@ -238,7 +238,6 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
-        key: modelos_core::gpu::execution::Key,
     ) -> Result<usize> {
         let model = self.model;
         let layers = model.experts().layers() as usize;
@@ -287,7 +286,7 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
-        let mut stage = self.prompt_program(r, nodes, key)?;
+        let mut stage = self.prompt_program(r, nodes)?;
         // The worker waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let producer = unsafe { Producer::after_prepare(seq, 1) }?;

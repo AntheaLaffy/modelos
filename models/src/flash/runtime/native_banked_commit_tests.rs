@@ -600,8 +600,8 @@ pub(super) fn exercise(
                     installed, slot, second.1, (&[], &[]), &[],
                 ) }.unwrap();
                 assert!(preparation.slots().reserve().is_none());
-                assert_eq!(unsafe { bound.submission(&maps) }.key(), bound.key());
-                let original_id = bound.key().program;
+                assert!(unsafe { bound.submission(&maps) }.requires_compute());
+                let original_id = bound.program();
                 drop(bound);
                 for _ in 0..32 {
                     let slot = preparation.slots().reserve().unwrap();
@@ -611,7 +611,7 @@ pub(super) fn exercise(
                     replay.value = template.value;
                     replay.initialize_context = template.initialize_context;
                     let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay, (&[], &[]), &[]) }.unwrap();
-                    assert_eq!(unsafe { bound.submission(&maps) }.key(), bound.key());
+                    assert!(unsafe { bound.submission(&maps) }.requires_compute());
                     drop(bound);
                 }
                 // Record a genuinely different width, then alternate both
@@ -641,7 +641,7 @@ pub(super) fn exercise(
                 short_key.dimensions[0] = 2;
                 let installed = unsafe { preparation.retain_and_install(&short, &[], short_key, Default::default()) }.unwrap();
                 let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &[]), &[]) }.unwrap();
-                let short_id = bound.key().program;
+                let short_id = bound.program();
                 assert_ne!(short_id, original_id);
                 drop(bound);
                 // Independently record the original kernels at the selected
@@ -677,8 +677,8 @@ pub(super) fn exercise(
                     commands.value = template.value;
                     commands.initialize_context = template.initialize_context;
                     let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &[]), &[]) }.unwrap();
-                    assert_eq!(bound.key().program, id);
-                    assert_eq!(unsafe { bound.submission(&maps) }.key(), bound.key());
+                    assert_eq!(bound.program(), id);
+                    assert!(unsafe { bound.submission(&maps) }.requires_compute());
                     drop(bound);
                     let slot = preparation.slots().reserve().unwrap();
                     let (commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();

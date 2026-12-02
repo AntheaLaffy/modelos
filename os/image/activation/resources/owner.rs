@@ -26,7 +26,7 @@ use crate::{
         dma,
         program::CopyOperands,
         entry::DriverWindows,
-        execution::{GpuDevice, Key, Submission},
+        execution::{GpuDevice, Submission},
         launch::LocalStorage,
         page_tables::Mapping,
     },
@@ -1813,16 +1813,11 @@ impl<'c> Resources<'c> {
             ),
         )
         .map_err(|_| Error::Invalid)?;
-        let key = Key {
-            program: self.model.facts().key,
-            segment: 0,
-            bindings: self.id,
-        };
         let push = crate::memory::MemoryRegion::mapped(maps[own + 3], 0, words as u64 * 4);
-        let submission = Submission::new(key, false, push, signal, 1, maps);
+        let submission = Submission::new(false, push, signal, 1, maps);
         body.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(submission);
         let device = body.gpu_device();
-        body.step.as_mut().ok_or(Error::State)?.append(Node { device, op: Op::Gpu { program: key.program, segment: 0, bindings: key.bindings }, after: 0 })?;
+        body.step.as_mut().ok_or(Error::State)?.append(Node { device, op: Op::Gpu, after: 0 })?;
         body.seal_gpu()?;
         self.appended = true;
         Ok(())
@@ -2506,7 +2501,7 @@ mod mapping_pressure_tests {
             let id = body.next_step_id().unwrap();
             let (device, step) = body.take_gpu_step().unwrap().unwrap();
             assert_eq!(id, step.id() + 1);
-            assert!(matches!(step.completed_node(0).unwrap().op,Op::Gpu{bindings,..} if bindings==id));
+            assert!(matches!(step.completed_node(0).unwrap().op,Op::Gpu));
             let memory = memory::ObjectMemory::<8, 8>::new(998);
             let empty = Ask::from((0, 1));
             let asks = Requirements::new(

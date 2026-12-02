@@ -177,15 +177,10 @@ impl<'a> Binding<'a> {
         let assignments = self.compiler.inputs.assignments();
         let submission = unsafe { bound.submission(self.compiler.mappings) };
         let serial = step.id();
-        let key = bound.key();
 
         let compute = modelos_core::step::Node {
             device: 0,
-            op: modelos_core::step::Op::Gpu {
-                program: key.program,
-                segment: key.segment,
-                bindings: key.bindings,
-            },
+            op: modelos_core::step::Op::Gpu,
             after: 0,
         };
         for (work, assignment) in batch.iter().zip(assignments) {

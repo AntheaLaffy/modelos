@@ -5,7 +5,7 @@ use crate::flash::{self, native_qsa, program::Registry, state};
 use core::cell::UnsafeCell;
 use modelos_core::image::Part;
 use modelos_core::{
-    gpu::{entry::DriverWindows, execution::Key, launch::LocalStorage, program::Storage},
+    gpu::{entry::DriverWindows, launch::LocalStorage, program::Storage},
     image::{FileRange, ProgramPayload},
     memory::Tier,
     Handle, Work,

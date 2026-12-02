@@ -212,26 +212,14 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
     /// Lend an idle COPY context to a drained compute Device whose prepared
     /// copy-only Op posts next.
     fn borrow(&mut self, op: &Op<'_>) -> Result<()> {
-        let Op::Gpu {
-            program,
-            segment,
-            bindings,
-        } = *op
-        else {
-            return Ok(());
-        };
-        let key = super::execution::Key {
-            program,
-            segment,
-            bindings,
-        };
+        if !matches!(op, Op::Gpu) { return Ok(()); }
         if self.loan.is_some() || self.gpu.channel().engine() != Engine::Compute {
             return Ok(());
         }
         let Some(s) = self.gpu.prepared() else {
             return Ok(());
         };
-        if s.requires_compute() || s.key() != key || self.gpu.in_flight() != 0 {
+        if s.requires_compute() || self.gpu.in_flight() != 0 {
             return Ok(());
         }
         let Some(mut lease) = (unsafe { self.pool.and_then(|p| p.take(false)) }) else {

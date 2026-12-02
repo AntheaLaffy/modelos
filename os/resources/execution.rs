@@ -151,14 +151,9 @@ pub struct Frame {
 /// defined by the selected device queue.
 #[derive(Clone, Copy, Debug)]
 pub enum Op<'a> {
-    /// A recorded Program segment on a GPU device. The owner resolved
-    /// `program` and `bindings` from current Instance state; their targets stay
-    /// valid until the Op's fence.
-    Gpu {
-        program: u64,
-        segment: u32,
-        bindings: u64,
-    },
+    /// Post the owner-prepared Submission retained on this GPU device.
+    /// The owner keeps its commands and operands valid through the Op's fence.
+    Gpu,
     /// A kernel call on a CPU device, covering `rows` of the current batch.
     Cpu {
         kernel: u64,

@@ -268,7 +268,7 @@ impl<'a> Step<'a> {
         self.flight -= 1;
         self.done += 1;
         match node.op {
-            Op::Gpu { .. } => self.busy.kernel_ns = self.busy.kernel_ns.saturating_add(completion.busy_ns),
+            Op::Gpu => self.busy.kernel_ns = self.busy.kernel_ns.saturating_add(completion.busy_ns),
             Op::Move { .. } => self.busy.copy_ns = self.busy.copy_ns.saturating_add(completion.busy_ns),
             Op::Cpu { .. } => self.busy.cpu_ns = self.busy.cpu_ns.saturating_add(completion.busy_ns),
             Op::Network { .. } | Op::Map { .. } | Op::Unmap { .. } => {}

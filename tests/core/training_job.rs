@@ -40,11 +40,7 @@ impl Device for Queue {
 fn gpu() -> Node<'static> {
     Node {
         device: 0,
-        op: Op::Gpu {
-            program: 1,
-            segment: 0,
-            bindings: 1,
-        },
+        op: Op::Gpu,
         after: 0,
     }
 }

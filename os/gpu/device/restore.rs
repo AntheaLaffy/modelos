@@ -98,11 +98,7 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             id,
             &[Node {
                 device: 0,
-                op: Op::Gpu {
-                    program: id,
-                    segment: 0,
-                    bindings: id,
-                },
+                op: Op::Gpu,
                 after: 0,
             }],
             &[],

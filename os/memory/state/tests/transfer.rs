@@ -265,11 +265,7 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
             id,
             &[Node {
                 device: 0,
-                op: Op::Gpu {
-                    program: 9,
-                    segment: 0,
-                    bindings: id,
-                },
+                op: Op::Gpu,
                 after: 0,
             }],
             &[],

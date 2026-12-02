@@ -294,9 +294,8 @@ impl<'a> FlashSlot<'a> {
         // Both producers are bound before the Step's first COPY.
         let stage = self.prepare_prompt_program(&mut r, slot)
             .and_then(|bound| {
-                let key = bound.key();
-                let stage = if r.window.is_some() { self.native_body(&mut r, nodes, key) }
-                    else { self.prompt_body(&mut r, nodes, key) };
+                let stage = if r.window.is_some() { self.native_body(&mut r, nodes) }
+                    else { self.prompt_body(&mut r, nodes) };
                 match stage {
                     Ok(stage) => Ok((stage, bound)),
                     Err(error) => {
@@ -631,14 +630,13 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         round: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
-        key: modelos_core::gpu::execution::Key,
     ) -> Result<usize> {
         round.sequence += 1;
         let prelude = unsafe { &*self.composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         let copy_plan = &prelude.declared;
         *nodes.first_mut().ok_or(Error::Capacity)? = Node {
             device: 0,
-            op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings },
+            op: Op::Gpu,
             after: 0,
         };
         if unsafe { (*prelude.list.get().cast::<CopyOperands>()).bytes } != 0 {

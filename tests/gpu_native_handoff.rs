@@ -5,7 +5,7 @@ use modelos_core::{
     gpu::{
         bootstrap::{Context, Contexts, Doorbell, PendingStorage, Ram},
         channel::{Aliases, Channel, Engine, Pending, Table},
-        execution::{GpuDevice, Key, Submission},
+        execution::{GpuDevice, Submission},
     },
     memory::{self, Kind, Tier},
     step::{Device, Node, Op, Step, Ticket},
@@ -186,14 +186,9 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         );
     }
     let mappings = [&arena_map];
-    let key = Key {
-        program: 91,
-        segment: 19,
-        bindings: 7,
-    };
     let submission = unsafe {
         Submission::new(
-            key, false,
+            false,
             modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4),
             release,
             17,
@@ -206,11 +201,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         7,
         &[Node {
             device: 0,
-            op: Op::Gpu {
-                program: 91,
-                segment: 19,
-                bindings: 7,
-            },
+            op: Op::Gpu,
             after: 0,
         }],
         &[],
@@ -248,7 +239,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         .prepare(
             unsafe {
                 Submission::new(
-                    key, false,
+                    false,
                     modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4),
                     release,
                     23,
@@ -261,11 +252,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         8,
         &[Node {
             device: 0,
-            op: Op::Gpu {
-                program: key.program,
-                segment: key.segment,
-                bindings: key.bindings,
-            },
+            op: Op::Gpu,
             after: 0,
         }],
         &[],
@@ -310,10 +297,9 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     }
     .unwrap();
     let mut model = GpuDevice::new(compute);
-    let loan_key = Key { segment: 20, ..key };
     let publish = |compute| unsafe {
         Submission::new(
-            loan_key, compute,
+            compute,
             modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4),
             release,
             23,
@@ -346,32 +332,26 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let compute = unsafe { model.replace_channel(copy) }.ok().unwrap();
     assert_eq!(compute.put(), 0);
     assert_eq!(model.channel().engine(), Engine::Copy);
-    // An unprepared key is refused after the loan, before a single
-    // FIFO/USERD/doorbell write.
+    // With no owner-prepared submission, posting after the loan writes no
+    // FIFO/USERD/doorbell entry.
+    model.clear_prepared().unwrap();
     let ticket = modelos_core::step::Ticket { step: 9, op: 0 };
     assert_eq!(
         model.post(
             ticket,
-            &Op::Gpu {
-                program: key.program,
-                segment: key.segment,
-                bindings: key.bindings,
-            },
+            &Op::Gpu,
             &[]
         ),
         Err(modelos_core::Error::Invalid)
     );
     assert_eq!(model.channel().put(), 3);
+    model.prepare(publish(false)).unwrap();
     unsafe { std::ptr::write_volatile(release.get(), 0) };
     let mut loan_step = Step::new(
         9,
         &[Node {
             device: 0,
-            op: Op::Gpu {
-                program: loan_key.program,
-                segment: loan_key.segment,
-                bindings: loan_key.bindings,
-            },
+            op: Op::Gpu,
             after: 0,
         }],
         &[],

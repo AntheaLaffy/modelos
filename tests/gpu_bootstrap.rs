@@ -229,11 +229,7 @@ unsafe impl Hardware for Mock {
     }
 }
 fn op() -> Op<'static> {
-    Op::Gpu {
-        program: 71,
-        segment: 0,
-        bindings: 91,
-    }
+    Op::Gpu
 }
 fn step() -> Step<'static> {
     Step::new(

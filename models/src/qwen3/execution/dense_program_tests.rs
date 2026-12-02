@@ -103,13 +103,13 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
             let (storage, _) = preparation.slot_recording_storage(&slot,windows,local).unwrap();
             modelos_core::model::program::bind(program,slot,storage,(&copies, &[]),&[])
         }.unwrap();
-        original.get_or_insert(bound.key().program);
-        last_program = bound.key().program;
+        original.get_or_insert(bound.program());
+        last_program = bound.program();
         let shape = forward.config.rows;
         if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == shape) {
-            assert_eq!(*program,bound.key().program,"shape {shape} was re-recorded");
+            assert_eq!(*program,bound.program(),"shape {shape} was re-recorded");
         } else {
-            programs.push((shape,bound.key().program));
+            programs.push((shape,bound.program()));
         }
         let words=unsafe { core::slice::from_raw_parts((base+(areas.push.address()-map.virtual_address()) as usize) as *const u32,areas.push.bytes() as usize/4) };
         for copy in copies {

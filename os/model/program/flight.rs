@@ -268,7 +268,7 @@ mod tests {
         ] {
             let image = Cell::new(0);
             let nodes = [
-                Node { device: 0, after: 0, op: Op::Gpu { program: 42, segment: 0, bindings: 0 } },
+                Node { device: 0, after: 0, op: Op::Gpu },
                 Node { device: 1, after: 0, op: Op::Cpu {
                     kernel: 1, args: 0, rows: Rows { first: 0, count: 1 },
                     producer: Producer::NONE, release: Release::NONE,

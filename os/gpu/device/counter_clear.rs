@@ -9,7 +9,7 @@ use crate::{
             slots::{Inflight, SlotDevice},
             space::Space,
         },
-        execution::{GpuDevice, Key, Submission},
+        execution::{GpuDevice, Submission},
         page_tables::Mapping,
     },
     image::activation::retirement::Allocation,
@@ -19,11 +19,7 @@ use crate::{
     Error, Result,
 };
 use core::{cell::UnsafeCell, mem::size_of, ptr};
-const KEY: Key = Key {
-    program: 0xc365,
-    segment: 0,
-    bindings: 1,
-};
+
 /// All physical owners remain here on failure; DMA storage is never dropped.
 pub(crate) struct Clear {
     frame: Option<MemoryRegion<CoherentRam>>,
@@ -162,16 +158,12 @@ impl Clear {
                 let offset = va - maps[0].virtual_address();
                 let push =
                     crate::memory::MemoryRegion::mapped(maps[0], offset, (words.len() as u64) * 4);
-                let submission = Submission::new(KEY, false, push, signal, 1, maps);
+                let submission = Submission::new(false, push, signal, 1, maps);
                 self.device.as_mut().unwrap().prepare(submission)?;
                 slots.space.begin_counter_clear();
                 step.append(Node {
                     device: 1,
-                    op: Op::Gpu {
-                        program: KEY.program,
-                        segment: KEY.segment,
-                        bindings: KEY.bindings,
-                    },
+                    op: Op::Gpu,
                     after: 0,
                 })?;
                 step.seal();

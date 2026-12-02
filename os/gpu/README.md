@@ -79,7 +79,9 @@ physical GPU bootstrap still needs the real platform execution/owner path.
 
 `PendingStorage` retains the same Memory pin as the charged queue bookkeeping.
 GpuDevice keeps Channel resources separate from per-Op metadata lifetimes and
-returns the original Channel on refusal/hand-back. Actual context engine role
+returns the original Channel on refusal/hand-back. `Op::Gpu` posts the owner-prepared
+Submission on that device; it carries no second binding identity. The owner
+replaces or clears the submission only after the actual final fence. Actual context engine role
 is preserved: copy-only channels accept `Submission::new` with `needs_compute = false`, ordinary
 compute Programs are refused before any post, and model Binding needs Compute.
 This is runtime resource admission, not a packet classifier or new scheduler.

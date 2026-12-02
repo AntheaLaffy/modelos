@@ -202,11 +202,7 @@ pub fn complete_step(
 
     let nodes = [Node {
         device: 0,
-        op: Op::Gpu {
-            program: 1,
-            segment: 0,
-            bindings: id,
-        },
+        op: Op::Gpu,
         after: 0,
     }];
     let mut step = Step::new(id, &nodes, batch).unwrap();
@@ -256,7 +252,7 @@ pub unsafe fn submission<'a>(
     mappings: &'a [&'a Mapping],
 ) -> modelos_core::Result<modelos_core::gpu::execution::Submission<'a>> {
     Ok(modelos_core::gpu::execution::Submission::new(
-        modelos_core::gpu::execution::Key { program: 1, segment: 0, bindings: 0 }, true,
+        true,
         storage.push.commands(0, recording.words),
         storage.signal_cpu, storage.value, mappings,
     ))

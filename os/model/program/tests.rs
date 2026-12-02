@@ -44,11 +44,7 @@ impl Device for Queue<'_> {
 fn prepare<R>(id: u64, resources: R) -> StepTicket<'static, R> {
     let node = Node {
         device: 0,
-        op: Op::Gpu {
-            program: 1,
-            segment: 0,
-            bindings: 0,
-        },
+        op: Op::Gpu,
         after: 0,
     };
     StepTicket::new(crate::step::Step::new(id, &[node], &[]).unwrap(), resources, None)
@@ -212,9 +208,8 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
         let bound = unsafe { bind(&program, slots.reserve().unwrap(), storage, (&[operands], &[]), &[]) }.unwrap();
         assert_eq!(bound.recording.start, skip);
         assert_eq!(&bound.storage.push_words[skip..bound.recording.words], &original_words[skip..]);
-        let key = bound.key();
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
-        let nodes = [Node { device: 0, op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings }, after: 0 }];
+        let nodes = [Node { device: 0, op: Op::Gpu, after: 0 }];
         let serial = next_id(0).unwrap();
         let mut step = unsafe { bound.prepare_step(crate::step::Step::open(serial, &[]).unwrap(), &nodes, None) }.ok().unwrap();
         assert_eq!(unsafe { step.post(&mut [&mut gpu]) }, Ok(1));
@@ -380,8 +375,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             &areas.readback.address().to_le_bytes(),
         );
         assert_eq!(&bound.storage.descriptor_bytes[0x388..0x390], &(areas.rows.address() + 16).to_le_bytes());
-        let key = bound.key();
-        assert_eq!(key.bindings, index as u64);
+        assert_eq!(bound.slot.index(), index);
         let mut fifo = [0u64; 2];
         let mut userd = [0u32; 0x90 / 4];
         let mut doorbell = [0u32; 0x94 / 4];
@@ -402,7 +396,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node {
             device: 0,
-            op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings },
+            op: Op::Gpu,
             after: 0,
         }];
         let serial = next_id(0).unwrap();
@@ -429,7 +423,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             unsafe { next.prepare_commands(next_storage, &arena.0, &arena_push) };
             assert_eq!(next_storage.descriptor_bytes[offsets.0 + 0x3f0], 0x73);
             assert_eq!(gpu.in_flight(), 1);
-            assert_eq!(gpu.prepared().unwrap().key(), key);
+            assert!(gpu.prepared().unwrap().requires_compute());
             assert!(unsafe { flight.retirement() }.is_none());
         }
         unsafe { signal.get().write_volatile(91) };

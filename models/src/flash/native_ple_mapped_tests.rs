@@ -3,7 +3,7 @@ extern crate std;
 use super::*;
 use crate::flash::{self, program::Registry};
 use modelos_core::{
-    gpu::{execution::Key, program::Storage},
+    gpu::{program::Storage},
     image::Part,
     Work,
 };

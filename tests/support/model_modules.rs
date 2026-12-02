@@ -6,7 +6,7 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{
         channel::{Aliases, Channel, Pending},
-        execution::{GpuDevice, Key},
+        execution::GpuDevice,
     },
     image::modules::upload::{Layout, Prepared, UploadStorage, Uploaded},
     memory,
@@ -117,20 +117,15 @@ pub fn upload<'a, 'image>(owner: &mut Owner, programs: modelos_core::image::Prog
         signal_cpu: &signal,
         value: 91,
     };
-    let mut key = Key {
-        program: programs.key,
-        segment: 0xffff_ff01,
-        bindings: 9017,
-    };
     // These CPU aliases, initial data and MMU visibility are EMULATED. All
     // Object/pin and module relocation work above/below is the actual Rust path.
-    let upload = unsafe { Prepared::new(programs, payload, code, layout, storage, &retained, key) }.unwrap();
+    let upload = unsafe { Prepared::new(programs, payload, code, layout, storage, &retained) }.unwrap();
     assert_eq!(upload.commands().len(), layout.push_words);
     assert_eq!(
         (layout.copies * 11 + 6, upload.commands()[1]),
         (layout.push_words, 0xcab5)
     );
-    let _completed = execute(&upload, key.bindings, &signal, 91, false);
+    let _completed = execute(&upload, 9017, &signal, 91, false);
     let (uploaded, storage) = upload.finish();
     // Actual original CUBIN/entry inspection, including shared modules and
     // callable-only entries, must agree with the one-time charged RAM total.

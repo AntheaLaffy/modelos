@@ -10,7 +10,7 @@ use crate::flash::{
 use core::cell::{RefCell, UnsafeCell};
 use modelos_core::model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS};
 use modelos_core::{
-    gpu::{entry::DriverWindows, execution::Key, launch::LocalStorage},
+    gpu::{entry::DriverWindows, launch::LocalStorage},
     Work,
 };
 use std::vec::Vec;

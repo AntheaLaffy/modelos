@@ -10,7 +10,7 @@ use crate::{
     gpu::device::{channels::Taken, slots::SlotStep, space::Space},
     gpu::{
         self,
-        execution::{GpuDevice, Key},
+        execution::GpuDevice,
     },
     image::{
         modules::upload::{Layout, Prepared, UploadStorage, Uploaded},
@@ -711,12 +711,7 @@ impl<'c> Code<'c> {
             signal_cpu: signal,
             value: 1,
         };
-        let key = Key {
-            program: self.programs.key,
-            segment: 0,
-            bindings: self.id,
-        };
-        let prepared = Prepared::new(self.programs, self.payload, code, self.layout, storage, maps, key)
+        let prepared = Prepared::new(self.programs, self.payload, code, self.layout, storage, maps)
             .map_err(|_| Error::Invalid)?;
         self.prepared.write(Some(prepared));
         let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();

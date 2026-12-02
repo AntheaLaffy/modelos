@@ -100,7 +100,7 @@ impl Device for Mover<'_, '_> {
         }
         let plan = match *op {
             Op::Move { plan } => plan,
-            Op::Gpu { .. } => {
+            Op::Gpu => {
                 // A stage's own Program on the same channel: installed
                 // once, then posted like any Program Op.
                 if let Some(submission) = self.gpu.take() {

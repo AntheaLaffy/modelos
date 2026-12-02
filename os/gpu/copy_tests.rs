@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     gpu::{
         channel::{Aliases, Pending},
-        execution::{Key, Submission},
+        execution::Submission,
     },
     step::{Node, Status, Step},
 };
@@ -60,17 +60,10 @@ fn pool() -> &'static Pool<'static> {
     }
     pool
 }
-fn op(key: Key) -> Op<'static> {
-    Op::Gpu {
-        program: key.program,
-        segment: key.segment,
-        bindings: key.bindings,
-    }
-}
-fn node(key: Key) -> Node<'static> {
+fn node() -> Node<'static> {
     Node {
         device: 0,
-        op: op(key),
+        op: Op::Gpu,
         after: 0,
     }
 }
@@ -82,11 +75,6 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
     let map = owner.map(0x10000, 4096);
     let mappings = [&map];
     let signals = [UnsafeCell::new(0), UnsafeCell::new(0), UnsafeCell::new(0)];
-    let keys = core::array::from_fn::<_, 3, _>(|i| Key {
-        program: 30 + i as u64,
-        segment: 1,
-        bindings: 7,
-    });
     let mut devices: std::vec::Vec<_> = (0..3)
         .map(|i| {
             let mut gpu = GpuDevice::new(
@@ -97,7 +85,7 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
             gpu.prepare(
                 unsafe {
                     Submission::new(
-                        keys[i], false,
+                        false,
                         crate::memory::MemoryRegion::mapped(&map, i as u64 * 64, 32),
                         &signals[i],
                         11,
@@ -111,9 +99,9 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
         .collect();
     let mut loans = [None, None, None];
     let mut steps = [
-        Step::new(71, &[node(keys[0])], &[]).unwrap(),
-        Step::new(71, &[node(keys[1])], &[]).unwrap(),
-        Step::new(71, &[node(keys[2])], &[]).unwrap(),
+        Step::new(71, &[node()], &[]).unwrap(),
+        Step::new(71, &[node()], &[]).unwrap(),
+        Step::new(71, &[node()], &[]).unwrap(),
     ];
     pool.set_table(Table {
         independent: true,
@@ -171,7 +159,7 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
     unsafe { control.release() }.ok().unwrap();
     // With the ablation disabled, a fresh transfer really posts on the
     // original compute FIFO rather than waiting for a copy loan.
-    let mut fallback = Step::new(72, &[node(keys[0])], &[]).unwrap();
+    let mut fallback = Step::new(72, &[node()], &[]).unwrap();
     assert_eq!(
         fallback.post_ready(&mut [&mut unsafe {
             Device::new(&mut devices[0], Some(pool), &mut loans[0])
@@ -201,7 +189,7 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
         independent: true,
         preferred: Some(2),
     });
-    let mut again = Step::new(73, &[node(keys[0])], &[]).unwrap();
+    let mut again = Step::new(73, &[node()], &[]).unwrap();
     assert_eq!(
         again.post_ready(&mut [&mut unsafe {
             Device::new(&mut devices[0], Some(pool), &mut loans[0])

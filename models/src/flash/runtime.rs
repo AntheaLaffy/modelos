@@ -708,7 +708,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.borrow_copy(checkout).map_err(site(0))?;
         // The retained bank supplies its complete GPU, COPY and worker nodes.
         let mut nodes = [Node {
-            device: 0, op: Op::Gpu { program: 0, segment: 0, bindings: 0 }, after: 0,
+            device: 0, op: Op::Gpu, after: 0,
         }; MAX_COPIES + 2];
         let (filled, bound) = self.prepare_round(batch, step.id(), &mut nodes, plan.0, plan.1.unwrap())
             .inspect_err(|_| {

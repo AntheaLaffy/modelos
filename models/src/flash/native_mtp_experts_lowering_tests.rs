@@ -10,7 +10,7 @@ use crate::flash::{
 use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::{
-        entry::DriverWindows, execution::Key, launch::LocalStorage, page_tables::Mapping,
+        entry::DriverWindows, launch::LocalStorage, page_tables::Mapping,
         program::Storage,
     },
     image::{FileRange, ProgramPayload},

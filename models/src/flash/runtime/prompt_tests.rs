@@ -241,12 +241,12 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             pcie_num: 1, ..modelos_core::engine::policy::abi::Placement::NONE });
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
             TokenBudget { round: StepRound::Prefill, useful_tokens: 157, passes: &limits, batch_slots: 1 }).unwrap();
-        let mut nodes = [Node { device: 0, op: Op::Gpu { program: 0, segment: 0, bindings: 0 }, after: 0 };
+        let mut nodes = [Node { device: 0, op: Op::Gpu, after: 0 };
             MAX_COPIES + 2];
         let (count, bound) = slot.prepare_round(&prefill, 99, &mut nodes, intent,
             native.preparation().slots().reserve().unwrap()).unwrap();
         let prelude = unsafe { &*composition.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
-        assert!(matches!(nodes[0].op, Op::Gpu { .. }));
+        assert!(matches!(nodes[0].op, Op::Gpu));
         assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { plan }, .. }
             if core::ptr::eq(plan, &prelude.declared)), "the first prompt retains its reset Move");
         assert!(matches!(nodes[2], Node { device: 1,
@@ -271,7 +271,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         // layer Moves immediately after compute, without a phantom prelude.
         let mut round = slot.native.take().unwrap();
         composition.prelude_copies(|_| Ok(0)).unwrap();
-        assert_eq!(slot.prompt_body(&mut round, &mut nodes, bound.key()).unwrap(), 2 + layers);
+        assert_eq!(slot.prompt_body(&mut round, &mut nodes).unwrap(), 2 + layers);
         assert!(matches!(nodes[1], Node { device: 1,
             op: Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }, .. }));
         assert!(nodes[2..2 + layers].iter().all(|node|
@@ -468,7 +468,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
             let bound = unsafe { modelos_core::model::program::bind(installed, lease, storage, (&[patch], &[]), workers) }.unwrap();
-            let key = bound.key();
+            let program = bound.program();
             let mut round = PromptRound {
                 captured: None,
                 groups: [None; MAX_REQUESTS], answers: [0; MAX_REQUESTS], device_plan: false, operands: &[],
@@ -477,19 +477,17 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 sequence: 0, draft: None,
                 fronts: [const { None }; MAX_WINDOW],
             };
-            let mut nodes = [Node { device: 0, op: Op::Gpu {
-                program: key.program, segment: key.segment, bindings: key.bindings }, after: 0 }; 2];
+            let mut nodes = [Node { device: 0, op: Op::Gpu, after: 0 }; 2];
             composition.prelude_copies(|out| { out[0] = copies[0]; Ok(1) }).unwrap();
-            assert_eq!(slot.prompt_program(&mut round, &mut nodes, key).unwrap(), 2);
-            assert!(matches!(nodes[0].op, Op::Gpu { .. }));
+            assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap(), 2);
+            assert!(matches!(nodes[0].op, Op::Gpu));
             assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { .. }, .. }));
-            assert_eq!(bound.key(), key);
+            assert_eq!(bound.program(), program);
             composition.prelude_copies(|_| Ok(0)).unwrap();
-            assert_eq!(slot.prompt_program(&mut round, &mut nodes, key).unwrap(), 1);
-            assert!(matches!(nodes[0].op, Op::Gpu { program, segment, bindings }
-                if (program, segment, bindings) == (key.program, key.segment, key.bindings)));
+            assert_eq!(slot.prompt_program(&mut round, &mut nodes).unwrap(), 1);
+            assert!(matches!(nodes[0].op, Op::Gpu));
             slot.native = Some(round);
-            assert_eq!(bound.key(), key);
+            assert_eq!(bound.program(), program);
             slot.native = None;
             drop(bound);
             assert!(slots.reserve().is_some(), "drain returns the same slot to the owner");

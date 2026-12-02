@@ -14,18 +14,11 @@ use crate::resources::{
 use crate::memory::MemoryRegion;
 use core::cell::UnsafeCell;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Key {
-    pub program: u64,
-    pub segment: u32,
-    pub bindings: u64,
-}
 /// A completely prepared Program and its retained operand mappings.
 /// Construction is the platform/Program publisher's unsafe boundary. Actual
 /// mappings, not nominal VA ranges or cached layout constants, stay borrowed.
 pub struct Submission<'a> {
     timing: Option<Timing<'a>>,
-    key: Key,
     needs_compute: bool,
     push: MemoryRegion<&'a Mapping>,
     release: &'a UnsafeCell<u32>,
@@ -50,7 +43,6 @@ impl<'a> Submission<'a> {
     /// A timeout is not a release fence. With `needs_compute` false, commands
     /// contain no compute methods/QMDs and may run on either inherited engine role.
     pub unsafe fn new(
-        key: Key,
         needs_compute: bool,
         push: MemoryRegion<&'a Mapping>,
         release: &'a UnsafeCell<u32>,
@@ -59,7 +51,6 @@ impl<'a> Submission<'a> {
     ) -> Self {
         Self {
             timing: None,
-            key,
             needs_compute,
             push,
             release,
@@ -76,9 +67,6 @@ impl<'a> Submission<'a> {
     pub unsafe fn with_timing(mut self, timing: Timing<'a>) -> Self {
         self.timing = Some(timing);
         self
-    }
-    pub fn key(&self) -> Key {
-        self.key
     }
     /// Whether the publisher's commands require the inherited compute role.
     /// A copy-only submission can use either role; this grants no channel lease.
@@ -162,21 +150,8 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
 }
 impl Device for GpuDevice<'_, '_> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _batch: &[Work]) -> Result<Posted> {
-        let key = match *op {
-            Op::Gpu {
-                program,
-                segment,
-                bindings,
-            } => Key {
-                program,
-                segment,
-                bindings,
-            },
-            _ => return Err(Error::Invalid),
-        };
-        let submission = self.prepared.as_ref()
-            .filter(|submission| submission.key == key)
-            .ok_or(Error::Invalid)?;
+        let Op::Gpu = op else { return Err(Error::Invalid); };
+        let submission = self.prepared.as_ref().ok_or(Error::Invalid)?;
         let channel = &mut self.channel;
         // Post errors precede device visibility. Accepted tickets retire at the final release.
         let words = (submission.push.bytes() / 4) as u32;

@@ -10,7 +10,7 @@ use crate::{
     gpu::{
         self,
         channel::{Aliases, Channel, Pending},
-        execution::{Key, Submission},
+        execution::Submission,
         page_tables::Mapping,
         program::Storage,
     },
@@ -204,19 +204,14 @@ pub(crate) unsafe fn accept(
     let commands = Box::leak(Box::new([0u32; 128]));
     let signal = Box::leak(Box::new(UnsafeCell::new(0u32)));
     let command_maps = Box::leak(Box::new([command as &'static _]));
-    let key = Key {
-        program: directory.header.key,
-        segment: 0,
-        bindings: 8,
-    };
     let push = crate::memory::MemoryRegion::mapped(command, 0, 16);
-    let submission = Submission::new(key, false, push, signal, 1, command_maps);
+    let submission = Submission::new(false, push, signal, 1, command_maps);
     let mover = crate::gpu::device::mover::Mover::bind(
         channel,
         (memory::state::transfer::MappedRange::new(command, 0, 512), commands),
         (memory::state::transfer::MappedRange::new(command, 1024, 4), signal),
     );
-    let mut body = Body::joined_acceptance_fixture(parts, mover, submission, key, signal, 1);
+    let mut body = Body::joined_acceptance_fixture(parts, mover, submission, signal, 1);
     let mut resources = Resources::joined_acceptance_fixture(&mut body, model, uploaded);
     let acceptance = Acceptance::joined_fixture(&mut resources, windows, local, maps, scratch);
     Joined {

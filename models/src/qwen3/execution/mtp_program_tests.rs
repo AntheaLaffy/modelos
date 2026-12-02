@@ -160,7 +160,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let mut step = native.prepare_hybrid_program(Phase::Decode, modelos_core::step::Step::open(next_id(9001).unwrap(), batch).unwrap(), (intent, slot)).unwrap();
         let extra = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8 };
         let nodes = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).nodes).cast::<Node<'_>>(), 1) };
-        assert!(matches!(nodes[0].op, Op::Gpu { .. }));
+        assert!(matches!(nodes[0].op, Op::Gpu));
         assert_eq!(nodes.len(), 1);
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
         let copies = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).bytes).cast::<CopyOperands>(),
@@ -225,11 +225,10 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
         let bound = step.retire().ok().unwrap().unwrap();
-        assert_eq!(bound.key().bindings, requested_slot as u64);
         if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == target_rows) {
-            assert_eq!(*program,bound.key().program,"MTP shape {target_rows} was re-recorded");
+            assert_eq!(*program,bound.program(),"MTP shape {target_rows} was re-recorded");
         } else {
-            programs.push((target_rows,bound.key().program));
+            programs.push((target_rows,bound.program()));
         }
         previous_readback = Some(areas.readback.address());
         drop(bound);
@@ -290,7 +289,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
         let bound = step.retire().ok().unwrap().unwrap();
-        assert_eq!(*program_id.get_or_insert(bound.key().program), bound.key().program,
+        assert_eq!(*program_id.get_or_insert(bound.program()), bound.program(),
             "adjacent and separated fresh Request slots share the original shape");
         drop(bound);
         drop(held);
@@ -536,7 +535,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
         let bound = step.retire().ok().unwrap().unwrap();
-        result.push((bound.key().program, descriptors, push));
+        result.push((bound.program(), descriptors, push));
         drop(bound);
         drop(held);
     }

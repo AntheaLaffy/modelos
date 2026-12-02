@@ -691,15 +691,10 @@ impl<'a> Binding<'a> {
             )?;
             let submission = bound.submission(self.compiler.mappings);
             self.device.as_mut().unwrap().prepare(submission)?;
-            let key = bound.key();
             let destination = extra_cpu.add(layout.nodes).cast::<Node<'a>>();
             destination.write(Node {
                 device: 0,
-                op: Op::Gpu {
-                    program: key.program,
-                    segment: key.segment,
-                    bindings: key.bindings,
-                },
+                op: Op::Gpu,
                 after: 0,
             });
             let nodes = core::slice::from_raw_parts(destination, 1);
