@@ -592,7 +592,7 @@ pub(super) fn exercise(
                 let slot = frame_slot;
                 let shape = crate::flash::runtime::prompt::ProgramShape {
                     bank: 0, rows: 3, self_commit: true,
-                    capacity: 0, fronts: [false; crate::flash::runtime::MAX_WINDOW], draft_first: 0,
+                    capacity: 0, draft_first: 0,
                     groups: [None; crate::flash::runtime::MAX_REQUESTS],
                 };
                 let passes = [modelos_core::model::graph::PassShape { id: 2, rows: 3, segments }];

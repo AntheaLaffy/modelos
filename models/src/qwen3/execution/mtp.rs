@@ -490,6 +490,7 @@ impl<'a> Native<'a> {
         }
         let cached = preparation.cached(Geometry::Hybrid(signature.0, signature.1));
         let mut recording = if cached.is_none() {
+            slot.begin_recording();
             Some(preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)?)
         } else { None };
         let mut sequence = recording.as_mut().map(|(storage, relocations)|

@@ -34,8 +34,8 @@ pub struct SlotStorage<'a> {
 pub(super) struct SlotCell<'a> {
     storage: SlotStorage<'a>,
     held: Cell<bool>,
-    /// The installed Program whose bytes the slot holds, in CPU memory and on the
-    /// device, as its last completed Step left them; zero when none does.
+    /// The installed bytes in CPU memory and on device. Coherent storage is
+    /// current at binding; a separate upload becomes current at its Step fence.
     pub(super) bound: Cell<u64>,
 }
 
@@ -94,6 +94,11 @@ impl<'a> SlotLease<'_, 'a> {
 
     pub fn storage(&self) -> SlotStorage<'a> {
         self.slot.storage
+    }
+
+    /// Discard prior command bytes before the recorder can overwrite them.
+    pub fn begin_recording(&self) {
+        self.slot.bound.set(0);
     }
 }
 
@@ -159,6 +164,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
             Some((record.readback, areas.readback)),
         )
         .map_err(|_| Error::Invalid)?;
+    if storage.descriptor_source.is_none() { slot.slot.bound.set(record.program); }
     Ok(BoundProgram {
         record,
         slot,

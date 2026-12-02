@@ -238,6 +238,27 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             initialize_context: false,
         };
         let bound = unsafe { bind(&program, slot, storage, &[], &[]) }.unwrap();
+        let bound = if index == 0 {
+            // The native constant bank ends at 0x390, before its aligned
+            // QMD at 0x400. This padding sentinel affects no command.
+            let BoundProgram { slot, storage, .. } = bound;
+            storage.descriptor_bytes[0x3f0] = 0x91;
+            drop(slot);
+            let slot = slots.reserve().unwrap();
+            let rebound = unsafe { bind(&program, slot, storage, &[], &[]) }.unwrap();
+            assert_eq!(rebound.storage.descriptor_bytes[0x3f0], 0x91,
+                "idle coherent rebind preserves the same materialized commands");
+            // A recorder can overwrite a prefix and fail before installing.
+            // Returning that lease must force the previous Program to restore.
+            let BoundProgram { slot, storage, .. } = rebound;
+            slot.begin_recording();
+            storage.descriptor_bytes[..recording.descriptors.len()].fill(0xa5);
+            drop(slot);
+            let slot = slots.reserve().unwrap();
+            let restored = unsafe { bind(&program, slot, storage, &[], &[]) }.unwrap();
+            assert_eq!(&restored.storage.descriptor_bytes[..recording.descriptors.len()], recording.descriptors);
+            restored
+        } else { bound };
         assert_eq!(
             &bound.storage.descriptor_bytes[0x380..0x388],
             &areas.readback.address().to_le_bytes(),

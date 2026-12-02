@@ -50,3 +50,7 @@ offset and count rows; CPU consumers reuse those intervals.
 After batch planning and before Step preparation, the loaded policy publishes
 one dictionary split using that Program's PCIe and staging limits. Each Step's
 workers only read those tables; there is no compiled fallback publisher.
+
+The Program binder preserves materialized commands in coherent slots at binding.
+Recorders clear the slot record with `SlotLease::begin_recording` before lowering
+a different shape. Separate descriptor uploads become current at the Step fence.

@@ -36,7 +36,6 @@ pub(super) struct ProgramShape {
     pub(super) rows: u32,
     pub(super) self_commit: bool,
     pub(super) capacity: u32,
-    pub(super) fronts: [bool; MAX_WINDOW],
     pub(super) draft_first: u32,
     pub(super) groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
 }
@@ -347,7 +346,6 @@ impl<'a> FlashSlot<'a> {
             bank: round.bank,
             rows: round.rows,
             capacity: round.native_tail.as_ref().map_or_else(|| round.draft.as_ref().map_or(0, |draft| draft.capacity()), |tail| tail.generated),
-            fronts: core::array::from_fn(|i| round.fronts[i].is_some()),
             draft_first: round.draft.as_ref().map_or(0, |draft| draft.first),
             self_commit: round.window.is_some_and(|window| window.self_commits()),
             groups: core::array::from_fn(|i| round.banked.as_ref().and_then(|plan| {
@@ -388,6 +386,7 @@ impl<'a> FlashSlot<'a> {
         let installed = if let Some(installed) = cached {
             installed
         } else {
+            slot.begin_recording();
             let c = self.composition.ok_or(Error::State)?;
             let registry = self.registry;
             // Group operands are recording metadata; replay only supplies table data.

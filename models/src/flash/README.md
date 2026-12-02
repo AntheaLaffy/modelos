@@ -140,3 +140,7 @@ leaves that prefix untouched; bank reset and fenced restore set its recorded
 length, and successful publication appends the new inputs. Native PLE preparation
 consumes each predecessor pair once. Prompt E-9 metadata is prepared once before either
 replay or recording, and a cold recording reuses those prepared batch views.
+
+The common binder keeps coherent command bytes at binding. Recording a new
+shape clears the slot record first, including when compilation stops early;
+a separate descriptor upload still becomes current only at its Step fence.

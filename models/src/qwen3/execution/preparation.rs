@@ -67,6 +67,7 @@ impl<'a> Preparation<'a, Geometry> {
             .architecture()
             .with_facts(&facts)?
             .with_shape_classes(&shapes);
+        slot.begin_recording();
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local)?;
         let readback = slot.storage().readback;
         let mut sequence = storage.record(Some(relocations), &[]).map_err(retention_error)?;
