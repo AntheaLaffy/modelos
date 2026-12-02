@@ -22,6 +22,8 @@ publication. It allocates no second page table, cache or transport. Metadata
 capacity is explicitly caller-charged; it is not a fixed model batch size.
 Bank construction checks borrowed row geometry without scanning the declared
 addresses.
+State transfers use `CopyOperands::chunks`, emitting each Restore mirror
+immediately after its primary chunk.
 
 Models own their schema decoding and provide opaque workspace sizes to the
 snapshot API. `prefix` owns the one radix/snapshot path. `placement` holds migration policy

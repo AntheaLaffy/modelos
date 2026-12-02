@@ -73,7 +73,7 @@ struct Compiler<'a> {
     inputs: Inputs<'a>,
 }
 enum RetainedRound<'a> {
-    Target { sampled: bool, output: &'a [UnsafeCell<i64>] },
+    Target { sampled: bool },
     Mtp(&'a mut mtp::Flight<'a>),
 }
 impl<'a> Binding<'a> {
@@ -188,10 +188,7 @@ impl<'a> Binding<'a> {
             return Err(stage(10)(error));
         }
         let prepared_step = unsafe { bound.prepare_step(step, sampled.then_some(output)) };
-        self.retained = Some(RetainedRound::Target {
-            sampled,
-            output,
-        });
+        self.retained = Some(RetainedRound::Target { sampled });
         Ok(prepared_step)
     }
 

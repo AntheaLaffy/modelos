@@ -2,7 +2,7 @@
 //! Qwen implementation of the OS runtime port in caller-retained storage.
 //! The binding owns the original device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
-use super::{read_cells, stage, Binding, RetainedRound};
+use super::{stage, Binding, RetainedRound};
 use modelos_core::{
     engine::policy::{
         batch::{PassDemand, PassLimit, ReadyRequest, TokenBudget},
@@ -271,14 +271,18 @@ impl<'a> Runtime<'a> for Binding<'a> {
     }
     fn retire(&mut self, proof: os_model::program::CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         if matches!(self.retained, Some(RetainedRound::Mtp(_))) { return self.retire_mtp(proof, out); }
-        let Some(RetainedRound::Target { sampled, output }) = self.retained.as_ref() else { return Err(Error::State); };
-        let (sampled, output) = (*sampled, *output);
+        let Some(RetainedRound::Target { sampled }) = self.retained.as_ref() else { return Err(Error::State); };
         let (step_id, step_batch) = (proof.id(), proof.batch());
         let publish = proof.succeeded();
         let validation = if !publish {
             Err(Error::State)
-        } else if sampled {
-            read_cells(output, out, self.compiler.model.facts().vocab)
+        } else if *sampled {
+            out[..step_batch.len()].iter_mut().enumerate().try_for_each(|(row, token)| {
+                *token = proof.token(row)
+                    .filter(|value| *value < self.compiler.model.facts().vocab)
+                    .ok_or(Error::Engine)?;
+                Ok(())
+            })
         } else {
             out.fill(0);
             Ok(())

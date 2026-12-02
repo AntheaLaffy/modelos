@@ -136,22 +136,18 @@ impl<'a> CopyPlan<'a> {
         let mut next = 0;
         for r in self.regions {
             let mirror = self.direction == Direction::Restore && r.mirror != 0;
-            let mut offset = 0;
-            while offset < r.bytes {
-                let bytes = (r.bytes - offset).min(COPY_CHUNK_BYTES) as u32;
-                let frame = self.snapshot.address() + r.offset + offset;
-                let (source, destination) = match self.direction {
-                    Direction::Save => (r.address + offset, frame),
-                    Direction::Restore => (frame, r.address + offset),
-                };
-                let copy = CopyOperands { source, destination, bytes };
+            let frame = self.snapshot.address() + r.offset;
+            let (source, destination) = match self.direction {
+                Direction::Save => (r.address, frame),
+                Direction::Restore => (frame, r.address),
+            };
+            for copy in CopyOperands::chunks(source, destination, r.bytes, COPY_CHUNK_BYTES) {
                 copies[next] = copy;
                 next += 1;
                 if mirror {
-                    copies[next] = CopyOperands { destination: r.mirror + offset, ..copy };
+                    copies[next] = CopyOperands { destination: r.mirror + (copy.destination - r.address), ..copy };
                     next += 1;
                 }
-                offset += bytes as u64;
             }
         }
         next
