@@ -107,14 +107,6 @@ impl super::FlashSlot<'_> {
         }
         Ok(())
     }
-    /// An untracked writer leaves no bank's cells known.
-    pub(super) fn forget_history(&self) {
-        if let Some(frame) = self.native_execution {
-            for bank in 0..frame.layout().banks {
-                frame.history().stage(bank, &[]);
-            }
-        }
-    }
     /// The bank a Store copy of this Work uses: for a SAVE, its own bank at
     /// its committed Version; for a RESTORE, a bank no other Request holds
     /// whose cells begin with the saved tokens.

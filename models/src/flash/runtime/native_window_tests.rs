@@ -204,7 +204,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 <= window.ple_arena().address() + window.ple_arena().bytes()
                         );
                         let ple_inputs =
-                            unsafe { window.inputs().prepare_ple(&model, [33, 22]) }.unwrap();
+                            unsafe { window.inputs().prepare_ple_with(&model, core::iter::repeat([33, 22]).take(rows as usize)) }.unwrap();
                         assert_eq!(ple_inputs.ple_rows.len(), rows as usize * 16);
                         let places = window.places(&Base, Stage::Head);
                         let source = places.live(1, V::PLE_INPUT).unwrap();

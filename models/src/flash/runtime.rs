@@ -1021,16 +1021,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             return Err(Error::State);
         }
         let single = self.single_request(batch);
-        if self.composed_for(batch, self.planned, single).map_err(site(1))? {
-            return self.prepare_prompt(batch, serial, nodes).map_err(site(2));
-        }
-        if let Some(plan) = self.native_window_plan(batch, single).map_err(site(3))? {
-            return self.prepare_native_plan(plan, batch, serial, nodes).map_err(site(4));
-        }
-        if let Some(plan) = self.native_batch_plan(batch, single).map_err(site(5))? {
-            return self.prepare_native_batch(plan, batch, serial, nodes).map_err(site(6));
-        }
-        Err(Error::Capacity)
+        self.prepare_round(batch, serial, nodes, single).map_err(site(1))
     }
     fn round_open(&self) -> bool {
         self.native.is_some()

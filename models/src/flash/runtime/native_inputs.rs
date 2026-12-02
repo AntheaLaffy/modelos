@@ -293,31 +293,14 @@ impl<'a> NativeInputFrame<'a> {
         );
         Ok(PositionRows::after_upload(words, self.buffer(arch::window_input::STEPS)?))
     }
-    /// Prepare the original lookup rows from these tokens and the two
-    /// preceding Request tokens, oldest first (-1 when absent).
-    ///
+    /// Prepare Strata's per-slot predecessors, oldest first, for each active
+    /// row. A Request boundary never inherits the preceding Request's tokens.
+    /// Each pair includes earlier proposal rows from that same Request.
     /// # Safety
     /// Exclusive owner after earlier row/source/Program readers drain. Retain
     /// the frame and these immutable row IDs through the existing Filler source
     /// Op's actual completion and every consuming Program's drainage. Only the
     /// row IDs are written; the returned float destination is not ready data.
-    pub unsafe fn prepare_ple(
-        &self,
-        model: &Model<'_>,
-        previous: [i32; 2],
-    ) -> Result<NativePleInputs<'a>> {
-        let history = self.tokens().iter().scan(previous, |previous, &token| {
-            let row = *previous;
-            *previous = [previous[1], token as i32];
-            Some(row)
-        });
-        self.prepare_ple_with(model, history)
-    }
-    /// `previous` is Strata's per-slot predecessors, oldest first, for each
-    /// active row. A Request boundary never inherits the preceding Request's
-    /// tokens. Each pair includes earlier proposal rows from that same Request.
-    /// # Safety
-    /// Same exclusive source/Program retention contract as prepare_ple.
     pub unsafe fn prepare_ple_with(
         &self,
         model: &Model<'_>,

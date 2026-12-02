@@ -74,13 +74,19 @@ pub(in crate::flash::runtime) fn exercise(
         .unwrap();
     slot.reserve(works[0], &[11, 12, 13, 14], 3).unwrap();
     slot.reserve(works[1], &[21, 22], 3).unwrap();
-    let plan = slot.native_row_plan(&works).unwrap().unwrap();
+    let plan = slot.native_row_plan(&works, false).unwrap().unwrap();
     assert_eq!((plan.count, plan.rows), (2, 3));
     assert_eq!(&plan.tokens[..3], &[11, 12, 21]);
     assert_eq!(&plan.positions[..3], &[0, 1, 0]);
     assert_eq!(&plan.previous[..3], &[[-1, -1], [-1, 11], [-1, -1]]);
     assert_eq!(plan.groups[0].unwrap().bank, 0);
     assert_eq!(plan.groups[1].unwrap().bank, 1);
+    // Solo windows and slots write the same token/position/history records.
+    let solo = slot.native_row_plan(&works[..1], true).unwrap().unwrap();
+    assert_eq!((solo.count, solo.rows, solo.drafts, solo.lookup), (1, 2, 0, None));
+    assert_eq!(&solo.tokens[..2], &plan.tokens[..2]);
+    assert_eq!(&solo.positions[..2], &plan.positions[..2]);
+    assert_eq!(&solo.previous[..2], &plan.previous[..2]);
     assert!(slot
         .requests
         .iter()
@@ -163,6 +169,30 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(frame.history().tokens(0), &[11, 12]);
     assert_eq!(frame.history().tokens(1), &[21]);
 
+    // Lookup drafts are extra target rows in a solo window; the same request
+    // in a slots round consumes just its next input. Neither plan publishes it.
+    let request = slot.requests[0].as_mut().unwrap();
+    let (count, token) = (request.count, request.prompt[2]);
+    request.count = 2;
+    request.prompt[2] = 105;
+    let next = [Work { position: 2, count: 1, ..works[0] }];
+    slot.lookup = Some(Lookup {
+        request: 0, at: 2, tokens: [201, 0, 0, 0, 0, 0, 0, 0], count: 1, matched: 3,
+    });
+    let solo = slot.native_row_plan(&next, true).unwrap().unwrap();
+    assert_eq!((solo.rows, solo.drafts, solo.lookup), (2, 0, Some(3)));
+    assert_eq!(&solo.tokens[..2], &[105, 201]);
+    assert_eq!(&solo.positions[..2], &[2, 3]);
+    assert_eq!(&solo.previous[..2], &[[11, 12], [12, 105]]);
+    let slots = slot.native_row_plan(&next, false).unwrap().unwrap();
+    assert_eq!((slots.rows, slots.drafts, slots.lookup), (1, 0, None));
+    assert_eq!(slots.tokens[0], 105);
+    assert_eq!(frame.version(0).unwrap().position, 2);
+    let request = slot.requests[0].as_mut().unwrap();
+    assert_eq!(request.frontier, 2);
+    (request.count, request.prompt[2]) = (count, token);
+    slot.lookup = None;
+
     // A held sibling needs no physical row. Release/reuse after planning may
     // drop its answer, while the old bank must still publish consumed inputs.
     let mixed = [
@@ -172,7 +202,7 @@ pub(in crate::flash::runtime) fn exercise(
             ..works[1]
         },
     ];
-    let plan = slot.native_row_plan(&mixed).unwrap().unwrap();
+    let plan = slot.native_row_plan(&mixed, false).unwrap().unwrap();
     assert_eq!((plan.count, plan.rows), (1, 1));
     assert_eq!(plan.groups[0].unwrap().bank, 1);
     assert_eq!(plan.groups[0].unwrap().index, 1);

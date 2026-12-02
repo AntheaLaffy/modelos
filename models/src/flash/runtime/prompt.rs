@@ -10,7 +10,6 @@ use crate::flash::{
     program::{flag_of, locate},
     vocabulary::{ExpertOp, GroupPlan, Part},
     walk::MAX_LAYERS,
-    walk::prompt::GROUP,
 };
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
 use modelos_core::{
@@ -185,12 +184,10 @@ impl<'a> FlashSlot<'a> {
             || self.composition.is_none()
             || self.resident.is_none()
             || self.cpu.is_none()
+            || self.filler.is_none()
         {
             return Ok(false);
         }
-        let Some(filler) = self.filler else {
-            return Ok(false);
-        };
         let work = batch[0];
         let r = self.requests[self.slot(work)?]
             .as_ref()
@@ -209,29 +206,44 @@ impl<'a> FlashSlot<'a> {
             && work.count <= self.composition.unwrap().layout().rows
             && r.frontier as usize + (work.count as usize) < r.count)
     }
-    pub(super) fn prepare_prompt(
+    /// Prepare row data for the Instance's retained Programs. Prompt, window
+    /// and slots differ in their input tables, not in round ownership.
+    pub(super) fn prepare_round(
         &mut self,
         batch: &'a [Work],
         serial: u64,
         nodes: &mut [Node<'static>],
+        single: bool,
     ) -> Result<usize> {
-        let work = *batch.first().ok_or(Error::Invalid)?;
+        let prompt = self.composed_for(batch, self.planned, single)?;
+        let solo = single && self.planned != modelos_core::engine::policy::StepRound::Slots;
+        let plan = if prompt {
+            None
+        } else {
+            Some(self.native_row_plan(batch, solo)?.ok_or(Error::Capacity)?)
+        };
+        let started = now_ns();
+        let work = plan.as_ref().map_or(batch[0], |p| p.first().work);
         let request = self.slot(work)?;
-        let r = self.requests[request].as_ref().ok_or(Error::State)?;
-        let reset = r.bank.is_none();
-        let bank = r.bank.unwrap_or(0);
-        let owned = self.native_execution.is_some_and(|frame| {
-            reset
-                || frame
-                    .saved_for(bank as u32)
-                    .map(|s| s.version)
-                    .or_else(|| frame.version(bank as u32))
-                    .is_some_and(|v| v.position == u64::from(work.position))
-        });
+        let retained = self.requests[request].as_ref().ok_or(Error::State)?;
+        let reset = retained.bank.is_none();
+        let bank = plan
+            .as_ref()
+            .map_or(retained.bank.unwrap_or(0), |p| p.first().bank);
+        let frame = self.native_execution.ok_or(Error::State)?;
+        let owned = !prompt
+            || reset
+            || frame
+                .saved_for(bank as u32)
+                .map(|saved| saved.version)
+                .or_else(|| frame.version(bank as u32))
+                .is_some_and(|v| v.position == u64::from(work.position));
         if !owned {
-            self.native_untracked()?;
+            frame.untracked()?;
+            for bank in 0..frame.layout().banks {
+                frame.history().stage(bank, &[]);
+            }
         }
-        let r = self.requests[request].as_ref().ok_or(Error::State)?;
         let c = self.composition.ok_or(Error::State)?;
         let operands = unsafe {
             c.retain_mappings(
@@ -239,38 +251,101 @@ impl<'a> FlashSlot<'a> {
                 self.pool_mappings.map_or(&[], |maps| maps.get()),
             )
         }?;
-        let inputs = unsafe {
-            c.prompt_inputs(
-                self.model(),
-                &r.prompt[..r.count],
-                work.position,
-                work.count,
-            )
-        }?;
-        if owned {
+        if let Some(plan) = plan.as_ref() {
+            for group in plan.groups[..plan.count].iter().flatten() {
+                self.history_inputs(group.request, group.bank, group.work.position)?;
+            }
+        } else if owned {
             self.history_inputs(request, bank, work.position)?;
         }
+        let inputs = if prompt {
+            Some(unsafe {
+                c.prompt_inputs(
+                    self.model(),
+                    &retained.prompt[..retained.count],
+                    work.position,
+                    work.count,
+                )
+            }?)
+        } else {
+            None
+        };
+        let window = plan
+            .as_ref()
+            .map(|plan| unsafe {
+                frame.window_rows(
+                    self.model(),
+                    &plan.tokens[..plan.rows as usize],
+                    &plan.positions[..plan.rows as usize],
+                    solo && plan.rows == 1,
+                )
+            })
+            .transpose()?;
+        let (rows, ple) = if let Some(window) = window.as_ref() {
+            let plan = plan.as_ref().unwrap();
+            let inputs = unsafe {
+                window.inputs().prepare_ple_with(
+                    self.model(),
+                    plan.previous[..plan.rows as usize].iter().copied(),
+                )
+            }?;
+            (plan.rows, (inputs.ple_rows, inputs.ple_output))
+        } else {
+            let inputs = inputs.as_ref().unwrap();
+            (work.count, (inputs.ple_rows, inputs.ple_output))
+        };
+        let native_tail = if solo && !prompt {
+            Some(window::NativeTail {
+                frame: unsafe { frame.mtp(self.model(), Work { count: 1, ..work }) }?,
+                input: None,
+                drafts: plan.as_ref().unwrap().drafts,
+                keep: 0,
+                caught: 0,
+                generated: 0,
+                known: (work.position as usize) < retained.count,
+                lookup: plan.as_ref().unwrap().lookup,
+                started,
+            })
+        } else {
+            None
+        };
         let mut copies = [(0, 0, 0); MAX_COPIES];
         let copied = if reset && !owned {
-            self.round_copies(None, &[0], &mut copies)?
+            self.round_copies(None, &[bank], &mut copies)?
         } else {
             0
         };
-        self.filler.ok_or(Error::State)?.open_round(false, false, true);
-        let ple = (inputs.ple_rows, inputs.ple_output);
+        if modelos_core::log::trace::ON && window.is_some() {
+            modelos_core::log::trace::positions(
+                b"TRACE_STEP serial=",
+                &[
+                    (b"", serial),
+                    (b" position=", u64::from(work.position)),
+                    (b" rows=", u64::from(rows)),
+                    (b" bank=", bank as u64),
+                    (b" reset=", u64::from(reset)),
+                ],
+            );
+            unsafe { modelos_core::log::trace::step_objects(serial, operands) };
+        }
+        let filler = self.filler.ok_or(Error::State)?;
+        let decode = plan
+            .as_ref()
+            .is_some_and(|p| p.groups[..p.count].iter().flatten().any(|g| !g.known));
+        filler.open_round(solo && !prompt, decode, prompt);
         self.serial = serial;
-        let round = PromptRound {
+        let mut r = PromptRound {
             batch,
-            banked: None,
+            banked: plan.filter(|_| !solo),
             device_plan: false,
             operands,
             request,
             bank,
-            rows: work.count,
+            rows,
             position: work.position,
-            inputs: Some(inputs),
-            window: None,
-            native_tail: None,
+            inputs,
+            window,
+            native_tail,
             owned,
             reset,
             copies,
@@ -283,19 +358,8 @@ impl<'a> FlashSlot<'a> {
             mtp_end: 0,
             draft: None,
         };
-        self.begin_round(round, ple, nodes)
-    }
-    /// Start the round's PLE rows and its first stage: the bank's state for
-    /// an owned round, else its body. The walk (or the prompt worker) waits
-    /// for the rows at layer 0, before its release lets layer 1 read them.
-    fn begin_round(
-        &mut self,
-        mut r: PromptRound<'a>,
-        (rows, out): (&[u32], *mut f32),
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        let filler = self.filler.ok_or(Error::State)?;
-        unsafe { filler.start_prompt_inputs(rows, out) }?;
+        // The worker drives PLE reads; layer 0 waits before it releases layer 1.
+        unsafe { filler.start_prompt_inputs(ple.0, ple.1) }?;
         let stage = if r.owned {
             self.native_begin_state(&mut r, nodes)
         } else if r.window.is_some() {
@@ -309,6 +373,9 @@ impl<'a> FlashSlot<'a> {
         match stage {
             Ok(stage) => {
                 self.native = Some(r);
+                if solo && !prompt {
+                    self.lookup = None;
+                }
                 Ok(stage.nodes)
             }
             Err(error) => {
@@ -318,6 +385,7 @@ impl<'a> FlashSlot<'a> {
             }
         }
     }
+
     /// The chunk's next MTP Program: at most `MTP_ROWS` rows, whole groups,
     /// in Strata's group order; Done once every needed group has run.
     fn prompt_mtp(

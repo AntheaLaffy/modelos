@@ -531,31 +531,10 @@ impl<'a> NativeExecutionFrame<'a> {
             span.bytes as usize,
         )
     }
+    /// Original per-row positions for a batch of retained Request banks.
     /// # Safety
     /// Prior window consumers drained; retain these actual Objects/mappings
     /// through body, Commit, MTP and cancellation. No state is initialized here.
-    pub(crate) unsafe fn window(
-        &self,
-        model: &Model<'_>,
-        tokens: &[u32],
-        position: u32,
-        self_commit: bool,
-    ) -> Result<NativeWindowFrame<'a>> {
-        NativeWindowFrame::initialize(
-            self.layout.window,
-            model,
-            tokens,
-            position,
-            self_commit,
-            self.cpu(self.layout.window_host),
-            range(self.host, self.layout.window_host)?,
-            range(self.workspace, self.layout.window_device)?,
-        )
-    }
-    /// Original per-row positions for a batch of retained Request banks.
-    /// # Safety
-    /// Same drained-user and retained-Object contract as window. Row/bank
-    /// selection and eventual Version publication remain with the Step owner.
     pub(crate) unsafe fn window_rows(
         &self,
         model: &Model<'_>,

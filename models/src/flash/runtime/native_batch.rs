@@ -26,6 +26,8 @@ pub(in crate::flash::runtime) struct NativeBatch {
     pub(super) answers: [u32; MAX_REQUESTS],
     pub(super) cursor: usize,
     pub(super) front: u32,
+    pub(super) drafts: u32,
+    pub(super) lookup: Option<usize>,
 }
 impl NativeBatch {
     pub(super) fn first(&self) -> Group {
@@ -40,23 +42,18 @@ impl NativeBatch {
     }
 }
 impl<'a> FlashSlot<'a> {
-    pub(in crate::flash::runtime) fn native_batch_plan(
+    /// Plan one shared native row table for a window or a slots round.
+    pub(in crate::flash::runtime) fn native_row_plan(
         &self,
         batch: &[Work],
-        single: bool,
+        solo: bool,
     ) -> Result<Option<NativeBatch>> {
-        if single && self.planned != modelos_core::engine::policy::StepRound::Slots
-            || batch.is_empty() || batch.len() > MAX_REQUESTS {
+        if batch.is_empty()
+            || batch.len() > MAX_REQUESTS
+            || !solo && self.model().native_state().is_none()
+        {
             return Ok(None);
         }
-        if self.model().native_state().is_none() {
-            return Ok(None);
-        }
-        self.native_row_plan(batch)
-    }
-    // Planning reads retained inputs only; execution readiness is checked by
-    // native_batch_plan before the ordinary controller enters this path.
-    fn native_row_plan(&self, batch: &[Work]) -> Result<Option<NativeBatch>> {
         let frame = self.native_execution.ok_or(Error::State)?;
         let mut plan = NativeBatch {
             groups: [None; MAX_REQUESTS],
@@ -68,6 +65,14 @@ impl<'a> FlashSlot<'a> {
             answers: [0; MAX_REQUESTS],
             cursor: 0,
             front: 0,
+            drafts: 0,
+            lookup: None,
+        };
+        let capacity = frame.layout().window.capacity.min(MAX_WINDOW as u32);
+        let capacity = if solo {
+            capacity.min(self.model().live().max_tokens)
+        } else {
+            capacity
         };
         let mut used = [false; MAX_REQUESTS];
         for r in self.requests.iter().flatten() {
@@ -87,8 +92,7 @@ impl<'a> FlashSlot<'a> {
                 plan.answers[index] = *r.prompt.get(needed as usize).ok_or(Error::State)?;
                 continue;
             }
-            let rows = if known { work.count } else { 1 };
-            let end = work.position.checked_add(rows).ok_or(Error::Capacity)?;
+            let mut rows = if known { work.count } else { 1 };
             let bank = if let Some(bank) = r.bank {
                 bank
             } else {
@@ -97,10 +101,55 @@ impl<'a> FlashSlot<'a> {
                     .position(|&v| !v)
                     .ok_or(Error::Capacity)?
             };
+            if solo {
+                if self.state_bank(bank).is_none() || work.position != r.frontier || work.count == 0
+                {
+                    return Ok(None);
+                }
+                let version = frame
+                    .saved_for(bank as u32)
+                    .map(|saved| saved.version)
+                    .or_else(|| frame.version(bank as u32));
+                if r.bank.is_some()
+                    && version.is_none_or(|v| v.position != u64::from(work.position))
+                    || r.bank.is_none() && work.position != 0
+                {
+                    return Ok(None);
+                }
+            }
+            let lookup = if solo
+                && !known
+                && u64::from(work.position) + 2 * MAX_WINDOW as u64
+                    <= self.model().image().description().context
+            {
+                let drafts = self.model().live().draft.max_drafts as usize;
+                if drafts >= capacity as usize
+                    || drafts > frame.layout().mtp.map_or(0, |mtp| mtp.outputs) as usize
+                {
+                    return Err(Error::Invalid);
+                }
+                plan.drafts = drafts as u32;
+                if r.draft_count == drafts && r.drafts_at == work.position {
+                    rows += drafts as u32;
+                }
+                self.lookup.filter(|l| {
+                    l.request == request && l.at == work.position && l.count < capacity as usize
+                })
+            } else {
+                None
+            };
+            if let Some(lookup) = lookup {
+                rows = 1 + lookup.count as u32;
+                plan.lookup = Some(lookup.matched);
+            }
+            let end = work.position.checked_add(rows).ok_or(Error::Capacity)?;
+            if solo && known && end as usize > r.count {
+                return Ok(None);
+            }
             used[bank] = true;
             let first = plan.rows;
             plan.rows = plan.rows.checked_add(rows).ok_or(Error::Capacity)?;
-            if plan.rows > frame.layout().window.capacity.min(MAX_WINDOW as u32) {
+            if plan.rows > capacity {
                 return Err(Error::Capacity);
             }
             let mut previous = core::array::from_fn(|i| {
@@ -110,10 +159,13 @@ impl<'a> FlashSlot<'a> {
             });
             for j in 0..rows {
                 let row = (first + j) as usize;
-                let token = *r
-                    .prompt
-                    .get((work.position + j) as usize)
-                    .ok_or(Error::Capacity)?;
+                let token = if solo && !known && j != 0 {
+                    lookup.map_or(r.drafts[j as usize - 1], |l| l.tokens[j as usize - 1])
+                } else {
+                    *r.prompt
+                        .get((work.position + j) as usize)
+                        .ok_or(Error::Capacity)?
+                };
                 plan.tokens[row] = token;
                 plan.positions[row] = work.position + j;
                 plan.previous[row] = previous;
@@ -138,35 +190,7 @@ impl<'a> FlashSlot<'a> {
         }
         Ok((plan.count != 0).then_some(plan))
     }
-    pub(in crate::flash::runtime) fn prepare_native_batch(
-        &mut self,
-        plan: NativeBatch,
-        batch: &'a [Work],
-        serial: u64,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        for g in plan.groups[..plan.count].iter().flatten() {
-            self.history_inputs(g.request, g.bank, g.work.position)?;
-        }
-        let frame = self.native_execution.ok_or(Error::State)?;
-        let window = unsafe {
-            frame.window_rows(
-                self.model(),
-                &plan.tokens[..plan.rows as usize],
-                &plan.positions[..plan.rows as usize],
-                false,
-            )
-        }?;
-        let count = unsafe {
-            self.prepare_native_body_grouped(window, batch, serial, nodes, true, Some(plan))
-        }?;
-        self.filler.ok_or(Error::State)?.open_round(
-            false,
-            plan.groups[..plan.count].iter().flatten().any(|g| !g.known),
-            false,
-        );
-        Ok(count)
-    }
+
     pub(super) fn native_batch_saved(
         &mut self,
         r: &mut PromptRound<'a>,
