@@ -37,9 +37,9 @@ impl<'a> FlashSlot<'a> {
             return self.native_save(r, nodes);
         }
         // CPU in-place reset is deferred until the old recovery completed too.
-        self.native_execution
-            .ok_or(Error::State)?
-            .resetting(r.bank as u32);
+        let frame = self.native_execution.ok_or(Error::State)?;
+        frame.history().truncate(r.bank as u32, 0);
+        unsafe { frame.version_record(r.bank as u32).write(Version::default()) };
         r.reset_at = 0;
         self.native_reset(r, nodes)
     }
@@ -265,7 +265,6 @@ impl FlashSlot<'_> {
                 request.drafts_at = end as u32;
             }
             frame.release_saved(group.bank as u32);
-            frame.published(group.bank as u32);
             // Recovery releases its bank before the public Version is traced.
             if trace::ON {
                 if let Some(version) = frame.version(group.bank as u32) {

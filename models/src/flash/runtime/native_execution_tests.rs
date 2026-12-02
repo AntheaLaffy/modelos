@@ -80,6 +80,7 @@ with patch.object(flash_image,'directory',configured):
         let mut arguments=unsafe { NativeExecutionArguments::initialize(layout,&model,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
         let (_,frame)=arguments.finish(graph,full(&device)).unwrap();
+        assert!(frame.version(0).is_none() && frame.version(1).is_none());
         let mut slot=super::super::FlashSlot::device_less(Some(&model));
         slot.native_execution = Some(&frame);
     slot.sequences = core::array::from_fn(|index| {
@@ -126,7 +127,6 @@ with patch.object(flash_image,'directory',configured):
         let inputs:Vec<_>=slot.prompt(work(1)).unwrap()[..16384].iter().map(|&t|t as i32).collect();
         let commit=modelos_core::memory::state::Commit {version:record,tokens:inputs.as_ptr(),keep:16384,position:0};
         unsafe { modelos_core::memory::state::commit_batch(&commit,1) };
-        slot.native_execution.unwrap().published(0);
         let request=slot.requests[0].as_mut().unwrap();
         request.bank=Some(0);
         let expected=slot.consumed(work(1)).unwrap().to_vec();
@@ -182,7 +182,6 @@ with patch.object(flash_image,'directory',configured):
         let first=unsafe { native.version_record(0).read() };
         let second_record=unsafe { native.version_record(1) };
         assert_eq!(unsafe { modelos_core::memory::state::initialize(second_record) },0);
-        native.published(1);
         let second=unsafe { second_record.read() };
         native.history().append(0,&expected);
         native.history().append(0,&[45,46]);
@@ -199,7 +198,8 @@ with patch.object(flash_image,'directory',configured):
         assert!(unsafe { native.restore_version_after_fence(2) }.is_err());
         unsafe { second_record.write(Version::default()); }
         unsafe { native.restore_version_after_fence(1) }.unwrap();
-        assert_eq!(native.version(1),Some(second));
+        assert_eq!(unsafe { second_record.read() }, second);
+        assert!(native.version(1).is_none(), "restoring an empty bank publishes no prefix");
         assert!(native.history().tokens(1).is_empty());
         assert!(native.saved().is_none());
         banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);

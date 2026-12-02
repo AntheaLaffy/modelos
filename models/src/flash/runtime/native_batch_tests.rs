@@ -115,14 +115,15 @@ pub(in crate::flash::runtime) fn exercise(
         .flatten()
         .all(|r| r.bank.is_none() && slot.request_version(r).position == 0));
     let frame = slot.native_execution.unwrap();
-    frame.resetting(0);
-    frame.resetting(1);
+    frame.history().truncate(0, 0);
+    frame.history().truncate(1, 0);
     let window =
         unsafe { frame.window_rows(model, &plan.tokens[..3], &plan.positions[..3], false) }
             .unwrap();
     for bank in 0..2 {
         let record = unsafe { frame.version_record(bank) };
         assert_eq!(unsafe { state::initialize(record) }, 0);
+        assert!(frame.version(bank).is_none(), "empty initialization is not publication");
         frame.remember(bank, unsafe { record.read() });
     }
     let first = frame.saved_for(0).unwrap().version;
@@ -396,7 +397,6 @@ pub(in crate::flash::runtime) fn exercise(
             let request = slot.requests[0].as_mut().unwrap();
             let commit = state::Commit { version: record, tokens: request.prompt.as_ptr().cast(), keep: 1, position: 0 };
             unsafe { state::commit_batch(&commit, 1) };
-            frame.published(0);
             request.bank = Some(0);
             request.prompt[1] = 17;
             frame.history().append(0, &[11]);
@@ -440,6 +440,16 @@ pub(in crate::flash::runtime) fn exercise(
         assert_eq!(slot.committed_output(batch[0]), Ok(None));
         frame.release_saved(0);
         assert_eq!(slot.committed_output(batch[0]), Ok(Some(expected)));
+        let mut reset = slot.native.take().unwrap();
+        reset.reset = true;
+        let sibling = frame.version(1);
+        // Reset invalidates the old Version before its first physical COPY.
+        // No composition/device is installed in this owner-only fixture.
+        assert_eq!(slot.native_bank_state(&mut reset, &mut nodes), Err(Error::State));
+        assert!(frame.version(0).is_none());
+        assert!(frame.history().tokens(0).is_empty());
+        assert_eq!(frame.version(1), sibling);
+        assert_eq!(slot.committed_output(batch[0]), Ok(None));
         slot.native = None;
         slot.release(batch[0]).unwrap();
     }

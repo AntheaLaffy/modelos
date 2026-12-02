@@ -212,7 +212,6 @@ fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut 
             },
         )
     };
-    frame.published(0);
     let mut slot = FlashSlot::device_less(Some(model));
     slot.native_execution = Some(&frame);
     test(&mut slot);

@@ -363,7 +363,6 @@ impl<'a> NativeExecutionArguments<'a> {
                 workspace,
                 history: self.history,
                 saved: Cell::new([None; MAX_REQUESTS]),
-                published: Cell::new([false; MAX_REQUESTS]),
             },
         ))
     }
@@ -377,7 +376,6 @@ pub struct NativeExecutionFrame<'a> {
     workspace: MappedRange<'a>,
     history: History<'a>,
     saved: Cell<[Option<SavedBank>; MAX_REQUESTS]>,
-    published: Cell<[bool; MAX_REQUESTS]>,
 }
 impl Drop for NativeExecutionFrame<'_> {
     fn drop(&mut self) {
@@ -539,28 +537,14 @@ impl<'a> NativeExecutionFrame<'a> {
         self.release_saved(bank);
         Ok(())
     }
-    pub(super) fn published(&self, bank: u32) {
-        let mut banks = self.published.get();
-        banks[bank as usize] = true;
-        self.published.set(banks);
-    }
-    pub(super) fn resetting(&self, bank: u32) {
-        self.history.truncate(bank, 0);
-        let mut banks = self.published.get();
-        banks[bank as usize] = false;
-        self.published.set(banks);
-    }
-    /// Only a completed native publication can expose this bank's lineage.
     /// A retained recovery frame masks its bank until actual restoration.
+    /// Empty initialization is ready for Commit but has no published prefix.
     pub(crate) fn version(&self, bank: u32) -> Option<Version> {
-        if bank >= self.layout.banks
-            || !self.published.get()[bank as usize]
-            || self.saved_for(bank).is_some()
-        {
+        if bank >= self.layout.banks || self.saved_for(bank).is_some() {
             return None;
         }
-        let version = unsafe { self.version_record(bank).read() };
-        version.checkpoint().ok()
+        let version = unsafe { self.version_record(bank).read() }.checkpoint().ok()?;
+        (version.position != 0).then_some(version)
     }
     unsafe fn cpu(&self, span: Span) -> &'a mut [u8] {
         core::slice::from_raw_parts_mut(
