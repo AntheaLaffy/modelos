@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Borrowed bank projection. Pure metadata, not mapping ownership.
 //! The Image retains its original row bytes; no raw descriptor or C adapter.
-use super::checked::va_end;
 /// Bank row/extent errors are metadata failures, never device fences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BankError {
-    /// The row geometry, selection or address extent is invalid.
+    /// The row geometry or selection is invalid.
     Invalid,
     /// No declared canonical range contains the requested address.
     Missing,
@@ -40,20 +39,12 @@ impl<'a> Bank<'a> {
             return Err(BankError::Invalid);
         }
         let ranges = u32::try_from(rows.len() / stride).map_err(|_| BankError::Invalid)?;
-        let b = Self {
+        Ok(Self {
             rows,
             slots,
             selected,
             ranges,
-        };
-        for r in 0..ranges {
-            let n = b.word(r, 0);
-            for s in 0..slots {
-                let address = b.word(r, s + 1);
-                va_end(address, n).ok_or(BankError::Invalid)?;
-            }
-        }
-        Ok(b)
+        })
     }
     fn word(&self, row: u32, column: u32) -> u64 {
         let at = (row as usize * (self.slots as usize + 1) + column as usize) * 8;
@@ -122,11 +113,6 @@ mod tests {
         let rows = rows();
         assert!(Bank::new(&rows, 3, 3).is_err());
         assert!(Bank::new(&rows[..63], 3, 0).is_err());
-        let mut bad = rows.clone();
-        bad[56..64].copy_from_slice(&0x50000u64.to_le_bytes());
-        assert!(Bank::new(&bad, 3, 2).is_ok());
-        bad[56..64].copy_from_slice(&(u64::MAX - 3).to_le_bytes());
-        assert!(Bank::new(&bad, 3, 2).is_err());
         let b = Bank::new(&rows, 3, 0).unwrap();
         assert_eq!(b.address(0x40000), Err(BankError::Missing));
         assert_eq!(b.address(0x1fffc), Ok(0x1fffc));

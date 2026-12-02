@@ -59,7 +59,7 @@ impl<'a> FlashSlot<'a> {
         let workers = unsafe { &*context.cast::<crate::activation::FlashContext<'a>>() };
         let residency = Box::leak((0..model.experts().layers() * model.experts().experts())
             .map(|_| UnsafeCell::new(-1)).collect::<std::vec::Vec<_>>().into_boxed_slice());
-        let resident = unsafe { ResidentSources::after_activation(model, residency, &[], 0, &[]) };
+        let resident = unsafe { ResidentSources::after_activation(model, residency, &[], 0) };
         Self {
             composition,
             native_execution,

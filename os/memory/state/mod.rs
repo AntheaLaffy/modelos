@@ -3,7 +3,6 @@
 //! The runtime assembles this module once; GPU transfers consume its interface.
 pub mod abi;
 mod banks;
-mod checked;
 mod commit;
 pub mod layout;
 pub mod prefix;

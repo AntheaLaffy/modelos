@@ -173,10 +173,7 @@ impl<'a> PromptBody<'a> {
                 streamed += 1;
                 address
             } else {
-                (*self.resident)
-                    .blob(layer, expert)?
-                    .ok_or(Error::Invalid)?
-                    .address()
+                (*self.resident).blob(layer, expert)?.ok_or(Error::Invalid)?
             };
             let first = tables.offsets[expert as usize];
             for start in (first..first + tables.counts[expert as usize]).step_by(GROUP_ENTRIES) {

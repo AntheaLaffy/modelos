@@ -177,16 +177,7 @@ impl Model<'_> {
         let regions = regions
             .get_mut(..count as usize)
             .ok_or(gpu::Error::Bounds)?;
-        for region in regions.iter_mut() {
-            region.address = bank
-                .range(region.address, region.bytes).map_err(|_| gpu::Error::Invalid)?
-                .address();
-            if region.mirror != 0 {
-                region.mirror = bank
-                    .range(region.mirror, region.bytes).map_err(|_| gpu::Error::Invalid)?
-                    .address();
-            }
-        }
+        bank.project(regions).map_err(|_| gpu::Error::Invalid)?;
         Ok(regions)
     }
 }

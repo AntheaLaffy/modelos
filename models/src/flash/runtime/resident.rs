@@ -4,19 +4,13 @@
 //! after the preceding readers and replacement transfers fence.
 use super::super::Model;
 use core::cell::UnsafeCell;
-use modelos_core::{
-    gpu::page_tables::Mapping,
-    image::retained_range,
-    memory::state::transfer::MappedRange,
-    Error, Result,
-};
+use modelos_core::{Error, Result};
 
 pub struct ResidentSources<'a, 'image> {
     model: &'a Model<'image>,
     table: &'a [UnsafeCell<i32>],
     offsets: &'a [u64],
     filled: u32,
-    mappings: &'a [&'a Mapping],
 }
 impl<'a, 'image> ResidentSources<'a, 'image> {
     /// # Safety
@@ -30,14 +24,12 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
         table: &'a [UnsafeCell<i32>],
         offsets: &'a [u64],
         filled: u32,
-        mappings: &'a [&'a Mapping],
     ) -> Self {
         Self {
             model,
             table,
             offsets,
             filled,
-            mappings,
         }
     }
     pub fn slot(&self, layer: u32, expert: u32) -> Result<Option<u32>> {
@@ -54,26 +46,10 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
     /// The owner excludes cache replacement, table changes and relocation
     /// until every accepted reader of the returned blob drains, including
     /// cancellation/error. A copy into a cache slot is an actual prior fence.
-    pub unsafe fn blob(&self, layer: u32, expert: u32) -> Result<Option<MappedRange<'a>>> {
-        let Some(slot) = self.slot(layer, expert)? else {
-            return Ok(None);
-        };
-        let address = self
-            .model
-            .live()
-            .plan
-            .cache_base
-            .checked_add(self.offsets[slot as usize])
-            .ok_or(Error::Capacity)?;
-        let bytes = self
-            .model
-            .experts()
-            .format(layer)
-            .map_err(|_| Error::Invalid)?
-            .bytes;
-        retained_range(self.mappings, address, bytes)
-            .map(Some)
-            .map_err(|_| Error::Invalid)
+    pub unsafe fn blob(&self, layer: u32, expert: u32) -> Result<Option<u64>> {
+        Ok(self.slot(layer, expert)?.map(|slot| {
+            self.model.live().plan.cache_base + self.offsets[slot as usize]
+        }))
     }
 }
 

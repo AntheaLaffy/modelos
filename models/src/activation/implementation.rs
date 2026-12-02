@@ -630,7 +630,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 table,
                 &(&*self.cache_offsets.get())[..self.cache_named.get() as usize],
                 self.cache_filled.get(),
-                mappings,
             );
             Ok((composition, resident, native))
         })();
