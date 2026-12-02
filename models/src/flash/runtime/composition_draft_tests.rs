@@ -134,7 +134,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     // The real Image tensor records resolve against retained
                     // mappings; the fixture executes no tensor arithmetic.
                     // Rebinding row data needs no tensor discovery on replay.
-                    let copies = unsafe { draft.prepare(batch) }.unwrap();
+                    let copies = unsafe { draft.prepare(batch) };
                     let prepared = draft.record(batch, &model, &mappings).unwrap();
                     assert_eq!(prepared.rows, rows);
                     let slot = layout.host(HostBuffer::MtpBatch);
@@ -218,7 +218,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                         core::ptr::write_bytes(c.host_pointer(HostBuffer::MtpRows).add(record_offset), 0x7f, expected.len() * 4);
                         core::ptr::write_bytes(cpu.add(bounds_at), 0x7f, 16);
                     }
-                    assert_eq!(unsafe { draft.prepare(batch) }.unwrap(), copies);
+                    assert_eq!(unsafe { draft.prepare(batch) }, copies);
                     assert_eq!(unsafe { core::slice::from_raw_parts(
                         c.host_pointer(HostBuffer::MtpRows).add(record_offset).cast::<i32>(), expected.len(),
                     ) }, expected);
@@ -247,7 +247,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 assert_eq!(draft.facts, shifted.facts);
                 let front = arch::draft_graph(&model, options, false, &draft.facts).unwrap();
                 for ((before, before_copies), batch) in retained.iter().zip(shifted.batches.clone()) {
-                    let after_copies = unsafe { shifted.prepare(batch) }.unwrap();
+                    let after_copies = unsafe { shifted.prepare(batch) };
                     let after = shifted.record(batch, &model, &mappings).unwrap();
                     assert_eq!(before.rows, after.rows);
                     assert_eq!(before.segments, after.segments);

@@ -167,7 +167,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 model.prompt().weights().draft_options().unwrap(), Some((65, 4))) }.unwrap().unwrap();
             let draft_shape = (draft.capacity, draft.rows);
             let expected: std::vec::Vec<_> = draft.batches.clone()
-                .flat_map(|batch| unsafe { draft.prepare(batch) }.unwrap()).collect();
+                .flat_map(|batch| unsafe { draft.prepare(batch) }).collect();
             unsafe { core::slice::from_raw_parts_mut(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(),
                 composition.layout().capacity.div_ceil(64) as usize * 2)

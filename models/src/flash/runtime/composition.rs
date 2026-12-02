@@ -482,8 +482,7 @@ impl<'a> Composition<'a> {
                 self.host_pointer(HostBuffer::MtpRecords).cast::<i32>(),
                 records,
             );
-            write_mtp_records(mtp, &sequence[position as usize + 1..=end], position, heads)
-                .map_err(|_| Error::Invalid)?;
+            write_mtp_records(mtp, &sequence[position as usize + 1..=end], position, heads);
         }
         let ple_rows = core::slice::from_raw_parts_mut(
             self.host_pointer(HostBuffer::PleRows).cast::<u32>(),

@@ -406,7 +406,7 @@ impl<'a> FlashSlot<'a> {
         let mut copy_count = 0;
         if let Some(draft) = &round.draft {
             for batch in draft.batches.clone() {
-                copies[copy_count..copy_count + 2].copy_from_slice(&unsafe { draft.prepare(batch) }?);
+                copies[copy_count..copy_count + 2].copy_from_slice(&unsafe { draft.prepare(batch) });
                 copy_count += 2;
                 if cached.is_none() { batches.push(draft.record(batch, self.model, round.operands)?); }
             }

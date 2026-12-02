@@ -178,7 +178,7 @@ impl<'a> NativeMtpFrame<'a> {
         cpu: &'a [UnsafeCell<u8>],
         host: MappedRange<'a>,
         device: MappedRange<'a>,
-    ) -> Result<Self> {
+    ) -> Self {
         for span in [&mut layout.records, &mut layout.bounds] {
             span.offset += u64::from(row) * span.bytes;
         }
@@ -191,17 +191,16 @@ impl<'a> NativeMtpFrame<'a> {
     /// # Safety
     /// Prior frame readers drained. Retain the same charged CPU/host/device
     /// aliases through the next Program, including cancellation and recovery.
-    pub unsafe fn advance(self, work: Work) -> Result<Self> {
+    pub unsafe fn advance(self, work: Work) -> Self {
         let layout = self.layout;
         let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
         let records = core::slice::from_raw_parts_mut(
             base.add(layout.records.offset as usize).cast::<i32>(), layout.records.bytes as usize / 4,
         );
-        V::write_mtp_records(records, &[work.token], work.position, layout.heads)
-            .map_err(|_| Error::Invalid)?;
+        V::write_mtp_records(records, &[work.token], work.position, layout.heads);
         base.add(layout.bounds.offset as usize).cast::<[i32; 4]>()
             .write([0, 1, 0, layout.streams as i32]);
-        Ok(self)
+        self
     }
 
     /// Build one fixed graph. The head writes row zero of its bound output;
@@ -273,8 +272,7 @@ impl<'a> NativeMtpFrame<'a> {
             span.bytes as usize / 4,
         );
         for (row, record) in cells.chunks_exact_mut(self.layout.heads as usize + 5).enumerate() {
-            V::write_mtp_records(record, &[0], position + row as u32, self.layout.heads)
-                .map_err(|_| Error::Invalid)?;
+            V::write_mtp_records(record, &[0], position + row as u32, self.layout.heads);
         }
         self.host.sub(span.offset, span.bytes).map_err(Error::from)
     }

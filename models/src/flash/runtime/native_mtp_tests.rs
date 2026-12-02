@@ -95,8 +95,7 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                         full(&host),
                         full(&device),
                     )
-                }
-                .unwrap();
+                };
                 let input_row = |frame: &NativeMtpFrame<'_>| unsafe {
                     let address = frame.records().unwrap().address();
                     let record = cpu.add((address - host.virtual_address()) as usize).cast::<u32>();
@@ -115,7 +114,7 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                         l, selected, row, 0,
                         core::slice::from_raw_parts(cpu.cast(), l.host.size()),
                         full(&host), full(&device),
-                    ) }.unwrap();
+                    ) };
                     fronts.push((front, selected));
                 }
                 for (front, selected) in &fronts {
@@ -248,8 +247,7 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                                 ..work
                             },
                         )
-                    }
-                    .unwrap();
+                    };
                     assert_eq!(input_row(&next), [work.token, position + 1]);
                     assert_eq!(unsafe { next.output(0) }.unwrap().0, 0xdeadbeef);
                     assert_eq!(unsafe { next.output(0) }.unwrap().1.to_bits(), 0x3f400000);

@@ -145,7 +145,7 @@ impl<'a> DraftRound<'a> {
     /// from every other batch in this chunk. Previous Step readers drained;
     /// the model, mappings and row data stay retained through the whole Step.
     /// The Program orders consecutive batches' shared GPU scratch use.
-    pub unsafe fn prepare(&self, batch: mtp::Batch) -> Result<[CopyOperands; 2]> {
+    pub unsafe fn prepare(&self, batch: mtp::Batch) -> [CopyOperands; 2] {
         let rows = batch.rows as i32;
         let streams = (batch.rows * self.hc) as i32;
         let tokens = core::slice::from_raw_parts(self.token_cpu.add(batch.first as usize).cast::<u32>(), batch.rows as usize);
@@ -153,7 +153,7 @@ impl<'a> DraftRound<'a> {
         vocabulary::write_mtp_records(
             core::slice::from_raw_parts_mut(self.records_cpu.cast::<u8>().add(record_offset as usize).cast(), batch.rows as usize * (self.heads as usize + 5)),
             tokens, batch.position, self.heads,
-        ).map_err(|_| Error::Invalid)?;
+        );
         let index = ((batch.first - self.first) / self.capacity) as usize;
         let bounds_cpu = self.bounds_cpu.add(index * 4);
         core::slice::from_raw_parts_mut(bounds_cpu, 4).copy_from_slice(&[0, rows, 0, streams]);
@@ -161,9 +161,9 @@ impl<'a> DraftRound<'a> {
             (self.tokens.address() + u64::from(batch.first) * 4, u64::from(batch.rows) * 4),
             (self.residual.address() + u64::from(batch.first) * self.row_bytes, u64::from(batch.rows) * self.row_bytes),
         ];
-        Ok(core::array::from_fn(|i| CopyOperands {
+        core::array::from_fn(|i| CopyOperands {
             source: sources[i].0, destination: self.destinations[i], bytes: sources[i].1 as u32,
-        }))
+        })
     }
     /// Borrow recording ports; replay only updates row records and COPY inputs.
     pub(in crate::flash::runtime) fn record<'image>(

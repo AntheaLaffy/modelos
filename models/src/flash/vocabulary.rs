@@ -120,28 +120,17 @@ pub struct JoinPolicy<'a> {
 /// Stage the original MtpDrafter::prefill E-4 records, without deriving the
 /// next token from this cell's token. The caller supplies each known next
 /// token (the final cell may be deferred until the decode window answers).
+/// The owner supplies admitted tokens, positions and heads, and exactly
+/// `(heads + 5) * next_tokens.len()` output cells.
 pub fn write_mtp_records(
     out: &mut [i32],
     next_tokens: &[u32],
     position: u32,
     heads: u32,
-) -> gpu::Result<()> {
-    let rows = u32::try_from(next_tokens.len()).map_err(|_| gpu::Error::Bounds)?;
-    let end = position.checked_add(rows).ok_or(gpu::Error::Bounds)?;
-    let count = (heads as usize)
-        .checked_add(5)
-        .and_then(|n| n.checked_mul(next_tokens.len()))
-        .ok_or(gpu::Error::Bounds)?;
-    if heads == 0
-        || rows == 0
-        || end > i32::MAX as u32
-        || out.len() != count
-        || next_tokens.iter().any(|&t| t > i32::MAX as u32)
-    {
-        return Err(gpu::Error::Invalid);
-    }
-    let (tokens, rest) = out.split_at_mut(rows as usize);
-    let (steps, positions) = rest.split_at_mut(rows as usize * 4);
+) {
+    let rows = next_tokens.len();
+    let (tokens, rest) = out.split_at_mut(rows);
+    let (steps, positions) = rest.split_at_mut(rows * 4);
     for (i, &token) in next_tokens.iter().enumerate() {
         let cell = position + i as u32;
         tokens[i] = token as i32;
@@ -153,7 +142,6 @@ pub fn write_mtp_records(
         ]);
         positions[i * heads as usize..(i + 1) * heads as usize].fill(cell as i32);
     }
-    Ok(())
 }
 
 /// One graph's share of a recorded Program: its `layers`, the stages of

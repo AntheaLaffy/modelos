@@ -167,6 +167,8 @@ subsequent Steps update only the prelude and captured dependency tail.
 Recording parts use one bank-group slice, including a single bank at row zero, and carry shape and
 operand views; runtime Work stays with the owner. E-9 and native
 MTP stage only kernel row records, without a second retained Work copy.
+Record staging uses admitted tokens, selected batches and parsed head counts
+directly; the native and E-9 writers do not repeat admission checks.
 The prelude flag starts at zero. Programs without prelude copies acquire zero;
 nonempty preludes acquire one after their COPY Move completes.
 

@@ -557,7 +557,7 @@ impl<'a> NativeExecutionFrame<'a> {
         self.layout
             .mtp
             .map(|layout| {
-                NativeMtpFrame::bind(
+                Ok(NativeMtpFrame::bind(
                     layout,
                     work,
                     row,
@@ -570,7 +570,7 @@ impl<'a> NativeExecutionFrame<'a> {
                     ),
                     self.host.sub(self.layout.mtp_host.offset, self.layout.mtp_host.bytes)?,
                     self.workspace.sub(self.layout.mtp_device.offset, self.layout.mtp_device.bytes)?,
-                )
+                ))
             })
             .transpose()
     }

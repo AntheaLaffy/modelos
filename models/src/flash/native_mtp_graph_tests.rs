@@ -500,8 +500,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
                     MappedRange::new(&mtp_device, 0, mtp_device.bytes()),
                 )
-            }
-            .unwrap();
+            };
             let input = NativeMtpInput {
                 residual: MappedRange::new(&inputs, 204 << 10, 10240 * 4),
                 token: MappedRange::new(&inputs, 200 << 10, 4),
@@ -598,14 +597,14 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 );
                 assert!(unsafe { support::submission(&program.1, program.0, &maps) }.is_ok());
                 storage = program.1;
-                let advanced = unsafe { mtp.advance(Work { position: 30, ..work }) }.unwrap();
+                let advanced = unsafe { mtp.advance(Work { position: 30, ..work }) };
                 let replay = record_mtp(
                     &model, &advanced, input, &bank, registry, &mut Some(storage), &maps, complete, None,
                 ).unwrap();
                 assert_eq!((&replay.1.descriptor_bytes[..replay.0.bytes]), if complete { &full_descriptors } else { &front_descriptors });
                 assert_eq!((&replay.1.push_words[..replay.0.words]), if complete { &full_push } else { &front_push });
                 storage = replay.1;
-                mtp = unsafe { advanced.advance(work) }.unwrap();
+                mtp = unsafe { advanced.advance(work) };
             }
             // Only retained operand mappings outlive this local recording view.
             let program = {
@@ -636,7 +635,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
                     MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
                     MappedRange::new(&mtp_device, 0, mtp_device.bytes()),
-                ) }.unwrap();
+                ) };
                 let source = if output == 0 { input } else { bound.chain_input().unwrap() };
                 chain.push((bound, source, complete));
             }
@@ -664,7 +663,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
                     MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
                     MappedRange::new(&mtp_device, 0, mtp_device.bytes()),
-                ) }.unwrap();
+                ) };
             }
             assert_eq!((&combined.1.descriptor_bytes[..combined.0.bytes]), recorded);
             assert_eq!((&combined.1.push_words[..combined.0.words]), commands);
@@ -714,7 +713,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             Work { position: position + row, ..work }, row, 0,
                             core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
                             MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
-                            MappedRange::new(&mtp_device, 0, mtp_device.bytes())) }.unwrap();
+                            MappedRange::new(&mtp_device, 0, mtp_device.bytes())) };
                         let residual = NativeMtpInput::from_target(&window, row).unwrap().1.residual;
                         let input = frame.seed_input(residual).unwrap();
                         seeds[row as usize] = Some((input.token, None));
@@ -726,7 +725,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             Work { position: position + draft, ..work }, rows + draft, draft,
                             core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
                             MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
-                            MappedRange::new(&mtp_device, 0, mtp_device.bytes())) }.unwrap());
+                            MappedRange::new(&mtp_device, 0, mtp_device.bytes())) });
                     }
                     unsafe { window.prepare_acceptance(None, seeds); window.prepare_tail(&drafts) }.unwrap();
                     let views: Vec<_> = fronts.iter().map(|(frame, input)| frame.places(&model, &maps, *input).unwrap()).collect();
@@ -793,8 +792,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         ..work
                     },
                 )
-            }
-            .unwrap();
+            };
             assert_eq!(input_row(&mtp, cpu, &mtp_host)[1], work.position + 1);
             assert_eq!(
                 (0..original.stages())
@@ -803,7 +801,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 stages,
                 "advance must not rewrite any retained pass graph"
             );
-            let mut mtp = unsafe { mtp.advance(work) }.unwrap();
+            let mut mtp = unsafe { mtp.advance(work) };
             assert_eq!(
                 (0..mtp.graph().stages())
                     .map(|index| mtp.graph().stage(index).unwrap())
@@ -823,8 +821,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
                     MappedRange::new(&mtp_device, 0, mtp_device.bytes()),
                 )
-            }
-            .unwrap();
+            };
             assert_eq!(input_row(&rebound, cpu, &mtp_host)[0], 11);
             assert_eq!(
                 (0..original.stages())
