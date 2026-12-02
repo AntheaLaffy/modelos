@@ -969,16 +969,6 @@ impl<'a> Space<'a> {
     pub fn reserve_object(&mut self, id: ObjectId, alignment: u64) -> memory::Result<Reservation> {
         self.reserve_object_view(id, alignment, None)
     }
-    /// Reserve an actual subrange, with the same physical/PTE topology logic.
-    pub fn reserve_part(
-        &mut self,
-        id: ObjectId,
-        offset: u64,
-        bytes: u64,
-        alignment: u64,
-    ) -> memory::Result<Reservation> {
-        self.reserve_object_view(id, alignment, Some((offset, bytes)))
-    }
     /// Reserve one VA range for these Objects in order, each where the one
     /// before it ends (`reserve_run`), as one Reservation each: a KV built
     /// from several extents maps as one contiguous range.
@@ -1013,7 +1003,9 @@ impl<'a> Space<'a> {
         }
         Ok(())
     }
-    fn reserve_object_view(
+    /// As `reserve_object`, for the subrange `(offset, bytes)` of the Object
+    /// when `view` names one.
+    pub fn reserve_object_view(
         &mut self,
         id: ObjectId,
         alignment: u64,

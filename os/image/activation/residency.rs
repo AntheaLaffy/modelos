@@ -145,7 +145,7 @@ impl Residency {
             // picks: its launches address it there. A staging part has none.
             let align = part.alignment();
             let reserved = if part.va == 0 {
-                space.reserve_part(part.object, part.offset, part.bytes, align)
+                space.reserve_object_view(part.object, align, Some((part.offset, part.bytes)))
             } else {
                 space.reserve_at(
                     memory::Range {
