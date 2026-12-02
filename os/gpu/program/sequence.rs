@@ -432,12 +432,12 @@ impl<'a> Sequence<'a> {
     }
     /// Import an Image capture into the same retained Program as composition.
     /// Original descriptors run in capture rank order; declared worker waits
-    /// use the Program's ports. The caller binds model outputs/Commit before
-    /// a launch and may edit this private QMD, never the Image's bytes.
+    /// use the Program's ports. The caller records outputs at the Image's
+    /// declared patch point, before its consumer or after the captured tail.
     pub fn import_captured(
         &mut self,
         template: crate::image::GraphTemplate<'_>,
-        mut before: impl FnMut(&mut Self, &mut [u32; 96]) -> Result<()>,
+        mut patch: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<()> {
         self.append(|sequence| {
             // Index the rank table and worker waits once, before recording.
@@ -457,9 +457,9 @@ impl<'a> Sequence<'a> {
             }
             for &(q, _) in &indices {
                 let Some(q) = q else { continue };
-                let mut words = template.qmd(q).map_err(|_| Error::Invalid)?.words;
+                if q == template.patch_before() { patch(sequence)?; }
+                let words = template.qmd(q).map_err(|_| Error::Invalid)?.words;
                 if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 { continue; }
-                before(sequence, &mut words)?;
                 if let Some(wait) = indices[q as usize].1 {
                     let flag = sequence.workers.iter().copied().find(|flag|
                         flag.range().address() == wait.flag && flag.value() == wait.value)
@@ -469,6 +469,7 @@ impl<'a> Sequence<'a> {
                     sequence.captured(&words)?;
                 }
             }
+            if template.patch_before() == template.qmds() { patch(sequence)?; }
             Ok(())
         })
     }
@@ -1250,7 +1251,7 @@ struct Invocation {
 
     // A real Image directory fixture: three QMD records, their rank table,
     // and an optional worker dependency. The production parser admits it.
-    fn capture_image(wait: bool) -> std::vec::Vec<u8> {
+    fn capture_image(wait: bool, patch_before: u32) -> std::vec::Vec<u8> {
         let mut data = std::vec![0; 1376];
         let mut put = |at: usize, words: &[u32]| {
             for (raw, word) in data[at..].chunks_exact_mut(4).zip(words) {
@@ -1258,7 +1259,7 @@ struct Invocation {
             }
         };
         put(0, &[1, 88, 16, 1]);
-        put(88, &[crate::image::TEMPLATE_WINDOW, 1, 0, 0, 152, 3,
+        put(88, &[crate::image::TEMPLATE_WINDOW, 1, 0, patch_before, 152, 3,
             0, 0, 0, 0, 0, 1344, u32::from(wait), 1328, 0, 0]);
         for index in 0..3 {
             let mut qmd = [0; 96];
@@ -1277,33 +1278,55 @@ struct Invocation {
     }
 
     #[test]
-    fn captured_templates_import_private_words_in_rank_order_and_poison_failures() {
+    fn captured_templates_insert_declared_patch_in_rank_order_and_poison_failures() {
         let op = op();
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
-        let data = capture_image(false);
+        let data = capture_image(false, 0);
         let template = crate::image::Graphs::parse(&data, 0).unwrap().get(0).unwrap();
         let original = template.qmd(2).unwrap().words;
         let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false);
-        let mut order = std::vec::Vec::new();
-        sequence.import_captured(template, |_, words| {
-            order.push(words[32]);
-            words[42] = 0x456;
+        let mut patches = 0;
+        sequence.import_captured(template, |sequence| {
+            patches += 1;
+            sequence.copy(0x1000, 0x2000, 4, None)?;
             Ok(())
         }).unwrap();
         let done = sequence.finish().unwrap();
-        assert_eq!(order, [2, 0]);
-        assert_eq!((done.kernels, done.roots), (2, 1));
+        assert_eq!(patches, 1);
+        assert_eq!((done.kernels, done.roots, done.copies), (2, 2, 1));
         assert_eq!(done.first_root, 0x500000000);
-        assert_eq!(read_qmd(&stage.0[..384])[42], 0x456);
+        assert_eq!(read_qmd(&stage.0[..384])[32], 2);
+        assert_eq!(read_qmd(&stage.0[..384])[42], original[42]);
         assert_eq!(read_qmd(&stage.0[512..896])[32], 0);
         assert_eq!(template.qmd(2).unwrap().words, original);
         let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false);
-        assert_eq!(sequence.import_captured(template, |_, _| Err(Error::Unsupported)),
+        assert_eq!(sequence.import_captured(template, |_| Err(Error::Unsupported)),
             Err(Error::Unsupported));
         assert_eq!(sequence.finish(), Err(Error::Invalid));
+    }
+
+    #[test]
+    fn a_capture_tail_patch_runs_once_after_its_original_kernels() {
+        let op = op();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0; 128];
+        let data = capture_image(false, 3);
+        let template = crate::image::Graphs::parse(&data, 0).unwrap().get(0).unwrap();
+        let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
+            &op.windows, &op.local, op.release_address, 91, false);
+        let mut patches = 0;
+        sequence.import_captured(template, |sequence| {
+            patches += 1;
+            sequence.copy(0x1000, 0x2000, 4, None)?;
+            Ok(())
+        }).unwrap();
+        let done = sequence.finish().unwrap();
+        assert_eq!((patches, done.kernels, done.roots, done.copies), (1, 2, 1, 1));
+        assert_eq!(read_qmd(&stage.0[..384])[32], 2);
+        assert_eq!(read_qmd(&stage.0[512..896])[32], 0);
     }
 
     #[test]
@@ -1317,13 +1340,13 @@ struct Invocation {
         let mapping = owner.map(0x600001000, 4096);
         let flag = unsafe { CoherentFlag::after_prepare(MappedRange::new(&mapping, 0, 4), 7) };
         let workers = [&flag];
-        let data = capture_image(true);
+        let data = capture_image(true, u32::MAX);
         let template = crate::image::Graphs::parse(&data, 0).unwrap().get(0).unwrap();
         let original = template.qmd(0).unwrap().words;
         let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
             &op.windows, &op.local, op.release_address, 91, false)
             .with_relocations(&mut sites, &workers);
-        sequence.import_captured(template, |_, _| Ok(())).unwrap();
+        sequence.import_captured(template, |_| panic!("No insertion declared")).unwrap();
         let compiled = sequence.finish_template().unwrap();
         assert_eq!(compiled.recording.kernels, 1);
         assert_eq!(&read_qmd(compiled.descriptors)[32..62], &original[32..62]);

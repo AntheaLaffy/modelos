@@ -76,6 +76,7 @@ def prepare(config, header, programs=None, state=None):
         unique.setdefault((KINDS.index(t['kind']), t['rows']), t)
     templates = sorted(unique.values(), key=lambda t: (KINDS.index(t['kind']), t['rows']))
     appends = mtp_appends(state, templates)
+    original = None
     try:
         with payload.open('rb') as source, temporary.open('w') as out:
 
@@ -157,8 +158,25 @@ def prepare(config, header, programs=None, state=None):
                     if 'Cyclic' not in str(error):
                         raise
                     ranks, rank_order = list(range(count)), 'capture'
+                patch_before = 0xffffffff
+                if t['kind'] == 'window':
+                    if t['rows'] == 1:
+                        patch_before = count
+                    else:
+                        if original is None:
+                            from kernels.capture.offload.prefill_state import OriginalPrograms
+                            profile_source = json.loads(Path(state).read_text())['source']
+                            original = OriginalPrograms(profile_source['executable'], profile_source['qmds'],
+                                                        profile_source['banks'], profile_source['controls'])
+                        # The original named Commit kernels consume the inserted
+                        # acceptance record. Select their first dependency, not a
+                        # pointer-shaped word in an opaque constant bank.
+                        patch_before = min((call['qmd'] for call in original.invocations(t['source'])
+                            if any(f'{len(n)}{n}' in call['name'] for n in
+                                ('gdn_conv_commit_layers_kernel', 'gdn_step_commit_layers_kernel',
+                                 'append_layers', 'copy_indexed_kernel'))), key=ranks.__getitem__)
                 graph_sources.append(dict(kind=KINDS.index(t['kind']), rows=t['rows'],
-                    qmd_offset=t['qmd_offset'], qmds=count,
+                    qmd_offset=t['qmd_offset'], qmds=count, patch_before=patch_before,
                     counters=[(address, 0, counter_sizes[address], 0) for address in order],
                     fences=[(0, fences[address]['value'], fences[address]['width'], 0) for address in order],
                     fence_of=[order.index(p['fence']) for p in publications],

@@ -29,6 +29,20 @@ class StagingPolicy(unittest.TestCase):
             root = ROOT.unpack_from(footer)
             self.assertEqual(GRAPH_HEADER.unpack_from(footer, root[15])[3], expected)
 
+    def test_capture_patch_point_is_an_explicit_template_field(self):
+        from kernels.capture.image.flash_descriptor import _graphs, GRAPH_HEADER, GRAPH
+        with tempfile.TemporaryDirectory() as temporary:
+            path=Path(temporary)/'opaque.bin';path.write_bytes(bytes(392))
+            template=dict(kind=0,rows=1,qmd_offset=0,qmds=1,counters=[],fences=[],
+                          fence_of=[],waits=[],ranks=[0],publications=[],patch_before=1)
+            source=dict(payload=str(path),payload_bytes=392,
+                        context=dict.fromkeys(CONTEXT_FIELDS,0),templates=[template])
+            for point in (0,1,0xffffffff):
+                template['patch_before']=point
+                blob=_graphs(source,0,None,None,392)
+                table=GRAPH_HEADER.unpack_from(blob)[1]
+                self.assertEqual(GRAPH.unpack_from(blob,table)[3],point)
+
     def test_publication_keeps_flash_staging_and_accepts_explicit_release(self):
         from kernels.capture.image.flash_descriptor import ROOT, DATA_SOURCE, DATA_BANK
         for keep in (None, False, True):

@@ -23,49 +23,9 @@ impl Model<'_> {
                 modelos_core::image::retained_range(operands, role.va, source.bytes())
                     .map_err(|_| gpu::Error::Invalid)?, sequence)?;
         }
-        // The original multi-row Commit consumes this named Live port. Its
-        // prefix leaves the raw residual at MtpDrafter::window_R_ (field 15),
-        // distinct from the drafter's input allocation (field 16).
-        let mut committed = window.self_commits();
-        sequence.import_captured(template, |sequence, words| {
-            if !committed {
-                let cb0 = (u64::from(words[42]) | (u64::from(words[43] & 0x7ffff) << 32)) << 6;
-                let bytes = u64::from(words[43] >> 19) << 4;
-                let constants = (|| -> gpu::Result<&[u8]> {
-                    let controls = self.image().controls();
-                    for index in 0..controls.maps() {
-                        let alias = controls.alias(index).map_err(|_| gpu::Error::Invalid)?;
-                        let bank = controls.bank(alias.bank).map_err(|_| gpu::Error::Invalid)?;
-                        if cb0 < alias.va || cb0 - alias.va >= bank.bytes { continue; }
-                        let offset = cb0 - alias.va;
-                        for index in bank.first..bank.first + bank.count {
-                            let span = controls.initialization(index).map_err(|_| gpu::Error::Invalid)?;
-                            if let modelos_core::image::Initialization::Payload(source) = span.source {
-                                if offset >= span.offset && offset - span.offset <= span.bytes
-                                    && bytes <= span.bytes - (offset - span.offset) {
-                                    return self.image().data(source + offset - span.offset, bytes)
-                                        .map_err(|_| gpu::Error::Bounds);
-                                }
-                            }
-                        }
-                    }
-                    Err(gpu::Error::Missing)
-                })()?;
-                if constants.chunks_exact(8).any(|v| {
-                    let v = u64::from_le_bytes(v.try_into().unwrap());
-                    v >= roles.commit.va && v < roles.commit.va + roles.commit.bytes
-                }) {
-                    window.captured_outputs(self, registry, operands, sequence)?;
-                    committed = true;
-                }
-            }
-            Ok(())
+        sequence.import_captured(template, |sequence| {
+            window.captured_outputs(self, registry, operands, sequence)
         })?;
-        if window.self_commits() {
-            window.captured_outputs(self, registry, operands, sequence)?;
-        } else if !committed {
-            return Err(gpu::Error::Missing);
-        }
         Ok(())
     }
 }

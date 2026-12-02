@@ -156,7 +156,9 @@ Step and Join. Captured head IDs enter the existing readback and GPU acceptance;
 the declared window residual feeds native MTP, and the GPU-selected Commit
 record feeds the original captured suffix in that same Program.
 The captured adapter passes the parsed template to `Sequence::import_captured`;
-the shared recorder owns rank ordering and worker waits. Flash retains only
+the Image declares the output/Commit insertion QMD (or the tail for a single
+row), and the shared recorder owns rank ordering and worker waits. The producer
+names the original Commit kernels; runtime constants are never scanned. Flash retains only
 its input/output and Commit binding, without a private QMD replay loop.
 Captured Live records use v6 with a named drafter input (empty when absent)
 and an append list (empty without captured appends). Native declarations use v7;

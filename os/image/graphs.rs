@@ -20,7 +20,7 @@ struct Wire {
     kind: u32,
     rows: u32,
     counters: u32,
-    reserved: u32,
+    patch_before: u32,
     qmds: u32,
     qmd_count: u32,
     pushes: u32,
@@ -218,6 +218,8 @@ impl<'a> Template<'a> {
     pub fn rows(&self) -> u32 {
         self.wire.rows
     }
+    /// QMD consuming the inserted outputs, qmds() for the tail, or MAX for none.
+    pub fn patch_before(&self) -> u32 { self.wire.patch_before }
     pub fn qmds(&self) -> u32 {
         self.wire.qmd_count
     }
@@ -323,7 +325,7 @@ mod tests {
                 kind: PREFILL,
                 rows: 1,
                 counters: 1,
-                reserved: 0,
+                patch_before: 1,
                 qmds: QMD as u32,
                 qmd_count: 1,
                 pushes: PUSH as u32,
@@ -410,6 +412,7 @@ mod tests {
         assert_eq!(g.context().unwrap().local_bytes, 4096);
         let t = g.get(0).unwrap();
         assert_eq!(t.kind(), PREFILL);
+        assert_eq!(t.patch_before(), t.qmds());
         assert_eq!(
             (t.qmds(), t.pushes(), t.waits()),
             (1, 1, 1)

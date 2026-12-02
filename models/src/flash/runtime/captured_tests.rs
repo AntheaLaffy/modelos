@@ -23,6 +23,31 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
             "/local-nvme/model-disks/item9-flash-agent-8k-20261123/flash-parts.raw").unwrap();
         let origin = catalogue::attach(&mut data);
         let graphs = u32::from_le_bytes(data[origin+80..origin+84].try_into().unwrap()) as usize;
+        // Regenerate only the new declaration from the retained capture recipe;
+        // archived QMDs, controls and raw receipts remain untouched.
+        let declarations = std::process::Command::new("python3")
+            .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())
+            .arg("-c").arg(r#"
+import json,struct,sys,tempfile
+from pathlib import Path
+from kernels.capture.image.program_templates import prepare
+recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']
+with tempfile.TemporaryDirectory() as d:
+ source=prepare(recipe['offload_graphs'],Path(d)/'graphs.h',programs=recipe['offload_programs'],state=recipe['offload_data']['prefill_state'])['source']
+ for t in source['templates']:
+  sys.stdout.buffer.write(struct.pack('<3I',t['kind'],t['rows'],t['patch_before']))
+"#).output().unwrap();
+        assert!(declarations.status.success(), "{}", std::string::String::from_utf8_lossy(&declarations.stderr));
+        let table = u32::from_le_bytes(data[origin+graphs+4..origin+graphs+8].try_into().unwrap()) as usize;
+        let count = u32::from_le_bytes(data[origin+graphs..origin+graphs+4].try_into().unwrap()) as usize;
+        for entry in declarations.stdout.chunks_exact(12) {
+            for index in 0..count {
+                let at = origin + table + index * 64;
+                if data[at..at+8] == entry[..8] {
+                    data[at+12..at+16].copy_from_slice(&entry[8..]);
+                }
+            }
+        }
         let parsed = Model::parse(&data).unwrap();
         assert!(!parsed.image().graphs.captured());
         drop(parsed);
@@ -109,6 +134,7 @@ fn captured_windows_share_native_inputs_outputs_reset_and_command_slot() {
             key.dimensions[0] = rows as u64;
             key.dimensions[1] = u64::from(index);
             let template = model.image().graphs.get(index).unwrap();
+            assert_eq!(template.patch_before(), if rows == 1 { template.qmds() } else { template.qmds() - 4 });
             let workers = unsafe { frame.program_workers(0, (0..template.waits()).map(|i| {
                 let wait = template.wait(i).unwrap();
                 Ok(gpu::program::CoherentFlag::after_prepare(

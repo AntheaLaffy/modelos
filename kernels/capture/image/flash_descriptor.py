@@ -112,7 +112,7 @@ def _graphs(source, at, controls, initialization, payload_bytes):
                 GRAPH_PUSH.pack_into(blob,push_at-at+n*GRAPH_PUSH.size,
                                      data_at,0,tail['va'],len(commands),tail['expected'])
             GRAPH.pack_into(blob,templates_at-at+index*GRAPH.size,
-                t['kind'],t['rows'],len(t['counters']),0,qmd_at,t['qmds'],push_at,len(publications),
+                t['kind'],t['rows'],len(t['counters']),t.get('patch_before', 0xffffffff),qmd_at,t['qmds'],push_at,len(publications),
                 counter_at,fence_at,fence_of,waits,len(t['waits']),ranks,0,0)
     return blob
 
