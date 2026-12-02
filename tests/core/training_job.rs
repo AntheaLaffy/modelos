@@ -181,29 +181,28 @@ impl Device for Latch {
 }
 
 #[test]
-fn the_owner_loop_posts_and_drains_a_training_round() {
-    use modelos_core::training::Training;
+fn a_job_round_posts_and_drains_through_the_step_interface() {
     let (mut memory, parameters) = fixture();
     let mut job = Job::bind(parameters);
     let mut device = Latch(Vec::new(), None);
-    {
-        let mut devices: [&mut dyn Device; 1] = [&mut device];
-        {
-            let mut training = Training::<1, 16, 16>::new(&mut job, &mut memory, &mut devices);
-            training.begin(40).unwrap();
-            training.round().unwrap().append(gpu()).unwrap();
-            // The Round is open, so the loop sees one ready unit and posts it.
-            let mut events = [None; 4];
-            assert_eq!(training.poll(&mut events, 0).unwrap(), 0);
-            assert_eq!(training.post(0).unwrap(), 1);
-            // The device has not completed yet: the Step is still in flight.
-            assert!(training.in_flight());
-            training.poll(&mut events, 1).unwrap();
-            assert_eq!(training.post(1).unwrap(), 0);
-            assert!(!training.in_flight(), "the completion drained the Step");
-            assert_eq!(training.finish().unwrap(), Status::Complete);
-        }
-    }
+    let mut round = job
+        .begin::<16, 16>(&mut memory, 40, Tier::Ram, 64)
+        .unwrap();
+    let gradient = round.gradient(0).unwrap();
+    round.append(gpu()).unwrap();
+    round.seal();
+    assert!(device.poll().unwrap().is_none());
+    assert_eq!(round.post_ready(&mut [&mut device]).unwrap(), 1);
+    assert_eq!(round.status(), Status::Running);
+    assert!(!round.is_drained());
+    assert_eq!(memory.free(gradient), Err(MemoryError::Busy));
+    round.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(round.post_ready(&mut [&mut device]).unwrap(), 0);
+    assert!(round.is_drained(), "the completion drained the Step");
+    assert_eq!(device.0.len(), 1, "the Op was posted once");
+    assert!(device.poll().unwrap().is_none());
+    assert_eq!(round.finish(&mut memory).unwrap(), Status::Complete);
+    assert_eq!(memory.get(gradient), Err(MemoryError::Missing));
     assert_eq!(job.fenced_updates(), 1);
     let gradient_was_freed = memory.stats(Tier::Ram).allocated_bytes;
     assert_eq!(
