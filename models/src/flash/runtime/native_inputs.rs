@@ -15,6 +15,8 @@ pub(crate) struct NativeInputLayout {
     pub host: Layout,
     pub device: Layout,
     graph: Span,
+    parsed: Span,
+    offsets: Span,
     tokens: Span,
     steps: Span,
     positions: Span,
@@ -48,6 +50,8 @@ impl NativeInputLayout {
         }
         let mut host = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
+        let parsed = append(&mut host, Layout::new::<Graph<'_>>())?;
+        let row_offsets = append(&mut host, Layout::new::<[u64; MAX_BUFFERS]>())?;
         let tokens = append(&mut host, array::<i32>(u64::from(capacity))?)?;
         let steps = append(&mut host, array::<i32>(u64::from(capacity) * 4)?)?;
         let positions = append(&mut host, positions)?;
@@ -78,6 +82,8 @@ impl NativeInputLayout {
             host: host.pad_to_align(),
             device: device.pad_to_align(),
             graph,
+            parsed,
+            offsets: row_offsets,
             tokens,
             steps,
             positions,
@@ -89,11 +95,15 @@ impl NativeInputLayout {
             top_k: g.idx_top_k,
         })
     }
-    pub(super) fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
+    /// # Safety
+    /// Exclusive, aligned charged storage, retained through every frame reader.
+    pub(super) unsafe fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
         if cpu.len() != self.host.size() { return Err(Error::Invalid); }
         cpu.fill(0);
+        let parsed = cpu.as_mut_ptr().add(self.parsed.offset as usize).cast::<Graph<'_>>();
         let graph = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
-        arch::decode_prelude(model, self.capacity, graph)?;
+        let used = arch::decode_prelude(model, self.capacity, graph)?;
+        parsed.write(Graph::parse(&graph[..used])?);
         Ok(())
     }
 }
@@ -108,6 +118,7 @@ pub(crate) struct NativeInputFrame<'a> {
     layout: NativeInputLayout,
     rows: u32,
     graph: Graph<'a>,
+    offsets: &'a [u64; MAX_BUFFERS],
     cpu: &'a [UnsafeCell<u8>],
     host: MappedRange<'a>,
     device: MappedRange<'a>,
@@ -205,11 +216,14 @@ impl<'a> NativeInputFrame<'a> {
                 out.fill(step[0]);
             }
         }
-        let graph = Graph::parse(&cpu[layout.graph.offset as usize..][..layout.graph.bytes as usize])?;
+        let graph = cpu.as_ptr().add(layout.parsed.offset as usize).cast::<Graph<'a>>().read();
+        let offsets = &mut *cpu.as_mut_ptr().add(layout.offsets.offset as usize).cast::<[u64; MAX_BUFFERS]>();
+        graph.layout(rows, offsets)?;
         Ok(Self {
             layout,
             rows,
             graph,
+            offsets,
             cpu: core::slice::from_raw_parts(cpu.as_ptr().cast(), cpu.len()),
             host,
             device,
@@ -264,13 +278,11 @@ impl<'a> NativeInputFrame<'a> {
         self.device
     }
     pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        let mut offsets = [0; MAX_BUFFERS];
-        self.graph.layout(self.rows, &mut offsets)?;
         let bytes = self.graph.buffer_bytes(index, self.rows)?;
         range(
             self.device,
             Span {
-                offset: offsets[index as usize],
+                offset: self.offsets[index as usize],
                 bytes,
             },
         )

@@ -74,7 +74,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                         .unwrap();
                 let cpu = unsafe { alloc(allocation) };
                 assert!(!cpu.is_null());
-                layout.initialize_graph(&model, unsafe { core::slice::from_raw_parts_mut(cpu, layout.host.size()) }).unwrap();
+                unsafe { layout.initialize_graph(&model, core::slice::from_raw_parts_mut(cpu, layout.host.size())) }.unwrap();
                 let mut owner = support::Owner::new();
                 let physical = Range {
                     address: cpu as u64,
@@ -90,7 +90,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                 fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
                     MappedRange::new(m, 0, m.bytes())
                 }
-                for rows in [1, 3, 8].into_iter().filter(|&n| n <= capacity) {
+                for rows in [1, 3, 8, 3, 1, 8].into_iter().filter(|&n| n <= capacity) {
                     for position in [0, 3, 4096] {
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
                         // The PLE worker owns its output, which row preparation preserves.

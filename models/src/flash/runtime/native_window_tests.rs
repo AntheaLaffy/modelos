@@ -65,7 +65,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         .unwrap();
                 let cpu = unsafe { alloc(allocation) };
                 assert!(!cpu.is_null());
-                layout.initialize_graphs(&model, unsafe { core::slice::from_raw_parts_mut(cpu, layout.host.size()) }).unwrap();
+                unsafe { layout.initialize_graphs(&model, core::slice::from_raw_parts_mut(cpu, layout.host.size())) }.unwrap();
                 let mut owner = support::Owner::new();
                 let physical = Range {
                     address: cpu as u64,
@@ -78,7 +78,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                     .unwrap();
                 let host = owner.map_object(object, 0xd500000000);
                 let device = owner.map(0xd600000000, layout.device.size() as u64);
-                for rows in [1, 3, 8].into_iter().filter(|&n| n <= capacity) {
+                for rows in [1, 3, 8, 3, 1, 8].into_iter().filter(|&n| n <= capacity) {
                     for self_commit in [false, true].into_iter().filter(|&c| !c || rows == 1) {
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
                         let window = unsafe {
@@ -326,8 +326,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         ));
                     }
                 }
-                unsafe { cpu.add(layout.head_graph.offset as usize).cast::<u32>().write(0) };
-                for (tokens, commit) in [(&[][..], false), (&[17, 18][..], true), (&[17][..], false)] {
+                for (tokens, commit) in [(&[][..], false), (&[17, 18][..], true), (&[u32::MAX][..], false)] {
                     assert!(matches!(
                         unsafe {
                             NativeWindowFrame::initialize(

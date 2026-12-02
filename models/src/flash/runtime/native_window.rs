@@ -22,6 +22,7 @@ pub struct NativeWindowLayout {
     pub device: Layout,
     inputs: NativeInputLayout,
     frames: Span,
+    parsed: Span,
     input_host: Span,
     input_device: Span,
     head_graph: Span,
@@ -43,6 +44,7 @@ impl NativeWindowLayout {
         // These are the actual retained frame descriptors, in the same charged
         // RAM Object as their backing. No depth-sized array lives on the stack.
         let frames = append(&mut host, array::<NativeLayerFrame<'_>>(u64::from(layers))?)?;
+        let parsed = append(&mut host, Layout::new::<[Graph<'_>; 3]>())?;
         let input_host = append(&mut host, inputs.host)?;
         let input_device = append(&mut device, inputs.device)?;
         for layer in 0..layers {
@@ -81,6 +83,7 @@ impl NativeWindowLayout {
             device: device.pad_to_align(),
             inputs,
             frames,
+            parsed,
             input_host,
             input_device,
             head_graph,
@@ -96,7 +99,9 @@ impl NativeWindowLayout {
     }
     /// Write fixed PLE/head/Commit graphs once in charged activation storage.
     /// Windows borrow these bytes while staging inputs and binding layer variants.
-    pub(crate) fn initialize_graphs(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
+    /// # Safety
+    /// Exclusive charged storage, retained through all parsed graph/frame readers.
+    pub(crate) unsafe fn initialize_graphs(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
         if cpu.len() != self.host.size() || cpu.as_ptr() as usize % self.host.align() != 0 {
             return Err(Error::Invalid);
         }
@@ -120,18 +125,17 @@ impl NativeWindowLayout {
                 core::ptr::addr_of_mut!((*frame).graphs).write(graphs);
             }
         }
-        native_ple::decode_ple(
-            model,
-            &mut cpu[self.ple_graph.offset as usize..][..self.ple_graph.bytes as usize],
-        )?;
-        Self::record_head(
-            model,
-            &mut cpu[self.head_graph.offset as usize..][..self.head_graph.bytes as usize],
-        )?;
-        native_commit::decode_commit(
-            model,
-            &mut cpu[self.commit_graph.offset as usize..][..self.commit_graph.bytes as usize],
-        )?;
+        let base = cpu.as_mut_ptr();
+        let parsed = base.add(self.parsed.offset as usize).cast::<Graph<'_>>();
+        for (index, span) in [self.ple_graph, self.head_graph, self.commit_graph].into_iter().enumerate() {
+            let bytes = core::slice::from_raw_parts_mut(base.add(span.offset as usize), span.bytes as usize);
+            let used = match index {
+                0 => native_ple::decode_ple(model, bytes)?,
+                1 => Self::record_head(model, bytes)?,
+                _ => native_commit::decode_commit(model, bytes)?,
+            };
+            parsed.add(index).write(Graph::parse(&bytes[..used])?);
+        }
         Ok(())
     }
     fn record_head(model: &Model<'_>, bytes: &mut [u8]) -> Result<usize> {
@@ -282,66 +286,39 @@ impl<'a> NativeWindowFrame<'a> {
                 bytes: layout.device.size() as u64,
             },
         )?;
-        let (descriptors, cpu) = cpu.split_at_mut(layout.input_host.offset as usize);
-        let frames = descriptors
-            .as_mut_ptr()
-            .add(layout.frames.offset as usize)
-            .cast::<NativeLayerFrame<'a>>();
-        let (input, mut cpu) = cpu.split_at_mut(layout.input_host.bytes as usize);
+        let base = cpu.as_mut_ptr();
+        let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
         let inputs = NativeInputFrame::initialize_positioned(
-            layout.inputs,
-            model,
-            tokens,
-            positions,
-            input,
-            range(host, layout.input_host)?,
-            range(device, layout.input_device)?,
+            layout.inputs, model, tokens, positions,
+            core::slice::from_raw_parts_mut(base.add(layout.input_host.offset as usize), layout.input_host.bytes as usize),
+            range(host, layout.input_host)?, range(device, layout.input_device)?,
         )?;
         let mut device_at = layout.input_device.offset + layout.input_device.bytes;
         let mut consumed = layout.input_host.offset + layout.input_host.bytes;
         for layer in 0..layout.layers {
-            let part = core::ptr::addr_of!((*frames.add(layer as usize)).layout).read();
-            // Both input and layer layouts are padded to their 256-byte
-            // alignment; their charged extents are contiguous after inputs.
+            let frame = frames.add(layer as usize);
+            let part = core::ptr::addr_of!((*frame).layout).read();
             let h = Span { offset: consumed, bytes: part.host.size() as u64 };
             let d = Span { offset: device_at, bytes: part.device.size() as u64 };
-            let (bytes, tail) = cpu.split_at_mut(h.bytes as usize);
-            cpu = tail;
             consumed += h.bytes;
             device_at += d.bytes;
-            // The immutable graphs were parsed once at activation. Only the
-            // active row geometry and mapped views change between Steps.
-            let graphs = core::ptr::addr_of!((*frames.add(layer as usize)).graphs).read();
+            let graphs = core::ptr::addr_of!((*frame).graphs).read();
             let mut offsets = [0; MAX_BUFFERS];
             graphs[usize::from(self_commit)].layout(inputs.rows(), &mut offsets)?;
-            bytes.as_mut_ptr().add(part.keep().offset as usize).cast::<u32>().write(1);
-            frames.add(layer as usize).write(NativeLayerFrame {
+            base.add((h.offset + part.keep().offset) as usize).cast::<u32>().write(1);
+            frame.write(NativeLayerFrame {
                 layout: part, rows: inputs.rows(), graphs, self_commit, offsets,
                 host: range(host, h)?, device: range(device, d)?,
             });
         }
-        let (_, cpu) = cpu.split_at_mut((layout.ple_graph.offset - consumed) as usize);
-        let (ple_bytes, cpu) = cpu.split_at_mut(layout.ple_graph.bytes as usize);
-        let ple = Graph::parse(ple_bytes)?;
-        let consumed = layout.ple_graph.offset + layout.ple_graph.bytes;
-        let (_, cpu) = cpu.split_at_mut((layout.head_graph.offset - consumed) as usize);
-        let (bytes, cpu) = cpu.split_at_mut(layout.head_graph.bytes as usize);
-        let head = Graph::parse(bytes)?;
-        let consumed = layout.head_graph.offset + layout.head_graph.bytes;
-        let (_, cpu) = cpu.split_at_mut((layout.commit_graph.offset - consumed) as usize);
-        let (bytes, cpu) = cpu.split_at_mut(layout.commit_graph.bytes as usize);
-        let commit = Graph::parse(bytes)?;
-        let consumed = layout.commit_graph.offset + layout.commit_graph.bytes;
-        let (_, cpu) = cpu.split_at_mut((layout.commit_host.offset - consumed) as usize);
-        let (records, cpu) = cpu.split_at_mut(layout.commit_host.bytes as usize);
-        core::ptr::write_bytes(records.as_mut_ptr(), 0, records.len());
-        let commit_cpu = core::slice::from_raw_parts(records.as_ptr().cast(), records.len() / 4);
-        let consumed = layout.commit_host.offset + layout.commit_host.bytes;
-        let (_, cpu) = cpu.split_at_mut((layout.target_host.offset - consumed) as usize);
-        let (targets, cpu) = cpu.split_at_mut(layout.target_host.bytes as usize);
-        let verdict = cpu.as_mut_ptr().add((layout.verdict.offset - layout.target_host.offset - layout.target_host.bytes) as usize).cast();
-        core::ptr::write_bytes(targets.as_mut_ptr(), 0xff, targets.len());
-        let targets = core::slice::from_raw_parts(targets.as_ptr().cast(), targets.len() / 4);
+        let [ple, head, commit] = base.add(layout.parsed.offset as usize).cast::<[Graph<'a>; 3]>().read();
+        let words = |span: Span| core::slice::from_raw_parts(
+            base.add(span.offset as usize).cast::<core::cell::UnsafeCell<i32>>(), span.bytes as usize / 4,
+        );
+        let commit_cpu = words(layout.commit_host);
+        let targets = words(layout.target_host);
+        core::ptr::write_bytes(commit_cpu.as_ptr().cast_mut(), 0, commit_cpu.len());
+        core::ptr::write_bytes(targets.as_ptr().cast_mut(), 0xff, targets.len());
         Ok(Self {
             layout,
             inputs,
@@ -357,7 +334,7 @@ impl<'a> NativeWindowFrame<'a> {
             self_commit,
             targets,
             target_host: range(host, layout.target_host)?,
-            verdict,
+            verdict: base.add(layout.verdict.offset as usize).cast(),
             verdict_host: range(host, layout.verdict)?,
         })
     }
