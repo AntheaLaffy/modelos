@@ -43,6 +43,8 @@ Program binder; hybrid timing borrows that same storage.
 
 Both Qwen families use `qwen::binding::Model`, `qwen::arch` and the borrowed
 `qwen::checkpoint::Checkpoint`; dense tensor semantics remain in this module.
+Hybrid pass budgets read the selected `qwen::arch` shape, keeping per-Request
+draft geometry separate from the whole-batch row budget.
 
 Dense and hybrid recordings share `TemplateKey` for cache lookup. The key
 contains the Image identity and fixed command dimensions; slot-local readback,

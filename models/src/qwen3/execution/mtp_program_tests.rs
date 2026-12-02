@@ -322,6 +322,18 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     });
     let mut runtime = native;
     assert_eq!(runtime.program_capacity(), (9, 3));
+    let chunk = runtime.compiler.hybrid.as_ref().unwrap().metadata.layout.gdn_chunk;
+    for (position, maximum, expected) in [
+        (0, 2 * chunk - 4, Some(chunk)),
+        (chunk, chunk - 4, None),
+        (0, chunk - 1, None),
+        (0, 2 * chunk - 1, Some(chunk)),
+        (1, 2 * chunk - 4, Some(chunk - 1)),
+        (0, 32 * chunk - 1, Some(31 * chunk)),
+        (0, 3 * chunk - 1, Some(2 * chunk)),
+    ] {
+        assert_eq!(runtime.preferred_prefix_tokens(position, maximum), Ok(expected));
+    }
     let ready = [ReadyRequest { key: RequestKey { session: 1, request: work.request, handle: work.handle }, ready_tokens: 1, proposals: 2 }];
     let mut planner = Planner::new(16, 16 * runtime.program_capacity().1).unwrap();
     for (suggestion, target_budget, expected) in [(2, 3, 3), (2, 2, 2), (2, 1, 1), (1, 3, 2), (0, 3, 1)] {
@@ -335,6 +347,15 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let mut demands = [PassDemand::default(); 9];
         let mut limits = [PassLimit::default(); 9];
         let (count, budget) = runtime.program_facts(Phase::Decode, &[work], &mut ready, &mut demands, &mut limits).unwrap();
+        let shapes = qwen::arch::hybrid_shapes(true);
+        let target_rows = shapes[0].passes[0].rows;
+        assert_eq!(budget.batch_slots, target_rows);
+        for (pass, limit) in shapes[0].passes.iter().zip(budget.passes) {
+            assert_eq!(limit.pass, pass.id);
+            assert_eq!(limit.per_request_rows, pass.rows);
+            assert_eq!(limit.physical_rows, pass.rows.max(target_rows));
+            assert_eq!(limit.query_work, u64::from(limit.physical_rows) * u64::from(runtime.compiler.model.facts().sequence));
+        }
         assert_eq!(count, 3 * (1 + suggestion as usize));
         assert_eq!(demands[0].target_rows, 1);
         // Changing the planner ceiling does not change the model's advice.
@@ -355,6 +376,22 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             assert_eq!(intent.target_rows(work.handle, work.request), Ok(expected.min(1 + cap)));
             assert_eq!(runtime.compiler.inputs.speculation(work), state);
         }
+    }
+    for (phase, request_count) in [(Phase::Prefill, 1), (Phase::Decode, 16), (Phase::Prefill, 16)] {
+        let work = Work { position: 0, count: 2, ..work };
+        let batch = vec![work; request_count];
+        let mut ready = vec![ReadyRequest { ready_tokens: u32::MAX, ..ready[0] }; request_count];
+        let mut demands = vec![PassDemand::default(); request_count * 9];
+        let mut limits = [PassLimit::default(); 3];
+        let (count, budget) = runtime.program_facts(phase, &batch, &mut ready, &mut demands, &mut limits).unwrap();
+        let shapes = qwen::arch::hybrid_shapes(request_count == 1);
+        let class = if phase == Phase::Prefill { qwen::arch::HYBRID_PREFILL_CLASS } else { qwen::arch::HYBRID_DECODE_CLASS };
+        let shape = shapes.iter().find(|s| s.id == class).unwrap();
+        assert_eq!(budget.passes.len(), shape.passes.len());
+        assert_eq!(ready[0].ready_tokens, 2);
+        assert_eq!(budget.useful_tokens, u64::from(shape.passes[0].rows.min(runtime.compiler.model.facts().rows)));
+        assert_eq!(count, request_count * shape.passes.len());
+        assert!(demands[..count].iter().all(|d| d.target_rows == if d.pass == 2 { 1 } else { 2 }));
     }
     // Drive the actual owner, loaded default policy, C4 and retained Program.
     // Only MMU, GPU samples/timestamps and the final device release are emulated.

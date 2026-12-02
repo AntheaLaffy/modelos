@@ -12,15 +12,15 @@ fn build(
     sample: bool,
     mut sink: impl FnMut(Step<'_>) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
-    let arch = super::graph::dense(f.layer_count, f.hidden_size, f.intermediate_size, f.query_heads, f.kv_heads, f.head_dim);
+    let arch = super::graph::dense(f.config.layer_count, f.config.hidden_size, f.config.intermediate_size, f.config.query_heads, f.config.kv_heads, f.config.head_dim);
     let graph = modelos_core::model::graph::Graph::parse(&arch).unwrap();
     let segments = if sample { 0b11 } else { 0b01 };
     modelos_core::model::graph::compose(
         &graph,
         f,
-        0..f.layer_count + 1,
+        0..f.config.layer_count + 1,
         segments,
-        f.rows,
+        f.config.rows,
         0,
         |_| modelos_core::gpu::Error::Invalid,
         |op, layer, _, o| f.lower(&recipes(), last, sample, op, layer, o, &mut sink),
@@ -157,18 +157,18 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     }
                     match role {
                         b"embedding" => {
-                            assert_eq!(wide(parameters, 0), f.residual);
+                            assert_eq!(wide(parameters, 0), f.config.residual);
                             assert_eq!(word(parameters, 440), rows);
                         }
                         b"metadata" => {
-                            assert_eq!(wide(parameters, 0), f.splits);
-                            assert_eq!(word(parameters, 32), f.device_cores);
+                            assert_eq!(wide(parameters, 0), f.config.splits);
+                            assert_eq!(word(parameters, 32), f.config.device_cores);
                             assert_eq!(word(parameters, 28), 2);
                             assert_eq!(shared, 16);
                         }
                         b"qk_norm" => {
                             assert_eq!(parameters.len(), 72);
-                            assert_eq!(wide(parameters, 0), f.qkv);
+                            assert_eq!(wide(parameters, 0), f.config.qkv);
                             assert!(f.layers.iter().any(|l| l.q_norm == wide(parameters, 48)));
                             assert!(f.layers.iter().any(|l| l.k_norm == wide(parameters, 56)));
                             assert_eq!(word(parameters, 64), rows);
@@ -176,9 +176,9 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                         }
                         b"rope" => {
                             assert_eq!(parameters.len(), 72);
-                            assert_eq!(wide(parameters, 0), f.qkv);
-                            assert_eq!(wide(parameters, 16), f.rope);
-                            assert_eq!(wide(parameters, 24), f.positions);
+                            assert_eq!(wide(parameters, 0), f.config.qkv);
+                            assert_eq!(wide(parameters, 16), f.config.rope);
+                            assert_eq!(wide(parameters, 24), f.config.positions);
                             assert_eq!(word(parameters, 64), rows);
                             assert_eq!(grid, [3 * rows, 1, 1]);
                         }
@@ -186,18 +186,18 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             assert_eq!(parameters.len(), 104);
                             assert_eq!(
                                 wide(parameters, 0),
-                                f.qkv + 16 * u64::from(f.head_dim) * 2
+                                f.config.qkv + 16 * u64::from(f.config.head_dim) * 2
                             );
-                            assert_eq!(wide(parameters, 88), f.kv_slots);
+                            assert_eq!(wide(parameters, 88), f.config.kv_slots);
                             assert_eq!(word(parameters, 80), rows);
                             assert_eq!(block, [32, 4, 1]);
                         }
                         b"attention1" => {
-                            assert_eq!(grid, [f.rows, 8, f.attention_maximum]);
+                            assert_eq!(grid, [f.config.rows, 8, f.config.attention_maximum]);
                         }
                         b"argmax" => {
-                            assert_eq!(wide(parameters, 1000), f.logits_f32);
-                            assert_eq!(wide(parameters, 1008), f.tokens);
+                            assert_eq!(wide(parameters, 1000), f.config.logits_f32);
+                            assert_eq!(wide(parameters, 1008), f.config.tokens);
                             assert_eq!(word(parameters, 32), outputs);
                         }
                         _ => {}
@@ -208,7 +208,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     destination,
                     bytes,
                 } => {
-                    if (source, destination) == (f.counter_zero, f.counters) {
+                    if (source, destination) == (f.config.counter_zero, f.config.counters) {
                         assert_eq!(bytes, outputs * 4);
                         assert!(
                             seen.is_empty(),
@@ -216,8 +216,8 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                         );
                         resets += 1;
                     } else {
-                        assert_eq!(source, f.hidden + u64::from(last[copies]) * 2048);
-                        assert_eq!(destination, f.selected + copies as u64 * 2048);
+                        assert_eq!(source, f.config.hidden + u64::from(last[copies]) * 2048);
+                        assert_eq!(destination, f.config.selected + copies as u64 * 2048);
                         assert_eq!(bytes % 2048, 0);
                         let run = bytes as usize / 2048;
                         for j in 0..run {
@@ -239,18 +239,18 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
         assert_eq!(n(&seen, b"kv_store"), 28);
         assert_eq!(n(&seen, b"add_rms_norm"), 56);
         assert_eq!(n(&seen, b"silu"), 28);
-        assert_eq!(n(&seen, b"metadata"), f.phase);
+        assert_eq!(n(&seen, b"metadata"), f.config.phase);
         assert_eq!(
             n(&seen, b"prefill_attention"),
-            if f.phase == 0 { 28 } else { 0 }
+            if f.config.phase == 0 { 28 } else { 0 }
         );
         assert_eq!(
             n(&seen, b"attention1"),
-            if f.phase == 1 { 28 } else { 0 }
+            if f.config.phase == 1 { 28 } else { 0 }
         );
         assert_eq!(
             n(&seen, b"attention2"),
-            if f.phase == 1 { 28 } else { 0 }
+            if f.config.phase == 1 { 28 } else { 0 }
         );
         assert_eq!(n(&seen, b"splitk"), reductions);
         assert_eq!(resets, u32::from(outputs == 1));
@@ -260,16 +260,16 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
 fn mixed_step_runs_decode_attention_on_leading_rows_and_extend_on_the_rest() {
     // 120 decode rows, then two 128-token prompts: 122 Requests, 376 rows.
     let mut f = forward(376, 122, 1);
-    f.phase = 0;
-    f.max_extend = 128;
-    f.decode_rows = 120;
+    f.config.phase = 0;
+    f.config.max_extend = 128;
+    f.config.decode_rows = 120;
     let last: Vec<_> = (0..120).chain([247, 375]).collect();
     let mut seen = Seen::new();
     build(&f, &last, true, |op| {
         if let Step::Kernel { role, parameters, grid, block, shared } = op {
             *seen.entry(role.to_vec()).or_default() += 1;
             match role {
-                b"attention1" => assert_eq!(grid, [120, 8, f.attention_maximum]),
+                b"attention1" => assert_eq!(grid, [120, 8, f.config.attention_maximum]),
                 // Extend grid: its own Requests and heads, prompt tiles of 64.
                 b"prefill_attention" => assert_eq!(grid, [2, 16, 2]),
                 b"kv_store" => assert_eq!(word(parameters, 80), 376),
@@ -316,7 +316,7 @@ fn the_image_split_policy_may_be_any_count_the_kernels_hold() {
     // An Image's split policy may be any count the compiled kernels hold.
     for maximum in [1, 2, 8] {
         let mut f = forward(1, 1, 1);
-        f.attention_maximum = maximum;
+        f.config.attention_maximum = maximum;
         assert!(build(&f, &[0], true, |_| Ok(())).is_ok());
     }
 }
@@ -409,8 +409,8 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
 #[test]
 fn parallel_split_linears_need_no_serial_zero_source() {
     let mut f = forward(8192, 64, 8);
-    f.counters = 0;
-    f.counter_zero = 0;
+    f.config.counters = 0;
+    f.config.counter_zero = 0;
     let last: Vec<_> = (0..64).map(|i| (i + 1) * 128 - 1).collect();
     build(&f, &last, true, |op| {
         if let Step::Copy {
@@ -443,7 +443,7 @@ fn final_row_copies_preserve_gaps_and_request_order() {
                 bytes,
             } = op
             {
-                if destination >= f.selected && destination < f.selected + f.outputs as u64 * 2048 {
+                if destination >= f.config.selected && destination < f.config.selected + f.config.outputs as u64 * 2048 {
                     copies.push((source, destination, bytes));
                 }
             }
@@ -454,8 +454,8 @@ fn final_row_copies_preserve_gaps_and_request_order() {
         let source: Vec<u32> = (0..rows * 512).collect();
         let mut output = vec![u32::MAX; last.len() * 512];
         for (src, dst, bytes) in copies {
-            let at = (src - f.hidden) as usize / 4;
-            let to = (dst - f.selected) as usize / 4;
+            let at = (src - f.config.hidden) as usize / 4;
+            let to = (dst - f.config.selected) as usize / 4;
             let n = bytes as usize / 4;
             output[to..to + n].copy_from_slice(&source[at..at + n]);
         }
@@ -480,22 +480,22 @@ fn exact_contiguous_hidden_view_needs_no_selection_dma() {
         (10, vec![4, 5, 6]),
     ] {
         let mut f = forward(rows, last.len() as u32, 8);
-        f.selected = f.hidden + u64::from(last[0]) * 2048;
+        f.config.selected = f.config.hidden + u64::from(last[0]) * 2048;
         let mut gathers = 0;
         let mut heads = 0;
         build(&f, &last, true, |op| {
             match op {
                 Step::Copy { destination, .. }
-                    if destination >= f.selected
-                        && destination < f.selected + last.len() as u64 * 2048 =>
+                    if destination >= f.config.selected
+                        && destination < f.config.selected + last.len() as u64 * 2048 =>
                 {
                     gathers += 1
                 }
-                Step::Kernel { parameters, .. } if parameters.windows(8).any(|v| v == f.head.to_le_bytes()) => {
+                Step::Kernel { parameters, .. } if parameters.windows(8).any(|v| v == f.config.head.to_le_bytes()) => {
                     heads += 1;
                     assert!(parameters
                         .windows(8)
-                        .any(|v| v == f.selected.to_le_bytes()));
+                        .any(|v| v == f.config.selected.to_le_bytes()));
                 }
                 _ => {}
             }

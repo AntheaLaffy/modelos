@@ -139,18 +139,6 @@ fn stage(stage: u64) -> impl Fn(Error) -> Error {
 }
 
 impl<'a> Binding<'a> {
-    pub(crate) fn prompt_rows(&self) -> u32 {
-        if self.compiler.model.hybrid() {
-            self.compiler
-                .model
-                .facts()
-                .rows
-                .min(crate::qwen3_5::workspace::PROMPT_WAVE_ROWS)
-        } else {
-            u32::MAX
-        }
-    }
-
     /// Same slot, writer and device preparation for every retained target Program.
     #[allow(clippy::too_many_arguments)]
     fn bind_target_step(
@@ -225,16 +213,5 @@ impl<'a> Binding<'a> {
             && !self.in_place_failed
             && self.device.as_ref().is_some_and(|device|
                 device.in_flight() == 0 && !device.channel().in_flight())
-    }
-}
-
-fn kv_error(error: modelos_core::memory::Error) -> Error {
-    match error {
-        modelos_core::memory::Error::Missing | modelos_core::memory::Error::Invalid => Error::Invalid,
-        modelos_core::memory::Error::Capacity | modelos_core::memory::Error::NoSpace => {
-            Error::Capacity
-        }
-        modelos_core::memory::Error::Busy => Error::State,
-        modelos_core::memory::Error::Uncertain => Error::Engine,
     }
 }

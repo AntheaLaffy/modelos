@@ -87,17 +87,6 @@ pub struct Forward<'a> {
     pub config: ForwardConfig,
     pub layers: &'a [Layer],
 }
-impl core::ops::Deref for Forward<'_> {
-    type Target = ForwardConfig;
-    fn deref(&self) -> &ForwardConfig {
-        &self.config
-    }
-}
-impl core::ops::DerefMut for Forward<'_> {
-    fn deref_mut(&mut self) -> &mut ForwardConfig {
-        &mut self.config
-    }
-}
 /// Where the argmax frame carries the token address the readback reads.
 pub const ARGMAX_OUTPUT_OFFSET: usize = 1008;
 /// Partition capacity the decode and metadata kernels were compiled with
@@ -121,7 +110,7 @@ fn scale_bits(dim: u32) -> i64 {
 impl Places for Forward<'_> {
     fn weight(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
         let address = if role < 3 {
-            [self.embedding, self.final_norm, self.head][role as usize]
+            [self.config.embedding, self.config.final_norm, self.config.head][role as usize]
         } else {
             let l = self.layers.get(layer as usize).ok_or(modelos_core::Error::Invalid)?;
             *[l.input_norm, l.qkv_weight, l.q_norm, l.k_norm, l.output_weight,
@@ -169,7 +158,7 @@ impl Forward<'_> {
         o: &[Resolved],
         sink: &mut impl FnMut(Step<'_>) -> Result<()>,
     ) -> Result<()> {
-        let f = self;
+        let f = &self.config;
         let a = |i: usize| o.get(i).map(|r| r.value).ok_or(Error::Invalid);
         let outputs = last_rows.len() as u32;
         let hidden = f.hidden_size;

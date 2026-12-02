@@ -59,15 +59,6 @@ pub struct Specialization {
     pub scale_bits: u32,
     pub resources: [Resources; 9],
 }
-/// Prefer a complete original GDN chunk when introducing a cache split.
-/// This changes neither the state codec nor which old Snapshots can restore.
-/// Keeping the original chunk arithmetic avoids an artificial split inside
-/// its BF16 intermediate solve and FP32 recurrent update.
-pub fn preferred_prefix_tokens(position: u32, maximum: u32, chunk: u32) -> Result<Option<u32>> {
-    let boundary = (position + maximum) / chunk * chunk;
-    Ok(boundary.checked_sub(position).filter(|&tokens| tokens != 0))
-}
-
 impl Specialization {
     /// Active operand order follows each original source signature. The source
     /// observer/test names these roles explicitly; constexpr/None arguments and
@@ -136,27 +127,5 @@ impl Specialization {
         };
         let resource = s.resources[stage as usize];
         super::gate::frame(recipe, name, op, args, views, (grid, [resource.threads, 1, 1], resource.shared))
-    }
-}
-
-#[cfg(test)]
-mod preferred_prefix_tests {
-    use super::*;
-    #[test]
-    fn prefer_original_absolute_chunks_and_leave_short_remainders_unsplit() {
-        for (position, maximum, chunk, expected) in [
-            (0, 124, 64, Some(64)),
-            (64, 60, 64, None),
-            (0, 63, 64, None),
-            (0, 127, 64, Some(64)),
-            (1, 124, 64, Some(63)),
-            (0, 2047, 64, Some(1984)),
-            (0, 47, 16, Some(32)),
-        ] {
-            assert_eq!(
-                preferred_prefix_tokens(position, maximum, chunk),
-                Ok(expected)
-            );
-        }
     }
 }

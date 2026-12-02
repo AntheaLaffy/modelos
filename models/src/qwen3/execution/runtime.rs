@@ -60,8 +60,9 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
         if let Some(rounds) = self.compiler.hybrid.as_ref() {
             let chunk = rounds.metadata.layout.gdn_chunk;
-            crate::qwen3_5::prefill::preferred_prefix_tokens(position, maximum, chunk)
-                .map_err(|_| Error::Invalid)
+            // Keep splits on original GDN chunks, outside its intermediate solve.
+            let boundary = (position + maximum) / chunk * chunk;
+            Ok(boundary.checked_sub(position).filter(|&tokens| tokens != 0))
         } else {
             // Append-only KV can project an earlier committed prefix with
             // SavePrefix. Finish this prompt in its ordinary row budget;
@@ -95,13 +96,14 @@ impl<'a> Runtime<'a> for Binding<'a> {
         limits: &'p mut [PassLimit],
     ) -> Result<(usize, TokenBudget<'p>)> {
         if self.compiler.model.hybrid() {
-            let passes = if self.uses_mtp() { 3 } else { 1 };
-
-            let ceiling = if phase == Phase::Decode {
-                16
-            } else {
-                self.prompt_rows()
-            };
+            use crate::qwen::arch::{hybrid_shapes, HYBRID_DECODE_CLASS, HYBRID_PREFILL_CLASS};
+            let batch_slots = hybrid_shapes(false)[0].passes[0].rows;
+            let shapes = hybrid_shapes(self.uses_mtp() && work.len() < batch_slots as usize);
+            let class = if phase == Phase::Decode { HYBRID_DECODE_CLASS } else { HYBRID_PREFILL_CLASS };
+            let shape = shapes.iter().find(|shape| shape.id == class).unwrap();
+            let passes = shape.passes.len();
+            let ceiling = shape.passes[0].rows;
+            let ceiling = if phase == Phase::Prefill { ceiling.min(self.compiler.model.facts().rows) } else { ceiling };
             let mut used = 0;
             for (w, request) in work.iter().zip(ready.iter_mut()) {
                 let prompt = self.compiler.inputs.prompt(*w).len() as u32;
@@ -117,34 +119,33 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 // then tries this Request's preferred verification widths.
                 for rows in core::iter::once(request.ready_tokens).chain((2..=1 + proposals).rev()) {
                     let end = w.position + rows;
-                    for pass in 0..passes {
-                        if pass != 0 && work.len() >= 16 { continue; }
-                        if pass == 2 && (end == capacity || !(phase == Phase::Decode && rows > 1)
+                    for pass in shape.passes {
+                        if pass.id == 2 && (end == capacity || !(phase == Phase::Decode && rows > 1)
                             && !(end >= prompt && capacity - end >= 3)) { continue; }
-                        let physical = if pass == 2 { 1 } else { rows };
+                        let physical = rows.min(pass.rows);
                         demands[used] = PassDemand {
-                            request: request.key, pass: pass as u16, target_rows: physical,
-                            target_query_work: u64::from(physical) * (u64::from(end) + u64::from(pass == 2)),
+                            request: request.key, pass: pass.id, target_rows: physical,
+                            target_query_work: u64::from(physical) * (u64::from(end) + u64::from(pass.id == 2)),
                         };
                         used += 1;
                     }
                 }
             }
-            for (i, limit) in limits[..passes].iter_mut().enumerate() {
-                let rows = if i == 0 {
-                    ceiling
-                } else if i == 1 {
-                    crate::qwen3_5::workspace::PROMPT_WAVE_ROWS
-                } else {
-                    16
-                };
+            for (pass, limit) in shape.passes.iter().zip(limits.iter_mut()) {
+                // Draft shapes run per Request; their whole-batch budget also
+                // covers the target shape's admitted Request slots.
+                let rows = pass.rows.max(batch_slots);
                 *limit = PassLimit {
-                    pass: i as u16,
+                    pass: pass.id,
                     physical_rows: rows,
                     query_work: u64::from(rows) * u64::from(self.compiler.model.facts().sequence),
-                    per_request_rows: rows,
+                    per_request_rows: pass.rows,
                 };
             }
+            // The admitted Image may give this round a smaller prompt budget.
+            limits[0].physical_rows = ceiling;
+            limits[0].per_request_rows = ceiling;
+            limits[0].query_work = u64::from(ceiling) * u64::from(self.compiler.model.facts().sequence);
             return Ok((
                 used,
                 TokenBudget {
@@ -157,7 +158,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                     },
                     useful_tokens: u64::from(ceiling),
                     passes: &limits[..passes],
-                    batch_slots: 16,
+                    batch_slots,
                 },
             ));
         }
@@ -243,7 +244,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             let output = &*preparation.slot_aliases(&slot).map_err(stage(5))?.readback;
             let (_, cpu) = preparation.step_storage(&slot)?;
             let cpu = cpu.add(crate::activation::preparation::StepStorage::new::<()>(1).bytes);
-            let count = 1 + if sampled && forward.phase == 0 && batch.len() > 1 { batch.len() } else { 0 };
+            let count = 1 + if sampled && forward.config.phase == 0 && batch.len() > 1 { batch.len() } else { 0 };
             let ports = core::slice::from_raw_parts_mut(cpu.cast(), count);
             let program = preparation.record_dense(
                 rounds.model, &forward, last_rows, self.compiler.registry,
@@ -251,11 +252,11 @@ impl<'a> Runtime<'a> for Binding<'a> {
             ).map_err(stage(6))?;
             let copies = core::slice::from_raw_parts_mut(cpu.cast::<modelos_core::gpu::program::CopyOperands>(), count);
             copies[0] = upload;
-            let bytes = u64::from(forward.hidden_size) * 2;
+            let bytes = u64::from(forward.config.hidden_size) * 2;
             for i in 1..count {
                 copies[i] = modelos_core::gpu::program::CopyOperands {
-                    source: forward.hidden + u64::from(last_rows[i-1]) * bytes,
-                    destination: forward.selected + (i-1) as u64 * bytes, bytes: bytes as u32,
+                    source: forward.config.hidden + u64::from(last_rows[i-1]) * bytes,
+                    destination: forward.config.selected + (i-1) as u64 * bytes, bytes: bytes as u32,
                 };
             }
             Ok((program, &*copies, output))

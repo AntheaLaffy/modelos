@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! One charged arena owns known prompts, private Memory pins, current model
 //! argument views and canonical Commit scratch. No allocator or polling loop.
-use super::{kv_error, qwen3};
+use super::qwen3;
 use crate::qwen3_5::speculation::Speculation;
 use core::{
     cell::{Cell, UnsafeCell},
@@ -149,8 +149,8 @@ impl<'a> Inputs<'a> {
     pub(super) fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
         let i = w.handle.slot as usize;
 
-        let demand = KvDemand::new(w.request, w.count, budget).map_err(kv_error)?;
-        let reservation = self.source.reserve(w.handle, demand).map_err(kv_error)?;
+        let demand = KvDemand::new(w.request, w.count, budget)?;
+        let reservation = self.source.reserve(w.handle, demand)?;
         let ids = unsafe {
             slice::from_raw_parts_mut(
                 self.cpu
@@ -228,7 +228,7 @@ impl<'a> Inputs<'a> {
             },
             Err((error, r)) => {
                 self.slot_mut(w.handle.slot as usize).reservation = Some(r);
-                Err(kv_error(error))
+                Err(error.into())
             }
         }
     }
@@ -285,8 +285,7 @@ impl<'a> Inputs<'a> {
         done: &modelos_core::model::program::CompletedStep<'_>,
     ) -> Result<()> {
         self.reservation(w)
-            .restore_after_fence(done, version)
-            .map_err(kv_error)?;
+            .restore_after_fence(done, version)?;
         self.set_speculation(w, Speculation::EMPTY);
         Ok(())
     }
@@ -317,8 +316,7 @@ impl<'a> Inputs<'a> {
             let keep = keeps.get(i).copied().unwrap_or(w.count);
             let record = a
                 .reservation()
-                .commit_item(done, tokens, keep)
-                .map_err(kv_error)?;
+                .commit_item(done, tokens, keep)?;
             records.add(i).write(record);
         }
         commit_batch(records, self.assigned as u32);

@@ -3,6 +3,8 @@
 `model::Forward` composes the current round from the selected Image's model
 geometry, original entry table and live operands. `workspace::WorkspaceLayout`
 sizes the owner's scratch; `metadata` serializes its current reserved KV rows.
+`Forward` exposes the external configuration through `config` and borrows
+layer records separately.
 Both Qwen sizes use this same forward and Program compiler. Original SGLang
 attention and matrix entries retain their declared specialization limits.
 

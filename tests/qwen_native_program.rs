@@ -524,7 +524,7 @@ fn actual_image_projection(
         .collect();
     let contiguous = last.windows(2).all(|rows| rows[1] == rows[0] + 1);
     if contiguous {
-        f.selected = f.hidden + u64::from(last[0]) * u64::from(facts.hidden) * 2;
+        f.config.selected = f.config.hidden + u64::from(last[0]) * u64::from(facts.hidden) * 2;
     }
     let mut stage = vec![0; 4 << 20];
     let mut push = vec![0; 8192];
@@ -1236,15 +1236,15 @@ fn build(
     sample: bool,
     mut sink: impl FnMut(Step<'_>) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
-    let arch = graph::dense(f.layer_count, f.hidden_size, f.intermediate_size, f.query_heads, f.kv_heads, f.head_dim);
+    let arch = graph::dense(f.config.layer_count, f.config.hidden_size, f.config.intermediate_size, f.config.query_heads, f.config.kv_heads, f.config.head_dim);
     let graph = modelos_core::model::graph::Graph::parse(&arch).unwrap();
     let segments = if sample { 0b11 } else { 0b01 };
     modelos_core::model::graph::compose(
         &graph,
         f,
-        0..f.layer_count + 1,
+        0..f.config.layer_count + 1,
         segments,
-        f.rows,
+        f.config.rows,
         0,
         |_| modelos_core::gpu::Error::Invalid,
         |op, layer, _, o| f.lower(&recipes(), last, sample, op, layer, o, &mut sink),
