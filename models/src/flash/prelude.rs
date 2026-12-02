@@ -17,12 +17,6 @@ type Result<T> = gpu::Result<T>;
 #[cfg(test)]
 #[path = "prelude_tests.rs"]
 mod tests;
-pub struct Embedding<'a> {
-    /// Exact token IDs for the Work rows, copied into original kernel arguments.
-    pub tokens: &'a [u32],
-    pub embeddings: MappedRange<'a>,
-    pub residual: MappedRange<'a>,
-}
 /// Decode's original device-token gather. Tokens are produced by the input
 /// segment; this recipe emits the unchanged `iq_embed_rows` kernel.
 pub struct NativeEmbedding<'a> {
@@ -131,69 +125,6 @@ impl<'image> Model<'image> {
         a.wide(u64::from(g.n));
         a.word(g.hc);
         sink(a.call_with(role, [wide.div_ceil(256), rows, 1], [256, 1, 1], 0))
-    }
-    pub(super) fn embedding_calls(
-        &self,
-        p: &Embedding<'_>,
-        batch: &[Work],
-        operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let rows: u32 = batch.iter().map(|w| w.count).sum();
-        let g = geometry(self)?;
-        let weights = self.prompt().weights();
-        let w = weights.global(0).map_err(|_| gpu::Error::Invalid)?;
-        let block = (0..weights.blocks())
-            .map(|i| weights.block(i))
-            .find(|b| b.as_ref().is_ok_and(|b| b.kind == w.kind))
-            .ok_or(gpu::Error::Missing)?
-            .map_err(|_| gpu::Error::Invalid)?;
-        let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
-        let table = program::locate(
-            operands,
-            w.native,
-            product(&[row_bytes, u64::from(w.ne1), 1])?,
-        )?;
-        let emb = p
-            .embeddings
-            .sub(0, product(&[u64::from(rows), u64::from(g.n), 4])?)?;
-        let residual = p.residual.sub(
-            0,
-            product(&[u64::from(rows), u64::from(g.n) * u64::from(g.hc), 4])?,
-        )?;
-
-        for (row, &token) in p.tokens.iter().enumerate() {
-            let mut a = Args::new();
-            for n in [
-                table.address(),
-                row_bytes,
-                u64::from(token),
-                1,
-                u64::from(g.n / 32),
-                u64::from(g.n),
-                emb.address() + row as u64 * u64::from(g.n) * 4,
-            ] {
-                a.wide(n);
-            }
-            sink(a.call(25, [(g.n / 32).div_ceil(256), 1, 1]))?;
-        }
-        let mut a = Args::new();
-        for n in [emb.address(), residual.address(), u64::from(rows)] {
-            a.wide(n);
-        }
-        sink(
-            a.call(
-                0,
-                [
-                    (u64::from(rows) * u64::from(g.n) * u64::from(g.hc))
-                        .div_ceil(256)
-                        .try_into()
-                        .map_err(|_| gpu::Error::Bounds)?,
-                    1,
-                    1,
-                ],
-            ),
-        )
     }
     pub(super) fn ple_calls(
         &self,

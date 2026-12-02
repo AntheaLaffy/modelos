@@ -810,6 +810,7 @@ impl modelos_core::model::graph::Places for Composition<'_> {
         }
         let id = match role {
             vocabulary::PLE_INPUT => HostBuffer::Ple,
+            vocabulary::PROMPT_TOKENS => HostBuffer::Tokens,
             vocabulary::MTP_RECORDS => HostBuffer::MtpRecords,
             vocabulary::ROUTE_READBACK => HostBuffer::RouteIds,
             vocabulary::EXPERT_INPUT => HostBuffer::Input,

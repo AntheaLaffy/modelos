@@ -578,7 +578,16 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     // before layer 1, so that half must normalize after PLE too. Only later
     // attention halves reuse the preceding feed-forward write's norm.
     use segment::{ATTENTION, EXPERTS, GROUPS, INPUT, PRELUDE, ROUTE, SHARED};
-    w.once("embedding", 0, PRELUDE, &[b(B::EMBEDDINGS), b(B::RESIDUAL)])?;
+    w.once(
+        "embedding",
+        0,
+        PRELUDE,
+        &[
+            b(B::EMBEDDINGS),
+            b(B::RESIDUAL),
+            Operand::live(super::vocabulary::PROMPT_TOKENS),
+        ],
+    )?;
     w.once(
         "ple",
         1,

@@ -438,7 +438,6 @@ impl<'a> NativeMtpFrame<'a> {
             }],
             1,
             &[],
-            &[],
             crate::flash::vocabulary::StateBanks::One(bank),
             None,
             registry,

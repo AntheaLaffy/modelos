@@ -455,7 +455,6 @@ pub(super) fn exercise(
                     }],
                     3,
                     &[],
-                    &[],
                     crate::flash::vocabulary::StateBanks::Groups(groups),
                     None,
                     crate::flash::program::Registry {

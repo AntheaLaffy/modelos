@@ -401,7 +401,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                 }],
                                 1,
                                 &[],
-                                &[],
                                 crate::flash::vocabulary::StateBanks::One(&bank),
                                 None,
                                 Registry {
@@ -679,7 +678,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             places: &places,
                         }],
                         1,
-                        &[],
                         &[],
                         crate::flash::vocabulary::StateBanks::One(&bank),
                         None,

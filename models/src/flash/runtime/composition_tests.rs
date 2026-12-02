@@ -65,3 +65,28 @@ fn cpu_zero(frame: &CompositionFrame<'_>, span: Span) -> bool {
         .iter()
         .all(|b| unsafe { *b.get() } == 0)
 }
+
+#[test]
+fn the_embedding_stage_reads_the_prompt_token_table() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            use modelos_core::model::graph::Operand;
+            let data = crate::flash::runtime::tests::physical_parts().unwrap();
+            let model = Model::parse(&data).unwrap();
+            let mut bytes = vec![0; crate::flash::arch::GRAPH_BYTES];
+            let used = crate::flash::arch::prompt_pass(&model, &mut bytes).unwrap();
+            let graph = Graph::parse(&bytes[..used]).unwrap();
+            let stage = (0..graph.stages())
+                .map(|i| graph.stage(i).unwrap())
+                .find(|s| graph.name(s.op).unwrap() == "embedding")
+                .expect("the prompt pass embeds its tokens");
+            assert_eq!(
+                stage.operands[2],
+                Operand::live(crate::flash::vocabulary::PROMPT_TOKENS)
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

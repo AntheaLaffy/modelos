@@ -14,7 +14,7 @@ use super::{
     linear::{Input, Projection, WeightId},
     mmq::{Dense, ProductBuffers},
     mtp,
-    prelude::{self, Broadcast, Embedding, NativeEmbedding, Ple, PleBuffers},
+    prelude::{self, Broadcast, NativeEmbedding, Ple, PleBuffers},
     program::{self, copy_range, ranked_launches, Arguments as Args, Call, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
@@ -79,6 +79,8 @@ pub const QSA_INDEX_STEPS: u32 = 35;
 pub const QSA_INDEX_POSITIONS: u32 = 36;
 pub const QSA_KEY_POSITIONS: u32 = 40;
 pub const QSA_QUERY_POSITIONS: u32 = 41;
+/// The prompt chunk's token ids, one i32 a row, in the host buffer the owner fills.
+pub const PROMPT_TOKENS: u32 = 72;
 /// Native FFN products, retained by the round owner.
 /// Native residual boundary ports, independently of captured input templates.
 pub const NATIVE_RESIDUAL: u32 = 49;
@@ -398,7 +400,6 @@ pub(super) struct Vocabulary<'plan, 'a, 'image> {
     pub(super) operands: &'a [&'a Mapping],
     pub(super) registry: Registry<'a>,
     pub(super) plans: &'plan [GroupPlan<'plan, 'a, 'image>],
-    pub(super) tokens: &'plan [u32],
     /// The rows the MTP segment drafts in this Program.
     pub(super) mtp: MtpRows,
     /// The round's QSA position records, published by the caller.
@@ -1173,13 +1174,34 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 sink(args.call_with(copy, [1, 1, 1], [128, 1, 1], 0))
             }
             "embedding" => {
-                let p = Embedding {
-                    tokens: self.tokens,
-                    embeddings: range(0)?,
-                    residual: range(1)?,
+                let prompt = self.model.prompt();
+                let role = |name| {
+                    prompt
+                        .kernel_role(name)
+                        .map_err(|_| gpu::Error::Invalid)?
+                        .ok_or(gpu::Error::Missing)
                 };
-                self.model
-                    .embedding_calls(&p, self.batch, self.operands, &mut sink)
+                self.model.native_embedding_calls(
+                    &NativeEmbedding {
+                        rows,
+                        tokens: range(2)?,
+                        embeddings: range(0)?,
+                    },
+                    role(prelude::NATIVE_EMBEDDING)?,
+                    self.batch,
+                    self.operands,
+                    &mut sink,
+                )?;
+                self.model.broadcast_calls(
+                    &Broadcast {
+                        rows,
+                        embeddings: range(0)?,
+                        residual: range(1)?,
+                    },
+                    role(prelude::BROADCAST_STREAMS)?,
+                    self.batch,
+                    &mut sink,
+                )
             }
             "native_ple" => {
                 if layer != 1 {
@@ -1702,7 +1724,6 @@ impl<'image> Model<'image> {
         parts: impl IntoIterator<Item = &'p Part<'p>>,
         rows: u32,
         plans: &[GroupPlan<'_, 'a, 'image>],
-        tokens: &[u32],
         banks: StateBanks<'_, 'a>,
         positions: Option<PositionRows<'a>>,
         registry: Registry<'a>,
@@ -1729,7 +1750,6 @@ impl<'image> Model<'image> {
                     operands,
                     registry,
                     plans,
-                    tokens,
                     mtp,
                     positions,
                     mtp_inputs: &mtp_inputs,
