@@ -20,9 +20,17 @@ struct Lane {
 struct Shared<Q> {
     queue: Q,
     next: u64,
-    owner: u64,
-    accepted: usize,
+    /// The whole-source port's completion stream.
+    whole: Lane,
     lanes: Vec<Lane>,
+}
+impl<Q> Shared<Q> {
+    fn port(&mut self, lane: Option<usize>) -> &mut Lane {
+        match lane {
+            Some(lane) => &mut self.lanes[lane],
+            None => &mut self.whole,
+        }
+    }
 }
 
 /// Retain the original queue and every accepted read through its exact fence.
@@ -65,8 +73,7 @@ impl<Q: BlockQueue> Reader<Q> {
             shared: Rc::new(RefCell::new(Shared {
                 queue,
                 next: 2,
-                owner: 0,
-                accepted: 0,
+                whole: Lane { owner: 0, accepted: 0 },
                 lanes,
             })),
             id: 1,
@@ -104,80 +111,49 @@ impl<Q: BlockQueue> BlockQueue for Reader<Q> {
     }
     fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         let mut shared = self.shared.borrow_mut();
-        if let Some(lane) = self.lane {
-            if shared.owner != 0
-                || (shared.lanes[lane].owner != 0 && shared.lanes[lane].owner != self.id)
-            {
-                return Ok(Posted::Busy);
-            }
-            shared.lanes[lane].owner = self.id;
-        } else {
-            if shared.lanes.iter().any(|lane| lane.owner != 0)
-                || (shared.owner != 0 && shared.owner != self.id)
-            {
-                return Ok(Posted::Busy);
-            }
-            shared.owner = self.id;
+        // A lane and the whole-source port exclude each other.
+        let other = match self.lane {
+            Some(_) => shared.whole.owner != 0,
+            None => shared.lanes.iter().any(|lane| lane.owner != 0),
+        };
+        let port = shared.port(self.lane);
+        if other || (port.owner != 0 && port.owner != self.id) {
+            return Ok(Posted::Busy);
         }
+        port.owner = self.id;
         let result = match self.lane {
             Some(lane) => shared
                 .queue
                 .post_read_lane(lane, source, destination, bytes),
             None => shared.queue.post(source, destination, bytes),
         };
+        let port = shared.port(self.lane);
         match result {
-            Ok(Posted::Accepted) => {
-                let accepted = match self.lane {
-                    Some(lane) => &mut shared.lanes[lane].accepted,
-                    None => &mut shared.accepted,
-                };
-                *accepted += 1;
-                Ok(Posted::Accepted)
-            }
-            Ok(Posted::Busy) => {
-                if let Some(lane) = self.lane {
-                    if shared.lanes[lane].accepted == 0 {
-                        shared.lanes[lane].owner = 0;
-                    }
-                } else if shared.accepted == 0 {
-                    shared.owner = 0;
-                }
-                Ok(Posted::Busy)
-            }
-            Err(error) => Err(error),
+            Ok(Posted::Accepted) => port.accepted += 1,
+            Ok(Posted::Busy) if port.accepted == 0 => port.owner = 0,
+            _ => {}
         }
+        result
     }
     // Read-only ports inherit no write or flush authority.
     fn poll(&mut self) -> Result<Option<Result<()>>> {
         let mut shared = self.shared.borrow_mut();
-        let (owner, accepted) = match self.lane {
-            Some(lane) => (shared.lanes[lane].owner, shared.lanes[lane].accepted),
-            None => (shared.owner, shared.accepted),
-        };
-        if owner != self.id || accepted == 0 {
+        let port = shared.port(self.lane);
+        if port.owner != self.id || port.accepted == 0 {
             return Ok(None);
         }
         let result = match self.lane {
             Some(lane) => shared.queue.poll_read_lane(lane),
             None => shared.queue.poll(),
         };
-        match result {
-            Ok(Some(result)) => {
-                if let Some(lane) = self.lane {
-                    shared.lanes[lane].accepted -= 1;
-                    if shared.lanes[lane].accepted == 0 {
-                        shared.lanes[lane].owner = 0;
-                    }
-                } else {
-                    shared.accepted -= 1;
-                    if shared.accepted == 0 {
-                        shared.owner = 0;
-                    }
-                }
-                Ok(Some(result))
+        if let Ok(Some(_)) = result {
+            let port = shared.port(self.lane);
+            port.accepted -= 1;
+            if port.accepted == 0 {
+                port.owner = 0;
             }
-            other => other,
         }
+        result
     }
 }
 
@@ -325,7 +301,7 @@ mod tests {
         assert_eq!(first.post(0, ram(0), 4), Ok(Posted::Accepted));
         first.shared.borrow_mut().queue.uncertain = true;
         assert_eq!(first.poll(), Err(Error::Engine));
-        assert_eq!(first.shared.borrow().accepted, 1);
+        assert_eq!(first.shared.borrow().whole.accepted, 1);
         assert_eq!(copy.post(0, ram(0), 4), Ok(Posted::Busy));
         assert_eq!(copy.poll(), Ok(None));
     }

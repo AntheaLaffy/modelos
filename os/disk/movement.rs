@@ -109,10 +109,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             step.cancel();
         }
     }
-    fn fault<const O: usize, const R: usize>(
-        &mut self,
-        _memory: &mut ObjectMemory<O, R>,
-    ) -> MoveStatus {
+    fn fault(&mut self) -> MoveStatus {
         if let Some(step) = self.step.as_mut() {
             step.refuse(Error::Engine);
         }
@@ -135,11 +132,11 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         match j.device.poll() {
             Ok(Some(done)) => {
                 if j.step.as_mut().unwrap().complete(0, done).is_err() {
-                    return Ok(j.fault(memory));
+                    return Ok(j.fault());
                 }
             }
             Ok(None) => {}
-            Err(_) => return Ok(j.fault(memory)),
+            Err(_) => return Ok(j.fault()),
         }
         if j.step
             .as_mut()
@@ -147,7 +144,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             .post_ready(&mut [&mut j.device])
             .is_err()
         {
-            return Ok(j.fault(memory));
+            return Ok(j.fault());
         }
         let status = match j.step.as_ref().unwrap().status() {
             Status::Complete => MoveStatus::Committed,
@@ -165,7 +162,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         };
         if let Err((_, plan)) = result {
             j.plan = Some(plan);
-            return Ok(j.fault(memory));
+            return Ok(j.fault());
         }
         j.status = status;
         Ok(status)
