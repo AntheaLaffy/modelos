@@ -176,10 +176,9 @@ impl<'a> Channel<'a> {
             Some(slot) if slot < self.depth() => slot,
             _ => return Err(Error::Busy),
         };
-        // A shared channel's credit is every view's: the Ops in flight on its
-        // FIFO stay below its depth. Its producer index is the last one any
-        // view published, which USERD holds.
-        if !self.share.is_null() {
+        // Multiple views share FIFO credit and read the last published cursor.
+        // A sole view already holds that cursor and its own pending credit.
+        if self.views() > 1 {
             if unsafe { (*self.share).outstanding } as usize >= self.depth() {
                 return Err(Error::Busy);
             }
@@ -310,6 +309,59 @@ mod overlap_tests {
         assert!(!channel.in_flight());
         // A retired ticket is not reusable as an identity.
         assert!(channel.poll(first).is_err());
+    }
+    #[test]
+    fn one_view_retains_its_producer_until_another_view_joins() {
+        let mut device = Device::new();
+        device.userd[0x8c / 4] = 6;
+        let fifo = device.fifo.as_ptr();
+        let userd = device.userd.as_mut_ptr();
+        let mut share = Share { outstanding: 0, views: 1 };
+        let mut first = unsafe { device.channel() };
+        unsafe { first.attach(&mut share) };
+        let mut releases = [0u32; 8];
+        let mut tickets = [0u64; 7];
+        for n in 0..7 {
+            // The sole producer already owns its cursor: supply a different
+            // readback to distinguish using it from reading USERD again.
+            unsafe { userd.add(0x8c / 4).write_volatile(u32::MAX) };
+            tickets[n] = unsafe {
+                first.post(0x1000 + n as u64 * 0x100, 4, &mut releases[n], 1)
+            }.unwrap();
+            assert_eq!(first.put(), (7 + n as u32) % 8);
+        }
+        assert_eq!(share.outstanding, 7);
+        assert!(unsafe { first.post(0x9000, 4, &mut releases[7], 1) }.is_err());
+        releases[0] = 1;
+        assert!(first.poll(tickets[0]).unwrap().0);
+        assert_eq!(share.outstanding, 6);
+
+        // A second view can join while the first still owns real releases.
+        // Both now append from the same published producer, including wrap.
+        let mut pending = [Pending::FREE; 7];
+        let mut second = unsafe {
+            Channel::inherit_engine(first.aliases(),
+                Table::from_raw_parts(pending.as_mut_ptr(), pending.len()), Engine::Compute)
+        }.unwrap();
+        share.views = 2;
+        unsafe { second.attach(&mut share) };
+        let next = unsafe { second.post(0xa000, 4, &mut releases[0], 2) }.unwrap();
+        assert_eq!(second.put(), 6);
+        assert_eq!(unsafe { fifo.add(5).read() } & ((1 << 40) - 1), 0xa000);
+        assert_eq!(share.outstanding, 7);
+        assert!(unsafe { first.post(0xb000, 4, &mut releases[7], 1) }.is_err());
+        releases[0] = 2;
+        assert!(second.poll(next).unwrap().0);
+        let last = unsafe { first.post(0xb000, 4, &mut releases[7], 1) }.unwrap();
+        assert_eq!(first.put(), 7);
+        assert_eq!(unsafe { fifo.add(6).read() } & ((1 << 40) - 1), 0xb000);
+        for n in 1..7 {
+            releases[n] = 1;
+            assert!(first.poll(tickets[n]).unwrap().0);
+        }
+        releases[7] = 1;
+        assert!(first.poll(last).unwrap().0);
+        assert_eq!(share.outstanding, 0);
     }
     #[test]
     fn views_of_one_channel_take_turns_on_its_fifo_and_share_its_credit() {

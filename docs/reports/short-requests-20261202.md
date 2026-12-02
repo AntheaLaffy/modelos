@@ -552,3 +552,35 @@ original failing empty-poll regression are retained at
 coordinator/pod-agents/short-perf/verification/empty-notification-20261202.
 The production change removes 18 lines, excluding tests; the complete task's
 previous delta was zero, giving a cumulative reduction of 18 lines.
+
+### One-view channel producer, 2026-12-02 16:3x UTC
+
+Source comparison finds another additional operation in A-S, before
+Channel::post returns: a885b9082's serve/gpu-native/src/channel.rs retains
+its producer cursor after inheritance and advances it on each post.
+024028bd5 introduced shared views, and the current channel registry attaches
+a Share even to the first, sole view. Consequently the old non-null Share
+condition reread USERD+0x8c and rechecked shared FIFO credit on every post,
+including the one-view short-request path. USERD is mapped from inherited
+RAM in os/gpu/bootstrap.rs; it is not identified here as a BAR register or
+assigned a measured latency.
+
+Channel::post now uses its existing view count. A sole view keeps the same
+cursor and pending-table credit it already maintains; multiple views still
+read the shared producer and check total outstanding credit. Shared
+outstanding accounting, the original capacity limit, both publication
+fences, doorbell write and SYS release collection remain. No additional
+cursor, cached device state, runtime check or alternate submission path is
+introduced.
+
+The production Channel regression fails on 17f00c860 at the injected
+USERD readback, then passes with the change. It exercises a nonzero inherited
+cursor, FIFO wrap, full credit, collection of an actual release, and a second
+view joining while six releases remain outstanding. Both views subsequently
+append correctly and return every credit. Existing channel, retained-channel,
+copy and Program groups are compared with 17f00c860 in both configurations.
+Logs are in coordinator/pod-agents/short-perf/verification/single-channel-cursor-20261202.
+
+The latest device receipt remains check 46 at 1e1b78cee. No new device run
+has been started, and neither a latency gain for this removal nor a complete
+attribution of 3.571972 versus 2.279918 ms is claimed.
