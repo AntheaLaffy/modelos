@@ -173,10 +173,9 @@ impl WorkspaceLayout {
                 mid: base + self.mid,
                 lse: base + self.lse,
                 partial: base + self.partial,
-                // Head consumes these exact rows after final norm. A
-                // contiguous selection is already a view, including every
-                // decode batch and the single-request prefill tail.
-                selected: if last.windows(2).all(|rows| rows[1] == rows[0] + 1) {
+                // Decode and single-request tails are fixed views. Batched
+                // prefill binds each row into the same retained gather ports.
+                selected: if phase == 1 || work.len() == 1 {
                     base + self.hidden + u64::from(last[0]) * u64::from(f.hidden) * 2
                 } else {
                     base + self.selected

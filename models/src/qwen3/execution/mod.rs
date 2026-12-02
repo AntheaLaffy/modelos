@@ -276,14 +276,29 @@ impl<'a> Native<'a> {
                 &self.compiler, &mut forward, batch, assignments, source, cpu,
             ).map_err(stage(4))?;
             let (_, output) = preparation.slot_readback(&slot).map_err(stage(5))?;
+            let (_, cpu) = preparation.step_storage(&slot)?;
+            let cpu = cpu.add(crate::activation::preparation::StepStorage::new::<()>(1)?.bytes);
+            let count = 1 + if sampled && forward.phase == 0 && batch.len() > 1 { batch.len() } else { 0 };
+            let ports = core::slice::from_raw_parts_mut(cpu.cast(), count);
             let program = preparation.record_dense(
                 rounds.model, &forward, last_rows, self.compiler.registry,
-                &slot, &upload, &self.compiler.storage, sampled,
+                &slot, &upload, &self.compiler.storage, sampled, ports,
             ).map_err(stage(6))?;
-            Ok((program, upload, output))
+            let copies = core::slice::from_raw_parts_mut(cpu.cast::<modelos_core::gpu::program::CopyOperands>(), count);
+            copies[0] = modelos_core::gpu::program::CopyOperands {
+                source: upload.source.address(), destination: upload.destination.address(), bytes: upload.bytes,
+            };
+            let bytes = u64::from(forward.hidden_size) * 2;
+            for i in 1..count {
+                copies[i] = modelos_core::gpu::program::CopyOperands {
+                    source: forward.hidden + u64::from(last_rows[i-1]) * bytes,
+                    destination: forward.selected + (i-1) as u64 * bytes, bytes: bytes as u32,
+                };
+            }
+            Ok((program, &*copies, output))
         })();
-        let step = prepared.and_then(|(program, upload, output)| {
-            self.bind_target_step(program, slot, upload, batch, id, output, sampled)
+        let step = prepared.and_then(|(program, copies, output)| {
+            self.bind_target_step(program, slot, copies, batch, id, output, sampled)
         });
         if step.is_err() {
             unsafe { self.compiler.inputs.clear_assignments() };
@@ -297,22 +312,17 @@ impl<'a> Native<'a> {
         &mut self,
         program: &'a modelos_core::model::program::InstalledProgram<'a>,
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
-        upload: qwen3::program::InputUpload<'a>,
+        copies: &[modelos_core::gpu::program::CopyOperands],
         batch: &'a [Work],
         id: modelos_core::model::program::StepId,
         output: &'a [UnsafeCell<i64>],
         sampled: bool,
     ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
         let preparation = self.compiler.stable_preparation;
-        let metadata = modelos_core::gpu::program::CopyOperands {
-            source: slot.storage().rows.address(),
-            destination: upload.destination.address(),
-            bytes: upload.bytes,
-        };
         let step_layout = crate::activation::preparation::StepStorage::new::<()>(1)?;
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
         let bound = unsafe {
-            preparation.bind_program(program, slot, &[metadata], &self.compiler.storage, &[])
+            preparation.bind_program(program, slot, copies, &self.compiler.storage, &[])
         }
         .map_err(stage(7))?;
 

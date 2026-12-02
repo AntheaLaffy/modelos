@@ -45,6 +45,16 @@ capacity calculation, validates one full-cohort publication and final release,
 and emulates math/MMU/fence values. Physical request-file checks separately
 record actual completed shapes; no qualified reference is invented for them.
 
+Sampled batched prefill retains one COPY port per selected output row. Replaying
+the same shape patches those sources instead of recording the model again,
+including when adjacent output rows become separated. The Step slot charges
+and reuses the temporary port/operand storage. Decode and single-request tails
+retain their direct hidden-row views. The actual 0.6B recorder test changes the
+row selection while alternating both binding slots and checks Program reuse.
+Hybrid verification also binds convolution restore/snapshot COPY ports; changing
+the previous accepted column leaves the retained Program unchanged. A fresh
+Request binds its restore port to its canonical state instead of a history cell.
+
 The `actual_image_06b_http128_waits_for_the_original_kv_pool` CPU fixture
 uses the Image's initial physical token capacity rather than allocating its
 whole cohort demand. It submits the Image's full HTTP cohort, retains refused

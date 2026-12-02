@@ -160,9 +160,8 @@ impl<'a> MtpRound<'a> {
                 | (u64::from(w.position + w.count >= self.prompt[i]) << 32)
                 | (u64::from(self.prime_sample(i)) << 33)
                 | (u64::from(self.second_pass(i)) << 34)
-                // Verification records history COPY addresses for this slot
-                // and prior accepted column, unlike metadata-driven rows.
-                | (if self.verify { u64::from(self.states[i].previous) } else { 0 }) << 35
+                // Slot-specific draft state remains part of the recording;
+                // previous accepted columns are rebound through COPY ports.
                 | (if self.verify || w.position == 0 {
                     u64::from(w.handle.slot) + 1
                 } else {
@@ -253,6 +252,10 @@ impl<'a> Flight<'a> {
 }
 /// The Step slot retains the whole flight until the one GPU fence.
 impl Flight<'_> {
+    pub(crate) fn copy_ports(geometry: &qwen3_5::state::Layout, batch: usize) -> usize {
+        if geometry.has_mtp() { 1 + ROWS + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) }
+        else { 1 }
+    }
     pub(crate) fn readback_cells(metadata_bytes: u64) -> Result<u32> {
         u32::try_from(METADATA as u64 + 2 * ROWS as u64 * metadata_bytes.div_ceil(8))
             .map_err(|_| Error::Capacity)
@@ -422,11 +425,14 @@ impl<'a> Native<'a> {
         let layout = Flight::layout(mtp)?;
         let (_, extra_cpu) = preparation.step_storage(&slot)?;
         let frame = extra_cpu.add(layout.frame).cast::<Flight<'a>>();
-        let mut port_operands = [CopyOperands {
+        let capacity = 1 + if mtp { if round.verify { rows } else { batch.len() } } else { 0 }
+            + if round.verify { rounds.geometry().layer_counts()[0] as usize * (rows + 2 * batch.len()) } else { 0 };
+        let copy_cpu = extra_cpu.add(layout.bytes).cast::<CopyOperands>();
+        copy_cpu.write(CopyOperands {
             source: upload.source.address(),
             destination: upload.destination.address(),
             bytes: metadata_bytes,
-        }; ROWS + 1];
+        });
         let mut count = 1;
         let mut row = 0;
         for i in 0..if mtp { batch.len() } else { 0 } {
@@ -446,16 +452,49 @@ impl<'a> Native<'a> {
                         column,
                     )
                     .map_err(invalid)?;
-                port_operands[count] = CopyOperands {
+                copy_cpu.add(count).write(CopyOperands {
                     source: target_hidden.unwrap().address()
                         + u64::from(index) * rounds.geometry().hidden_row_bytes(),
                     destination: destination.address(),
                     bytes: destination.bytes() as u32,
-                };
+                });
                 count += 1;
             }
             row += w.count;
         }
+        if round.verify {
+            let geometry = rounds.geometry();
+            let cell = geometry.cell_bytes()[0];
+            for layer in 0..rounds.model.facts().layers {
+                if rounds.model.schema().layer(layer).map_err(invalid)? != qwen3_5::image::Layer::GatedDelta { continue; }
+                let (conv, _) = geometry.gdn(rounds.model.schema(), layer, rounds.state).map_err(invalid)?;
+                let histories = geometry.convolution_histories(rounds.model.schema(), layer, rounds.state).map_err(invalid)?;
+                let addresses = |w: Work, column: u32| {
+                    let slot = u64::from(geometry.canonical_slot(w.handle.slot));
+                    (conv.address() + slot * cell,
+                     histories.address() + (slot * u64::from(geometry.mtp_columns()) + u64::from(column)) * cell)
+                };
+                for i in 0..batch.len() {
+                    let previous = round.states[i].previous;
+                    let (canonical, history) = addresses(round.work[i], previous.saturating_sub(1));
+                    copy_cpu.add(count).write(CopyOperands { source: if previous == 0 { canonical } else { history }, destination: canonical, bytes: cell as u32 });
+                    count += 1;
+                }
+                for &w in &round.work[..batch.len()] {
+                    for column in 0..w.count {
+                        let (canonical, history) = addresses(w, column);
+                        copy_cpu.add(count).write(CopyOperands { source: canonical, destination: history, bytes: cell as u32 });
+                        count += 1;
+                    }
+                }
+                for &w in &round.work[..batch.len()] {
+                    let (canonical, history) = addresses(w, 0);
+                    copy_cpu.add(count).write(CopyOperands { source: history, destination: canonical, bytes: cell as u32 });
+                    count += 1;
+                }
+            }
+        }
+        let port_operands = core::slice::from_raw_parts(copy_cpu, count);
         let signature = round.signature();
         if mtp {
             // Claim all target writers before preparing any declared draft data.
@@ -471,12 +510,12 @@ impl<'a> Native<'a> {
         } else { None };
         let mut sequence = recording.as_mut().map(|(storage, relocations)|
             storage.record(Some(&mut **relocations), &[]).map_err(invalid)).transpose()?;
-        let mut ports = [MaybeUninit::<CopySlot>::uninit(); ROWS + 1];
+        let ports = core::slice::from_raw_parts_mut(copy_cpu.add(capacity).cast::<MaybeUninit<CopySlot>>(), capacity);
         if let Some(sequence) = sequence.as_mut() {
             rounds.model.append_recipe(&target, self.compiler.registry, sequence,
                 &round.work[..batch.len()], round.sampled,
                 Some(InputUpload { source: upload.source, destination: upload.destination, bytes: metadata_bytes }),
-                true, readback, &mut ports,
+                true, readback, ports,
                 None).map_err(invalid)?;
         }
         if mtp {
@@ -616,7 +655,7 @@ impl<'a> Native<'a> {
                 &recorded, ports, &slot, Geometry::Hybrid(signature.0, signature.1))?
         } else { cached.unwrap() };
         if !mtp {
-            return self.bind_target_step(program, slot, upload, batch, id, output, round.sampled);
+            return self.bind_target_step(program, slot, &port_operands[..count], batch, id, output, round.sampled);
         }
         let receipt = &output[NEXT_BANK * ROWS..NEXT_BANK * ROWS + batch.len()];
         for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
@@ -778,7 +817,7 @@ mod tests {
         assert_ne!(first.signature(), original);
         let relocated = first.signature();
         first.states[0].previous = 3;
-        assert_ne!(first.signature(), relocated);
+        assert_eq!(first.signature(), relocated);
     }
     #[test]
     fn terminal_budget_omits_a_second_pass_before_recording() {

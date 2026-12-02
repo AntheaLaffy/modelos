@@ -204,17 +204,11 @@ impl Forward<'_> {
                 let hidden_bytes = u64::from(hidden) * 2;
                 let alias = selected == rows + u64::from(last_rows[0]) * hidden_bytes
                     && last_rows.windows(2).all(|r| r[1] == r[0] + 1);
-                // Copy each adjacent gather run once.
-                let mut i = if alias { last_rows.len() } else { 0 };
-                while i < last_rows.len() {
-                    let mut end = i + 1;
-                    while end < last_rows.len() && last_rows[end] == last_rows[end - 1] + 1 {
-                        end += 1;
-                    }
-                    let bytes = u32::try_from((end - i) as u64 * hidden_bytes).map_err(|_| Error::Bounds)?;
-                    let source = rows + u64::from(last_rows[i]) * hidden_bytes;
-                    sink(Op::Copy { source, destination: selected + i as u64 * hidden_bytes, bytes })?;
-                    i = end;
+                // One port per output keeps the recording independent of
+                // which rows happen to be adjacent in this round.
+                for (i, &row) in last_rows.iter().enumerate().filter(|_| !alias) {
+                    sink(Op::Copy { source: rows + u64::from(row) * hidden_bytes,
+                        destination: selected + i as u64 * hidden_bytes, bytes: hidden_bytes as u32 })?;
                 }
                 Ok(())
             }

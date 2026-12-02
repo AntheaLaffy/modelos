@@ -466,8 +466,8 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         _ => panic!("one fused recurrence follows all candidate histories"),
     }
 
-    // A freshly prefetched/restored Request uses the same record with no
-    // previous window. Only that Request's initial restore disappears.
+    // A fresh Request keeps the same restore port, bound to its canonical
+    // state. No previous history column is read and the shape stays fixed.
     let mut fresh = requests;
     fresh[1].previous = 0;
     let mut fresh_events = Vec::new();
@@ -480,6 +480,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
             Ok(())
         })
         .unwrap();
-    events.remove(1);
+    events[1] = Event::Copy(state.address() + fresh[1].slot as u64 * cell,
+        state.address() + fresh[1].slot as u64 * cell, cell as u32);
     assert_eq!(fresh_events, events);
 }

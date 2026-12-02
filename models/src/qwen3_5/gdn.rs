@@ -298,13 +298,12 @@ impl MtpVerification<'_, '_> {
         };
         // Restore all old selections before replacing any history bank.
         for q in self.requests {
-            if q.previous != 0 {
-                sink(Command::Copy {
-                    source: history(q.slot, q.previous - 1)?,
-                    destination: b.state.address() + q.slot as u64 * cell,
-                    bytes: cell as u32,
-                })?;
-            }
+            let canonical = b.state.address() + q.slot as u64 * cell;
+            sink(Command::Copy {
+                source: if q.previous == 0 { canonical } else { history(q.slot, q.previous - 1)? },
+                destination: canonical,
+                bytes: cell as u32,
+            })?;
         }
         let mut first = 0u32;
         for (i, q) in self.requests.iter().enumerate() {

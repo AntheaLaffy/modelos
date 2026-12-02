@@ -3,11 +3,9 @@
 //! No allocator, device submission, alternate owner loop or new GPU arithmetic.
 use super::Model;
 use modelos_core::{
-    gpu::{self, program::Storage},
-    image::modules::Registry,
+    gpu,
     memory::state::transfer::MappedRange,
 };
-mod native_program;
 mod staging;
 type Result<T> = gpu::Result<T>;
 

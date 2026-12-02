@@ -115,7 +115,10 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let mut planner = Planner::new(16, 3).unwrap();
     let mut program_id = None;
     let mut previous_readback: Option<u64> = None;
-    for requested_slot in [0, 1, 0, 1] {
+    for (previous, requested_slot) in [0, 1, 0, 1].into_iter().enumerate() {
+        let mut speculation = native.compiler.inputs.speculation(work);
+        speculation.previous = previous as u32;
+        native.compiler.inputs.set_speculation(work, speculation);
         let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());
         let slot = preparation.slots().reserve().unwrap();
         assert_eq!(slot.index(), requested_slot);
@@ -139,6 +142,18 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
                     assert!(!bytes.windows(8).any(|b| b == stale.to_le_bytes()), "previous slot address {stale:x}");
                 }
             }
+        }
+        let push = unsafe { core::slice::from_raw_parts((base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32, areas.push.bytes() as usize / 4) };
+        for layer in 0..model.facts().layers {
+            if model.schema().layer(layer).unwrap() != qwen3_5::image::Layer::GatedDelta { continue; }
+            let (conv, _) = geometry.gdn(model.schema(), layer, whole(&state)).unwrap();
+            let history = geometry.convolution_histories(model.schema(), layer, whole(&state)).unwrap();
+            let cell = geometry.cell_bytes()[0];
+            let destination = conv.address() + u64::from(geometry.canonical_slot(work.handle.slot)) * cell;
+            let source = if previous == 0 { destination } else {
+                history.address() + (u64::from(geometry.canonical_slot(work.handle.slot) * geometry.mtp_columns()) + previous as u64 - 1) * cell
+            };
+            assert!(push.windows(4).any(|w| w == [(source>>32) as u32, source as u32, (destination>>32) as u32, destination as u32]));
         }
         step.cancel();
         assert_eq!(native.retire_mtp(unsafe { step.poll(&mut []) }.unwrap().unwrap(), &mut [0]), Err(Error::State));

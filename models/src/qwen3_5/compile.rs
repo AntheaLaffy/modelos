@@ -130,7 +130,9 @@ impl<'image> Model<'image> {
         } else {
             work.len()
         };
-        let mut record = |sequence: &mut Sequence<'s>, command: Command<'_>| -> Result<()> {
+        let patch_state = !copies.is_empty() && wave.inputs.verification.is_some();
+        let mut state_copies = 0;
+        let mut record = |sequence: &mut Sequence<'s>, command: Command<'_>, state: bool| -> Result<()> {
             let history = if let Command::Copy { source, .. } = command {
                 histories.is_some_and(|range| range.address() <= source && source - range.address() < range.bytes())
             } else {
@@ -157,6 +159,13 @@ impl<'image> Model<'image> {
                     .ok_or(Error::Bounds)?
                     .write(copied.ok_or(Error::Invalid)?);
                 copy_count += 1;
+            } else if state && matches!(command, Command::Copy { source, destination, .. }
+                if [source, destination].into_iter().all(|address|
+                    address >= wave.state.address() && address - wave.state.address() < wave.state.bytes())) {
+                if let Some(port) = copied {
+                    copies[1 + history_count + state_copies].write(port);
+                    state_copies += 1;
+                }
             }
             if let Command::Kernel(kernel) = command {
                 if retained && kernel.op == super::Op::ArgMax {
@@ -183,9 +192,9 @@ impl<'image> Model<'image> {
         let layers = 0..wave.model.facts().layers;
         sequence.append(|sequence| {
             compose(&graph, wave, layers, mask, layout.rows(), wave.scratch.arena(), Error::from, |op, layer, _, o| {
-                wave.lower(op, layer, o, &mut |command| record(sequence, command))
+                wave.lower(op, layer, o, &mut |command| record(sequence, command, patch_state && op == "gated_delta"))
             })
         })?;
-        Ok(copy_count)
+        Ok(copy_count + state_copies)
     }
 }
