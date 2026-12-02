@@ -259,7 +259,7 @@ impl super::Model<'_> {
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let ordinal = p.layer - p.layer / g.attention_interval;
         let (address, n) = super::state::gdn_layer(raw, ordinal).map_err(|_| Error::Invalid)?;
-        let state = self.bank_operand(p.bank, address, n)?;
+        let state = p.bank.range(address, n).map_err(|_| Error::Invalid)?;
         let at = weights.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
         let rows = u64::from(p.rows);
         let mixed = p.mixed.head(rows * u64::from(g.n) * 4)?;

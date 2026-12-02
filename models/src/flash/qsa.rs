@@ -153,20 +153,19 @@ impl<'image> Model<'image> {
             u64::from(g.head_dim),
         ])?;
         let pool = [
-            self.bank_operand(p.bank, kv.key, pool_bytes)?,
-            self.bank_operand(p.bank, kv.value, pool_bytes)?,
-            self.bank_operand(p.bank, kv.key_scale, pool_bytes / 32)?,
-            self.bank_operand(p.bank, kv.value_scale, pool_bytes / 32)?,
-            self.bank_operand(p.bank, index.tail, u64::from(g.idx_dim) * 3 * 4)?,
-            self.bank_operand(p.bank, index.dead, u64::from(g.idx_dim) * 4)?,
-            self.bank_operand(
-                p.bank,
+            p.bank.range(kv.key, pool_bytes).map_err(|_| gpu::Error::Invalid)?,
+            p.bank.range(kv.value, pool_bytes).map_err(|_| gpu::Error::Invalid)?,
+            p.bank.range(kv.key_scale, pool_bytes / 32).map_err(|_| gpu::Error::Invalid)?,
+            p.bank.range(kv.value_scale, pool_bytes / 32).map_err(|_| gpu::Error::Invalid)?,
+            p.bank.range(index.tail, u64::from(g.idx_dim) * 3 * 4).map_err(|_| gpu::Error::Invalid)?,
+            p.bank.range(index.dead, u64::from(g.idx_dim) * 4).map_err(|_| gpu::Error::Invalid)?,
+            p.bank.range(
                 index.pooled,
                 product(&[u64::from(index.pooled_rows), u64::from(g.idx_dim), 4])?,
-            )?,
-            self.bank_operand(p.bank, index.block_position, 4)?,
+            ).map_err(|_| gpu::Error::Invalid)?,
+            p.bank.range(index.block_position, 4).map_err(|_| gpu::Error::Invalid)?,
         ];
-        let pages = self.bank_operand(p.bank, kv.page_table_va, u64::from(kv.logical_pages) * 4)?;
+        let pages = p.bank.range(kv.page_table_va, u64::from(kv.logical_pages) * 4).map_err(|_| gpu::Error::Invalid)?;
         let projection = |role, k, n, input, output| Projection {
             weight: WeightId::Layer {
                 layer: p.layer,

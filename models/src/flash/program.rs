@@ -88,16 +88,6 @@ pub(super) fn copy_range<'a>(
 }
 
 impl<'image> Model<'image> {
-    /// Borrow the selected bank through its original mapped owner.
-    pub(super) fn bank_operand<'a>(
-        &self,
-        bank: &'a modelos_core::image::BankBinding<'a>,
-        canonical: u64,
-        bytes: u64,
-    ) -> Result<MappedRange<'a>> {
-        bank.range(canonical, bytes)
-            .map_err(|_| gpu::Error::Invalid)
-    }
     /// One invocation of prompt kernel `call.index`: the entry is the one
     /// whose source is that kernel's own binding record. Vocabulary aliases
     /// can share an identical admitted code mapping and constant template.

@@ -144,7 +144,7 @@ impl<'image> Model<'image> {
         let conv = modelos_core::image::retained_range(operands, state.ple_conv, d * 4 * 2)?;
         let schema = self.state().map_err(|_| gpu::Error::Invalid)?;
         let (canonical, bytes) = state::ple_history(schema).map_err(|_| gpu::Error::Invalid)?;
-        let history = self.bank_operand(p.bank, canonical, bytes)?;
+        let history = p.bank.range(canonical, bytes).map_err(|_| gpu::Error::Invalid)?;
         let rows = u64::from(p.rows);
         let nb = rows.min(128);
         let input = p.input.sub(0, rows * n * 4)?;

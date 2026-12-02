@@ -624,7 +624,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 &(&*self.cache_offsets.get())[..self.cache_named.get() as usize],
                 self.cache_filled.get(),
                 mappings,
-            )?;
+            );
             Ok((composition, resident, native))
         })();
         let (composition, resident, native) = match admitted {

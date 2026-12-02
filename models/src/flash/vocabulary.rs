@@ -1347,11 +1347,11 @@ impl<'image> Model<'image> {
             v.checked_mul(u64::from(n)).ok_or(gpu::Error::Bounds)
         })?;
         Ok([
-            self.bank_operand(bank, pool.key, bytes)?,
-            self.bank_operand(bank, pool.value, bytes)?,
-            self.bank_operand(bank, pool.key_scale, bytes / 32)?,
-            self.bank_operand(bank, pool.value_scale, bytes / 32)?,
-            self.bank_operand(bank, pool.page_table_va, u64::from(pool.logical_pages) * 4)?,
+            bank.range(pool.key, bytes).map_err(|_| gpu::Error::Invalid)?,
+            bank.range(pool.value, bytes).map_err(|_| gpu::Error::Invalid)?,
+            bank.range(pool.key_scale, bytes / 32).map_err(|_| gpu::Error::Invalid)?,
+            bank.range(pool.value_scale, bytes / 32).map_err(|_| gpu::Error::Invalid)?,
+            bank.range(pool.page_table_va, u64::from(pool.logical_pages) * 4).map_err(|_| gpu::Error::Invalid)?,
         ])
     }
 

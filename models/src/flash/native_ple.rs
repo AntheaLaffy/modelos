@@ -196,7 +196,7 @@ impl<'image> Model<'image> {
         let schema = self.state().map_err(|_| Error::Invalid)?;
         let (canonical, history_bytes) =
             crate::flash::state::ple_history(schema).map_err(|_| Error::Invalid)?;
-        let history = self.bank_operand(p.bank, canonical, history_bytes)?;
+        let history = p.bank.range(canonical, history_bytes).map_err(|_| Error::Invalid)?;
         let input = p.input.sub(0, rows * n * 4)?;
         let residual = p.residual.sub(0, rows * d * 4)?;
         let key = p.key.sub(0, rows * d * 4)?;

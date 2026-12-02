@@ -481,8 +481,8 @@ impl super::Model<'_> {
             let raw = self.state().map_err(|_| Error::Invalid)?;
             let state = super::state::qsa_layer(raw, p.layer / g.attention_interval).map_err(|_| Error::Invalid)?;
             let blocks = u64::from(state.running.pooled_rows);
-            let pooled = self.bank_operand(p.bank, state.running.pooled, blocks * u64::from(g.idx_dim) * 4)?;
-            let dead = self.bank_operand(p.bank, state.running.dead, u64::from(g.idx_dim) * 4)?;
+            let pooled = p.bank.range(state.running.pooled, blocks * u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?;
+            let dead = p.bank.range(state.running.dead, u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?;
             let capacity = u64::from(g.index_capacity().ok_or(Error::Bounds)?);
             let score = Scores {
                 pooled: pooled.address(),
@@ -531,10 +531,10 @@ impl super::Model<'_> {
         let width = u64::from(g.idx_dim);
         let blocks = u64::from(r.pooled_rows);
         let tail_bytes = u64::from(state.index_block - 1) * width * 4;
-        let tail = self.bank_operand(p.bank, r.tail, tail_bytes)?;
-        let dead = self.bank_operand(p.bank, r.dead, width * 4)?;
-        let pooled = self.bank_operand(p.bank, r.pooled, blocks * width * 4)?;
-        let block_positions = self.bank_operand(p.bank, r.block_position, 4)?;
+        let tail = p.bank.range(r.tail, tail_bytes).map_err(|_| Error::Invalid)?;
+        let dead = p.bank.range(r.dead, width * 4).map_err(|_| Error::Invalid)?;
+        let pooled = p.bank.range(r.pooled, blocks * width * 4).map_err(|_| Error::Invalid)?;
+        let block_positions = p.bank.range(r.block_position, 4).map_err(|_| Error::Invalid)?;
         let gamma = |role| {
             let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;
             modelos_core::image::retained_range(operands, w.data, width * 4)
@@ -711,15 +711,12 @@ impl super::Model<'_> {
         let pool = state.pool;
         let width = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Bounds)?;
         let bytes = u64::from(pool.physical_slots) * u64::from(pool.page_size) * u64::from(width);
-        let key_pool = self.bank_operand(p.bank, pool.key, bytes)?;
-        let value_pool = self.bank_operand(p.bank, pool.value, bytes)?;
-        let key_scale = self.bank_operand(p.bank, pool.key_scale, bytes / 32)?;
-        let value_scale = self.bank_operand(p.bank, pool.value_scale, bytes / 32)?;
-        let pages = self.bank_operand(
-            p.bank,
-            pool.page_table_va,
-            u64::from(pool.logical_pages) * 4,
-        )?;
+        let key_pool = p.bank.range(pool.key, bytes).map_err(|_| Error::Invalid)?;
+        let value_pool = p.bank.range(pool.value, bytes).map_err(|_| Error::Invalid)?;
+        let key_scale = p.bank.range(pool.key_scale, bytes / 32).map_err(|_| Error::Invalid)?;
+        let value_scale = p.bank.range(pool.value_scale, bytes / 32).map_err(|_| Error::Invalid)?;
+        let pages = p.bank.range(pool.page_table_va, u64::from(pool.logical_pages) * 4)
+            .map_err(|_| Error::Invalid)?;
 
         let norm = NormRope {
             input: p.key.address(),
@@ -883,11 +880,11 @@ impl super::Model<'_> {
                 * u64::from(s.page_size)
                 * u64::from(s.kv_heads)
                 * u64::from(s.head_dim);
-            let key = self.bank_operand(p.bank, s.key, pool_bytes)?;
-            let value = self.bank_operand(p.bank, s.value, pool_bytes)?;
-            let key_scale = self.bank_operand(p.bank, s.key_scale, pool_bytes / 32)?;
-            let value_scale = self.bank_operand(p.bank, s.value_scale, pool_bytes / 32)?;
-            let pages = self.bank_operand(p.bank, s.page_table_va, u64::from(s.logical_pages) * 4)?;
+            let key = p.bank.range(s.key, pool_bytes).map_err(|_| Error::Invalid)?;
+            let value = p.bank.range(s.value, pool_bytes).map_err(|_| Error::Invalid)?;
+            let key_scale = p.bank.range(s.key_scale, pool_bytes / 32).map_err(|_| Error::Invalid)?;
+            let value_scale = p.bank.range(s.value_scale, pool_bytes / 32).map_err(|_| Error::Invalid)?;
+            let pages = p.bank.range(s.page_table_va, u64::from(s.logical_pages) * 4).map_err(|_| Error::Invalid)?;
             let chunks = capacity.div_ceil(64);
 
             let stride = scratch / 4;

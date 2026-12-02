@@ -162,7 +162,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                     }
                     // A state operand across the seam reads both extents.
                     let canonical = base + (seam - address) - 4096;
-                    let operand = context.model.bank_operand(&bank, canonical, 8192).unwrap();
+                    let operand = bank.range(canonical, 8192).unwrap();
                     assert_eq!((operand.address(), operand.bytes()), (seam - 4096, 8192));
                     assert_eq!(
                         operand.mapping().virtual_address() + operand.mapping().bytes(),

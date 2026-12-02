@@ -109,11 +109,11 @@ impl<'image> Model<'image> {
             * u64::from(s.page_size)
             * u64::from(s.kv_heads)
             * u64::from(s.head_dim);
-        let key = self.bank_operand(p.bank, s.key, pool_bytes)?;
-        let value = self.bank_operand(p.bank, s.value, pool_bytes)?;
-        let key_scale = self.bank_operand(p.bank, s.key_scale, pool_bytes / 32)?;
-        let value_scale = self.bank_operand(p.bank, s.value_scale, pool_bytes / 32)?;
-        let pages = self.bank_operand(p.bank, s.page_table_va, u64::from(s.logical_pages) * 4)?;
+        let key = p.bank.range(s.key, pool_bytes).map_err(|_| Error::Invalid)?;
+        let value = p.bank.range(s.value, pool_bytes).map_err(|_| Error::Invalid)?;
+        let key_scale = p.bank.range(s.key_scale, pool_bytes / 32).map_err(|_| Error::Invalid)?;
+        let value_scale = p.bank.range(s.value_scale, pool_bytes / 32).map_err(|_| Error::Invalid)?;
+        let pages = p.bank.range(s.page_table_va, u64::from(s.logical_pages) * 4).map_err(|_| Error::Invalid)?;
         let n = u64::from(g.heads) * u64::from(g.head_dim) * 4;
         let query_gate = p.query_gate.head(n * 2)?;
         let positions = p.positions.head(u64::from(g.heads) * 4)?;

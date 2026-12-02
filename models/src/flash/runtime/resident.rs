@@ -23,6 +23,7 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
     /// Activation completed the exact Image cache transfers and MMU fences.
     /// `table` is the current residency table's retained CPU view; offsets
     /// name the activation's packed slots, whose filled prefix is initialized.
+    /// The table covers every layer/expert and the filled prefix fits offsets.
     /// The owner retains every view and updates the table only between Steps.
     pub unsafe fn after_activation(
         model: &'a Model<'image>,
@@ -30,22 +31,14 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
         offsets: &'a [u64],
         filled: u32,
         mappings: &'a [&'a Mapping],
-    ) -> Result<Self> {
-        let entries = (model.experts().layers() as usize)
-            .checked_mul(model.experts().experts() as usize)
-            .ok_or(Error::Capacity)?;
-        if table.len() != entries
-            || filled as usize > offsets.len()
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
+    ) -> Self {
+        Self {
             model,
             table,
             offsets,
             filled,
             mappings,
-        })
+        }
     }
     pub fn slot(&self, layer: u32, expert: u32) -> Result<Option<u32>> {
         if layer >= self.model.experts().layers() || expert >= self.model.experts().experts() {

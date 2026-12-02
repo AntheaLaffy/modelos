@@ -232,7 +232,7 @@ impl Model<'_> {
             let (canonical, bytes) =
                 crate::flash::state::gdn_layer(raw, p.layer - p.layer / g.attention_interval)
                     .map_err(|_| Error::Invalid)?;
-            let state = self.bank_operand(p.bank, canonical, bytes)?;
+            let state = p.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
             let offset = w.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
             let recurrent = u64::from(g.hv) * u64::from(g.s) * u64::from(g.s) * 4;
             let history_bytes = u64::from(channels) * u64::from(g.conv - 1) * 4;
@@ -307,14 +307,11 @@ impl Model<'_> {
                 .map_err(|_| Error::Invalid)?;
             let width = u64::from(g.idx_dim);
             let tail_bytes = u64::from(s.index_block - 1) * width * 4;
-            let tail = self.bank_operand(p.bank, s.running.tail, tail_bytes)?;
-            let dead = self.bank_operand(p.bank, s.running.dead, width * 4)?;
-            let pooled = self.bank_operand(
-                p.bank,
-                s.running.pooled,
-                u64::from(s.running.pooled_rows) * width * 4,
-            )?;
-            let block_positions = self.bank_operand(p.bank, s.running.block_position, 4)?;
+            let tail = p.bank.range(s.running.tail, tail_bytes).map_err(|_| Error::Invalid)?;
+            let dead = p.bank.range(s.running.dead, width * 4).map_err(|_| Error::Invalid)?;
+            let pooled = p.bank.range(s.running.pooled, u64::from(s.running.pooled_rows) * width * 4)
+                .map_err(|_| Error::Invalid)?;
+            let block_positions = p.bank.range(s.running.block_position, 4).map_err(|_| Error::Invalid)?;
             let key = p.key.sub(0, u64::from(p.rows) * width * 4)?;
             let snapshot = p.snapshot.sub(0, tail_bytes)?;
             let t = w.tensor(p.layer, 25).map_err(|_| Error::Invalid)?;
@@ -382,7 +379,7 @@ impl Model<'_> {
             let raw = self.state().map_err(|_| Error::Invalid)?;
             let (canonical, bytes) =
                 crate::flash::state::ple_history(raw).map_err(|_| Error::Invalid)?;
-            let history = self.bank_operand(p.bank, canonical, bytes)?;
+            let history = p.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
             let snapshots = p.snapshots.sub(0, u64::from(p.rows) * bytes)?;
 
             let args = CopyIndexed {

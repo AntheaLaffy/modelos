@@ -51,7 +51,7 @@ impl<'image> Model<'image> {
         let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
         let (canonical, state_bytes) =
             state::gdn_layer(raw, index).map_err(|_| gpu::Error::Invalid)?;
-        let state = self.bank_operand(p.bank, canonical, state_bytes)?;
+        let state = p.bank.range(canonical, state_bytes).map_err(|_| gpu::Error::Invalid)?;
         let conv_offset = weights
             .state()
             .map_err(|_| gpu::Error::Invalid)?

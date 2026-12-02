@@ -196,12 +196,12 @@ impl Model<'_> {
             .get_mut(..count as usize)
             .ok_or(gpu::Error::Bounds)?;
         for region in regions.iter_mut() {
-            region.address = self
-                .bank_operand(bank, region.address, region.bytes)?
+            region.address = bank
+                .range(region.address, region.bytes).map_err(|_| gpu::Error::Invalid)?
                 .address();
             if region.mirror != 0 {
-                region.mirror = self
-                    .bank_operand(bank, region.mirror, region.bytes)?
+                region.mirror = bank
+                    .range(region.mirror, region.bytes).map_err(|_| gpu::Error::Invalid)?
                     .address();
             }
         }
@@ -281,9 +281,6 @@ impl<'a> NativeExecutionArguments<'a> {
     /// # Safety
     /// The retained Mapping aliases exactly the original charged CPU allocation.
     pub unsafe fn bind_mapping(&mut self, host: MappedRange<'a>) -> Result<()> {
-        if self.host.is_some() || host.bytes() != self.layout.frame.size() as u64 {
-            return Err(Error::Invalid);
-        }
         self.composition.bind_mapping(host.sub(0, self.layout.composition.frame.size() as u64)?);
         self.host = Some(host);
         Ok(())
@@ -411,9 +408,6 @@ impl<'a> NativeExecutionFrame<'a> {
         entries: &[u32],
     ) -> Result<()> {
         if let Some(layout) = self.layout.ports {
-            if !model.native_live.get().is_null() || filled as usize > entries.len() {
-                return Err(Error::State);
-            }
             let ports = layout.initialize_with(
                 self.cpu(self.layout.ports_host),
                 self.host.sub(self.layout.ports_host.offset, self.layout.ports_host.bytes)?,

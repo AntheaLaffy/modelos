@@ -257,7 +257,7 @@ pub(super) fn exercise(
         let (canonical, bytes) = crate::flash::state::ple_history(model.state().unwrap()).unwrap();
         assert_eq!(bytes, history);
         for (group, start) in groups.groups().iter().zip([0, 18]) {
-            let bank = model.bank_operand(group.bank, canonical, bytes).unwrap();
+            let bank = group.bank.range(canonical, bytes).unwrap();
             for row in 0..group.rows as usize {
                 let at = start + 2 + row * 8;
                 let conv = args::<ple::ConvResidual>(&calls[at + 5]);
@@ -328,7 +328,7 @@ pub(super) fn exercise(
                     for (i, group) in groups.groups().iter().enumerate() {
                         let conv = args::<c::ConvLayers>(&calls[i * 2]);
                         let step = args::<c::StepLayers>(&calls[i * 2 + 1]);
-                        let selected = model.bank_operand(group.bank, a, bytes).unwrap().address();
+                        let selected = group.bank.range(a, bytes).unwrap().address();
                         let record =
                             record_device + u64::from(group.bank.selected()) * stride as u64 * 4;
                         assert_eq!(conv.keep, record);
@@ -392,8 +392,7 @@ pub(super) fn exercise(
                         );
                         assert_eq!(
                             p.layers.tail[0],
-                            model
-                                .bank_operand(group.bank, state.running.tail, tail)
+                            group.bank.range(state.running.tail, tail)
                                 .unwrap()
                                 .address()
                         );
@@ -430,8 +429,7 @@ pub(super) fn exercise(
             );
             assert_eq!(
                 p.output,
-                model
-                    .bank_operand(group.bank, canonical, history)
+                group.bank.range(canonical, history)
                     .unwrap()
                     .address()
             );

@@ -8,29 +8,17 @@ fn table(entries: &[i32]) -> Vec<UnsafeCell<i32>> {
 }
 
 #[test]
-fn a_table_must_cover_every_layer_expert_and_the_filled_prefix_must_fit_the_offsets() {
+fn activation_views_preserve_the_owners_full_and_empty_filled_prefix() {
     let data = crate::flash::runtime::tests::physical_parts().unwrap();
     let model = Model::parse(&data).unwrap();
     let entries = model.experts().layers() as usize * model.experts().experts() as usize;
     let offsets = [0u64, 4096, 8192];
-    let full = table(&std::vec![-1; entries]);
-    let short = table(&std::vec![-1; entries - 1]);
-    let long = table(&std::vec![-1; entries + 1]);
+    let full = table(&std::vec![2; entries]);
     unsafe {
-        assert!(ResidentSources::after_activation(&model, &full, &offsets, 3, &[]).is_ok());
-        assert!(ResidentSources::after_activation(&model, &full, &offsets, 0, &[]).is_ok());
-        assert_eq!(
-            ResidentSources::after_activation(&model, &short, &offsets, 3, &[]).err(),
-            Some(Error::Invalid)
-        );
-        assert_eq!(
-            ResidentSources::after_activation(&model, &long, &offsets, 3, &[]).err(),
-            Some(Error::Invalid)
-        );
-        assert_eq!(
-            ResidentSources::after_activation(&model, &full, &offsets, 4, &[]).err(),
-            Some(Error::Invalid)
-        );
+        let filled = ResidentSources::after_activation(&model, &full, &offsets, 3, &[]);
+        let empty = ResidentSources::after_activation(&model, &full, &offsets, 0, &[]);
+        assert_eq!(filled.slot(0, 0).unwrap(), Some(2));
+        assert_eq!(empty.slot(0, 0).unwrap(), None);
     }
 }
 
@@ -51,7 +39,7 @@ fn a_slot_reads_the_current_table_and_only_a_filled_slot_is_resident() {
         *cells[at(layers - 1, experts - 1)].get() = i32::MIN;
     }
     let sources =
-        unsafe { ResidentSources::after_activation(&model, &cells, &offsets, 2, &[]) }.unwrap();
+        unsafe { ResidentSources::after_activation(&model, &cells, &offsets, 2, &[]) };
     assert_eq!(sources.slot(0, 0).unwrap(), Some(0));
     assert_eq!(sources.slot(0, experts - 1).unwrap(), Some(1));
     assert_eq!(sources.slot(0, 1).unwrap(), None);
@@ -75,7 +63,7 @@ fn a_blob_of_an_unassigned_expert_is_absent_and_an_unknown_expert_is_refused() {
     let entries = model.experts().layers() as usize * experts as usize;
     let cells = table(&std::vec![-1; entries]);
     let sources =
-        unsafe { ResidentSources::after_activation(&model, &cells, &[0], 1, &[]) }.unwrap();
+        unsafe { ResidentSources::after_activation(&model, &cells, &[0], 1, &[]) };
     assert!(unsafe { sources.blob(0, 0) }.unwrap().is_none());
     assert_eq!(unsafe { sources.blob(0, experts) }.err(), Some(Error::Invalid));
 }
