@@ -319,3 +319,27 @@ remaining latency outside the owner window are still outstanding.
 
 All four os/models ordinary/kernel `cargo test --no-run --lib --tests`
 checks and the x86_64-unknown-none release role build passed before delivery.
+
+
+## Check 45 received during delivery
+
+The existing job `bench-short-requests-modelos-1796224133452134674`, dated
+2026-12-02T15:09:11.931997+00:00, records measured/framework commit 8cb27e48e.
+Its 15 requests are appended to the CSV (630 -> 645); the original 630 rows
+remain byte-for-byte unchanged. The original profile fields and log line
+numbers are appended to `results/short-requests-phases-20261202.json`.
+
+64/1 latency median is 3.420663 ms over all five requests and 3.409916 ms over
+the later four; later-four TTFT is 3.372999 ms. The first request's latency
+and TTFT are 7.390764 and 7.346377 ms. Later-four owner wall is 2.140690 ms,
+with a device interval of 1.882352 ms. Per-request latency-minus-wall is
+1.256069, 1.250336, 1.410556 and 1.064494 ms for the later four. These remain
+overlapping host/owner/device boundaries, as described above.
+
+The measured commit precedes both 750e20e7b (UART retirement) and 78eb9a469
+(empty-output TCP polling). This receipt therefore records the earlier path;
+it supplies no elapsed-time measurement of either change. No request was
+started or repeated during this import. The two named changes are registered
+for the same short-request device check; their device effect and the remaining
+phase attribution are outstanding. This receipt-only update changes no
+production source and uses the preceding delivery's unchanged-source checks.
