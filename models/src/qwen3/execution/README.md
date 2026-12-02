@@ -1,6 +1,6 @@
 # Qwen3 execution adapter
 
-`Binding::after_activation` binds the Image's fenced code/tensors, charged
+`Binding::after_model_activation` binds the Image's fenced code/tensors, charged
 commands, coherent output, prompts/KV and actual Channel. The same `Binding`
 implements the OS model port in the charged Image frame, with execution fields
 initialized at construction. OS admission retains that frame without moving

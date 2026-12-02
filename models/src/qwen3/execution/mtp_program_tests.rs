@@ -102,8 +102,8 @@ fn gpu_accept_and_drafts_rebind_both_step_slots() {
     let channel = unsafe { Channel::inherit_engine(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
-    let binding = unsafe { super::super::Binding::after_hybrid_activation(channel, 37, &mut flights, &model,
-        rounds, registry, windows, local, &mappings, inputs, &preparation) };
+    let binding = unsafe { super::super::Binding::after_model_activation(channel, 37, &mut flights, super::super::Source::Hybrid(&model),
+        registry, windows, local, &mappings, inputs, &preparation, None, Some(rounds)) };
     let mut native = binding;
     let batches = [[work], [sibling]];
     let key = RequestKey { session: 1, request: 1, handle: work.handle };
@@ -360,8 +360,8 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let channel = unsafe { Channel::inherit_engine(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
-    let binding = unsafe { super::super::Binding::after_hybrid_activation(channel, 37, &mut flights, &model,
-        rounds, registry, windows, local, &mappings, inputs, &preparation) };
+    let binding = unsafe { super::super::Binding::after_model_activation(channel, 37, &mut flights, super::super::Source::Hybrid(&model),
+        registry, windows, local, &mappings, inputs, &preparation, None, Some(rounds)) };
     let mut native = binding;
 
     let original = [work, sibling];

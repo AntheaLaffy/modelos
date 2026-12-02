@@ -821,18 +821,19 @@ fn actual_image_projection(
         }
         .unwrap();
         let native = unsafe {
-            qwen3::execution::Binding::after_activation(
+            qwen3::execution::Binding::after_model_activation(
                 channel_for_owner(),
                 37, // Synthetic fixture ID; production supplies the OS/runlist ID.
                 &mut flights_for_owner,
-                &selected,
+                qwen3::execution::Source::Qwen(&selected),
                 registry,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 local,
                 &retained,
                 inputs.unwrap(),
                 manual_preparation.as_ref().unwrap(),
-                rounds,
+                Some(rounds),
+                None,
             )
         };
         manual_runtime

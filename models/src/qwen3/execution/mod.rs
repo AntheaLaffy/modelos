@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Qwen3 compiler resources on the one Engine/Step/GpuDevice path.
 //! No allocator, IO loop, fake activation or model-specific GPU implementation.
-use crate::qwen;
-use crate::qwen3::{self, native::model, program::Source};
+use crate::qwen3::{self, native::model};
+pub use crate::qwen3::program::Source;
 use core::cell::UnsafeCell;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
@@ -77,38 +77,6 @@ enum RetainedRound<'a> {
     Mtp(&'a mut mtp::Flight<'a>),
 }
 impl<'a> Binding<'a> {
-    /// Bind the complete hybrid model and its live round data before load.
-    /// Context and preparation already own every resource this compiler borrows.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) unsafe fn after_hybrid_activation(
-        channel: Channel<'a>,
-        queue_id: u32,
-        flights: &'a mut [Flight],
-        model: &'a crate::qwen::binding::Model<'a, crate::qwen::binding::Hybrid<'a>>,
-        rounds: crate::qwen3_5::rounds::Rounds<'a>,
-        registry: Registry<'a>,
-        windows: DriverWindows,
-        local: LocalStorage,
-        mappings: &'a [&'a Mapping],
-        inputs: Inputs<'a>,
-        preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
-    ) -> Self {
-        let mut binding = Self::after_model_activation(
-            channel,
-            queue_id,
-            flights,
-            Source::Hybrid(model),
-            registry,
-            windows,
-            local,
-            mappings,
-            inputs,
-            preparation,
-        );
-        binding.compiler.hybrid = Some(rounds);
-        binding
-    }
-
     /// # Safety
     /// activation initialized THESE exact code/weights/state/local and channel
     /// resources, including actual device/MMU fences. Per-round metadata is
@@ -118,41 +86,13 @@ impl<'a> Binding<'a> {
     /// mappings and all backing allocations remain pinned through retirement.
     /// queue_id is this Channel's actual OS/runlist ID, not a guessed ordinal
     /// or its doorbell token; the activation owner retains that association.
+    /// The supplied dense or hybrid round data belongs to this same model.
     /// Fixed preparation owns every descriptor, command and signal alias.
     /// CPU publication precedes post; no upload
     /// or data initialization is inferred from this constructor. Keep every
     /// resource through accepted work/recovery, including dropping the adapter.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn after_activation(
-        channel: Channel<'a>,
-        queue_id: u32,
-        flights: &'a mut [Flight],
-        model: &'a qwen::binding::Model<'a>,
-        registry: Registry<'a>,
-        windows: DriverWindows,
-        local: LocalStorage,
-        mappings: &'a [&'a Mapping],
-        inputs: Inputs<'a>,
-        preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
-        rounds: NativeRounds<'a>,
-    ) -> Self {
-        let mut binding = Self::after_model_activation(
-            channel,
-            queue_id,
-            flights,
-            Source::Qwen(model),
-            registry,
-            windows,
-            local,
-            mappings,
-            inputs,
-            preparation,
-        );
-        binding.compiler.automatic = Some(rounds);
-        binding
-    }
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn after_model_activation(
+    pub unsafe fn after_model_activation(
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
@@ -163,6 +103,8 @@ impl<'a> Binding<'a> {
         mappings: &'a [&'a Mapping],
         inputs: Inputs<'a>,
         preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
+        automatic: Option<NativeRounds<'a>>,
+        hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     ) -> Self {
         let device = GpuDevice::new(channel, flights);
         Self {
@@ -176,8 +118,8 @@ impl<'a> Binding<'a> {
                 windows,
                 local,
                 mappings,
-                automatic: None,
-                hybrid: None,
+                automatic,
+                hybrid,
                 stable_preparation: preparation,
                 inputs,
             },

@@ -1094,7 +1094,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                     let slot = a.runtime;
                     let rounds =
                         a.rounds(m, registry, scratch, metadata, kv_slots, compute_units)?;
-                    (slot, Ok((m, rounds, preparation, inputs)))
+                    (slot, qwen::Source::Qwen(m), Some(rounds), None, preparation, inputs)
                 }
                 (Live::Hybrid(m), Arguments::Hybrid(a), Some(Metadata::Hybrid(metadata))) => {
                     // One 512-thread CTA per SM is the sampler's scheduling
@@ -1112,25 +1112,19 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                         },
                     )
                     .map_err(|_| Error::Invalid)?;
-                    (a.runtime, Err((m, rounds, preparation, inputs)))
+                    (a.runtime, qwen::Source::Hybrid(m), None, Some(rounds), preparation, inputs)
                 }
                 _ => return Err(Error::State),
             })
         })();
-        let (slot, prepared) = match prepared {
+        let (slot, model, automatic, hybrid, preparation, inputs) = match prepared {
             Ok(p) => p,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
-        let binding = match prepared {
-            Ok((m, rounds, preparation, inputs)) => qwen::Binding::after_activation(
-                channel, queue_id, flights, m, registry, windows, local, mappings, inputs, preparation,
-                rounds,
-            ),
-            Err((m, rounds, preparation, inputs)) => qwen::Binding::after_hybrid_activation(
-                channel, queue_id, flights, m, rounds, registry, windows, local, mappings, inputs,
-                preparation,
-            ),
-        };
+        let binding = qwen::Binding::after_model_activation(
+            channel, queue_id, flights, model, registry, windows, local, mappings, inputs,
+            preparation, automatic, hybrid,
+        );
         // Qwen3 and Qwen3.5 share this runtime slot type and owner path.
         let slot: &'a mut Option<qwen::Binding<'a>> = &mut *slot;
         let runtime = slot.insert(binding);

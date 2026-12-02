@@ -9,7 +9,7 @@ type Result<T> = gpu::Result<T>;
 /// Borrow the original model through its live binding lifetime.
 /// Only model recipes differ; Storage, Submission and Step remain shared.
 #[derive(Clone, Copy)]
-pub(crate) enum Source<'a, 'image> {
+pub enum Source<'a, 'image> {
     Qwen(&'a Model<'image>),
     Hybrid(&'a crate::qwen::binding::Model<'image, crate::qwen::binding::Hybrid<'image>>),
 }
