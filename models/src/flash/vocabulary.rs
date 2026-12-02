@@ -15,7 +15,7 @@ use super::{
     mmq::{Dense, ProductBuffers},
     mtp,
     prelude::{self, Broadcast, NativeEmbedding, Ple, PleBuffers},
-    program::{self, copy_range, ranked_launches, Arguments as Args, Call, Program, Registry},
+    program::{self, copy_range, Arguments as Args, Call, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
 };
@@ -41,12 +41,6 @@ const ROUTE_KERNEL: u32 = 19;
 pub const GROUP_PLAN: u32 = 0;
 /// The CPU PLE hash/lookups, already prepared for the Step's token rows.
 pub const PLE_INPUT: u32 = 1;
-/// The captured drafter's Rin_ input, which the owner resolves from the
-/// selected template's real bindings; this is not Live.draft.window.
-pub const MTP_INPUT: u32 = 2;
-/// Prepared next-token / step / position records, in Strata's E-4 layout:
-/// tokens[rows], steps[rows][4], positions[rows][draft.heads].
-pub const MTP_RECORDS: u32 = 3;
 /// Coherent output rows, shared by the GPU groups and CPU Experts.
 pub const ROUTED_OUTPUT: u32 = 4;
 /// The inverse map from routed token pairs to grouped output rows.
@@ -123,42 +117,6 @@ pub struct JoinPolicy<'a> {
     pub(crate) strategy: MappedRange<'a>,
     pub(crate) targets: MappedRange<'a>,
 }
-/// The captured draft prompt consumes raw final multi-stream residuals.
-/// Its metadata records and actual Rin_ mapping are supplied by the owner.
-pub struct MtpPrompt<'a> {
-    pub rows: u32,
-    pub bank: &'a BankBinding<'a>,
-    pub residual: MappedRange<'a>,
-    pub input: MappedRange<'a>,
-    pub records: MappedRange<'a>,
-    /// The rows of the chunk this Program drafts, `first..end`, group aligned.
-    pub first: u32,
-    pub end: u32,
-    /// Strata's `first_needed` (`MtpDrafter::prefill`): a group whose cells
-    /// all lie at or before it is out of the drafter's window for good, so it
-    /// is skipped (`prompt_len - window - 64`; 0 drafts every cell).
-    pub first_needed: u64,
-}
-
-/// Which rows of a chunk a composed MTP segment drafts (`MtpPrompt`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MtpRows {
-    pub first: u32,
-    pub end: u32,
-    pub first_needed: u64,
-}
-
-impl MtpRows {
-    /// Every row of a `rows`-row chunk, none skipped.
-    pub const fn all(rows: u32) -> Self {
-        Self {
-            first: 0,
-            end: rows,
-            first_needed: 0,
-        }
-    }
-}
-
 /// Stage the original MtpDrafter::prefill E-4 records, without deriving the
 /// next token from this cell's token. The caller supplies each known next
 /// token (the final cell may be deferred until the decode window answers).
@@ -276,11 +234,6 @@ impl Places for PlanPlaces<'_, '_, '_> {
         };
         if let Some(port) = input {
             return Ok((port.va, port.bytes));
-        }
-        if role == MTP_INPUT {
-            if let Some(input) = self.model.map(|model| model.draft_input()).transpose()?.flatten() {
-                return Ok((input.va, input.bytes));
-            }
         }
         if !matches!(
             role,
@@ -413,8 +366,6 @@ pub(super) struct Vocabulary<'plan, 'a, 'image> {
     pub(super) operands: &'a [&'a Mapping],
     pub(super) registry: Registry<'a>,
     pub(super) plans: &'plan [GroupPlan<'plan, 'a, 'image>],
-    /// The rows the MTP segment drafts in this Program.
-    pub(super) mtp: MtpRows,
     /// The round's QSA position records, published by the caller.
     pub(super) positions: Option<PositionRows<'a>>,
     pub(super) mtp_inputs: &'plan core::cell::Cell<[Option<(CopySlot, MappedRange<'a>)>; 2]>,
@@ -1261,20 +1212,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 self.model
                     .ple_calls(&p, self.batch, self.operands, &mut sink)
             }
-            "mtp_prompt" => self.model.mtp_prompt_sequence(
-                &MtpPrompt {
-                    rows,
-                    bank: self.banks.one()?,
-                    residual: range(0)?,
-                    input: range(1)?,
-                    records: range(2)?,
-                    first: self.mtp.first,
-                    end: self.mtp.end,
-                    first_needed: self.mtp.first_needed,
-                },
-                self.batch,
-                &mut *sequence,
-            ),
             "hc_output" => {
                 let p = Output {
                     rows,
@@ -1537,178 +1474,12 @@ impl<'image> Model<'image> {
         ])
     }
 
-    /// When E-9 is enabled it needs typed draft inputs and pool views.
-    /// Ordinary native prompts need no drafter. Captured fallback is unchanged.
+    /// The native draft pool belongs to this Instance's selected bank.
     pub(crate) fn prompt_bank_supported(
         &self,
         bank: &BankBinding<'_>,
     ) -> modelos_core::Result<bool> {
-        if self.image().graphs.count() != 0 {
-            return self.mtp_bank_supported(bank);
-        }
         Ok(!self.composed_draft_declared()? || self.mtp_bank_ranges(bank).is_ok())
-    }
-
-    /// Source metadata and actual full-span bank assignment are both needed
-    /// before a prefix mutates state. Older Images retain captured bank0.
-    pub(crate) fn mtp_bank_supported(&self, bank: &BankBinding<'_>) -> modelos_core::Result<bool> {
-        if self.mtp_bank_ranges(bank).is_err() {
-            return Ok(false);
-        }
-        let graphs = self.image().graphs;
-        let mut found = false;
-        for index in 0..graphs.count() {
-            let template = graphs
-                .get(index)
-                .map_err(|_| modelos_core::Error::Invalid)?;
-            if template.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT
-                && template.rows() <= self.live().draft.max_rows
-            {
-                found = true;
-                if bank.selected() != 0
-                    && !self
-                        .draft_appends()?
-                        .any(|site| site.is_ok_and(|site| site.template == index))
-                {
-                    return Ok(false);
-                }
-            }
-        }
-        Ok(found)
-    }
-
-    /// The rows of one MTP prompt group: the widest captured draft-prompt
-    /// template the drafter's `max_rows` allows (0 with none).
-    pub fn mtp_group_rows(&self) -> u32 {
-        let d = self.live().draft;
-        let graphs = self.image().graphs;
-        (0..graphs.count())
-            .filter_map(|i| {
-                let t = graphs.get(i).ok()?;
-                (t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT && t.rows() <= d.max_rows)
-                    .then_some(t.rows())
-            })
-            .max()
-            .unwrap_or(0)
-    }
-
-    fn mtp_prompt_sequence(
-        &self,
-        p: &MtpPrompt<'_>,
-        batch: &[Work],
-        sequence: &mut Sequence<'_>,
-    ) -> gpu::Result<()> {
-        let d = self.live().draft;
-        let g = self.geometry();
-        if batch.len() != 1
-            || batch[0].count != p.rows
-            || p.rows == 0
-            || p.rows > self.prompt().chunk()
-            || d.max_rows == 0
-            || (d.hc, d.embedding) != (g.hc, g.n)
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        if !self
-            .mtp_bank_supported(p.bank)
-            .map_err(|_| gpu::Error::Invalid)?
-        {
-            return Err(gpu::Error::Unsupported);
-        }
-        let pool = self.mtp_bank_ranges(p.bank)?;
-        let row_bytes = u64::from(g.hc)
-            .checked_mul(u64::from(g.n))
-            .and_then(|n| n.checked_mul(4))
-            .ok_or(gpu::Error::Bounds)?;
-        let n = u64::from(p.rows);
-        let record_bytes = n
-            .checked_mul(u64::from(d.heads) + 5)
-            .and_then(|v| v.checked_mul(4))
-            .ok_or(gpu::Error::Bounds)?;
-        let residual = p
-            .residual
-            .head(n.checked_mul(row_bytes).ok_or(gpu::Error::Bounds)?)?;
-        let records = p.records.head(record_bytes)?;
-        let [tok, step, pos, _, _, _] = d.ports;
-
-        let graphs = self.image().graphs;
-        let position = u64::from(batch[0].position);
-        let mut first = p.first;
-        while first < p.end {
-            // The captured drafter limits a group to max_rows. Reuse the
-            // widest recorded shape that fits the remaining cells. A
-            // capture with fewer widths uses smaller exact groups; it never
-            // pads stale rows into the cache. A one-row capture also serves a
-            // wide prompt.
-            let (index, rows) = (0..graphs.count())
-                .filter_map(|i| {
-                    let t = graphs.get(i).ok()?;
-                    (t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT
-                        && t.rows() <= d.max_rows
-                        && t.rows() <= p.end - first)
-                        .then_some((i, t.rows()))
-                })
-                .max_by_key(|&(_, rows)| rows)
-                .ok_or(gpu::Error::Missing)?;
-            if position + u64::from(first) + u64::from(rows) <= p.first_needed {
-                first += rows;
-                continue;
-            }
-            let template = graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
-            let count = u64::from(rows);
-            for (source, destination, bytes) in [
-                (records.address() + u64::from(first) * 4, tok.va, count * 4),
-                (
-                    records.address() + n * 4 + u64::from(first) * 16,
-                    step.va,
-                    count * 16,
-                ),
-                (
-                    records.address() + n * 20 + u64::from(first) * u64::from(d.heads) * 4,
-                    pos.va,
-                    count * u64::from(d.heads) * 4,
-                ),
-                (
-                    residual.address() + u64::from(first) * row_bytes,
-                    p.input.address(),
-                    count * row_bytes,
-                ),
-            ] {
-                sequence.copy(
-                    source,
-                    destination,
-                    u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
-                    None,
-                )?;
-            }
-            for launch in ranked_launches(&template, 0..template.qmds()) {
-                let (q, words) = launch?;
-                let append = if p.bank.selected() == 0 {
-                    None
-                } else {
-                    self.draft_appends()
-                        .map_err(|_| gpu::Error::Invalid)?
-                        .find_map(|site| {
-                            site.ok()
-                                .filter(|site| site.template == index && site.qmd == q)
-                        })
-                };
-                if let Some(append) = append {
-                    let mut rebind = |bytes: &mut [u8]| {
-                        for (i, range) in pool.iter().enumerate() {
-                            let at = append.parameters as usize + i * 8;
-                            bytes[at..at + 8].copy_from_slice(&range.address().to_le_bytes());
-                        }
-                        Ok(())
-                    };
-                    sequence.captured(&words, None, Some((append.constants, &mut rebind)))?;
-                } else {
-                    sequence.captured(&words, None, None)?;
-                }
-            }
-            first += rows;
-        }
-        Ok(())
     }
 
     /// A round composed by the OS's one composer from architecture graphs
@@ -1742,7 +1513,6 @@ impl<'image> Model<'image> {
         input_work: &[Work],
         operands: &'a [&'a Mapping],
         copied: Option<&gpu::program::CoherentFlag<'_>>,
-        mtp: MtpRows,
     ) -> gpu::Result<Program<'a, 'image>> {
         let mtp_inputs = core::cell::Cell::new([None; 2]);
         let mut program = self
@@ -1757,7 +1527,6 @@ impl<'image> Model<'image> {
                     operands,
                     registry,
                     plans,
-                    mtp,
                     positions,
                     mtp_inputs: &mtp_inputs,
                 };

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Charged views for composed rounds. The activation owns both Objects;
 //! this module only lays out and borrows their model buffers.
-use super::super::Model;
+use super::super::{arch, Model};
 use core::{
     alloc::Layout,
     cell::UnsafeCell,
@@ -129,6 +129,16 @@ impl CompositionLayout {
                 4,
             ]));
         }
+        let mut stream_bytes = bytes(&[blob, super::super::walk::prompt::GROUP as u64]);
+        if let Some(options) = model.prompt().weights().draft_options() {
+            let mut draft = [0; arch::GRAPH_BYTES];
+            let used = arch::draft_prefix_graph(model, 64, units, options, true, &mut draft)?;
+            let graph = Graph::parse(&draft[..used])?;
+            let required = graph.layout(64, &mut offsets)?;
+            stream_bytes = stream_bytes.max(required).max(
+                super::super::mtp::scratch_row(&g).map_err(|_| Error::Capacity)? * 64,
+            );
+        }
         // The stream-k fixup, when needed, has one tile per actual compute unit.
         let mut device = [Span::default(); 3];
         for (slot, size) in device.iter_mut().zip([
@@ -139,7 +149,7 @@ impl CompositionLayout {
             fixup,
             // Original grouped staged walk: two sixteen-Expert intervals.
             // The next copies never overwrite the interval compute still reads.
-            bytes(&[blob, super::super::walk::prompt::GROUP as u64, 2]),
+            stream_bytes * 2,
         ]) {
             *slot = append(&mut device_layout, size)?;
         }
@@ -546,7 +556,7 @@ impl<'a> Composition<'a> {
             .map_err(|_| Error::Invalid)?;
         let block = u32::try_from(model.live().shape[6]).map_err(|_| Error::Invalid)?;
         let heads = model.live().draft.heads;
-        let records = if model.image().graphs.count() != 0 || model.composed_draft_declared()? {
+        let records = if model.composed_draft_declared()? {
             rows as usize * (heads as usize + 5)
         } else {
             0
@@ -690,7 +700,6 @@ impl modelos_core::model::graph::Places for Composition<'_> {
             vocabulary::PLE_INPUT => HostBuffer::Ple,
             vocabulary::PROMPT_TOKENS => HostBuffer::Tokens,
             vocabulary::PROMPT_POSITIONS => HostBuffer::QsaPositions,
-            vocabulary::MTP_RECORDS => HostBuffer::MtpRecords,
             vocabulary::ROUTE_READBACK => HostBuffer::RouteIds,
             vocabulary::EXPERT_INPUT => HostBuffer::Input,
             _ => return Err(Error::Invalid),

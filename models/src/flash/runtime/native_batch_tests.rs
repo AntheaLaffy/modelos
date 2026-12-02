@@ -32,7 +32,6 @@ fn round<'a>(
         sequence: 0,
         mtp: 0,
         mtp_end: 0,
-        first_needed: 0,
         draft: None,
     }
 }

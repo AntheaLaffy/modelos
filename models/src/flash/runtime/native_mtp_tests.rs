@@ -143,7 +143,6 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     places.live(0, V::MTP_RESIDUAL).unwrap(),
                     (raw.virtual_address(), u64::from(l.wide) * 4)
                 );
-                assert!(places.live(0, V::MTP_INPUT).is_err());
                 let trace = Trace::default();
                 graph::compose(
                     frame.graph(),

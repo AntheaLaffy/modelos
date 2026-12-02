@@ -78,6 +78,36 @@ pub struct Batches {
     capacity: u32,
 }
 
+/// Conservative E-9 row storage, shared with activation's minimum arena.
+pub(super) fn scratch_row(g: &WeightGeometry) -> Result<u64> {
+    let n = u64::from(g.n);
+    let hc = u64::from(g.hc);
+    let wide = n.checked_mul(hc).ok_or(Error::Bounds)?;
+    let kv = u64::from(g.kv_heads)
+        .checked_mul(u64::from(g.head_dim))
+        .ok_or(Error::Bounds)?;
+    let lr = u64::from(g.lr);
+    // The original Q8_0 branch's conservative per-row scratch estimate,
+    // including quantizer padding, identity rows, token and bounds.
+    let sum = |terms: &[(u64, u64)]| {
+        terms.iter().try_fold(0u64, |s, &(v, k)| {
+            v.checked_mul(k)
+                .and_then(|v| s.checked_add(v))
+                .ok_or(Error::Bounds)
+        })
+    };
+    let floats = sum(&[(n, 3), (wide, 4), (lr, 1), (hc, 1), (kv, 2), (1, 1)])?;
+    let halves = sum(&[(n, 2), (wide, 2), (lr, 1)])?;
+    let quantized = mmq::q8_bytes(g.hc, g.n)?;
+    floats
+        .checked_mul(4)
+        .and_then(|v| halves.checked_mul(2).and_then(|h| v.checked_add(h)))
+        .and_then(|v| v.checked_add(64))
+        .and_then(|v| v.checked_add(quantized))
+        .and_then(|v| v.checked_add(4 * hc))
+        .ok_or(Error::Bounds)
+}
+
 impl Batches {
     /// Scratch capacity is fixed while active rows shrink for the tail.
     pub fn capacity(&self) -> u32 {
@@ -123,32 +153,7 @@ impl Batches {
                 capacity: 0,
             });
         }
-        let n = u64::from(g.n);
-        let hc = u64::from(g.hc);
-        let wide = n.checked_mul(hc).ok_or(Error::Bounds)?;
-        let kv = u64::from(g.kv_heads)
-            .checked_mul(u64::from(g.head_dim))
-            .ok_or(Error::Bounds)?;
-        let lr = u64::from(g.lr);
-        // The original Q8_0 branch's conservative per-row scratch estimate,
-        // including quantizer padding, identity rows, token and bounds.
-        let sum = |terms: &[(u64, u64)]| {
-            terms.iter().try_fold(0u64, |s, &(v, k)| {
-                v.checked_mul(k)
-                    .and_then(|v| s.checked_add(v))
-                    .ok_or(Error::Bounds)
-            })
-        };
-        let floats = sum(&[(n, 3), (wide, 4), (lr, 1), (hc, 1), (kv, 2), (1, 1)])?;
-        let halves = sum(&[(n, 2), (wide, 2), (lr, 1)])?;
-        let quantized = mmq::q8_bytes(g.hc, g.n)?;
-        let per_row = floats
-            .checked_mul(4)
-            .and_then(|v| halves.checked_mul(2).and_then(|h| v.checked_add(h)))
-            .and_then(|v| v.checked_add(64))
-            .and_then(|v| v.checked_add(quantized))
-            .and_then(|v| v.checked_add(4 * hc))
-            .ok_or(Error::Bounds)?;
+        let per_row = scratch_row(g)?;
         let mut capacity = (scratch_bytes / per_row) & !63;
         if let Some((slots, page)) = ring {
             let cells = u64::from(slots.checked_sub(1).ok_or(Error::Invalid)?)

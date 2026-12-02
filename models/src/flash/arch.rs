@@ -678,12 +678,6 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         w.once("combine", last, EXPERTS, &combine(0))?;
     }
     w.once("hc_output", last, segment::HEAD, &read(0, 0)[2..])?;
-    w.once(
-        "mtp_prompt",
-        last,
-        segment::MTP,
-        &[b(B::RESIDUAL), live(V::MTP_INPUT), live(V::MTP_RECORDS)],
-    )?;
     for (segment, keys) in [
         (segment::JOIN, V::ROUTE_READBACK),
         (segment::WINDOW_JOIN, V::WINDOW_KEYS),

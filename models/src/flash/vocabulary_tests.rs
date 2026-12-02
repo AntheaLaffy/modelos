@@ -5,9 +5,14 @@ use super::*;
 use std::vec;
 
 #[test]
-fn all_rows_start_at_zero_and_skip_nothing() {
-    let rows = MtpRows::all(7);
-    assert_eq!((rows.first, rows.end, rows.first_needed), (0, 7, 0));
+fn draft_rows_skip_only_unreachable_cells() {
+    let data = crate::flash::runtime::tests::physical_parts().unwrap();
+    let model = Model::parse(&data).unwrap();
+    let g = model.geometry();
+    let mut rows = mtp::Batches::plan(&g, 100, 17, 20, 64 << 20, None, true).unwrap();
+    let first = rows.next().unwrap();
+    assert_eq!((first.first, first.rows, first.position), (3, 97, 20));
+    assert!(rows.next().is_none());
 }
 
 #[test]

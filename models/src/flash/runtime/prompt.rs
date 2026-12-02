@@ -5,7 +5,7 @@
 use super::*;
 use crate::flash::{
     arch::segment as S,
-    vocabulary::{ExpertOp, GroupPlan, MtpRows, Part},
+    vocabulary::{ExpertOp, GroupPlan, Part},
     walk::prompt::GROUP,
 };
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
@@ -60,6 +60,7 @@ impl Phase {
             Self::NativeDraft => Some(1),
             Self::Body => Some(if device_plan { 4 } else { 2 }),
             Self::NativeCommit => Some(3),
+            Self::Mtp => Some(5),
             Self::Prompt => Some(6),
             _ => None,
         }
@@ -86,11 +87,9 @@ pub(super) struct PromptRound<'a> {
     phase: Phase,
     layer: u32,
     sequence: u32,
-    /// The next chunk row the MTP phase drafts, the end of the current MTP
-    /// Program, and Strata's `first_needed` for this prompt.
+    /// Active E-9 slice in the current prompt chunk.
     mtp: u32,
     mtp_end: u32,
-    first_needed: u64,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
 }
@@ -188,17 +187,6 @@ impl<'a> FlashSlot<'a> {
         let Some(filler) = self.filler else {
             return Ok(false);
         };
-        if self.model().image().graphs.count() != 0 && !self.model().composed_draft_declared()? {
-            return Ok(false);
-        }
-        // Captured fallbacks keep their original group-sized pool. A native
-        // Resident source is held by the normal Join/Source owner and needs
-        // no RAM-tier slot. Misses still acquire their actual source there.
-        if self.model().image().graphs.count() != 0
-            && (filler.state().slots < GROUP as u32 || !filler.tier.ready())
-        {
-            return Ok(false);
-        }
         let work = batch[0];
         let r = self.requests[self.slot(work)?]
             .as_ref()
@@ -289,7 +277,6 @@ impl<'a> FlashSlot<'a> {
             sequence: 0,
             mtp: 0,
             mtp_end: 0,
-            first_needed: 0,
             draft: None,
         };
         self.begin_round(round, ple, nodes)
@@ -344,28 +331,15 @@ impl<'a> FlashSlot<'a> {
             r.phase = Phase::Done;
             return Ok(RoundStage::COMPLETE);
         }
-        if r.mtp >= r.rows {
-            r.phase = Phase::Done;
-            return Ok(RoundStage::COMPLETE);
-        }
-        let width = self.model().mtp_group_rows().max(1);
-        let span = (MTP_ROWS / width).max(1) * width;
-        r.mtp_end = r.mtp.saturating_add(span).min(r.rows);
-        r.phase = Phase::Mtp;
-        let stage = self.prompt_program(r, 1 << S::MTP, &[], nodes)?;
-        r.mtp = r.mtp_end;
-        Ok(stage)
+        Err(Error::State)
     }
     /// Called only after the actual GPU prefix fenced (or whole Step drained).
     pub(in crate::flash::runtime) fn reclaim_prompt_program(&mut self) -> Result<()> {
         if self.program.is_some() {
             self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
             let program = self.program.take().unwrap();
-            if let Some(index) = self.cached_program.take() {
-                self.retained_programs[index].program = Some(program);
-            } else {
-                self.storage = Some(program.into_storage());
-            }
+            let index = self.cached_program.take().ok_or(Error::State)?;
+            self.retained_programs[index].program = Some(program);
         }
         Ok(())
     }
@@ -445,14 +419,14 @@ impl<'a> FlashSlot<'a> {
                 .map_err(|_| modelos_core::gpu::Error::Invalid)?;
                 Ok(batch)
         }).transpose().map_err(|_| Error::Invalid)?;
-        let pass = if draft_batch.is_some() { Some(5) } else { round.phase.retained(round.device_plan) };
+        let pass = round.phase.retained(round.device_plan).ok_or(Error::State)?;
         let shape = ProgramShape {
             rows: draft_batch.as_ref().map_or_else(|| if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) { 1 } else { round.rows }, |batch| batch.work[0].count),
             capacity: draft_batch.as_ref().map_or(0, |batch| batch.capacity),
             setup: draft_batch.as_ref().is_some_and(|batch| batch.segments & (1 << S::MTP_SETUP) != 0),
-            self_commit: pass.is_some_and(|pass| pass >= 2)
+            self_commit: (pass >= 2)
                 && round.window.is_some_and(|window| window.self_commits()),
-            groups: core::array::from_fn(|i| round.banked.as_ref().filter(|_| pass.is_none_or(|pass| pass >= 2)).and_then(|plan| {
+            groups: core::array::from_fn(|i| round.banked.as_ref().filter(|_| pass >= 2).and_then(|plan| {
                 plan.groups[i].map(|group| (group.bank, group.first, group.rows))
             })),
         };
@@ -478,20 +452,18 @@ impl<'a> FlashSlot<'a> {
             }
         }
         if self.program.is_none() {
-            if let Some(pass) = pass {
-                let initialize = self.storage.as_ref().ok_or(Error::State)?.initialize_context;
-                let index = self.retained_programs.iter().position(|entry| {
-                    entry.pass == pass && entry.shape == shape && core::ptr::eq(entry.bank, bank)
-                        && entry.initialize == initialize
-                }).unwrap_or_else(|| {
-                    self.retained_programs.push(CachedProgram {
-                        pass, shape, bank, initialize, program: None,
-                    });
-                    self.retained_programs.len() - 1
+            let initialize = self.storage.as_ref().ok_or(Error::State)?.initialize_context;
+            let index = self.retained_programs.iter().position(|entry| {
+                entry.pass == pass && entry.shape == shape && core::ptr::eq(entry.bank, bank)
+                    && entry.initialize == initialize
+            }).unwrap_or_else(|| {
+                self.retained_programs.push(CachedProgram {
+                    pass, shape, bank, initialize, program: None,
                 });
-                self.cached_program = Some(index);
-                self.program = self.retained_programs[index].program.take();
-            }
+                self.retained_programs.len() - 1
+            });
+            self.cached_program = Some(index);
+            self.program = self.retained_programs[index].program.take();
         }
         if self.program.is_some() {
             if let Some(batch) = draft_batch.as_ref() {
@@ -520,7 +492,7 @@ impl<'a> FlashSlot<'a> {
             };
             let bank = self.state_bank(round.bank).ok_or(Error::State)?;
             let registry = self.registry;
-            let held = if let Some(pass) = pass {
+            let held = {
                 let mut storage = match core::mem::replace(&mut self.command_pools[pass], ProgramCommands::Full) {
                     ProgramCommands::Spare(storage) => storage,
                     ProgramCommands::Fresh => unsafe {
@@ -531,8 +503,6 @@ impl<'a> FlashSlot<'a> {
                 };
                 storage.initialize_context = self.storage.as_ref().ok_or(Error::State)?.initialize_context;
                 storage
-            } else {
-                self.storage.take().ok_or(Error::State)?
             };
             let mut storage = Some(held);
             let compiled = if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
@@ -556,11 +526,7 @@ impl<'a> FlashSlot<'a> {
                         &mut storage,
                         key,
                         round.batch,
-                        if pass.is_some() {
-                            self.mappings
-                        } else {
-                            round.operands
-                        },
+                        self.mappings,
                         round.phase == Phase::NativeDraft,
                         copied,
                     )
@@ -590,7 +556,6 @@ impl<'a> FlashSlot<'a> {
                         round.batch,
                         round.operands,
                         copied,
-                        MtpRows::all(round.rows),
                     )
                 };
                 match round.phase {
@@ -685,7 +650,6 @@ impl<'a> FlashSlot<'a> {
                         batch.work,
                         round.operands,
                         None,
-                        crate::flash::vocabulary::MtpRows::all(batch.work[0].count),
                     )
             } else {
                 (|| {
@@ -695,11 +659,7 @@ impl<'a> FlashSlot<'a> {
                         .ok_or(modelos_core::gpu::Error::Invalid)?;
                     // A prompt body is every layer, each its own part; the
                     // prelude rides in layer 0's.
-                    let layers = if round.phase == Phase::Prompt {
-                        0..self.model().experts().layers()
-                    } else {
-                        round.layer..round.layer + 1
-                    };
+                    let layers = 0..self.model().experts().layers();
                     let mut parts: [Option<Part<'_>>; crate::flash::walk::MAX_LAYERS] =
                         [const { None }; crate::flash::walk::MAX_LAYERS];
                     for layer in layers {
@@ -708,7 +668,7 @@ impl<'a> FlashSlot<'a> {
                             .ok_or(modelos_core::gpu::Error::Bounds)? = Some(Part {
                             graph: &c.graph,
                             layers: layer..layer + 1,
-                            segments: if round.phase == Phase::Prompt && layer != 0 {
+                            segments: if layer != 0 {
                                 segments & !(1 << S::PRELUDE)
                             } else {
                                 segments
@@ -730,11 +690,6 @@ impl<'a> FlashSlot<'a> {
                         round.batch,
                         round.operands,
                         copied,
-                        MtpRows {
-                            first: round.mtp,
-                            end: round.mtp_end,
-                            first_needed: round.first_needed,
-                        },
                     )
                 })()
             };
@@ -751,20 +706,13 @@ impl<'a> FlashSlot<'a> {
                             (b" cause=", error as u64),
                         ],
                     );
-                    if let Some(pass) = pass {
-                        self.command_pools[pass] = storage.map_or(ProgramCommands::Full, ProgramCommands::Spare);
-                        self.cached_program = None;
-                    } else {
-                        self.storage = storage;
-                    }
+                    self.command_pools[pass] = storage.map_or(ProgramCommands::Full, ProgramCommands::Spare);
+                    self.cached_program = None;
                     return Err(Error::Invalid);
                 }
             };
-            let compiled = if let Some(pass) = pass {
-                let (compiled, spare) = unsafe { compiled.retain_commands() };
-                self.command_pools[pass] = spare.map_or(ProgramCommands::Full, ProgramCommands::Spare);
-                compiled
-            } else { compiled };
+            let (compiled, spare) = unsafe { compiled.retain_commands() };
+            self.command_pools[pass] = spare.map_or(ProgramCommands::Full, ProgramCommands::Spare);
             self.program = Some(compiled);
         }
         let op = self.program.as_ref().ok_or(Error::State)?.op();
@@ -803,11 +751,8 @@ impl<'a> FlashSlot<'a> {
                 ],
             );
             let program = self.program.take().ok_or(Error::State)?;
-            if let Some(index) = self.cached_program.take() {
-                self.retained_programs[index].program = Some(program);
-            } else {
-                self.storage = Some(program.into_storage());
-            }
+            let index = self.cached_program.take().ok_or(Error::State)?;
+            self.retained_programs[index].program = Some(program);
             return Err(error);
         }
         let stage = node(nodes, 0, op)?;
@@ -889,58 +834,24 @@ impl<'a> FlashSlot<'a> {
                         // The draft's prompt rows read the last layer's output.
                     r.layer = self.model().experts().layers() - 1;
                     {
-                        if self.model().image().graphs.count() == 0
-                            && !self.model().composed_draft_declared()?
-                        {
+                        if !self.model().composed_draft_declared()? {
                             r.phase = Phase::Done;
                             return Ok(RoundStage::COMPLETE);
                         }
-                        // Strata's MtpDrafter::prefill: cells at or before
-                        // prompt_len - window - 64 never enter the drafter's
-                        // window again, and their groups are skipped.
-                        let window = { let m = self.model(); m.live.window_cells(m.slot_data)? };
-                        let prompt =
-                            self.requests[r.request].as_ref().ok_or(Error::State)?.count as u64;
-                        r.first_needed = if window > 0 && prompt > 0 {
+                        let window = self.model().live().window_cells(self.model().slot_data)?;
+                        let prompt = self.requests[r.request].as_ref().ok_or(Error::State)?.count as u64;
+                        let first_needed = if window > 0 {
                             prompt.saturating_sub(window.saturating_add(64))
-                        } else {
-                            0
-                        };
-                        if let Some(options) = self.model().prompt().weights().draft_options() {
-                            let raw = self.model().state()?;
-                            let pool = crate::flash::state::draft_pool(raw)?;
-                            // The current append recipe binds the resident Q8
-                            // pool. Streamed rings need the original host mirror
-                            // operands and continue to use the captured fallback.
-                            if pool.physical_slots >= pool.logical_pages {
-                                let c = self.composition.ok_or(Error::State)?;
-                                match unsafe {
-                                    c.draft_round(
-                                        self.model(),
-                                        r.batch[0],
-                                        r.first_needed,
-                                        options,
-                                        None,
-                                    )
-                                } {
-                                    Ok(Some(draft)) => r.draft = Some(draft),
-                                    Ok(None) => {
-                                        r.phase = Phase::Done;
-                                        return Ok(RoundStage::COMPLETE);
-                                    }
-                                    Err(Error::Capacity) => {} // source's small-region fallback
-                                    Err(error) => return Err(error),
-                                }
-                            }
+                        } else { 0 };
+                        // Activation owns a full context-sized draft pool for
+                        // each bank, so every chunk uses the same E-9 recipe.
+                        let options = self.model().prompt().weights().draft_options().ok_or(Error::State)?;
+                        let c = self.composition.ok_or(Error::State)?;
+                        r.draft = unsafe { c.draft_round(self.model(), r.batch[0], first_needed, options, None) }?;
+                        if r.draft.is_none() {
+                            r.phase = Phase::Done;
+                            return Ok(RoundStage::COMPLETE);
                         }
-                        let width = u64::from(self.model().mtp_group_rows().max(1));
-                        let before = r.first_needed.saturating_sub(u64::from(r.position));
-                        let skipped = if before >= width {
-                            ((before - width) / width + 1) * width
-                        } else {
-                            0
-                        };
-                        r.mtp = u32::try_from(skipped).unwrap_or(u32::MAX).min(r.rows);
                         self.prompt_mtp(&mut r, nodes)
                     }
                 }

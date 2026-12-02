@@ -525,7 +525,6 @@ pub(super) fn exercise(
                     &works,
                     &maps,
                     None,
-                    v::MtpRows::all(3),
                 )
                 .unwrap();
             assert_eq!(program.recording().kernels, if commit { 171 } else { 29 });
@@ -546,7 +545,7 @@ pub(super) fn exercise(
                     3, &[], crate::flash::vocabulary::StateBanks::Groups(groups), None,
                     crate::flash::program::Registry { entries: &entries, functions: &functions },
                     &mut spare, Key { program: 2, segment: 1, bindings: 1 },
-                    &works, &works, &maps, None, v::MtpRows::all(3),
+                    &works, &works, &maps, None,
                 ).unwrap();
                 assert!(second.storage.descriptors.address() >= program.storage.descriptors.address() + program.storage.descriptors.bytes());
                 assert!(second.storage.push.address() >= program.storage.push.address() + program.storage.push.bytes());

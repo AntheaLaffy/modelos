@@ -447,7 +447,6 @@ impl<'a> NativeMtpFrame<'a> {
             self.work(),
             operands,
             copied,
-            V::MtpRows::all(1),
         )
     }
     /// Archive the fixed GPU result port into its logical proposal slot.

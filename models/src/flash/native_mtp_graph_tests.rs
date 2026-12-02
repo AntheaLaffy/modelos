@@ -421,7 +421,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                 &batch,
                                 &maps,
                                 None,
-                                V::MtpRows::all(1),
                             )
                             .unwrap_or_else(|e| {
                                 panic!("mode={mode} capacity={capacity} mask={mask}: {e:?}")
@@ -686,7 +685,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         &selected,
                         &maps,
                         None,
-                        V::MtpRows::all(1),
                     )
                     .unwrap()
             };
