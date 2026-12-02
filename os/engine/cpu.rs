@@ -172,14 +172,8 @@ impl<'a> Expert<'a> {
     pub fn set_routed_tokens(&mut self, tokens: usize) {
         self.routed_tokens = Some(tokens);
     }
-    pub fn tokens(&self) -> usize {
-        self.tokens
-    }
     pub fn output(&self) -> &[f32] {
         &self.output[..self.tokens * self.format.input]
-    }
-    pub fn hidden(&self) -> &[f32] {
-        &self.hidden[..self.tokens * self.format.hidden]
     }
 
     fn quantize(&mut self, hidden: bool, first: usize, end: usize) {

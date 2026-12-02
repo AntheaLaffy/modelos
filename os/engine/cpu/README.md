@@ -7,6 +7,7 @@ input rows, exclusive scratch and output. `Format::layout` derives byte spans
 and alignment from the admitted dimensions and the vendor ABI. The build
 extracts Q2 scratch capacity and layout from the unchanged production headers;
 no vendor geometry is repeated in Rust.
+Callers borrow completed values through `Expert::output`; scratch stays in the backend.
 
 `dispatch.rs` is the per-AP side: one `Assignment` per online worker core,
 holding that core's `CpuQueue<1>` worker and a borrowed `CpuKernels` body, plus
