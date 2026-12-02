@@ -434,7 +434,7 @@ impl<'a> NativeMtpFrame<'a> {
                     (1 << arch::segment::MTP_SETUP) | (1 << arch::segment::MTP)
                 },
                 arena: self.arena().map_err(|_| gpu::Error::Invalid)?.address(),
-                places: &places,
+                places: V::PlanPlaces::new(&places),
             }],
             1,
             &[],

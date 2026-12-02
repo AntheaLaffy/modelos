@@ -474,7 +474,7 @@ pub(super) fn exercise(
                         layers: 0..g.layers,
                         segments: segments,
                         arena: arena,
-                        places: places,
+                        places: crate::flash::vocabulary::PlanPlaces::new(places),
                     }],
                     3,
                     &[],

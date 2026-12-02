@@ -216,7 +216,7 @@ pub struct Part<'p> {
     pub layers: core::ops::Range<u32>,
     pub segments: u32,
     pub arena: u64,
-    pub places: &'p dyn Places,
+    pub places: PlanPlaces<'p, 'p, 'p>,
 }
 
 /// The plan and its membership arrays may be discarded after recording.
@@ -237,10 +237,24 @@ pub struct GroupPlan<'plan, 'a, 'image> {
     pub join: Option<JoinPolicy<'plan>>,
 }
 
-struct PlanPlaces<'p, 'a, 'image> {
-    model: &'p Model<'image>,
+#[derive(Clone, Copy)]
+pub struct PlanPlaces<'p, 'a, 'image> {
+    model: Option<&'p Model<'image>>,
     places: &'p dyn Places,
+    window: Option<(&'p super::runtime::NativeWindowFrame<'p>, super::runtime::Stage)>,
     pub(super) plans: &'p [GroupPlan<'p, 'a, 'image>],
+}
+impl<'p> PlanPlaces<'p, 'p, 'p> {
+    pub fn new(places: &'p dyn Places) -> Self {
+        Self { model: None, places, window: None, plans: &[] }
+    }
+    pub(crate) fn window(
+        places: &'p dyn Places,
+        window: &'p super::runtime::NativeWindowFrame<'p>,
+        stage: super::runtime::Stage,
+    ) -> Self {
+        Self { window: Some((window, stage)), ..Self::new(places) }
+    }
 }
 impl Places for PlanPlaces<'_, '_, '_> {
     fn weight(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
@@ -250,17 +264,20 @@ impl Places for PlanPlaces<'_, '_, '_> {
         self.places.state(group)
     }
     fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        if let Some((window, stage)) = self.window {
+            if let Some(view) = window.live(stage, layer, role)? { return Ok(view); }
+        }
         let input = match role {
-            WINDOW_TOKENS => Some(self.model.live().roles.tok),
-            WINDOW_STEPS => Some(self.model.live().roles.step),
-            WINDOW_POSITIONS => Some(self.model.live().roles.pos),
+            WINDOW_TOKENS => self.model.map(|model| model.live().roles.tok),
+            WINDOW_STEPS => self.model.map(|model| model.live().roles.step),
+            WINDOW_POSITIONS => self.model.map(|model| model.live().roles.pos),
             _ => None,
         };
         if let Some(port) = input {
             return Ok((port.va, port.bytes));
         }
         if role == MTP_INPUT {
-            if let Some(input) = self.model.draft_input()? {
+            if let Some(input) = self.model.map(|model| model.draft_input()).transpose()?.flatten() {
                 return Ok((input.va, input.bytes));
             }
         }
@@ -1756,7 +1773,7 @@ impl<'image> Model<'image> {
                     sequence.append(|sequence| {
                         compose(
                             part.graph,
-                            &PlanPlaces { model: self, places: part.places, plans },
+                            &PlanPlaces { model: Some(self), places: part.places.places, window: part.places.window, plans },
                             part.layers.clone(),
                             part.segments,
                             rows,

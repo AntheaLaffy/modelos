@@ -340,7 +340,7 @@ impl<'a> NativeWindowFrame<'a> {
         &'p self,
         keep: u32,
         base: &'p dyn Places,
-    ) -> Result<NativeWindowPlaces<'p, 'a>> {
+    ) -> Result<crate::flash::vocabulary::PlanPlaces<'p, 'p, 'p>> {
         let rows = self.inputs.rows();
         let position = self.inputs.position();
         self.commit_cpu[0].get().write(keep as i32);
@@ -366,7 +366,7 @@ impl<'a> NativeWindowFrame<'a> {
         keeps: &[u32],
         base: &'p dyn Places,
     ) -> Result<(
-        NativeWindowPlaces<'p, 'a>,
+        crate::flash::vocabulary::PlanPlaces<'p, 'p, 'p>,
         crate::flash::vocabulary::BankGroups<'plan, 'a>,
     )> {
         let groups = groups.for_commit(self.layout.capacity);
@@ -456,12 +456,8 @@ impl<'a> NativeWindowFrame<'a> {
         }
     }
     /// The places one Program of the window resolves its Live operands through.
-    pub fn places<'p>(&'p self, base: &'p dyn Places, stage: Stage) -> NativeWindowPlaces<'p, 'a> {
-        NativeWindowPlaces {
-            window: self,
-            base,
-            stage,
-        }
+    pub fn places<'p>(&'p self, base: &'p dyn Places, stage: Stage) -> crate::flash::vocabulary::PlanPlaces<'p, 'p, 'p> {
+        crate::flash::vocabulary::PlanPlaces::window(base, self, stage)
     }
     /// # Safety
     /// The exact head/readback Program and its system fences completed, with
@@ -493,24 +489,19 @@ pub enum Stage {
     Body { ids: (u64, u64) },
     Commit { banked: bool },
 }
-pub(crate) struct NativeWindowPlaces<'p, 'a> {
-    window: &'p NativeWindowFrame<'a>,
-    base: &'p dyn Places,
-    stage: Stage,
-}
-impl Places for NativeWindowPlaces<'_, '_> {
-    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+impl NativeWindowFrame<'_> {
+    pub(crate) fn live(&self, stage: Stage, layer: u32, role: u32) -> Result<Option<(u64, u64)>> {
         use crate::flash::vocabulary as V;
-        let window = self.window;
-        let view = match self.stage {
+        let window = self;
+        let view = match stage {
             Stage::Commit { banked } => match window.commit_live(layer, role, banked)? {
                 Some(view) => view,
-                None => return self.base.live(layer, role),
+                None => return Ok(None),
             },
-            Stage::Body { ids } if role == V::ROUTE_READBACK => return Ok(ids),
+            Stage::Body { ids } if role == V::ROUTE_READBACK => return Ok(Some(ids)),
             Stage::Head if role == V::NATIVE_TARGET_IDS => {
                 let rows = u64::from(window.inputs.rows());
-                return Ok((window.target_host.address(), rows * 4));
+                return Ok(Some((window.target_host.address(), rows * 4)));
             }
             stage => {
                 let view = match (stage, role) {
@@ -533,14 +524,13 @@ impl Places for NativeWindowPlaces<'_, '_> {
                 };
                 match view {
                     Some(view) => view,
-                    None => return self.base.live(layer, role),
+                    None => return Ok(None),
                 }
             }
         };
-        Ok((view.address(), view.bytes()))
+        Ok(Some((view.address(), view.bytes())))
     }
-}
-impl NativeWindowFrame<'_> {
+
     fn commit_live(&self, layer: u32, role: u32, banked: bool) -> Result<Option<MappedRange<'_>>> {
         use crate::flash::vocabulary as V;
         let window = self;

@@ -546,7 +546,7 @@ impl<'a> FlashSlot<'a> {
                             places,
                         };
                         let places = window.places(c, Stage::Commit { banked: groups.is_some() });
-                        compile(&[Some(commit(&places))])
+                        compile(&[Some(commit(places))])
                     })(),
                     // The body: the prelude, every layer, the PLE projection
                     // after layer 0 and the head, in one Program the walk
@@ -568,7 +568,7 @@ impl<'a> FlashSlot<'a> {
                             layers: 0..1,
                             segments: 1 << S::PRELUDE,
                             arena: window.inputs().arena().address(),
-                            places: &prelude,
+                            places: prelude,
                         });
                         let segments = segments & !(1 << S::PRELUDE);
                         let count = self.model().experts().layers() as usize;
@@ -588,7 +588,7 @@ impl<'a> FlashSlot<'a> {
                                     .arena()
                                     .map_err(|_| modelos_core::gpu::Error::Invalid)?
                                     .address(),
-                                places: &body,
+                                places: body,
                             });
                         }
                         parts[2] = Some(Part {
@@ -596,14 +596,14 @@ impl<'a> FlashSlot<'a> {
                             layers: 1..2,
                             segments: 1 << S::ATTENTION,
                             arena: window.ple_arena().address(),
-                            places: &head,
+                            places: head,
                         });
                         parts[count + 2] = Some(Part {
                             graph: window.head(),
                             layers: 0..1,
                             segments: 1 << S::HEAD,
                             arena: window.head_arena().address(),
-                            places: &head,
+                            places: head,
                         });
                         compile(&parts)
                     })(),
@@ -657,7 +657,7 @@ impl<'a> FlashSlot<'a> {
                             layers: 0..1,
                             segments: batch.segments,
                             arena: batch.arena.address(),
-                            places: &batch,
+                            places: crate::flash::vocabulary::PlanPlaces::new(&batch),
                         }],
                         batch.work[0].count,
                         &[],
@@ -700,7 +700,7 @@ impl<'a> FlashSlot<'a> {
                                 segments
                             },
                             arena: c.arena.address(),
-                            places: c,
+                            places: crate::flash::vocabulary::PlanPlaces::new(c),
                         });
                     }
                     self.model().compile_graph(
