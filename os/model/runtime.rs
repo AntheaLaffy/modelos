@@ -209,7 +209,7 @@ pub trait Runtime<'a> {
     }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
-    /// Maximum physical pass count this binding supplies to the common planner.
+    /// Maximum pass-demand records per Request, including policy alternatives.
     fn program_pass_count(&self) -> usize {
         0
     }

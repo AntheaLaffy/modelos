@@ -40,7 +40,8 @@ pub struct PassDemand {
 #[derive(Clone, Copy, Debug)]
 pub struct ReadySnapshot<'a> {
     pub ready_requests: &'a [ReadyRequest],
-    /// Costs grouped in ready_requests order, one demand per Request and pass.
+    /// Costs grouped in Request order. Repeating the first pass starts another
+    /// complete action: mandatory progress first, then policy preferences.
     pub pass_demands: &'a [PassDemand],
 }
 
@@ -192,44 +193,59 @@ impl Planner {
         }
         .min(self.entry_limit);
         let mut useful_left = budget.useful_tokens;
-        let mut pending = ready.pass_demands;
-        for request in ready.ready_requests {
-            if self.entries.len() == entry_cap {
-                break;
-            }
-            let count = pending.iter()
-                .take_while(|demand| demand.request == request.key).count();
-            let (demands, rest) = pending.split_at(count);
-            pending = rest;
-            let useful = u64::from(request.ready_tokens);
-            if useful == 0 || useful > useful_left {
-                continue;
-            }
-            if demands.is_empty() || !demands.iter().all(|demand| {
-                self.remaining.iter().find(|limit| limit.pass == demand.pass).is_some_and(|limit| {
-                    demand.target_rows != 0
-                        && demand.target_rows <= limit.per_request_rows
-                        && demand.target_rows <= limit.physical_rows
-                        && demand.target_query_work <= limit.query_work
-                })
-            }) {
-                continue;
-            }
-            self.entries.push(PlanEntry {
-                request: request.key,
-                useful_tokens: request.ready_tokens,
-            });
-            for demand in demands {
-                if self.passes.len() == self.pass_limit {
-                    return Err(Error::Capacity);
+        // Admit mandatory progress before spending spare capacity on proposals.
+        // Both turns use the same exact pass costs and charged storage.
+        for proposals in [false, true] {
+            let mut pending = ready.pass_demands;
+            let (mut selected, mut at) = (0, 0);
+            for request in ready.ready_requests {
+                let count = pending.iter().take_while(|d| d.request == request.key).count();
+                let (demands, rest) = pending.split_at(count);
+                pending = rest;
+                let useful = u64::from(request.ready_tokens);
+                let old = if proposals {
+                    if self.entries.get(selected).is_none_or(|e| e.request != request.key) { continue; }
+                    self.passes[at..].iter().take_while(|d| d.request == request.key).count()
+                } else {
+                    if self.entries.len() == entry_cap { break; }
+                    if useful == 0 || useful > useful_left { continue; }
+                    0
+                };
+                let fits = |action: &&[PassDemand]| !action.is_empty() && action.iter().all(|demand| {
+                    self.remaining.iter().find(|limit| limit.pass == demand.pass).is_some_and(|limit| {
+                        let prior = self.passes[at..at + old].iter().find(|d| d.pass == demand.pass)
+                            .copied().unwrap_or_default();
+                        demand.target_rows != 0 && demand.target_rows <= limit.per_request_rows
+                            && demand.target_rows <= limit.physical_rows + prior.target_rows
+                            && demand.target_query_work <= limit.query_work + prior.target_query_work
+                    })
+                });
+                let mut actions = demands.chunk_by(|_, next| next.pass != demands[0].pass);
+                let base = actions.next().unwrap_or(&[]);
+                let chosen = if proposals {
+                    let Some(chosen) = actions.find(fits) else { at += old; selected += 1; continue; };
+                    chosen
+                } else if fits(&base) { base } else { continue };
+                for demand in &self.passes[at..at + old] {
+                    let limit = self.remaining.iter_mut().find(|l| l.pass == demand.pass).unwrap();
+                    limit.physical_rows += demand.target_rows;
+                    limit.query_work += demand.target_query_work;
                 }
-                self.passes.push(*demand);
-                let limit = self.remaining.iter_mut()
-                    .find(|limit| limit.pass == demand.pass).unwrap();
-                limit.physical_rows -= demand.target_rows;
-                limit.query_work -= demand.target_query_work;
+                if proposals { self.passes.drain(at..at + old); }
+                else {
+                    self.entries.push(PlanEntry { request: request.key, useful_tokens: request.ready_tokens });
+                    useful_left -= useful;
+                }
+                for (offset, demand) in chosen.iter().enumerate() {
+                    if self.passes.len() == self.pass_limit { return Err(Error::Capacity); }
+                    self.passes.insert(at + offset, *demand);
+                    let limit = self.remaining.iter_mut().find(|l| l.pass == demand.pass).unwrap();
+                    limit.physical_rows -= demand.target_rows;
+                    limit.query_work -= demand.target_query_work;
+                }
+                at += chosen.len();
+                selected += 1;
             }
-            useful_left -= useful;
         }
         // Only completed allocations become the borrowed owner plan.
         self.turn = Some(budget.round);
@@ -407,6 +423,51 @@ mod tests {
         assert_eq!(work[0].count, 64);
         assert_eq!(selected[0].ready_tokens, intent.entries[0].useful_tokens);
 
+    }
+
+    #[test]
+    fn proposal_preferences_use_spare_pass_capacity_after_all_mandatory_rows() {
+        // Each preference is a complete target/prime/second action, with the
+        // exact query work for that window. Requests 1 and 2 have no advice.
+        let requests = [next_request(0), next_request(1), next_request(2)];
+        let action = |request: usize, rows: u32| [
+            PassDemand { request: requests[request].key, pass: 0, target_rows: rows,
+                target_query_work: u64::from(rows * (10 + rows)) },
+            PassDemand { request: requests[request].key, pass: 1, target_rows: rows,
+                target_query_work: u64::from(rows * (10 + rows)) },
+            PassDemand { request: requests[request].key, pass: 2, target_rows: 1,
+                target_query_work: u64::from(11 + rows) },
+        ];
+        let demands: Vec<_> = [(0, 1), (0, 3), (0, 2), (1, 1), (2, 1)].into_iter()
+            .flat_map(|(request, rows)| action(request, rows)).collect();
+        let snapshot = ReadySnapshot { ready_requests: &requests, pass_demands: &demands };
+        let mut planner = Planner::new(3, 9).unwrap();
+        let storage = (planner.entries.as_ptr(), planner.passes.as_ptr());
+        for (rows, query, prime_rows, per_request, expected) in [
+            (3, 100, 20, 3, 1), // every Request retains its target row
+            (4, 100, 20, 3, 2), // a partial proposal fits
+            (5, 100, 20, 3, 3), // the preferred full window fits
+            (5, 46, 20, 3, 2),  // independent query-work ceiling
+            (5, 100, 4, 3, 2),  // independent prime-pass ceiling
+            (5, 100, 20, 1, 1), // per-Request cap disables proposals
+        ] {
+            let limits = [
+                PassLimit { pass: 0, physical_rows: rows, query_work: query, per_request_rows: per_request },
+                PassLimit { pass: 1, physical_rows: prime_rows, query_work: 100, per_request_rows: 3 },
+                PassLimit { pass: 2, physical_rows: 3, query_work: 100, per_request_rows: 1 },
+            ];
+            let intent = planner.plan_next(&snapshot, TokenBudget {
+                round: StepRound::Slots, useful_tokens: 3, passes: &limits, batch_slots: 3,
+            }).unwrap();
+            assert_eq!(intent.entries.len(), 3);
+            assert_eq!(intent.passes.len(), 9);
+            assert_eq!(intent.target_rows(requests[0].key.handle, requests[0].key.request), Ok(expected));
+            for request in &requests[1..] {
+                assert_eq!(intent.target_rows(request.key.handle, request.key.request), Ok(1));
+            }
+            assert!(intent.entries.iter().all(|entry| entry.useful_tokens == 1));
+            assert_eq!(storage, (planner.entries.as_ptr(), planner.passes.as_ptr()));
+        }
     }
 
     #[test]

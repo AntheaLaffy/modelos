@@ -269,22 +269,6 @@ impl<'a> Native<'a> {
     pub(super) fn uses_mtp(&self) -> bool {
         self.compiler.hybrid.is_some_and(|r| r.geometry().has_mtp())
     }
-    pub(super) fn mtp_rows(&self, work: Work, spare: &mut usize) -> u32 {
-        let state = self.compiler.inputs.speculation(work);
-        let capacity = self
-            .compiler
-            .inputs
-            .reservation(work)
-            .capacity()
-            .saturating_sub(1 + work.position);
-        let extra = state
-            .proposals(work.position, work.token)
-            .len()
-            .min(*spare)
-            .min(capacity.saturating_sub(1) as usize);
-        *spare -= extra;
-        1 + extra as u32
-    }
     /// All original passes, acceptance and handoffs are recorded in one GPU node.
     pub(super) fn prepare_hybrid_program(
         &mut self,

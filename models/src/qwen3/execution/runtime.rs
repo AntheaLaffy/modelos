@@ -143,7 +143,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             .iter()
             .map(|shape| shape.passes.len())
             .max()
-            .unwrap_or(0)
+            .unwrap_or(0) * if native.uses_mtp() { 3 } else { 1 }
     }
     fn program_facts<'p>(
         &self,
@@ -162,46 +162,32 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             } else {
                 native.prompt_rows()
             };
-            let mut spare = 16usize - work.len();
             let mut used = 0;
             for (w, request) in work.iter().zip(ready.iter_mut()) {
                 let prompt = native.compiler.inputs.prompt(*w).len() as u32;
-                let prefill = w.position < prompt;
-                let useful = if prefill {
+                request.ready_tokens = if w.position < prompt {
                     request.ready_tokens.min(prompt - w.position).min(ceiling)
-                } else {
-                    1
-                };
-
-                let rows = if phase == Phase::Decode && native.uses_mtp() {
-                    native.mtp_rows(Work { count: 1, ..*w }, &mut spare)
-                } else {
-                    useful
-                };
-                request.ready_tokens = useful;
-                let end = w.position + rows;
+                } else { 1 };
                 let capacity = native.compiler.inputs.reservation(*w).capacity();
-
-                for pass in 0..passes {
-                    if pass != 0 && work.len() == 16 {
-                        continue;
+                let proposals = if phase == Phase::Decode && native.uses_mtp() {
+                    (native.compiler.inputs.speculation(*w).proposals(w.position, w.token).len() as u32)
+                        .min(capacity.saturating_sub(w.position + 2))
+                } else { 0 };
+                // The planner admits the target-only action for every Request,
+                // then tries this Request's preferred verification widths.
+                for rows in core::iter::once(request.ready_tokens).chain((2..=1 + proposals).rev()) {
+                    let end = w.position + rows;
+                    for pass in 0..passes {
+                        if pass != 0 && work.len() == 16 { continue; }
+                        if pass == 2 && (end == capacity || !(phase == Phase::Decode && rows > 1)
+                            && !(end >= prompt && capacity - end >= 3)) { continue; }
+                        let physical = if pass == 2 { 1 } else { rows };
+                        demands[used] = PassDemand {
+                            request: request.key, pass: pass as u16, target_rows: physical,
+                            target_query_work: u64::from(physical) * (u64::from(end) + u64::from(pass == 2)),
+                        };
+                        used += 1;
                     }
-                    if pass == 2
-                        && (end == capacity
-                            || (!(phase == Phase::Decode && rows > 1)
-                                && !(end >= prompt && capacity - end >= 3)))
-                    {
-                        continue;
-                    }
-                    let physical = if pass == 2 { 1 } else { rows };
-                    demands[used] = PassDemand {
-                        request: request.key,
-                        pass: pass as u16,
-                        target_rows: physical,
-                        target_query_work: u64::from(physical)
-                            * (u64::from(end) + u64::from(pass == 2)),
-                    };
-                    used += 1;
                 }
             }
             for (i, limit) in limits[..passes].iter_mut().enumerate() {
@@ -381,3 +367,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         self.native().is_idle()
     }
 }
+
+#[cfg(test)]
+#[path = "mtp_policy_tests.rs"]
+mod tests;
