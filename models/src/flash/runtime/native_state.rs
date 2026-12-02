@@ -7,22 +7,18 @@ use modelos_core::memory::state::{self, Commit};
 impl FlashSlot<'_> {
     /// Invalidate the selected banks and collect every reset before binding compute.
     pub(super) fn native_bank_state(&mut self, r: &PromptRound<'_>, copies: &mut [CopyOperands]) -> Result<usize> {
-        let groups = r.banked.iter().flat_map(|plan| plan.groups.iter().flatten()
-            .map(|group| (group.work, group.bank, group.reset)))
-            .chain(r.batch.iter().take(usize::from(r.banked.is_none()))
-                .map(|&work| (work, r.bank, r.reset)));
         let mut copied = 0;
-        for (work, bank, reset) in groups {
-            if let Ok(index) = self.slot(work) {
+        for group in r.groups.iter().flatten() {
+            if let Ok(index) = self.slot(group.work) {
                 self.requests[index].as_mut().unwrap().bank = None;
             }
-            if reset {
+            if group.reset {
                 let frame = self.native_execution;
                 // Keep the prefix unpublished through the COPY and compute fences.
-                unsafe { frame.version_record(bank as u32).write(Version {
+                unsafe { frame.version_record(group.bank as u32).write(Version {
                     history: [-1, -1], ..Version::default()
                 }) };
-                copied += frame.reset_copies(self.model, bank as u32, &mut copies[copied..])?;
+                copied += frame.reset_copies(self.model, group.bank as u32, &mut copies[copied..])?;
             }
         }
         Ok(copied)
@@ -31,7 +27,6 @@ impl FlashSlot<'_> {
 
 impl FlashSlot<'_> {
     pub(super) fn publish_native_batch(&mut self, out: &mut [u32]) -> Result<()> {
-        use super::native_batch::Group;
         let r = self.native.as_ref().ok_or(Error::State)?;
         let frame = self.native_execution;
         let targets = r
@@ -44,80 +39,61 @@ impl FlashSlot<'_> {
         } else {
             r.inputs.as_ref().ok_or(Error::State)?.tokens
         };
-        let mut groups = r
-            .banked
-            .as_ref()
-            .map_or([None; MAX_REQUESTS], |plan| plan.groups);
-        let mut answers = r
-            .banked
-            .as_ref()
-            .map_or([0; MAX_REQUESTS], |plan| plan.answers);
+        let mut groups = r.groups;
+        let mut answers = r.answers;
         let mut drafts = [0; MAX_WINDOW];
-        if r.banked.is_none() {
-            let request = self.request(r.batch[0])?;
-            let keep = r.native_tail.as_ref().map_or(r.rows, |tail| tail.keep);
-            let known = r.native_tail.as_ref().is_none_or(|tail| tail.known);
-            let end = (r.position + keep) as usize;
-            groups[0] = Some(Group {
-                work: r.batch[0],
-                index: 0,
-                bank: r.bank,
-                first: 0,
-                rows: keep,
-                known,
-                reset: r.reset,
-                answer: (known && (r.window.is_none() || end < request.count))
-                    .then(|| request.prompt[end]),
-            });
-            if let Some(tail) = r.native_tail.as_ref() {
-                let vocab = self.model.image().description().vocab;
-                for (i, draft) in drafts.iter_mut().take(tail.generated as usize).enumerate() {
-                    *draft =
-                        unsafe { tail.parts[0].as_ref().ok_or(Error::State)?.output(i as u32) }?.0;
-                    if *draft >= vocab {
-                        note(b"ROLE_FLASH_OUTPUT draft=", &[(b"", i as u64), (b" token=", u64::from(*draft)), (b" position=", u64::from(r.position))]);
-                        return Err(Error::Invalid);
-                    }
+        if let Some(tail) = r.native_tail.as_ref() {
+            let group = groups[0].as_mut().unwrap();
+            group.rows = tail.keep;
+            let position = group.work.position;
+            let end = (position + tail.keep) as usize;
+            let vocab = self.model.image().description().vocab;
+            for (i, draft) in drafts.iter_mut().take(tail.generated as usize).enumerate() {
+                *draft =
+                    unsafe { tail.parts[0].as_ref().ok_or(Error::State)?.output(i as u32) }?.0;
+                if *draft >= vocab {
+                    note(b"ROLE_FLASH_OUTPUT draft=", &[(b"", i as u64), (b" token=", u64::from(*draft)), (b" position=", u64::from(position))]);
+                    return Err(Error::Invalid);
                 }
-                // The diagnostic trace (`modelos_core::log::trace`, off by default): the
-                // original fenced head outputs and the accepted-prefix Commit of this
-                // window, not a second inference or sampler.
-                if trace::ON {
-                    trace::positions(
-                        b"TRACE_WINDOW position=",
-                        &[
-                            (b"", u64::from(r.position)),
-                            (b" rows=", u64::from(r.rows)),
-                            (b" keep=", u64::from(tail.keep)),
-                            (b" known=", u64::from(tail.known)),
-                            (b" generated=", u64::from(tail.generated)),
-                            (b" lookup=", u64::from(tail.lookup.is_some())),
-                            (b" matched=", tail.lookup.unwrap_or(0) as u64),
-                            (b" bank=", r.bank as u64),
-                        ],
-                    );
-                    if !tail.known {
-                        for (row, (&input, &target)) in tokens.iter().zip(targets).enumerate() {
-                            trace::positions(
-                                b"TRACE_ROW position=",
-                                &[
-                                    (b"", u64::from(r.position) + row as u64),
-                                    (b" input=", u64::from(input)),
-                                    (b" target=", u64::from(target)),
-                                    (b" kept=", u64::from(row < tail.keep as usize)),
-                                ],
-                            );
-                        }
-                        for (row, &draft) in drafts.iter().take(tail.generated as usize).enumerate()
-                        {
-                            trace::positions(
-                                b"TRACE_DRAFT position=",
-                                &[
-                                    (b"", end as u64 + row as u64 + 1),
-                                    (b" token=", u64::from(draft)),
-                                ],
-                            );
-                        }
+            }
+            // The diagnostic trace (`modelos_core::log::trace`, off by default): the
+            // original fenced head outputs and the accepted-prefix Commit of this
+            // window, not a second inference or sampler.
+            if trace::ON {
+                trace::positions(
+                    b"TRACE_WINDOW position=",
+                    &[
+                        (b"", u64::from(position)),
+                        (b" rows=", u64::from(r.rows)),
+                        (b" keep=", u64::from(tail.keep)),
+                        (b" known=", u64::from(tail.known)),
+                        (b" generated=", u64::from(tail.generated)),
+                        (b" lookup=", u64::from(tail.lookup.is_some())),
+                        (b" matched=", tail.lookup.unwrap_or(0) as u64),
+                        (b" bank=", r.bank as u64),
+                    ],
+                );
+                if !tail.known {
+                    for (row, (&input, &target)) in tokens.iter().zip(targets).enumerate() {
+                        trace::positions(
+                            b"TRACE_ROW position=",
+                            &[
+                                (b"", u64::from(position) + row as u64),
+                                (b" input=", u64::from(input)),
+                                (b" target=", u64::from(target)),
+                                (b" kept=", u64::from(row < tail.keep as usize)),
+                            ],
+                        );
+                    }
+                    for (row, &draft) in drafts.iter().take(tail.generated as usize).enumerate()
+                    {
+                        trace::positions(
+                            b"TRACE_DRAFT position=",
+                            &[
+                                (b"", end as u64 + row as u64 + 1),
+                                (b" token=", u64::from(draft)),
+                            ],
+                        );
                     }
                 }
             }
@@ -129,7 +105,7 @@ impl FlashSlot<'_> {
             position: 0,
         }; MAX_REQUESTS];
         let mut count = 0;
-        // Validate every device output and resolve live Requests before any Commit.
+        // Validate every device output before any Commit.
         // Released Requests still consume their inputs in the same batch.
         for group in groups.iter().flatten() {
             answers[group.index] = group.answer.unwrap_or_else(|| {

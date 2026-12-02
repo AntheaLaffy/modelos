@@ -38,18 +38,16 @@ pub(super) struct ProgramShape {
     pub(super) groups: [Option<(usize, u32, u32)>; MAX_REQUESTS],
 }
 pub(super) struct PromptRound<'a> {
-    batch: &'a [Work],
+    groups: [Option<native_batch::Group>; MAX_REQUESTS],
+    answers: [u32; MAX_REQUESTS],
     captured: Option<u32>,
-    banked: Option<native_batch::NativeBatch>,
     device_plan: bool,
     operands: &'a [&'a Mapping],
     bank: usize,
     rows: u32,
-    position: u32,
     inputs: Option<PromptInputs<'a>>,
     window: Option<NativeWindowFrame<'a>>,
     native_tail: Option<window::NativeTail<'a>>,
-    reset: bool,
     phase: Phase,
     sequence: u32,
     /// Source E-9 batches in the activation's existing charged scratch.
@@ -273,10 +271,17 @@ impl<'a> FlashSlot<'a> {
             (0..graphs.count()).find(|&index| graphs.get(index).is_ok_and(|t|
                 t.kind() == modelos_core::image::TEMPLATE_WINDOW && t.rows() == rows))
         } else { None };
+        let mut groups = plan.as_ref().map_or([None; MAX_REQUESTS], |plan| plan.groups);
+        if prompt {
+            groups[0] = Some(native_batch::Group {
+                work, index: 0, bank, first: 0, rows, known: true, reset,
+                answer: Some(retained.prompt[(work.position + rows) as usize]),
+            });
+        }
         let mut r = PromptRound {
-            batch,
+            groups,
+            answers: plan.as_ref().map_or([0; MAX_REQUESTS], |plan| plan.answers),
             captured,
-            banked: plan.filter(|_| !solo),
             device_plan: captured.is_none() && !prompt && self.filler.is_some_and(|filler|
                 filler.resident.get() == self.model.experts().layers() * self.model.experts().experts())
                 && (0..self.model.experts().layers()).all(|layer| unsafe {
@@ -285,11 +290,9 @@ impl<'a> FlashSlot<'a> {
             operands,
             bank,
             rows,
-            position: work.position,
             inputs,
             window,
             native_tail,
-            reset,
             phase: if prompt { Phase::Prompt } else { Phase::Body },
             sequence: 0,
             draft,
@@ -353,20 +356,17 @@ impl<'a> FlashSlot<'a> {
             rows: round.rows,
             draft: round.native_tail.as_ref().map_or_else(|| round.draft.as_ref().map_or((0, 0), |draft| (draft.capacity, draft.rows)), |tail| (tail.generated, 0)),
             self_commit: round.window.is_some_and(|window| window.self_commits()),
-            groups: core::array::from_fn(|i| round.banked.as_ref().and_then(|plan| {
-                plan.groups[i].map(|group| (group.bank, group.first, group.rows))
-            })),
+            groups: round.groups.map(|group| group.map(|g| (g.bank, g.first, g.rows))),
         };
         let bank = self.state_bank(round.bank).ok_or(Error::State)?;
         let mut group_table = [BankGroup { bank, first: 0, rows: round.rows }; MAX_REQUESTS];
-        if let Some(plan) = &round.banked {
-            for (slot, group) in group_table.iter_mut().zip(plan.groups[..plan.count].iter().flatten()) {
-                *slot = BankGroup {
-                    bank: self.state_bank(group.bank).unwrap(), first: group.first, rows: group.rows,
-                };
-            }
+        let count = round.groups.iter().flatten().count();
+        for (slot, group) in group_table.iter_mut().zip(round.groups.iter().flatten()) {
+            *slot = BankGroup {
+                bank: self.state_bank(group.bank).unwrap(), first: group.first, rows: group.rows,
+            };
         }
-        let banks = BankGroups::new(&group_table[..round.banked.as_ref().map_or(1, |p| p.count)], round.rows);
+        let banks = BankGroups::new(&group_table[..count], round.rows);
         let front_groups = round.fronts.each_ref().map(|front| front.as_ref().map(|(_, _, bank, _)| BankGroup { bank, first: 0, rows: 1 }));
         if let Some(window) = round.window {
             let known = round.native_tail.as_ref().map(|tail| tail.known);
@@ -378,9 +378,9 @@ impl<'a> FlashSlot<'a> {
         }
         // Slots consume their full rows; solo GPU acceptance precedes the
         // same Program's Commit suffix.
-        if let (Some(window), Some(plan)) = (round.window, round.banked.as_ref().filter(|_| round.phase == Phase::Body)) {
-            let keeps = core::array::from_fn::<_, MAX_REQUESTS, _>(|i| plan.groups[i].map_or(0, |g| g.rows));
-            unsafe { window.prepare_banked_commit(banks, &keeps[..plan.count], self.composition) }?;
+        if let Some(window) = round.window.filter(|_| round.native_tail.is_none()) {
+            let keeps = round.groups.map(|group| group.map_or(0, |g| g.rows));
+            unsafe { window.prepare_banked_commit(banks, &keeps[..count], self.composition) }?;
         }
         let frame = self.native_execution;
         let preparation = frame.preparation();
@@ -571,7 +571,7 @@ impl<'a> FlashSlot<'a> {
                             layers: 0..count as u32,
                             segments: 1 << S::COMMIT,
                             arena: window.inputs().arena().address(),
-                            places: window.places(c, Stage::Commit { banked: round.banked.is_some() }),
+                            places: window.places(c, Stage::Commit { banked: round.native_tail.is_none() }),
                         });
                     }
                     for (j, ((frame, _, banks, segments), places)) in mtp.zip(&mtp_places).enumerate() {
@@ -713,10 +713,7 @@ impl<'a> FlashSlot<'a> {
             }
         }
         let r = self.native.as_ref().ok_or(Error::State)?;
-        let decode = r.banked.as_ref().map_or_else(
-            || r.native_tail.as_ref().is_some_and(|t| !t.known),
-            |p| p.groups[..p.count].iter().flatten().any(|g| !g.known),
-        );
+        let decode = r.groups.iter().flatten().any(|g| !g.known);
         self.native = None;
         if let Some(filler) = self.filler {
             unsafe { filler.grow() };

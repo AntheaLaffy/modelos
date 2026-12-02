@@ -138,11 +138,15 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     handle: modelos_core::Handle { slot: 0 }, request: 1 }, rows + draft, draft) }.unwrap();
             }
             let mut round = PromptRound {
-                captured: None, batch: &[], banked: None, device_plan: false,
-                operands: &maps, bank: 0, rows, position, inputs: None, window: Some(window),
+                captured: None,
+                groups: core::array::from_fn(|i| (i == 0).then_some(native_batch::Group {
+                    work: Work { position, count: rows, ..work }, index: 0, bank: 0,
+                    first: 0, rows, known: generated == 0, answer: None, reset: false,
+                })),
+                answers: [0; MAX_REQUESTS], device_plan: false,
+                operands: &maps, bank: 0, rows, inputs: None, window: Some(window),
                 native_tail: Some(window::NativeTail { parts, keep: rows, generated,
                     known: generated == 0, lookup: None, started: 0 }),
-                reset: false,
                 phase: Phase::Body, sequence: 0, draft: None, fronts,
             };
             let lease = native.preparation().slots().reserve().unwrap();
@@ -150,7 +154,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 "position={position} rows={rows} drafts={generated}");
             assert!(native.preparation().slots().reserve().is_some());
             let shape = ProgramShape { bank: 0, captured: None, rows, draft: (generated, 0),
-                self_commit: rows == 1, groups: [None; MAX_REQUESTS] };
+                self_commit: rows == 1, groups: round.groups.map(|g| g.map(|g| (g.bank, g.first, g.rows))) };
             let installed = unsafe { native.preparation().cached((0, shape)) }.unwrap() as *const _;
             if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
             previous = Some(installed);
@@ -172,9 +176,14 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 composition.layout().capacity.div_ceil(64) as usize * 2)
                 .fill(CopyOperands { source: 0, destination: 0, bytes: 0 }); }
             let mut round = PromptRound {
-                captured: None, batch: &[], banked: None, device_plan: false,
-                operands: &maps, bank: 0, rows, position, inputs: Some(inputs), window: None,
-                native_tail: None, reset: false,
+                captured: None,
+                groups: core::array::from_fn(|i| (i == 0).then_some(native_batch::Group {
+                    work, index: 0, bank: 0, first: 0, rows,
+                    known: true, answer: None, reset: false,
+                })),
+                answers: [0; MAX_REQUESTS], device_plan: false,
+                operands: &maps, bank: 0, rows, inputs: Some(inputs), window: None,
+                native_tail: None,
                 phase: Phase::Prompt, sequence: 0,
                 draft: Some(draft), fronts: [const { None }; MAX_WINDOW],
             };
@@ -183,7 +192,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let shape = ProgramShape { bank: 0, captured: None, rows, draft: draft_shape,
-                self_commit: false, groups: [None; MAX_REQUESTS] };
+                self_commit: false, groups: round.groups.map(|g| g.map(|g| (g.bank, g.first, g.rows))) };
             let installed = unsafe { native.preparation().cached((2, shape)) }.unwrap() as *const _;
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
             prompt_installed = Some(installed);
@@ -224,7 +233,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 (intent, lease),
                 &mut || unsafe { pool.take(false) }).unwrap();
             let round = slot.native.as_ref().unwrap();
-            assert!(round.phase == Phase::Body && round.rows == rows && !round.reset);
+            assert!(round.phase == Phase::Body && round.rows == rows && !round.groups[0].unwrap().reset);
             assert!(round.sequence > 0);
             assert!(slot.device.as_ref().unwrap().prepared().is_some());
             assert!(unsafe { pool.take(false) }.is_none(), "COPY stays with this Step");
@@ -386,9 +395,9 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let key = slot.program.as_ref().unwrap().key();
             let mut round = PromptRound {
                 captured: None,
-                batch: &[], banked: None, device_plan: false, operands: &[],
-                bank: 0, rows: 1, position: 0, inputs: None, window: None,
-                native_tail: None, reset: false,
+                groups: [None; MAX_REQUESTS], answers: [0; MAX_REQUESTS], device_plan: false, operands: &[],
+                bank: 0, rows: 1, inputs: None, window: None,
+                native_tail: None,
                 phase: Phase::Body, sequence: 0, draft: None,
                 fronts: [const { None }; MAX_WINDOW],
             };

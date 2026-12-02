@@ -115,7 +115,11 @@ The owner's initial preparation and continuations use the same Step node capacit
 an existing bank starts directly with its GPU, COPY and CPU worker Ops.
 Admission writes the prompt prefix; publication initializes each following token.
 Prompt chunks, solo windows and banked batches share one Commit/publication
-loop. It admits all returned tokens before committing any bank, then publishes
+loop. Preparation retains the planned groups and held answers for every round,
+including solo windows; prompt chunks create their group there once. Reset and
+publication use that same bank/reset ownership, and a solo tail supplies only
+its accepted length and draft results. The loop admits all returned tokens
+before committing any bank, then publishes
 answers, draft metadata and bank ownership. A bound Request reads its committed
 position from that bank's Version. Preparing its bank clears the Request's
 association until successful Commit rebinds it; the Step retains the bank

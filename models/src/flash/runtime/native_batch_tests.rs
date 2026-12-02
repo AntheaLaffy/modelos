@@ -5,7 +5,6 @@ use modelos_core::memory::state;
 use modelos_core::{image::BankBinding, model::graph::Graph};
 
 fn round<'a>(
-    batch: &'a [Work],
     operands: &'a [&'a Mapping],
     plan: NativeBatch,
     window: NativeWindowFrame<'a>,
@@ -13,17 +12,15 @@ fn round<'a>(
     let g = plan.groups[0].unwrap();
     PromptRound {
         captured: None,
-        batch,
-        banked: Some(plan),
+        groups: plan.groups,
+        answers: plan.answers,
         device_plan: false,
         operands,
         bank: g.bank,
         rows: plan.rows,
-        position: g.work.position,
         inputs: None,
         window: Some(window),
         native_tail: None,
-        reset: g.reset,
         phase: Phase::Body,
         sequence: 0,
         draft: None,
@@ -74,8 +71,8 @@ pub(in crate::flash::runtime) fn exercise(
     unsafe { arguments.bind_mapping(host.head(layout.frame.size() as u64).unwrap()) };
     let composition = arguments.finish(Graph::parse(model.architecture(0).unwrap()).unwrap(),
         arena.head(layout.arena_bytes).unwrap()).unwrap();
-    let publication_batches: [[Work; 1]; 3] = core::array::from_fn(|mode| [Work {
-        request: 10 + mode as u32, position: u32::from(mode == 2), count: 2, ..works[0]
+    let publication_batches: [[Work; 1]; 4] = core::array::from_fn(|mode| [Work {
+        request: 10 + mode as u32, position: u32::from(mode >= 2), count: 2, ..works[0]
     }]);
     let mut slot = FlashSlot::device_less(model, &composition, native);
     let mut bindings = [None; MAX_REQUESTS];
@@ -114,7 +111,7 @@ pub(in crate::flash::runtime) fn exercise(
         assert!(frame.version(bank).is_none(), "empty initialization is not publication");
     }
     // All selected banks reset through one charged list, with no owner cursor.
-    let initial = round(&works, maps, plan, window);
+    let initial = round(maps, plan, window);
     let expected = (0..2).map(|bank| model.native_state().unwrap().reset(bank).count()).sum::<usize>();
     assert!(expected > MAX_COPIES);
     composition.prelude_copies(|copies| {
@@ -158,7 +155,7 @@ pub(in crate::flash::runtime) fn exercise(
         }
     }
     sample(&window, cpu, host_va, &[101, -1, 103]);
-    slot.native = Some(round(&works, maps, plan, window));
+    slot.native = Some(round(maps, plan, window));
     let mut output = [0xdeadbeef; 2];
     assert_eq!(slot.publish_native_batch(&mut output), Err(Error::Invalid));
     assert_eq!(output, [0xdeadbeef; 2]);
@@ -182,7 +179,7 @@ pub(in crate::flash::runtime) fn exercise(
     // to the Step. Requests remain unpublished until successful Commit.
     let mut continuing = plan;
     for group in continuing.groups.iter_mut().flatten() { group.reset = false; }
-    let continuing = round(&works, maps, continuing, window);
+    let continuing = round(maps, continuing, window);
     let mut copies = alloc::vec![CopyOperands { source: 0, destination: 0, bytes: 0 };
         composition.layout().host(HostBuffer::CopyCommands).bytes as usize / 4];
     assert_eq!(slot.native_bank_state(&continuing, &mut copies), Ok(0));
@@ -308,7 +305,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert!(!window.self_commits());
     sample(&window, cpu, host_va, &[777]);
     slot.requests[1].as_mut().unwrap().bank = None;
-    slot.native = Some(round(&mixed, maps, plan, window));
+    slot.native = Some(round(maps, plan, window));
     slot.release(mixed[1]).unwrap();
     let replacement = Work {
         handle: modelos_core::Handle {
@@ -375,9 +372,10 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)).unwrap().unwrap().version, saved);
 
     // An existing bank needs no state COPY and keeps its committed Version.
-    let mut chunk = round(&works, maps, plan, window);
-    (chunk.banked, chunk.window, chunk.bank) = (None, None, 1);
-    (chunk.phase, chunk.reset) = (Phase::Prompt, false);
+    let mut chunk = round(maps, plan, window);
+    chunk.window = None;
+    chunk.phase = Phase::Prompt;
+    for group in chunk.groups.iter_mut().flatten() { group.reset = false; }
     assert_eq!(slot.native_bank_state(&chunk, &mut copies), Ok(0));
     assert_eq!(frame.version(1), Some(saved));
 
@@ -389,25 +387,26 @@ pub(in crate::flash::runtime) fn exercise(
         slot.reserve(batch[0], match mode { 0 => &[11, 12, 13, 14][..], 1 => &[11, 12][..], _ => &[11][..] }, 4).unwrap();
         let record = unsafe { frame.version_record(0) };
         unsafe { state::initialize(record) };
-        if mode == 2 {
+        if mode >= 2 {
             let request = slot.requests[0].as_mut().unwrap();
             let commit = state::Commit { version: record, tokens: request.prompt.as_ptr().cast(), keep: 1, position: 0 };
             unsafe { state::commit_batch(&commit, 1) };
             request.bank = Some(0);
             request.prompt[1] = 17;
+            request.drafts[0] = 201;
         }
-        let tokens = if mode == 2 { [17, 201] } else { [11, 12] };
+        let tokens = if mode >= 2 { [17, 201] } else { [11, 12] };
         let window = unsafe { frame.window_rows(model, &tokens, &[position, position + 1], false) }.unwrap();
         sample(&window, cpu, host_va, &[101, 102]);
-        let mut r = round(batch, maps, plan, window);
-        (r.banked, r.bank, r.position, r.rows) = (None, 0, position, 2);
+        let planned = slot.native_row_plan(batch, true, 2).unwrap().unwrap();
+        let mut r = round(maps, planned, window);
         if mode == 0 {
             r.window = None;
             r.inputs = Some(unsafe { composition.prompt_inputs(model, &[11, 12, 13, 14], 0, 2) }.unwrap());
         } else {
             r.native_tail = Some(super::window::NativeTail {
                 parts: [const { None }; MAX_WINDOW],
-                keep: 2, generated: 0, known: mode == 1, lookup: None, started: 0,
+                keep: if mode == 3 { 1 } else { 2 }, generated: 0, known: mode == 1, lookup: None, started: 0,
             });
         }
         slot.requests[0].as_mut().unwrap().bank = None;
@@ -426,16 +425,19 @@ pub(in crate::flash::runtime) fn exercise(
         slot.publish_native_batch(&mut answer).unwrap();
         assert_eq!(answer, [expected]);
         let version = slot.version(batch[0]).unwrap();
-        assert_eq!(version.position, u64::from(position + 2));
-        assert_eq!(version.history, tokens.map(|token| token as i32));
-        if mode == 2 { assert_eq!(&slot.requests[0].as_ref().unwrap().prompt[2..4], &[101, 102]); }
+        let keep = if mode == 3 { 1 } else { 2 };
+        assert_eq!(version.position, u64::from(position + keep));
+        assert_eq!(version.history, if mode == 3 { [11, 17] } else { tokens.map(|token| token as i32) });
+        if mode >= 2 {
+            assert_eq!(&slot.requests[0].as_ref().unwrap().prompt[2..(position + keep + 1) as usize], &[101, 102][..keep as usize]);
+        }
         assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(0));
         slot.requests[0].as_mut().unwrap().bank = None;
         assert_eq!(slot.committed_output(batch[0]), Ok(None));
         slot.requests[0].as_mut().unwrap().bank = Some(0);
         assert_eq!(slot.committed_output(batch[0]), Ok(Some(expected)));
         let mut reset = slot.native.take().unwrap();
-        reset.reset = true;
+        reset.groups[0].as_mut().unwrap().reset = true;
         let sibling = frame.version(1);
         // Reset invalidates the old Version before its first physical COPY.
         // The actual declared reset Move is prepared without posting hardware.
@@ -449,4 +451,30 @@ pub(in crate::flash::runtime) fn exercise(
         slot.release(batch[0]).unwrap();
     }
 
+    // A solo round retains its planned bank and known answer even if its
+    // Request is released and its token storage reused before publication.
+    slot.reserve(works[0], &[11, 12, 13], 1).unwrap();
+    let plan = slot.native_row_plan(&works[..1], true, 2).unwrap().unwrap();
+    let window = unsafe { frame.window_rows(model, &plan.tokens[..2], &plan.positions[..2], false) }.unwrap();
+    sample(&window, cpu, host_va, &[101, 102]);
+    let mut r = round(maps, plan, window);
+    r.native_tail = Some(super::window::NativeTail {
+        parts: [const { None }; MAX_WINDOW], keep: 2, generated: 0,
+        known: true, lookup: None, started: 0,
+    });
+    slot.native = Some(r);
+    slot.release(works[0]).unwrap();
+    let replacement = Work { request: 99, ..works[0] };
+    slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
+    let mut answer = [0xdeadbeef];
+    slot.publish_native_batch(&mut answer).unwrap();
+    assert_eq!(answer, [13]);
+    assert_eq!(frame.version(0).unwrap().position, 2);
+    assert_eq!(frame.version(0).unwrap().history, [11, 12]);
+    assert_eq!(slot.version(replacement).unwrap().position, 0);
+    let request = slot.request(replacement).unwrap();
+    assert_eq!(request.bank, None);
+    assert_eq!(&request.prompt[..3], &[91, 92, 93]);
+    slot.native = None;
+    slot.release(replacement).unwrap();
 }
