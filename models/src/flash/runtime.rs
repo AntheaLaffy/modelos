@@ -867,6 +867,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 capacity = self.composition.unwrap().layout().rows;
             }
         }
+        let each = if round == StepRound::Slots && self.model().native_state().is_some() {
+            1
+        } else if round == StepRound::Slots {
+            (capacity / work.len() as u32).max(1)
+        } else { capacity };
         let mtp = self.native_execution.is_some_and(|frame| frame.layout().mtp.is_some());
         let passes = 1 + usize::from(mtp);
         let context = self.model().image().description().context;
@@ -876,7 +881,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let left = (request.count as u32).saturating_sub(request.frontier);
             let useful = if left == 0 { 1 } else {
                 ready.ready_tokens.min(left).min(capacity)
-                    .min(if single { u32::MAX } else { 1 })
+                    .min(each)
                     .min(if round == StepRound::Prefill { left - 1 } else { left })
             };
             ready.ready_tokens = useful;
@@ -905,7 +910,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             *limit = PassLimit {
                 pass: pass as u16, physical_rows: rows,
                 query_work: u64::from(rows) * context,
-                per_request_rows: if round == StepRound::Slots && pass == 0 { 1 } else { rows },
+                per_request_rows: if pass == 0 { each } else { rows },
             };
         }
         Ok((used, TokenBudget {

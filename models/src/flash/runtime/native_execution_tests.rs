@@ -99,6 +99,26 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(slot.prompt(work(1)).unwrap()[16384],17+16384%97);
         assert_eq!(slot.prompt(work(2)).unwrap()[16384],29);
         assert!(slot.reserve(work(3),&first,1).is_err());
+        // A state layout without the native one-row slot contract keeps its
+        // shared window budget; C4 divides physical rows among ready Requests.
+        {
+            use modelos_core::engine::policy::batch::*;
+            let works = [work(1), work(2)];
+            let mut ready = works.map(|work| ReadyRequest {
+                key: RequestKey { session: 1, request: work.request, handle: work.handle },
+                ready_tokens: 16,
+            });
+            let mut demands = [PassDemand::default(); 4];
+            let mut limits = [PassLimit::default(); 2];
+            let (count, budget) = slot.program_facts(modelos_core::Phase::Prefill,
+                &works, &mut ready, &mut demands, &mut limits).unwrap();
+            let mut planner = Planner::new(2, 4).unwrap();
+            let intent = planner.plan_next(&ReadySnapshot {
+                ready_requests: &ready, pass_demands: &demands[..count],
+            }, budget).unwrap();
+            assert_eq!(intent.entries.iter().map(|entry| entry.useful_tokens).collect::<Vec<_>>(), [4, 4]);
+            for work in works { assert_eq!(intent.target_rows(work.handle, work.request).unwrap(), 4); }
+        }
         // A committed consumed prefix and its retained key extend beyond the
         // old inline limit. No state tensor or GPU completion is emulated.
         let record=unsafe { slot.native_execution.unwrap().version_record(0) }.unwrap();
