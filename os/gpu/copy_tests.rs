@@ -94,7 +94,6 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
         .map(|(i, flights)| {
             let mut gpu = GpuDevice::new(
                 Registers::channel(Engine::Compute, i as u32 + 4),
-                &[],
                 flights,
             );
             // The original clear/copy release stream is CPU-emulated, as in the

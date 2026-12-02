@@ -8,7 +8,7 @@ use modelos_core::{
     gpu::{
         entry::{DriverWindows, Prepared},
         launch::{self, ConstantBank, LocalStorage},
-        program::{CoherentFlag, CopyOperands, CopySlot, Sequence},
+        program::{CoherentFlag, CopyOperands, Sequence},
         Error,
     },
     memory::{self, Tier},
@@ -354,8 +354,30 @@ fn program_storage_charges_timing_and_descriptor_upload_words() {
 
 #[test]
 fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
+    use core::{cell::UnsafeCell, mem::MaybeUninit};
+    use modelos_core::{
+        gpu::program::{RelocationSlot, Storage, TemplateStorage},
+        model::{graph::{ShapeClassId, TemplateKey}, program::{self, BindingSlots, SlotStorage}},
+    };
+    let mut owner = support::Owner::new();
+    let frame = owner.map_in(Tier::Ram, 0x500000000, 16384);
+    let source = owner.map_in(Tier::Ram, 0x400000000, 16384);
+    let destination = owner.map(0x700000000, 16384);
+    let range = |offset, bytes| MappedRange::new(&frame, offset, bytes);
+    let areas = SlotStorage {
+        rows: range(8716, 4),
+        descriptors: range(0, 8192),
+        descriptor_source: None,
+        push: range(8192, 512),
+        signal: range(8704, 4),
+        readback: range(8712, 4),
+        extra: None,
+    };
+    let slots = BindingSlots::new(areas, None);
+    let lease = slots.reserve().unwrap();
     let mut stage = Stage([0; 8192]);
     let mut push = [0u32; 128];
+    let mut sites = [MaybeUninit::uninit(); 8];
     let (w, local, p) = (windows(), local(), entry());
     let mut seq = Sequence::new(
         &mut stage.0,
@@ -363,15 +385,32 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
         &mut push,
         &w,
         &local,
-        0x60000a000,
+        areas.signal.address(),
         91,
         true,
     )
+    .unwrap()
+    .with_relocations(RelocationSlot::initialize(&mut sites), &[])
     .unwrap();
     let slot = seq.copy(0x400000000, 0x700000000, 4096, None).unwrap();
     seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
-    let done = seq.finish().unwrap();
+    let recorded = seq.finish_template().unwrap();
+    let mut retained = Stage([0; 8192]);
+    let mut retained_push = [0; 128];
+    let mut retained_sites = [MaybeUninit::uninit(); 8];
+    let installed = program::install(
+        TemplateKey { image: frame.object(), shape: ShapeClassId(1), pass: None, mask: 1 },
+        &recorded,
+        &[slot],
+        TemplateStorage {
+            descriptors: &mut retained.0,
+            push_words: &mut retained_push,
+            relocations: RelocationSlot::initialize(&mut retained_sites),
+        },
+        &lease,
+    ).ok().unwrap();
+    drop(recorded);
     let commands = push;
     let descriptors = stage.0;
     let operands = CopyOperands {
@@ -379,26 +418,46 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
         destination: 0x700002000,
         bytes: 8192,
     };
-    CopySlot::patch(&[(slot, operands)], &mut push).unwrap();
     let mut expected = [0u32; 17];
     modelos_core::gpu::dma::encode_batch(
         [modelos_core::gpu::dma::DmaCopy {
         source: 0x400001000,
         destination: 0x700002000,
         bytes: 8192,
-        release: 0x60000a000,
+        release: areas.signal.address(),
         value: 1,
         }].into_iter(),
         false,
         &mut expected,
     )
     .unwrap();
-    assert_eq!(&push[..17], &expected);
-    assert_eq!(&push[17..done.words], &commands[17..done.words]);
-    assert_eq!(stage.0, descriptors);
-    assert_eq!((done.roots, done.copies), (1, 1));
-    CopySlot::patch(&[(slot, operands)], &mut push).unwrap();
-    assert_eq!(&push[..17], &expected);
+    let signal_cpu = UnsafeCell::new(0);
+    drop(lease);
+    for _ in 0..2 {
+        let storage = Storage {
+            timing: None,
+            descriptors: areas.descriptors,
+            descriptor_source: None,
+            descriptor_bytes: &mut stage.0,
+            push: areas.push,
+            push_words: &mut push,
+            signal: areas.signal,
+            signal_cpu: &signal_cpu,
+            value: 91,
+            windows: w,
+            local,
+            initialize_context: true,
+        };
+        let bound = unsafe {
+            program::bind(&installed, slots.reserve().unwrap(), storage, &[operands], &[])
+        }.unwrap();
+        let mappings = [&frame, &source, &destination];
+        assert!(unsafe { bound.submission(&mappings) }.is_ok());
+        drop(bound);
+        assert_eq!(&push[..17], &expected);
+        assert_eq!(&push[17..39], &commands[17..39]);
+        assert_eq!(stage.0, descriptors);
+    }
 }
 
 #[test]

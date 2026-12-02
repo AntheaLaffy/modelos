@@ -170,7 +170,7 @@ impl Clear {
                     let taken = self.taken.take().ok_or(Error::State)?;
                     let flights: &'static mut [Flight] =
                         core::slice::from_raw_parts_mut(flight_pointer, taken.channel.depth());
-                    self.device = Some(GpuDevice::new(taken.channel, &[], flights));
+                    self.device = Some(GpuDevice::new(taken.channel, flights));
                 }
                 let maps: &'static [&'static Mapping] = core::slice::from_raw_parts(
                     cpu.add(4096 + depth * size_of::<Flight>()).cast(),

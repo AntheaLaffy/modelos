@@ -114,18 +114,11 @@ impl<'a> Submission<'a> {
 pub struct Flight {
     step: Option<Ticket>,
     native: u64,
-    source: Source,
-}
-#[derive(Clone, Copy)]
-enum Source {
-    Prepared,
-    Static(usize),
 }
 impl Flight {
     pub const FREE: Self = Self {
         step: None,
         native: 0,
-        source: Source::Prepared,
     };
 }
 
@@ -133,7 +126,6 @@ impl Flight {
 /// independent borrows. Admission failure and hand-back preserve 'c exactly.
 pub struct GpuDevice<'a, 'c> {
     channel: Channel<'c>,
-    submissions: &'a [Submission<'a>],
     prepared: Option<Submission<'a>>,
     flights: &'a mut [Flight],
 }
@@ -142,13 +134,11 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     /// Object.
     pub fn new(
         channel: Channel<'c>,
-        submissions: &'a [Submission<'a>],
         flights: &'a mut [Flight],
     ) -> Self {
         flights.fill(Flight::FREE);
         Self {
             channel,
-            submissions,
             prepared: None,
             flights,
         }
@@ -232,12 +222,8 @@ impl Device for GpuDevice<'_, '_> {
             },
             _ => return Err(Error::Invalid),
         };
-        let (submission, source) = self
-            .prepared
-            .iter()
-            .map(|s| (s, Source::Prepared))
-            .chain(self.submissions.iter().enumerate().map(|(i, s)| (s, Source::Static(i))))
-            .find(|(submission, _)| submission.key == key)
+        let submission = self.prepared.as_ref()
+            .filter(|submission| submission.key == key)
             .ok_or(Error::Invalid)?;
         let channel = &mut self.channel;
         let Some(slot) = self.flights.iter().position(|f| f.step.is_none()) else {
@@ -268,7 +254,6 @@ impl Device for GpuDevice<'_, '_> {
         self.flights[slot] = Flight {
             step: Some(ticket),
             native,
-            source,
         };
         Ok(Posted::Accepted)
     }
@@ -276,12 +261,8 @@ impl Device for GpuDevice<'_, '_> {
         for flight in self.flights.iter_mut() {
             let Some(ticket) = flight.step else { continue };
             let (released, _) = self.channel.poll(flight.native).map_err(|_| Error::Engine)?;
-            let submission = match flight.source {
-                Source::Static(i) => self.submissions.get(i),
-                Source::Prepared => self.prepared.as_ref(),
-            };
             if released {
-                let busy_ns = submission.and_then(|s| s.timing)
+                let busy_ns = self.prepared.as_ref().and_then(|s| s.timing)
                     .and_then(|t| unsafe { t.elapsed_ns_after_fence() })
                     .unwrap_or(0);
                 *flight = Flight::FREE;

@@ -63,7 +63,7 @@ impl<'a, 'c> Mover<'a, 'c> {
         let signal = &*command.pointer().add(offset as usize).cast::<UnsafeCell<u32>>();
         let commands =
             core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), offset as usize / 4);
-        let device = GpuDevice::new(channel, &[], flights);
+        let device = GpuDevice::new(channel, flights);
         Self::new(device, live, commands, push, signal, push + offset, copies, key, chunk)
     }
     /// A mover over `device`.

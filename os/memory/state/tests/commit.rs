@@ -17,22 +17,16 @@ fn apply(v: &mut Version, tokens: &[i32], keep: u32, position: u64) -> i32 {
     unsafe { commit_batch(&item, 1) }
 }
 #[test]
-fn greedy_verification_commits_only_the_matching_prefix_and_one_target_sample() {
-    for (drafts, samples, keep) in [
-        (&[11, 12][..], &[99, 12, 13][..], 1),
-        (&[11, 12][..], &[11, 99, 13][..], 2),
-        (&[11, 12][..], &[11, 12, 13][..], 3),
-        (&[11, 11][..], &[99, 11, 13][..], 1),
-        (&[][..], &[13][..], 1),
+fn accepted_prefix_counts_publish_only_the_consumed_inputs() {
+    for (inputs, keep) in [
+        (&[10, 11, 12][..], 1),
+        (&[10, 11, 12][..], 2),
+        (&[10, 11, 12][..], 3),
+        (&[10, 11, 11][..], 1),
+        (&[10][..], 1),
     ] {
-        let accepted = Commit::accepted_prefix(drafts, samples);
-        assert_eq!(accepted, keep);
         let mut v = initial();
-        let mut inputs = [10, 0, 0];
-        for (input, &draft) in inputs[1..].iter_mut().zip(drafts) {
-            *input = draft as i32;
-        }
-        assert_eq!(apply(&mut v, &inputs[..samples.len()], accepted, 0), 0);
+        assert_eq!(apply(&mut v, inputs, keep, 0), 0);
         assert_eq!(v.position, u64::from(keep));
         assert_eq!(v.history[1], inputs[keep as usize - 1]);
         assert_eq!(v.valid, 1);

@@ -161,7 +161,7 @@ impl<'a> Binding<'a> {
         inputs: Inputs<'a>,
         preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
     ) -> Self {
-        let device = GpuDevice::new(channel, &[], flights);
+        let device = GpuDevice::new(channel, flights);
         Self {
             queue_id,
             device,

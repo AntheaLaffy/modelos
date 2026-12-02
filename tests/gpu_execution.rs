@@ -209,63 +209,58 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     let mapping = owner.map();
     let mappings = [&mapping];
     let words: [UnsafeCell<u32>; 4] = std::array::from_fn(|_| UnsafeCell::new(7));
-    let submissions: Vec<_> = (0..4)
-        .map(|i| {
-            unsafe { Submission::new(key(i), MemoryRegion::mapped(&mapping, i as u64 * 32, 32).unwrap(), &words[i], 7, &mappings) }
-        })
-        .collect();
     let registers = Registers::new();
-    let channel = unsafe { registers.inherit() };
-    let mut flights = [Flight::FREE; 3];
-    let mut device = GpuDevice::new(channel, &submissions, &mut flights);
-    let nodes: Vec<_> = (0..4)
-        .map(|i| Node {
-            device: 0,
-            op: op(i),
-            after: 0,
-        })
-        .collect();
-    let mut step = Step::new(81, &nodes, &[]).unwrap();
-    assert_eq!(device.depth(), 3);
-    assert_eq!(step.post_ready(&mut [&mut device]), Ok(3));
-    assert_eq!(device.in_flight(), 3);
-    assert_eq!(device.poll(), Ok(None));
+    let mut channel = unsafe { registers.inherit() };
+    // FIFO capacity belongs to Channel; each outstanding command has its own
+    // retained release word. Device uses one prepared Program after drainage.
+    let post = |channel: &mut Channel<'_>, i: usize| unsafe {
+        channel.post(mapping.virtual_address() + i as u64 * 32, 8, words[i].get(), 7)
+    };
+    let native: Vec<_> = (0..3).map(|i| post(&mut channel, i).unwrap()).collect();
+    assert_eq!(post(&mut channel, 3), Err(modelos_core::gpu::Error::Busy));
     assert_eq!(registers.userd(35), 3);
     assert_eq!(registers.doorbell(36), 7);
     assert_eq!(registers.fifo(0), 0x10000 | (8 << 42) | (1 << 41));
-    assert_eq!(
-        owner.memory.free(mapping.object()),
-        Err(memory::Error::Busy)
-    );
-    // Returning a Channel with accepted work is refused and preserves it.
-    device = device.into_channel().err().unwrap();
-    unsafe { release(&words[0], 7) };
-    let completion = device.poll().unwrap().unwrap();
-    assert_eq!(completion.ticket, Ticket { step: 81, op: 0 });
-    step.complete(0, completion).unwrap();
-    assert_eq!(step.complete(0, completion), Err(Error::Invalid));
-    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-    assert_eq!(registers.userd(35), 0);
-    assert_eq!(device.poll(), Ok(None));
-    for (i, word) in words.iter().enumerate().skip(1) {
-        unsafe { release(word, 7) };
-        let done = device.poll().unwrap().unwrap();
-        assert_eq!(
-            done.ticket,
-            Ticket {
-                step: 81,
-                op: i as u16
-            }
-        );
-        step.complete(0, done).unwrap();
+    for (i, &ticket) in native.iter().enumerate() {
+        assert!(!channel.poll(ticket).unwrap().0);
+        unsafe { release(&words[i], 7) };
+        assert!(channel.poll(ticket).unwrap().0);
     }
-    assert_eq!(step.status(), Status::Complete);
-    assert_eq!(device.poll(), Ok(None));
+    let last = post(&mut channel, 3).unwrap();
+    assert_eq!(registers.userd(35), 0);
+    unsafe { release(&words[3], 7) };
+    assert!(channel.poll(last).unwrap().0);
+
+    let mut flights = [Flight::FREE; 3];
+    let mut device = GpuDevice::new(channel, &mut flights);
+    assert_eq!(device.depth(), 3);
+    let nodes: Vec<_> = (0..4).map(|i| Node { device: 0, op: op(i), after: 0 }).collect();
+    // Each Program is prepared only after the prior ticket's actual fence.
+    for i in 0..4 {
+        device.prepare(unsafe {
+            Submission::new(key(i), MemoryRegion::mapped(&mapping, i as u64 * 32, 32).unwrap(),
+                &words[i], 7, &mappings)
+        }).unwrap();
+        let mut step = Step::new(81 + i as u64, &nodes[i..i + 1], &[]).unwrap();
+        assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
+        assert_eq!(device.in_flight(), 1);
+        assert_eq!(device.poll(), Ok(None));
+        assert!(device.clear_prepared().is_err());
+        assert_eq!(owner.memory.free(mapping.object()), Err(memory::Error::Busy));
+        device = device.into_channel().err().unwrap();
+        unsafe { release(&words[i], 7) };
+        let done = device.poll().unwrap().unwrap();
+        assert_eq!(done.ticket, Ticket { step: 81 + i as u64, op: 0 });
+        step.complete(0, done).unwrap();
+        assert_eq!(step.complete(0, done), Err(Error::Invalid));
+        assert_eq!(step.status(), Status::Complete);
+        assert_eq!(device.poll(), Ok(None));
+        device.clear_prepared().unwrap();
+    }
     let channel = device.into_channel().ok().unwrap();
     assert!(!channel.in_flight());
     assert_eq!(channel.put(), 0);
     drop(channel);
-    drop(submissions);
     owner.retire(mapping);
 }
 use modelos_core::gpu::dma::DmaCopy;
@@ -334,7 +329,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     let release_word = UnsafeCell::new(0);
     // Host aliases are emulated here: this does not execute these CE words or
     // copy payload. The actual GPU program end supplies this release in use.
-    let submissions = [unsafe {
+    let submission = unsafe {
         Submission::new(
             key(0),
             MemoryRegion::mapped(&push, 0, (words as u64) * 4).unwrap(),
@@ -342,11 +337,12 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
             9,
             &operands,
         )
-    }];
+    };
     let registers = Registers::new();
     let channel = unsafe { registers.inherit() };
     let mut flights = [Flight::FREE; 3];
-    let mut device = GpuDevice::new(channel, &submissions, &mut flights);
+    let mut device = GpuDevice::new(channel, &mut flights);
+    device.prepare(submission).unwrap();
     let mut step = Step::new(
         61,
         &[Node {
@@ -369,7 +365,6 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Cancelled);
     assert!(device.into_channel().is_ok());
-    drop(submissions);
     drop(plan);
     owner.retire(main);
     owner.retire(mirror);

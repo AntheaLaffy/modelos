@@ -200,7 +200,7 @@ pub(crate) unsafe fn accept(
     )
     .unwrap();
     let flights = Box::leak(Box::new([Flight::FREE; 7]));
-    let device = GpuDevice::new(channel, &[], flights);
+    let device = GpuDevice::new(channel, flights);
     let command = Box::leak(Box::new(owner.map_in(Tier::Ram, 0xe900000000, 4096)));
     let commands = Box::leak(Box::new([0u32; 128]));
     let signal = Box::leak(Box::new(UnsafeCell::new(0u32)));

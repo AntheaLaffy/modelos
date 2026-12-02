@@ -88,23 +88,6 @@ pub struct CopySlot {
 impl CopySlot {
     pub(super) const WORDS: usize = 17 + 6;
 
-    /// Rebind only the data fields of previously recorded COPY slots.
-    /// The owner supplies the recording's original command storage and
-    /// retains its new operands through the Step fence.
-    pub fn patch(patches: &[(Self, CopyOperands)], push: &mut [u32]) -> Result<()> {
-        for (slot, operands) in patches {
-            let command = &mut push[slot.at..slot.at + Self::WORDS];
-            command[3..7].copy_from_slice(&[
-                (operands.source >> 32) as u32,
-                operands.source as u32,
-                (operands.destination >> 32) as u32,
-                operands.destination as u32,
-            ]);
-            command[8] = operands.bytes;
-        }
-        Ok(())
-    }
-
     fn packets(&self, operands: CopyOperands) -> ([u32; 17], [u32; 6]) {
         (
             operands.with_release(self.release, self.value).packet(false),

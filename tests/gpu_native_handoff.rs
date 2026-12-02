@@ -191,17 +191,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         segment: 19,
         bindings: 7,
     };
-    let ordinary = [unsafe {
-        Submission::new(
-            key,
-            modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4)
-                .unwrap(),
-            release,
-            17,
-            &mappings,
-        )
-    }];
-    let submissions = [unsafe {
+    let submission = unsafe {
         Submission::copy(
             key,
             modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4)
@@ -210,9 +200,10 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             17,
             &mappings,
         )
-    }];
+    };
     let mut flights = vec![Flight::FREE; 1023];
-    let mut device = GpuDevice::new(channel, &submissions, &mut flights);
+    let mut device = GpuDevice::new(channel, &mut flights);
+    device.prepare(submission).unwrap();
     let mut step = Step::new(
         7,
         &[Node {
@@ -255,7 +246,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         );
     }
     let mut clear_flights = vec![Flight::FREE; 1023];
-    let mut clear_device = GpuDevice::new(channel, &[], &mut clear_flights);
+    let mut clear_device = GpuDevice::new(channel, &mut clear_flights);
     clear_device
         .prepare(
             unsafe {
@@ -322,7 +313,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     }
     .unwrap();
     let mut model_flights = [Flight::FREE; 3];
-    let mut model = GpuDevice::new(compute, &ordinary, &mut model_flights);
+    let mut model = GpuDevice::new(compute, &mut model_flights);
     let loan_key = Key { segment: 20, ..key };
     let publish = |compute| unsafe {
         let make = if compute {
@@ -362,8 +353,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let compute = unsafe { model.replace_channel(copy) }.ok().unwrap();
     assert_eq!(compute.put(), 0);
     assert_eq!(model.channel().engine(), Engine::Copy);
-    // A static compute entry, valid at admission, is still refused after the
-    // loan and before a single FIFO/USERD/doorbell write.
+    // An unprepared key is refused after the loan, before a single
+    // FIFO/USERD/doorbell write.
     let ticket = modelos_core::step::Ticket { step: 9, op: 0 };
     assert_eq!(
         model.post(
@@ -416,7 +407,6 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     assert_eq!(model.channel().put(), 0);
     drop(copy);
     drop(model.into_channel().ok().unwrap());
-    drop(submissions);
     drop(ram);
     owner.memory.unpin(arena_lease).unwrap();
     owner.memory.unpin(error_lease).unwrap();

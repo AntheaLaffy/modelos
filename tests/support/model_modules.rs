@@ -55,7 +55,6 @@ fn execute(
     value: u32,
     cancel: bool,
 ) -> Step<'static> {
-    let submissions = [upload.submission().unwrap()];
     let mut fifo = [0u64; 4];
     let mut userd = [0u32; 36];
     let mut bell = [0u32; 37];
@@ -76,7 +75,8 @@ fn execute(
         )
     }
     .unwrap();
-    let mut device = GpuDevice::new(channel, &submissions, &mut flights);
+    let mut device = GpuDevice::new(channel, &mut flights);
+    device.prepare(upload.submission().unwrap()).unwrap();
     let mut step: Step<'static> = Step::new(id, &[upload.node(0)], &[]).unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     assert_eq!(userd[35], 1);
@@ -93,7 +93,6 @@ fn execute(
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
     assert!(step.is_drained());
     assert!(device.into_channel().is_ok());
-    drop(submissions);
     step
 }
 pub fn upload<'a, 'image>(owner: &mut Owner, programs: modelos_core::image::Programs<'image>, payload: modelos_core::image::ProgramPayload<'image>, code: &'a [&'a modelos_core::gpu::page_tables::Mapping]) -> Uploaded<'a, 'image> {

@@ -315,7 +315,7 @@ pub(crate) fn binding(
         mixed,
         prompts: BTreeMap::new(),
         batch: Vec::new(),
-        gpu: GpuDevice::new(channel(), &[], flights),
+        gpu: GpuDevice::new(channel(), flights),
         cpu: HostCpu {
             knobs,
             ticket: None,

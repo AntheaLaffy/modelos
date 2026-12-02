@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Image-declared Join points and borrowed policy split tables.
 //! No strategy selection, allocation, source acquisition or device execution.
-use super::graph::{self, Graph, Operand, Places, Resolved};
 use crate::{Error, Result};
 use core::cell::UnsafeCell;
 
@@ -44,86 +43,6 @@ impl TryFrom<u32> for Target {
             _ => Err(Error::Invalid),
         }
     }
-}
-
-/// The stage's group kind and layer, routed keys, strategy and split-table
-/// ports. Addresses describe metadata only; the owner supplies actual views.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Declaration {
-    pub group: u32,
-    pub layer: u32,
-    pub rows: u32,
-    pub top_k: u32,
-    pub entries: u32,
-    pub keys: Resolved,
-    pub strategy: Resolved,
-    pub table: Resolved,
-}
-impl Declaration {
-    fn from_operands(layer: u32, rows: u32, operands: &[Resolved]) -> Result<Self> {
-        let [group, keys, strategy, table, top_k, entries] = operands else {
-            return Err(Error::Invalid);
-        };
-        if group.kind != Operand::CONSTANT
-            || [keys, strategy, table]
-                .iter()
-                .any(|p| p.kind != Operand::LIVE)
-            || top_k.kind != Operand::FACT
-            || entries.kind != Operand::FACT
-        {
-            return Err(Error::Invalid);
-        }
-        let top_k = u32::try_from(top_k.value).map_err(|_| Error::Invalid)?;
-        let entries = u32::try_from(entries.value).map_err(|_| Error::Invalid)?;
-        let pairs = rows.checked_mul(top_k).ok_or(Error::Capacity)?;
-        if rows == 0
-            || top_k == 0
-            || entries == 0
-            || u64::from(pairs) * 4 > keys.bytes
-            || strategy.bytes < 4
-            || u64::from(entries) * 4 > table.bytes
-        {
-            return Err(Error::Capacity);
-        }
-        Ok(Self {
-            group: u32::try_from(group.value).map_err(|_| Error::Invalid)?,
-            layer,
-            rows,
-            top_k,
-            entries,
-            keys: *keys,
-            strategy: *strategy,
-            table: *table,
-        })
-    }
-}
-/// Read the declarations emitted by the selected Join segment.
-pub fn resolve(
-    graph: &Graph<'_>,
-    places: &(impl Places + ?Sized),
-    layers: core::ops::Range<u32>,
-    segment: u32,
-    rows: u32,
-    mut read: impl FnMut(Declaration) -> Result<()>,
-) -> Result<usize> {
-    if segment >= 32 {
-        return Err(Error::Invalid);
-    }
-    graph::compose(
-        graph,
-        places,
-        layers,
-        1 << segment,
-        rows,
-        0,
-        core::convert::identity,
-        |operation, layer, rows, operands| {
-            if operation != OPERATION {
-                return Err(Error::Invalid);
-            }
-            read(Declaration::from_operands(layer, rows, operands)?)
-        },
-    )
 }
 
 /// Immutable, owner-published policy output, retained through its readers.
