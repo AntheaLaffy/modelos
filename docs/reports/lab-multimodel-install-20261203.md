@@ -1,0 +1,15 @@
+The original mixed-model scene is installed in lab's UTC :30 checks, 2026-12-03.
+
+The sequence is `short-requests-modelos:180`, `qwen38-27b-nvfp4-modelos:300`, `headline-qwen2-mixed-modelos:780`. The limits total 1,260 seconds (21 minutes), excluding builds and teardown. The mixed scene selected in `76026b0c4` is unchanged: 178 trace requests, 111 for Qwen3-0.6B and 67 for Qwen3-8B, the original 1/6 arrival scale, device-2 `source_copies` activation, and both Instances resident. Its existing small profile uses eight guest vCPUs. The loop retains CPU affinity `0-7,20-23`, checks `lab-avoid`, runs one guest at a time and keeps the existing 30-minute supervisor limit. Flash and activation remain on g485.
+
+The runner and summarizer were written to temporary files, syntax checked and renamed over their installed paths. The previous loop was stopped before restarting; its final sleep temporarily retained flock, so the first restart exited and the subsequent start is PID 164184. The PID file and heartbeat confirm the new process; its affinity is `0-7,20-23`. The restart procedure and scene sequence are recorded in `design-1129/lab/README`.
+
+The original 8B recipe and tokenizer were copied unchanged from the supplied read-only service into lab's `/workspaces/mirror`, through its existing `/local-nvme` symlinks. The transferred Image is 16,570,826,752 bytes, its manifest 135,847 bytes, and its tokenizer 11,422,654 bytes. There is one 8B Image; no second model Image or boot base was created. The corpus already exists in the repository. Transfer lengths, source URLs and elapsed seconds are retained in the structured record and evidence directory.
+
+The installed summary records the complete batch elapsed seconds from receipt creation through fetch, dry runs, builds, scene execution and teardown up to summary. For the mixed replay it reports completion, median latency, median first-token time and completed output tokens divided by the recorded arrival window. Existing closed-loop summary groups were replayed from the stored 00:30 receipt and match the previous summary without launching requests.
+
+At installation, the next expanded scheduled run is 2026-12-03 01:30 UTC. No elapsed time or request count from that future run is claimed here. Its actual commit, jobs and numbers will be appended to lab's `design-1129/lab/test-runs.md`; a separate result record will retain that first receipt. Historical results are preserved.
+
+Validation at `119821d5c`: os and models test compilation passed without and with `--features kernel` (`cargo test --no-run --lib --tests`), and the real x86_64-unknown-none release role build passed. The mixed scene dry run passed after its original inputs were transferred. Shell syntax, summarizer compilation and stored-summary replay passed. No production source, test, scene setting, paper, design or top-level README changed; production and test line deltas are both zero.
+
+Operational script snapshots, validation logs, transfer receipts and installation process details: `/workspaces/modelos/evidence/lab-multimodel-20261203/`. Structured record: `results/lab-multimodel-install-20261203.json`.

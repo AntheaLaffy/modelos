@@ -1,0 +1,57 @@
+{
+  "installation": {
+    "stopped_pid": 71821,
+    "started_pid": 164184,
+    "utc": "2026-12-03T00:41:41.743083+00:00",
+    "cpu_mask": "0-7,20-23",
+    "scenes": [
+      "short-requests-modelos:180",
+      "qwen38-27b-nvfp4-modelos:300",
+      "headline-qwen2-mixed-modelos:780"
+    ],
+    "limit_sum_s": 1260,
+    "inherited_sleep_lock": "First restart exited while the old sleep retained flock; restarted after its exit."
+  },
+  "transfers": [
+    {
+      "url": "http://10.42.10.49:18485/assets/qwen3-8b-native-image-recipe-r3/image.json",
+      "path": "/workspaces/mirror/assets/qwen3-8b-native-image-recipe-r3/image.json",
+      "bytes": 135847,
+      "elapsed_s": 0.01577615737915039
+    },
+    {
+      "url": "http://10.42.10.49:18485/assets/qwen3-8b-native-image-recipe-r3/image.bin",
+      "path": "/workspaces/mirror/assets/qwen3-8b-native-image-recipe-r3/image.bin",
+      "bytes": 16570826752,
+      "elapsed_s": 68.47534012794495
+    },
+    {
+      "url": "http://10.42.10.49:18485/models/qwen3-8b-hf/tokenizer.json",
+      "path": "/workspaces/mirror/models/qwen3-8b-hf/tokenizer.json",
+      "bytes": 11422654,
+      "elapsed_s": 0.06518316268920898
+    }
+  ],
+  "validation": {
+    "commit": "119821d5c0d9f01b522aedc1076c13c36ff0bf93",
+    "builds": {
+      "os-host": 0,
+      "os-kernel": 0,
+      "models-host": 0,
+      "models-kernel": 0,
+      "role": 0
+    },
+    "mixed_scene_dry_run": 0,
+    "shell_syntax": 0,
+    "summary_compile": 0,
+    "stored_summary_replay": 0,
+    "production_line_delta": 0,
+    "test_line_delta": 0
+  },
+  "evidence_directory": "/workspaces/modelos/evidence/lab-multimodel-20261203",
+  "next_scheduled_run_utc": "2026-12-03T01:30:00Z",
+  "script_diffs": {
+    "lab-device-check.sh": "--- lab-device-check.sh.before\n+++ lab-device-check.sh.installed\n@@ -1,5 +1,5 @@\n #!/bin/bash\n-# One lab GPU check; two unchanged scenes, one guest and one canonical build at a time.\n+# One lab GPU check; three unchanged scenes, one guest and one canonical build at a time.\n set -euo pipefail\n C=/workspaces/.agent-state/coordinator\n L=/workspaces/.agent-state/lanes/design-1129\n@@ -20,7 +20,7 @@\n     mkdir -p \"$c\"\n     echo \"$c\" > \"$M/receipt\"\n     date -u +%FT%TZ > \"$c/start-utc\"\n-    printf '%s\\n' 'short-requests-modelos:180 qwen38-27b-nvfp4-modelos:300' > \"$c/frozen-scenes\"\n+    printf '%s\\n' 'short-requests-modelos:180 qwen38-27b-nvfp4-modelos:300 headline-qwen2-mixed-modelos:780' > \"$c/frozen-scenes\"\n fi\n # Use the Workspace's sole checkout; raw result rows remain in place.\n python3 - \"$R\" <<'FETCH'\n",
+    "lab-summary.py": "--- lab-summary.py.before\n+++ lab-summary.py.installed\n@@ -3,8 +3,11 @@\n from collections import defaultdict\n from statistics import median\n import json,sys,re,fcntl\n+from datetime import datetime, timezone\n receipt=Path(sys.argv[1]);commit=(receipt/'commit').read_text().strip()\n-record={'gpu':'lab group 15','commit':commit,'receipt':str(receipt),'scenes':[]}\n+end=datetime.now(timezone.utc);start=datetime.fromisoformat((receipt/'start-utc').read_text().strip().replace('Z','+00:00'))\n+(receipt/'end-utc').write_text(end.isoformat()+'\\n')\n+record={'gpu':'lab group 15','commit':commit,'receipt':str(receipt),'elapsed_s':(end-start).total_seconds(),'scenes':[]}\n parts=[]\n for entry in (receipt/'frozen-scenes').read_text().split():\n     scene=entry.split(':')[0];log=receipt/(scene+'.log')\n@@ -30,7 +33,7 @@\n         for label,traffic in [('initial',pd.get('measurements'))]:\n             if isinstance(traffic,dict)and'requests'in traffic:\n                 lat=traffic.get('complete_latency_p50_ms')\n-                row['groups'].append(dict(label=label,batch=1,input_tokens=None,output_tokens=None,samples=traffic['requests'],complete=traffic.get('complete'),requests=traffic['requests'],latency_median_ms=lat,first_token_median_ms=traffic.get('ttft_p50_ms'),tokens_per_second_median=None))\n+                row['groups'].append(dict(label=label,batch=1,input_tokens=None,output_tokens=None,samples=traffic['requests'],complete=traffic.get('complete'),requests=traffic['requests'],latency_median_ms=lat,first_token_median_ms=traffic.get('ttft_p50_ms'),tokens_per_second_median=traffic.get('complete_output_tokens',0)/traffic['arrival_window_s'] if traffic.get('arrival_window_s') else None))\n         activation=pd.get('activation')\n         if not isinstance(activation,dict)and(root/'activation-cost.json').exists():activation=json.loads((root/'activation-cost.json').read_text())\n         if isinstance(activation,dict):\n@@ -52,7 +55,7 @@\n     if not row['groups']:desc+=' complete=\u672a\u6d4b\u91cf median_ms=\u672a\u6d4b\u91cf first_token_ms=\u672a\u6d4b\u91cf tok/s=\u672a\u6d4b\u91cf'\n     parts.append(desc)\n (record_path:=receipt/'summary.json').write_text(json.dumps(record,indent=2,ensure_ascii=False)+'\\n')\n-line=f\"| lab-{receipt.name} | {(receipt/'start-utc').read_text().strip()} | {commit[:9]} | lab GPU group 15; {(receipt/'frozen-scenes').read_text().strip()} | {'; '.join(parts)}; receipt {receipt} |\\n\"\n+line=f\"| lab-{receipt.name} | {(receipt/'start-utc').read_text().strip()} | {commit[:9]} | lab GPU group 15; {(receipt/'frozen-scenes').read_text().strip()} | elapsed_s={record['elapsed_s']}; {'; '.join(parts)}; receipt {receipt} |\\n\"\n (receipt/'summary-line.md').write_text(line)\n p=Path('/workspaces/.agent-state/lanes/design-1129/lab/test-runs.md')\n with p.open('a+')as f:\n"
+  }
+}
