@@ -109,7 +109,6 @@ fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
         let mut prps = PrpLists::bind(
             region,
             4096,
-            4,
         );
         assert_eq!(
             prps.prepare(0, 0x2034, 10),

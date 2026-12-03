@@ -40,7 +40,7 @@ pub(crate) struct State {
     disk: Option<SourceDisk>,
     /// Source access stays available after the original port went to Body.
     /// A later activation forks a port, never reopens this physical device.
-    reader: Option<Reader<ModelDisk>>,
+    reader: Option<Reader<ModelDisk<'static>>>,
     source_id: Option<ObjectId>,
     source_pin: Option<Lease>,
     header_buffer: Option<MemoryRegion<CoherentRam>>,

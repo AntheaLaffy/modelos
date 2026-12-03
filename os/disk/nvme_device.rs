@@ -134,7 +134,7 @@ impl Startup {
         let block_bytes = namespace.alignment() as u32;
         let held = self.held.as_mut().ok_or(Refusal::Invalid)?;
         let prp_region = self.prps.take().ok_or(Refusal::Invalid)?;
-        let prps = PrpLists::bind(prp_region, c.page_bytes(), DEPTH);
+        let prps = PrpLists::bind(prp_region, c.page_bytes());
         let transfers = slots::<DmaTransfer>(&mut held[2]);
         let controller = self.controller.take().ok_or(Refusal::Invalid)?;
         let queue = NvmeBlockQueue::new(controller, namespace, prps, super::PeerDma::new(), transfers);
@@ -219,56 +219,24 @@ impl Disk {
 
         // Admin and I/O queue pairs, one Identify region and one PRP list
         // region: every one an object, and every one retained to the end.
-        let admin_sq = MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * 64, page_bytes)
-            .map_err(|_| Refusal::Capacity)?;
-        let admin_cq = MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * 16, page_bytes)
-            .map_err(|_| Refusal::Capacity)?;
-        let mut admin_slots =
-            MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
-                .map_err(|_| Refusal::Capacity)?;
-        let io_sq = MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * 64, page_bytes)
-            .map_err(|_| Refusal::Capacity)?;
-        let io_cq = MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * 16, page_bytes)
-            .map_err(|_| Refusal::Capacity)?;
-        let mut io_slots =
-            MemoryRegion::allocate_ram(crate::memory::Kind::Program, DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
-                .map_err(|_| Refusal::Capacity)?;
-        let identify = MemoryRegion::allocate_ram(crate::memory::Kind::Program, 4096, page_bytes)
-            .map_err(|_| Refusal::Capacity)?;
-        let prp_bytes = page_bytes * DEPTH as u64;
-        let prps = MemoryRegion::allocate_ram(crate::memory::Kind::Program, prp_bytes, page_bytes)
-            .map_err(|_| Refusal::Capacity)?;
-
+        let allocate = |bytes, alignment| MemoryRegion::allocate_ram(crate::memory::Kind::Program, bytes, alignment)
+            .map_err(|_| Refusal::Capacity);
+        let mut admin_slots = allocate(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)?;
+        let mut io_slots = allocate(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)?;
+        let identify = allocate(4096, page_bytes)?;
+        let prps = allocate(page_bytes * DEPTH as u64, page_bytes)?;
         let stride = 4u32 << ((cap >> 32) & 15);
-        let admin = Queue::bind(
-            0,
-            admin_sq,
-            admin_cq,
-            slots(&mut admin_slots),
-            stride,
-        )
-        .map_err(|_| {
-            report("admin_queue", Refusal::Invalid);
-            Refusal::Invalid
-        })?;
-        let io = Queue::bind(
-            1,
-            io_sq,
-            io_cq,
-            slots(&mut io_slots),
-            stride,
-        )
-        .map_err(|_| {
-            report("io_queue", Refusal::Invalid);
-            Refusal::Invalid
-        })?;
+        let bind = |qid, metadata, phase| {
+            Queue::bind(qid,
+                allocate(DEPTH as u64 * 64, page_bytes)?,
+                allocate(DEPTH as u64 * 16, page_bytes)?,
+                metadata, stride,
+            ).map_err(|_| { report(phase, Refusal::Invalid); Refusal::Invalid })
+        };
+        let admin = bind(0, slots(&mut admin_slots), "admin_queue")?;
+        let io = bind(1, slots(&mut io_slots), "io_queue")?;
         let controller = Controller::bind(bar, admin, io, identify, NAMESPACE);
-        let commands = MemoryRegion::allocate_ram(
-            crate::memory::Kind::Program,
-            DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64,
-            64,
-        )
-        .map_err(|_| Refusal::Capacity)?;
+        let commands = allocate(DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64, 64)?;
         // Rust command metadata is initialized as its actual type, not by
         // assuming all-zero bytes are the Option/Result representation.
         for at in 0..DEPTH {

@@ -236,7 +236,7 @@ pub(crate) struct Store {
     frames: Vec<Box<Frame>>,
     pending: Option<Pending>,
     moving: Option<movement::Moving>,
-    cache: Option<Medium<crate::disk::virtio_blk::ModelDisk>>,
+    cache: Option<Medium<crate::disk::virtio_blk::ModelDisk<'static>>>,
     detaching: Option<usize>,
 }
 impl Store {

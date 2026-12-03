@@ -76,7 +76,7 @@ pub(crate) struct Owner {
     next_activation_step: u64,
     pub(in crate::engine) retained_activations: Option<crate::engine::image_activation::Retained>,
     cache_probed: bool,
-    prefix_medium: Option<crate::memory::tier::Medium<crate::disk::virtio_blk::ModelDisk>>,
+    prefix_medium: Option<crate::memory::tier::Medium<crate::disk::virtio_blk::ModelDisk<'static>>>,
     prefix_bytes: u64,
     prefix_logged: [(u64, u64); 32],
     refused_activation: Option<crate::engine::image_activation::Resident>,
@@ -1340,7 +1340,7 @@ impl Owner {
                                                 disk,
                                                 body.next + (1 << 32),
                                                 lanes,
-                                            )?
+                                            )
                                         }
                                     };
                                     body.retained = resources.adopt_weights(reader, table);

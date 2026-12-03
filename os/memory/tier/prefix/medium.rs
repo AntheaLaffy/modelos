@@ -469,9 +469,9 @@ impl Store {
     /// returns the same medium; no hardware owner is silently discarded.
     pub(crate) fn bind_cache(
         &mut self,
-        mut medium: Medium<crate::disk::virtio_blk::ModelDisk>,
+        mut medium: Medium<crate::disk::virtio_blk::ModelDisk<'static>>,
         instance: u64,
-    ) -> core::result::Result<(), (Error, Medium<crate::disk::virtio_blk::ModelDisk>)> {
+    ) -> core::result::Result<(), (Error, Medium<crate::disk::virtio_blk::ModelDisk<'static>>)> {
         if !self.enabled()
             || self.cache.is_some()
             || medium.available().is_err()
@@ -483,7 +483,7 @@ impl Store {
         self.cache = Some(medium);
         Ok(())
     }
-    pub(crate) fn lend_cache(&mut self) -> Option<Medium<crate::disk::virtio_blk::ModelDisk>> {
+    pub(crate) fn lend_cache(&mut self) -> Option<Medium<crate::disk::virtio_blk::ModelDisk<'static>>> {
         if !self
             .cache
             .as_ref()
@@ -540,7 +540,7 @@ impl Store {
     }
     unsafe fn advance_cache(
         &mut self,
-        medium: &mut Medium<crate::disk::virtio_blk::ModelDisk>,
+        medium: &mut Medium<crate::disk::virtio_blk::ModelDisk<'static>>,
         space: &mut super::Space<'_>,
         serial: &mut u64,
         retired: bool,

@@ -29,7 +29,7 @@ impl<'a> PeerDma<'a> {
     pub unsafe fn bind(&self, window: &'a Window, bar_bus: u64, coherence: *mut Booted<'a, Mapped<'a>>) {
         *self.0.borrow_mut() = Some((window, bar_bus, coherence));
     }
-    fn visibility(&mut self, location: Location, bytes: u32, writes: bool, before: bool) -> Result<bool> {
+    pub fn visibility(&mut self, location: Location, bytes: u32, writes: bool, before: bool) -> Result<bool> {
         match (location.tier, self.0.borrow_mut().as_mut()) {
             (Tier::Ram, _) => Ok(true),
             (Tier::Vram, Some((_, _, owner))) => unsafe { (**owner).peer_fence((location.address, bytes, writes, before)) }
@@ -56,11 +56,5 @@ impl<'a> PeerDma<'a> {
                 |(window, _, _)| window.max_bytes(location.address, bytes as u64) as u32),
             Tier::Disk => 0,
         }
-    }
-    pub fn prepare(&mut self, location: Location, bytes: u32, device_writes: bool) -> Result<bool> {
-        self.visibility(location, bytes, device_writes, true)
-    }
-    pub fn finish(&mut self, location: Location, bytes: u32, device_writes: bool) -> Result<bool> {
-        self.visibility(location, bytes, device_writes, false)
     }
 }

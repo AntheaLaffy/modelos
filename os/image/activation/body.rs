@@ -499,12 +499,7 @@ impl Body {
             }
         }
         self.step = None;
-        for reader in &mut self.read_lanes {
-            if let Some(lanes) = reader {
-                if !lanes.retire()? { return Ok(false); }
-                *reader = None;
-            }
-        }
+        self.read_lanes = [None, None];
         if let Some(reader) = self.retained.as_mut() {
             if !reader.retire()? {
                 return Ok(false);
@@ -1094,7 +1089,7 @@ impl Body {
             let disk = usize::from(read.weight);
             if self.read_lanes[disk].is_none() {
                 let count = if read.weight { self.weight_disk.as_ref().ok_or(Error::State)?.lanes } else { 1 };
-                self.read_lanes[disk] = Some(ReadLanes::new(count, disk)?);
+                self.read_lanes[disk] = Some(ReadLanes::new(count, disk));
             }
             let (source, offset) = if read.buffer.is_some() {
                 // Private staging keeps the whole transfer, including its padding.
@@ -1288,7 +1283,7 @@ impl Body {
     ) -> Result<bool> {
         let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
         if self.read_lanes[1].is_none() {
-            self.read_lanes[1] = Some(ReadLanes::new(disk.lanes, 1)?);
+            self.read_lanes[1] = Some(ReadLanes::new(disk.lanes, 1));
         }
         let model = self.model.ok_or(Error::State)?;
         let mut reads = Fill {

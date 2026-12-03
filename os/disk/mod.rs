@@ -289,22 +289,15 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
                     },
                 )
             };
-            let limit = self.queue.max_bytes(disk - self.base, memory, requested);
-            let bytes = requested.min(limit);
+            let disk = disk - self.base;
+            let bytes = requested.min(self.queue.max_bytes(disk, memory, requested));
             if bytes == 0 {
                 return Err(Error::Engine);
             }
             let result = if r.write {
-                self.queue.post_write(r.source, r.destination - self.base, bytes)
+                self.queue.post_write(memory.address, disk, bytes)
             } else {
-                self.queue.post(
-                    r.source - self.base,
-                    Location {
-                        tier: r.memory_tier,
-                        address: r.destination,
-                    },
-                    bytes,
-                )
+                self.queue.post(disk, memory, bytes)
             };
             match result {
                 Ok(Posted::Busy) => break,

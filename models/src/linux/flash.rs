@@ -161,7 +161,7 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
     let table = core::slice::from_raw_parts_mut(extent_bytes.pointer().cast(), extents.len());
     table.copy_from_slice(&extents);
     let disk = SourceDisk::from_queue(FileQueue { read: driver.source_read, completed: None }, extent_bytes, extents.len(), driver.source_bytes)?;
-    let mut reader = modelos_core::WeightReader::new(disk, 1, 1)?;
+    let mut reader = modelos_core::WeightReader::new(disk, 1, 1);
     // The same resident tier lays out, admits and fills the original profile
     // prefix; only allocation and the completed upload use vendor callbacks.
     let mut resident = modelos_core::memory::tier::resident::Resident::new();

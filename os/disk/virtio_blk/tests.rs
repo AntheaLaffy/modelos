@@ -51,19 +51,16 @@ fn ram(address: u64) -> crate::memory::Location {
         address,
     }
 }
-fn disk(wire: &mut Wire, num: u16, block: u32) -> VirtioBlockQueue {
-    let queue = wire.queue(num);
-    let staging = wire.staging();
-    // Safety: the wire keeps both regions live for the queue's life.
-    unsafe {
-        VirtioBlockQueue::new(
-            queue,
-            staging,
-            num as usize / CHAIN,
-            1 << 20,
-            block,
-        )
-        .unwrap()
+fn disk(wire: &mut Wire, num: u16) -> VirtioBlockQueue {
+    unsafe { VirtioBlockQueue::new(wire.queue(num), wire.staging(), num as usize / CHAIN).unwrap() }
+}
+fn disks(queues: &mut [VirtioBlockQueue]) -> ModelDisk<'_> {
+    ModelDisk {
+        _device: virtio::Device::empty(), queues, post: 0, poll: 0, bytes: 1 << 20,
+        _held: core::array::from_fn(|_| unsafe {
+            crate::memory::MemoryRegion::allocate_ram(crate::memory::Kind::Program, 4096, 4096).unwrap()
+        }),
+        read_domain: ReadDomain { range_added: false, object: None, pin: None },
     }
 }
 
@@ -82,7 +79,7 @@ unsafe fn complete(queue: &virtio::Queue, head: u32, status: u8, staging: Stagin
 #[test]
 fn a_whole_block_read_posts_one_chain_with_the_sector_in_the_header() {
     let mut wire = Wire::new();
-    let mut queue = disk(&mut wire, 8, 512);
+    let mut queue = disk(&mut wire, 8);
     let destination = 0x40;
     assert_eq!(queue.post(0x1000, crate::memory::Location {
             tier: crate::memory::Tier::Ram,
@@ -115,13 +112,13 @@ fn a_whole_block_read_posts_one_chain_with_the_sector_in_the_header() {
             virtio::DESC_WRITE
         );
     }
-    assert!(queue.busy());
+    assert_eq!(queue.active(), 1);
 }
 
 #[test]
 fn the_device_status_decides_the_one_request() {
     let mut wire = Wire::new();
-    let mut queue = disk(&mut wire, 8, 512);
+    let mut queue = disk(&mut wire, 8);
     let staging = wire.staging();
     let ring = wire.queue(8);
     assert_eq!(queue.post(0, crate::memory::Location {
@@ -131,7 +128,7 @@ fn the_device_status_decides_the_one_request() {
     // Safety: the test is the device for this ring.
     unsafe { complete(&ring, 0, STATUS_OK, staging) };
     assert_eq!(queue.poll().unwrap(), Some(Ok(())));
-    assert!(!queue.busy());
+    assert_eq!(queue.active(), 0);
 
     assert_eq!(queue.post(0, crate::memory::Location {
             tier: crate::memory::Tier::Ram,
@@ -147,13 +144,14 @@ fn the_device_status_decides_the_one_request() {
 
 #[test]
 fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
+    let _pool = crate::platform::objects::HostPool::new(1 << 16);
     assert_eq!(negotiated_queues(0, 8, 8), Ok(1));
     assert_eq!(negotiated_queues(FEATURE_MQ, 8, 8), Ok(8));
     assert_eq!(negotiated_queues(FEATURE_MQ, 0, 8), Err(Error::Invalid));
     assert_eq!(negotiated_queues(FEATURE_MQ, 9, 8), Err(Error::Invalid));
     let (mut a, mut b) = (Wire::new(), Wire::new());
-    let mut queues = [disk(&mut a, 8, 512), disk(&mut b, 8, 512)];
-    let mut reader = Queues::new(&mut queues);
+    let mut queues = [disk(&mut a, 8), disk(&mut b, 8)];
+    let mut reader = disks(&mut queues);
     assert_eq!(reader.max_in_flight(), 4);
     for i in 0..4 {
         assert_eq!(
@@ -195,9 +193,10 @@ fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
 
 #[test]
 fn writable_multiqueue_uses_original_ram_addresses_and_flushes_after_every_data_fence() {
+    let _pool = crate::platform::objects::HostPool::new(1 << 16);
     let (mut a, mut b) = (Wire::new(), Wire::new());
-    let mut queues = [disk(&mut a, 8, 512), disk(&mut b, 8, 512)];
-    let mut writer = Queues::new(&mut queues);
+    let mut queues = [disk(&mut a, 8), disk(&mut b, 8)];
+    let mut writer = disks(&mut queues);
     assert_eq!(writer.max_in_flight(), 4);
     for i in 0..4 {
         assert_eq!(
@@ -270,9 +269,10 @@ fn writable_multiqueue_uses_original_ram_addresses_and_flushes_after_every_data_
 }
 #[test]
 fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
+    let _pool = crate::platform::objects::HostPool::new(1 << 16);
     let (mut a, mut b) = (Wire::new(), Wire::new());
-    let mut queues = [disk(&mut a, 8, 512), disk(&mut b, 8, 512)];
-    let root = crate::disk::Reader::new(Queues::new(&mut queues));
+    let mut queues = [disk(&mut a, 8), disk(&mut b, 8)];
+    let root = crate::disk::Reader::new(disks(&mut queues));
     let mut whole = root.fork();
     let mut first = root.fork_lane(0);
     let mut second = root.fork_lane(1);

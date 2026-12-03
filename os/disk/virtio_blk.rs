@@ -56,22 +56,14 @@ pub struct Staging {
     pub bus: u64,
 }
 
-/// A head the device holds until its completion is reaped.
-#[derive(Clone, Copy)]
-struct InFlight;
-
 /// One virtio-blk disk: its transport queue, its request staging, and the
 /// requests the device holds.
 pub struct VirtioBlockQueue {
     queue: virtio::Queue,
     staging: Staging,
     slots: usize,
-    /// The namespace's length in bytes.
-    bytes: u64,
-    /// The logical block a request must be a whole multiple of.
-    block: u32,
-    /// The request each chain head carries, indexed by descriptor head.
-    live: [Option<InFlight>; QUEUE_MAX],
+    /// One ownership bit per three-descriptor request slot.
+    live: [bool; QUEUE_MAX / CHAIN],
     /// The used-ring index this queue has consumed to, free running.
     seen: u16,
 }
@@ -87,8 +79,6 @@ impl VirtioBlockQueue {
         queue: virtio::Queue,
         staging: Staging,
         slots: usize,
-        bytes: u64,
-        block: u32,
     ) -> Result<Self> {
         // A chain needs CHAIN descriptors, so the queue must hold at least one
         // whole chain, and each request needs its own slot.
@@ -99,27 +89,13 @@ impl VirtioBlockQueue {
             queue,
             staging,
             slots,
-            bytes,
-            block,
-            live: [None; QUEUE_MAX],
+            live: [false; QUEUE_MAX / CHAIN],
             seen: 0,
         })
     }
-    /// The namespace's length in bytes.
-    pub fn bytes(&self) -> u64 {
-        self.bytes
-    }
-    /// The logical block size a request must be a multiple of.
-    pub fn block(&self) -> u32 {
-        self.block
-    }
-    /// Whether the device holds a request.
-    pub fn busy(&self) -> bool {
-        self.live.iter().any(|held| held.is_some())
-    }
     /// How many requests the device holds, for a boot's own count.
     pub fn active(&self) -> usize {
-        self.live.iter().filter(|held| held.is_some()).count()
+        self.live.iter().filter(|&&held| held).count()
     }
     /// Post one chain on a free descriptor head, or report `Busy`. Every
     /// write the device will read is complete before the transport publishes
@@ -137,12 +113,11 @@ impl VirtioBlockQueue {
         bytes: u32,
         device_writes: bool,
     ) -> Result<Posted> {
-        let Some((head, slot)) = (0..self.slots)
-            .map(|chain| ((chain * CHAIN) as u16, chain))
-            .find(|(head, _)| self.live.get(*head as usize).is_none_or(|h| h.is_none()))
+        let Some(slot) = self.live[..self.slots].iter().position(|held| !held)
         else {
             return Ok(Posted::Busy);
         };
+        let head = (slot * CHAIN) as u16;
         let at = self.staging.cpu.add(slot * SLOT_BYTES);
         core::ptr::write_unaligned(at.cast::<u32>(), kind);
         core::ptr::write_unaligned(at.add(4).cast::<u32>(), 0);
@@ -169,16 +144,8 @@ impl VirtioBlockQueue {
         } else {
             self.queue.submit(head, &chain);
         }
-        self.live[head as usize] = Some(InFlight);
+        self.live[slot] = true;
         Ok(Posted::Accepted)
-    }
-    /// The status byte of the request whose chain head is `head`.
-    ///
-    /// # Safety
-    /// The device has returned that chain, so its status is written.
-    unsafe fn status_of(&self, head: u16) -> u8 {
-        let slot = (head as usize / CHAIN).min(QUEUE_MAX - 1);
-        core::ptr::read_volatile(self.staging.cpu.add(slot * SLOT_BYTES + STATUS_AT))
     }
 }
 
@@ -219,17 +186,17 @@ impl BlockQueue for VirtioBlockQueue {
             // `seen`; publishing `seen + 1` is what tells the owner it exists.
             let (head, _written) = self.queue.completion(self.seen);
             self.seen = self.seen.wrapping_add(1);
-            if head as usize >= self.live.len() || head as usize % CHAIN != 0 {
+            if head as usize >= self.slots * CHAIN || head as usize % CHAIN != 0 {
                 return Err(Error::Engine);
             }
             // The device returns the chain's head, not the status descriptor.
-            let Some(entry) = self.live[head as usize].take() else {
+            let slot = head as usize / CHAIN;
+            if !core::mem::take(&mut self.live[slot]) {
                 // A completion for a chain this queue does not own: the ring
                 // and the request table disagree, which is uncertain state.
                 return Err(Error::Engine);
-            };
-            let status = self.status_of(head as u16);
-            let _ = entry;
+            }
+            let status = core::ptr::read_volatile(self.staging.cpu.add(slot * SLOT_BYTES + STATUS_AT));
             if status == STATUS_OK {
                 Ok(Some(Ok(())))
             } else {
@@ -241,22 +208,9 @@ impl BlockQueue for VirtioBlockQueue {
     }
 }
 
-/// All negotiated queues of one namespace with one admitted access mode. Each chain
-/// keeps its own destination pinned; completion order across queues is free.
-/// The enclosing DiskDevice still publishes only the fully drained Move.
-struct Queues<'a> {
-    queues: &'a mut [VirtioBlockQueue],
-    post: usize,
-    poll: usize,
-}
-impl<'a> Queues<'a> {
-    fn new(queues: &'a mut [VirtioBlockQueue]) -> Self {
-        Self {
-            queues,
-            post: 0,
-            poll: 0,
-        }
-    }
+impl ModelDisk<'_> {
+    /// The namespace capacity declared by the device, shared by all queues.
+    pub fn bytes(&self) -> u64 { self.bytes }
     /// Offer one command to each ring in turn, starting after the last one
     /// used, until a ring accepts it or every ring is Busy.
     fn rotate(
@@ -273,7 +227,7 @@ impl<'a> Queues<'a> {
         Ok(Posted::Busy)
     }
 }
-impl BlockQueue for Queues<'_> {
+impl BlockQueue for ModelDisk<'_> {
     fn max_in_flight(&self) -> usize {
         self.queues.iter().map(BlockQueue::max_in_flight).sum()
     }
@@ -392,13 +346,14 @@ pub const FEATURE_FLUSH: u32 = 1 << 9;
 /// Each model has exactly one Image on its own disk, so this is that disk's
 /// device and all negotiated queues, with three retained RAM Objects for
 /// their rings, header/status slots and stationary queue records.
-pub struct ModelDisk {
+pub struct ModelDisk<'a> {
     /// The mapped device windows, as `pci` found and mapped them.
-    pub device: virtio::Device,
-    queue: Queues<'static>,
-    records: crate::memory::MemoryRegion<crate::memory::CoherentRam>,
-    ring: crate::memory::MemoryRegion<crate::memory::CoherentRam>,
-    staging: crate::memory::MemoryRegion<crate::memory::CoherentRam>,
+    _device: virtio::Device,
+    queues: &'a mut [VirtioBlockQueue],
+    post: usize,
+    poll: usize,
+    bytes: u64,
+    _held: [crate::memory::MemoryRegion<crate::memory::CoherentRam>; 3],
     read_domain: ReadDomain,
 }
 struct ReadDomain {
@@ -407,15 +362,15 @@ struct ReadDomain {
     pin: Option<crate::memory::Lease>,
 }
 pub(crate) struct SourcePort {
-    pub reader: super::reader::Reader<ModelDisk>,
+    pub reader: super::reader::Reader<ModelDisk<'static>>,
     pub object: crate::memory::ObjectId,
     pub logical: u64,
     pub bytes: u64,
     pub queues: usize,
 }
-static mut READ_SOURCES: super::reader::Sources<ModelDisk> = super::reader::Sources::new();
+static mut READ_SOURCES: super::reader::Sources<ModelDisk<'static>> = super::reader::Sources::new();
 
-impl ModelDisk {
+impl ModelDisk<'static> {
     /// One read-only physical source, shared by metadata, copies and weights.
     /// Failed domain admission retains the opened queue in the same cache.
     /// # Safety
@@ -451,7 +406,7 @@ impl ModelDisk {
                     crate::platform::objects::with_memory(|m| m.pin(object))?,
                 );
             }
-            Ok((object, logical, bytes, disk.queue.queues.len()))
+            Ok((object, logical, bytes, disk.queues.len()))
         })?;
         Ok(SourcePort {
             reader: root.fork(),
@@ -593,13 +548,11 @@ impl ModelDisk {
                     bus: staging.physical().address + offset,
                 },
                 actual_slots,
-                bytes,
-                512,
             )
             .map_err(|_| Refusal::Invalid)?;
             pointers.add(index).write(reader);
         }
-        let queue = Queues::new(core::slice::from_raw_parts_mut(pointers, count));
+        let queues = core::slice::from_raw_parts_mut(pointers, count);
         // No request can be posted until every negotiated queue is initialized.
         virtio::driver_ok(&mut device);
         crate::pci::command(bdf, 6, 0);
@@ -610,37 +563,24 @@ impl ModelDisk {
             b"ROLE_MODEL_DISK queues=",
             &[
                 (b"", count as u64),
-                (b" capacity=", queue.max_in_flight() as u64),
+                (b" capacity=", queues.iter().map(BlockQueue::max_in_flight).sum::<usize>() as u64),
                 (b" request_bytes=", REQUEST_BYTES as u64),
                 (b" writable=", writable as u64),
             ],
         );
         Ok(Self {
-            device,
-            queue,
-            records,
-            ring,
-            staging,
+            _device: device,
+            queues,
+            post: 0,
+            poll: 0,
+            bytes,
+            _held: [records, ring, staging],
             read_domain: ReadDomain {
                 range_added: false,
                 object: None,
                 pin: None,
             },
         })
-    }
-    /// The namespace's length in bytes, as the device declared it.
-    pub fn bytes(&self) -> u64 {
-        self.queue.queues[0].bytes()
-    }
-    /// The three retained Objects for all rings, status slots and queue records.
-    pub fn held(
-        &self,
-    ) -> (
-        &crate::memory::MemoryRegion<crate::memory::CoherentRam>,
-        &crate::memory::MemoryRegion<crate::memory::CoherentRam>,
-        &crate::memory::MemoryRegion<crate::memory::CoherentRam>,
-    ) {
-        (&self.ring, &self.staging, &self.records)
     }
 }
 
@@ -656,39 +596,3 @@ pub unsafe fn virtio_block_function(index: usize) -> Option<u32> {
 
 #[cfg(test)]
 mod tests;
-
-// One owned source port, preserving the very same transport, rings and pins.
-// Image access remains read-only; an explicitly claimed cache uses the same
-// queue's negotiated write and flush operations.
-impl BlockQueue for ModelDisk {
-    fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        self.queue.post_write(source, destination, bytes)
-    }
-    fn post_flush(&mut self) -> Result<Posted> {
-        self.queue.post_flush()
-    }
-    fn max_in_flight(&self) -> usize {
-        self.queue.max_in_flight()
-    }
-    fn read_lanes(&self) -> usize {
-        self.queue.read_lanes()
-    }
-    fn read_lane_capacity(&self, lane: usize) -> usize {
-        self.queue.read_lane_capacity(lane)
-    }
-    fn post_read_lane(&mut self, lane: usize, s: u64, d: Location, n: u32) -> Result<Posted> {
-        self.queue.post_read_lane(lane, s, d, n)
-    }
-    fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
-        self.queue.poll_read_lane(lane)
-    }
-    fn poll(&mut self) -> Result<Option<Result<()>>> {
-        self.queue.poll()
-    }
-    fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
-        self.queue.max_bytes(source, destination, bytes)
-    }
-    fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        self.queue.post(source, destination, bytes)
-    }
-}

@@ -16,16 +16,10 @@ enum Stage {
     DrainOld,
     Configure,
     WaitReady,
-    ControllerPost,
-    ControllerPoll,
-    NamespacePost,
-    NamespacePoll,
-    CqPost,
-    CqPoll,
-    SqPost,
-    SqPoll,
+    Post(u8),
+    Poll(u8),
     Ready,
-    Held,
+    Held(Error),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
@@ -39,10 +33,6 @@ pub struct Controller<'a, R: ControllerRegisters> {
     identify: MemoryRegion<CoherentRam>,
     namespace_id: u32,
     stage: Stage,
-    error: Option<Error>,
-    next: u64,
-    expected: u64,
-    cap: u64,
     page_shift: u8,
     max_bytes: u32,
     namespace: Option<Namespace>,
@@ -66,10 +56,6 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
             identify,
             namespace_id,
             stage: Stage::Disable,
-            error: None,
-            next: 1,
-            expected: 0,
-            cap: 0,
             page_shift: 12,
             max_bytes: u32::MAX,
             namespace: None,
@@ -85,16 +71,10 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
             Stage::DrainOld => "DrainOld",
             Stage::Configure => "Configure",
             Stage::WaitReady => "WaitReady",
-            Stage::ControllerPost => "ControllerPost",
-            Stage::ControllerPoll => "ControllerPoll",
-            Stage::NamespacePost => "NamespacePost",
-            Stage::NamespacePoll => "NamespacePoll",
-            Stage::CqPost => "CqPost",
-            Stage::CqPoll => "CqPoll",
-            Stage::SqPost => "SqPost",
-            Stage::SqPoll => "SqPoll",
+            Stage::Post(command) => ["ControllerPost", "NamespacePost", "CqPost", "SqPost"][command as usize],
+            Stage::Poll(command) => ["ControllerPoll", "NamespacePoll", "CqPoll", "SqPoll"][command as usize],
             Stage::Ready => "Ready",
-            Stage::Held => "Held",
+            Stage::Held(_) => "Held",
         }
     }
     pub fn namespace(&self) -> Option<Namespace> {
@@ -122,47 +102,15 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
         self.registers.write32(offset, value as u32)?;
         Ok(self.registers.write32(offset + 4, (value >> 32) as u32)?)
     }
-    fn post_admin(&mut self, command: Command, poll: Stage) -> Result<Progress> {
-        match self
-            .admin
-            .submit(&mut self.registers, self.next, |_| Ok(command))?
-        {
-            Submitted::Busy => Ok(Progress::Pending),
-            Submitted::Accepted => {
-                self.expected = self.next;
-                self.next += 1;
-                self.stage = poll;
-                Ok(Progress::Pending)
-            }
-        }
-    }
-    fn admin_done(&mut self) -> Result<bool> {
-        match self.admin.poll(&mut self.registers)? {
-            None => Ok(false),
-            Some(done) => {
-                if done.cookie != self.expected {
-                    return Err(Error::Uncertain);
-                }
-                if !done.succeeded() {
-                    return Err(Error::Io(done.status));
-                }
-                Ok(true)
-            }
-        }
-    }
     fn byte(&self, offset: usize) -> u8 {
         unsafe { ptr::read_volatile(self.identify.pointer().add(offset)) }
     }
     /// Each call advances a bounded owner action and returns promptly. Caller
     /// deadlines/cancellation are policy; they never manufacture a DMA fence.
     pub fn poll(&mut self) -> Result<Progress> {
-        if self.stage == Stage::Held {
-            return Err(self.error.unwrap_or(Error::Uncertain));
-        }
         let result = self.advance();
         if let Err(error) = result {
-            self.error = Some(error);
-            self.stage = Stage::Held;
+            self.stage = Stage::Held(error);
         }
         result
     }
@@ -187,23 +135,23 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
                 }
             }
             Stage::Configure => {
-                self.cap =
+                let cap =
                     self.registers.read32(0)? as u64 | ((self.registers.read32(4)? as u64) << 32);
-                if self.cap & (1 << 37) == 0 {
+                if cap & (1 << 37) == 0 {
                     return Err(Error::Invalid);
                 }
-                let limit = (self.cap & 65535) + 1;
-                self.page_shift = 12 + ((self.cap >> 48) & 15) as u8;
+                let limit = (cap & 65535) + 1;
+                self.page_shift = 12 + ((cap >> 48) & 15) as u8;
                 if self.admin.depth() as u64 > limit
                     || self.io.depth() as u64 > limit
-                    || self.page_shift > 12 + ((self.cap >> 52) & 15) as u8
+                    || self.page_shift > 12 + ((cap >> 52) & 15) as u8
                 {
                     return Err(Error::Invalid);
                 }
                 self.registers
                     .write32(0x24, (self.admin.depth() as u32 - 1) * 0x10001)?;
-                self.write64(0x28, self.admin.submission_bus())?;
-                self.write64(0x30, self.admin.completion_bus())?;
+                self.write64(0x28, self.admin.sq.address())?;
+                self.write64(0x30, self.admin.cq.address())?;
                 self.registers.bus_master(true)?;
                 self.registers.write32(
                     0x14,
@@ -217,58 +165,51 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
                     return Err(Error::Uncertain);
                 }
                 if status & 1 != 0 {
-                    self.stage = Stage::ControllerPost;
+                    self.stage = Stage::Post(0);
                 }
             }
-            Stage::ControllerPost => {
-                return self.post_admin(
-                    Command {
+            Stage::Post(index) => {
+                let command = match index {
+                    0 | 1 => Command {
                         opcode: 6,
+                        namespace: if index == 0 { 0 } else { self.namespace_id },
                         prp1: self.identify.address(),
-                        words: [1, 0, 0, 0, 0, 0],
+                        words: [u32::from(index == 0), 0, 0, 0, 0, 0],
                         ..Command::default()
                     },
-                    Stage::ControllerPoll,
-                )
+                    _ => Command {
+                        opcode: if index == 2 { 5 } else { 1 },
+                        prp1: if index == 2 { self.io.cq.address() } else { self.io.sq.address() },
+                        words: [
+                            self.io.qid as u32 | ((self.io.depth() as u32 - 1) << 16),
+                            1 | if index == 2 { 0 } else { (self.io.qid as u32) << 16 },
+                            0, 0, 0, 0,
+                        ],
+                        ..Command::default()
+                    },
+                };
+                if self.admin.submit(&mut self.registers, index as u64, |_| Ok(command))? == Submitted::Accepted {
+                    self.stage = Stage::Poll(index);
+                }
             }
-            Stage::ControllerPoll => {
-                if self.admin_done()? {
+            Stage::Poll(index) => {
+                let Some(done) = self.admin.poll(&mut self.registers)? else {
+                    return Ok(Progress::Pending);
+                };
+                if !done.succeeded() {
+                    return Err(Error::Io(done.status));
+                }
+                if index == 0 {
                     let shift = self.byte(77);
                     self.max_bytes = if shift == 0 {
                         u32::MAX
                     } else {
-                        let power = self.page_shift as u32 + shift as u32;
-                        if power >= 32 {
-                            u32::MAX
-                        } else {
-                            1u32 << power
-                        }
+                        1u32.checked_shl(self.page_shift as u32 + shift as u32).unwrap_or(u32::MAX)
                     };
-                    self.stage = Stage::NamespacePost;
-                }
-            }
-            Stage::NamespacePost => {
-                return self.post_admin(
-                    Command {
-                        opcode: 6,
-                        namespace: self.namespace_id,
-                        prp1: self.identify.address(),
-                        ..Command::default()
-                    },
-                    Stage::NamespacePoll,
-                )
-            }
-            Stage::NamespacePoll => {
-                if self.admin_done()? {
-                    let mut blocks = [0u8; 8];
-                    for (i, byte) in blocks.iter_mut().enumerate() {
-                        *byte = self.byte(i);
-                    }
+                } else if index == 1 {
+                    let blocks = core::array::from_fn(|i| self.byte(i));
                     let format = self.byte(26) & 15;
-                    if self.byte(26) & 0xf0 != 0
-                        || format > self.byte(25)
-                        || self.byte(29) != 0
-                    {
+                    if self.byte(26) & 0xf0 != 0 || format > self.byte(25) || self.byte(29) != 0 {
                         return Err(Error::Invalid);
                     }
                     let offset = 128 + format as usize * 4;
@@ -281,58 +222,14 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
                         self.byte(offset + 2),
                         self.max_bytes,
                     )?);
-                    self.stage = Stage::CqPost;
-                }
-            }
-            Stage::CqPost => {
-                return self.post_admin(
-                    Command {
-                        opcode: 5,
-                        prp1: self.io.completion_bus(),
-                        words: [
-                            self.io.qid as u32 | ((self.io.depth() as u32 - 1) << 16),
-                            1,
-                            0,
-                            0,
-                            0,
-                            0,
-                        ],
-                        ..Command::default()
-                    },
-                    Stage::CqPoll,
-                )
-            }
-            Stage::CqPoll => {
-                if self.admin_done()? {
-                    self.stage = Stage::SqPost;
-                }
-            }
-            Stage::SqPost => {
-                return self.post_admin(
-                    Command {
-                        opcode: 1,
-                        prp1: self.io.submission_bus(),
-                        words: [
-                            self.io.qid as u32 | ((self.io.depth() as u32 - 1) << 16),
-                            1 | ((self.io.qid as u32) << 16),
-                            0,
-                            0,
-                            0,
-                            0,
-                        ],
-                        ..Command::default()
-                    },
-                    Stage::SqPoll,
-                )
-            }
-            Stage::SqPoll => {
-                if self.admin_done()? {
+                } else if index == 3 {
                     self.stage = Stage::Ready;
                     return Ok(Progress::Ready);
                 }
+                self.stage = Stage::Post(index + 1);
             }
             Stage::Ready => return Ok(Progress::Ready),
-            Stage::Held => return Err(Error::Uncertain),
+            Stage::Held(error) => return Err(error),
         }
         Ok(Progress::Pending)
     }

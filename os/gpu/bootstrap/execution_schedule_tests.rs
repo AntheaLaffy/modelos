@@ -246,11 +246,11 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
     assert_eq!(peer.bus(ram, 4096, true), Ok(0x3000));
     assert_eq!(peer.bus(vram, 4096, true), Ok(0xc000003000));
     unsafe { std::ptr::write_volatile(registers.as_ptr().cast::<u32>().cast_mut().add(0x110c04 / 4), 0u32.wrapping_sub(63)) };
-    assert_eq!(peer.prepare(vram, 4096, true), Ok(false));
+    assert_eq!(peer.visibility(vram, 4096, true, true), Ok(false));
     assert_eq!(b.next_sequence(), 705);
     unsafe { std::ptr::write_volatile(registers.as_ptr().cast::<u32>().cast_mut().add(0x110c04 / 4), 0) };
-    assert_eq!(peer.prepare(vram, 4096, true), Ok(false));
-    assert_eq!(peer.finish(vram, 4096, true), Ok(false));
+    assert_eq!(peer.visibility(vram, 4096, true, true), Ok(false));
+    assert_eq!(peer.visibility(vram, 4096, true, false), Ok(false));
     assert!(!b.replace_schedule(&lists).unwrap());
     let reply = |b: &Booted<'_, Mapped<'_>>, index: usize, failed: bool| {
         let mut payload = b.copy[..rm::CONTROL_HEAD + rm::CACHE_FLUSH_BYTES].to_vec();
@@ -264,18 +264,18 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
         unsafe { std::ptr::write_volatile(registers.as_ptr().cast::<u32>().cast_mut().add(0x110c80 / 4), (index as u32 + 1) * 2) };
     };
     reply(&b, 0, false);
-    assert_eq!(peer.prepare(vram, 4096, true), Ok(true));
-    assert_eq!(peer.finish(vram, 4096, true), Ok(false));
-    assert_eq!(peer.finish(vram, 4096, true), Ok(false));
+    assert_eq!(peer.visibility(vram, 4096, true, true), Ok(true));
+    assert_eq!(peer.visibility(vram, 4096, true, false), Ok(false));
+    assert_eq!(peer.visibility(vram, 4096, true, false), Ok(false));
     reply(&b, 1, false);
-    assert_eq!(peer.finish(vram, 4096, true), Ok(true));
-    assert_eq!(peer.prepare(ram, 4096, true), Ok(true));
-    assert_eq!(peer.finish(ram, 4096, true), Ok(true));
+    assert_eq!(peer.visibility(vram, 4096, true, false), Ok(true));
+    assert_eq!(peer.visibility(ram, 4096, true, true), Ok(true));
+    assert_eq!(peer.visibility(ram, 4096, true, false), Ok(true));
     assert!(b.replace_schedule(&lists).unwrap());
-    assert_eq!(peer.prepare(vram, 4096, false), Ok(false));
+    assert_eq!(peer.visibility(vram, 4096, false, true), Ok(false));
     reply(&b, 2, true);
-    assert_eq!(peer.prepare(vram, 4096, false), Err(crate::Error::Engine));
-    assert_eq!(peer.prepare(vram, 4096, false), Err(crate::Error::Engine));
+    assert_eq!(peer.visibility(vram, 4096, false, true), Err(crate::Error::Engine));
+    assert_eq!(peer.visibility(vram, 4096, false, true), Err(crate::Error::Engine));
     assert!(b.cache.is_some());
 }
 #[test]

@@ -266,3 +266,17 @@ there is no per-lane payload allocation or CPU payload copy.
 Linux Flash uses `SourceDisk::from_queue` at the same BlockQueue seam. Its
 file callback sits below ExtentQueue and DiskDevice; WeightReader, RAM seeding,
 PLE and missed-Expert fills retain their original Move and ReadLanes owners.
+
+ModelDisk directly owns every negotiated virtio queue, its round-robin indices
+and the three original DMA allocations. Namespace capacity is stored once for
+the disk, while each queue retains one ownership bit per request slot. The
+host ring fixtures exercise this same ModelDisk, including independent reader
+ports and the ordered write/flush path.
+
+NVMe initialization advances its four admin commands through one post/poll
+sequence, preserving the existing phase names and retained error. Block I/O
+uses the original command-record index as its queue cookie; the device CID is
+still validated by Queue before completion, and that record remains occupied
+until the peer visibility fence completes. ReadLanes allocates just its live
+lanes; construction is infallible and drained lane storage retires with its
+owner, without a separate per-lane retirement state machine.

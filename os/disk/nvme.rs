@@ -136,12 +136,6 @@ impl<'a> Queue<'a> {
     pub fn active(&self) -> usize {
         self.active
     }
-    pub fn submission_bus(&self) -> u64 {
-        self.sq.address()
-    }
-    pub fn completion_bus(&self) -> u64 {
-        self.cq.address()
-    }
     /// prepare receives the private metadata slot, independent of the wire CID.
     /// It runs only before accepting any data DMA.
     /// It can bind that command's disjoint PRP-list Object without a second queue.
@@ -311,24 +305,16 @@ pub struct Prp {
 pub struct PrpLists {
     region: MemoryRegion<CoherentRam>,
     page: u64,
-    slots: usize,
 }
 impl PrpLists {
     /// # Safety
     /// Exclusive coherent contiguous DMA list pages, disjoint from SQ/CQ/data;
     /// held through every accepted command, including uncertain completions.
-    pub unsafe fn bind(region: MemoryRegion<CoherentRam>, page: u64, slots: usize) -> Self {
+    pub unsafe fn bind(region: MemoryRegion<CoherentRam>, page: u64) -> Self {
         Self {
             region,
             page,
-            slots,
         }
-    }
-    pub fn slots(&self) -> usize {
-        self.slots
-    }
-    pub fn page_bytes(&self) -> u64 {
-        self.page
     }
     pub fn max_bytes(&self, bus: u64) -> u64 {
         (self.page - bus % self.page) + (self.page / 8) * self.page

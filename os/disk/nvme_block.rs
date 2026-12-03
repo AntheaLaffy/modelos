@@ -6,26 +6,19 @@ use super::{
     BlockQueue, PeerDma,
 };
 use crate::{
-    memory::{Location, Tier},
+    memory::Location,
     step::Posted,
     Error, Result,
 };
-#[derive(Clone, Copy)]
-struct Data {
-    location: Location,
-    bytes: u32,
-}
 /// Caller-charged command metadata, separate from the NVMe wire CID and PRPs.
 /// Retained until both device DMA and any peer GPU visibility fence complete.
 pub struct DmaTransfer {
-    cookie: u64,
-    data: Option<Data>,
+    data: Option<(Location, u32)>,
     result: Option<Result<()>>,
 }
 impl DmaTransfer {
     pub const fn empty() -> Self {
         Self {
-            cookie: 0,
             data: None,
             result: None,
         }
@@ -37,7 +30,6 @@ pub struct NvmeBlockQueue<'a, R: ControllerRegisters> {
     prps: PrpLists,
     pub(crate) address: PeerDma<'a>,
     commands: &'a mut [DmaTransfer],
-    next: u64,
 }
 impl From<nvme::Error> for Error {
     fn from(error: nvme::Error) -> Self {
@@ -62,15 +54,13 @@ impl<'a, R: ControllerRegisters> NvmeBlockQueue<'a, R> {
             prps,
             address,
             commands,
-            next: 1,
         }
     }
     /// A completed command is released only once its GPU visibility fence holds.
     fn visibility(&mut self) -> Result<Option<Result<()>>> {
-        for record in self.commands.iter_mut().filter(|c| c.cookie != 0 && c.result.is_some()) {
-            if let Some(data) = record.data {
-                if !self.address.finish(data.location, data.bytes, true)? { continue; }
-            }
+        for record in self.commands.iter_mut().filter(|c| c.result.is_some()) {
+            let (location, bytes) = record.data.unwrap();
+            if !self.address.visibility(location, bytes, true, false)? { continue; }
             let result = record.result.take().unwrap();
             *record = DmaTransfer::empty();
             return Ok(Some(result));
@@ -95,39 +85,31 @@ impl<R: ControllerRegisters> BlockQueue for NvmeBlockQueue<'_, R> {
         (self.prps.max_bytes(bus).min(n as u64) & !(self.namespace.alignment() - 1)) as u32
     }
     fn post(&mut self, disk: u64, memory: Location, bytes: u32) -> Result<Posted> {
-        let Some(index) = self.commands.iter().position(|c| c.cookie == 0) else {
+        let Some(index) = self.commands.iter().position(|c| c.data.is_none()) else {
             return Ok(Posted::Busy);
         };
         let bus = self.address.bus(memory, bytes as u64, true)?;
-        match self.address.prepare(memory, bytes, true) {
+        match self.address.visibility(memory, bytes, true, true) {
             Ok(false) => return Ok(Posted::Busy),
             Err(_) => return Err(Error::Engine),
             Ok(true) => {}
         }
-        let cookie = self.next;
         let namespace = self.namespace;
         let prps = &mut self.prps;
         let record = &mut self.commands[index];
         let (queue, registers) = self.controller.io()?;
         let result = queue
-            .submit(registers, cookie, |slot| {
+            .submit(registers, index as u64, |slot| {
                 let command = namespace.command(disk, bytes, prps.prepare(slot, bus, bytes)?);
                 *record = DmaTransfer {
-                    cookie,
-                    data: Some(Data {
-                        location: memory,
-                        bytes,
-                    }),
+                    data: Some((memory, bytes)),
                     result: None,
                 };
                 Ok(command)
             })?;
         match result {
             Submitted::Busy => Ok(Posted::Busy),
-            Submitted::Accepted => {
-                self.next += 1;
-                Ok(Posted::Accepted)
-            }
+            Submitted::Accepted => Ok(Posted::Accepted),
         }
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
@@ -138,13 +120,8 @@ impl<R: ControllerRegisters> BlockQueue for NvmeBlockQueue<'_, R> {
         let Some(done) = queue.poll(registers)? else {
             return Ok(None);
         };
-        let Some(record) = self
-            .commands
-            .iter_mut()
-            .find(|c| c.cookie == done.cookie && c.result.is_none())
-        else {
-            return Err(Error::Engine);
-        };
+        // Queue already matched the device CID to this retained command slot.
+        let record = &mut self.commands[done.cookie as usize];
         record.result = Some(if done.succeeded() {
             Ok(())
         } else {

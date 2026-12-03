@@ -16,7 +16,7 @@ use crate::{
     platform::objects,
     Error, Result,
 };
-use alloc::boxed::Box;
+use alloc::{boxed::Box, vec::Vec};
 use core::{
     mem::{align_of, size_of, MaybeUninit},
     ptr,
@@ -105,7 +105,7 @@ impl SourceDisk {
     /// # Safety
     /// `extents` stay live for the disk's life; `reader` is the Image's.
     pub(crate) unsafe fn whole(
-        reader: &crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk>,
+        reader: &crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk<'static>>,
         extents: &'static [crate::resources::SourceExtent],
         capacity: u64,
     ) -> Result<Self> {
@@ -237,16 +237,16 @@ impl WeightReader {
         disk: SourceDisk,
         first_step: u64,
         lanes: usize,
-    ) -> core::result::Result<Self, Error> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             disk,
-            lanes: ReadLanes::new(lanes, 0)?,
+            lanes: ReadLanes::new(lanes, 0),
             step: None,
             spare: Storage::default(),
             next: first_step,
             reads: 0,
             timing: ReadTiming::default(),
-        })
+        }
     }
     pub fn capacity(&self) -> u64 {
         self.disk.capacity
@@ -261,9 +261,7 @@ impl WeightReader {
             step.step.node_count() <= usize::from(u16::MAX))
     }
     pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
-        if !self.lanes.retire()? {
-            return Ok(false);
-        }
+        self.lanes.slots.clear();
         self.disk.retire()
     }
     /// Reads completed.
@@ -396,35 +394,28 @@ struct ReaderLane {
 /// `i` its device `first + i`). A lane's plan cell is rewritten only after its
 /// node fenced and its payload landed.
 pub struct ReadLanes {
-    slots: [Option<ReaderLane>; LANES],
+    slots: Vec<ReaderLane>,
     /// The Step's device index of lane 0.
     first: usize,
 }
 impl ReadLanes {
     /// A stable plan cell for each of `count` lanes.
-    ///
-    /// # Safety
-    /// Owner core; the buffers stay live for the lanes' life.
-    pub unsafe fn new(count: usize, first: usize) -> Result<Self> {
-        let mut slots = [const { None }; LANES];
-        for slot in slots.iter_mut().take(count) {
-            *slot = Some(ReaderLane {
+    pub fn new(count: usize, first: usize) -> Self {
+        Self {
+            slots: (0..count).map(|_| ReaderLane {
                 plan: Box::new(MaybeUninit::uninit()),
                 pending: None,
-            });
-        }
-        Ok(Self {
-            slots,
+            }).collect(),
             first,
-        })
+        }
     }
     /// Whether any read is in flight.
     pub fn busy(&self) -> bool {
-        self.slots.iter().flatten().any(|s| s.pending.is_some())
+        self.slots.iter().any(|s| s.pending.is_some())
     }
     /// Whether a lane can take another read.
     pub fn free(&self) -> bool {
-        self.slots.iter().flatten().any(|s| s.pending.is_none())
+        self.slots.iter().any(|s| s.pending.is_none())
     }
     /// Begin reading `source` to `to` as a node of `step` on a free lane;
     /// `tag` comes back from `landed`. False when every lane holds a read.
@@ -441,18 +432,18 @@ impl ReadLanes {
         offset: u64,
         tag: u32,
     ) -> Result<bool> {
-        let Some(lane) = self.slots.iter().position(|s| s.as_ref().is_some_and(|s| s.pending.is_none())) else {
+        let Some(lane) = self.slots.iter().position(|s| s.pending.is_none()) else {
             return Ok(false);
         };
         let planned = Plan::of(source);
         let start = to.pointer().add(offset as usize).sub(planned.leading);
         // Saved padding must include every earlier overlapping payload. Retry
         // after its tag is collected, even if another hardware lane is free.
-        if self.slots.iter().flatten().filter_map(|s| s.pending.as_ref()).any(|(read, _)| {
+        if self.slots.iter().filter_map(|s| s.pending.as_ref()).any(|(read, _)| {
             (start as usize) < read.to as usize + read.geometry.transfer as usize
                 && (read.to as usize) < start as usize + planned.transfer as usize
         }) { return Ok(false); }
-        let slot = self.slots[lane].as_mut().unwrap();
+        let slot = &mut self.slots[lane];
         let mut target = to.slice(offset - planned.leading as u64, planned.transfer);
         slot.plan.write(objects::with_memory(|m| {
             m.copy_range(&m.region(from, source.offset & !511, planned.transfer), &mut target)
@@ -475,24 +466,13 @@ impl ReadLanes {
         step: &Step<'static>,
     ) -> Result<Option<(u32, u64)>> {
         if let Some(error) = step.failure() { return Err(error); }
-        for slot in self.slots.iter_mut().flatten() {
+        for slot in self.slots.iter_mut() {
             if slot.pending.as_ref().is_some_and(|(read, _)| read.landed(step)) {
                 let (read, tag) = slot.pending.take().unwrap();
                 return Ok(Some((tag, read.geometry.logical as u64)));
             }
         }
         Ok(None)
-    }
-    /// Release one lane's buffers a call; true once none is left.
-    ///
-    /// # Safety
-    /// Owner core; no read in flight.
-    pub unsafe fn retire(&mut self) -> Result<bool> {
-        if let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_some()) {
-            *slot = None;
-            return Ok(false);
-        }
-        Ok(true)
     }
 }
 
@@ -548,7 +528,7 @@ mod tests {
             disk._pin = Some(objects::with_memory(|m| m.pin(object)).unwrap());
             let target = MemoryRegion::allocate_ram(crate::memory::Kind::Expert, 8192, 4096).unwrap();
             let before = objects::with_memory(|m| m.objects().count());
-            let mut reader = WeightReader::new(disk, 1, 3).unwrap();
+            let mut reader = WeightReader::new(disk, 1, 3);
             assert_eq!(objects::with_memory(|m| m.objects().count()), before);
             for tag in 0..3u32 {
                 assert!(reader.read(FileRange { offset: u64::from(tag) * 8192 + 100, bytes: 512 },
