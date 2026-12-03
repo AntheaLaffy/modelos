@@ -699,7 +699,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
                             MappedRange::new(&mtp_device, 0, mtp_device.bytes())) });
                     }
-                    unsafe { window.prepare_acceptance(None, seeds); window.prepare_tail(&drafts) };
+                    unsafe { window.prepare_acceptance(None, seeds, Some(&drafts)) };
                     let views: Vec<_> = fronts.iter().map(|(frame, input)| frame.places(&model, &maps, *input).unwrap()).collect();
                     let draft_views: Vec<_> = drafts.iter().flatten().map(|frame| frame.places(&model, &maps, frame.chain_input()).unwrap()).collect();
                     let single_group = [flash::vocabulary::BankGroup { bank: &bank, first: 0, rows: 1 }];

@@ -222,9 +222,9 @@ impl<'a> NativeWindowFrame<'a> {
     }
     /// # Safety
     /// Earlier window readers drained; the owner retains this charged frame
-    /// and each seed Mapping through the head, acceptance and Commit fence.
+    /// and every seed/tail Mapping through the head, acceptance and Commit fence.
     /// None preserves an already-staged banked Commit table.
-    pub unsafe fn prepare_acceptance(&self, known: Option<bool>, seeds: [Option<(MappedRange<'a>, Option<u32>)>; super::MAX_WINDOW]) {
+    pub unsafe fn prepare_acceptance(&self, known: Option<bool>, seeds: [Option<(MappedRange<'a>, Option<u32>)>; super::MAX_WINDOW], parts: Option<&[Option<super::NativeMtpFrame<'a>>; super::MAX_WINDOW]>) {
         let mut selectors = [0; super::MAX_WINDOW];
         for (row, seed) in seeds.iter().enumerate() {
             if let Some((_, token)) = seed {
@@ -235,16 +235,21 @@ impl<'a> NativeWindowFrame<'a> {
                 } else { row as i32 };
             }
         }
-        self.acceptance.cast_mut().write(Acceptance { known, seeds, selectors, tail: None });
-        if let Some(known) = known.filter(|_| !self.self_commit) {
+        let tail = parts.and_then(|parts| parts[0].as_ref().map(|first| (
+            first.tail_records(self.inputs.position()),
+            core::array::from_fn(|i| parts[i].as_ref().map(super::NativeMtpFrame::records)),
+            first.chain_input(),
+        )));
+        self.acceptance.cast_mut().write(Acceptance { known, seeds, selectors, tail });
+        if known == Some(false) && !self.self_commit {
             let rows = self.inputs.rows();
             let greedy = modelos_core::model::speculation::Greedy { batch: 1, width: self.layout.capacity as usize, wide: false };
             let data = self.acceptance.cast_mut().cast::<u8>().add(core::mem::size_of::<Acceptance<'_>>());
-            greedy.stage(data.add(8), &[if known { 1 } else { rows }], self.inputs.tokens());
+            greedy.stage(data.add(8), &[rows], self.inputs.tokens());
             let table = data.add((1+greedy.cells())*8).cast::<i32>();
             let stride = self.layout.capacity as usize + 2;
             for column in 0..self.layout.capacity as usize {
-                let keep = if known { rows } else { (column as u32 + 1).min(rows) };
+                let keep = (column as u32 + 1).min(rows);
                 table.add(column*stride).write(keep as i32);
                 table.add(column*stride+1).write(keep as i32-1);
                 for i in 0..self.layout.capacity {
@@ -261,21 +266,11 @@ impl<'a> NativeWindowFrame<'a> {
         }
         Ok(keep as u32)
     }
-    /// # Safety
-    /// The owner froze these draft records and their chain destinations before posting.
-    pub(in crate::flash) unsafe fn prepare_tail(&self, parts: &[Option<super::NativeMtpFrame<'a>>; super::MAX_WINDOW]) {
-        let Some(first) = parts[0].as_ref() else { return };
-        let mut records = [None; super::MAX_WINDOW];
-        for (record, frame) in records.iter_mut().zip(parts) {
-            *record = frame.as_ref().map(super::NativeMtpFrame::records);
-        }
-        (*self.acceptance.cast_mut()).tail = Some((first.tail_records(self.inputs.position()), records, first.chain_input()));
-    }
     pub(crate) fn record_acceptance(&self, model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
         sequence: &mut modelos_core::gpu::program::Sequence<'_>) -> modelos_core::gpu::Result<()> {
         let declaration = unsafe { &*self.acceptance };
         let indexed = model.entry_role(registry, native_commit::COPY_KEY)?;
-        if declaration.known.is_some() && !self.self_commit {
+        if declaration.known == Some(false) && !self.self_commit {
             let greedy = modelos_core::model::speculation::Greedy { batch: 1, width: self.layout.capacity as usize, wide: false };
             let data = self.acceptance_host.sub(core::mem::size_of::<Acceptance<'_>>() as u64,
                 self.acceptance_host.bytes()-core::mem::size_of::<Acceptance<'_>>() as u64);

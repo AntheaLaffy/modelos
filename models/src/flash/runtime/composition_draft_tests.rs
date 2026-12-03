@@ -84,9 +84,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 };
                 let sequence: Vec<_> = (0..300).collect();
                 let original = Work {
-                    handle: Handle {
-                        slot: 0,
-                    },
+                    handle: Handle { slot: 0 },
                     request: 7,
                     position: 17,
                     token: 17,
@@ -106,21 +104,18 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     }
                     offset += layout.capacity as usize * heads as usize;
                 }
-                let options = mtp::Options {
-                    hidden_per_stream: false,
-                    rotate_cache: true,
-                };
+                let options = model.prompt().weights().draft_options().unwrap();
                 let mut draft =
-                    unsafe { c.draft_round(&model, original, 18, options) }
+                    unsafe { c.draft_round(&model, original, 18) }
                         .unwrap()
                         .unwrap();
                 assert_eq!(draft.capacity, 128);
+                let facts = arch::draft_facts(&model, draft.capacity, layout.units).unwrap();
                 let worker = unsafe { c.host_pointer(HostBuffer::MtpBatch) };
                 let worker_bytes = core::mem::size_of::<crate::flash::runtime::PromptBody<'_>>();
                 unsafe { core::ptr::write_bytes(worker, 0x73, worker_bytes) };
-                let graph = arch::draft_graph(&model, options, true, &draft.facts).unwrap();
+                let graph = arch::draft_graph(&model, options, true, &facts).unwrap();
                 let mut retained = Vec::new();
-                let mut graph_size = None;
                 for (first, rows, setup) in [(1, 128, true), (129, 128, false), (257, 3, false)] {
                     let batch = draft.batches.next().unwrap();
                     assert_eq!(
@@ -177,15 +172,10 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     assert_eq!(raw, residual.address() + u64::from(first) * 40960);
                     assert_eq!(bytes, u64::from(rows) * 40960);
                     assert_eq!(
-                        prepared.arena.address(),
-                        c.device(DeviceBuffer::StreamRing).address()
-                    );
-                    assert_eq!(
                         prepared.live(0, vocabulary::MTP_MMQ_FIXUP).unwrap().0,
                         c.device(DeviceBuffer::Fixup).address()
                     );
-                    let size = *graph_size.get_or_insert(prepared.arena.bytes());
-                    assert_eq!(size, prepared.arena.bytes());
+                    assert_eq!(prepared.arena.address(), c.device(DeviceBuffer::StreamRing).address());
                     let mut offsets = [0; MAX_BUFFERS];
                     graph.layout(draft.capacity, &mut offsets).unwrap();
                     for (i, buffer) in [arch::draft_buffer::TOKENS, arch::draft_buffer::HIDDEN].into_iter().enumerate() {
@@ -242,10 +232,10 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 // exact E-9 shape. Only the two declared source operands move.
                 let shifted_work = Work { count: original.count + 1, ..original };
                 unsafe { c.prompt_inputs(&model, &sequence, shifted_work.position, shifted_work.count) }.unwrap();
-                let shifted = unsafe { c.draft_round(&model, shifted_work, 19, options) }.unwrap().unwrap();
+                let shifted = unsafe { c.draft_round(&model, shifted_work, 19) }.unwrap().unwrap();
                 assert_eq!((shifted.capacity, shifted.rows), (draft.capacity, draft.rows));
-                assert_eq!(draft.facts, shifted.facts);
-                let front = arch::draft_graph(&model, options, false, &draft.facts).unwrap();
+                assert_eq!(facts, arch::draft_facts(&model, shifted.capacity, layout.units).unwrap());
+                let front = arch::draft_graph(&model, options, false, &facts).unwrap();
                 for ((before, before_copies), batch) in retained.iter().zip(shifted.batches.clone()) {
                     let after_copies = unsafe { shifted.prepare(batch) };
                     let after = shifted.record(batch, &model, &mappings);
@@ -262,7 +252,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 }
                 drop(retained);
                 drop(draft);
-                for rows in [1, 7, 63] {
+                for rows in [1, 7, 63, 64, 65, 127, 128] {
                     unsafe { c.prompt_inputs(&model, &sequence, original.position, rows) }.unwrap();
                     let mut tail = unsafe {
                         c.draft_round(
@@ -272,18 +262,21 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                                 ..original
                             },
                             0,
-                            options,
                         )
                     }
                     .unwrap()
                     .unwrap();
-                    assert_eq!(tail.capacity, 64);
+                    assert_eq!(tail.capacity, rows.max(64));
+                    let facts = arch::draft_facts(&model, tail.capacity, layout.units).unwrap();
+                    let mut offsets = [0; MAX_BUFFERS];
+                    arch::draft_graph(&model, options, true, &facts).unwrap().layout(tail.capacity, &mut offsets).unwrap();
+                    assert_eq!(tail.destinations, [arch::draft_buffer::TOKENS, arch::draft_buffer::HIDDEN].map(|id| tail.arena.address() + offsets[id as usize]));
                     let batch = tail.batches.next().unwrap();
                     assert_eq!((batch.first, batch.rows, batch.position), (0, rows, 17));
                     assert!(tail.batches.next().is_none());
                 }
                 assert!(
-                    unsafe { c.draft_round(&model, original, 277, options) }
+                    unsafe { c.draft_round(&model, original, 277) }
                         .unwrap()
                         .is_none()
                 );

@@ -105,7 +105,7 @@ impl<'a> FlashSlot<'a> {
         let draft = if prompt && self.model.composed_draft_declared()? {
             let window = self.model.live().window_cells(self.model.slot_data)?;
             let first_needed = if window > 0 { (retained.count as u64).saturating_sub(window.saturating_add(64)) } else { 0 };
-            unsafe { self.composition.draft_round(self.model, work, first_needed, self.model.prompt().weights().draft_options().unwrap()) }?
+            unsafe { self.composition.draft_round(self.model, work, first_needed) }?
         } else { None };
         let frame = self.native_execution;
         let captured = if solo && plan.groups[0].unwrap().bank == 0 {
@@ -123,7 +123,7 @@ impl<'a> FlashSlot<'a> {
             u64::from(draft_shape.0) | (u64::from(draft_shape.1) << 32),
             captured.map_or(0, |entry| u64::from(entry.0) + 1),
             u64::from(solo && plan.rows == 1) | ((if prompt { 2 } else { u64::from(device_plan) }) << 1)
-                | (u64::from(solo) << 3)]);
+                | (u64::from(solo) << 3) | (u64::from(solo && plan.rows > 1 && plan.groups[0].unwrap().known) << 4)]);
         unsafe {
             let (_, cpu) = frame.preparation().step_storage(slot)?;
             cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame)
@@ -316,14 +316,10 @@ impl<'a> FlashSlot<'a> {
         if let Some(window) = round.window {
             let known = round.native_tail.as_ref().map(|tail| tail.known);
             let seeds = core::array::from_fn(|row| round.fronts[row].as_ref().map(|front| (front.1.token, front.3)));
-            unsafe { window.prepare_acceptance(known, seeds) };
-            if let Some(tail) = &round.native_tail {
-                unsafe { window.prepare_tail(&tail.parts) };
-            }
+            unsafe { window.prepare_acceptance(known, seeds, round.native_tail.as_ref().map(|tail| &tail.parts)) };
         }
-        // Slots consume their full rows; solo GPU acceptance precedes the
-        // same Program's Commit suffix.
-        if let Some(window) = round.window.filter(|_| round.native_tail.is_none()) {
+        // Known inputs consume every row; only verification needs GPU acceptance.
+        if let Some(window) = round.window.filter(|w| !w.self_commits() && round.native_tail.as_ref().map_or(true, |tail| tail.known)) {
             let keeps = round.groups.map(|group| group.map_or(0, |g| g.rows));
             unsafe { window.prepare_banked_commit(banks, &keeps[..count]) }?;
         }
@@ -463,8 +459,10 @@ impl<'a> FlashSlot<'a> {
             let tails = round.native_tail.iter().flat_map(|tail| tail.parts.iter().flatten())
                 .map(|frame| Ok((frame, frame.places(model, operands, frame.chain_input())?)))
                 .collect::<Result<Vec<_>>>()?;
-            let draft_graph = round.draft.as_ref().map(|draft|
-                crate::flash::arch::draft_graph(model, draft.options, true, &draft.facts)).transpose()?;
+            let draft_facts = round.draft.as_ref().map(|draft|
+                crate::flash::arch::draft_facts(model, draft.capacity, c.layout().units)).transpose()?;
+            let draft_graph = draft_facts.as_ref().map(|facts|
+                crate::flash::arch::draft_graph(model, model.prompt().weights().draft_options().unwrap(), true, facts)).transpose()?;
             let mut sequence = if vendor_image.is_some() {
                 #[cfg(target_os = "linux")]
                 { modelos_core::gpu::program::Sequence::on_stream(self.vendor.as_mut().unwrap()) }

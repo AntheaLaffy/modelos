@@ -59,6 +59,8 @@ pub enum HostBuffer {
     /// Reusable E-9 step and KV-position rows, independent of the prompt slice.
     MtpRows,
     MtpCopies,
+    /// Immutable E-9 COPY destinations for every supported scratch capacity.
+    MtpDestinations,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -74,7 +76,7 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 3],
-    host: [Span; 23],
+    host: [Span; 24],
     pub(crate) inputs: NativeInputLayout,
     pub(crate) input_host: Span,
     input_device: Span,
@@ -113,6 +115,7 @@ impl CompositionLayout {
             ]));
         }
         let mut stream_bytes = bytes(&[blob, super::super::walk::prompt::GROUP as u64]);
+        let mut draft_capacity = 0;
         if let Some(options) = model.prompt().weights().draft_options() {
             let facts = arch::draft_facts(model, 64, units)?;
             let graph = arch::draft_graph(model, options, true, &facts)?;
@@ -120,6 +123,8 @@ impl CompositionLayout {
             stream_bytes = stream_bytes.max(required).max(
                 super::super::mtp::scratch_row(&g).map_err(|_| Error::Capacity)? * 64,
             );
+            draft_capacity = super::super::mtp::Batches::plan(&g, rows, 0, 0, stream_bytes)
+                .map_err(|_| Error::Capacity)?.capacity();
         }
         // The stream-k fixup, when needed, has one tile per actual compute unit.
         let mut device = [Span::default(); 3];
@@ -136,7 +141,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, array::<u8>(size)?)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 23];
+        let mut host = [Span::default(); 24];
         // Every selected bank's reset and the draft counter share one COPY fence.
         let reset_copies = model.reset_count * model.live().slots.count as usize;
         let copies = super::MAX_COPIES.max(reset_copies + 1);
@@ -190,6 +195,7 @@ impl CompositionLayout {
                 + copies * core::mem::size_of::<CopyOperands>()) as u64,
             row * (5 + u64::from(g.kv_heads)) * 4,
             u64::from(rows.div_ceil(64)) * 2 * core::mem::size_of::<modelos_core::gpu::program::CopyOperands>() as u64,
+            u64::from(draft_capacity.saturating_sub(63)) * core::mem::size_of::<[u64; 2]>() as u64,
         ]) {
             *slot = append(&mut frame, array::<u8>(size)?)?;
         }
@@ -232,6 +238,15 @@ impl<'a> CompositionFrame<'a> {
     pub unsafe fn initialize(layout: CompositionLayout, model: &Model<'_>, cpu: &'a mut [u8]) -> Result<Self> {
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
         layout.inputs.initialize_graph(model, &mut cpu[layout.input_host.offset as usize..][..layout.input_host.bytes as usize])?;
+        let destinations = layout.host(HostBuffer::MtpDestinations);
+        for (capacity, at) in (64..).zip(cpu[destinations.offset as usize..][..destinations.bytes as usize].chunks_exact_mut(16)) {
+            let facts = arch::draft_facts(model, capacity, layout.units)?;
+            let graph = arch::draft_graph(model, model.prompt().weights().draft_options().unwrap(), true, &facts)?;
+            let mut offsets = [0; MAX_BUFFERS];
+            graph.layout(capacity, &mut offsets)?;
+            at.as_mut_ptr().cast::<[u64; 2]>().write([arch::draft_buffer::TOKENS, arch::draft_buffer::HIDDEN]
+                .map(|buffer| offsets[buffer as usize]));
+        }
         let counts = layout.host(HostBuffer::StateCounts);
         let count = counts.bytes as usize
             / core::mem::size_of::<modelos_core::memory::access::StateCounter>();

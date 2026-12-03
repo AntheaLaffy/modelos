@@ -137,11 +137,12 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let mut key = modelos_core::model::graph::TemplateKey { image: native.preparation().image, shape: if round.window.is_none() { crate::flash::arch::PREFILL_CLASS } else { crate::flash::arch::EXECUTION_CLASS }, mask: u32::MAX, dimensions: [0; 20] };
             key.dimensions[..4].copy_from_slice(&[u64::from(round.inputs.rows()), u64::from(draft.0) | (u64::from(draft.1) << 32),
                 round.captured.map_or(0, |e| u64::from(e.0) + 1), u64::from(round.window.is_some_and(|w| w.self_commits()))
-                | ((if round.window.is_none() { 2 } else { u64::from(round.device_plan) }) << 1) | (u64::from(round.native_tail.is_some()) << 3)]);
+                | ((if round.window.is_none() { 2 } else { u64::from(round.device_plan) }) << 1) | (u64::from(round.native_tail.is_some()) << 3)
+                | (u64::from(round.inputs.rows() > 1 && round.native_tail.as_ref().is_some_and(|tail| tail.known)) << 4)]);
             key
         };
         let mut previous = None;
-        for (position, rows, generated) in [(157, 1, 0), (158, 1, 4), (159, 5, 4), (170, 5, 4)] {
+        for (position, rows, generated) in [(155, 5, 0), (157, 1, 0), (158, 1, 4), (159, 5, 4), (170, 5, 4)] {
             let tokens: std::vec::Vec<_> = (0..rows).map(|row| 17 + row).collect();
             let window = unsafe { NativeWindowFrame::initialize_rows(&layout.window,
                 native.inputs.stage(&tokens, layout.window.capacity, position..position + rows).unwrap(), rows == 1,
@@ -188,6 +189,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 assert_eq!(unsafe { cpu.add((copy.source - host.virtual_address()) as usize).cast::<u32>().read() }, 0);
             }
             let key = template_key(&round);
+            if generated == 0 && rows > 1 { assert_eq!(window.accepted_keep(), Ok(rows)); }
             round.groups[0].as_mut().unwrap().bank = 1;
             assert_eq!(template_key(&round), key,
                 "bank selection is binding data, not command geometry");
@@ -203,8 +205,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let inputs = unsafe { composition.prompt_inputs(&model, &sequence, position, rows) }.unwrap();
             let work = Work { position, count: rows, token: sequence[position as usize],
                 handle: modelos_core::Handle { slot: 0 }, request: 1 };
-            let draft = unsafe { composition.draft_round(&model, work, u64::from(position + 1),
-                model.prompt().weights().draft_options().unwrap()) }.unwrap().unwrap();
+            let draft = unsafe { composition.draft_round(&model, work, u64::from(position + 1)) }.unwrap().unwrap();
             let expected: std::vec::Vec<_> = draft.batches.clone()
                 .flat_map(|batch| unsafe { draft.prepare(batch) }).collect();
             unsafe { core::slice::from_raw_parts_mut(

@@ -2,7 +2,7 @@
 //! Borrowed E-9 rows in the activation's existing charged storage. No new
 //! allocator, submit loop, tensor discovery or model-owned composer.
 use super::*;
-use crate::flash::{arch, mtp, vocabulary};
+use crate::flash::{mtp, vocabulary};
 use modelos_core::{gpu::program::CopyOperands, model::graph::Places, Work};
 #[cfg(test)]
 #[path = "composition_draft_tests.rs"]
@@ -28,8 +28,6 @@ pub struct DraftRound<'a> {
     fixup: MappedRange<'a>,
     pub(in crate::flash::runtime) batches: mtp::Batches,
     hc: u32,
-    pub(in crate::flash::runtime) options: mtp::Options,
-    pub(in crate::flash::runtime) facts: [[u8; 4]; 9],
 }
 
 /// One batch's row data and retained operand mappings. The row tables stay in the
@@ -76,7 +74,6 @@ impl<'a> Composition<'a> {
         model: &Model<'_>,
         original: Work,
         first_needed: u64,
-        options: mtp::Options,
     ) -> Result<Option<DraftRound<'a>>> {
         let g = model.prompt().weights().geometry();
         // E-9 retains its original scratch capacity. The second interval
@@ -89,21 +86,16 @@ impl<'a> Composition<'a> {
             first_needed,
             region.bytes(),
         )
-        .map_err(|e| {
-            if e == modelos_core::gpu::Error::Unsupported {
-                Error::Capacity
-            } else {
-                Error::Invalid
-            }
+        .map_err(|e| match e {
+            modelos_core::gpu::Error::Unsupported => Error::Capacity,
+            _ => Error::Invalid,
         })?;
         let capacity = batches.capacity();
         let Some(first) = batches.clone().next() else {
             return Ok(None);
         };
-        let facts = arch::draft_facts(model, capacity, self.layout().units)?;
-        let graph = arch::draft_graph(model, options, true, &facts)?;
-        let mut offsets = [0; MAX_BUFFERS];
-        graph.layout(capacity, &mut offsets)?;
+        let destinations = *self.host_pointer(HostBuffer::MtpDestinations)
+            .cast::<[u64; 2]>().add((capacity - 64) as usize);
         let cpu = self.host_pointer(HostBuffer::MtpBatch);
         let row_bytes = bytes(&[u64::from(g.n), u64::from(g.hc), 4]);
         let bounds_offset = core::mem::size_of::<super::super::PromptBody<'_>>() as u64;
@@ -111,8 +103,7 @@ impl<'a> Composition<'a> {
             arena: region,
             first: first.first,
             rows: original.count - first.first,
-            destinations: [arch::draft_buffer::TOKENS, arch::draft_buffer::HIDDEN]
-                .map(|buffer| region.address() + offsets[buffer as usize]),
+            destinations: destinations.map(|offset| region.address() + offset),
             capacity,
             row_bytes,
             tokens: self.host(HostBuffer::MtpRecords).sub(0, u64::from(original.count) * 4),
@@ -127,7 +118,6 @@ impl<'a> Composition<'a> {
             fixup: self.device(DeviceBuffer::Fixup),
             batches,
             hc: g.hc,
-            options, facts,
         }))
     }
 }

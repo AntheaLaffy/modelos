@@ -173,7 +173,7 @@ with tempfile.TemporaryDirectory() as d:
                 frame.inputs.stage(&tokens, layout.window.capacity, positions.iter().copied()).unwrap(), rows == 1,
                 frame.cpu(layout.window_host), frame.host.sub(layout.window_host.offset, layout.window_host.bytes),
                 frame.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
-            unsafe { window.prepare_acceptance((rows > 1).then_some(false), [None; MAX_WINDOW]) };
+            unsafe { window.prepare_acceptance((rows > 1).then_some(false), [None; MAX_WINDOW], None) };
             let index = window_template(rows as u32);
             let mut key = modelos_core::model::graph::TemplateKey {
                 image: preparation.image, shape: crate::flash::arch::EXECUTION_CLASS,

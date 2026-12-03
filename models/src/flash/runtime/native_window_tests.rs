@@ -219,20 +219,22 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             let mut seeds = [None; crate::flash::runtime::MAX_WINDOW];
                             let token = known.filter(|k| *k).map(|_| 29);
                             seeds[0] = Some((window.inputs().residual().unwrap().sub(0,4), token));
-                            unsafe { window.targets[0].get().write(37); }
-                            unsafe { window.prepare_acceptance(known, seeds) };
+                            let data = unsafe { window.acceptance.cast::<u8>().add(core::mem::size_of::<Acceptance<'_>>()) };
+                            let bytes = layout.acceptance.bytes as usize - core::mem::size_of::<Acceptance<'_>>();
+                            unsafe { core::ptr::write_bytes(data.cast_mut(), 0x73, bytes); window.targets[0].get().write(37); }
+                            unsafe { window.prepare_acceptance(known, seeds, None) };
                             let declaration = unsafe { &*window.acceptance };
                             assert_eq!(declaration.known, known);
+                            if known != Some(false) { assert!(unsafe { core::slice::from_raw_parts(data, bytes) }.iter().all(|&byte| byte == 0x73)); }
                             assert_eq!(declaration.seeds[0].unwrap().0.address(), seeds[0].unwrap().0.address());
                             let selected = declaration.selectors[0] as usize;
                             assert_eq!(selected, if token.is_some() { capacity as usize } else { 0 });
                             assert_eq!(unsafe { window.targets[selected].get().read() }, token.unwrap_or(37) as i32);
-                            if let Some(known) = known.filter(|_| !self_commit) {
+                            if known == Some(false) && !self_commit {
                                 let greedy = modelos_core::model::speculation::Greedy { batch: 1, width: capacity as usize, wide: false };
-                                let data = unsafe { window.acceptance.cast::<u8>().add(core::mem::size_of::<Acceptance<'_>>()) };
                                 let table = unsafe { data.add((1+greedy.cells())*8).cast::<i32>() };
                                 for column in 0..rows {
-                                    let keep = if known { rows } else { column+1 };
+                                    let keep = column+1;
                                     let selected = unsafe { core::slice::from_raw_parts(table.add(column as usize*(capacity as usize+2)), rows as usize+2) };
                                     assert_eq!(&selected[..2], &[keep as i32,keep as i32-1]);
                                     for (i,&position) in selected[2..].iter().enumerate() {

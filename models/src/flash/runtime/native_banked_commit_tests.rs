@@ -547,7 +547,7 @@ pub(super) fn exercise(
                         native.workspace.sub(layout.window_device.offset, layout.window_device.bytes)) }.unwrap();
                     let mut seeds = [None; crate::flash::runtime::MAX_WINDOW];
                     seeds[0] = Some((full(&seed).sub(0,4), known_seed));
-                    unsafe { next.prepare_acceptance(if banked { None } else { Some(false) }, seeds) };
+                    unsafe { next.prepare_acceptance(if banked { None } else { Some(false) }, seeds, None) };
                     let parts = [
                         (0..1, 1 << arch::segment::HEAD, modelos_core::model::graph::Fragment {
                         graph: Some(head), places: v::PlanPlaces::window(&Base, &next, crate::flash::runtime::Stage::Head), context: selected,
