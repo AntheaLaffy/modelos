@@ -653,6 +653,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let object = owner.memory.import(modelos_core::memory::Kind::Program, Tier::Ram, physical).unwrap();
             let window_host = owner.map_object(object, 0xe300000000);
             let window_device = owner.map(0xe400000000, device_layout.size() as u64);
+            unsafe { window_layout.bind_mapping(window_cpu, MappedRange::new(&window_host, 0, window_host.bytes()), MappedRange::new(&window_device, 0, window_device.bytes())); }
             let inputs = unsafe { NativeInputFrame::bind(input_layout,
                 core::slice::from_raw_parts(window_cpu.add(input_host_at).cast(), input_layout.host.size()),
                 MappedRange::new(&window_host, input_host_at as u64, input_layout.host.size() as u64),

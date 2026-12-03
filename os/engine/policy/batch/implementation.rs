@@ -122,16 +122,9 @@ impl BatchIntent<'_> {
         selected
     }
 
-    /// Exact physical target rows already charged for this selected input.
-    /// C8 consumes the frozen allocation instead of replanning after selection.
-    pub fn target_rows(&self, handle: Handle, request: u32) -> Result<u32> {
-        self.pass_rows(handle, request, 0).ok_or(Error::Invalid)
-    }
-
-    /// Physical rows of the exact selected pass; absent passes do not execute.
-    pub fn pass_rows(&self, handle: Handle, request: u32, pass: u16) -> Option<u32> {
-        self.passes.iter().find(|p| p.pass == pass && p.request.handle == handle
-            && p.request.request == request).map(|p| p.target_rows)
+    /// Frozen pass slices in selected Request order, with each action's pass order intact.
+    pub fn request_passes(&self) -> impl Iterator<Item = &[PassDemand]> {
+        self.passes.chunk_by(|a, b| a.request == b.request)
     }
 
 }
@@ -594,10 +587,7 @@ mod tests {
             }).unwrap();
             assert_eq!(intent.entries.len(), 3);
             assert_eq!(intent.passes.len(), 9);
-            assert_eq!(intent.target_rows(requests[0].key.handle, requests[0].key.request), Ok(expected));
-            for request in &requests[1..] {
-                assert_eq!(intent.target_rows(request.key.handle, request.key.request), Ok(1));
-            }
+            assert_eq!(intent.request_passes().map(|p| p[0].target_rows).collect::<Vec<_>>(), [expected, 1, 1]);
             assert!(intent.entries.iter().all(|entry| entry.useful_tokens == 1));
             assert_eq!(storage, (planner.entries.as_ptr(), planner.passes.as_ptr()));
         }
@@ -616,9 +606,7 @@ mod tests {
             let intent = planner.plan_next(&ReadySnapshot { ready_requests: &requests, pass_demands: &demands },
                 TokenBudget { round: StepRound::Slots, useful_tokens: 3, passes: &limits, batch_slots: 3 }).unwrap();
             assert_eq!(intent.entries.len(), 3);
-            for (request, cap) in requests.iter().zip(caps) {
-                assert_eq!(intent.target_rows(request.key.handle, request.key.request), Ok(1 + cap));
-            }
+            assert_eq!(intent.request_passes().map(|p| p[0].target_rows).collect::<Vec<_>>(), caps.map(|cap| 1 + cap));
             assert_eq!(intent.entries.iter().map(|r| r.useful_tokens).sum::<u32>(), 3);
         }
     }
@@ -736,8 +724,7 @@ mod tests {
             let intent = planner.plan_next(&snapshot, budget).unwrap();
             assert_eq!(intent.entries.iter().map(|e| e.request).collect::<Vec<_>>(),
                 [requests[4].key, requests[6].key]);
-            assert_eq!(intent.target_rows(requests[4].key.handle, requests[4].key.request), Ok(2));
-            assert_eq!(intent.target_rows(requests[6].key.handle, requests[6].key.request), Ok(1));
+            assert_eq!(intent.request_passes().map(|p| p[0].target_rows).collect::<Vec<_>>(), [2, 1]);
             let mut work: Vec<_> = requests.iter().map(|r| Work {
                 handle: r.key.handle, request: r.key.request, position: 0, count: 64, token: 7,
             }).collect();

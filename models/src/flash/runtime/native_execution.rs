@@ -274,6 +274,9 @@ impl<'a> NativeExecutionArguments<'a> {
             workspace.sub(0, self.layout.composition.arena_bytes),
         )?;
         let inputs = composition.inputs;
+        unsafe { self.layout.window.bind_mapping(self.cpu.as_ptr().cast_mut().cast(),
+            host.sub(self.layout.window_host.offset, self.layout.window_host.bytes),
+            workspace.sub(self.layout.window_device.offset, self.layout.window_device.bytes)); }
         Ok((
             composition,
             NativeExecutionFrame {

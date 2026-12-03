@@ -86,8 +86,7 @@ impl NativeWindowLayout {
     /// Exclusive charged storage, retained through all parsed graph/frame readers.
     pub(crate) unsafe fn initialize_graphs(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
         cpu.fill(0);
-        // Layout, graphs and the zero-row cache key are initialized here;
-        // the first shape supplies offsets and MMU-fenced mapped aliases.
+        // Graphs and the zero-row shape key precede MMU-fenced mapping binding.
         let (prefix, mut layers) = cpu.split_at_mut((self.parsed.offset + self.parsed.bytes).next_multiple_of(256) as usize);
         let frames = &mut prefix[self.frames.offset as usize..][..self.frames.bytes as usize];
         for (layer, bytes) in frames.chunks_exact_mut(core::mem::size_of::<NativeLayerFrame<'_>>()).enumerate() {
@@ -108,6 +107,21 @@ impl NativeWindowLayout {
             core::ptr::addr_of_mut!((*parsed).0[index]).write(Graph::parse(model.architecture(record)?)?);
         }
         Ok(())
+    }
+    /// # Safety
+    /// Bind the initialized frames once to their retained, MMU-fenced mappings.
+    pub(crate) unsafe fn bind_mapping<'a>(&self, cpu: *mut u8, host: MappedRange<'a>, device: MappedRange<'a>) {
+        let frames = cpu.add(self.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
+        let mut h = (self.parsed.offset + self.parsed.bytes).next_multiple_of(256);
+        let mut d = 0;
+        for layer in 0..self.layers {
+            let frame = frames.add(layer as usize);
+            let part = core::ptr::addr_of!((*frame).layout).read();
+            core::ptr::addr_of_mut!((*frame).host).write(host.sub(h, part.host.size() as u64));
+            core::ptr::addr_of_mut!((*frame).device).write(device.sub(d, part.device.size() as u64));
+            h += part.host.size() as u64;
+            d += part.device.size() as u64;
+        }
     }
 }
 
@@ -161,9 +175,8 @@ impl<'a> NativeWindowFrame<'a> {
     /// mappings and CPU storage through every accepted consumer, including
     /// cancellation and error. Only CPU records are initialized here;
     /// no upload, source publication, state Commit or execution is implied.
-    /// initialize_graphs must have initialized this layout before any binding.
+    /// initialize_graphs and bind_mapping must have initialized this layout.
     /// `self_commit` is selected only for a single input row.
-    #[allow(clippy::too_many_arguments)]
     pub unsafe fn initialize_rows(
         layout: NativeWindowLayout,
         inputs: NativeInputFrame<'a>,
@@ -182,22 +195,11 @@ impl<'a> NativeWindowFrame<'a> {
             for (graph, offsets) in graphs.iter().zip(offsets.iter_mut()) {
                 graph.layout(inputs.rows(), offsets)?;
             }
-            let mut device_at = 0;
-            let mut consumed = (layout.parsed.offset + layout.parsed.bytes).next_multiple_of(256);
             for layer in 0..layout.layers {
                 let frame = frames.add(layer as usize);
-                let part = core::ptr::addr_of!((*frame).layout).read();
-                let h = Span { offset: consumed, bytes: part.host.size() as u64 };
-                let d = Span { offset: device_at, bytes: part.device.size() as u64 };
-                consumed += h.bytes;
-                device_at += d.bytes;
-                let graphs = core::ptr::addr_of!((*frame).graphs).read();
-                let mut offsets = [0; MAX_BUFFERS];
-                graphs[usize::from(self_commit)].layout(inputs.rows(), &mut offsets)?;
-                frame.write(NativeLayerFrame {
-                    layout: part, rows: inputs.rows(), graphs, self_commit, offsets,
-                    host: host.sub(h.offset, h.bytes), device: device.sub(d.offset, d.bytes),
-                });
+                (*frame).graphs[usize::from(self_commit)].layout(inputs.rows(), &mut (*frame).offsets)?;
+                core::ptr::addr_of_mut!((*frame).self_commit).write(self_commit);
+                core::ptr::addr_of_mut!((*frame).rows).write(inputs.rows());
             }
         }
         let words = |span: Span| core::slice::from_raw_parts(

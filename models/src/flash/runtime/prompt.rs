@@ -139,9 +139,9 @@ impl<'a> FlashSlot<'a> {
         let plan = if prompt {
             None
         } else {
-            let key = plan.entries[0].request;
-            let target_rows = plan.target_rows(key.handle, key.request).unwrap();
-            let drafts = plan.pass_rows(key.handle, key.request, 1).map_or(0, |rows| rows - target_rows);
+            let passes = plan.request_passes().next().unwrap();
+            let target_rows = passes[0].target_rows;
+            let drafts = passes.get(1).map_or(0, |p| p.target_rows - target_rows);
             Some(self.native_row_plan(batch, solo, target_rows, drafts)?.ok_or(Error::Capacity)?)
         };
         let started = now_ns();

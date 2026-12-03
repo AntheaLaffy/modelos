@@ -76,6 +76,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                     .unwrap();
                 let host = owner.map_object(object, 0xd500000000);
                 let device = owner.map(0xd600000000, device_layout.size() as u64);
+                unsafe { layout.bind_mapping(cpu, full(&host), full(&device)); }
                 let input = unsafe { NativeInputFrame::bind(inputs,
                     core::slice::from_raw_parts(cpu.add(input_host.offset as usize).cast(), input_host.bytes as usize),
                     full(&host).sub(input_host.offset, input_host.bytes),

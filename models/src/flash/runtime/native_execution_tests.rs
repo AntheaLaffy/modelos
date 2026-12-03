@@ -155,7 +155,7 @@ with patch.object(flash_image,'directory',configured):
                 ready_requests: &ready, pass_demands: &demands[..count],
             }, budget).unwrap();
             assert_eq!(intent.entries.iter().map(|entry| entry.useful_tokens).collect::<Vec<_>>(), [4, 4]);
-            for work in works { assert_eq!(intent.target_rows(work.handle, work.request).unwrap(), 4); }
+            for passes in intent.request_passes() { assert_eq!(passes[0].target_rows, 4); }
         }
         // A committed consumed prefix and its retained key extend beyond the
         // old inline limit. No state tensor or GPU completion is emulated.

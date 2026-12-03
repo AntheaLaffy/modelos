@@ -283,14 +283,14 @@ impl<'a> Binding<'a> {
             };
             let mut decode = 0;
             let mut prime_rows = [0; ROWS];
-            for (i, &w) in batch.iter().enumerate() {
+            for (i, (&w, passes)) in batch.iter().zip(intent.request_passes()).enumerate() {
                 let prompt = self.compiler.inputs.prompt(w);
                 round.prompt[i] = prompt.len() as u32;
                 round.capacity[i] = self.compiler.inputs.reservation(w).capacity();
-                let rows = intent.target_rows(w.handle, w.request)?;
-                prime_rows[i] = intent.pass_rows(w.handle, w.request, 1).unwrap_or(0);
-                for pass in 1..=2 {
-                    round.passes |= u32::from(intent.pass_rows(w.handle, w.request, pass).is_some()) << (2 * i + usize::from(pass - 1));
+                let rows = passes[0].target_rows;
+                prime_rows[i] = passes.get(1).map_or(0, |p| p.target_rows);
+                for pass in &passes[1..] {
+                    round.passes |= 1 << (2 * i + usize::from(pass.pass - 1));
                 }
                 if phase == Phase::Decode && mtp {
                     self.compiler.inputs.stage_candidates(w, rows);
@@ -487,7 +487,7 @@ impl<'a> Binding<'a> {
             let mut snapshots = 0;
             let mut index_offset = METADATA * 8 + 2 * ROWS * stride;
             let mut previous_hidden = None;
-            for (i, w) in batch.iter().enumerate() {
+            for (i, passes) in intent.request_passes().enumerate() {
                 if round.pass(i, true) {
                     let end = round.work[i].position + round.work[i].count + u32::from(round.pass(i, false));
                     let indices = readback.sub(index_offset as u64, u64::from(end) * 4);
@@ -501,8 +501,8 @@ impl<'a> Binding<'a> {
                     count += 1;
                     index_offset += end as usize * 4;
                 }
-                for prime in [true, false] {
-                    let Some(shape_rows) = intent.pass_rows(w.handle, w.request, if prime { 1 } else { 2 }) else { continue; };
+                for pass in &passes[1..] {
+                    let (prime, shape_rows) = (pass.pass == 1, pass.target_rows);
                     let variants = if round.verify { round.work[i].count } else { 1 };
                     let first = METADATA * 8 + snapshots * stride;
                     let mut prepared = None;
