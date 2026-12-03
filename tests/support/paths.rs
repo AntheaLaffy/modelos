@@ -85,12 +85,10 @@ pub fn boot_asset(rest: &str) -> PathBuf {
     root("boot_base").join(rest)
 }
 
-/// A native Image of `model`, `{local_nvme}/assets/qwen3-{model}-native-image-recipe-r3/image.bin`.
+/// An explicit `MODELOS_NATIVE_IMAGE_<model>`, or the model's published Image.
 pub fn native_image(model: &str) -> PathBuf {
-    root("local_nvme")
-        .join("assets")
-        .join(format!("qwen3-{model}-native-image-recipe-r3"))
-        .join("image.bin")
+    std::env::var_os(format!("MODELOS_NATIVE_IMAGE_{model}"))
+        .map(PathBuf::from).unwrap_or_else(|| root("local_nvme").join(format!("assets/qwen3-{model}-native-image-recipe-r3/image.bin")))
 }
 
 /// Replay fixtures use the captured input rebuilt with the current schema.

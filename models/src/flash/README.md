@@ -10,7 +10,9 @@ final Channel fence remain distinct results of the original Step.
 
 Prompt, E-9 and native prelude/attention/FFN/PLE/head/Commit graphs are immutable Image
 directory records produced by `tools/arch/flash.py`. Activation borrows the
-prompt graph. The Image's prompt/window recipes declare complete fragment order,
+prompt graph, including its window, prefill and slots shape declarations.
+Those records supply pass row limits, batch slots and command staging capacity;
+Code contributes the bound constant-bank stride. The Image's prompt/window recipes declare complete fragment order,
 layer ranges and segment masks: inputs, body layers, PLE, head, acceptance,
 Commit and MTP. The OS `compose_program` expands those records over Flash's
 actual frame and bank bindings; Flash has no private Part list or graph driver.

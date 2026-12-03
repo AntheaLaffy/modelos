@@ -160,7 +160,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     work: Work { position, count: rows, ..work }, bank: 0,
                     first: 0, rows, known: generated == 0, answer: None, reset: false,
                 })),
-                device_plan: false,
+                device_plan: false, class: crate::flash::arch::EXECUTION_CLASS,
                 operands: &maps, bank: 0, rows, inputs: *window.inputs(), window: Some(window),
                 native_tail: Some(window::NativeTail { parts, keep: rows, generated,
                     known: generated == 0, lookup: None, started: 0 }),
@@ -202,7 +202,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     work, bank: 0, first: 0, rows,
                     known: true, answer: None, reset: false,
                 })),
-                device_plan: false,
+                device_plan: false, class: crate::flash::arch::EXECUTION_CLASS,
                 operands: &maps, bank: 0, rows, inputs, window: None,
                 native_tail: None,
                 sequence: 0,
@@ -513,7 +513,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             native.flags.set(flags.each_mut().map(|flag| flag as *mut _));
             let mut round = PromptRound {
                 captured: None,
-                groups: [None; MAX_REQUESTS], device_plan: false, operands: &[],
+                groups: [None; MAX_REQUESTS], device_plan: false, class: crate::flash::arch::EXECUTION_CLASS, operands: &[],
                 bank: 0, rows: 1, inputs: composition.inputs, window: None,
                 native_tail: None,
                 sequence: 0, draft: None,

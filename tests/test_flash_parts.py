@@ -112,7 +112,7 @@ class FlashParts(unittest.TestCase):
                         data=data['source'],controls=controls,graphs=graph,
                         state=state,text=dict(offset=data['tokenizer']['offset'],bytes=data['tokenizer']['bytes']),
                         prompt=prompt,catalog=data['catalog'],live=live_bytes,experts=expert_bytes,
-                        architecture_weights=architecture_weights)
+                        architecture_weights=architecture_weights,architecture_chunk=struct.unpack_from('<I',prompt_header,72)[0])
                     fixture.seek(payload_bytes);fixture.write(footer);fixture.truncate();fixture.flush()
                     return subprocess.run([str(self.decoder),'--initializer',f'/proc/self/fd/{fixture.fileno()}'],
                         pass_fds=(fixture.fileno(),),capture_output=True,text=True)

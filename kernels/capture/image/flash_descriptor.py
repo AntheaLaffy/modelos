@@ -143,7 +143,7 @@ def _data(source, at):
     return bytearray(header+bank_data+span_data+alias_data)
 
 
-def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, text=None, state=None, prompt=None, catalog=None, live=None, experts=None, key=2, initialization=None, architecture_weights=None, pooled_rows=None):
+def encode(*, payload_bytes, name, context, vocab, programs, data, controls, graphs, text=None, state=None, prompt=None, catalog=None, live=None, experts=None, key=2, initialization=None, architecture_weights=None, pooled_rows=None, architecture_chunk=None):
     """Return the append-only directory suffix, with no kernel C binding."""
     if (type(payload_bytes) is not int or not 0 < payload_bytes <= 0xffffffffffffffff or
             type(key) is not int or not 0 < key <= 0xffffffffffffffff or
@@ -215,7 +215,7 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
             from tools.arch.flash import from_weights
             block = struct.unpack_from('<Q', live, 32 + 6 * 8)[0]
             pooled = context // block + 2 if pooled_rows is None else pooled_rows
-            architectures = from_weights(architecture_weights, pooled, block)
+            architectures = from_weights(architecture_weights, pooled, block, chunk=architecture_chunk, live=live, captured=graphs.get('producer', 'composition') == 'captured')
         architecture_at = graphs_at+len(graph_data)+len(state_data)+len(text_data)+len(prompt_data)+len(catalog_data)
         architecture_data = bytearray()
         if architectures:

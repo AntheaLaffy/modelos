@@ -1230,7 +1230,7 @@ fn build(
     sample: bool,
     mut sink: impl FnMut(Step<'_>) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
-    let arch = graph::dense(f.config.layer_count, f.config.hidden_size, f.config.intermediate_size, f.config.query_heads, f.config.kv_heads, f.config.head_dim);
+    let arch = graph::dense(f.config.layer_count, f.config.hidden_size, f.config.intermediate_size, f.config.query_heads, f.config.kv_heads, f.config.head_dim, f.config.rows, f.config.outputs);
     let graph = modelos_core::model::graph::Graph::parse(&arch).unwrap();
     let segments = if sample { 0b11 } else { 0b01 };
     modelos_core::model::graph::compose(

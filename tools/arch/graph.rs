@@ -4,7 +4,7 @@
 //! geometry: the embedding and metadata stages, the per-layer stages, then the
 //! final norm, select, head and sample. The runtime supplies each round's rows,
 //! requests and outputs as the graph's facts.
-use modelos_core::model::graph::{Operand, Term, Writer};
+use modelos_core::{gpu::{program::{zero_copies, StagingLayout}, Result}, model::graph::{Operand, PassShape, ShapeClassId, Term, Writer}};
 use modelos_models::qwen::{arch::segment as seg, binding::{Model, Hybrid}};
 use modelos_models::qwen3_5::{
     workspace::{Buffer, Layout, COUNT},
@@ -57,6 +57,8 @@ pub fn dense(
     query_heads: u32,
     kv_heads: u32,
     head_dim: u32,
+    rows: u32,
+    batch: u32,
 ) -> Vec<u8> {
     let mut w = Writer::<9, 0, 15, 256>::new([
         layers,
@@ -79,6 +81,10 @@ pub fn dense(
         w.stage(op, first, last, every, residues, segment, operands)
             .unwrap();
     }
+    let kernels = layers as usize * 17 + 7;
+    w.shape(ShapeClassId(1), batch, 1,
+        StagingLayout::for_launches(0, kernels, kernels, batch as usize + 1).unwrap(),
+        &[PassShape { id: 0, rows, segments: 0b11 }]).unwrap();
     let mut out = vec![0; 8 << 10];
     let n = w.finish(&mut out).unwrap();
     out.truncate(n);
@@ -183,6 +189,15 @@ pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
     stage("draft", "draft", seg::DRAFT, layers-1, &l);
     stage("sample", "sample", seg::DECODE_SAMPLE, layers-1, &l);
     stage("sample", "sample", seg::PROMPT_SAMPLE, layers-1, &l);
+    let staging = hybrid_staging(model).unwrap();
+    let slots = 16;
+    let has_mtp = modelos_models::qwen3_5::state::Layout::for_tokens(model.schema(), 1).unwrap().has_mtp();
+    for (class, rows, mtp) in [(1, slots, true), (2, slots, false), (3, model.schema().facts().rows.min(64), true), (4, model.schema().facts().rows.min(64), false)] {
+        if mtp && !has_mtp { continue; }
+        let passes = [PassShape { id: 0, rows, segments: 1 },
+            PassShape { id: 1, rows: 64, segments: 1 }, PassShape { id: 2, rows: 1, segments: 1 }];
+        w.shape(ShapeClassId(class), slots, if has_mtp { 3 } else { 1 }, staging, &passes[..if mtp { 3 } else { 1 }]).unwrap();
+    }
     let mut out = vec![0; 512 << 10];
     let n = w.finish(&mut out).unwrap();
     out.truncate(n);
@@ -208,4 +223,67 @@ pub fn hybrid_program(batch: u32) -> Vec<u8> {
     let n = w.finish(&mut out).unwrap();
     out.truncate(n);
     out
+}
+
+// Command envelopes are published with the recipes, never inferred at runtime.
+fn hybrid_staging(model: &Model<'_, Hybrid<'_>>) -> Result<StagingLayout> {
+    let bank = 0;
+    let target = {
+        let f = model.schema().facts();
+        let state = modelos_models::qwen3_5::state::Layout::for_tokens(model.schema(), 1)?;
+        let counts = state.layer_counts();
+        let kernels = ((counts[1] as usize * 20 + ((counts[0] as usize) * 24)) + 6);
+        let [conv, recurrent] = state.cell_bytes();
+        let clears = (((zero_copies::<()>(0, 0, conv, 4096).count()
+            + zero_copies::<()>(0, 0, recurrent, 4096).count()) * counts[0] as usize)
+            * f.batch as usize);
+        let [_, vh, _, vd, _] = model.schema().linear_geometry()?;
+        let chunk = model.compiled().unique(modelos_models::qwen3_5::Op::PrefillKkt)?.constants()[3];
+        let matrix = (((u64::from(f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS))
+            * u64::from(vh))
+            * u64::from(chunk))
+            * 2);
+        let resets = zero_copies::<()>(0, 0, matrix, 4096).count();
+        let columns = (f.query_heads as u64 * f.head_dim as u64).max(vh as u64 * vd as u64);
+        let tails =
+            (zero_copies::<()>(0, 0, f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS) as u64 * columns * 2, 4096).count()
+                * f.layers as usize);
+        let copies = ((((((clears + resets)
+            + (counts[0] as usize + counts[1] as usize) * 2)
+            + tails)
+            + f.batch as usize)
+            + zero_copies::<()>(0, 0, f.batch as u64 * f.hidden as u64 * 2, 4096).count())
+            + 6
+            + f.batch as usize);
+        StagingLayout::for_launches(bank, kernels, kernels, copies)
+    }?;
+        let descriptor = model.schema().mtp();
+        let mut projections = 0;
+        for weight in modelos_models::qwen3_5::mtp::Weight::ALL {
+            let mut maximum = 0;
+            for rows in [1, 16, modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS] {
+                let p = descriptor.projection(weight, rows)?;
+                maximum = maximum.max(if matches!(p.mode, 2 | 3) { 2 } else { 1 });
+            }
+            projections += maximum;
+        }
+        // Original fixed calls: input; three norms; rope; SiLU; seven
+        // attention calls; quantize/head/logits/sample. Only the five MTP
+        // projections can add their original split-K reduction calls.
+        let kernels = 17 + projections;
+        // Each projection may clear a semaphore plane, and attention may
+        // clear its padded tail. Each plane is inside this actual workspace.
+        // The other COPYs are metadata, last-hidden gather and sampler reset.
+        let clears = zero_copies::<()>(0, 0, modelos_models::qwen3_5::workspace::Layout::maximum(model.schema())?.bytes(), 4096).count();
+        let copies = ((clears * 6) + 3);
+        let draft = StagingLayout::for_launches(bank, kernels, kernels, copies)?;
+        let count = ((model.schema().facts().batch as usize) * 2);
+        let selects = (2 * modelos_models::qwen3_5::state::Layout::for_tokens(model.schema(), 1)?.layer_counts()[0] as usize + 8)
+            * model.schema().facts().batch as usize + 1;
+        let selection = StagingLayout::for_launches(bank, selects, selects, count)?;
+        Ok(StagingLayout {
+            descriptors: (target.descriptors + (draft.descriptors * count) + selection.descriptors),
+            push_words: (target.push_words + (draft.push_words * count) + selection.push_words),
+            kernels: (target.kernels + (draft.kernels * count) + selection.kernels),
+        })
 }

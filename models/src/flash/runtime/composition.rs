@@ -200,9 +200,9 @@ impl CompositionLayout {
             *slot = append(&mut frame, array::<u8>(size)?)?;
         }
         let input_host = super::native_frame::append(&mut frame, inputs.host)?;
-        let staging = Self::staging(model, bank)?;
+        let staging = graph.shape_classes().next().ok_or(Error::Invalid)?.staging_layout(bank);
         Ok(Self {
-            rows: model.prompt().chunk(),
+            rows: graph.shape_class(arch::PREFILL_CLASS).ok_or(Error::Invalid)?.passes().next().unwrap().rows,
             capacity: rows,
             layers: g.layers,
             experts: g.experts,
@@ -216,19 +216,6 @@ impl CompositionLayout {
             inputs, input_host,
             input_device: Span { offset: 0, bytes: inputs.device.size() as u64 },
         })
-    }
-    pub(crate) fn staging(model: &Model<'_>, bank: usize) -> Result<StagingLayout> {
-        let g = model.prompt().weights().geometry().map_err(|_| Error::Invalid)?;
-        let rows = model.execution_rows();
-        // Bound one segment from the existing builders: the grouped Experts'
-        // three launches, embedding/scalar row launches, or captured MTP.
-        let kernels = (rows as usize + 64).max(4);
-        let copies = (g.experts as usize * 3)
-            .max(rows as usize * 4)
-            .max(super::MAX_COPIES);
-        let kernels = kernels * g.layers as usize;
-        StagingLayout::for_launches(bank, kernels, kernels, copies)
-            .map_err(|_| Error::Capacity)
     }
     pub fn device(&self, id: DeviceBuffer) -> Span {
         self.device[id as usize]

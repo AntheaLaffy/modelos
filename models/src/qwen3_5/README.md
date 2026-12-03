@@ -471,8 +471,10 @@ inputs, metadata, tokens and hidden rows. One GPU node covers target and all
 drafts; the Step retains its flight until that fence, without an AP worker or
 COPY channel. Device IDs and accepted columns are admitted at retirement.
 
-The shared `qwen` module owns binding, architecture shape tables and checkpoint
-encoding for both families. Hybrid schema and tensor semantics stay here.
+The shared `qwen` module owns binding, graph ports and checkpoint encoding
+for both families. Supported target/prefill and draft passes, batch capacity
+and command storage are declared in the Image's `modelos.arch` by its producer;
+activation and planning borrow these records. Hybrid tensor semantics stay here.
 
 Hybrid lowering uses the common recipe `Step` for kernels and COPYs. Its role
 carries the program index and operation tag to the registry lookup; there is

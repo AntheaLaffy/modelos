@@ -62,9 +62,7 @@ impl<'a> NativeExecutionLayout<'a> {
         Ok(layout)
     }
     pub fn new(model: &Model<'a>, composition: CompositionLayout) -> Result<Self> {
-        let capacity = if model.image().graphs.captured() {
-            model.live().max_tokens.min(MAX_WINDOW as u32)
-        } else { MAX_WINDOW as u32 };
+        let capacity = model.graph.shape_class(crate::flash::arch::SLOTS_CLASS).ok_or(Error::Invalid)?.passes().next().unwrap().rows;
         let window = NativeWindowLayout::new(model, capacity)?;
         let context =
             u32::try_from(model.image().description().context).map_err(|_| Error::Capacity)?;

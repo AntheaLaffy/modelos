@@ -6,9 +6,11 @@
 //! - `Header`, then `facts` u32 values, then `buffers` `BufferSpec`s, then
 //!   `stages` `StageSpec`s, then the names: NUL-terminated UTF-8, which
 //!   `BufferSpec::name` and `StageSpec::op` index by byte offset. Header reserved
-//!   stores each stage record's operand capacity (0 means 16); larger graphs
-//!   store exactly that many operands per record, with the same reader.
-use crate::{resources::ObjectId, Error, Result};
+//!   stores the operand capacity in its low byte (0 means 16), and the
+//!   trailing shape appendix length in u32 words in its upper bits. Each
+//!   shape names its class, batch slots, candidate count, StagingLayout at
+//!   a zero-byte bank and pass count, then (id, rows, segments) u32 records.
+use crate::{gpu::program::StagingLayout, resources::ObjectId, Error, Result};
 use core::mem::{size_of, size_of_val};
 
 pub(super) const MAGIC: [u8; 8] = *b"MOSARC01";
@@ -142,6 +144,8 @@ pub struct Writer<const F: usize, const B: usize, const S: usize, const N: usize
     stage_count: usize,
     names: [u8; N],
     name_bytes: usize,
+    shapes: [u32; 128],
+    shape_words: usize,
 }
 
 impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B, S, N> {
@@ -154,6 +158,8 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
             stage_count: 0,
             names: [0; N],
             name_bytes: 0,
+            shapes: [0; 128],
+            shape_words: 0,
         }
     }
     fn name(&mut self, name: &str) -> Result<u32> {
@@ -293,6 +299,25 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         }
         result
     }
+    /// Image-declared physical passes and command capacity at a zero-byte
+    /// constant bank. The loader adds Code's actual bank stride, not launches.
+    pub fn shape(
+        &mut self, id: ShapeClassId, slots: u32, candidates: u32,
+        staging: StagingLayout, passes: &[PassShape],
+    ) -> Result<()> {
+        let words = self.shapes
+            .get_mut(self.shape_words..self.shape_words + 7 + passes.len() * 3)
+            .ok_or(Error::Capacity)?;
+        words[..7].copy_from_slice(&[
+            id.0, slots, candidates, staging.descriptors as u32, staging.push_words as u32,
+            staging.kernels as u32, passes.len() as u32,
+        ]);
+        for (out, pass) in words[7..].chunks_exact_mut(3).zip(passes) {
+            out.copy_from_slice(&[u32::from(pass.id), pass.rows, pass.segments]);
+        }
+        self.shape_words += words.len();
+        Ok(())
+    }
     /// Serialize the graph once the destination can hold all of its records.
     pub fn finish(&self, out: &mut [u8]) -> Result<usize> {
         let names = self.name_bytes.next_multiple_of(4);
@@ -305,7 +330,7 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
             buffers: self.buffer_count as u32,
             stages: self.stage_count as u32,
             names_bytes: names as u32,
-            reserved: if slots == 16 { 0 } else { slots as u32 },
+            reserved: (if slots == 16 { 0 } else { slots as u32 }) | ((self.shape_words as u32) << 8),
         };
         let buffers = &self.buffers[..self.buffer_count];
         let stages = &self.stages[..self.stage_count];
@@ -313,7 +338,7 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
             + size_of_val(&self.facts)
             + size_of_val(buffers)
             + stages.len() * stage_bytes
-            + names;
+            + names + self.shape_words * 4;
         let out = out.get_mut(..bytes).ok_or(Error::Capacity)?;
         let mut at = 0;
         let mut put = |bytes: &[u8]| {
@@ -329,6 +354,7 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         for stage in stages { put(&record_bytes(core::slice::from_ref(stage))[..stage_bytes]); }
         put(&self.names[..self.name_bytes]);
         put(&[0; 3][..names - self.name_bytes]);
+        for word in &self.shapes[..self.shape_words] { put(&word.to_le_bytes()); }
         Ok(at)
     }
 }
@@ -354,7 +380,25 @@ pub struct PassShape {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapeClass<'a> {
     pub id: ShapeClassId,
-    pub passes: &'a [PassShape],
+    pub batch_slots: u32,
+    pub candidates: u32,
+    pub staging: StagingLayout,
+    passes: &'a [[u8; 12]],
+}
+impl ShapeClass<'_> {
+    pub fn passes(&self) -> impl ExactSizeIterator<Item = PassShape> + Clone + '_ {
+        self.passes.iter().map(|record| {
+            let [id, rows, segments]: [u32; 3] = read(record);
+            PassShape { id: id as u16, rows, segments }
+        })
+    }
+    pub fn staging_layout(&self, bank: usize) -> StagingLayout {
+        StagingLayout {
+            descriptors: self.staging.descriptors
+                + bank.next_multiple_of(256) * self.staging.kernels,
+            ..self.staging
+        }
+    }
 }
 
 /// Identity of the reusable program before any Instance binding.
@@ -378,6 +422,7 @@ pub struct Graph<'a> {
     stages: &'a [u8],
     stage_bytes: usize,
     names: &'a [u8],
+    shapes: &'a [u8],
 }
 
 fn read<T: Copy, const WIDTH: usize>(record: &[u8; WIDTH]) -> T {
@@ -406,17 +451,31 @@ impl<'a> Graph<'a> {
         }
         let (facts, rest) = take_records(body, header.facts)?;
         let (buffers, rest) = take_records(rest, header.buffers)?;
-        let slots = (header.reserved as usize).max(16);
+        let slots = (header.reserved as usize & 255).max(16);
         if slots > OPERANDS { return Err(Error::Invalid); }
         let stage_bytes = 28 + slots * size_of::<Operand>();
         let (stages, rest) = rest.split_at_checked(header.stages as usize * stage_bytes).ok_or(Error::Invalid)?;
-        let names = rest.get(..header.names_bytes as usize).ok_or(Error::Invalid)?;
+        let (names, rest) = rest.split_at_checked(header.names_bytes as usize).ok_or(Error::Invalid)?;
+        let shapes = rest.get(..(header.reserved >> 8) as usize * 4).ok_or(Error::Invalid)?;
+        // Each declaration and its pass records are bounded once at entry.
+        let mut remaining = shapes;
+        while !remaining.is_empty() {
+            let (header, rest) = take_records::<28>(remaining, 1)?;
+            let words: [u32; 7] = read(&header[0]);
+            let (passes, rest) = take_records::<12>(rest, words[6])?;
+            if passes.is_empty() || passes.iter().any(|pass| {
+                let [id, rows, _]: [u32; 3] = read(pass);
+                id > u16::MAX as u32 || rows == 0
+            }) { return Err(Error::Invalid); }
+            remaining = rest;
+        }
         let graph = Self {
             facts,
             buffers,
             stages,
             stage_bytes,
             names,
+            shapes,
         };
         // Check each record's format and its name bytes at the parse boundary.
         for b in buffers.iter().map(read::<BufferSpec, _>) {
@@ -443,6 +502,34 @@ impl<'a> Graph<'a> {
             }
         }
         Ok(graph)
+    }
+    pub fn shape_classes(&self) -> impl Iterator<Item = ShapeClass<'a>> + '_ {
+        let mut bytes = self.shapes;
+        core::iter::from_fn(move || {
+            if bytes.is_empty() { return None; }
+            let (header, rest) = bytes.split_first_chunk::<28>().unwrap();
+            let [id, batch_slots, candidates, descriptors, push_words, kernels, count]: [u32; 7] = read(header);
+            let (passes, rest) = rest.split_at(count as usize * 12);
+            let passes = passes.as_chunks::<12>().0;
+            bytes = rest;
+            Some(ShapeClass {
+                id: ShapeClassId(id), batch_slots, candidates, passes,
+                staging: StagingLayout {
+                    descriptors: descriptors as usize,
+                    push_words: push_words as usize,
+                    kernels: kernels as usize,
+                },
+            })
+        })
+    }
+    pub fn program_capacity(&self) -> (usize, usize) {
+        self.shape_classes().fold((0, 0), |(demands, passes), shape| {
+            let count = shape.passes().len();
+            (demands.max(count * shape.candidates as usize), passes.max(count))
+        })
+    }
+    pub fn shape_class(&self, id: ShapeClassId) -> Option<ShapeClass<'a>> {
+        self.shape_classes().find(|shape| shape.id == id)
     }
     /// Replace the Image's fact values with the round's own; the graph's
     /// structure stays the Image's.

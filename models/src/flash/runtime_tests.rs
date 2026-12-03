@@ -352,7 +352,7 @@ fn flash_declares_and_retains_the_c7_preparation_handoff() {
         let shape = context.eager_preparation_shape().unwrap();
         assert_eq!(shape, crate::flash::arch::EXECUTION_CLASS);
         let state = context.state_layout().unwrap();
-        assert!(context.preparation_layout(modelos_core::model::graph::ShapeClassId(shape.0 + 1), state, 2048).unwrap().is_none());
+        assert!(context.preparation_layout(modelos_core::model::graph::ShapeClassId(shape.0 + 100), state, 2048).unwrap().is_none());
         let preparation_layout = context.preparation_layout(shape, state, 2048).unwrap().unwrap();
         assert!(preparation_layout.slots[1].is_none());
         let slot = preparation_layout.slots[0].unwrap();

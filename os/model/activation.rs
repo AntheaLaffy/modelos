@@ -2,7 +2,7 @@
 //! Architecture-independent activation ports over the Image owner's charged
 //! storage. A factory is supplied by the executable's composition root; the OS
 //! neither selects an architecture by name nor allocates model-private views.
-use super::runtime::Binding;
+use super::{graph::{Graph, ShapeClass, ShapeClassId}, runtime::Binding};
 use crate::memory::state::transfer::MappedRange;
 use crate::{
     gpu::{
@@ -233,6 +233,8 @@ pub trait Model<'a> {
     ) -> Result<Option<PreparationLayout>> {
         Ok(None)
     }
+    /// Borrow the Image graph declaring this supported physical shape.
+    fn execution_graph(&self, _class: ShapeClassId) -> Option<(Graph<'a>, ShapeClass<'a>)> { None }
     /// One fixed shape this admitted model chooses to prepare before its first
     /// binding becomes Ready. This is a model/graph declaration, not a C7
     /// inference from a name or from the scheduler's unrelated capacity

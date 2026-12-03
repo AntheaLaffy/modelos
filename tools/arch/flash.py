@@ -492,7 +492,7 @@ def records(geometry, pooled, *, block=4, head=None, draft_head=None, per_stream
             + [program(geometry, False), program(geometry, True)])
 
 
-def from_weights(data, pooled, block):
+def from_weights(data, pooled, block, *, chunk, live, captured):
     """Use the same immutable geometry and head roles as the prompt reader."""
     from models.flash.weights import GEOMETRY
     geometry_at = struct.unpack_from('<I', data, 48)[0]
@@ -504,7 +504,29 @@ def from_weights(data, pooled, block):
     globals_at = struct.unpack_from('<I', data, 56)[0]
     head = (struct.unpack_from('<I', data, globals_at + head_role * 32 + 20)[0], head_role) if globals_count >= head_role + 3 else None
     draft_head = (struct.unpack_from('<I', data, globals_at + 15 * 32 + 20)[0], 15) if has_draft and globals_count >= 37 else None
-    return records(geometry, pooled, block=block, head=head, draft_head=draft_head, per_stream=bool(flags & 1))
+    graphs = records(geometry, pooled, block=block, head=head, draft_head=draft_head, per_stream=bool(flags & 1))
+    configured = struct.unpack_from('<I', live, 24)[0]
+    physical = min(configured, 8) if captured else 8
+    window = min(configured, physical)
+    slots, ranges = struct.unpack_from('<2I', live, 720)
+    slot_end = struct.unpack_from('<I', live, 744)[0] + (slots + 1) * ranges * 8
+    # These envelopes are published beside the graph, not reconstructed by
+    # the runtime. CB0 stride is added by Code; QMDs occupy 512 bytes each.
+    kernels = (max(chunk, 8) + 64) * geometry['layers']
+    copies = max(geometry['experts'] * 3, max(chunk, 8) * 4, 512)
+    staging = (kernels * 512, (copies + 2) * 23 + kernels * 14 + 13 + 44, kernels)
+    mtp = bool(draft_head) and struct.unpack_from('<Q', live, slot_end + 16)[0] != 0
+    shape_start = len(graphs[0])
+    for cls, rows, batch in ((1, window, slots), (2, chunk, 1), (3, physical, slots)):
+        passes = [(0, rows, 0xffffffff)]
+        if mtp:
+            passes += [(1, chunk if cls == 2 else 16, 0xffffffff)]
+        graphs[0] += struct.pack('<7I', cls, batch, 1 if cls == 2 else 8, *staging, len(passes))
+        graphs[0] += b''.join(struct.pack('<3I', *p) for p in passes)
+    graph = bytearray(graphs[0])
+    struct.pack_into('<I', graph, 28, (len(graph) - shape_start) // 4 << 8)
+    graphs[0] = bytes(graph)
+    return graphs
 
 
 def catalogue(graphs, origin):

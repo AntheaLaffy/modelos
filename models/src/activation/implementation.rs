@@ -20,7 +20,7 @@ use modelos_core::{
     memory::{KvPool, ObjectMemory},
     platform::objects,
     model::{
-        graph::ShapeClassId,
+        graph::{Graph, ShapeClass, ShapeClassId},
         HistoryWrites, StateContract,
     },
     Error, Result,
@@ -52,7 +52,6 @@ struct Context<'a> {
     parts: UnsafeCell<Option<[MappedPart<'a>; 2]>>,
     facts: Header,
     state_contract: StateContract,
-    eager: ShapeClassId,
     inputs: UnsafeCell<Option<qwen::Inputs<'a>>>,
     preparation: UnsafeCell<
         Option<crate::activation::preparation::Preparation<'a>>,
@@ -85,7 +84,6 @@ const fn state_contract(recurrent: bool, draft: bool) -> StateContract {
 pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
     state_contract: modelos_core::model::StateContract,
-    architecture: modelos_core::model::graph::Graph<'a>,
     composition_layout: UnsafeCell<Option<flash::runtime::NativeExecutionLayout<'a>>>,
     composition_frame: UnsafeCell<Option<flash::runtime::NativeExecutionArguments<'a>>>,
     preparation: UnsafeCell<Option<crate::activation::preparation::Preparation<'a>>>,
@@ -477,7 +475,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         let layout = self.composition_layout.get();
         unsafe {
             if (*layout).is_none() {
-                let composition = flash::runtime::CompositionLayout::new(&self.model, &self.architecture, units, bank)?;
+                let composition = flash::runtime::CompositionLayout::new(&self.model, &self.model.graph, units, bank)?;
                 *layout = Some(flash::runtime::NativeExecutionLayout::new(&self.model, composition)?);
             }
             let native = (&*layout).as_ref().unwrap();
@@ -487,15 +485,18 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             })
         }
     }
+    fn execution_graph(&self, class: ShapeClassId) -> Option<(Graph<'a>, ShapeClass<'a>)> {
+        self.model.graph.shape_class(class).map(|shape| (self.model.graph, shape))
+    }
     fn eager_preparation_shape(&self) -> Option<ShapeClassId> {
-        Some(flash::arch::EXECUTION_CLASS)
+        self.model.graph.shape_classes().next().map(|shape| shape.id)
     }
     fn preparation_layout(
         &self, shape: ShapeClassId, _: modelos_core::model::StateLayout, bank: usize,
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        if shape != flash::arch::EXECUTION_CLASS { return Ok(None); }
+        let Some((_, shape)) = self.execution_graph(shape) else { return Ok(None); };
         flash::runtime::NativeExecutionLayout::preparation_layout(
-            flash::runtime::CompositionLayout::staging(&self.model, bank)?,
+            shape.staging_layout(bank),
         ).map(Some)
     }
     unsafe fn initialize_program_preparation(
@@ -589,7 +590,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         use modelos_core::model::BindFailure;
         let admitted = (|| {
             let frame = (*self.composition_frame.get()).ok_or(Error::State)?;
-            let graph = self.architecture;
+            let graph = self.model.graph;
             let preparation = (&*self.preparation.get()).as_ref().ok_or(Error::State)?;
             let (composition, native) = frame.finish(graph, workspace, preparation)?;
             composition.publish_mappings(mappings, self.pool_mappings.get());
@@ -715,7 +716,6 @@ impl modelos_core::model::Factory for Models {
             return bind_context(NativeBinding::new(native, &[]), storage);
         }
         let model = flash::Model::from_directory(*directory).map_err(|_| Error::Invalid)?;
-        let architecture = modelos_core::model::graph::Graph::parse(model.architecture(0)?)?;
         let state_contract = state_contract(true, model.composed_draft_declared()?);
         // The pool this Image's Expert grid sizes, at the floor `adopt` never
         // goes below: one RAM chunk Object per `POOL_CHUNK` slots and the
@@ -734,7 +734,6 @@ impl modelos_core::model::Factory for Models {
         context.write(FlashContext {
             model,
             state_contract,
-            architecture,
             composition_layout: UnsafeCell::new(None),
             composition_frame: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
@@ -796,14 +795,13 @@ unsafe fn bind_context<'a>(
 ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
     {
         let directory = *binding.directory();
-        let (model, facts, contract, eager) = if let Ok(Some(bytes)) = directory.tensor_inline_named(b"modelos.qwen3_5") {
+        let (model, facts, contract) = if let Ok(Some(bytes)) = directory.tensor_inline_named(b"modelos.qwen3_5") {
             let m = common::binding::Model::bind_hybrid(binding, bytes).map_err(|_| Error::Invalid)?;
             let facts = m.schema().facts();
             (
                 Live::Hybrid { model: m, views: None, metadata: None, arguments: None },
                 facts,
                 state_contract(true, true),
-                common::arch::HYBRID_DECODE_CLASS,
             )
         } else {
             let m = common::binding::Model::bind_dense(binding).map_err(|_| Error::Invalid)?;
@@ -812,7 +810,6 @@ unsafe fn bind_context<'a>(
                 Live::Dense { model: m, metadata: None, arguments: None },
                 facts,
                 state_contract(false, false),
-                common::arch::DENSE_SAMPLE_CLASS,
             )
         };
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
@@ -822,7 +819,6 @@ unsafe fn bind_context<'a>(
             parts: UnsafeCell::new(None),
             facts,
             state_contract: contract,
-            eager,
             inputs: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
         });
@@ -868,18 +864,23 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             workspace_bytes: p.workspace_bytes,
         })
     }
+    fn execution_graph(&self, class: ShapeClassId) -> Option<(Graph<'a>, ShapeClass<'a>)> {
+        let graph = match unsafe { &*self.model.get() } {
+            Live::Dense { model, .. } => model.architecture(), Live::Hybrid { model, .. } => model.architecture(),
+        };
+        graph.shape_class(class).map(|shape| (graph, shape))
+    }
     fn preparation_layout(
         &self,
         shape: ShapeClassId,
         state: modelos_core::model::StateLayout,
         bank: usize,
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
+        let Some((_, shape)) = self.execution_graph(shape) else { return Ok(None); };
         match unsafe { &*self.model.get() } {
-            Live::Hybrid { model: m, .. } => m.preparation_layout(shape, state, bank),
-            Live::Dense { .. } if shape != common::arch::DENSE_SAMPLE_CLASS => Ok(None),
-            Live::Dense { model: m, .. } => crate::activation::preparation::preparation_layout(
-                m.native_staging_layout_for_bank(bank)
-                    .map_err(|_| Error::Invalid)?,
+            Live::Hybrid { model: m, .. } => m.preparation_layout(shape, state, bank).map(Some),
+            Live::Dense { .. } => crate::activation::preparation::preparation_layout(
+                shape.staging_layout(bank),
                 state.metadata_bytes,
                 self.facts.batch,
                 (crate::activation::preparation::StepStorage::new::<()>(1).bytes
@@ -890,7 +891,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         }
     }
     fn eager_preparation_shape(&self) -> Option<ShapeClassId> {
-        Some(self.eager)
+        match unsafe { &*self.model.get() } {
+            Live::Dense { model, .. } => model.architecture(), Live::Hybrid { model, .. } => model.architecture(),
+        }.shape_classes().next().map(|shape| shape.id)
     }
     unsafe fn initialize_inputs(
         &self,

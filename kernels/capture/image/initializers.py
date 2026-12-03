@@ -335,7 +335,8 @@ def prepare(config, header, *, programs=None, graphs=None):
             data=tensor_source,catalog=catalog_source,live=live_binding,experts=expert_binding,controls=control_report['source'] if control_report else None,graphs=graphs,
             prompt=dict(offset=prompt_offset,bytes=prefill_bytes) if prefill_bytes else None,
             text=dict(offset=text_offset,bytes=text_bytes),state=checkpoint_source,initialization=payload,
-            architecture_weights=weight_data if prefill_bytes else None,pooled_rows=pooled,**description)
+            architecture_weights=weight_data if prefill_bytes else None,pooled_rows=pooled,
+            architecture_chunk=prompt_chunk(arguments,graphs) if prefill_bytes else 64,**description)
         combined = header.parent/'strata-model-initialization.bin'
         temporary = combined.with_suffix('.next')
         try:

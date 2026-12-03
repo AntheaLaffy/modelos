@@ -46,8 +46,13 @@ the retained target records only whether sampling ran. MTP keeps its output bank
 
 Both Qwen families use `qwen::binding::Model`, `qwen::arch` and the borrowed
 `qwen::checkpoint::Checkpoint`; dense tensor semantics remain in this module.
-Hybrid pass budgets read the selected `qwen::arch` shape, keeping per-Request
-draft geometry separate from the whole-batch row budget.
+Dense and hybrid pass budgets borrow the Image graph's shape declarations.
+The same records carry batch slots, pass rows and command staging capacity;
+activation queries them through `Model::execution_graph(class)`. Code adds
+its actual constant-bank stride to the published `StagingLayout`.
+Regenerate the Image graph record before booting this revision. Native host
+fixtures can select current metadata through `MODELOS_NATIVE_IMAGE_<model>`
+or `MODELOS_HYBRID_PREVIEW`, retaining the original module bytes.
 
 Dense and hybrid recordings share `TemplateKey` for cache lookup. The key
 contains the Image identity and fixed command dimensions; slot-local readback,

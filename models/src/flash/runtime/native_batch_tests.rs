@@ -13,7 +13,7 @@ fn round<'a>(
     PromptRound {
         captured: None,
         groups: plan.groups,
-        device_plan: false,
+        device_plan: false, class: crate::flash::arch::SLOTS_CLASS,
         operands,
         bank: g.bank,
         rows: plan.rows,

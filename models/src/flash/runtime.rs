@@ -526,7 +526,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn write_swaps(&self, swaps: &modelos_core::engine::policy::abi::Swaps) {
         self.filler.write_swaps(swaps);
     }
-    fn program_capacity(&self) -> (usize, usize) { (2 * MAX_WINDOW, 2) }
+    fn program_capacity(&self) -> (usize, usize) {
+        self.model.graph.program_capacity()
+    }
     fn program_facts<'p>(
         &self, _phase: Phase, work: &[Work],
         ready: &mut [modelos_core::engine::policy::batch::ReadyRequest],
@@ -535,7 +537,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     ) -> Result<(usize, modelos_core::engine::policy::batch::TokenBudget<'p>)> {
         use modelos_core::engine::policy::{batch::*, StepRound};
         let single = self.single_request(work);
-        let window = self.native_execution.layout().window.capacity.min(if single { self.model.live().max_tokens } else { MAX_WINDOW as u32 });
+        let window_shape = self.model.graph.shape_class(if single { super::arch::EXECUTION_CLASS }
+            else { super::arch::SLOTS_CLASS }).ok_or(Error::Invalid)?;
+        let window = window_shape.passes().next().unwrap().rows;
         let mut round = if single { StepRound::Window } else { StepRound::Slots };
         let mut capacity = window;
         if work.len() == 1 && self.prefill {
@@ -545,12 +549,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 && self.composed_for(&[candidate], StepRound::Prefill)?.is_some()
             {
                 round = StepRound::Prefill;
-                capacity = self.composition.layout().rows;
+                capacity = self.model.graph.shape_class(super::arch::PREFILL_CLASS).unwrap().passes().next().unwrap().rows;
             }
         }
         let each = if round == StepRound::Slots { 1 } else { capacity };
-        let mtp = self.native_execution.layout().mtp.is_some();
-        let passes = 1 + usize::from(mtp);
+        let shape = if round == StepRound::Prefill {
+            self.model.graph.shape_class(super::arch::PREFILL_CLASS).ok_or(Error::Invalid)?
+        } else { window_shape };
+        let passes = shape.passes().len();
         let context = self.model.image().description().context;
         let mut used = 0;
         for (item, ready) in work.iter().zip(ready.iter_mut()) {
@@ -565,7 +571,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             // C4 chooses proposals after it has admitted each Request's next
             // useful input. Advice names available tokens, never spare rows.
             let (drafts, proposals) = if single && left == 0
-                && u64::from(item.position) + 2 * MAX_WINDOW as u64 <= context
+                && u64::from(item.position) + u64::from(window_shape.candidates) * 2 <= context
             {
                 let drafts = self.model.live().draft.max_drafts;
                 let proposals = self.lookup.filter(|l| l.request == item.handle.slot as usize
@@ -577,11 +583,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 (drafts, proposals)
             } else { (0, 0) };
             for rows in core::iter::once(useful).chain((2..=1 + proposals).rev()) {
-                for pass in 0..passes {
-                    let physical = rows + if pass == 1 { drafts } else { 0 };
+                for pass in shape.passes() {
+                    let physical = rows + if pass.id == 1 { drafts } else { 0 };
                     demands[used] = PassDemand {
-                        request: ready.key, pass: pass as u16, target_rows: physical,
-                        target_query_work: u64::from(physical) * if pass == 0 {
+                        request: ready.key, pass: pass.id, target_rows: physical,
+                        target_query_work: u64::from(physical) * if pass.id == 0 {
                             u64::from(item.position) + u64::from(rows)
                         } else { context },
                     };
@@ -589,17 +595,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 }
             }
         }
-        for (pass, limit) in limits[..passes].iter_mut().enumerate() {
-            let rows = if pass == 0 || round == StepRound::Prefill { capacity } else { 2 * MAX_WINDOW as u32 };
+        for (pass, limit) in shape.passes().zip(limits.iter_mut()) {
+            let rows = pass.rows;
             *limit = PassLimit {
-                pass: pass as u16, physical_rows: rows,
+                pass: pass.id, physical_rows: rows,
                 query_work: u64::from(rows) * context,
-                per_request_rows: if pass == 0 { each } else { rows },
+                per_request_rows: if pass.id == 0 { each } else { rows },
             };
         }
         Ok((used, TokenBudget {
             round, useful_tokens: u64::from(capacity), passes: &limits[..passes],
-            batch_slots: self.request_capacity as u32,
+            batch_slots: shape.batch_slots,
         }))
     }
     /// Each bank group carries its own known prompt or sampled decode input.

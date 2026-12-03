@@ -324,18 +324,15 @@ fn declared_pass_selects_the_expected_stage_and_resolves_its_operands() {
             },
         ],
     ).unwrap();
-    let bytes = finish(writer);
     let class = ShapeClassId(12);
-    let declarations = [ShapeClass {
-        id: class,
-        passes: &[PassShape {
-            id: 6,
-            rows: 4,
-            segments: 1 << 1,
-        }],
-    }];
+    let staging = crate::gpu::program::StagingLayout::for_launches(0, 2, 2, 1).unwrap();
+    writer.shape(class, 4, 1, staging, &[PassShape { id: 6, rows: 4, segments: 1 << 1 }]).unwrap();
+    let bytes = finish(writer);
     let graph = Graph::parse(&bytes).unwrap();
-    let pass = declarations[0].passes[0];
+    let shape = graph.shape_class(class).unwrap();
+    assert_eq!((shape.staging_layout(512).descriptors, graph.program_capacity()), (staging.descriptors + 1024, (1, 1)));
+    assert!(Graph::parse(&bytes[..bytes.len()-1]).is_err());
+    let pass = shape.passes().next().unwrap();
     let record = Record(RefCell::new(Vec::new()));
     assert_eq!(
         compose(

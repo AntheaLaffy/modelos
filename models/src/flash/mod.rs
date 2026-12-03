@@ -67,6 +67,7 @@ pub use experts_catalogue::{Experts, Format, Initial};
 /// Loading retains declarations; activation publishes initialized state.
 pub struct Model<'a> {
     image: modelos_core::image::Directory<'a>,
+    pub(crate) graph: modelos_core::model::graph::Graph<'a>,
     prompt: Prompt<'a>,
     live: Live,
     experts: Experts<'a>,
@@ -122,7 +123,7 @@ impl<'a> Model<'a> {
     /// Physical storage shared by the logical prompt chunk and the original
     /// native HC window ABI. This does not select a round or raise its budget.
     pub(crate) fn execution_rows(&self) -> u32 {
-        self.prompt.chunk().max(native_hc::MAX_ROWS as u32)
+        self.graph.shape_classes().map(|shape| shape.passes().next().unwrap().rows).max().unwrap_or(0)
     }
     /// Prompt kernel `index` as the OS binds it: its module's own ELF body
     /// inside this Image's bytes and its original symbol, or `None` for a
@@ -216,6 +217,7 @@ impl<'a> Model<'a> {
                 .ok_or(Error::Invalid)?,
         )
         .map_err(|_| Error::Invalid)?;
+        let graph = modelos_core::model::graph::Graph::parse(image.architecture(0)?)?;
         let draft_graphs = core::array::from_fn(|index| {
             modelos_core::model::graph::Graph::parse(
                 image.architecture(index as u32 + 1).map_err(|_| Error::Invalid)?,
@@ -234,6 +236,7 @@ impl<'a> Model<'a> {
             access_count: 0,
             reset_count: 0,
             draft_graphs,
+            graph,
             native_mtp_graph,
             sources,
             image,

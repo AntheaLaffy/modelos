@@ -172,8 +172,12 @@ impl<'a> MtpRound<'a> {
                 | (self.work[..self.batch.len()].iter().map(|w| w.count).sum::<u32>() << 8));
         modelos_core::model::graph::TemplateKey {
             image,
-            shape: if self.phase == Phase::Decode { crate::qwen::arch::HYBRID_DECODE_CLASS }
-                else { crate::qwen::arch::HYBRID_PREFILL_CLASS },
+            shape: match (self.phase == Phase::Decode, self.passes != 0) {
+                (true, true) => crate::qwen::arch::HYBRID_DECODE_CLASS,
+                (true, false) => crate::qwen::arch::HYBRID_FULL_TARGET_CLASS,
+                (false, true) => crate::qwen::arch::HYBRID_PREFILL_CLASS,
+                (false, false) => crate::qwen::arch::HYBRID_PREFILL_TARGET_CLASS,
+            },
             mask: crate::qwen::arch::mask(self.phase != Phase::Decode, self.verify, self.sampled),
             dimensions,
         }
@@ -245,7 +249,8 @@ impl Flight<'_> {
 }
 impl<'a> Binding<'a> {
     pub(super) fn uses_mtp(&self) -> bool {
-        matches!(self.compiler.model, Source::Hybrid(rounds) if rounds.geometry().has_mtp())
+        self.compiler.model.architecture().shape_class(crate::qwen::arch::HYBRID_DECODE_CLASS)
+            .is_some_and(|shape| shape.passes().len() > 1)
     }
     /// All original passes, acceptance and handoffs are recorded in one GPU node.
     pub(super) fn prepare_hybrid_program(

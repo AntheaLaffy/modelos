@@ -32,7 +32,11 @@ fn describe(bytes: &[u8], geometry: Value, rows: u32) -> Value {
             "operands":s.operands[..s.count as usize].iter().map(|o|[o.kind,o.index]).collect::<Vec<_>>()})
     }).collect();
     json!({"geometry":geometry,"rows":rows,"facts":(0..g.facts()).map(|i|g.fact(i).unwrap()).collect::<Vec<_>>(),
-        "buffers":buffers,"stages":stages})
+        "buffers":buffers,"stages":stages,
+        "shapes":g.shape_classes().map(|shape| json!({"id":shape.id.0,"batch_slots":shape.batch_slots,"candidates":shape.candidates,
+            "staging":{"descriptors":shape.staging.descriptors,"push_words":shape.staging.push_words,"kernels":shape.staging.kernels},
+            "passes":shape.passes().map(|p|json!({"id":p.id,"rows":p.rows,"segments":p.segments})).collect::<Vec<_>>()
+        })).collect::<Vec<_>>()})
 }
 fn dump(kind: &str, output: &Path, rows: u32) {
     fs::create_dir_all(output).unwrap();
@@ -117,7 +121,7 @@ fn main() {
         ),
         Some("dense-recipe") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| recipe::record(None, Some(d)).0),
         Some("dense-graph") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| {
-            let f = d.metadata(); graph::dense(f.layers, f.hidden, f.intermediate, f.query_heads, f.kv_heads, f.head_dim)
+            let f = d.metadata(); graph::dense(f.layers, f.hidden, f.intermediate, f.query_heads, f.kv_heads, f.head_dim, f.rows, f.batch)
         }),
         Some("hybrid-program") => image_record(Path::new(&a[2]), Path::new(&a[3]), |d| graph::hybrid_program(d.metadata().batch)),
         Some("hybrid-recipe") => image_record(Path::new(&a[2]), Path::new(&a[3]), recipe::hybrid),

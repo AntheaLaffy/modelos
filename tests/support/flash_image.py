@@ -103,7 +103,7 @@ def registered_footer(geometry, cache_blob, *, mtp=True, prompt=None, head=True)
         data=tensor_source,controls=None,graphs=dict(context=build['graph']['source']['context'],templates=[]),
         text=dict(offset=data['tokenizer']['offset'],bytes=data['tokenizer']['bytes']),
         prompt=prompt_source,catalog=data['catalog'],
-        architecture_weights=architecture_weights,
+        architecture_weights=architecture_weights, architecture_chunk=struct.unpack_from('<I', prompt_header if prompt is None else prompt, 72)[0],
         live=native(geometry,arguments,
                     cache_blob=cache_blob),experts=experts({},geometry,objects,native=True))
     return struct.pack('<Q',root[3])+addition+footer
@@ -143,7 +143,8 @@ def architecture_footer(parts):
             stream.seek(base + state_at + 96 + 36)
             pooled = struct.unpack('<I', stream.read(4))[0]
     insertion = root[22] or root[20]
-    graphs = from_weights(weights, pooled, block)
+    live = directory[root[20]:root[21]]
+    graphs = from_weights(weights, pooled, block, chunk=struct.unpack_from('<I', prompt_header, 72)[0], live=live, captured=struct.unpack_from('<I', directory, root[15] + 12)[0] == 1)
     table = catalogue(graphs, insertion)
     delta = len(table) - (root[20] - insertion)
     directory = directory[:insertion] + table + directory[root[20]:]

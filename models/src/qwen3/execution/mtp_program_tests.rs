@@ -124,8 +124,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     let state_layout = model.state_layout(64).unwrap();
     assert_eq!(state_layout.metadata_source_bytes, 0);
-    let layout = model.preparation_layout(qwen::arch::HYBRID_DECODE_CLASS, state_layout,
-        registry.largest_constant_bank().unwrap()).unwrap().unwrap();
+    let layout = model.preparation_layout(
+        model.architecture().shape_class(qwen::arch::HYBRID_DECODE_CLASS).unwrap(), state_layout,
+        registry.largest_constant_bank().unwrap()).unwrap();
     assert_eq!(layout.worker_copy_max, 0);
     let preparation_map = owner.map_in(Tier::Ram, 0xf100000000, preparation::capacity(layout));
     let alignment = preparation::alignment(layout);
@@ -353,10 +354,11 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let mut demands = [PassDemand::default(); 9];
         let mut limits = [PassLimit::default(); 9];
         let (count, budget) = runtime.program_facts(Phase::Decode, &[work], &mut ready, &mut demands, &mut limits).unwrap();
-        let shapes = qwen::arch::hybrid_shapes(true);
-        let target_rows = shapes[0].passes[0].rows;
+        let graph = runtime.compiler.model.architecture();
+        let shape = graph.shape_class(qwen::arch::HYBRID_DECODE_CLASS).unwrap();
+        let target_rows = shape.passes().next().unwrap().rows;
         assert_eq!(budget.batch_slots, target_rows);
-        for (pass, limit) in shapes[0].passes.iter().zip(budget.passes) {
+        for (pass, limit) in shape.passes().zip(budget.passes) {
             assert_eq!(limit.pass, pass.id);
             assert_eq!(limit.per_request_rows, pass.rows);
             assert_eq!(limit.physical_rows, pass.rows.max(target_rows));
@@ -390,13 +392,12 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let mut demands = vec![PassDemand::default(); request_count * 9];
         let mut limits = [PassLimit::default(); 3];
         let (count, budget) = runtime.program_facts(phase, &batch, &mut ready, &mut demands, &mut limits).unwrap();
-        let shapes = qwen::arch::hybrid_shapes(request_count == 1);
-        let class = if phase == Phase::Prefill { qwen::arch::HYBRID_PREFILL_CLASS } else { qwen::arch::HYBRID_DECODE_CLASS };
-        let shape = shapes.iter().find(|s| s.id == class).unwrap();
-        assert_eq!(budget.passes.len(), shape.passes.len());
+        let graph = runtime.compiler.model.architecture();
+        let shape = graph.shape_class(modelos_core::model::graph::ShapeClassId(if phase == Phase::Prefill { if request_count == 1 { 3 } else { 4 } } else { 2 })).unwrap();
+        assert_eq!(budget.passes.len(), shape.passes().len());
         assert_eq!(ready[0].ready_tokens, 2);
-        assert_eq!(budget.useful_tokens, u64::from(shape.passes[0].rows.min(runtime.compiler.model.facts().rows)));
-        assert_eq!(count, request_count * shape.passes.len());
+        assert_eq!(budget.useful_tokens, u64::from(shape.passes().next().unwrap().rows.min(runtime.compiler.model.facts().rows)));
+        assert_eq!(count, request_count * shape.passes().len());
         assert!(demands[..count].iter().all(|d| d.target_rows == if d.pass == 2 { 1 } else { 2 }));
     }
     runtime.compiler.inputs.set_speculation(work, Speculation {
@@ -504,8 +505,9 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     inputs.set_speculation(sibling, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     inputs.set_speculation(work, Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY });
     let state_layout = model.state_layout(256).unwrap();
-    let layout = model.preparation_layout(qwen::arch::HYBRID_DECODE_CLASS, state_layout,
-        registry.largest_constant_bank().unwrap()).unwrap().unwrap();
+    let layout = model.preparation_layout(
+        model.architecture().shape_class(qwen::arch::HYBRID_DECODE_CLASS).unwrap(), state_layout,
+        registry.largest_constant_bank().unwrap()).unwrap();
     assert_eq!(layout.worker_copy_max, 0);
     let preparation_map = owner.map_in(Tier::Ram, 0xf100000000, preparation::capacity(layout));
     let alignment = preparation::alignment(layout);

@@ -19,6 +19,7 @@ use modelos_core::{
 };
 pub(crate) use prompt_body::PromptBody;
 pub(super) struct PromptRound<'a> {
+    class: modelos_core::model::graph::ShapeClassId,
     groups: [Option<native_batch::Group>; MAX_REQUESTS],
     captured: Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>,
     device_plan: bool,
@@ -39,7 +40,7 @@ impl PromptRound<'_> {
             .map_or((0, 0), |draft| (draft.capacity, draft.rows)), |tail| (tail.generated, 0));
         let mode = if self.window.is_none() { 2 } else { u64::from(self.device_plan) };
         let mut key = modelos_core::model::graph::TemplateKey {
-            image, shape: crate::flash::arch::EXECUTION_CLASS,
+            image, shape: self.class,
             mask: u32::MAX, dimensions: [0; 20],
         };
         key.dimensions[..4].copy_from_slice(&[u64::from(self.rows),
@@ -244,6 +245,8 @@ impl<'a> FlashSlot<'a> {
             });
         }
         let mut r = PromptRound {
+            class: if prompt { crate::flash::arch::PREFILL_CLASS }
+                else if solo { crate::flash::arch::EXECUTION_CLASS } else { crate::flash::arch::SLOTS_CLASS },
             groups,
             captured,
             device_plan: captured.is_none() && !prompt

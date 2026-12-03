@@ -11,8 +11,10 @@ use super::Model;
 use modelos_core::model::graph::{Operand, ShapeClassId};
 use modelos_core::{Error, Result};
 
-/// The Image's complete Flash execution graph at its declared row capacity.
+/// The Image's window, prefill and slots declarations over the same graph.
 pub const EXECUTION_CLASS: ShapeClassId = ShapeClassId(1);
+pub(crate) const PREFILL_CLASS: ShapeClassId = ShapeClassId(2);
+pub(crate) const SLOTS_CLASS: ShapeClassId = ShapeClassId(3);
 
 /// The graph's buffers, in order.
 pub mod buffer {

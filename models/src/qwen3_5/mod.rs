@@ -16,7 +16,6 @@ pub mod tensor;
 pub mod transform;
 pub(crate) mod activation;
 pub mod commands;
-pub(crate) mod compile;
 pub mod forward;
 pub mod layers;
 pub mod metadata;

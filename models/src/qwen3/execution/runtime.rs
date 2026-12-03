@@ -72,17 +72,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
         model.facts().family == 0 || model.hybrid()
     }
     fn program_capacity(&self) -> (usize, usize) {
-        let shapes = if self.compiler.model.hybrid() {
-            crate::qwen::arch::hybrid_shapes(self.uses_mtp())
-        } else {
-            crate::qwen::arch::dense_shapes()
-        };
-        let passes = shapes
-            .iter()
-            .map(|shape| shape.passes.len())
-            .max()
-            .unwrap_or(0);
-        (passes * if self.uses_mtp() { 3 } else { 1 }, passes)
+        self.compiler.model.architecture().program_capacity()
     }
     fn program_facts<'p>(
         &self,
@@ -93,14 +83,17 @@ impl<'a> Runtime<'a> for Binding<'a> {
         limits: &'p mut [PassLimit],
     ) -> Result<(usize, TokenBudget<'p>)> {
         if self.compiler.model.hybrid() {
-            use crate::qwen::arch::{hybrid_shapes, HYBRID_DECODE_CLASS, HYBRID_PREFILL_CLASS};
-            let batch_slots = hybrid_shapes(false)[0].passes[0].rows;
-            let shapes = hybrid_shapes(self.uses_mtp() && work.len() < batch_slots as usize);
-            let class = if phase == Phase::Decode { HYBRID_DECODE_CLASS } else { HYBRID_PREFILL_CLASS };
-            let shape = shapes.iter().find(|shape| shape.id == class).unwrap();
-            let passes = shape.passes.len();
-            let ceiling = shape.passes[0].rows;
-            let ceiling = if phase == Phase::Prefill { ceiling.min(self.compiler.model.facts().rows) } else { ceiling };
+            use crate::qwen::arch::{HYBRID_DECODE_CLASS, HYBRID_FULL_TARGET_CLASS, HYBRID_PREFILL_CLASS, HYBRID_PREFILL_TARGET_CLASS};
+            let graph = self.compiler.model.architecture();
+            let batch_slots = graph.shape_classes().next().unwrap().batch_slots;
+            let mtp = self.uses_mtp() && work.len() < batch_slots as usize;
+            let class = match (phase == Phase::Decode, mtp) {
+                (true, true) => HYBRID_DECODE_CLASS, (true, false) => HYBRID_FULL_TARGET_CLASS,
+                (false, true) => HYBRID_PREFILL_CLASS, (false, false) => HYBRID_PREFILL_TARGET_CLASS,
+            };
+            let shape = graph.shape_class(class).ok_or(Error::Invalid)?;
+            let passes = shape.passes().len();
+            let ceiling = shape.passes().next().unwrap().rows;
             let mut used = 0;
             for (w, request) in work.iter().zip(ready.iter_mut()) {
                 let prompt = self.compiler.inputs.prompt(*w).len() as u32;
@@ -116,7 +109,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 // then tries this Request's preferred verification widths.
                 for rows in core::iter::once(request.ready_tokens).chain((2..=1 + proposals).rev()) {
                     let end = w.position + rows;
-                    for pass in shape.passes {
+                    for pass in shape.passes() {
                         if pass.id == 2 && (end == capacity || !(phase == Phase::Decode && rows > 1)
                             && !(end >= prompt && capacity - end >= 3)) { continue; }
                         let physical = rows.min(pass.rows);
@@ -128,7 +121,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                     }
                 }
             }
-            for (pass, limit) in shape.passes.iter().zip(limits.iter_mut()) {
+            for (pass, limit) in shape.passes().zip(limits.iter_mut()) {
                 // Draft shapes run per Request; their whole-batch budget also
                 // covers the target shape's admitted Request slots.
                 let rows = pass.rows.max(batch_slots);
@@ -160,6 +153,9 @@ impl<'a> Runtime<'a> for Binding<'a> {
             ));
         }
 
+        let graph = self.compiler.model.architecture();
+        let shape = graph.shape_classes().next().ok_or(Error::Invalid)?;
+        let pass = shape.passes().next().unwrap();
         let prompt = phase == Phase::Prefill;
         for (item, request) in work.iter().zip(ready.iter_mut()) {
             let remaining =
@@ -167,7 +163,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             request.ready_tokens = if !prompt || remaining == 0 {
                 1
             } else {
-                request.ready_tokens.min(remaining).min(self.compiler.model.facts().rows)
+                request.ready_tokens.min(remaining).min(pass.rows)
             };
         }
         let rows = ready
@@ -180,16 +176,16 @@ impl<'a> Runtime<'a> for Binding<'a> {
         for (request, demand) in ready.iter_mut().zip(demands.iter_mut()) {
             *demand = PassDemand {
                 request: request.key,
-                pass: 0,
+                pass: pass.id,
                 target_rows: request.ready_tokens,
                 target_query_work: u64::from(request.ready_tokens),
             };
         }
         *limit = PassLimit {
-            pass: 0,
-            physical_rows: self.compiler.model.facts().rows,
+            pass: pass.id,
+            physical_rows: pass.rows,
             query_work,
-            per_request_rows: if prompt { self.compiler.model.facts().rows } else { 1 },
+            per_request_rows: if prompt { pass.rows } else { 1 },
         };
         Ok((
             work.len(),
@@ -197,7 +193,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 round: StepRound::Slots,
                 useful_tokens: u64::from(rows),
                 passes: &limits[..1],
-                batch_slots: work.len() as u32,
+                batch_slots: shape.batch_slots,
             },
         ))
     }
