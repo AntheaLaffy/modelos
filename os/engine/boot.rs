@@ -146,7 +146,7 @@ impl Owner {
                 Err(code) => {
                     self.disk_done = true;
                     self.payloads_done = true;
-                    self.images.startup().fail();
+                    self.images.startup_failed = true;
                     crate::log::note(b"ROLE_DISK_ERROR code=", &[(b"", code.code())]);
                     return;
                 }
@@ -187,7 +187,7 @@ impl Owner {
                     }
                     Err(code) => {
                         self.payloads_done = true;
-                        self.images.startup().fail();
+                        self.images.startup_failed = true;
                         crate::log::note(b"ROLE_BOOT_PAYLOADS handoff_error=", &[(b"", code as u64)]);
                     }
                 }
@@ -195,7 +195,7 @@ impl Owner {
             Err(code) => {
                 self.disk_done = true;
                 self.payloads_done = true;
-                self.images.startup().fail();
+                self.images.startup_failed = true;
                 crate::log::note(b"ROLE_SYSTEM_IMAGE_ERROR code=", &[(b"", code.code() as u64)]);
             }
         }
@@ -232,13 +232,13 @@ impl Owner {
                     Ok(false) => {}
                     Err(code) => {
                         self.payloads_done = true;
-                        self.images.startup().fail();
+                        self.images.startup_failed = true;
                         crate::log::note(b"ROLE_BOOT_PAYLOADS_ERROR code=", &[(b"", code as u64)]);
                     }
                 }
             } else if self.initialization.is_some() {
                 self.payloads_done = true;
-                self.images.startup().fail();
+                self.images.startup_failed = true;
                 crate::log::note(b"ROLE_BOOT_PAYLOADS prepare_error", &[]);
             }
         }
@@ -257,7 +257,7 @@ impl Owner {
                     Ok(false) => {}
                     Err(code) => {
                         self.restore_done = true;
-                        self.images.startup().fail();
+                        self.images.startup_failed = true;
                         crate::log::note(b"ROLE_GPU_BOOTSTRAP_ERROR code=", &[(b"", code as u64)]);
                     }
                 },
@@ -282,7 +282,7 @@ impl Owner {
                             }
                         }
                     }
-                    self.images.startup().fail();
+                    self.images.startup_failed = true;
                     if owner.gpu_absent() {
                         crate::log::note(b"ROLE_GPU_BOOTSTRAP not_present", &[]);
                     } else {

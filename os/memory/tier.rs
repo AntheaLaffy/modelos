@@ -732,7 +732,7 @@ mod tests {
         let _pool = objects::HostPool::new(8 << 20);
         unsafe {
             let tier = RamTier::new();
-            let free = objects::free_bytes();
+            let free = objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes);
             // A minimum larger than available RAM cannot leak unpublished pins.
             let sizing = Sizing {
                 blobs: [4096; MAX_LAYERS],
@@ -743,7 +743,7 @@ mod tests {
             let (missing, mut pins) = grant(sizing, 0);
             assert_eq!(tier.adopt(&missing, &mut pins), None);
             for pin in &mut pins { MemoryRegion::retire_slot(pin).unwrap(); }
-            assert_eq!(objects::free_bytes(), free);
+            assert_eq!(objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes), free);
             assert!(tier.slot_address(0).is_none());
             let (admitted, mut pins) = grant(Sizing { minimum_slots: 3, ..sizing }, 0);
             assert_eq!(tier.adopt(&admitted, &mut pins), Some(POOL_CHUNK as u32));
@@ -793,7 +793,7 @@ mod tests {
                 tier.release(&slots, &[], false);
             }
             tier.retire().unwrap();
-            assert_eq!(objects::free_bytes(), free);
+            assert_eq!(objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes), free);
             // A prompt can miss all 512 Experts. In particular entry 511
             // must identify its own slot on failure, without u8 truncation.
             let (admitted, mut pins) = grant(Sizing { minimum_slots: 512, ..sizing }, 0);
@@ -809,7 +809,7 @@ mod tests {
             tier.release(&slots, &need, true);
             assert!(entries.iter().all(|&e| tier.slot_of(63, e).is_none()));
             tier.retire().unwrap();
-            assert_eq!(objects::free_bytes(), free);
+            assert_eq!(objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes), free);
         }
     }
     #[test]
@@ -846,7 +846,7 @@ mod tests {
         let _pool = objects::HostPool::new(16 << 20);
         unsafe {
             objects::with_memory(|m| m.act_for(7));
-            let free = objects::free_bytes();
+            let free = objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes);
             let borrowed = MemoryRegion::allocate(crate::memory::Kind::Expert, 4096, 4096).unwrap();
             let borrowed_id = borrowed.object();
             let tier = RamTier::new();
@@ -857,9 +857,9 @@ mod tests {
             let (admitted, mut grants) = grant(sizing, 0);
             let grant_id = grants[1].as_ref().unwrap().object();
             let tables_id = grants[admitted.len - 1].as_ref().unwrap().object();
-            let charged = objects::free_bytes();
+            let charged = objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes);
             tier.adopt(&admitted, &mut grants).unwrap();
-            assert_eq!(objects::free_bytes(), charged);
+            assert_eq!(objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes), charged);
             assert_eq!(tier.chunk(POOL_CHUNKS).unwrap().0, tables_id);
             let retained = crate::model::experts::ExpertRequirements::new(0, &sizing, 0, Some(&tier)).unwrap();
             assert!(retained.backings().iter().all(|b| b.object.is_some()));
@@ -903,7 +903,7 @@ mod tests {
             assert!(objects::with_memory(|m| m.get(grant_id)).is_err());
             assert!(objects::with_memory(|m| m.get(borrowed_id)).is_ok());
             borrowed.retire().ok().unwrap();
-            assert_eq!(objects::free_bytes(), free);
+            assert_eq!(objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes), free);
         }
     }
     #[test]

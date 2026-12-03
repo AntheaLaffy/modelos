@@ -159,7 +159,7 @@ pub unsafe fn write_policy_vram_share(id: u64, bytes: u64) -> Result<bool> {
 }
 unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspace<'static>> {
     let layout = InstanceWorkspaceLayout::for_image(image)?;
-    let id = crate::platform::objects::ram_alloc(crate::memory::Kind::Program, layout.bytes as u64, 8)
+    let id = crate::platform::objects::with_memory(|memory| memory.allocate(crate::memory::Kind::Program, crate::memory::Tier::Ram, layout.bytes as u64, 8))
         .map_err(|_| Error::Engine)?;
     // Publish ownership before inspecting the address. Failed admission still
     // has the original registry Entry, never an unreachable accepted Object.
@@ -170,7 +170,7 @@ unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspac
 }
 unsafe fn free_workspace(p: *mut Entry) -> Result<()> {
     if (*p).workspace_bytes != 0 {
-        crate::platform::objects::object_free((*p).workspace_owner).map_err(|_| Error::Engine)?;
+        crate::platform::objects::with_memory(|memory| memory.free((*p).workspace_owner)).map_err(|_| Error::Engine)?;
         (*p).workspace_bytes = 0;
     }
     Ok(())
@@ -187,11 +187,11 @@ pub unsafe fn prepare(
     prepare: impl FnOnce(&mut Gpu<'static>) -> Result<(u64, Image)>,
 ) -> Result<u64> {
     let id = *addr_of!(NEXT) + 1;
-    let owner = crate::platform::objects::ram_alloc(crate::memory::Kind::Program, size_of::<Entry>() as u64, align_of::<Entry>() as u64)
+    let owner = crate::platform::objects::with_memory(|memory| memory.allocate(crate::memory::Kind::Program, crate::memory::Tier::Ram, size_of::<Entry>() as u64, align_of::<Entry>() as u64))
         .map_err(|_| Error::Engine)?;
     let p = crate::platform::objects::ram_cpu_address(owner, size_of::<Entry>() as u64).cast::<Entry>();
     if p.is_null() {
-        let _ = crate::platform::objects::object_free(owner);
+        let _ = crate::platform::objects::with_memory(|memory| memory.free(owner));
         return Err(Error::Engine);
     }
     addr_of_mut!((*p).owner).write(owner);
@@ -226,7 +226,7 @@ pub unsafe fn prepare(
     let (image_key, image, name, publishes_prefix, storage, loaded) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
-            if free_workspace(p).is_ok() && crate::platform::objects::object_free(owner).is_ok() {
+            if free_workspace(p).is_ok() && crate::platform::objects::with_memory(|memory| memory.free(owner)).is_ok() {
                 return Err(error);
             }
             // Accepted/uncertain hardware still has an explicit owner even though

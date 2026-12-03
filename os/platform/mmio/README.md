@@ -8,9 +8,11 @@ The public interface is `mmio::map_resource` in the kernel, backed by `map`.
 Before mutation it admits actual physical identity, PAT compatibility and
 whole 2 MiB leaves without usable RAM. It demotes affected 1 GiB entries using
 aligned, charged/pinned Objects from the SAME Memory table. No static PMD pool
-or second physical allocator remains. The actual all-core cache/TLB rendezvous
-must finish before a Mapping is returned. Unknown publication/fence retains
-all page-table owners and refuses further mappings until recovery/reboot.
+or second physical allocator remains. Each intrusive PMD record retains one
+MemoryRegion; published roots locate the same pinned tables directly, without
+a second software list of live table addresses. The actual all-core cache/TLB rendezvous
+must finish before a Mapping is returned. A failed publication or fence retains
+every possibly visible page-table owner.
 
 ## Public interface
 

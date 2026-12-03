@@ -671,7 +671,7 @@ impl Space<'static> {
                 // Firmware hands over an installed, retained requester domain.
                 // Only emulated PCI DMA without a guest IOMMU needs no handoff.
                 let route = if let Some(table) = crate::platform::acpi::find(*b"NVDM") {
-                    crate::platform::acpi::nvme_bar(&table.bytes()[36..], disk.requester, target, bar)
+                    crate::platform::acpi::nvme_bar(&table[36..], disk.requester, target, bar)
                 } else if disk.requester.1 == 0x0010_1b36
                     && crate::platform::acpi::find(*b"DMAR").is_none()
                     && crate::platform::acpi::find(*b"IVRS").is_none()

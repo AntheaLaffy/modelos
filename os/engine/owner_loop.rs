@@ -52,7 +52,7 @@ pub fn pass<'a>(
         for index in 0..count {
             let candidate = &mut candidates[index];
             // What the Instance's own work allocates is its own (the ledger).
-            crate::platform::objects::act_for(candidate.id);
+            unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
             let Some(instance) = instances[index].as_deref_mut() else {
                 continue;
             };
@@ -89,7 +89,7 @@ pub fn pass<'a>(
                     if choice.dispatch & (1 << index) == 0 {
                         return Ok(0);
                     }
-                    crate::platform::objects::act_for(candidate.id);
+                    unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
                     let Some(instance) = instances[index].as_deref_mut() else {
                         return Ok(0);
                     };
@@ -489,7 +489,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> core::result::Result<Pass,
         &mut live.post_cursor,
         now,
     );
-    crate::platform::objects::act_for(0);
+    unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(0)) };
     let done = match &result { Ok(pass) | Err((_, pass)) => pass };
     if done.completed > 0 || done.polled > 0 { live.activation_turn(now, true); }
     let mut result = result.map_err(|(error, mut pass)| {

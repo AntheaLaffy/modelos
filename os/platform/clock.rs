@@ -82,8 +82,7 @@ impl Rtc {
     /// handlers. The retained firmware tables are readable/immutable, the TSC
     /// is calibrated, and this NMI-enabled profile has no CMOS-using NMI code.
     pub unsafe fn discover() -> Result<Self> {
-        let fadt = super::acpi::find(*b"FACP").ok_or(Error::Missing)?;
-        let b = fadt.bytes();
+        let b = super::acpi::find(*b"FACP").ok_or(Error::Missing)?;
         if b.len() < 116 || b[8] < 3 {
             return Err(Error::Unsupported);
         }
@@ -104,41 +103,40 @@ impl Rtc {
         core::arch::asm!("in al, dx",in("dx")0x71u16,out("al")value,options(nostack));
         value
     }
-    unsafe fn sample(&mut self) -> Result<u64> {
-        // Same MC146818 ordering: sample seconds BEFORE testing UIP and again
-        // around the fields. One call never spins or sleeps waiting for UIP.
-        let start = super::envelope::tsc();
-        let hz = super::envelope::ticks_per_second();
-        if hz == 0 {
-            return Err(Error::Missing);
-        }
-        let second = Self::read(0);
-        if Self::read(0x0a) & 0x80 != 0 || Self::read(0) != second {
-            return Err(Error::Busy);
-        }
-        let sample = Sample {
-            second,
-            minute: Self::read(2),
-            hour: Self::read(4),
-            day: Self::read(7),
-            month: Self::read(8),
-            year: Self::read(9),
-            century: Self::read(self.century),
-            control: Self::read(0x0b),
-            valid: Self::read(0x0d),
-        };
-        if Self::read(0x0a) & 0x80 != 0
-            || Self::read(0) != second
-            || super::envelope::tsc().wrapping_sub(start) > hz / 500
-        {
-            return Err(Error::Busy);
-        }
-        sample.epoch()
-    }
 }
 unsafe impl crate::gpu::bootstrap::ports::Clock for Rtc {
     fn realtime_ns(&mut self) -> Result<u64> {
-        unsafe { self.sample() }
+        unsafe {
+            // Same MC146818 ordering: sample seconds BEFORE testing UIP and again
+            // around the fields. One call never spins or sleeps waiting for UIP.
+            let start = super::envelope::tsc();
+            let hz = super::envelope::ticks_per_second();
+            if hz == 0 {
+                return Err(Error::Missing);
+            }
+            let second = Rtc::read(0);
+            if Rtc::read(0x0a) & 0x80 != 0 || Rtc::read(0) != second {
+                return Err(Error::Busy);
+            }
+            let sample = Sample {
+                second,
+                minute: Rtc::read(2),
+                hour: Rtc::read(4),
+                day: Rtc::read(7),
+                month: Rtc::read(8),
+                year: Rtc::read(9),
+                century: Rtc::read(self.century),
+                control: Rtc::read(0x0b),
+                valid: Rtc::read(0x0d),
+            };
+            if Rtc::read(0x0a) & 0x80 != 0
+                || Rtc::read(0) != second
+                || super::envelope::tsc().wrapping_sub(start) > hz / 500
+            {
+                return Err(Error::Busy);
+            }
+            sample.epoch()
+        }
     }
 }
 #[cfg(test)]

@@ -33,10 +33,10 @@ fn park_backup_waits_for_actual_idle_ram_release_and_reuses_its_original_object(
         });
         let mut backing = vec![0u64; (36 << 20) / 8].into_boxed_slice();
         let base = ((backing.as_mut_ptr() as u64) + ZERO_BYTES - 1) & !(ZERO_BYTES - 1);
-        objects::add_ram(Range {
+        objects::with_memory(|memory| memory.add_range(crate::memory::Tier::Ram, Range {
             address: base,
             bytes: 32 << 20,
-        })
+        }))
         .unwrap();
         let _pool = Pool {
             saved: Some(saved),
@@ -67,16 +67,16 @@ fn park_backup_waits_for_actual_idle_ram_release_and_reuses_its_original_object(
         MemoryRegion::retire_slot(&mut victim).unwrap();
         assert!(plan.admit_backup(&mut backup).unwrap());
         let id = backup.as_ref().unwrap().object();
-        let charged = objects::free_bytes();
+        let charged = objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes);
         assert!(plan.admit_backup(&mut backup).unwrap());
         assert_eq!(backup.as_ref().unwrap().object(), id);
-        assert_eq!(objects::free_bytes(), charged);
+        assert_eq!(objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes), charged);
         assert_eq!(source.pointer().read(), 0x5a);
         assert_eq!(source.pointer().add((8 << 20) - 1).read(), 0xa5);
         MemoryRegion::retire_slot(&mut backup).unwrap();
         let mut source = Some(source);
         MemoryRegion::retire_slot(&mut source).unwrap();
-        assert_eq!(objects::free_bytes(), 32 << 20);
+        assert_eq!(objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes), 32 << 20);
     }
 }
 #[test]

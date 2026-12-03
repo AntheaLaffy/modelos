@@ -41,7 +41,7 @@ impl HostPool {
             }
         };
         if range.bytes != 0 {
-            unsafe { add_ram(range) }.unwrap();
+            unsafe { with_memory(|memory| memory.add_range(Tier::Ram, range)) }.unwrap();
         }
         pool
     }

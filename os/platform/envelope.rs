@@ -1,16 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The boot envelope: the TSC clock, the zero page, and the
-//! RAM pool the object ports allocate from. Serial names re-export os/log.
-//!
-//! These were C in the kernel source tree and are called from
-//! `platform::entry`. The C is out of the tree (quotes 292/293: the envelope
-//! is gone and is never restored), so each one is written here against the
-//! same facts: an 8250 at `0x3f8`, the TSC calibrated against the PIT once at
-//! boot, the zero page at the offsets Linux fixes, and RAM from the E820 map.
-//!
-//! The parts that install processor state - the GDT, IDT, APIC and the AP
-//! startup sequence - are `envelope::processor`; everything here is callable
-//! from the booting core once those have run.
+//! Calibrated TSC, retained E820 ranges and the loader's zero page.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -57,15 +46,9 @@ pub fn now_ns() -> u64 {
     { 0 }
 }
 
-/// The clock, in nanoseconds since boot, from the calibrated TSC.
-///
-/// `role_now_ns` in the C computed `t/hz*1e9 + (t%hz)*1e9/hz`, which is the
-/// same figure without overflowing on the multiply; both quotients are taken
-/// before any addition here too.
-///
+/// Nanoseconds from the calibrated TSC, or zero before calibration.
 /// # Safety
-/// Called on the owner core. Divides by `TSC_HZ`, so the core clock must be
-/// calibrated first (`calibrate_tsc`).
+/// Called on the owner core.
 pub unsafe fn role_now_ns() -> u64 {
     let hz = ticks_per_second();
     if hz == 0 {
@@ -107,65 +90,6 @@ pub(super) unsafe fn role_boot_params_store(page: *const u8) {
 pub(super) unsafe fn ram_ranges() -> &'static [Range] {
     let ranges = &*core::ptr::addr_of!(BOOT_RANGES);
     &ranges[..BOOT_ENTRIES]
-}
-
-/// Whether ANY usable E820 RAM overlaps a proposed whole MMIO leaf.
-/// # Safety
-/// Only after the boot's E820 snapshot, from the serialized owner core.
-pub unsafe fn ram_overlaps(range: crate::resources::Range) -> bool {
-    range.bytes != 0
-        && range.address.checked_add(range.bytes).is_none_or(|end| {
-            ram_ranges()
-                .iter()
-                .any(|r| range.address < r.address.saturating_add(r.bytes) && r.address < end)
-        })
-}
-
-/// The RAM the object pool owns: every usable E820 range below the direct
-/// map's limit, less the kernel's own image.
-///
-/// The kernel is excluded because its text, data and bss are live; handing
-/// them to an object would let a tensor overwrite the code running it. The
-/// image is `[_text, _end)`, which the linker script defines; their physical
-/// addresses come from `role_pa`, which subtracts the load address and adds
-/// the relocation delta.
-///
-/// # Safety
-/// After `role_boot_params_store`, and once: the pool refuses overlapping
-/// ranges, so a second call adds nothing that a first did not.
-pub unsafe fn role_memory_init() {
-    extern "C" {
-        static _text: u8;
-        static _end: u8;
-    }
-    let kernel_begin = physical(&_text as *const u8);
-    let kernel_end = physical(&_end as *const u8);
-    for range in ram_ranges().iter() {
-        // Start at 1 MiB: below it are real-mode structures and the AP
-        // trampoline the SIPI sequence copies to 0x8000.
-        let begin = range.address.max(0x10_0000);
-        let end = range.address + range.bytes;
-        if begin >= end {
-            continue;
-        }
-        // The two pieces either side of the kernel image, when it overlaps.
-        if begin < kernel_begin && end > begin {
-            let piece = crate::resources::Range {
-                address: begin,
-                bytes: kernel_begin.min(end) - begin,
-            };
-            let _ = crate::platform::objects::add_ram(piece);
-        }
-        if end > kernel_end {
-            let at = begin.max(kernel_end);
-            if at < end {
-                let _ = crate::platform::objects::add_ram(crate::resources::Range {
-                    address: at,
-                    bytes: end - at,
-                });
-            }
-        }
-    }
 }
 
 /// The physical address of a kernel virtual one: the load address is

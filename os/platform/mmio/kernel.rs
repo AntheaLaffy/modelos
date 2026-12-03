@@ -3,8 +3,8 @@
 //! ONE charged Object. Permanent table pins last for this kernel's lifetime.
 use super::{Backend, Cache, Mapping};
 use crate::{
-    memory::{Kind, Lease, ObjectId, Tier},
-    platform::{envelope, objects, processor},
+    memory::{CoherentRam, Kind, MemoryRegion},
+    platform::{envelope, processor},
     resources::{Error, Range, Result},
 };
 use core::{
@@ -19,35 +19,26 @@ extern "C" {
 #[repr(C)]
 struct Page {
     next: *mut Page,
-    id: ObjectId,
-    lease: Option<Lease>,
-    physical: u64,
+    allocation: Option<MemoryRegion<CoherentRam>>,
     gigabyte: u64,
 }
 // Intrusive records reside in the SAME table Objects, not a fixed PMD pool or
 // second heap. Only the owner core changes these permanent ownership lists.
-static mut LIVE: *mut Page = ptr::null_mut();
 static mut PREPARED: *mut Page = ptr::null_mut();
 struct Root;
-unsafe fn find(mut at: *mut Page, gb: u64, physical: Option<u64>) -> Option<*mut Page> {
-    while !at.is_null() {
-        let p = &*at;
-        if p.gigabyte == gb && physical.is_none_or(|pa| pa == p.physical) {
-            return Some(at);
-        }
-        at = p.next;
-    }
-    None
-}
 unsafe fn table(gb: u64) -> Result<*mut u64> {
     let entry = ptr::read_volatile(ptr::addr_of!(role_puds).cast::<u64>().add(gb as usize));
-    let page = if entry & 0x80 != 0 {
-        find(PREPARED, gb, None)
-    } else {
-        find(LIVE, gb, Some(entry & ADDRESS))
+    if entry & 0x80 == 0 {
+        return Ok((DIRECT + (entry & ADDRESS)) as *mut u64);
     }
-    .ok_or(Error::Missing)?;
-    Ok((DIRECT + (*page).physical) as *mut u64)
+    let mut page = PREPARED;
+    while !page.is_null() {
+        if (*page).gigabyte == gb {
+            return Ok((*page).allocation.as_ref().unwrap().pointer().cast());
+        }
+        page = (*page).next;
+    }
+    Err(Error::Missing)
 }
 unsafe impl Backend for Root {
     fn ready(&self) -> Result<()> {
@@ -65,38 +56,27 @@ unsafe impl Backend for Root {
         unsafe { Ok(ptr::read_volatile(table(gb)?.add(index))) }
     }
     fn ram_overlaps(&self, r: Range) -> bool {
-        unsafe { envelope::ram_overlaps(r) }
+        unsafe {
+            envelope::ram_ranges().iter().any(|ram| {
+                r.address < ram.address.saturating_add(ram.bytes) && ram.address < r.address + r.bytes
+            })
+        }
     }
     fn reserve(&mut self, gb: u64, previous: u64) -> Result<()> {
         unsafe {
-            if find(PREPARED, gb, None).is_some() {
-                return Err(Error::Busy);
-            }
             let bytes = 4096 + core::mem::size_of::<Page>() as u64;
-            let (id, pa, lease) = objects::with_memory(|m| {
-                let id = m.allocate(Kind::Program, Tier::Ram, bytes, 4096)?;
-                let o = m.get(id)?;
-                match m.pin(id) {
-                    Ok(lease) => Ok((id, o.location.address, lease)),
-                    Err(e) => {
-                        m.free(id)?;
-                        Err(e)
-                    }
-                }
-            })?;
-            let pmd = (DIRECT + pa) as *mut u64;
+            let allocation = MemoryRegion::allocate(Kind::Program, bytes, 4096)?;
+            let pmd = allocation.pointer().cast::<u64>();
             let flags = previous & !0x000f_ffff_c000_0000;
             for i in 0..512 {
                 ptr::write(pmd.add(i), gb * (1 << 30) + i as u64 * (2 << 20) | flags);
             }
-            let page = (DIRECT + pa + 4096) as *mut Page;
+            let page = pmd.add(512).cast::<Page>();
             ptr::write(
                 page,
                 Page {
                     next: PREPARED,
-                    id,
-                    lease: Some(lease),
-                    physical: pa,
+                    allocation: Some(allocation),
                     gigabyte: gb,
                 },
             );
@@ -109,13 +89,12 @@ unsafe impl Backend for Root {
             while !PREPARED.is_null() {
                 let page = PREPARED;
                 let next = (*page).next;
-                if let Some(lease) = (*page).lease.take() {
-                    if let Err((e, lease)) = objects::with_memory(|m| m.try_unpin(lease)) {
-                        (*page).lease = Some(lease);
-                        return Err(e);
-                    }
+                // End the borrow of the intrusive record before freeing its own allocation.
+                let allocation = (*page).allocation.take().unwrap();
+                if let Err((error, allocation)) = allocation.retire() {
+                    (*page).allocation = Some(allocation);
+                    return Err(error);
                 }
-                objects::object_free((*page).id)?;
                 PREPARED = next;
             }
             Ok(())
@@ -136,7 +115,7 @@ unsafe impl Backend for Root {
                 let target = ptr::addr_of_mut!(role_puds)
                     .cast::<u64>()
                     .add(page.gigabyte as usize);
-                ptr::write_volatile(target, page.physical | 3);
+                ptr::write_volatile(target, page.allocation.as_ref().unwrap().address() | 3);
                 at = page.next;
             }
             fence(Ordering::SeqCst);
@@ -145,12 +124,8 @@ unsafe impl Backend for Root {
     }
     fn retain(&mut self) {
         unsafe {
-            while !PREPARED.is_null() {
-                let page = PREPARED;
-                PREPARED = (*page).next;
-                (*page).next = LIVE;
-                LIVE = page;
-            }
+            // Published roots retain the allocations and intrusive pin records.
+            PREPARED = ptr::null_mut();
         }
     }
     fn flush(&mut self) -> Result<()> {

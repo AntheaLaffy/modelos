@@ -11,7 +11,7 @@
 //! the owner's poll; enabling MSI-X here would add a vector whose only job is
 //! to announce what the next poll finds anyway.
 //!
-//! DMA memory is an object from the one pool (`objects::ram_alloc`), and the
+//! DMA memory is an object from the one pool (`objects::with_memory`), and the
 //! device's own address is that object's physical address, which is what the
 //! direct map makes reachable at `DIRECT + address`.
 

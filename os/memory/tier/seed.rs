@@ -162,7 +162,7 @@ mod tests {
         let _pool = objects::HostPool::new(
             super::super::POOL_RESERVE as usize + slots as usize * 8192,
         );
-        let free = unsafe { objects::free_bytes() };
+        let free = unsafe { objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes) };
         let source = Source::new();
         let tier = &source.tier;
         unsafe {
@@ -177,7 +177,7 @@ mod tests {
         unsafe {
             tier.retire().unwrap();
         }
-        assert_eq!(unsafe { objects::free_bytes() }, free);
+        assert_eq!(unsafe { objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes) }, free);
     }
 
     struct Reads {

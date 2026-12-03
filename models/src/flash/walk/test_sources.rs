@@ -39,10 +39,10 @@ impl Filler {
         assert!(!pointer.is_null());
         let prior =
             objects::with_memory(|m| core::mem::replace(m, Memory::new(objects::NAMESPACE)));
-        objects::add_ram(Range {
+        objects::with_memory(|memory| memory.add_range(modelos_core::memory::Tier::Ram, Range {
             address: pointer as u64,
             bytes: allocation.size() as u64,
-        })
+        }))
         .unwrap();
         let grant = modelos_core::model::experts::ExpertRequirements::new(0, &modelos_core::memory::tier::Sizing {
             blobs: [stride as u32; modelos_core::memory::tier::MAX_LAYERS], layers, experts, minimum_slots: 16,
@@ -187,7 +187,7 @@ fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
     unsafe {
         *filler.ple_raw.get() = Some(MemoryRegion::allocate(modelos_core::memory::Kind::Tensor, (PLE_LANES * PLE_STRIDE) as u64, 512).unwrap());
         while objects::with_memory(|m| m.allocate(modelos_core::memory::Kind::Program, modelos_core::memory::Tier::Ram, 1, 1)).is_ok() {}
-        assert!(objects::free_bytes() > (PLE_LANES * PLE_STRIDE) as u64);
+        assert!(objects::with_memory(|memory| memory.stats(modelos_core::memory::Tier::Ram).free_bytes) > (PLE_LANES * PLE_STRIDE) as u64);
         filler.start_prompt_inputs(&rows, &mut out).unwrap();
         assert_eq!(filler.fills.poll_ple(), core::task::Poll::Pending);
         assert!(filler.serve_ple(&mut reader).unwrap());

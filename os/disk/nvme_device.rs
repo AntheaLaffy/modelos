@@ -17,7 +17,6 @@ use crate::disk::nvme::{self, Controller, ControllerRegisters, PrpLists, Queue};
 use crate::disk::{BlockQueue, DmaTransfer, NvmeBlockQueue};
 use crate::memory::{CoherentRam, MemoryRegion};
 use crate::pci;
-use crate::platform::boot::PAGE_BYTES;
 use crate::platform::mmio::{Mmio, Registers};
 use crate::resources;
 use crate::{memory::Location, step::Posted, Result};
@@ -302,7 +301,7 @@ impl Disk {
 
 /// The header page a boot reads first, so the stage can name the offset of the
 /// directory that follows it.
-pub const HEADER: usize = PAGE_BYTES;
+pub const HEADER: usize = 4096;
 
 // All reads use this controller queue through the disk Step adapter.
 impl BlockQueue for Disk {

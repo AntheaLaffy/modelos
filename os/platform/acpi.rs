@@ -5,16 +5,6 @@ use super::{entry::zero_page::DIRECT, envelope};
 use core::ptr;
 const LIMIT: u64 = 64 << 40;
 const MAX_TABLE: usize = 1 << 20;
-/// An immutable firmware table in the retained boot direct map.
-pub struct Table {
-    bytes: &'static [u8],
-}
-impl Table {
-    /// Whole validated SDT including its original 36-byte header.
-    pub fn bytes(&self) -> &[u8] {
-        self.bytes
-    }
-}
 fn checksum(b: &[u8]) -> bool {
     b.iter().fold(0u8, |a, b| a.wrapping_add(*b)) == 0
 }
@@ -33,14 +23,14 @@ unsafe fn physical(address: u64, bytes: usize) -> Option<&'static [u8]> {
         bytes,
     ))
 }
-unsafe fn table(address: u64) -> Option<Table> {
+unsafe fn table(address: u64) -> Option<&'static [u8]> {
     let head = physical(address, 36)?;
     let n = u32::from_le_bytes(head[4..8].try_into().unwrap()) as usize;
     if !(36..=MAX_TABLE).contains(&n) {
         return None;
     }
     let bytes = physical(address, n)?;
-    sdt(bytes).then_some(Table { bytes })
+    sdt(bytes).then_some(bytes)
 }
 fn root_pointer(b: &[u8]) -> Option<(u64, usize)> {
     if b.len() < 20 || &b[..8] != b"RSD PTR " || !checksum(&b[..20]) {
@@ -118,22 +108,14 @@ fn config_rsdp(array: &[u8]) -> Option<u64> {
     }
     fallback
 }
-/// The loader's EFI system table, when it published one.
-unsafe fn efi_system_table() -> Option<u64> {
+/// Read the RSDP address from the loader's EFI configuration table.
+unsafe fn efi_rsdp() -> Option<u64> {
     let page = envelope::boot_params();
-    if page.is_null() {
-        return None;
-    }
+    if page.is_null() { return None; }
     let low = ptr::read_unaligned(page.add(SYSTAB_LO).cast::<u32>()) as u64;
     let high = ptr::read_unaligned(page.add(SYSTAB_HI).cast::<u32>()) as u64;
     let table = low | (high << 32);
-    (table != 0 && table & 7 == 0).then_some(table)
-}
-/// The RSDP from the configuration table. A UEFI handoff leaves
-/// `boot_params.acpi_rsdp_addr` zero and puts the root table here instead,
-/// which is why the BIOS scan below finds nothing on such a guest.
-unsafe fn efi_rsdp() -> Option<u64> {
-    let table = efi_system_table()?;
+    if table == 0 || table & 7 != 0 { return None; }
     let head = physical(table, SYSTAB_HEAD)?;
     let entries = u64::from_le_bytes(head[SYSTAB_ENTRIES..SYSTAB_ENTRIES + 8].try_into().unwrap());
     if entries == 0 || entries > MAX_CONFIG {
@@ -149,7 +131,7 @@ unsafe fn efi_rsdp() -> Option<u64> {
 unsafe fn root() -> Option<(u64, usize)> {
     let page = envelope::boot_params();
     if !page.is_null() {
-        let address = ptr::read_unaligned(page.add(0x70).cast::<u64>());
+        let address = ptr::read_unaligned(page.add(super::entry::zero_page::RSDP).cast::<u64>());
         if let Some(r) = rsdp(address) {
             return Some(r);
         }
@@ -180,16 +162,16 @@ unsafe fn root() -> Option<(u64, usize)> {
 /// # Safety
 /// BSP after boot direct-map setup. Firmware table ranges are actually
 /// readable and remain immutable/live; no writer reclaims them during boot.
-pub unsafe fn find(signature: [u8; 4]) -> Option<Table> {
+pub unsafe fn find(signature: [u8; 4]) -> Option<&'static [u8]> {
     let (address, stride) = root()?;
     let root = table(address)?;
-    if &root.bytes[..4] != (if stride == 8 { b"XSDT" } else { b"RSDT" })
-        || (root.bytes.len() - 36) % stride != 0
+    if &root[..4] != (if stride == 8 { b"XSDT" } else { b"RSDT" })
+        || (root.len() - 36) % stride != 0
     {
         return None;
     }
     let mut found = None;
-    for entry in root.bytes[36..].chunks_exact(stride) {
+    for entry in root[36..].chunks_exact(stride) {
         let address = if stride == 8 {
             u64::from_le_bytes(entry.try_into().unwrap())
         } else {

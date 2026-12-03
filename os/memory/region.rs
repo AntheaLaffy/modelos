@@ -101,11 +101,11 @@ impl MemoryRegion<CoherentRam> {
     /// Original allocator owner core after direct-map setup. Do not expose
     /// bytes to readers until initialized, or retire while a device owns them.
     pub unsafe fn allocate(kind: Kind, bytes: u64, alignment: u64) -> Result<Self> {
-        let id = objects::ram_alloc(kind, bytes, alignment)?;
+        let id = objects::with_memory(|memory| memory.allocate(kind, crate::memory::Tier::Ram, bytes, alignment))?;
         match Self::from_object(id) {
             Ok(region) => Ok(region),
             Err(error) => {
-                objects::object_free(id)?;
+                objects::with_memory(|memory| memory.free(id))?;
                 Err(error)
             }
         }
@@ -186,7 +186,7 @@ impl MemoryRegion<CoherentRam> {
                 return Err((error, self));
             }
         }
-        objects::object_free(self.object.unwrap()).map_err(|error| (error, self))
+        objects::with_memory(|memory| memory.free(self.object.unwrap())).map_err(|error| (error, self))
     }
 
     /// Preserve the same owner in its slot if retirement is refused.

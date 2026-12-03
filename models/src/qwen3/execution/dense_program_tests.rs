@@ -68,7 +68,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let layout = crate::activation::preparation::preparation_layout(
         staging,4096,3,
         (step_bytes+7*(core::mem::size_of::<CopyOperands>()+core::mem::size_of::<CopySlot>())) as u64,9).unwrap();
-    modelos_core::platform::objects::act_for(1);
+    unsafe { modelos_core::platform::objects::with_memory(|memory| memory.act_for(1)) };
     let map = owner.map_in(Tier::Ram,0xf100000000,charged::capacity(layout));
     let alignment = charged::alignment(layout);
     let mut cpu = vec![0;map.bytes() as usize+alignment];

@@ -22,11 +22,6 @@ use core::{
 };
 type Result<T> = crate::Result<T>;
 
-/// A partition translation failure: an offset outside the partition.
-fn partition_error(_: crate::image::Error) -> crate::Error {
-    crate::Error::Invalid
-}
-
 /// All original owners survive partial construction or possible DMA failure.
 /// No destructor drops pins, frees memory, resets a controller or grants Ready.
 #[must_use = "Retain the same original source and imported Scope through all users"]
@@ -161,7 +156,7 @@ impl<S: BlockQueue> System<S> {
                 let partition = header.image(entries)?;
                 self.partition = Some(partition);
                 self.phase = 2;
-                self.read(partition.translate(0, block_bytes).map_err(partition_error)?, block_bytes)?;
+                self.read(partition.translate(0, block_bytes).map_err(|_| Error::Invalid)?, block_bytes)?;
             }
             2 => {
                 let partition = self.partition.unwrap();
@@ -173,7 +168,7 @@ impl<S: BlockQueue> System<S> {
                 }
                 self.header = Some(MemoryRegion::allocate(crate::memory::Kind::Program, retained, 4096)?);
                 self.phase = 3;
-                self.read(partition.translate(0, retained).map_err(partition_error)?, retained)?;
+                self.read(partition.translate(0, retained).map_err(|_| Error::Invalid)?, retained)?;
             }
             _ => {
                 self.prepare()?;
@@ -188,7 +183,7 @@ impl<S: BlockQueue> System<S> {
         let partition = self.partition.unwrap();
         let cpu = self.header.as_ref().unwrap().pointer();
         let n = BootCatalogue::header_bytes(
-            core::slice::from_raw_parts(cpu, 32), partition.range().bytes,
+            core::slice::from_raw_parts(cpu, 32), self.header.as_ref().unwrap().bytes(),
         )?;
         // Both aliases refer to the SAME original pinned allocation, retained
         // by System for boot lifetime. No public API exports this static slice.
@@ -196,19 +191,10 @@ impl<S: BlockQueue> System<S> {
             BootCatalogue::parse(core::slice::from_raw_parts(cpu, n), partition.range().bytes)
                 .map_err(crate::Error::from)?;
         let count = catalogue.ram_count().map_err(crate::Error::from)?;
-        let slots = count
-            .checked_mul(size_of::<Slot>())
-            .ok_or(crate::Error::Capacity)?;
-        let extent_at = slots
-            .checked_add(align_of::<SourceExtent>() - 1)
-            .ok_or(crate::Error::Capacity)?
+        // Parsed record counts are u32; their metadata fits the x86-64 address space.
+        let extent_at = (count * size_of::<Slot>() + align_of::<SourceExtent>() - 1)
             & !(align_of::<SourceExtent>() - 1);
-        let bytes = extent_at
-            .checked_add(size_of::<SourceExtent>())
-            .ok_or(crate::Error::Capacity)?;
-        if count == 0 || bytes > isize::MAX as usize {
-            return Err(crate::Error::Capacity);
-        }
+        let bytes = extent_at + size_of::<SourceExtent>();
         self.metadata = Some(
             MemoryRegion::allocate(
                 crate::memory::Kind::Program,
@@ -237,10 +223,6 @@ impl<S: BlockQueue> System<S> {
     /// Parsed catalogue is metadata only, never loaded bootstrap/model bytes.
     pub fn catalogue(&self) -> &BootCatalogue<'_> {
         self.scope.as_ref().unwrap().catalogue()
-    }
-    /// Actual original system Image partition; no model geometry is inferred.
-    pub fn partition(&self) -> Option<Partition> {
-        self.partition
     }
 }
 /// Split borrows of the SAME original owners for one initialization Step.

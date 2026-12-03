@@ -153,8 +153,8 @@ fn failed_reads_retain_the_step_and_original_dma_owners() {
             assert_eq!(wire.borrow().active.is_some(), failure != 2);
             assert_eq!(system.source.as_ref().unwrap().in_flight(), failure != 2);
             assert_eq!(system.step.as_ref().unwrap().step.is_drained(), failure == 2);
-            assert!(objects::object_free(destination).is_err());
-            assert!(objects::object_free(source).is_err());
+            assert!(objects::with_memory(|memory| memory.free(destination)).is_err());
+            assert!(objects::with_memory(|memory| memory.free(source)).is_err());
             assert_eq!(system.poll(5_000_000_001), Err(Error::Engine));
             assert!(system.scope.is_none());
             assert_eq!(wire.borrow().reads.len(), 1);

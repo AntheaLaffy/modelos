@@ -27,10 +27,10 @@ mod image_stage {
     fn provision_ram() {
         let bytes = std::boxed::Box::leak(vec![0u64; (16 << 20) / 8].into_boxed_slice());
         unsafe {
-            crate::platform::objects::add_ram(crate::memory::Range {
+            crate::platform::objects::with_memory(|memory| memory.add_range(crate::memory::Tier::Ram, crate::memory::Range {
                 address: bytes.as_mut_ptr() as u64,
                 bytes: (bytes.len() * 8) as u64,
-            })
+            }))
             .unwrap();
         }
     }
@@ -183,7 +183,7 @@ mod image_stage {
     /// call; `create_image` keeps nothing past it.
     unsafe fn create_image_from(
         source: &mut OneImage,
-        page: &mut [u8; super::super::PAGE_BYTES],
+        page: &mut [u8; crate::disk::nvme_device::HEADER],
         directory: &mut [u8],
     ) -> crate::Result<(u64, [u8; 256])> {
         let disk_bytes = source.capacity();
@@ -258,7 +258,7 @@ mod image_stage {
             disk,
             reads: Vec::new(),
         };
-        let mut header = [0u8; super::super::PAGE_BYTES];
+        let mut header = [0u8; crate::disk::nvme_device::HEADER];
         let mut body = vec![0u8; 8192];
         unsafe {
             let (id, name) = create_image_from(&mut source, &mut header, &mut body)

@@ -31,7 +31,7 @@ pub unsafe fn destroy(id: u64) -> Result<()> {
     let next = (*p).next;
     let owner = (*p).owner;
     // A rejected free keeps the entry reachable, including its reset.
-    crate::platform::objects::object_free(owner).map_err(|_| Error::Engine)?;
+    crate::platform::objects::with_memory(|memory| memory.free(owner)).map_err(|_| Error::Engine)?;
     if previous.is_null() {
         addr_of_mut!(HEAD).write(next);
     } else {
@@ -64,10 +64,10 @@ fn provision() {
         // A host test's base is zero, so a host pointer IS a physical
         // address and the pool hands back the allocation it was given.
         ranges.push(pointer as usize);
-        crate::platform::objects::add_ram(Range {
+        crate::platform::objects::with_memory(|memory| memory.add_range(crate::memory::Tier::Ram, Range {
             address: pointer,
             bytes: RAM_BYTES as u64,
-        })
+        }))
         .unwrap();
     }
 }
@@ -226,7 +226,7 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
         let mut queue = Queue::new();
         queue.publish(7, 17, b"runtime-image").unwrap();
         queue.publish(3, 18, b"other-image").unwrap();
-        let before = crate::platform::objects::free_bytes();
+        let before = crate::platform::objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes);
         assert_eq!(queue.load(Select::Key(99)), Err(Error::Invalid));
         assert_eq!(
             queue.copy_configured(
@@ -236,7 +236,7 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
             ),
             Err(Error::Invalid)
         );
-        assert_eq!(crate::platform::objects::free_bytes(), before);
+        assert_eq!(crate::platform::objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes), before);
         for copy in [false, true] {
             // No registry Instance holds this published Image at entry.
             assert!(next(0).unwrap().is_none());
@@ -318,13 +318,13 @@ fn workspace_charge_survives_a_refused_free() {
         let image = image();
         let expected = InstanceWorkspaceLayout::for_image(&image).unwrap();
         assert_eq!(expected.slots, 257);
-        let before = crate::platform::objects::free_bytes();
+        let before = crate::platform::objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes);
         let storage = workspace(p, &image).unwrap();
         assert_eq!((*p).workspace_bytes, expected.bytes as u64);
         // The pool charged exactly the layout and nothing else: the entry is the
         // only object this call created, and the charge is its own bytes.
         assert_eq!(
-            crate::platform::objects::free_bytes() + expected.bytes as u64,
+            crate::platform::objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes) + expected.bytes as u64,
             before
         );
         drop(storage);
@@ -336,8 +336,8 @@ fn workspace_charge_survives_a_refused_free() {
         free_workspace(p).unwrap();
         // The original pool refuses an object larger than what is left
         // and charges nothing.
-        let left = crate::platform::objects::free_bytes();
-        assert!(crate::platform::objects::ram_alloc(crate::memory::Kind::Program, left + 4096, 8).is_err());
+        let left = crate::platform::objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes);
+        assert!(crate::platform::objects::with_memory(|memory| memory.allocate(crate::memory::Kind::Program, crate::memory::Tier::Ram, left + 4096, 8)).is_err());
         assert_eq!((*p).workspace_bytes, 0);
         // Actual prepare/destroy: a live Instance's Entry is released whole.
         let img = self::image();
@@ -762,7 +762,7 @@ fn a_failed_serving_pass_returns_allocations_to_the_system_owner() {
         (*p).ready = false;
         (*p).failed = MaybeUninit::new(Gpu::new());
         assert!(matches!(crate::engine::pass_once(&mut live, 100), Err((Error::Engine, _))));
-        let previous = crate::platform::objects::act_for(0);
+        let previous = unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(0)) };
         // Clean up the same Instance before checking the observed attribution.
         knobs.fail_prepare.set(None);
         crate::engine::pass_once(&mut live, 101).unwrap();

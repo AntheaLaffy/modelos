@@ -156,7 +156,7 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
     if room == 0 { return Err(Error::Capacity); }
     let host = (driver.coherent)(room);
     if host == 0 { return Err(Error::Capacity); }
-    objects::add_ram(Range { address: host, bytes: room })?;
+    objects::with_memory(|memory| memory.add_range(modelos_core::memory::Tier::Ram, Range { address: host, bytes: room }))?;
     let extent_bytes = MemoryRegion::<CoherentRam>::allocate(Kind::Tensor, extents.len() as u64 * core::mem::size_of::<modelos_core::resources::SourceExtent>() as u64, 8)?;
     let table = core::slice::from_raw_parts_mut(extent_bytes.pointer().cast(), extents.len());
     table.copy_from_slice(&extents);

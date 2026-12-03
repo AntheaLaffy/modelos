@@ -109,7 +109,7 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     if let Some(head) = next {
         let need = images.retained_activations.as_ref().unwrap().parked()
             .find(|r| r.instance == head.instance).unwrap().wake_ram;
-        let free = crate::platform::objects::free_bytes();
+        let free = crate::platform::objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes);
         if need > free {
             use crate::engine::policy::budget::{admit_ram, RamAdmission};
             let admission = admit_ram(need, free, || images.retained_activations.as_mut().unwrap().request_room(crate::memory::Tier::Ram, head.instance));
@@ -121,7 +121,7 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
                     fail_placement(head.instance, error);
                 }
             }
-            let free = crate::platform::objects::free_bytes();
+            let free = crate::platform::objects::with_memory(|memory| memory.stats(crate::memory::Tier::Ram).free_bytes);
             let retained = images.retained_activations.as_ref().unwrap();
             next = retained.wake_next_within(retained.parked().filter_map(|r| {
                 (r.instance != head.instance && r.wake_ram <= free

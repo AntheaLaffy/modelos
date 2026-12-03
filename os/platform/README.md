@@ -3,19 +3,21 @@
 ## What it does
 
 CPU boot glue, firmware discovery, processor startup, serial output, clock,
-RAM-object access, TLS and the shared CPU MMIO service. `boot_stages` is the
-boot itself: one ordered list of stages the owner loop polls, each owning one
-owner (the disk, the System over it, the Image on it) for its whole life. Device implementations
+RAM-object access, TLS and the shared CPU MMIO service. Startup and serving
+advance through the existing engine owner loop; each stage retains its disk,
+System or Image owners for their whole lifetime. Device implementations
 live in `os/disk`, `os/gpu`, `os/nic` and `os/pci`; no device compatibility entry
 remains in this module.
 
 ## Public interface
 
 `entry::start_kernel` is the assembly handoff. It initializes the CPU envelope
-and runs the existing engine boot and serving owners. `boot::Boot` records
-stage state; `system::System::poll` advances metadata reads through the same
+and runs the existing engine boot and serving owners. The activation owner
+keeps its serving and failure flags directly; `system::System::poll` advances metadata reads through the same
 DiskDevice and Step completion path as payload initialization.
-`objects::ram_alloc` takes the shared `Kind` directly and returns allocation failures.
+`objects::with_memory` borrows the one ObjectMemory table for allocation,
+release, RAM admission, accounting and Instance ownership. `ram_cpu_address`
+returns the current RAM Object's CPU alias; physical addresses stay in its metadata.
 The other platform ports supply serial/clock, core rendezvous, RAM Objects,
 firmware tables and MMIO mappings to those owners. `acpi::nvme_bar` parses the
 platform's installed `NVDM` requester-domain handoff for the original NVMe
@@ -30,10 +32,6 @@ and spurious entries count actual external interrupt deliveries on all cores.
 `execution_counts` observes acknowledged online permanent contexts, including
 parked APs; it is not a scheduler-thread count or the configured vCPU count.
 Host builds return missing hardware observations.
-
-`objects::RamBuffer::into_lease` consumes the old CPU owner without freeing its
-Object. `from_lease` recovers a refused RAM transfer using that same pin; it
-neither allocates nor pins twice. Old mappings and users must fence first.
 
 The System disk is `disk::nvme_device::Disk`, created by its asynchronous
 `begin`/`Startup::poll` mechanism. System retains the namespace pin, Move cell
@@ -53,8 +51,7 @@ current Object's direct-map alias through the existing RAM access port.
 
 ## Testing
 
-Run the `platform::` library subset through `os/Cargo.toml`, using the canonical
-`/workspaces/core/mtp-build/cargo` target. These CPU cases simulate privileged
+Run the `platform::` library subset through `os/Cargo.toml`, using the Workspace's queued `cargo` command. These CPU cases simulate privileged
 operations. `./modelos build` checks the assembly/runtime link; the unified
 `./modelos test boot` modes provide actual serial, HTTP and device evidence.
 Guest starts, HTTP responses, whole-job success and model inference are counted

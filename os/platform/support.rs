@@ -26,9 +26,7 @@ type S = *const c_char;
 type M = *mut c_char;
 // The role has no file descriptors, filesystem, or separate mappings.
 #[no_mangle] pub extern "C" fn read(_: c_int, _: V, _: c_ulong) -> c_long { 0 }
-#[no_mangle] pub extern "C" fn open(_: S, _: c_int) -> c_int { -1 }
 #[no_mangle] pub extern "C" fn close(_: c_int) -> c_int { -1 }
-#[no_mangle] pub extern "C" fn poll(_: V, _: c_ulong, _: c_int) -> c_int { 0 }
 #[no_mangle] pub extern "C" fn munmap(_: V, _: usize) -> c_int { -1 }
 #[no_mangle] pub extern "C" fn open64(_: S, _: c_int) -> c_int { -1 }
 #[no_mangle] pub extern "C" fn lseek64(_: c_int, _: i64, _: c_int) -> i64 { -1 }
@@ -52,11 +50,7 @@ type M = *mut c_char;
 #[no_mangle] pub extern "C" fn _Unwind_GetLanguageSpecificData(_: V) -> V { ptr::null_mut() }
 #[no_mangle] pub extern "C" fn _Unwind_SetIP(_: V, _: usize) {}
 #[no_mangle] pub extern "C" fn _Unwind_SetGR(_: V, _: c_int, _: usize) {}
-#[no_mangle] pub extern "C" fn _Unwind_GetGR(_: V, _: c_int) -> usize { 0 }
-#[no_mangle] pub extern "C" fn _Unwind_RaiseException(_: V) -> c_int { 5 }
-#[no_mangle] pub extern "C" fn rust_eh_personality() {}
 #[no_mangle] pub extern "C" fn _Unwind_GetRegionStart(_: V) -> usize { 0 }
-#[no_mangle] pub extern "C" fn _Unwind_FindEnclosingFunction(_: V) -> V { ptr::null_mut() }
 #[no_mangle] pub extern "C" fn _Unwind_GetDataRelBase(_: V) -> usize { 0 }
 #[no_mangle] pub extern "C" fn _Unwind_GetTextRelBase(_: V) -> usize { 0 }
 #[no_mangle] pub extern "C" fn getenv(_: S) -> M { ptr::null_mut() }
@@ -271,35 +265,9 @@ pub unsafe extern "C" fn pthread_self() -> c_ulong {
     1
 }
 
-/// `pthread_setspecific`: one thread's value per key.
-///
-/// The role runs one thread, so a single slot is the whole table.
-///
-/// # Safety
-/// `value` is the caller's; it outlives the call as `std` states.
+// std names the setter but never retrieves a pthread key in this static image.
 #[no_mangle]
-pub unsafe extern "C" fn pthread_setspecific(key: u32, value: *const c_void) -> c_int {
-    if key == 1 {
-        SPECIFIC = value as usize;
-    }
-    0
-}
-
-/// The one thread's thread-specific value.
-static mut SPECIFIC: usize = 0;
-
-/// `pthread_getspecific`: the value the one thread stored.
-///
-/// # Safety
-/// No obligation: the call reads the role's own word.
-#[no_mangle]
-pub unsafe extern "C" fn pthread_getspecific(key: u32) -> V {
-    if key == 1 {
-        SPECIFIC as V
-    } else {
-        ptr::null_mut()
-    }
-}
+pub extern "C" fn pthread_setspecific(_: u32, _: *const c_void) -> c_int { 0 }
 
 /// `sched_getaffinity`: one core, and its number is the running one.
 ///
@@ -326,13 +294,6 @@ pub unsafe extern "C" fn _Unwind_GetIPInfo(_context: V, before: *mut c_int) -> u
         unsafe { before.write(0) };
     }
     0
-}
-
-/// # Safety
-/// `context` is unread.
-#[no_mangle]
-pub unsafe extern "C" fn _Unwind_Resume(_exception: V) -> ! {
-    abort()
 }
 
 /// One entry of the dynamic TLS index `__tls_get_addr` takes.

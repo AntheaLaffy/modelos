@@ -4,7 +4,8 @@
 
 `System::open` begins GPT and MOSGPU01 catalogue reads from the retained
 system namespace; `System::poll` advances their DiskDevice/StepTicket once
-per existing startup owner pass and admits metadata after the same Step fence. Array/header/Slot/extent storage is charged and pinned by
+per existing startup owner pass and admits metadata after the same Step fence.
+The reread catalogue length must fit its retained header allocation before parsing. Array/header/Slot/extent storage is charged and pinned by
 the same global ObjectMemory; original boot RAM uses original Scope pins.
 Failures retain the same partial disk, metadata, Step and imported owners.
 

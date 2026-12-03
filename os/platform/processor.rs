@@ -107,10 +107,6 @@ static mut FAULT_STACKS: [[u8; FAULT_STACK]; MAX_CPUS] = [[0; FAULT_STACK]; MAX_
 static mut AP_STACKS: [[u8; AP_STACK]; MAX_CPUS] = [[0; AP_STACK]; MAX_CPUS];
 /// One table for the machine: every core loads the same IDT.
 static mut IDT: [Gate; 256] = [GATE_EMPTY; 256];
-/// Advance of the TSC deadline timer, in the C's own units: it configured
-/// the timer once and left it armed for the role's wakes.
-static mut DEADLINE_TIMER: bool = false;
-
 /// The cores that have answered. One until an AP does.
 pub static CPUS: AtomicU32 = AtomicU32::new(1);
 // Count the two installed external-interrupt entries, including spurious
@@ -220,11 +216,6 @@ pub unsafe fn role_core_init(slot: u32) {
     let slot = slot as usize;
     if slot >= MAX_CPUS {
         return;
-    }
-    if slot == 0 {
-        // The deadline timer is a CPU feature, not a device fact.
-        let leaf = core::arch::x86_64::__cpuid_count(1, 0);
-        DEADLINE_TIMER = leaf.ecx & (1 << 24) != 0;
     }
     let gdt = &mut GDT[slot];
     // Null: the CPU requires it.
@@ -336,7 +327,7 @@ pub unsafe fn role_core_init(slot: u32) {
 /// Once, on the boot core, after `role_core_init(0)`.
 pub unsafe fn role_start_aps() {
     calibrate_tsc();
-    let madt = match super::acpi::find(*b"APIC").filter(|table| table.bytes().len() >= 44) {
+    let madt = match super::acpi::find(*b"APIC").filter(|table| table.len() >= 44) {
         Some(madt) => madt,
         None => {
             envelope::write_str(c"ROLE_NO_MADT\\n".as_ptr().cast());
@@ -352,11 +343,11 @@ pub unsafe fn role_start_aps() {
     // Slot zero belongs to the actual boot core, whose APIC ID need not be zero.
     APIC_IDS[0] = bsp;
     let mut at = 44usize;
-    while at + 2 <= madt.bytes().len() {
-        let entry = madt.bytes().as_ptr().add(at);
+    while at + 2 <= madt.len() {
+        let entry = madt.as_ptr().add(at);
         let kind = core::ptr::read_volatile(entry);
         let length = core::ptr::read_volatile(entry.add(1)) as usize;
-        if length < 2 || at + length > madt.bytes().len() {
+        if length < 2 || at + length > madt.len() {
             break;
         }
         let flags = core::ptr::read_unaligned(entry.add(4) as *const u32);
@@ -488,12 +479,6 @@ pub unsafe extern "C" fn role_ap_entry(slot: u32) -> ! {
 // The fence's own generation word: an AP acknowledges the generation it saw.
 static CACHE_TLB: crate::platform::mmio::fence::Rendezvous<MAX_CPUS> =
     crate::platform::mmio::fence::Rendezvous::new();
-/// Every online core acknowledged its actual cache/TLB work for this generation.
-/// # Safety
-/// BSP/owner only after topology startup; not a model/device completion.
-pub unsafe fn cache_tlb_ready() -> bool {
-    CACHE_TLB.ready(CPUS.load(Ordering::Acquire) as usize)
-}
 unsafe fn local_cache_tlb() {
     core::sync::atomic::fence(Ordering::SeqCst);
     // Flush global as well as ordinary translations, as Linux __flush_tlb_all.
@@ -565,7 +550,7 @@ pub unsafe fn cache_tlb_fence() -> crate::resources::Result<()> {
         apic_write(LAPIC_ICR_HIGH, (APIC_IDS[i] as u32) << 24);
         apic_write(LAPIC_ICR_LOW, 0xf1);
     }
-    while !cache_tlb_ready() {
+    while !CACHE_TLB.ready(count) {
         if envelope::tsc() >= deadline {
             return Err(Error::Uncertain);
         }

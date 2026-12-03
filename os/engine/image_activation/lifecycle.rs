@@ -779,7 +779,7 @@ impl Retained {
             if self.slots[i].suspended.is_some() { continue; }
             let exclude = (*self.slots.as_ptr().add(i)).instance;
             // What this owner's stages allocate is its Instance's (the ledger).
-            let previous = crate::platform::objects::act_for(exclude);
+            let previous = unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(exclude)) };
             let (waiting_save, growth_wait) = {
                 let owner = &mut *self.slots.as_mut_ptr().add(i);
                 let before = placement(owner);
@@ -803,7 +803,7 @@ impl Retained {
                     && matches!(owner.down, None | Some(Down::Draining));
                 (owner.park_needs_ram(), growth_wait)
             };
-            crate::platform::objects::act_for(previous);
+            unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(previous)) };
             // Saving retained state has the same real RAM admission as a
             // Body. Keep this Image's original state/channel while an OTHER
             // Image yields RAM; a still-activating neighbour may become that
@@ -994,7 +994,7 @@ impl Retained {
                 if !resources.access_channel(binding) {
                     continue;
                 }
-                let previous = crate::platform::objects::act_for(owner.instance);
+                let previous = unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(owner.instance)) };
                 let served = match owner.acceptance.as_mut() {
                     Some(acceptance) => acceptance.serve_fault(space, *fault),
                     None => Ok(crate::gpu::page_tables::demand::Served::Outside),
@@ -1002,7 +1002,7 @@ impl Retained {
                     crate::gpu::page_tables::demand::Served::Outside => resources.serve_fault(space, *fault),
                     served => Ok(served),
                 });
-                crate::platform::objects::act_for(previous);
+                unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(previous)) };
                 match served {
                     Ok(crate::gpu::page_tables::demand::Served::Mapped) => { placed = true; crate::log::note(
                         b"ROLE_GPU_FAULT placed instance=",

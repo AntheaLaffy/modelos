@@ -137,9 +137,9 @@ impl Copies {
             self.block_request = None;
             return Ok(false);
         };
-        let previous = crate::platform::objects::act_for(id);
+        let previous = unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(id)) };
         let result = crate::gpu::device::kv_move::BlockMove::begin(id, mapping, tier, self.pool());
-        crate::platform::objects::act_for(previous);
+        unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(previous)) };
         self.block_request = None;
         match result {
             Ok(Some(block)) => { self.block = Some(block); self.block_at = now; Ok(true) }

@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: MIT
-//! The three allocator ports the registry calls, over one object table.
+//! The platform owner's canonical ObjectMemory table and RAM CPU alias.
 //!
-//! `os/memory` already owns the table: `ObjectMemory` holds every object's id,
-//! kind, bytes and address, and the range allocator behind it. The C envelope
-//! used to keep a second one; these are the same table reached through the
-//! three names the registry declares, so an object has exactly one owner.
-//!
-//! RAM addresses are physical, as `os/memory` documents. The registry keeps the
-//! returned address as-is and maps it with the direct map itself, so no
-//! virtual translation happens here.
+//! Every caller borrows the same single-owner allocator through `with_memory`.
+//! RAM metadata keeps physical addresses; CPU access adds the direct-map base.
 
-use crate::memory::{Kind, ObjectId, ObjectMemory, Tier};
+use crate::memory::{ObjectId, ObjectMemory, Tier};
 use crate::resources::Range;
 
 /// Sixteen physical pages of boot Object records. The kernel's static image
@@ -58,77 +52,17 @@ pub unsafe fn with_memory<T>(run: impl FnOnce(&mut ObjectMemory<OBJECTS, RANGES>
     run(&mut *core::ptr::addr_of_mut!(MEMORY))
 }
 
-/// Act for Instance `owner`: Objects allocated from here on belong to it
-/// in the ledger (`ObjectMemory::act_for`). Returns the Instance acted for
-/// before, for the caller to restore.
-pub fn act_for(owner: u64) -> u64 {
-    // SAFETY: the one owner core between its other table borrows.
-    unsafe { with_memory(|memory| memory.act_for(owner)) }
-}
-
-/// Add one usable RAM range, the kernel's own image excluded by the caller.
-/// Called by the boot's memory stage before any object exists.
-///
+/// The current RAM Object's direct-map alias, valid until the Object moves or is freed.
 /// # Safety
-/// One owner core, and only while no object is live in that region.
-pub unsafe fn add_ram(range: Range) -> crate::resources::Result<()> {
-    with_memory(|memory| memory.add_range(Tier::Ram, range))
-}
-
-/// Bytes still free in the RAM pool, for the boot log.
-///
-/// # Safety
-/// Same single-owner rule as the ports.
-pub unsafe fn free_bytes() -> u64 {
-    with_memory(|memory| memory.stats(Tier::Ram).free_bytes)
-}
-
-/// A RAM object of `bytes` at `alignment`.
-///
-/// The caller supplies the Object's classification directly.
-///
-/// # Safety
-/// One owner core.
-pub unsafe fn ram_alloc(
-    kind: Kind,
-    bytes: u64,
-    alignment: u64,
-) -> crate::resources::Result<ObjectId> {
-    with_memory(|memory| memory.allocate(kind, Tier::Ram, bytes, alignment))
-}
-
-/// The object's RAM address, when it is in RAM and at least `need` bytes
-/// long. VRAM and disk objects answer null, because a CPU dereference of
-/// either is a different mapping.
-///
-/// # Safety
-/// Same single-owner rule; the address is valid until `free`.
-pub unsafe fn ram_address(id: ObjectId, need: u64) -> *mut u8 {
-    if need == 0 {
-        return core::ptr::null_mut();
-    }
+/// One owner core after direct-map setup, with exclusive CPU access to the Object.
+pub unsafe fn ram_cpu_address(id: ObjectId, need: u64) -> *mut u8 {
     match with_memory(|memory| memory.get(id)) {
-        Ok(object) if object.location.tier == Tier::Ram && object.bytes >= need => {
-            object.location.address as *mut u8
+        Ok(object) if need != 0 && object.location.address != 0 && object.location.tier == Tier::Ram && object.bytes >= need => {
+            map_base().checked_add(object.location.address)
+                .map_or(core::ptr::null_mut(), |address| address as *mut u8)
         }
         _ => core::ptr::null_mut(),
     }
-}
-
-/// Current RAM Object's actual CPU direct-map alias, after the same identity,
-/// tier and extent validation as ram_address. The physical getter remains
-/// physical for DMA/debugger callers; the two address domains are distinct.
-/// # Safety
-/// One owner core after the real kernel direct map is installed. The Object
-/// must remain allocated and its CPU access exclusive through every reader.
-pub unsafe fn ram_cpu_address(id: ObjectId, need: u64) -> *mut u8 {
-    let physical = ram_address(id, need) as u64;
-    if physical == 0 {
-        return core::ptr::null_mut();
-    }
-    map_base()
-        .checked_add(physical)
-        .map_or(core::ptr::null_mut(), |address| address as *mut u8)
 }
 
 /// The base the CPU alias adds to a physical address. In the guest it is the
@@ -141,14 +75,6 @@ pub(crate) const fn map_base() -> u64 {
 #[cfg(any(not(feature = "kernel"), not(target_os = "none"), test))]
 pub(crate) const fn map_base() -> u64 {
     0
-}
-
-/// Release one object's extent.
-///
-/// # Safety
-/// Same single-owner rule; nothing may still map or reference the object.
-pub unsafe fn object_free(id: ObjectId) -> crate::resources::Result<()> {
-    with_memory(|memory| memory.free(id))
 }
 
 #[cfg(any(test, not(target_os = "none")))]

@@ -388,7 +388,7 @@ mod tests {
         let mut ram = [const { None }; PREPARE_BACKINGS];
         assert!(unsafe { alias::<u32>(region(0, 0, 0), &mut ram) }.unwrap().is_empty());
         let (_pool, mut owner) = with_ram(4096);
-        objects::act_for(1);
+        unsafe { objects::with_memory(|memory| memory.act_for(1)) };
         owner.requirements = PrepareRequirements::from_layout(crate::model::PreparationLayout {
             template_descriptors: core::alloc::Layout::array::<u8>(3).unwrap(),
             template_push: core::alloc::Layout::array::<u32>(3).unwrap(),

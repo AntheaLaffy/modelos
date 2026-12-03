@@ -1,15 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The two symbols the entry assembly calls: `start_kernel` and `role_fault`.
-//!
-//! `head.S` sets the boot stack and jumps here with the physical address of
-//! the zero page in `%rdi`; an exception lands in `role_fault_stubs`, which
-//! pushes the frame and calls `role_fault` with `%rsp`. Both are `noreturn`:
-//! this profile has no task, no initcall and no scheduler to return to, so the
-//! boot ends inside `role_service`, the owner loop.
-//!
-//! Everything this module writes is a sequence of calls into the kernel
-//! envelope (`role_core_init`, `role_start_aps`, `role_puts`, `role_hex`).
-//! The envelope, machine resource owners and order are Rust's.
+//! Boot assembly handoff, RAM admission and the serving owner loop.
 
 /// The zero page, at the offsets Linux fixes for it. Only the E820 map and the
 /// ACPI pointer are read here.
@@ -54,147 +44,153 @@ pub(super) unsafe fn read_e820(zero_page: *const u8, out: &mut [Range; zero_page
     kept
 }
 
-/// The two symbols the boot path enters: the kernel entry the boot protocol
-/// jumps to, and the fault handler every exception vector points at. Named
-/// rather than globbed, so a helper added inside the module is not silently
-/// part of the platform's surface.
-pub use kernel_entry::{role_fault, start_kernel};
+/// The first frame `role_fault_stubs` pushes: `vector/error`, then `rip`,
+/// then `cr2` is read from the register rather than the frame.
+const FRAME_VECTOR: usize = 0;
+const FRAME_RIP: usize = 2;
 
-mod kernel_entry {
-    use super::zero_page;
+use crate::log::puts;
+use crate::platform::{envelope, processor};
 
-    use crate::platform::{envelope, processor};
+/// The owner loop's entry. `physical_boot_params` arrives in `%rdi` from
+/// `head.S`; the direct map makes it readable at `DIRECT + physical`.
+///
+/// # Safety
+/// Called once, on the booting core, before any other Rust code runs.
+pub unsafe fn start_kernel(
+    physical_boot_params: u64,
+    models: &'static dyn crate::model::activation::Factory,
+) -> ! {
+    core::arch::asm!("cli", options(nomem, nostack, preserves_flags));
+    let zero_page = (zero_page::DIRECT + physical_boot_params) as *const u8;
+    envelope::role_boot_params_store(zero_page);
+    // Core 0 first: it installs the GDT, IDT and its own stack, so every
+    // later call is safe to make.
+    processor::role_core_init(0);
+    crate::log::note(b"ROLE_BOOT rust entry; boot envelope; no rest_init", &[]);
 
-    // The whole envelope is Rust: `platform::envelope` has the serial line,
-    // the clock, the zero page and the RAM pool; `platform::processor` has the
-    // GDT, IDT, APIC and the AP startup sequence. The C that owned them is out
-    // of the tree (quotes 292/293) and is never restored.
+    let ram: u64 = envelope::ram_ranges().iter().map(|range| range.bytes).sum();
+    crate::log::note(b"ROLE_RAM bytes=", &[(b"", ram as u64)]);
 
-    /// The first frame `role_fault_stubs` pushes: `vector/error`, then `rip`,
-    /// then `cr2` is read from the register rather than the frame.
-    const FRAME_VECTOR: usize = 0;
-    const FRAME_RIP: usize = 2;
-
-    use crate::log::puts;
-
-    /// The owner loop's entry. `physical_boot_params` arrives in `%rdi` from
-    /// `head.S`; the direct map makes it readable at `DIRECT + physical`.
-    ///
-    /// # Safety
-    /// Called once, on the booting core, before any other Rust code runs.
-    pub unsafe fn start_kernel(
-        physical_boot_params: u64,
-        models: &'static dyn crate::model::activation::Factory,
-    ) -> ! {
-        core::arch::asm!("cli", options(nomem, nostack, preserves_flags));
-        let zero_page = (zero_page::DIRECT + physical_boot_params) as *const u8;
-        envelope::role_boot_params_store(zero_page);
-        // Core 0 first: it installs the GDT, IDT and its own stack, so every
-        // later call is safe to make.
-        processor::role_core_init(0);
-        crate::log::note(b"ROLE_BOOT rust entry; boot envelope; no rest_init", &[]);
-
-        let ram: u64 = envelope::ram_ranges().iter().map(|range| range.bytes).sum();
-        crate::log::note(b"ROLE_RAM bytes=", &[(b"", ram as u64)]);
-
-        processor::role_start_aps();
-        crate::log::note(b"ROLE_READY cores started", &[]);
-        owner_loop(models)
+    processor::role_start_aps();
+    crate::log::note(b"ROLE_READY cores started", &[]);
+    // Admit usable E820 RAM outside the live kernel image.
+    extern "C" {
+        static _text: u8;
+        static _end: u8;
     }
-
-    /// The owner loop `head.S` boots into. It replaces the C `role_service`.
-    ///
-    /// The envelope C that used to own this function is gone from the kernel
-    /// tree (`gpu-service.c` includes a `gpu/service.c` that does not exist),
-    /// so the loop starts from what Rust can do alone: bring memory up, then
-    /// run the owner's pass until it has nothing left to poll. Each stage is
-    /// reported through `platform::boot`, under the names the C log used.
-    unsafe fn owner_loop(models: &'static dyn crate::model::activation::Factory) -> ! {
-        envelope::role_memory_init();
-        // The catalogue/Scope must not move after `parts` borrows it, so the
-        // System lives in this frame and `Owner` only ever names it. The
-        // driver never writes it again after the handoff.
-        let mut system = core::pin::pin!(core::mem::MaybeUninit::<
-            crate::platform::system::System,
-        >::uninit());
-        // Reuse the existing heap's original initial-region policy before
-        // Rust IO tables make the first allocation. Its RAM fallback remains
-        // the original ObjectMemory resource admission.
-        crate::server::text_binding::reserve_heap(0).expect("role allocator RAM");
-        // The original ObjectMemory-backed allocator owns serving storage;
-        // the same stage grows it as registered Image envelopes become known.
-        let mut stage = crate::server::stage::Live::new();
-        let mut activation = Owner::new(system.as_mut().get_unchecked_mut().as_mut_ptr(), models);
-        // Move the owner into its one stable heap allocation before its first
-        // poll can create internal borrows. This is a serving-loop callback;
-        // only a real fenced Step implements the activation completion proof.
-        if stage
-            .engine
-            .install_activation_with_scheduling(alloc::boxed::Box::new(
-                move |_now, runlists, copy, schedule, plan, budgets_only| {
-                    activation.set_schedule_table(*schedule);
-                    activation.set_copy_table(*copy);
-                    // Consume the preceding policy publication before polling
-                    // can change the acknowledged hardware state.
-                    if let Some(plan) = plan {
-                        activation.post_schedule(&plan);
-                    }
-                    let moved = activation.poll(budgets_only);
-                    if let Some(actual) = activation.runlists() {
-                        *runlists = actual;
-                    }
-                    moved
-                },
-            ))
-            .is_err()
-        {
-            unreachable!("one activation owner at startup");
+    let kernel_begin = envelope::physical(&_text as *const u8);
+    let kernel_end = envelope::physical(&_end as *const u8);
+    for range in envelope::ram_ranges().iter() {
+        // Start at 1 MiB: below it are real-mode structures and the AP
+        // trampoline the SIPI sequence copies to 0x8000.
+        let begin = range.address.max(0x10_0000);
+        let end = range.address + range.bytes;
+        if begin >= end {
+            continue;
         }
-        loop {
-            // Admission, activation, model Steps and output drainage all
-            // advance through this one owner pass.
-            let served =
-                unsafe { crate::server::stage::pass_once(&mut stage, envelope::role_now_ns()) };
-            if served {
-                continue;
+        // The two pieces either side of the kernel image, when it overlaps.
+        if begin < kernel_begin && end > begin {
+            let piece = crate::resources::Range {
+                address: begin,
+                bytes: kernel_begin.min(end) - begin,
+            };
+            let _ = crate::platform::objects::with_memory(|memory| memory.add_range(crate::memory::Tier::Ram, piece));
+        }
+        if end > kernel_end {
+            let at = begin.max(kernel_end);
+            if at < end {
+                let _ = crate::platform::objects::with_memory(|memory| memory.add_range(crate::memory::Tier::Ram, crate::resources::Range {
+                    address: at,
+                    bytes: end - at,
+                }));
             }
-            core::hint::spin_loop();
         }
     }
 
-    use crate::engine::boot::Owner;
-
-    /// The fault path. A hold on a static keeps two cores from interleaving
-    /// the print when both fault at once; the halt is the same either way.
-    ///
-    /// # Safety
-    /// Called from `head.S` with `%rsp` pointing at the pushed frame.
-    #[no_mangle]
-    pub unsafe extern "C" fn role_fault(frame: *const u64) -> ! {
-        static HOLD: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-        while HOLD
-            .compare_exchange(
-                false,
-                true,
-                core::sync::atomic::Ordering::Acquire,
-                core::sync::atomic::Ordering::Relaxed,
-            )
-            .is_err()
-        {
-            core::hint::spin_loop();
-        }
-        let vector = core::ptr::read_volatile(frame.add(FRAME_VECTOR));
-        let rip = core::ptr::read_volatile(frame.add(FRAME_RIP));
-        let cr2: u64;
-        core::arch::asm!("mov {}, cr2", out(reg) cr2, options(nomem, nostack, preserves_flags));
-        puts(c"ROLE_EXCEPTION vector/error/rip/cr2=");
-        envelope::role_hex(vector);
-        envelope::role_hex(rip);
-        envelope::role_hex(cr2);
-        puts(c" halted\n");
-        HOLD.store(false, core::sync::atomic::Ordering::Release);
-        processor::halt()
+    // The catalogue/Scope must not move after `parts` borrows it, so the
+    // System lives in this frame and `Owner` only ever names it. The
+    // driver never writes it again after the handoff.
+    let mut system = core::pin::pin!(core::mem::MaybeUninit::<
+        crate::platform::system::System,
+    >::uninit());
+    // Reuse the existing heap's original initial-region policy before
+    // Rust IO tables make the first allocation. Its RAM fallback remains
+    // the original ObjectMemory resource admission.
+    crate::server::text_binding::reserve_heap(0).expect("role allocator RAM");
+    // The original ObjectMemory-backed allocator owns serving storage;
+    // the same stage grows it as registered Image envelopes become known.
+    let mut stage = crate::server::stage::Live::new();
+    let mut activation = Owner::new(system.as_mut().get_unchecked_mut().as_mut_ptr(), models);
+    // Move the owner into its one stable heap allocation before its first
+    // poll can create internal borrows. This is a serving-loop callback;
+    // only a real fenced Step implements the activation completion proof.
+    if stage
+        .engine
+        .install_activation_with_scheduling(alloc::boxed::Box::new(
+            move |_now, runlists, copy, schedule, plan, budgets_only| {
+                activation.set_schedule_table(*schedule);
+                activation.set_copy_table(*copy);
+                // Consume the preceding policy publication before polling
+                // can change the acknowledged hardware state.
+                if let Some(plan) = plan {
+                    activation.post_schedule(&plan);
+                }
+                let moved = activation.poll(budgets_only);
+                if let Some(actual) = activation.runlists() {
+                    *runlists = actual;
+                }
+                moved
+            },
+        ))
+        .is_err()
+    {
+        unreachable!("one activation owner at startup");
     }
+    loop {
+        // Admission, activation, model Steps and output drainage all
+        // advance through this one owner pass.
+        let served =
+            unsafe { crate::server::stage::pass_once(&mut stage, envelope::role_now_ns()) };
+        if served {
+            continue;
+        }
+        core::hint::spin_loop();
+    }
+}
+
+use crate::engine::boot::Owner;
+
+/// The fault path. A hold on a static keeps two cores from interleaving
+/// the print when both fault at once; the halt is the same either way.
+///
+/// # Safety
+/// Called from `head.S` with `%rsp` pointing at the pushed frame.
+#[no_mangle]
+pub unsafe extern "C" fn role_fault(frame: *const u64) -> ! {
+    static HOLD: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+    while HOLD
+        .compare_exchange(
+            false,
+            true,
+            core::sync::atomic::Ordering::Acquire,
+            core::sync::atomic::Ordering::Relaxed,
+        )
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
+    let vector = core::ptr::read_volatile(frame.add(FRAME_VECTOR));
+    let rip = core::ptr::read_volatile(frame.add(FRAME_RIP));
+    let cr2: u64;
+    core::arch::asm!("mov {}, cr2", out(reg) cr2, options(nomem, nostack, preserves_flags));
+    puts(c"ROLE_EXCEPTION vector/error/rip/cr2=");
+    envelope::role_hex(vector);
+    envelope::role_hex(rip);
+    envelope::role_hex(cr2);
+    puts(c" halted\n");
+    HOLD.store(false, core::sync::atomic::Ordering::Release);
+    processor::halt()
 }
 
 #[cfg(test)]

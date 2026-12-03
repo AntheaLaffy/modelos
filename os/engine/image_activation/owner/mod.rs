@@ -58,7 +58,8 @@ pub(crate) struct Owner {
     stages: Stages,
     schedule_table: crate::engine::policy::schedule::Table,
     models: &'static dyn crate::model::activation::Factory,
-    boot: crate::platform::boot::Boot,
+    serving: bool,
+    pub(crate) startup_failed: bool,
     /// Non-owning view of the driver's one pinned System; no copied catalogue.
     system_ptr: *mut crate::platform::system::System,
     gpu_settled: bool,
@@ -148,7 +149,8 @@ impl Owner {
         Self {
             schedule_table: crate::engine::policy::schedule::Table::configured(),
             models,
-            boot: crate::platform::boot::Boot::new(),
+            serving: false,
+            startup_failed: false,
             system_ptr,
             gpu_settled: false,
             gpu_space: None,
@@ -185,10 +187,6 @@ impl Owner {
 
     #[cfg(test)]
     pub(crate) const STAGE_COUNT: usize = STAGES.len();
-    /// Shared startup timing only; this carries no activation completion proof.
-    pub(crate) fn startup(&mut self) -> &mut crate::platform::boot::Boot {
-        &mut self.boot
-    }
     pub(crate) unsafe fn start_catalogue(
         &mut self,
         tokenizer: Option<&'static [u8]>,
@@ -202,7 +200,7 @@ impl Owner {
         })();
         if let Err(code) = start {
             self.stages.set(Stage::Image);
-            self.boot.fail();
+            self.startup_failed = true;
             crate::log::note(b"ROLE_NATIVE_IMAGE source_error code=", &[(b"", code as u64)]);
         }
     }
@@ -216,9 +214,9 @@ impl Owner {
                 .and_then(|r| r.as_ref().ok())
                 .and_then(|i| i.instance())
                 .unwrap_or(0);
-            let previous = crate::platform::objects::act_for(instance);
+            let previous = unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(instance)) };
             stage(self);
-            crate::platform::objects::act_for(previous);
+            unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(previous)) };
         }
     }
     pub(crate) unsafe fn finish_pass(&mut self) -> bool {
@@ -336,14 +334,14 @@ impl Owner {
                     // for that source as a GPU fallback.
                 }
                 Err((code, _)) => {
-                    self.boot.fail();
+                    self.startup_failed = true;
                     crate::log::note(b"ROLE_NATIVE_RESOURCES channels_error code=", &[
                         (b"", *code as u64),
                     ]);
                 }
             }
         } else {
-            self.boot.fail();
+            self.startup_failed = true;
             crate::log::note(
                 b"ROLE_NATIVE_RESOURCES private_space_error code=",
                 &[(b"", self.gpu_space.as_ref().and_then(|s| s.as_ref().err()).map_or(0, |(code, _)| *code as u64))],
@@ -430,7 +428,7 @@ impl Owner {
             Ok(()) => self.runtime_operation = None,
             Err(error) => {
                 self.restore_failed = true;
-                self.boot.fail();
+                self.startup_failed = true;
                 crate::log::note(b"ROLE_IMAGE_LOAD_RESULT_ERROR code=", &[(b"", error as u64)]);
             }
         }
@@ -517,7 +515,7 @@ impl Owner {
             || self.graph_body()
             || self.native_resources.is_some()
             || self.native_acceptance.is_some()
-            || !self.boot.serving
+            || !self.serving
         {
             return Ok(false);
         }
@@ -625,7 +623,7 @@ impl Owner {
         self.restoring = None;
         self.restore_failed = false;
         self.current_source = None;
-        if !paused { self.boot.failed = false; }
+        if !paused { self.startup_failed = false; }
         self.reset_image_stages();
         if paused && initial && !self.native_catalogue_done {
             self.start_next_image(self.next_activation_step + 1)?;
@@ -700,7 +698,7 @@ impl Owner {
                     .and_then(|r| r.as_ref().err())
                     .map(|(e, _)| *e)
             })
-            .or_else(|| self.boot.failed.then_some(crate::Error::State));
+            .or_else(|| self.startup_failed.then_some(crate::Error::State));
         let error = error?;
         if error == crate::Error::Capacity && unsafe { self.defer_code_capacity() }.unwrap_or(false)
         {
@@ -791,7 +789,7 @@ impl Owner {
                     Ok(false) => {}
                     Err(code) => {
                         self.stages.set(Stage::Image);
-                        self.boot.fail();
+                        self.startup_failed = true;
                         crate::log::note(
                             b"ROLE_NATIVE_IMAGE_ERROR code=",
                             &[(b"", code as u64), (b" remaining=", image.progress().0), (b" in_flight=", image.progress().1 as u64)],
@@ -801,7 +799,7 @@ impl Owner {
                 },
                 Some(Err((code, _))) => {
                     self.stages.set(Stage::Image);
-                    self.boot.fail();
+                    self.startup_failed = true;
                     crate::log::note(b"ROLE_NATIVE_IMAGE_ERROR prepare_code=", &[
                         (b"", *code as u64),
                     ]);
@@ -816,7 +814,7 @@ impl Owner {
     pub(crate) unsafe fn registration(
         &mut self,
     ) -> Option<crate::Result<crate::image::activation::registration::Registration>> {
-        if !self.stages.has(Stage::Image) || self.body.is_some() || self.boot.failed {
+        if !self.stages.has(Stage::Image) || self.body.is_some() || self.startup_failed {
             return None;
         }
         let image = self.native_image.as_mut()?.as_mut().ok()?;
@@ -914,7 +912,7 @@ impl Owner {
             }
             Err(error) => {
                 self.stages.set(Stage::Body);
-                self.boot.fail();
+                self.startup_failed = true;
                 crate::log::note(b"ROLE_IMAGE_REGISTRATION_ERROR code=", &[(b"", error as u64)]);
             }
         }
@@ -1000,7 +998,7 @@ impl Owner {
             }
             Err(error) => {
                 self.stages.set(Stage::Body);
-                self.boot.fail();
+                self.startup_failed = true;
                 let label: &[u8] = if !body.is_native() {
                     b"ROLE_GRAPH_BODY_ERROR code="
                 } else {
@@ -1074,7 +1072,7 @@ impl Owner {
                     }
                     Err(code) => {
                         self.stages.set(Stage::Uploaded);
-                        self.boot.fail();
+                        self.startup_failed = true;
                         crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR channel_code=", &[
                             (b"", code as u64),
                         ]);
@@ -1120,7 +1118,7 @@ impl Owner {
                         }
                         Err(code) => {
                             self.stages.set(Stage::Uploaded);
-                            self.boot.fail();
+                            self.startup_failed = true;
                             crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR code=", &[
                                 (b"", code as u64),
                             ]);
@@ -1128,7 +1126,7 @@ impl Owner {
                     },
                     Err((code, _, _)) => {
                         self.stages.set(Stage::Uploaded);
-                        self.boot.fail();
+                        self.startup_failed = true;
                         crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR prepare_code=", &[
                             (b"", *code as u64),
                         ]);
@@ -1203,7 +1201,7 @@ impl Owner {
                     Ok(false) => {}
                     Err(error) => {
                         self.stages.set(Stage::Coded);
-                        self.boot.fail();
+                        self.startup_failed = true;
                         crate::log::note(b"ROLE_NATIVE_CODE_ERROR code=", &[(b"", error as u64)]);
                     }
                 }
@@ -1304,7 +1302,7 @@ impl Owner {
                         }
                         Err(error) => {
                             self.stages.set(Stage::Resourced);
-                            self.boot.fail();
+                            self.startup_failed = true;
                             crate::log::note(b"ROLE_NATIVE_RESOURCES init_error code=", &[
                                 (b"", error as u64),
                             ]);
@@ -1312,7 +1310,7 @@ impl Owner {
                     },
                     Err((error, _)) => {
                         self.stages.set(Stage::Resourced);
-                        self.boot.fail();
+                        self.startup_failed = true;
                         crate::log::note(b"ROLE_NATIVE_RESOURCES init_error prepare_code=", &[
                             (b"", *error as u64),
                         ]);
@@ -1396,7 +1394,7 @@ impl Owner {
                                             self.native_acceptance =
                                                 Some(Err((code, Some(acceptance))));
                                         }
-                                        self.boot.fail();
+                                        self.startup_failed = true;
                                         crate::log::note(b"ROLE_GRAPH_WEIGHTS_ERROR code=", &[
                                             (b"", code as u64),
                                         ]);
@@ -1433,7 +1431,7 @@ impl Owner {
                 .err(),
             (Some(Err((error, _))), _, _) => {
                 self.stages.set(Stage::Accepted);
-                self.boot.fail();
+                self.startup_failed = true;
                 crate::log::note(b"ROLE_NATIVE_ACCEPTANCE prepare_error code=", &[
                     (b"", *error as u64),
                 ]);
@@ -1447,7 +1445,7 @@ impl Owner {
     }
     unsafe fn acceptance_failed(&mut self, error: crate::Error) {
         self.stages.set(Stage::Accepted);
-        self.boot.fail();
+        self.startup_failed = true;
         crate::log::note(b"ROLE_NATIVE_ACCEPTANCE bind_error code=", &[(b"", error as u64)]);
     }
     pub(crate) fn prepared_binding(
@@ -1518,7 +1516,7 @@ impl Owner {
                 registered.observe_wake(now.saturating_sub(began), now);
             }
         }
-        self.boot.serving = true;
+        self.serving = true;
         // Binding fenced every stage. Retain those same pinned owners,
         // whichever format supplied their parts, before advancing the source.
         let continued = (|| -> crate::Result<()> {
@@ -1560,7 +1558,7 @@ impl Owner {
         })();
         if let Err(code) = continued {
             self.native_catalogue_done = true;
-            self.boot.fail();
+            self.startup_failed = true;
             crate::log::note(b"ROLE_NATIVE_IMAGE source_error continuation_code=", &[
                 (b"", code as u64),
             ]);
@@ -2184,14 +2182,14 @@ mod cold_tests {
             let channel = wake.channel.as_ref().unwrap().id;
             let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
             owner.native_catalogue_done = true;
-            owner.boot.serving = true;
+            owner.serving = true;
             owner.retained_activations = Some(super::super::Retained::evicted_fixture(vec![]));
             owner.resume_wake(wake);
             owner.native_upload = Some(Err((crate::Error::Capacity, None, owner.restore_channel.take())));
             owner.restore_failed = true;
-            owner.boot.failed = true;
+            owner.startup_failed = true;
             assert!(owner.retain_failed_native().unwrap());
-            assert!(!owner.boot.failed);
+            assert!(!owner.startup_failed);
             assert!(owner.native_image.is_none());
             assert!(owner.native_upload.is_none());
             let retained = &owner.retained_activations.as_ref().unwrap().slots[0];
@@ -2215,10 +2213,10 @@ mod cold_tests {
             // Valid host backing, retained for this process just like registry tests;
             // no numerical fake RAM can escape into another test's allocations.
             let ram = Box::leak(vec![0u64; (32 << 20) / 8].into_boxed_slice());
-            crate::platform::objects::add_ram(crate::memory::Range {
+            crate::platform::objects::with_memory(|memory| memory.add_range(crate::memory::Tier::Ram, crate::memory::Range {
                 address: ram.as_mut_ptr() as u64,
                 bytes: 32 << 20,
-            })
+            }))
             .unwrap();
             let before = crate::engine::owner::registry::next(0)
                 .unwrap()
