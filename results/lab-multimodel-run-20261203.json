@@ -1,0 +1,282 @@
+{
+  "gpu": "lab group 15",
+  "commit": "f4a34164c393d8f1945b3203a548ba492fe90f0e",
+  "receipt": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/lab-20261203T01",
+  "elapsed_s": 819.373422,
+  "scenes": [
+    {
+      "scene": "short-requests-modelos",
+      "job_id": "bench-short-requests-modelos-1796261436502067021",
+      "commit": "f4a34164c393d8f1945b3203a548ba492fe90f0e",
+      "run20_exit": "0",
+      "groups": [
+        {
+          "batch": 1,
+          "input_tokens": 64,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 2.513127001293469,
+          "first_token_median_ms": 2.4644270015414804,
+          "tokens_per_second_median": 397.9106505502169
+        },
+        {
+          "batch": 1,
+          "input_tokens": 512,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 6.300626999291126,
+          "first_token_median_ms": 6.2372679967666045,
+          "tokens_per_second_median": 158.71436288999627
+        },
+        {
+          "batch": 1,
+          "input_tokens": 1024,
+          "output_tokens": 1,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 12.6426970018656,
+          "first_token_median_ms": 12.54766700003529,
+          "tokens_per_second_median": 79.09704708199814
+        }
+      ],
+      "pass": true,
+      "error": null,
+      "requested_guest_memory_mib": 32768,
+      "guest_started": true,
+      "measurements": null,
+      "activation": null
+    },
+    {
+      "scene": "qwen38-27b-nvfp4-modelos",
+      "job_id": "bench-qwen38-27b-nvfp4-modelos-1796261493779759283",
+      "commit": "f4a34164c393d8f1945b3203a548ba492fe90f0e",
+      "run20_exit": "0",
+      "groups": [
+        {
+          "batch": 1,
+          "input_tokens": 128,
+          "output_tokens": 128,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 1780.9276789994328,
+          "first_token_median_ms": 60.34366599487839,
+          "tokens_per_second_median": 71.87265463351854
+        },
+        {
+          "batch": 1,
+          "input_tokens": 2048,
+          "output_tokens": 128,
+          "samples": 5,
+          "complete": 5,
+          "requests": 5,
+          "latency_median_ms": 1973.7954960000934,
+          "first_token_median_ms": 197.38436699844897,
+          "tokens_per_second_median": 64.84967680764935
+        },
+        {
+          "batch": 16,
+          "input_tokens": 128,
+          "output_tokens": 128,
+          "samples": 5,
+          "complete": 80,
+          "requests": 80,
+          "latency_median_ms": 3398.2925430027535,
+          "first_token_median_ms": 626.5179460024228,
+          "tokens_per_second_median": 602.6555907368628
+        }
+      ],
+      "pass": true,
+      "error": null,
+      "requested_guest_memory_mib": 32768,
+      "guest_started": true,
+      "measurements": null,
+      "activation": null
+    },
+    {
+      "scene": "headline-qwen2-mixed-modelos",
+      "job_id": "bench-headline-qwen2-mixed-modelos-1796261591127856131",
+      "commit": "f4a34164c393d8f1945b3203a548ba492fe90f0e",
+      "run20_exit": "0",
+      "groups": [
+        {
+          "label": "initial",
+          "batch": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "samples": 178,
+          "complete": 178,
+          "requests": 178,
+          "latency_median_ms": 583.840861,
+          "first_token_median_ms": 59.513754,
+          "tokens_per_second_median": 38.12687813021703
+        }
+      ],
+      "pass": true,
+      "error": null,
+      "requested_guest_memory_mib": 32768,
+      "guest_started": true,
+      "measurements": {
+        "corpus_unique_prompts": 70,
+        "corpus_reused_requests": 108,
+        "corpus_sampling": "fixed seeded shuffle, cyclic reuse when exhausted; request arrival RNG unchanged",
+        "requests": 178,
+        "complete": 178,
+        "failed_or_short": 0,
+        "requests_without_first_token": 0,
+        "exact_streams": 0,
+        "mismatched_complete_streams": 0,
+        "exact_gate_unavailable": 178,
+        "offered_reference_unavailable": 178,
+        "coalesced_token_streams": 0,
+        "per_token_sse_qualified": true,
+        "complete_output_tokens": 22838,
+        "arrival_window_s": 599,
+        "exact_gate": "token_ids_and_text",
+        "dispatch_p999_us": 3468.833,
+        "dispatch_qualified": false,
+        "mismatch_rate_complete": null,
+        "mismatch_rate_offered": null,
+        "producer_p999_us": -55756.348,
+        "owner_queue_p999_us": 27669323.972,
+        "add_handle_p999_us": 3366292.541,
+        "guest_host_cpu_seconds": 9622.76,
+        "guest_host_cpu_seconds_per_1000_output_tokens": 421.34862947718716,
+        "generator_cpu_seconds": 598.2432779999999,
+        "cpu_accounting_version": 2,
+        "cpu_boundary": "accounting-v2: cgroup usage_usec or unique Tgid thread-group utime+stime; entire arrival window plus response drain; excludes generator; null without target counters",
+        "arrival_mode": "replay",
+        "ttft_p50_ms": 59.513754,
+        "ttft_p99_ms": 266.324167,
+        "tpot_p50_ms": 4.7911986035502965,
+        "tpot_p99_ms": 17.652328533333332,
+        "complete_latency_p50_ms": 583.840861,
+        "complete_latency_p99_ms": 3138.404664,
+        "interactive_slo": {
+          "goodput_rps_without_exact": 0.29549248747913187,
+          "goodput_rps_with_exact": null,
+          "fraction_slo_without_exact": 0.9943820224719101,
+          "fraction_slo_with_exact": null,
+          "rate_meets_99pct_without_exact": true,
+          "rate_meets_99pct_with_exact": null
+        },
+        "server_slo": {
+          "goodput_rps_without_exact": 0.29716193656093487,
+          "goodput_rps_with_exact": null,
+          "fraction_slo_without_exact": 1.0,
+          "fraction_slo_with_exact": null,
+          "rate_meets_99pct_without_exact": true,
+          "rate_meets_99pct_with_exact": null
+        },
+        "models": [
+          {
+            "model_id": "qwen3-8b-half",
+            "requests": 67,
+            "complete": 67,
+            "fraction_complete": 1.0,
+            "due_to_first_p50_ms": 60.078469,
+            "due_to_first_p99_ms": 1305.139432,
+            "due_to_end_p50_ms": 1507.649266,
+            "due_to_end_p99_ms": 3366.292892,
+            "slo_requests": 66,
+            "fraction_slo": 0.9850746268656716,
+            "meets_interactive_slo": false,
+            "slo_requests_100ms": 62,
+            "fraction_slo_100ms": 0.9253731343283582,
+            "meets_slo_100ms": false
+          },
+          {
+            "model_id": "qwen3-0.6b-half",
+            "requests": 111,
+            "complete": 111,
+            "fraction_complete": 1.0,
+            "due_to_first_p50_ms": 59.413149,
+            "due_to_first_p99_ms": 168.616228,
+            "due_to_end_p50_ms": 406.26367,
+            "due_to_end_p99_ms": 2146.192547,
+            "slo_requests": 111,
+            "fraction_slo": 1.0,
+            "meets_interactive_slo": true,
+            "slo_requests_100ms": 96,
+            "fraction_slo_100ms": 0.8648648648648649,
+            "meets_slo_100ms": false
+          }
+        ],
+        "jobs": null,
+        "config": {
+          "engine": "modelos",
+          "protocol": "sglang",
+          "model": "Qwen3-0.6B",
+          "url": "http://10.0.2.15:8000/generate",
+          "replay": "/workspaces/repository/eval/bench/corpora/qwen2-mixed-trace-hour.jsonl",
+          "replay_time_scale": 0.16666666666666666,
+          "closed_clients": false,
+          "think_s": 0.0,
+          "slo": null,
+          "model_map": {
+            "qwen3-8b-half": {
+              "url": "http://10.0.2.15:8000/generate/3",
+              "model": "Qwen3-8B"
+            },
+            "qwen3-0.6b-half": {
+              "url": "http://10.0.2.15:8000/generate/1",
+              "model": "Qwen3-0.6B"
+            }
+          },
+          "allow_missing_reference": true,
+          "capture_reference": true,
+          "diagnostic": true,
+          "timeout_ms": 120000,
+          "launcher_manifest": "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131/guest/launcher.json",
+          "qemu_pids": [
+            181651,
+            181661
+          ],
+          "output": "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131/requests.json",
+          "raw_output": "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131/requests-observed.jsonl",
+          "end": 1796261611.9348712
+        },
+        "replay_time_scale": 0.16666666666666666,
+        "plan_affinity_qualified": true,
+        "diagnostic": true,
+        "boundary": "compiled recorded-arrival text HTTP/SSE TCP; arbitrary per-row lengths/model identity; reference preparation and warmup excluded",
+        "dispatch_boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+        "pass_": true
+      },
+      "activation": null
+    }
+  ],
+  "scheduled_utc": "2026-12-03T01:30:01Z",
+  "done_utc": "2026-12-03T01:43:41Z",
+  "scheduled_to_done_s": 820.0,
+  "cpu_mask": "0-7,20-23",
+  "guest_vcpus": 8,
+  "guest_memory_mib": 32768,
+  "installation_commits": [
+    "89d9b244c",
+    "6cea2e517"
+  ],
+  "production_line_delta": 0,
+  "test_line_delta": 0,
+  "validation": {
+    "commit": "3b048e80cb042367ce06d5ed48b0f4620fe1883f",
+    "builds": {
+      "os-host": 0,
+      "os-kernel": 0,
+      "models-host": 0,
+      "models-kernel": 0,
+      "role": 0
+    },
+    "focused_validation": [
+      "unchanged mixed scene dry run",
+      "stored closed-loop summary replay",
+      "scheduled three-scene check"
+    ],
+    "test_source_delta": 0
+  }
+}
