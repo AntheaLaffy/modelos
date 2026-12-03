@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! The one diagnostic trace of native execution (Cargo feature `trace`,
-//! `tools/build.py --trace`): the window, Commit and Version positions a
-//! Step publishes, and for every Object a Step reads or writes its owner,
-//! tier and physical range.
+//! `tools/build.py --trace`): each round's timings, window/Commit/Version
+//! positions, and each Step Object's owner, tier and physical range.
 //!
 //! Off by default. `ON` is then false, every entry returns before it formats
 //! anything, and the compiler drops the calls, so a production build pays
@@ -15,8 +14,8 @@ use crate::memory::Object;
 /// Whether this build carries the trace.
 pub const ON: bool = cfg!(feature = "trace");
 
-/// Room for the widest trace line and its newline: `TRACE_WINDOW`, 22 bytes
-/// of label, 53 of names and eight sixteen-digit values, is 204.
+/// Room for the widest line including its newline: `ROLE_ROUND_PROFILE`
+/// with nine sixteen-digit fields is 245 bytes.
 pub const LINE: usize = 256;
 
 /// One positions line: `label`, then each ` name=` and its value in hex.

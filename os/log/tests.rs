@@ -112,22 +112,22 @@ object=0000000000000005 kind=0000000000000001 tier=0000000000000001 \
 address=0000000100000000 bytes=0000000000200000 version=0000000000000003\n\
 TRACE_COMMIT before=0000000000000010 after=0000000000000012\n"
     );
-    // The widest positions line, `TRACE_WINDOW`, fits whole.
+    // The round profile, wider than TRACE_WINDOW, fits whole.
     let mut line = [0u8; trace::LINE];
-    let names: [&[u8]; 8] = [
+    let names: [&[u8]; 9] = [
         b"",
-        b" rows=",
-        b" keep=",
-        b" known=",
-        b" generated=",
-        b" lookup=",
-        b" matched=",
-        b" bank=",
+        b" tokens=",
+        b" wall_ns=",
+        b" pass_ns=",
+        b" fill_ns=",
+        b" copy_ns=",
+        b" kernel_ns=",
+        b" cpu_ns=",
+        b" wait_ns=",
     ];
-    let values = names.map(|name| (name, u64::MAX));
-    let at = fields(&mut line, b"TRACE_WINDOW position=", &values);
-    assert_eq!(at, 204);
-    assert!(line[..at].ends_with(b" bank=ffffffffffffffff\n"));
+    let at = fields(&mut line, b"ROLE_ROUND_PROFILE instance=", &names.map(|name| (name, u64::MAX)));
+    assert_eq!(at, 245);
+    assert!(line[..at].ends_with(b" wait_ns=ffffffffffffffff\n"));
     empty();
 }
 

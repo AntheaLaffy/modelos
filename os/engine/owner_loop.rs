@@ -78,25 +78,25 @@ pub fn pass<'a>(
             if was_in_flight && (emitted != 0 || !instance.step_in_flight()) {
                 let since = posted_at[index];
                 if since != 0 {
-                    // One line per round: where its wall time went. The
-                    // device reports each Program and Move in its own
-                    // timestamp release; reads and CPU Ops overlap them.
                     let busy = instance.engine.busy;
-                    let (read_ns, filled_ns) = instance.engine.fill_since_post();
-                    crate::log::defer_note(
-                        b"ROLE_ROUND_PROFILE instance=",
-                        &[
-                            (b"", candidate.id),
-                            (b" tokens=", emitted as u64),
-                            (b" wall_ns=", now.saturating_sub(since)),
-                            (b" pass_ns=", now),
-                            (b" fill_ns=", read_ns),
-                            (b" copy_ns=", busy.copy_ns.saturating_add(filled_ns)),
-                            (b" kernel_ns=", busy.kernel_ns),
-                            (b" cpu_ns=", busy.cpu_ns),
-                            (b" wait_ns=", instance.engine.wait_ns),
-                        ],
-                    );
+                    // The existing trace carries the same overlapping device intervals.
+                    if crate::log::trace::ON {
+                        let (read_ns, filled_ns) = instance.engine.fill_since_post();
+                        crate::log::trace::positions(
+                            b"ROLE_ROUND_PROFILE instance=",
+                            &[
+                                (b"", candidate.id),
+                                (b" tokens=", emitted as u64),
+                                (b" wall_ns=", now.saturating_sub(since)),
+                                (b" pass_ns=", now),
+                                (b" fill_ns=", read_ns),
+                                (b" copy_ns=", busy.copy_ns.saturating_add(filled_ns)),
+                                (b" kernel_ns=", busy.kernel_ns),
+                                (b" cpu_ns=", busy.cpu_ns),
+                                (b" wait_ns=", instance.engine.wait_ns),
+                            ],
+                        );
+                    }
                     if emitted != 0 {
                         // `elapsed_ns` is post-to-fence, which the owner
                         // times. `busy_ns` is what the devices themselves
