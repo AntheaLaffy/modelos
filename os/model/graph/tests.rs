@@ -153,12 +153,14 @@ fn graph_names_round_trip_without_truncation() {
     let suffix = b"next\0";
     bytes[used..used + suffix.len()].copy_from_slice(suffix);
     let graph = Graph::parse(&bytes[..used + suffix.len()]).unwrap();
-    assert_eq!(graph.name(graph.buffer(0).unwrap().name), Ok("résidual"));
-    assert_eq!(graph.name(graph.stage(0).unwrap().op), Ok("copy"));
-    let names_bytes =
-        used - size_of::<Header>() - size_of::<BufferSpec>() - (28 + 40 * size_of::<Operand>());
-    assert_eq!(graph.name(names_bytes as u32), Err(Error::Invalid));
+    assert_eq!(graph.name(graph.buffer(0).unwrap().name), "résidual");
+    assert_eq!(graph.name(graph.stage(0).unwrap().op), "copy");
     assert!(Graph::parse(&bytes[..used - 1]).is_err());
+    let mut non_utf8 = bytes;
+    non_utf8[used - 4] = 0xff;
+    assert!(Graph::parse(&non_utf8[..used]).is_err());
+    bytes[size_of::<Header>()..size_of::<Header>() + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(Graph::parse(&bytes[..used]).is_err());
 }
 
 #[test]
@@ -305,10 +307,9 @@ fn a_name_is_one_terminated_string_inside_the_names() {
     b.stage("op", 0, 0, 0, 0, 0, &[]).unwrap();
     let bytes = finish(b);
     let graph = Graph::parse(&bytes).unwrap();
-    assert_eq!(graph.name(0), Ok("x"));
-    assert_eq!(graph.name(2), Ok("op"));
-    assert_eq!(graph.name(4), Ok(""), "the padding up to a four-byte multiple is empty names");
-    assert_eq!(graph.name(8), Err(Error::Invalid), "an offset past the names");
+    assert_eq!(graph.name(0), "x");
+    assert_eq!(graph.name(2), "op");
+    assert_eq!(graph.name(4), "", "the padding up to a four-byte multiple is empty names");
     // Chop the last terminator off the names: the final name has no end.
     let mut open = bytes.clone();
     let last = open.iter().rposition(|&b| b == b'p').unwrap();

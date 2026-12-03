@@ -65,7 +65,7 @@ pub fn compose<E>(
             if !s.applies(layer) || (segments >> s.segment) & 1 == 0 {
                 continue;
             }
-            let op = graph.name(s.op).map_err(&graph_error)?;
+            let op = graph.name(s.op);
             let resolved = &mut resolved[..s.count as usize];
             for (r, o) in resolved.iter_mut().zip(&s.operands) {
                 let (value, bytes) = match o.kind {
@@ -110,7 +110,7 @@ pub fn compose_program<'a, E, P: Places, C>(
     mut emit: impl FnMut(&C, &str, u32, u32, &[Resolved]) -> core::result::Result<(), E>,
 ) -> core::result::Result<(), E> {
     for stage in recipe.stage_records() {
-        let op = recipe.name(stage.op).map_err(&graph_error)?;
+        let op = recipe.name(stage.op);
         let mut index = 0;
         while let Some(fragment) = bind(op, stage.first, index)? {
             if let Some(graph) = fragment.graph {

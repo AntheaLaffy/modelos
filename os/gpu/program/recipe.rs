@@ -218,11 +218,10 @@ impl<'a> Recipe<'a> {
     pub fn launch_frame<const N: usize>(&self, entry: u32, args: &[i64], addresses: &[u64]) -> Result<Launch<N>> {
         let e = self.entries.get(entry as usize).ok_or(Error::Invalid)?;
         let f = &self.frames[e.word(2) as usize];
-        let (bytes, arguments, constants, instructions) =
-            (f.word(1) as usize, f.word(2) as usize, f.word(4), f.word(5));
+        let (bytes, constants, instructions) = (f.word(1) as usize, f.word(4), f.word(5));
         let (fields, slots, requires) = (f.word(6), f.word(7), f.word(8));
         let own = e.word(3);
-        if args.len() != arguments || bytes > N {
+        if bytes > N {
             return Err(Error::Invalid);
         }
         let mut regs = [0i128; REGISTERS];
@@ -288,7 +287,7 @@ impl<'a> Recipe<'a> {
         let s = &stage.record;
         let (inputs, count, constants, instructions) =
             (s.word(2) as usize, s.word(3) as usize, s.word(4) as usize, s.word(5));
-        if operands.len() != count || inputs + count + constants > REGISTERS {
+        if inputs + count + constants > REGISTERS {
             return Err(Error::Invalid);
         }
         let constants_at = 7;
@@ -346,11 +345,11 @@ impl<'a> Recipe<'a> {
                     let (entry, splits) = self.rank(self.selectors.get(a as usize).ok_or(Error::Invalid)?, args, cores)?;
                     regs.get_mut(b as usize..b as usize + 2).ok_or(Error::Invalid)?.copy_from_slice(&[i128::from(entry), i128::from(splits)]);
                 }
-                2 if args.len() == 1 && addresses.len() == 2 => {
+                2 => {
                     let [source, destination, bytes] = [addresses[0], addresses[1], u64::from(u32::try_from(args[0]).map_err(|_| Error::Bounds)?)];
                     emit(Step::Copy { source, destination, bytes: bytes as u32 }, &mut core::iter::empty())?;
                 }
-                6 if args.len() == 2 && addresses.len() == 2 => {
+                6 => {
                     let (source, destination) = (addresses[0], addresses[1]);
                     let bytes = u64::try_from(args[0]).map_err(|_| Error::Bounds)?;
                     let source_bytes = u64::try_from(args[1]).map_err(|_| Error::Bounds)?;
@@ -381,9 +380,6 @@ impl<'a> Recipe<'a> {
         let program = constants_at + 2 * constants;
         let requires_at = program + 5 * instructions as usize;
         let first = requires_at + requires;
-        if args.len() != arguments {
-            return Err(Error::Invalid);
-        }
         let mut regs = [0i128; REGISTERS];
         let load = |regs: &mut [i128; REGISTERS], candidate: usize, splits: u32| -> Result<()> {
             for (i, arg) in args.iter().enumerate() {

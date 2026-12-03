@@ -342,7 +342,7 @@ pub struct Graph<'a> {
     buffers: &'a [[u8; size_of::<BufferSpec>()]],
     stages: &'a [u8],
     stage_bytes: usize,
-    names: &'a [u8],
+    names: &'a str,
     shapes: &'a [u8],
 }
 
@@ -395,12 +395,12 @@ impl<'a> Graph<'a> {
             buffers,
             stages,
             stage_bytes,
-            names,
+            names: core::str::from_utf8(names).map_err(|_| Error::Invalid)?,
             shapes,
         };
         // Check each record's format and its name bytes at the parse boundary.
         for b in buffers.iter().map(read::<BufferSpec, _>) {
-            graph.name(b.name)?;
+            graph.names.get(b.name as usize..).and_then(|s| s.split_once('\0')).ok_or(Error::Invalid)?;
             for t in b.dims {
                 match t.kind {
                     Term::CONSTANT | Term::ROWS | Term::FACT => {}
@@ -410,7 +410,7 @@ impl<'a> Graph<'a> {
             }
         }
         for s in graph.stage_records() {
-            graph.name(s.op)?;
+            graph.names.get(s.op as usize..).and_then(|s| s.split_once('\0')).ok_or(Error::Invalid)?;
             if s.count as usize > slots {
                 return Err(Error::Invalid);
             }
@@ -494,11 +494,9 @@ impl<'a> Graph<'a> {
     pub(super) fn fact_value(&self, index: u32) -> u32 {
         u32::from_le_bytes(self.facts[index as usize])
     }
-    /// The NUL-terminated name at `offset` in the names.
-    pub fn name(&self, offset: u32) -> Result<&'a str> {
-        let tail = self.names.get(offset as usize..).ok_or(Error::Invalid)?;
-        let n = tail.iter().position(|&b| b == 0).ok_or(Error::Invalid)?;
-        core::str::from_utf8(&tail[..n]).map_err(|_| Error::Invalid)
+    /// Borrow a name at an offset admitted by the graph parser.
+    pub fn name(&self, offset: u32) -> &'a str {
+        self.names[offset as usize..].split('\0').next().unwrap()
     }
     /// A buffer's bytes for a round of `rows`.
     pub fn buffer_bytes(&self, index: u32, rows: u32) -> Result<u64> {

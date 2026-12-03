@@ -148,10 +148,10 @@ fn a_launch_evaluates_the_frame_and_writes_fields_and_addresses() {
 }
 
 #[test]
-fn a_launch_checks_argument_count_and_writes_the_declared_field_width() {
+fn a_launch_checks_frame_capacity_and_writes_the_declared_field_width() {
     let bytes = record();
     let recipe = Recipe::parse(&bytes).unwrap();
-    assert!(matches!(recipe.launch_frame::<MAX_PARAMETERS>(0, &[1], &[0]), Err(Error::Invalid)));
+    assert!(matches!(recipe.launch_frame::<8>(0, &[1, 9], &[0]), Err(Error::Invalid)));
     assert_eq!(recipe.launch_frame::<MAX_PARAMETERS>(0, &[200, 9], &[0]).unwrap().parameters[4], 200);
 }
 
@@ -168,11 +168,10 @@ fn a_selector_picks_the_lowest_key_among_candidates_and_splits() {
 }
 
 #[test]
-fn a_selector_reports_missing_names_and_wrong_argument_counts() {
+fn a_selector_reports_missing_names() {
     let bytes = record();
     let recipe = Recipe::parse(&bytes).unwrap();
     assert!(matches!(recipe.select(b"other", &[1], 1), Err(Error::Missing)));
-    assert!(matches!(recipe.select(b"pick", &[1, 2], 1), Err(Error::Invalid)));
 }
 
 #[test]
@@ -200,5 +199,4 @@ fn a_stage_runs_its_true_launches_in_order_over_inputs_and_operands() {
         .unwrap();
     assert_eq!(seen, [(b"first".to_vec(), 3, 0, 0), (std::vec![], 0, 0x80, 9)]);
     assert!(matches!(recipe.stage(b"none", 8, input, &[0x40], &mut |_, _| Ok(())), Err(Error::Missing)));
-    assert!(matches!(recipe.stage(b"go", 8, input, &[], &mut |_, _| Ok(())), Err(Error::Invalid)));
 }
