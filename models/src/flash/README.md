@@ -413,11 +413,13 @@ COPY source offsets, tokens, positions and worker flags stay in binding data.
 Retaining another shape preserves each slot's existing materialized commands;
 only selecting a different source or recording into that slot replaces them.
 
-Flash weight and prompt catalogues use v6 only. Both capture and composition
+Flash weights use v6 and prompt catalogues use v7 only. Both capture and composition
 encode weight operands as Tensor tags and offsets; activation retains the
 original Mapping slice until its readers drain. Binding stores that slice
 without rereading every weight or state record. The prompt always carries
-its native table header, even when the table is empty.
+its native table header, even when the table is empty. Each MMVQ shape records
+the selected entry, argument layout and grid/block from the original row result;
+serving reads these facts directly, including generic small-block input depths.
 
 Expert and PLE reads lend retained RAM Objects and payload offsets to the common
 disk Move path. Packed Expert slots leave sector padding outside each payload;

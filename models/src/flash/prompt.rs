@@ -65,15 +65,18 @@ struct NativeHeader {
     _device_class: u32,
     _reserved: u32,
 }
-/// Original native_mmvq_il_rows_for result. Zero selects the plain kernel;
-/// it is distinct from a missing Image binding.
+/// Original-library MMVQ entry, argument layout and launch geometry, fixed by the Image.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PromptNativeMmvq {
     pub kind: u32,
+    pub inputs: u32,
     pub columns: u32,
     pub outputs: u32,
-    pub warp_rows: u32,
+    pub kernel: u32,
+    pub layout: u32,
+    pub grid: [u32; 3],
+    pub block: [u32; 3],
 }
 pub struct Prompt<'a> {
     data: &'a [u8],
@@ -85,7 +88,7 @@ impl<'a> Prompt<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let h: Header = unsafe { read(data, 0) }?;
         if h.magic != *b"MOSPRM01"
-            || (h.version, h.header) != (6, 112)
+            || (h.version, h.header) != (7, 112)
             || h.bytes != data.len() as u64
             || h.weights > u64::from(h.payload)
             || h.payload as usize > data.len()
@@ -129,14 +132,14 @@ impl<'a> Prompt<'a> {
     pub fn native_mmvq(&self, index: u32) -> Result<PromptNativeMmvq> {
         unsafe { read(
             self.data,
-            u64::from(self.native.offset) + u64::from(index) * 16,
+            u64::from(self.native.offset) + u64::from(index) * size_of::<PromptNativeMmvq>() as u64,
         ) }.map_err(Into::into)
     }
-    pub fn native_mmvq_for(&self, kind: u32, columns: u32, outputs: u32) -> Result<Option<u32>> {
+    pub fn native_mmvq_for(&self, kind: u32, inputs: u32, columns: u32, outputs: u32) -> Result<Option<PromptNativeMmvq>> {
         for index in 0..self.native.count {
             let row = self.native_mmvq(index)?;
-            if (row.kind, row.columns, row.outputs) == (kind, columns, outputs) {
-                return Ok(Some(row.warp_rows));
+            if (row.kind, row.inputs, row.columns, row.outputs) == (kind, inputs, columns, outputs) {
+                return Ok(Some(row));
             }
         }
         Ok(None)

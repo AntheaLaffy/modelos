@@ -4,11 +4,22 @@ extern crate std;
 use super::*;
 use std::vec::Vec;
 
+fn binding(row: &serde_json::Value) -> PromptNativeMmvq {
+    let v: Vec<u32> = serde_json::from_value(row.clone()).unwrap();
+    PromptNativeMmvq { kind: v[0], inputs: v[1], columns: v[2], outputs: v[3],
+        kernel: v[4], layout: v[5], grid: v[6..9].try_into().unwrap(), block: v[9..12].try_into().unwrap() }
+}
+
 #[test]
 fn native_projection_arguments_and_all_registered_variants_bind_original_entries() {
     let source = crate::flash::runtime::tests::original_capture(r#"
-import json,re
-from models.flash.programs import NATIVE_MMVQ_KERNELS,functions
+import json,re,struct
+from models.flash.programs import NATIVE_MMVQ_KERNELS,STABLE_KERNELS,functions
+from models.flash.prompt import encode,HEADER,NATIVE_HEADER,NATIVE_MMVQ
+entries=[(0,r[0]) for r in STABLE_KERNELS]
+def selected(k,n,c,o,r):
+ data=encode([b'original-a',b'original-b'],entries,[(0,)*10],[(0,0)],nv_module=0,nv_asm=1,chunk=8,parallel=False,weights=b'',native_mmvq=dict(device_class=1201,rows=[(k,n,c,o,r)]))
+ return NATIVE_MMVQ.unpack_from(data,NATIVE_HEADER.unpack_from(data,HEADER.size)[1])
 names=sorted({n for module in recipe['prefill_kernel_modules'] for n in functions(Path(module).read_bytes()) if 'native_mmvq_cu' in n})
 for role,space,ident,targs,*source in NATIVE_MMVQ_KERNELS:
  pattern=re.compile('^_ZN'+re.escape(space)+'.*?'+re.escape(f'{len(ident)}{ident}{targs}')+'E')
@@ -27,8 +38,11 @@ for rows in [1,2,4,5,6]:
   raw=a.parameter_bytes(pub,c['constant0']+0x380,size)
   warp=re.search(r'(?:IlQ[456]K|IlIQ4XS)ELi\d+ELi(\d+)EEE',name)
   kind=12 if 'q4_k_' in name or 'Q4K' in name else 13 if 'q5_k_' in name or 'Q5K' in name else 23 if 'iq4_xs_' in name or 'IQ4XS' in name else 14
-  out.append(dict(rows=rows,kind=kind,warp_rows=int(warp[1]) if warp else 0,name=name,parameters=list(raw),grid=c['grid'],block=c['block']))
-print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
+  base=32 if 'native_mmvq_il_kernel' in name else 24
+  selection=selected(kind,struct.unpack_from('<I',raw,base)[0],rows,struct.unpack_from('<I',raw,base+4)[0],int(warp[1]) if warp else 0) if 'mmvq_kernel' in name or 'mmvq_multi_kernel' in name or 'mmvq_il_kernel' in name else None
+  out.append(dict(rows=rows,kind=kind,selection=selection,name=name,parameters=list(raw),grid=c['grid'],block=c['block']))
+variants=[selected(k,n,c,10240,r) for n in [512,2560] for k in [12,13,14,23] for c in range(1,9) for r in [0,1,2,4]]
+print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS),variants=variants)))
 "#);
     assert_eq!(source["entries"], 136);
     let names: Vec<_> = source["names"]
@@ -37,32 +51,9 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
         .iter()
         .map(|v| v.as_str().unwrap())
         .collect();
-    for inputs in [512, 2560] {
-        for kind in [12, 13, 14, 23] {
-            for columns in 1..=8 {
-                for warp_rows in [0, 1, 2, 4] {
-                    let s = Selection::new(
-                        PromptNativeMmvq {
-                            kind,
-                            columns,
-                            outputs: 10240,
-                            warp_rows,
-                        },
-                        inputs,
-                    )
-                    .unwrap();
-                    assert_eq!(
-                        names
-                            .iter()
-                            .filter(|n| n.ends_with(crate::flash::runtime::tests::kernel_name(s.kernel)))
-                            .count(),
-                        1,
-                        "{}",
-                        s.kernel
-                    );
-                }
-            }
-        }
+    for row in source["variants"].as_array().unwrap() {
+        let s = binding(row);
+        assert_eq!(names.iter().filter(|n| n.ends_with(crate::flash::runtime::tests::kernel_name(s.kernel))).count(), 1);
     }
     let calls = source["calls"].as_array().unwrap();
     assert!(calls.len() >= 20, "{}", calls.len());
@@ -111,16 +102,7 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
             let inputs = u32::from_le_bytes(raw[base..base + 4].try_into().unwrap());
             let outputs = u32::from_le_bytes(raw[base + 4..base + 8].try_into().unwrap());
             let ptr = |at: usize| u64::from_le_bytes(raw[at..at + 8].try_into().unwrap());
-            let selection = Selection::new(
-                PromptNativeMmvq {
-                    kind: call["kind"].as_u64().unwrap() as u32,
-                    columns: rows,
-                    outputs,
-                    warp_rows: call["warp_rows"].as_u64().unwrap() as u32,
-                },
-                inputs,
-            )
-            .unwrap();
+            let selection = binding(&call["selection"]);
             assert!(
                 name.ends_with(crate::flash::runtime::tests::kernel_name(selection.kernel)),
                 "{name} {}",

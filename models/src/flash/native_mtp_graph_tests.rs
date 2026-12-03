@@ -256,25 +256,9 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             .into_iter()
             .chain([w.head_tensor(Tensor::Draft).unwrap()])
             {
-                let rows = if weight.kind == 8 {
-                    0
-                } else {
-                    model
-                        .prompt()
-                        .native_mmvq_for(weight.kind, 1, weight.ne1)
-                        .unwrap()
-                        .unwrap()
-                };
-                let s = native_mmvq::Selection::new(
-                    flash::PromptNativeMmvq {
-                        kind: weight.kind,
-                        columns: 1,
-                        outputs: weight.ne1,
-                        warp_rows: rows,
-                    },
-                    weight.ne0,
-                )
-                .unwrap();
+                let s = model.prompt()
+                    .native_mmvq_for(weight.kind, weight.ne0, 1, weight.ne1)
+                    .unwrap().unwrap();
                 extra.push(s.kernel);
             }
             let flash_registry::Modules {

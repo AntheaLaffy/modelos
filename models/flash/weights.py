@@ -461,7 +461,7 @@ def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft
     report=dict(layers=layers,roles=len(ROLES),tensors=present+sum(w is not None for w in all_globals),
                         from_disk=unplaced,geometry=geometry,binding_bytes=len(binding),
                         head_bindings=heads,execution=execution,
-                        native_mmvq_shapes=sorted({(w[4],columns,w[3])
+                        native_mmvq_shapes=sorted({(w[4],w[2],columns,w[3])
                             for row in [*table,all_globals] for w in row
                             if w is not None and w[1] and w[3] and w[4] not in (0,1,30)
                             for columns in range(1,9)}))

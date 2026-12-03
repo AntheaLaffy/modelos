@@ -41,9 +41,10 @@ fn main() {
     let cc: i32 = arguments.next().expect("device class").parse().unwrap();
     while let Some(kind) = arguments.next() {
         let kind: i32 = kind.parse().unwrap();
+        let inputs: i32 = arguments.next().expect("matrix depth").parse().unwrap();
         let columns: i32 = arguments.next().expect("columns").parse().unwrap();
         let rows: i32 = arguments.next().expect("matrix rows").parse().unwrap();
         let selected = unsafe { get_native_rows(cc, kind, columns, rows) };
-        println!("{} {} {} {}", kind, columns, rows, selected);
+        println!("{} {} {} {} {}", kind, inputs, columns, rows, selected);
     }
 }

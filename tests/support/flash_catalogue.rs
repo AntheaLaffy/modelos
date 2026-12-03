@@ -16,7 +16,7 @@ pub fn relative() -> &'static [u8] {
 }
 fn build(relative: bool) -> Vec<u8> {
     let output=std::process::Command::new("python3").current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).arg("-c").arg(r#"
-import json,re,sys
+import json,re,struct,sys
 from pathlib import Path
 from models.flash.prompt import HEADER,MODULE,ENTRY,MMQ,QUANTIZE,NATIVE_HEADER,NATIVE_MMVQ,encode
 from models.flash.programs import STABLE_KERNELS,functions,modules as source_modules
@@ -31,13 +31,13 @@ h=HEADER.unpack_from(raw)
 # suffix is not yet in the canonical cold catalogue. No weight bytes move.
 if sys.argv[1]=='1':
  from tests.support.flash_image import source_weights
- weights,_=source_weights()
+ weights,bound=source_weights()
 else:
  recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-live8/flash-parts.json']['offload_data']
  manifest=json.loads(Path(recipe['manifest']).read_text())
  profile=json.loads(Path(recipe['prefill_state']).read_text())
  _,state=prepare_state(recipe['prefill_state'])
- weights,_=prepare_weights(manifest['source_pack'],Path(manifest['source_catalog']).with_name('catalog.json'),manifest,
+ weights,bound=prepare_weights(manifest['source_pack'],Path(manifest['source_catalog']).with_name('catalog.json'),manifest,
   execution=state['execution'],arguments=source_arguments(manifest['source_run']),draft_profile=profile.get('draft_qsa'))
 modules=[raw[a:a+n] for a,n in (MODULE.unpack_from(raw,h[8]+i*MODULE.size) for i in range(h[4]))]
 entries=[]
@@ -67,7 +67,8 @@ remap={i:entries.index(e) for i,e in enumerate(old_entries)}
 mmq=[(*r[:8],remap[r[8]],remap[r[9]]) for i in range(h[6]) for r in [MMQ.unpack_from(raw,h[10]+i*MMQ.size)]]
 quantize=[tuple(remap[k] if k<h[5] else len(entries) for k in QUANTIZE.unpack_from(raw,h[11]+i*QUANTIZE.size)) for i in range(h[7])]
 count,at,device,_=NATIVE_HEADER.unpack_from(raw,HEADER.size)
-native=dict(device_class=device,rows=[NATIVE_MMVQ.unpack_from(raw,at+i*NATIVE_MMVQ.size) for i in range(count)])
+original={r[:3]:r[3] for i in range(count) for r in [struct.unpack_from('<4I',raw,at+i*16)]}
+native=dict(device_class=device,rows=[(k,n,c,o,original[k,c,o]) for k,n,c,o in bound['native_mmvq_shapes']])
 sys.stdout.buffer.write(encode(modules,entries,mmq,quantize,nv_module=h[14],nv_asm=h[15],chunk=h[16],parallel=h[17],
     weights=weights,native_mmvq=native))
 "#).arg(if relative {"1"} else {"0"}).output().unwrap();

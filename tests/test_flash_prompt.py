@@ -324,5 +324,5 @@ class Prompt(unittest.TestCase):
             (weight_at+weights[10]+len(GEOMETRY)*4,0x7f800001),(weight_at+weights[11]+28,1)]:
             with self.subTest(at=at):
                 broken=bytearray(data);struct.pack_into('<I',broken,at,value);self.decode(broken,2)
-        for version in (1,2,3,4,5):
+        for version in (1,2,3,4,5,6):
             broken=bytearray(data);struct.pack_into('<I',broken,8,version);self.decode(broken,2)

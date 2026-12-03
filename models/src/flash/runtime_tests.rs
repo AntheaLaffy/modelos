@@ -383,7 +383,7 @@ pub(crate) fn call_index(model: &Model<'_>, call: &crate::flash::program::Call<'
 }
 
 #[path = "../../../tests/support/flash_catalogue.rs"]
-mod catalogue;
+pub(crate) mod catalogue;
 pub(crate) fn kernel_name(index: u32) -> &'static str {
     crate::flash::Prompt::parse(catalogue::load()).unwrap().kernel(index).unwrap().unwrap().name
 }

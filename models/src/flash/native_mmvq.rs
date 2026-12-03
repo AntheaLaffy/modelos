@@ -95,111 +95,15 @@ pub struct Dot {
     pub outputs: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Layout {
-    Plain,
-    Multiple,
-    Interleaved,
-}
-pub struct Selection {
-    pub kernel: u32,
-    pub layout: Layout,
-    pub grid: [u32; 3],
-    pub block: [u32; 3],
-    binding: PromptNativeMmvq,
-}
-impl Selection {
-    /// Only source wrapper launch geometry lives here. The per-card row
-    /// selector is the original library value already carried by the Image.
-    pub fn new(binding: PromptNativeMmvq, inputs: u32) -> Result<Self> {
-        shape(inputs, binding.columns)?;
-        if matches!(binding.kind, 8 | 20) {
-            // Q8_0's single-column small_mmvq wrapper is generic in depth
-            // and has no per-card row selector. The multi-column adapter
-            // still covers the shared FF640 down projection: 20 blocks are
-            // below either SmallTraits BPI, so its entry always uses two rows.
-            if inputs != 640 && !(binding.kind == 8 && binding.columns == 1) {
-                return Err(Error::Unsupported);
-            }
-            let kind = u32::from(binding.kind == 20);
-            let kernel;
-            let (layout, blocks) = if binding.columns == 1 {
-                let qi = if kind == 0 { 8 } else { 4 };
-                let small = inputs / 32 < 2 * 4 * 32 / qi;
-                kernel = 224 + kind * 2 + u32::from(small);
-                (Layout::Plain, binding.outputs.div_ceil(if small { 4 } else { 1 }))
-            } else {
-                kernel = 228 + kind * 7 + binding.columns - 2;
-                (Layout::Multiple, binding.outputs.div_ceil(2))
-            };
-            return Ok(Self {
-                kernel,
-                layout,
-                grid: [blocks, 1, 1],
-                block: [32, 4, 1],
-                binding,
-            });
-        }
-        if inputs % 256 != 0 {
-            return Err(Error::Invalid);
-        }
-        let (kind, small_blocks) = match binding.kind {
-            12 => (0, 8),
-            14 => (1, 4),
-            13 => (2, 8),
-            23 => (3, 16),
-            _ => return Err(Error::Unsupported),
-        };
-        let kernel;
-        let columns = binding.columns;
-        let (layout, blocks, block) = match binding.warp_rows {
-            0 if columns == 1 => {
-                // The unchanged format-specific single-column wrappers.
-                let small = inputs / 256 < small_blocks;
-                kernel = 108 + kind * 2 + u32::from(small);
-                (
-                    Layout::Plain,
-                    binding.outputs.div_ceil(if small { 4 } else { 1 }),
-                    [32, 4, 1],
-                )
-            }
-            0 => {
-                kernel = 116 + kind * 7 + columns - 2;
-                (Layout::Multiple, binding.outputs.div_ceil(2), [32, 4, 1])
-            }
-            1 | 2 | 4 => {
-                // Original launch_il_rows only instantiates R<=2 for 5..8.
-                let rows = if columns > 4 {
-                    binding.warp_rows.min(2)
-                } else {
-                    binding.warp_rows
-                };
-                let column = if columns <= 4 { (columns - 1) * 3 } else { 12 + (columns - 5) * 2 };
-                kernel = 144 + kind * 20 + column + rows.trailing_zeros();
-                (
-                    Layout::Interleaved,
-                    binding.outputs.div_ceil(rows).div_ceil(4),
-                    [128, 1, 1],
-                )
-            }
-            _ => return Err(Error::Invalid),
-        };
-        Ok(Self {
-            kernel,
-            layout,
-            grid: [blocks, 1, 1],
-            block,
-            binding,
-        })
-    }
+impl PromptNativeMmvq {
     pub fn parameters(&self, dot: Dot, interleave: Option<&Interleave>) -> Result<Launch<48>> {
-        if self.layout == Layout::Interleaved {
-            let (input, scales) = if self.binding.columns == 1 {
+        if self.layout >= 2 {
+            let (input, scales) = if self.columns == 1 {
                 (dot.input, 0)
             } else {
                 let i = interleave.ok_or(Error::Missing)?;
                 (
-                    if self.binding.kind == 23 {
+                    if self.layout == 3 {
                         i.position_major
                     } else {
                         i.block_major
@@ -212,7 +116,7 @@ impl Selection {
         } else {
             Ok(Recipe::arguments([(8, dot.weights), (8, dot.input), (8, dot.output),
                 (4, u64::from(dot.inputs)), (4, u64::from(dot.outputs))].into_iter()
-                .chain((self.layout == Layout::Multiple).then_some([(8, 0), (8, 0)]).into_iter().flatten())))
+                .chain((self.layout == 1).then_some([(8, 0), (8, 0)]).into_iter().flatten())))
         }
     }
 }
@@ -262,25 +166,9 @@ impl Model<'_> {
             WeightId::Global { role } => weights.global(role),
         }
         .map_err(|_| Error::Invalid)?;
-        // The original solo Q8_0 wrapper never enters the IL row selector.
-        // Its ordinary small-block ABI needs no per-card table result.
-        let rows = if w.kind == 8 && p.rows == 1 {
-            0
-        } else {
-            self.prompt()
-                .native_mmvq_for(w.kind, p.rows, w.ne1)
-                .map_err(|_| Error::Invalid)?
-                .ok_or(Error::Missing)?
-        };
-        let selection = Selection::new(
-            PromptNativeMmvq {
-                kind: w.kind,
-                columns: p.rows,
-                outputs: w.ne1,
-                warp_rows: rows,
-            },
-            w.ne0,
-        )?;
+        let selection = self.prompt()
+            .native_mmvq_for(w.kind, w.ne0, p.rows, w.ne1)?
+            .ok_or(Error::Missing)?;
         let role = self.entry(registry, selection.kernel)?;
         let block = (0..weights.blocks())
             .map(|i| weights.block(i))
@@ -294,7 +182,7 @@ impl Model<'_> {
         let input = p.input.head(q8_bytes(w.ne0, p.rows)?);
         let output = p.output.head(u64::from(p.rows) * u64::from(w.ne1) * 4);
 
-        let interleave = if selection.layout == Layout::Interleaved && p.rows > 1 {
+        let interleave = if selection.layout >= 2 && p.rows > 1 {
             let r = p.interleaved.ok_or(Error::Missing)?;
             let i = Interleave::new(input.address(), r.address(), w.ne0, p.rows)?;
 

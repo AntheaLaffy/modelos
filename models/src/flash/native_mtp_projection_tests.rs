@@ -27,17 +27,9 @@ print(json.dumps(out))
             inputs: v[3] as u32,
             outputs: v[4] as u32,
         };
-        let s = Selection::new(
-            PromptNativeMmvq {
-                kind: 8,
-                columns: 1,
-                outputs: dot.outputs,
-                warp_rows: 0,
-            },
-            dot.inputs,
-        )
-        .unwrap();
-        assert_eq!(s.layout, Layout::Plain);
+        let prompt = crate::flash::Prompt::parse(crate::flash::runtime::tests::catalogue::load()).unwrap();
+        let s = prompt.native_mmvq_for(8, dot.inputs, 1, dot.outputs).unwrap().unwrap();
+        assert_eq!(s.layout, 0);
         assert!(c["name"].as_str().unwrap().contains(crate::flash::runtime::tests::kernel_name(s.kernel)));
         let raw: Vec<u8> = serde_json::from_value(c["parameters"].clone()).unwrap();
         assert_eq!(s.parameters(dot, None).unwrap().bytes(), raw);
@@ -58,30 +50,12 @@ print(json.dumps(out))
         .into_iter()
         .collect()
     );
-    // Large multi-column Q8_0 still needs the original wrapper's per-card
-    // choice; this change admits only the unconditional single-column path.
+    let prompt = crate::flash::Prompt::parse(crate::flash::runtime::tests::catalogue::load()).unwrap();
     for inputs in [2560, 6144] {
-        for columns in 2..=8 {
-            assert!(Selection::new(
-                PromptNativeMmvq {
-                    kind: 8,
-                    columns,
-                    outputs: 2560,
-                    warp_rows: 0
-                },
-                inputs
-            )
-            .is_err());
+        for columns in 1..=8 {
+            let s = prompt.native_mmvq_for(8, inputs, columns, 2560).unwrap().unwrap();
+            assert_eq!(s.layout, u32::from(columns > 1));
+            assert_eq!(s.block, [32, 4, 1]);
         }
     }
-    assert!(Selection::new(
-        PromptNativeMmvq {
-            kind: 20,
-            columns: 1,
-            outputs: 2560,
-            warp_rows: 0
-        },
-        2560
-    )
-    .is_err());
 }

@@ -90,12 +90,12 @@ fn native_mmvq_lookup_finds_each_row_or_nothing() {
     with_prompt(|prompt| {
         for n in 0..prompt.native.count {
             let row = prompt.native_mmvq(n).unwrap();
-            let found = prompt.native_mmvq_for(row.kind, row.columns, row.outputs);
-            // A key present twice is refused; a unique key returns its rows.
+            let found = prompt.native_mmvq_for(row.kind, row.inputs, row.columns, row.outputs);
+            // Lookup retains the complete selected entry and launch.
             if let Ok(found) = found {
-                assert_eq!(found, Some(row.warp_rows));
+                assert_eq!(found, Some(row));
             }
         }
-        assert_eq!(prompt.native_mmvq_for(u32::MAX, u32::MAX, u32::MAX).unwrap(), None);
+        assert_eq!(prompt.native_mmvq_for(u32::MAX, u32::MAX, u32::MAX, u32::MAX).unwrap(), None);
     });
 }
