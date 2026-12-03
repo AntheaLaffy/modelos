@@ -1,0 +1,985 @@
+{
+  "job": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796266999025301076",
+  "commit": "4108898a602f05ab388937aa23dc741883276ba0",
+  "conditions": {
+    "uefi": true,
+    "nvme": true,
+    "suite": "perf",
+    "boundary": "complete text HTTP/SSE TCP; server tokenizer and detokenizer",
+    "framework_commit": "4108898a602f05ab388937aa23dc741883276ba0",
+    "required_memory_mib": 32768,
+    "perf": {
+      "corpus": "/workspaces/modelos/assets/short-requests-sglang-retained-1112.jsonl",
+      "closed_shapes": [
+        [
+          "64/1",
+          1
+        ],
+        [
+          "512/1",
+          1
+        ],
+        [
+          "1024/1",
+          1
+        ]
+      ],
+      "closed_repeats": 5,
+      "open_rates": [],
+      "expected_model": {
+        "catalog": {
+          "name": "Qwen3-0.6B",
+          "key": 1,
+          "source": "Qwen/Qwen3-0.6B"
+        },
+        "configuration": {
+          "hidden_size": 1024,
+          "intermediate_size": 3072,
+          "num_hidden_layers": 28,
+          "num_attention_heads": 16,
+          "num_key_value_heads": 8,
+          "head_dim": 128,
+          "vocab_size": 151936
+        }
+      },
+      "gpu_paths": [
+        "native"
+      ]
+    },
+    "launcher": {
+      "profile": "small",
+      "memory_mib": 32768,
+      "vcpu_host_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "io_host_cpus": [
+        20,
+        21,
+        22,
+        23
+      ],
+      "vcpus": [
+        {
+          "index": 0,
+          "tid": 2087276,
+          "cpus": [
+            0
+          ]
+        },
+        {
+          "index": 1,
+          "tid": 2087277,
+          "cpus": [
+            1
+          ]
+        },
+        {
+          "index": 2,
+          "tid": 2087278,
+          "cpus": [
+            2
+          ]
+        },
+        {
+          "index": 3,
+          "tid": 2087279,
+          "cpus": [
+            3
+          ]
+        },
+        {
+          "index": 4,
+          "tid": 2087280,
+          "cpus": [
+            4
+          ]
+        },
+        {
+          "index": 5,
+          "tid": 2087281,
+          "cpus": [
+            5
+          ]
+        },
+        {
+          "index": 6,
+          "tid": 2087282,
+          "cpus": [
+            6
+          ]
+        },
+        {
+          "index": 7,
+          "tid": 2087283,
+          "cpus": [
+            7
+          ]
+        }
+      ]
+    },
+    "launcher_source": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796266999025301076/guest/launcher.json"
+  },
+  "summary": [
+    {
+      "input_tokens": 64,
+      "n": 5,
+      "client_ms": 2.4483170127496123,
+      "admission_ms": 0.085108,
+      "admit_to_observe_ms": 1.907779,
+      "wall_ms": 2.001494,
+      "gpu_program_ms": 1.88208,
+      "observe_to_flush_ms": 0.009851,
+      "fill_ms": 0.0,
+      "copy_ms": 0.0,
+      "cpu_op_ms": 0.0,
+      "flag_wait_ms": 0.0
+    },
+    {
+      "input_tokens": 512,
+      "n": 5,
+      "client_ms": 6.038414023350924,
+      "admission_ms": 0.435569,
+      "admit_to_observe_ms": 4.829977,
+      "wall_ms": 5.275152,
+      "gpu_program_ms": 4.798336,
+      "observe_to_flush_ms": 0.011439,
+      "fill_ms": 0.0,
+      "copy_ms": 0.0,
+      "cpu_op_ms": 0.0,
+      "flag_wait_ms": 0.0
+    },
+    {
+      "input_tokens": 1024,
+      "n": 5,
+      "client_ms": 11.892494978383183,
+      "admission_ms": 0.704763,
+      "admit_to_observe_ms": 10.730757,
+      "wall_ms": 9.027803,
+      "gpu_program_ms": 8.99152,
+      "observe_to_flush_ms": 0.014746,
+      "fill_ms": 0.0,
+      "copy_ms": 0.0,
+      "cpu_op_ms": 0.0,
+      "flag_wait_ms": 0.0
+    }
+  ],
+  "sessions": [
+    {
+      "admission_line": 43,
+      "admission": {
+        "session": 17,
+        "request": 1,
+        "handle": 0,
+        "prompt": 64,
+        "output": 1,
+        "now_ns": 5383634829,
+        "received_ns": 5383639945,
+        "admitted_ns": 5385012333,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 45,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 6078194,
+          "pass_ns": 5389713023,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 2020320,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 46,
+        "session": 17,
+        "request": 1,
+        "framed_ns": 5389745511,
+        "flushed_ns": 5389747381
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "repeat": 0,
+        "latency_s": 0.0072047170251607895,
+        "client_ttft_s": 0.007127779012080282,
+        "client_stream_tail_s": 7.693801308050752e-05,
+        "client_response_headers_s": [
+          0.004581
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/0"
+    },
+    {
+      "admission_line": 48,
+      "admission": {
+        "session": 22,
+        "request": 1,
+        "handle": 1,
+        "prompt": 64,
+        "output": 1,
+        "now_ns": 5393648556,
+        "received_ns": 5393653290,
+        "admitted_ns": 5393803123,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 49,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 2062346,
+          "pass_ns": 5395710902,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 1880000,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 50,
+        "session": 22,
+        "request": 1,
+        "framed_ns": 5395719640,
+        "flushed_ns": 5395722111
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "repeat": 1,
+        "latency_s": 0.00243546802084893,
+        "client_ttft_s": 0.0023890769807621837,
+        "client_stream_tail_s": 4.6391040086746216e-05,
+        "client_response_headers_s": [
+          0.000385
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/1"
+    },
+    {
+      "admission_line": 52,
+      "admission": {
+        "session": 27,
+        "request": 1,
+        "handle": 2,
+        "prompt": 64,
+        "output": 1,
+        "now_ns": 5399371455,
+        "received_ns": 5399378642,
+        "admitted_ns": 5399463750,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 53,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 2001494,
+          "pass_ns": 5401372949,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 1883072,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 54,
+        "session": 27,
+        "request": 1,
+        "framed_ns": 5401380259,
+        "flushed_ns": 5401382753
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "repeat": 2,
+        "latency_s": 0.0024483170127496123,
+        "client_ttft_s": 0.0024113659746944904,
+        "client_stream_tail_s": 3.69510380551219e-05,
+        "client_response_headers_s": [
+          0.000304
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/2"
+    },
+    {
+      "admission_line": 56,
+      "admission": {
+        "session": 32,
+        "request": 1,
+        "handle": 3,
+        "prompt": 64,
+        "output": 1,
+        "now_ns": 5405011911,
+        "received_ns": 5405019598,
+        "admitted_ns": 5405096971,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 57,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 1992467,
+          "pass_ns": 5407004378,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 1882080,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 58,
+        "session": 32,
+        "request": 1,
+        "framed_ns": 5407011308,
+        "flushed_ns": 5407014229
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "repeat": 3,
+        "latency_s": 0.0023436620249412954,
+        "client_ttft_s": 0.0023071960313245654,
+        "client_stream_tail_s": 3.6465993616729975e-05,
+        "client_response_headers_s": [
+          0.000305
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/3"
+    },
+    {
+      "admission_line": 60,
+      "admission": {
+        "session": 37,
+        "request": 1,
+        "handle": 4,
+        "prompt": 64,
+        "output": 1,
+        "now_ns": 5410623846,
+        "received_ns": 5410633622,
+        "admitted_ns": 5410709234,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 61,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 1988994,
+          "pass_ns": 5412612840,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 1879968,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 62,
+        "session": 37,
+        "request": 1,
+        "framed_ns": 5412619691,
+        "flushed_ns": 5412622415
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "repeat": 4,
+        "latency_s": 0.0024994880077429116,
+        "client_ttft_s": 0.0024569330271333456,
+        "client_stream_tail_s": 4.255498060956597e-05,
+        "client_response_headers_s": [
+          0.000345
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/4"
+    },
+    {
+      "admission_line": 64,
+      "admission": {
+        "session": 42,
+        "request": 1,
+        "handle": 5,
+        "prompt": 512,
+        "output": 1,
+        "now_ns": 5416411889,
+        "received_ns": 5416419001,
+        "admitted_ns": 5417234680,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 65,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 6769163,
+          "pass_ns": 5423181052,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 4799232,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 66,
+        "session": 42,
+        "request": 1,
+        "framed_ns": 5423192463,
+        "flushed_ns": 5423195156
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "repeat": 0,
+        "latency_s": 0.0072526910225860775,
+        "client_ttft_s": 0.007202033011708409,
+        "client_stream_tail_s": 5.065801087766886e-05,
+        "client_response_headers_s": [
+          0.002239
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/5"
+    },
+    {
+      "admission_line": 68,
+      "admission": {
+        "session": 47,
+        "request": 1,
+        "handle": 6,
+        "prompt": 512,
+        "output": 1,
+        "now_ns": 5428174255,
+        "received_ns": 5428180706,
+        "admitted_ns": 5428684388,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 69,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 5340110,
+          "pass_ns": 5433514365,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 4798336,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 70,
+        "session": 47,
+        "request": 1,
+        "framed_ns": 5433523591,
+        "flushed_ns": 5433526852
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "repeat": 1,
+        "latency_s": 0.005744157009758055,
+        "client_ttft_s": 0.005698848981410265,
+        "client_stream_tail_s": 4.530802834779024e-05,
+        "client_response_headers_s": [
+          0.000754
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/6"
+    },
+    {
+      "admission_line": 72,
+      "admission": {
+        "session": 52,
+        "request": 1,
+        "handle": 7,
+        "prompt": 512,
+        "output": 1,
+        "now_ns": 5437697748,
+        "received_ns": 5437698963,
+        "admitted_ns": 5438134532,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 73,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 5260331,
+          "pass_ns": 5442958079,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 4792256,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 74,
+        "session": 52,
+        "request": 1,
+        "framed_ns": 5442966442,
+        "flushed_ns": 5442968667
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "repeat": 2,
+        "latency_s": 0.005967830016743392,
+        "client_ttft_s": 0.005927410034928471,
+        "client_stream_tail_s": 4.04199818149209e-05,
+        "client_response_headers_s": [
+          0.001014
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/7"
+    },
+    {
+      "admission_line": 76,
+      "admission": {
+        "session": 57,
+        "request": 1,
+        "handle": 8,
+        "prompt": 512,
+        "output": 1,
+        "now_ns": 5447182542,
+        "received_ns": 5447183784,
+        "admitted_ns": 5447584394,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 77,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 5222955,
+          "pass_ns": 5452405497,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 4793120,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 78,
+        "session": 57,
+        "request": 1,
+        "framed_ns": 5452413318,
+        "flushed_ns": 5452416936
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "repeat": 3,
+        "latency_s": 0.006092535040806979,
+        "client_ttft_s": 0.006047645001672208,
+        "client_stream_tail_s": 4.489003913477063e-05,
+        "client_response_headers_s": [
+          0.001129
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/8"
+    },
+    {
+      "admission_line": 80,
+      "admission": {
+        "session": 62,
+        "request": 1,
+        "handle": 9,
+        "prompt": 512,
+        "output": 1,
+        "now_ns": 5456687958,
+        "received_ns": 5456689081,
+        "admitted_ns": 5457088731,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 81,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 5275152,
+          "pass_ns": 5461963110,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 4845600,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 82,
+        "session": 62,
+        "request": 1,
+        "framed_ns": 5461970578,
+        "flushed_ns": 5461973433
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "repeat": 4,
+        "latency_s": 0.006038414023350924,
+        "client_ttft_s": 0.0060043130069971085,
+        "client_stream_tail_s": 3.4101016353815794e-05,
+        "client_response_headers_s": [
+          0.001036
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/9"
+    },
+    {
+      "admission_line": 84,
+      "admission": {
+        "session": 67,
+        "request": 1,
+        "handle": 10,
+        "prompt": 1024,
+        "output": 1,
+        "now_ns": 5471761949,
+        "received_ns": 5471767875,
+        "admitted_ns": 5472751905,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 85,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 11146370,
+          "pass_ns": 5482908319,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 8998848,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 86,
+        "session": 67,
+        "request": 1,
+        "framed_ns": 5482921841,
+        "flushed_ns": 5482925619
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "repeat": 0,
+        "latency_s": 0.011606519983615726,
+        "client_ttft_s": 0.011529783951118588,
+        "client_stream_tail_s": 7.673603249713778e-05,
+        "client_response_headers_s": [
+          0.002428
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/10"
+    },
+    {
+      "admission_line": 87,
+      "admission": {
+        "session": 72,
+        "request": 1,
+        "handle": 11,
+        "prompt": 1024,
+        "output": 1,
+        "now_ns": 5487367254,
+        "received_ns": 5487373277,
+        "admitted_ns": 5488155182,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 89,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 9027051,
+          "pass_ns": 5498950849,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 8988704,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 90,
+        "session": 72,
+        "request": 1,
+        "framed_ns": 5498961157,
+        "flushed_ns": 5498963614
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "repeat": 1,
+        "latency_s": 0.011971788015216589,
+        "client_ttft_s": 0.01192392798839137,
+        "client_stream_tail_s": 4.786002682521939e-05,
+        "client_response_headers_s": [
+          0.001002
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/11"
+    },
+    {
+      "admission_line": 91,
+      "admission": {
+        "session": 77,
+        "request": 1,
+        "handle": 12,
+        "prompt": 1024,
+        "output": 1,
+        "now_ns": 5503613018,
+        "received_ns": 5503618802,
+        "admitted_ns": 5504323565,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 93,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 9030192,
+          "pass_ns": 5515054322,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 8991776,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 94,
+        "session": 77,
+        "request": 1,
+        "framed_ns": 5515064866,
+        "flushed_ns": 5515069068
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "repeat": 2,
+        "latency_s": 0.012047792959492654,
+        "client_ttft_s": 0.011968330945819616,
+        "client_stream_tail_s": 7.946201367303729e-05,
+        "client_response_headers_s": [
+          0.000954
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/12"
+    },
+    {
+      "admission_line": 95,
+      "admission": {
+        "session": 82,
+        "request": 1,
+        "handle": 13,
+        "prompt": 1024,
+        "output": 1,
+        "now_ns": 5519611757,
+        "received_ns": 5519617415,
+        "admitted_ns": 5520285506,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 97,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 9021714,
+          "pass_ns": 5531006409,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 8985664,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 98,
+        "session": 82,
+        "request": 1,
+        "framed_ns": 5531017342,
+        "flushed_ns": 5531021551
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "repeat": 3,
+        "latency_s": 0.011892494978383183,
+        "client_ttft_s": 0.011844147986266762,
+        "client_stream_tail_s": 4.834699211642146e-05,
+        "client_response_headers_s": [
+          0.000885
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/13"
+    },
+    {
+      "admission_line": 99,
+      "admission": {
+        "session": 87,
+        "request": 1,
+        "handle": 14,
+        "prompt": 1024,
+        "output": 1,
+        "now_ns": 5535524167,
+        "received_ns": 5535530203,
+        "admitted_ns": 5536184475,
+        "image_layout": 1
+      },
+      "profiles": [
+        {
+          "line": 101,
+          "instance": 1,
+          "tokens": 1,
+          "wall_ns": 9027803,
+          "pass_ns": 5546927047,
+          "fill_ns": 0,
+          "copy_ns": 0,
+          "kernel_ns": 8991520,
+          "cpu_ns": 0,
+          "wait_ns": 0
+        }
+      ],
+      "flush": {
+        "line": 102,
+        "session": 87,
+        "request": 1,
+        "framed_ns": 5546937554,
+        "flushed_ns": 5546941578
+      },
+      "client": {
+        "batch": 1,
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "repeat": 4,
+        "latency_s": 0.011875475000124425,
+        "client_ttft_s": 0.011809489980805665,
+        "client_stream_tail_s": 6.598501931875944e-05,
+        "client_response_headers_s": [
+          0.001007
+        ],
+        "complete_streams": 1,
+        "completion_token_counts": [
+          1
+        ],
+        "protocol_completed": true
+      },
+      "client_source_pointer": "/measurements/closed_loops/14"
+    }
+  ],
+  "notes": [
+    "Existing check 56 only; no new measurements. All five requests per shape retained.",
+    "Raw nanoseconds decoded as hexadecimal. GPU Program contains internal COPY. Zero Op counters do not imply no CPU preparation or COPY.",
+    "Medians of overlapping boundaries cannot be added. Historical a885b9082 has no matching guest GPU/COPY/CPU segments."
+  ],
+  "conditions_source": {
+    "file": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796266999025301076/done.json",
+    "pointer": "/configuration"
+  },
+  "client_source": {
+    "file": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796266999025301076/done.json",
+    "pointer": "/measurements/closed_loops"
+  },
+  "guest_source": "/workspaces/modelos/jobs/bench-short-requests-modelos-1796266999025301076/guest/eval-boot.log",
+  "date": "2026-12-03T03:03:36.907600+00:00"
+}

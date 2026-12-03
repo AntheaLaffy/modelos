@@ -143,7 +143,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     assert!(!block.contains(&0));
                     if linear(role) {
                         linears += 1;
-                        let expected_rows = if linears == 113 { outputs } else { rows };
+                        let expected_rows = if linears == 113 || outputs == 1 && linears >= 110 { outputs } else { rows };
                         if role != b"gemv" && word(parameters, 32) > 1 {
                             reductions += 1;
                         }
@@ -503,5 +503,89 @@ fn exact_contiguous_hidden_view_needs_no_selection_dma() {
         .unwrap();
         assert_eq!(gathers, 0);
         assert_eq!(heads, 1);
+    }
+}
+
+#[test]
+fn dense_final_layer_uses_only_the_sampled_rows() {
+    let base = forward(1, 1, 8);
+    let config = base.config;
+    let layers = base.layers;
+    // Both admitted norm ABIs use the final Request row; mixed batches keep
+    // their full geometry and hidden chunks have no reader for the norm.
+    for (rows, decode, phase, sample) in [
+        (1, 0, 1, true), (16, 0, 1, true), (64, 0, 0, true),
+        (128, 0, 0, true), (512, 0, 0, true), (1024, 0, 0, true),
+        (17, 1, 0, true), (4096, 0, 0, false),
+    ] {
+        for abi in [0, 1] {
+            let mut config = config;
+            config.rows = rows;
+            config.outputs = if decode == 0 { 1 } else { 2 };
+            config.decode_rows = decode;
+            config.phase = phase;
+            config.max_extend = rows - decode;
+            config.norm_abi = abi;
+            let f = Forward { config, layers };
+            let last = if decode == 0 { vec![rows - 1] } else { vec![0, rows - 1] };
+            let (mut norms, mut tails, mut silus, mut stores) = (0, 0, 0, 0);
+            build(&f, &last, sample, |op| {
+                if let Step::Kernel { role: b"add_rms_norm", parameters, grid, block, shared } = op {
+                    let weight_at = if abi == 0 { 32 } else { 16 };
+                    let weight = wide(parameters, weight_at);
+                    if weight == config.final_norm || weight == layers.last().unwrap().post_norm {
+                        norms += 1;
+                        let (norm_rows, offset) = if last.len() == 1 {
+                            (1, u64::from(rows - 1) * u64::from(config.hidden_size) * 2)
+                        } else { (rows, 0) };
+                        let recipe = recipes();
+                        let expected = recipe.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(
+                            recipe.entry(if abi == 0 { b"add_rms_norm" } else { b"add_rms_norm_upstream" }).unwrap(),
+                            &[norm_rows.into(), config.hidden_size.into(), config.epsilon_bits.into()],
+                            &[config.hidden + offset, config.residual + offset, weight],
+                        ).unwrap();
+                        assert_eq!((parameters, grid, block, shared), (&expected.parameters[..expected.bytes], expected.grid, expected.block, expected.shared));
+                    }
+                }
+                if let Step::Kernel { role, parameters, grid, block, shared } = op {
+                    let offset = u64::from(rows - 1) * 2;
+                    let l = layers.last().unwrap();
+                    let mut expected = None;
+                    if role == b"kv_store" { stores += 1; assert_eq!(word(parameters, 80), rows); }
+                    if role == b"silu" {
+                        silus += 1;
+                        if silus == config.layer_count && last.len() == 1 {
+                            expected = Some((b"silu".as_slice(), vec![1, config.intermediate_size.into()],
+                                vec![config.gate_up + offset * u64::from(config.intermediate_size) * 2,
+                                    config.activation + offset * u64::from(config.intermediate_size)]));
+                        }
+                    }
+                    if role == b"gemv" && last.len() == 1 {
+                        let weight = wide(parameters, 0);
+                        for (w, n, k, source, dest) in [
+                            (l.output_weight, config.hidden_size, config.query_heads * config.head_dim, config.attention, config.hidden),
+                            (l.gate_up_weight, config.intermediate_size * 2, config.hidden_size, config.hidden, config.gate_up),
+                            (l.down_weight, config.hidden_size, config.intermediate_size, config.activation, config.hidden),
+                        ] {
+                            if weight == w {
+                                let lanes = if k <= n { 8 } else { 16 };
+                                expected = Some((b"gemv".as_slice(), vec![1, n.into(), k.into(), lanes, 64 / lanes],
+                                    vec![source + offset * u64::from(k), w, dest + offset * u64::from(n)]));
+                                tails += 1;
+                            }
+                        }
+                    }
+                    if let Some((name, args, addresses)) = expected {
+                        let r = recipes();
+                        let e = r.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(r.entry(name).unwrap(), &args, &addresses).unwrap();
+                        assert_eq!((parameters, grid, block, shared), (&e.parameters[..e.bytes], e.grid, e.block, e.shared));
+                    }
+                }
+                Ok(())
+            }).unwrap();
+            assert_eq!((norms, stores), (2 * u32::from(sample), config.layer_count));
+            assert_eq!(silus, config.layer_count - u32::from(!sample));
+            assert_eq!(tails, if sample && last.len() == 1 { 3 } else { 0 });
+        }
     }
 }

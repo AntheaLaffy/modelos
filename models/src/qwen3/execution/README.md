@@ -36,8 +36,9 @@ through Memory/Space. One CAB5 prefix and device acquire restore descriptors
 before the dependent compute root; GPU descriptor immutability is not assumed.
 Dedicated sampler preparation precedes compute. Contiguous final rows are
 head-input views; strided prefill retains its original gather. Dense single
-outputs normalize only their final hidden/residual row, and hidden-only chunks
-skip final normalization. KV writes still cover every input row. Causal inputs
+outputs run the final layer output projection, post-norm and FFN only for their
+last row; hidden-only chunks stop that layer after attention. KV writes still
+cover every input row. Causal inputs
 have a charged VRAM destination and coherent producer; serialization clears only
 query-prefix/counter storage before writing the current token and index tables.
 The same Program copies only the current payload before compute; a reused encoding refreshes that

@@ -141,9 +141,9 @@ impl Places for Forward<'_> {
 
 impl Forward<'_> {
     /// Lower one stage the OS composer resolved from the Image's graph; `o`
-    /// holds the stage's operands in the graph's order. Hidden chunks skip the
-    /// final norm, gather, LM-head and sampler. A single output normalizes only
-    /// its selected row. `last_rows` is the owner-selected final
+    /// holds the stage's operands in the graph's order. After the final KV
+    /// write, only sampled rows need the output projection and FFN.
+    /// `last_rows` is the owner-selected final
     /// token row of each Request that finishes prefill, or each decode row.
     /// Errors may leave private staging Ops; callers MUST NOT post them.
     #[allow(clippy::too_many_arguments)]
@@ -161,9 +161,18 @@ impl Forward<'_> {
         let a = |i: usize| o.get(i).map(|r| r.value).ok_or(Error::Invalid);
         let outputs = last_rows.len() as u32;
         let hidden = f.hidden_size;
-        let tail = op == "final_norm" && outputs == 1;
+        let widths = match op {
+            "output" => [f.query_heads * f.head_dim, 0, hidden, 0],
+            "post_norm" | "final_norm" => [hidden, hidden, 0, 0],
+            "gate_up" => [hidden, 0, f.intermediate_size * 2, 0],
+            "activation" => [f.intermediate_size * 2, f.intermediate_size, 0, 0],
+            "down" => [f.intermediate_size, 0, hidden, 0],
+            _ => [0; 4],
+        };
+        let final_rows = widths[0] != 0 && (layer + 1 == f.layer_count || op == "final_norm");
+        if final_rows && !sample { return Ok(()); }
+        let tail = final_rows && outputs == 1;
         match op {
-            "final_norm" if !sample => Ok(()),
             "select" => {
                 let (rows, selected) = (a(0)?, a(1)?);
                 // An owner may bind selected to the exact contiguous hidden-row
@@ -216,9 +225,9 @@ impl Forward<'_> {
                 let mut addresses = [0; OPERANDS];
                 addresses.iter_mut().zip(o).for_each(|(a, r)| *a = r.value);
                 if tail {
-                    let offset = u64::from(last_rows[0]) * u64::from(hidden) * 2;
-                    addresses[0] += offset;
-                    addresses[1] += offset;
+                    for (address, width) in addresses.iter_mut().zip(widths) {
+                        *address += u64::from(last_rows[0]) * u64::from(width) * 2;
+                    }
                 }
                 recipe.stage(op.as_bytes(), f.device_cores, input, &addresses[..o.len().min(OPERANDS)], sink)
             }

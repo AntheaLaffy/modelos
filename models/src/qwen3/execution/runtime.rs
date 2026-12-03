@@ -237,9 +237,28 @@ impl<'a> Runtime<'a> for Binding<'a> {
         .map_err(stage(2))?;
         let prepared = (|| unsafe {
             let aliases = preparation.slot_aliases(&slot).map_err(stage(3))?;
-            let upload = rounds.inputs.prepare_in(
-                &self.compiler, &mut forward, batch, assignments, aliases.storage.rows, &*aliases.rows,
-            ).map_err(stage(4))?;
+            let metadata = crate::qwen3::native::metadata::Metadata {
+                work: batch,
+                decode_rows: if forward.config.phase == 1 { batch.len() as u32 } else { forward.config.decode_rows },
+                prompt_words: self.compiler.inputs.words(),
+                prompt_stride: self.compiler.model.facts().sequence,
+                assignments,
+            };
+            // This idle slot is the sole writer of its coherent row source;
+            // the Program publishes it to the original device metadata range.
+            let layout = metadata.write(core::slice::from_raw_parts_mut(
+                aliases.rows.as_ptr().cast::<u8>().cast_mut(), aliases.rows.len(),
+            )).map_err(|_| stage(4)(Error::Invalid))?;
+            let f = &mut forward.config;
+            for (address, offset) in [(&mut f.ids, layout.ids), (&mut f.positions, layout.positions),
+                (&mut f.slots, layout.slots), (&mut f.lengths, layout.lengths), (&mut f.indptr, layout.indptr),
+                (&mut f.indices, layout.indices), (&mut f.qo, layout.qo), (&mut f.counter_zero, layout.counter_zero)] {
+                *address = rounds.inputs.range.address() + offset;
+            }
+            core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
+            let upload = modelos_core::gpu::program::CopyOperands {
+                source: aliases.storage.rows.address(), destination: rounds.inputs.range.address(), bytes: layout.bytes as u32,
+            };
             let output = &*aliases.readback;
             let (_, cpu) = preparation.step_storage(&slot)?;
             let cpu = cpu.add(crate::activation::preparation::StepStorage::new::<()>(1).bytes);
