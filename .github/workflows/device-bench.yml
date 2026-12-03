@@ -1,17 +1,20 @@
 name: Device benchmark
 
-# Device performance is measured only here, and only when started by hand.
-# The result file is committed to main by the last step.
+# Explicit dispatch only; each runner retains its existing scenes and limits.
 on:
   workflow_dispatch:
     inputs:
+      device:
+        description: GPU runner
+        type: choice
+        options: [modelos-g485, modelos-lab]
+        default: modelos-g485
       scenes:
-        description: "Scenes as scene:seconds, space separated"
-        required: true
-        default: "flash-sharegpt-1client-function:600 short-requests-modelos:180 qwen38-27b-nvfp4-modelos:300 activation-modelos-qwen:180 qwen3-8b-modelos:300"
+        description: "Override scenes as scene:seconds, space separated"
+        default: ""
 
 concurrency:
-  group: device-bench
+  group: device-bench-${{ inputs.device }}
   cancel-in-progress: false
 
 permissions:
@@ -19,23 +22,55 @@ permissions:
 
 jobs:
   bench:
-    runs-on: [self-hosted, modelos-gpu]
-    timeout-minutes: 150
+    runs-on: [self-hosted, modelos-gpu, "${{ inputs.device }}"]
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CARGO_BUILD_JOBS: 4
     steps:
-      - uses: actions/checkout@v4
-      - name: Run scenes
+      - name: Prepare one temporary worktree
         env:
-          SCENES: ${{ inputs.scenes }}
-        run: eval/ci/device-bench.sh "$SCENES"
-      - name: Commit result
-        if: always()
-        env:
+          DEVICE: ${{ inputs.device }}
           SCENES: ${{ inputs.scenes }}
         run: |
-          f=$(ls -t results/bench/*.json | head -1)
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
-          git add "$f"
-          git commit -m "Record device benchmark of ${GITHUB_SHA::9} at $(date -u +%Y-%m-%dT%H:%MZ): $SCENES"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          set -eu
+          echo "/workspaces/.agent-state/coordinator/bin" >> "$GITHUB_PATH"
+          tree="/workspaces/worktrees/ci-device-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "WORKTREE=$tree" >> "$GITHUB_ENV"
+          auth='!f(){ echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+          git -C /workspaces/repository -c credential.helper="$auth" fetch -q origin main
+          git -C /workspaces/repository worktree add --detach "$tree" "$GITHUB_SHA"
+          git -C /workspaces/repository worktree lock "$tree"
+          if [ -z "$SCENES" ]; then
+            case "$DEVICE" in
+              modelos-g485) SCENES="flash-sharegpt-1client-function:600 short-requests-modelos:180 qwen38-27b-nvfp4-modelos:300 activation-modelos-qwen:180 cold-start-modelos:240 cold-start-27b-modelos-sample20:240" ;;
+              modelos-lab) SCENES="short-requests-modelos:180 qwen38-27b-nvfp4-modelos:300 headline-qwen2-mixed-modelos:780" ;;
+            esac
+          fi
+          echo "SCENES=$SCENES" >> "$GITHUB_ENV"
+      - name: Run scenes beside development
+        id: measure
+        run: bash "$WORKTREE/eval/ci/device-bench.sh" "$SCENES"
+      - name: Commit this run's result
+        if: ${{ always() && steps.measure.outputs.result != '' }}
+        env:
+          RESULT: ${{ steps.measure.outputs.result }}
+        run: |
+          set -eu
+          cd "$WORKTREE"
+          git add -- "$RESULT"
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Record device benchmark of ${GITHUB_SHA:0:9} on $RUNNER_NAME"
+          auth='!f(){ echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+          for attempt in 1 2 3 4 5; do
+            git -c credential.helper="$auth" fetch -q origin main
+            git rebase origin/main
+            if git -c credential.helper="$auth" push origin HEAD:main; then exit 0; fi
+          done
+          exit 1
+      - name: Remove temporary worktree
+        if: always()
+        run: |
+          if [ -d "$WORKTREE" ]; then
+            git -C /workspaces/repository worktree unlock "$WORKTREE"
+            git -C /workspaces/repository worktree remove --force "$WORKTREE"
+          fi

@@ -35,7 +35,16 @@ The device-check and CI path is `modelos bench run` → `modelos test perf` →
 payloads, schedules fresh cold samples, and uses the same worker launch and
 GPU lease for functional and performance suites. `perf.py` and `cold.py` have
 no separate controller entry. The `eval/perf.py JOB` worker remains the SIGTERM
-target for run20 and CI: it retains its measurement and tears down the guest.
+target for `ci/device-bench.sh`: it retains its measurement and tears down the guest.
+The manually dispatched `device-bench.yml` workflow selects `modelos-g485` or
+`modelos-lab`, uses one temporary detached worktree, runs beside development,
+and commits this run's summary to `results/bench/`. Each scene receives SIGTERM
+at its existing limit minus 15 seconds. `ci/device-summary.py` reads completed
+measurements or incremental client/cold receipts, retaining job status,
+configuration, sample counts and medians. Logs remain under
+`/workspaces/modelos/evidence/ci-device/`; raw jobs remain in place.
+`REPLAY=<receipt directory> OUT=<output directory> bash eval/ci/device-bench.sh
+"scene:seconds ..."` summarizes existing scene logs and statuses without a guest.
 Ordinary performance jobs and a scene's closed batch use
 the same client initialization, start receipt, completion and process-group
 cleanup. A scene initializes its closed client alongside guest boot, then

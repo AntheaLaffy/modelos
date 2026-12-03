@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-03",
+  "task": "Device benchmark CI deployment",
+  "source_commit": "549167abfcbd358dcc18d46f5d67fddbd90175f9",
+  "runner_initial_state": {
+    "total_count": 0,
+    "runners": []
+  },
+  "runner_registered": {
+    "total_count": 1,
+    "runners": [
+      {
+        "id": 21,
+        "name": "modelos-g485",
+        "os": "Linux",
+        "status": "online",
+        "busy": false,
+        "version": "2.338.2",
+        "labels": [
+          {
+            "id": 0,
+            "name": "self-hosted",
+            "type": "read-only"
+          },
+          {
+            "id": 0,
+            "name": "Linux",
+            "type": "read-only"
+          },
+          {
+            "id": 0,
+            "name": "X64",
+            "type": "read-only"
+          },
+          {
+            "id": 0,
+            "name": "modelos-gpu",
+            "type": "custom"
+          },
+          {
+            "id": 0,
+            "name": "modelos-g485",
+            "type": "custom"
+          }
+        ]
+      }
+    ]
+  },
+  "failed_receipt_replay": {
+    "receipt": "/workspaces/.agent-state/lanes/ws/codex/design-review/checkpoints-530/confirmation.fQSSzkhc",
+    "scene": "cold-start-27b-modelos-sample20",
+    "job": "bench-cold-start-27b-modelos-sample20-1796256751753688449",
+    "commit": "095e1e7eb67efab89b1f9413084a255698da14af",
+    "pass_": false,
+    "cold_start": {
+      "samples": 4,
+      "completed": 4,
+      "qemu_to_first_ns_median": 10859817270.5,
+      "guest_resume_to_first_ns_median": 6846016262.5
+    },
+    "flash": {
+      "job": "bench-flash-sharegpt-1client-function-1796256011167795099",
+      "pass_": false,
+      "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")"
+    }
+  },
+  "validation": {
+    "os_host_no_run": 0,
+    "os_kernel_no_run": 0,
+    "models_host_no_run": 0,
+    "models_kernel_no_run": 0,
+    "role_x86_64_unknown_none": 0,
+    "job_measurements_tests_passed": 1,
+    "device_launched": false
+  },
+  "rust_production_line_delta": 0,
+  "test_line_delta": 0,
+  "shell_python_production_line_delta": -2,
+  "deployment_state": "The registered g485 runner is online. No workflow has run yet. The existing private hourly path remains active until the scheduled CI handoff.",
+  "scheduled_window_utc": "2026-12-03T04:00:00Z",
+  "lab_state": "No lab runner is registered. This pod has only the g485 GPU at VFIO group 14; lab access is not available here.",
+  "evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-0246-ci-device-bench/evidence"
+}
