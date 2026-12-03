@@ -214,23 +214,25 @@ impl super::Model<'_> {
                     first: row - group.first, commit: p.keep.is_some(),
                 }.parameters();
                 sink(Call::with(&conv, roles[1], [channels / 128, 1, 1], [128, 1, 1], 0)
-                    .state(group.bank, &[0]).row(row).patch(&patches))?;
+                    .state(&[(group.bank, row, &[0])]).patch(&patches))?;
             }
         }
         if phase == Phase::Recurrence {
             // GdnGroups has no count guard. Supply a valid bank at every fixed
             // grid.y entry; zero-width entries perform no recurrence or store.
             let mut table = Groups { count: p.rows as i32, ..Groups::default() };
-            let mut patches = [RowPatch { offset: 0, row: 0, value: State, scale: 1 }; MAX_ROWS + MAX_ROWS / 2];
+            let offsets: [_; MAX_ROWS] = core::array::from_fn(|row| [112 + row * 8]);
+            let bindings: heapless::Vec<_, { MAX_ROWS + 1 }> = core::iter::once((p.bank, 0, &[0][..]))
+                .chain((0..p.rows).map(|row| (groups.row(row).bank, row, &offsets[row as usize][..]))).collect();
+            let mut patches = [RowPatch { offset: 0, row: 0, value: PairRows, scale: 1 }; MAX_ROWS / 2];
             for row in 0..p.rows {
                 let group = groups.row(row);
                 table.state[row as usize] = group.bank.range(address, n).map_err(|_| Error::Invalid)?.address();
                 table.keep[row as usize] = p.keep.map_or(0, |r| r.address());
                 table.first[row as usize] = row as i32;
                 table.rows[row as usize] = groups.row_value(row, ActiveRows) as i32;
-                patches[row as usize] = RowPatch { offset: 112 + row as usize * 8, row, value: State, scale: 1 };
                 if row % 2 == 0 {
-                    patches[p.rows as usize + row as usize / 2] = RowPatch { offset: 272 + row as usize * 4, row, value: PairRows, scale: 1 };
+                    patches[row as usize / 2] = RowPatch { offset: 272 + row as usize * 4, row, value: PairRows, scale: 1 };
                 }
             }
             let step = Step {
@@ -241,7 +243,7 @@ impl super::Model<'_> {
                 keep: p.keep.map_or(0, |r| r.address()), groups: table, ..Step::default()
             }.parameters();
             sink(Call::with(&step, roles[2], [g.hv, p.rows, 1], [128, 4, 1], 0)
-                .state(p.bank, &[0]).patch(&patches[..(p.rows + p.rows.div_ceil(2)) as usize]))?;
+                .state(&bindings).patch(&patches[..p.rows.div_ceil(2) as usize]))?;
         }
         Ok(())
     }

@@ -163,11 +163,11 @@ impl<'image> Model<'image> {
             let a = Recipe::arguments::<256>([conv, qkv.address(), vector[0].unwrap().address(),
                 hbuf.address(), row].map(|v| (8, v)));
             if p.rows <= 64 {
-                sink(Call::with(&a, self.entry(registry, 7)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
+                sink(Call::with(&a, self.entry(registry, 7)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(&[(p.bank, 0, &[0])]))?;
             } else {
-                sink(Call::with(&a, self.entry(registry, 8)?, [channels / 128, p.rows.div_ceil(64), 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
+                sink(Call::with(&a, self.entry(registry, 8)?, [channels / 128, p.rows.div_ceil(64), 1], [128, 1, 1], 0).state(&[(p.bank, 0, &[0])]))?;
                 let a = Recipe::arguments::<256>([(8, conv), (8, qkv.address()), (8, row)]);
-                sink(Call::with(&a, self.entry(registry, 9)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
+                sink(Call::with(&a, self.entry(registry, 9)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(&[(p.bank, 0, &[0])]))?;
             }
             let a = Recipe::arguments::<256>([(8, hbuf.address()), (4, (g.eps.to_bits()) as u64)]);
             sink(Call::with(&a, self.entry(registry, 10)?, [2 * g.hk, p.rows, 1], [g.s, 1, 1], 0))?;
@@ -191,14 +191,14 @@ impl<'image> Model<'image> {
                         (8, addresses[1]), (8, addresses[2]), (8, y.address()), (8, u64::from(t0)),
                         (4, (count) as u64), (8, row),
                     ]);
-                    sink(Call::with(&a, self.entry(registry, 13)?, [g.hk, g.s / 16, 1], [128 * heads, 1, 1], scan).state(p.bank, &[0]))?;
+                    sink(Call::with(&a, self.entry(registry, 13)?, [g.hk, g.s / 16, 1], [128 * heads, 1, 1], scan).state(&[(p.bank, 0, &[0])]))?;
                 }
             } else {
                 let a = Recipe::arguments::<256>([
                     (8, state.address()), (8, hbuf.address()), (8, gate.address()), (8, beta.address()),
                     (8, y.address()), (8, row),
                 ]);
-                sink(Call::with(&a, self.entry(registry, 11)?, [g.hk * (g.s / 32), 1, 1], [32, 4, heads], 0).state(p.bank, &[0]))?;
+                sink(Call::with(&a, self.entry(registry, 11)?, [g.hk * (g.s / 32), 1, 1], [32, 4, heads], 0).state(&[(p.bank, 0, &[0])]))?;
             }
             let a = Recipe::arguments::<256>([
                 (8, z.address()), (8, vector[1].unwrap().address()), (4, (g.eps.to_bits()) as u64),

@@ -270,7 +270,6 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
             ActiveRows => u64::from(active(row)),
             PairRows => u64::from(active(row)) | (u64::from(active(row + 1)) << 32),
             Active => u64::from(self.row(row).first == row),
-            State => unreachable!(),
         }
     }
     pub(super) fn argument(self, model: &Model<'_>, port: usize) -> u64 {
@@ -376,9 +375,9 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
         }
         let mut sink = |call: Call<'_>| {
-            let Call { entry, parameters, grid, block, shared, cluster, state, row, patches } = call;
+            let Call { entry, parameters, grid, block, shared, cluster, state, patches } = call;
             sequence.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, cluster, entry.vendor)?;
-            let mut bind_state = |bank: &BankBinding<'_>, first: u32, offsets: &[usize]| {
+            for &(bank, first, offsets) in state {
                 let schema = self.model.slot_schema(bank.selected());
                 for &offset in offsets.iter().filter(|_| schema.ranges() != 0) {
                     let address = u64::from_le_bytes(parameters[offset..offset + 8].try_into().unwrap());
@@ -388,15 +387,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     }).expect("declared state pointer belongs to its bank");
                     sequence.argument(offset, (1 + first * schema.ranges() + i) as u16, base);
                 }
-            };
-            if let Some((bank, offsets)) = state {
-                bind_state(bank, row.unwrap_or_else(|| self.banks.groups.iter()
-                    .find(|g| g.bank.selected() == bank.selected()).unwrap().first), offsets);
             }
-            for p in patches.iter().filter(|p| matches!(p.value, super::program::RowValue::State)) {
-                bind_state(self.banks.row(p.row).bank, p.row, &[p.offset]);
-            }
-            for p in patches.iter().filter(|p| !matches!(p.value, super::program::RowValue::State)) {
+            for p in patches {
                 sequence.argument_scaled(p.offset, 1 + (0x8000 | p.row as u16 * 8 | p.value as u16),
                     self.banks.row_value(p.row, p.value) * p.scale, p.scale);
             }
@@ -1180,10 +1172,10 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     let index = u32::from_le_bytes(role[..4].try_into().unwrap());
                     let state = u32::from_le_bytes(role[4..].try_into().unwrap());
                     let offset = [state.wrapping_sub(1) as usize];
+                    let bindings = [(bank, 0, &offset[..])];
                     sink(Call {
                         entry: self.model.entry(self.registry, index)?, parameters, grid, block, shared,
-                        cluster: None, state: (state != 0).then_some((bank, &offset[..])),
-                        row: None, patches: &[],
+                        cluster: None, state: &bindings[..usize::from(state != 0)], patches: &[],
                     })
                 })
             }

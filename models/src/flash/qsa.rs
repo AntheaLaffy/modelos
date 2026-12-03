@@ -224,12 +224,12 @@ impl<'image> Model<'image> {
                 [reach.div_ceil(128), nq.div_ceil(16), 1],
                 [128, 1, 1],
                 shared,
-            ).state(p.bank, &[0]))?;
+            ).state(&[(p.bank, 0, &[0])]))?;
             let a = Recipe::arguments::<256>([
                 (8, pool[5].address()), (8, query), (8, table), (8, u64::from(index.pooled_rows)),
                 (8, scores.address()),
             ]);
-            sink(Call::with(&a, self.entry(registry, 41)?, [nq, 1, 1], [32, 1, 1], 0).state(p.bank, &[0]))?;
+            sink(Call::with(&a, self.entry(registry, 41)?, [nq, 1, 1], [32, 1, 1], 0).state(&[(p.bank, 0, &[0])]))?;
             let a = Recipe::arguments::<256>([
                 (8, scores.address()), (8, table), (8, u64::from(index.pooled_rows)), (8, u64::from(cap)),
                 (8, ids),
@@ -242,7 +242,7 @@ impl<'image> Model<'image> {
             (8, ids.address()), (8, steps.address()), (4, (g.kv_heads) as u64), (4, (kv.page_size) as u64),
             (4, (g.attn_scale) as u64), (8, attn.address()), (4, (cap) as u64),
         ]);
-        sink(Call::with(&a, self.entry(registry, 43)?, [p.rows, g.kv_heads, 1], [128, 1, 1], 25520).state(p.bank, &[24, 32, 40, 48, 72]))?;
+        sink(Call::with(&a, self.entry(registry, 43)?, [p.rows, g.kv_heads, 1], [128, 1, 1], 25520).state(&[(p.bank, 0, &[24, 32, 40, 48, 72])]))?;
         fwht(self, registry, sink, attn.address(), p.rows * g.heads)?;
         let a = Recipe::arguments::<256>([
             (8, attn.address()), (8, qf.address()), (8, ah.address()), (8, row), (8, u64::from(qz)),

@@ -23,13 +23,12 @@ pub(super) struct Call<'a> {
     pub shared: u32,
     pub cluster: Option<gpu::launch::Cluster>,
     /// Explicit state-pointer parameters in the original kernel ABI.
-    pub state: Option<(&'a modelos_core::image::BankBinding<'a>, &'a [usize])>,
-    pub row: Option<u32>,
+    pub state: &'a [(&'a modelos_core::image::BankBinding<'a>, u32, &'a [usize])],
     pub patches: &'a [RowPatch],
 }
 /// Values read from the owner's current contiguous row groups at binding.
 #[derive(Clone, Copy)]
-pub(super) enum RowValue { First, Local, ActiveRows, PairRows, Active, State }
+pub(super) enum RowValue { First, Local, ActiveRows, PairRows, Active }
 #[derive(Clone, Copy)]
 pub(super) struct RowPatch {
     pub offset: usize,
@@ -38,10 +37,9 @@ pub(super) struct RowPatch {
     pub scale: u64,
 }
 impl<'a> Call<'a> {
-    pub(super) fn row(mut self, row: u32) -> Self { self.row = Some(row); self }
     pub(super) fn patch(mut self, patches: &'a [RowPatch]) -> Self { self.patches = patches; self }
-    pub(super) fn state(mut self, bank: &'a modelos_core::image::BankBinding<'a>, parameters: &'a [usize]) -> Self {
-        self.state = Some((bank, parameters));
+    pub(super) fn state(mut self, state: &'a [(&'a modelos_core::image::BankBinding<'a>, u32, &'a [usize])]) -> Self {
+        self.state = state;
         self
     }
     pub(super) fn new<const N: usize>(frame: &'a Launch<N>, entry: &'a Entry<'a>, grid: [u32; 3]) -> Self {
@@ -51,7 +49,7 @@ impl<'a> Call<'a> {
         frame: &'a Launch<N>, entry: &'a Entry<'a>,
         grid: [u32; 3], block: [u32; 3], shared: u32,
     ) -> Self {
-        Self { entry, grid, block, shared, cluster: None, state: None, row: None, patches: &[], parameters: frame.bytes() }
+        Self { entry, grid, block, shared, cluster: None, state: &[], patches: &[], parameters: frame.bytes() }
     }
 }
 

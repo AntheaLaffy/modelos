@@ -351,25 +351,23 @@ impl super::Model<'_> {
             [roles[0], roles[1], roles[2]], operands, sink)?;
         // Every bank's complete append precedes every row's score. The original
         // ScoreRows ABI selects that row's pooled/dead state in one fixed grid.
-        use super::program::{RowPatch, RowValue::State};
         let state = self.state()?.qsa_layer(ordinal).running;
         let blocks = u64::from(state.pooled_rows);
         let mut slots = ScoreRows { count: p.rows as i32, ..ScoreRows::default() };
-        let mut patches = [RowPatch { offset: 0, row: 0, value: State, scale: 1 }; 16];
+        let offsets: [_; 8] = core::array::from_fn(|row| [64 + row * 8, 128 + row * 8]);
+        let bindings: heapless::Vec<_, 8> = (0..p.rows).map(|row|
+            (groups.row(row).bank, row, &offsets[row as usize][..])).collect();
         for row in 0..p.rows as usize {
             let bank = groups.row(row as u32).bank;
             slots.pooled[row] = bank.range(state.pooled, blocks * u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?.address();
             slots.dead[row] = bank.range(state.dead, u64::from(g.idx_dim) * 4).map_err(|_| Error::Invalid)?.address();
-            for (i, offset) in [64 + row * 8, 128 + row * 8].into_iter().enumerate() {
-                patches[2 * row + i] = RowPatch { offset, row: row as u32, value: State, scale: 1 };
-            }
         }
         let score = Scores {
             query: p.query.address(), steps: p.steps.address(), rows: p.rows,
             max_blocks: blocks, output: p.scores.address(), early_exit: true, slots,
             ..Scores::default()
         }.parameters();
-        sink(Call::with(&score, roles[3], [256, 1, 1], [256, 1, 1], 0).patch(&patches[..2 * p.rows as usize]))?;
+        sink(Call::with(&score, roles[3], [256, 1, 1], [256, 1, 1], 0).state(&bindings))?;
         let top = TopK { scores: p.scores.address(), steps: p.steps.address(), max_blocks: blocks,
             capacity, output: p.ids.address() }.parameters();
         let mut call = Call::with(&top, roles[4], [8, p.rows, 1], [1024, 1, 1], 0);
@@ -452,8 +450,7 @@ impl super::Model<'_> {
                     [256, 1, 1],
                     0,
                 )
-                .state(group.bank, &[8])
-                .row(group.first),
+                .state(&[(group.bank, group.first, &[8])]),
             )?;
             let append = IndexAppend {
                 input: group.slice(p.key, width * 4).address(),
@@ -475,8 +472,7 @@ impl super::Model<'_> {
             .parameters();
             sink(
                 Call::with(&append, roles[1], [1, 1, 1], [256, 1, 1], 0)
-                    .state(group.bank, &[48, 56, 64, 72])
-                    .row(group.first),
+                    .state(&[(group.bank, group.first, &[48, 56, 64, 72])]),
             )?;
         }
         let norm = NormRope {
@@ -643,8 +639,7 @@ impl super::Model<'_> {
                         [64, 1, 1],
                         0,
                     )
-                    .state(group.bank, &[0, 8, 16, 24, 32])
-                    .row(group.first),
+                    .state(&[(group.bank, group.first, &[0, 8, 16, 24, 32])]),
             )?;
         }
         Ok(())
@@ -790,7 +785,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                Call::with(&part, roles[0], [chunks, g.kv_heads, p.rows], [256, 1, 1], 0).state(p.bank, &[24, 32, 40, 48, 72]).row(group.first),
+                Call::with(&part, roles[0], [chunks, g.kv_heads, p.rows], [256, 1, 1], 0).state(&[(p.bank, group.first, &[24, 32, 40, 48, 72])]),
             )?;
             let merge = Merge {
                 accumulators,
