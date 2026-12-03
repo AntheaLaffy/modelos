@@ -137,7 +137,7 @@ pub trait Runtime<'a> {
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         None
     }
-    /// Copy the adaptive tier's current table into the policy ABI scratch.
+    /// Borrow routing counts and copy pending swaps into the policy ABI scratch.
     fn read_swaps(&self, _swaps: &mut crate::engine::policy::abi::Swaps) -> bool { false }
     /// Apply the policy's swaps after its successful ABI call.
     fn write_swaps(&self, _swaps: &crate::engine::policy::abi::Swaps) {}

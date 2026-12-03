@@ -218,11 +218,8 @@ pub const DEFAULT: &[u8] = include_bytes!(concat!(
 
 /// One Instance's policy object and the adaptive tier's scratch table.
 ///
-/// The scratch is the ABI's own `Swaps`, allocated once per attachment and
-/// zeroed: a policy reads the mechanism's state from it and writes its next
-/// entries into it, and this side copies only the span the model's geometry
-/// names, so a policy round costs one segment's copy rather than the whole
-/// array.
+/// `Swaps` borrows the mechanism's routing counts during the hook. Only its
+/// pending entries and output decay are published after a successful call.
 pub struct Policy {
     object: Loaded,
     /// The object's bytes, to map it again when a new model binds.

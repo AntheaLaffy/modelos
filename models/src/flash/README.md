@@ -396,4 +396,6 @@ failure drainage belong to `os/model/experts/source.rs`. Flash supplies Image
 parts and profile ranks; its PLE row decoder uses that same reader before
 expert service. Activation lends one filled resident view to composed and
 captured grouping and adaptive source management. Policy destinations do not
-establish that a cache slot has completed its transfer.
+establish that a cache slot has completed its transfer. The adaptive policy
+borrows routing counts read-only and returns a decay multiplier; only a
+successful hook applies it in place, without a usage mirror or copy.

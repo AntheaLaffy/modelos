@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 14;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -27,8 +27,6 @@ pub const UNSUPPORTED: i32 = 2;
 /// Swap entries an adaptive-tier policy may write: the mechanism's own
 /// table size.
 pub const SWAPS: usize = 96;
-/// Layers times Experts a usage array holds.
-pub const USAGE: usize = 64 * 512;
 /// The widest draft table a policy reads and writes.
 pub const DRAFTS: usize = 8;
 
@@ -222,11 +220,14 @@ impl DraftOutcome {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Swaps {
-    /// Layers and Experts a layer; `layers * experts` usage counts follow.
+    /// Layers and Experts a layer.
     pub layers: u32,
     pub experts: u32,
-    /// Per (layer, expert) routing counts, in (layer, Expert) order.
-    pub usage: [f32; USAGE],
+    /// Read-only routing counts in (layer, Expert) order, borrowed for this call.
+    pub usage: *const f32,
+    pub usage_len: u32,
+    /// Output multiplier applied to the original counts only after a successful hook; starts at 1.
+    pub decay: f32,
     /// Entry `i`: the swap it holds.
     pub entries: [Swap; SWAPS],
     /// Entry `i`'s writing round; 0 when the entry is free.

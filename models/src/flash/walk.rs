@@ -1107,11 +1107,10 @@ impl Filler {
         let (layers, experts) = view.geometry();
         out.layers = layers;
         out.experts = experts;
-        let count = layers.min(64) as usize * experts.min(512) as usize;
-        if let Some(usage) = self.fills.source.tier.usage() {
-            let n = usage.len().min(count);
-            out.usage[..n].copy_from_slice(&usage[..n]);
-        }
+        let usage = self.fills.source.tier.usage().unwrap_or(&mut []);
+        out.usage = usage.as_ptr();
+        out.usage_len = usage.len() as u32;
+        out.decay = 1.0;
         for (i, entry) in self.fills.pending.iter().enumerate() {
             match Pending::unpack(entry.load(Ordering::Acquire)) {
                 Some(p) => {
@@ -1144,10 +1143,9 @@ impl Filler {
                 layer: next.layer, incoming: next.incoming, outgoing: next.outgoing, slot, landed: false,
             }.pack(), Ordering::Release);
         }
-        if self.fills.resident_view.get().is_some_and(|view| view.geometry() == (swaps.layers, swaps.experts)) {
+        if swaps.decay != 1.0 && self.fills.resident_view.get().is_some_and(|view| view.geometry() == (swaps.layers, swaps.experts)) {
             if let Some(usage) = self.fills.source.tier.usage() {
-                let n = usage.len().min(swaps.layers.min(64) as usize * swaps.experts.min(512) as usize);
-                usage[..n].copy_from_slice(&swaps.usage[..n]);
+                for count in usage { *count *= swaps.decay; }
             }
         }
     }

@@ -74,14 +74,21 @@ fn the_runtime_swap_records_use_the_current_residency_and_keep_their_rounds() {
     unsafe { modelos_core::engine::policy::abi::Join::set_fact(&mut *filler.resident_sources.get(), 0, 1, true); }
     filler.fills.resident_view.set(Some(unsafe { ResidentSources::after_activation(0, 4,
         core::slice::from_raw_parts(residency.as_ptr().cast(), residency.len()), &[0; 6], 6) }));
+    #[cfg(not(feature = "kernel"))]
+    let _pool = unsafe { filler.test_source_pool(4096, 1, 4) };
+    if let Some(usage) = filler.fills.source.tier.usage() { usage.fill(4.0); }
     let mut records = unsafe { std::boxed::Box::<Swaps>::new_zeroed().assume_init() };
     assert!(filler.read_swaps(&mut records));
+    if let Some(usage) = filler.fills.source.tier.usage() { assert_eq!(records.usage, usage.as_ptr()); }
+    assert_eq!(records.decay, 1.0);
     assert_eq!((records.layers, records.experts), (1, 4));
     assert!(modelos_core::engine::policy::abi::Join::fact(filler.sources().0, 0, 1));
     assert!(!modelos_core::engine::policy::abi::Join::fact(filler.sources().0, 0, 2));
     records.entries[0] = Swap { gain: 1.0, layer: 0, incoming: 2, outgoing: 1 };
     records.rounds[0] = 7;
+    records.decay = 0.7;
     filler.write_swaps(&records);
+    if let Some(usage) = filler.fills.source.tier.usage() { assert_eq!(usage, &[2.8; 4]); }
     let pending = Pending::unpack(filler.fills.pending[0].load(Ordering::Acquire)).unwrap();
     assert_eq!((pending.layer, pending.incoming, pending.outgoing, pending.slot), (0, 2, 1, 5));
     assert!(filler.read_swaps(&mut records));

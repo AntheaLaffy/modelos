@@ -23,12 +23,13 @@ pub const MAX_EXPERTS: usize = 512;
 pub use modelos_policy_abi::Swap;
 
 /// Choose a round's swaps into `out` (at most `out.len()`, best gain
-/// first) from `usage`, the decayed counts in (layer, Expert) order;
+/// first) from `usage * decay`, the counts in (layer, Expert) order;
 /// `resident(layer, expert)` says whether VRAM holds it, and `eligible`
 /// whether a missing one can come in now (its blob is at hand). Returns how
 /// many.
 pub fn choose(
     usage: &[f32],
+    decay: f32,
     layers: u32,
     experts: u32,
     resident: impl Fn(u32, u32) -> bool,
@@ -50,7 +51,7 @@ pub fn choose(
         };
         let (mut nc, mut nv) = (0usize, 0usize);
         for (e, &u) in row.iter().enumerate() {
-            let e = e as u32;
+            let (e, u) = (e as u32, u * decay);
             if resident(layer, e) {
                 vict[nv] = (u, e);
                 nv += 1;
@@ -105,13 +106,6 @@ pub fn choose(
     taken
 }
 
-/// After a round: every count decays.
-pub fn decay(usage: &mut [f32]) {
-    for u in usage {
-        *u *= DECAY;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,7 +115,7 @@ mod tests {
         // One layer of four: 0 and 1 resident (3.0, 0.5), 2 and 3 missing (5.0, 1.0).
         let usage = [3.0, 0.5, 5.0, 1.0];
         let mut out = [Swap::default(); 4];
-        let n = choose(&usage, 1, 4, |_, e| e < 2, |_, _| true, &mut out);
+        let n = choose(&usage, 1.0, 1, 4, |_, e| e < 2, |_, _| true, &mut out);
         assert_eq!(
             n, 1,
             "3.0 against 1.0 is below the candidate line and the gain"
@@ -142,21 +136,13 @@ mod tests {
         let usage = [2.0, 2.4];
         let mut out = [Swap::default(); 2];
         assert_eq!(
-            choose(&usage, 1, 2, |_, e| e == 0, |_, _| true, &mut out),
+            choose(&usage, 1.0, 1, 2, |_, e| e == 0, |_, _| true, &mut out),
             0
         );
         let usage = [0.0, 9.0];
         assert_eq!(
-            choose(&usage, 1, 2, |_, e| e == 0, |_, _| false, &mut out),
+            choose(&usage, 1.0, 1, 2, |_, e| e == 0, |_, _| false, &mut out),
             0
         );
-    }
-
-
-    #[test]
-    fn counts_decay_after_a_round() {
-        let mut usage = [10.0, 1.0];
-        decay(&mut usage);
-        assert!((usage[0] - 7.0).abs() < 1e-6 && (usage[1] - 0.7).abs() < 1e-6);
     }
 }

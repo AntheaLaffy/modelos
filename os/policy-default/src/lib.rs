@@ -241,10 +241,11 @@ fn adapt_round(t: &mut Swaps, round: u32, resident: &[u8; JOIN_BITS], at_hand: &
         let k = key(layer, expert);
         busy[k / 64] & (1 << (k % 64)) != 0
     };
-    let count = (layers.min(64) * experts) as usize;
+    // The owner lends these counts between Steps; later rounds read the cumulative decay.
+    let usage = unsafe { core::slice::from_raw_parts(t.usage, t.usage_len as usize) };
     let mut out = [adapt::Swap::default(); SWAPS];
     let chosen = adapt::choose(
-        &t.usage[..count],
+        usage, t.decay,
         layers,
         experts,
         |l, e| !held(l, e) && Join::fact(resident, l, e),
@@ -259,7 +260,7 @@ fn adapt_round(t: &mut Swaps, round: u32, resident: &[u8; JOIN_BITS], at_hand: &
         t.entries[next] = *swap;
         t.rounds[next] = round;
     }
-    adapt::decay(&mut t.usage[..count]);
+    t.decay *= adapt::DECAY;
 }
 
 /// The cheapest tier whose cost is measured. A zero latency is unknown, not
@@ -283,8 +284,7 @@ fn route(tier: &mut Tier) {
 mod tests {
     extern crate std;
     use super::*;
-    use modelos_policy_abi::{DraftOutcome, USAGE};
-    use std::boxed::Box;
+    use modelos_policy_abi::DraftOutcome;
 
     fn state() -> State {
         State {
@@ -366,14 +366,14 @@ mod tests {
 
     #[test]
     fn the_adaptive_tier_swaps_every_fourth_decode_window_and_decays_its_counts() {
-        let mut swaps = Box::new(Swaps {
+        let mut usage = [3.0, 0.5, 5.0, 1.0];
+        let mut swaps = Swaps {
             layers: 1,
             experts: 4,
-            usage: [0.0; USAGE],
+            usage: usage.as_ptr(), usage_len: usage.len() as u32, decay: 1.0,
             entries: [adapt::Swap::default(); SWAPS],
             rounds: [0; SWAPS],
-        });
-        swaps.usage[..4].copy_from_slice(&[3.0, 0.5, 5.0, 1.0]);
+        };
         let (mut resident, mut at_hand) = ([0; JOIN_BITS], [0; JOIN_BITS]);
         (resident[0], at_hand[0]) = (0b0011, 0b1100);
         let mut s = state();
@@ -394,12 +394,12 @@ mod tests {
                 outgoing: 1
             }
         );
-        assert!((swaps.usage[2] - 3.5).abs() < 1e-5, "every count decays by 0.7");
+        assert_eq!((swaps.decay, usage[2]), (0.7, 5.0), "only the owner decays the counts");
         // The pending swap holds its Experts: the next round writes nothing new.
         s.place(Placement::NONE, seen(8), 0, Some((&mut swaps, &resident, &at_hand)));
         assert_eq!(swaps.rounds[1], 0);
         // A swap that waited eight rounds is dropped and its entry freed.
-        swaps.usage[..4].fill(0.0);
+        usage.fill(0.0);
         adapt_round(&mut swaps, 9, &resident, &at_hand);
         assert_eq!(swaps.rounds[0], 0);
     }

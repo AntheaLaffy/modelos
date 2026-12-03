@@ -64,7 +64,7 @@ available sources, the PCIe fraction and staging quota. The coherent strategy
 storage holds one cell per layer followed by the shared fraction and quota.
 Workers apply them to their current grouped misses; retained policy swaps keep
 adaptive priority. The Join hook selects the PCIe fraction from placement and
-the Image default within the Program's capability. The policy ABI is version 13.
+the Image default within the Program's capability. The policy ABI is version 14.
 Workers borrow the validated Target cells directly; there is no compiled
 fallback publisher.
 
