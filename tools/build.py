@@ -318,19 +318,6 @@ def main():
             "-u","mos_text_init","-u","mos_text_http_event","-u","mos_text_http_prepare",
             "-u","mos_text_http_adopt","-u","mos_text_http_reserve","-u","mos_text_http_available","-u","mos_text_http_drop",
             str(text_archive),str(math_object),"--allow-multiple-definition","-o",str(out)],check=True)
-        # The text crate keeps its own copy of `core` and of the compiler
-        # builtins, so its object and the runtime's define the same symbols;
-        # they meet in the kernel link, which is told to keep the first.
-        # TLS needs a script here: `ld.lld -r` without one drops `SHF_TLS`
-        # from what it merges while keeping the `STT_TLS` symbols, and the
-        # final link then refuses the object.
-        script = build/"init/modelos_role/tls.lds"
-        script.write_text(
-            "SECTIONS {\n"
-            " .tdata : { *(.tdata .tdata.*) }\n"
-            " .tbss : { *(.tbss .tbss.*) *(.tls_common) }\n"
-            "}\n")
-
         record.update(pass_=True,archive=metadata(archive),object=metadata(out),
             models=[r["disk"] for r in rows],graphs=graphs,
             boundary="Rust archive only; no linked kernel, boot, device or serving qualification")

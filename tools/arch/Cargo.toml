@@ -12,3 +12,6 @@ path = "host.rs"
 modelos-core = { path = "../../os" }
 modelos-models = { path = "../../models" }
 serde_json = "=1.0.154"
+
+[profile.release]
+opt-level = 2

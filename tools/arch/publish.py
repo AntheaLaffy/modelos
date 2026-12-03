@@ -95,7 +95,8 @@ def with_records(source, output):
     records = {}
     with tempfile.TemporaryDirectory() as temporary:
         subprocess.run(
-            ["cargo", "run", "--release", "-q", "--manifest-path", str(root / "tools/arch/Cargo.toml"),
+            ["cargo", "run", "--release", "-q", "--target-dir", str(paths["build"] / "cargo"),
+             "--manifest-path", str(root / "tools/arch/Cargo.toml"),
              "--", "records", str(source / "image.bin"), temporary], check=True)
         for name in ("arch", "recipe", "program") if hybrid else ("arch", "recipe"):
             records["modelos." + name] = (Path(temporary) / (name + ".bin")).read_bytes()

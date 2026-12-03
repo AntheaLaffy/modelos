@@ -1,0 +1,103 @@
+# RQ4 preparation and timeout evidence, 2026-12-03
+
+Run [47121706542](https://github.com/yunwei37/modelos/actions/runs/47121706542),
+source `805483294`, is recorded by `34f011c95` in
+`results/bench/20261203T140012Z-805483294-modelos-g485.json`.
+The original results, job directories, guest logs and downloaded artifact remain unchanged.
+The earlier BAR1 correction `f0c46326f` is already in this source revision.
+
+## Observed boundaries
+
+| Model | Original job | Submission to worker start | Worker start to first window | End |
+|---|---|---:|---:|---|
+| 27B | `bench-agentx-27b-modelos-sample20-1796306412597337053` | 527.058 s | No window; guest log empty | SIGTERM, exit 1, 226 missing fields/files |
+| Flash | `bench-agentx-flash-modelos-sample20-1796306949314045836` | 641.783 s | 47.268 s | SIGTERM, exit 1, 225 missing fields/files |
+
+The 27B worker started at 14:08:59.655 UTC, with less than ten seconds before
+its termination. Flash started at 14:19:51.097 UTC and wrote
+`window-0-config.json` at 14:20:38.365 UTC. Its guest admitted the first request
+(prompt `0x1bf`, output `0x18`) and wrote no completed-round record before
+termination at 14:24:03. The first Flash window had 205.215 seconds after
+client configuration. These are separate observations: preparation consumed
+most of both allocations, and Flash also made no visible first-request completion.
+
+Both builds invoke `tools.arch.publish.with_records` before the role compiler.
+That invocation previously selected the rotating host-test Cargo output, while
+the role and text compiler already used the canonical build's Cargo directory.
+The 27B role archive was produced at 14:08:27.130 UTC (14.73 seconds in its
+compiler log). The Flash build reused that archive (0.08 seconds in its log).
+The combined submission/preparation duration is not the role compiler duration;
+the receipt has no individual queue/record-derivation timestamps. A host-only
+check of this change compiled the metadata executable in 16.68 seconds and
+spent 233.116 seconds in the wrapper plus compile/run. At 14:53 UTC the disk
+had about 183 GiB available, below the wrapper's 200-GiB cleanup condition;
+its rotating output was removed by a following command. These are current
+host observations, not serving measurements or a decomposition of the earlier run.
+
+## Changes
+
+The metadata generator uses the canonical build's Cargo output and optimization
+level 2, matching the role. Cargo still checks its source dependencies and the
+same generated records are published through the original in-place writer.
+A host integration check of the actual publisher command took 50.213 seconds
+for 27B's three records and 0.051 seconds for the following dense Image's two
+records. All five records were byte-for-byte equal to their current published
+inline records. Publication was replaced by inspection for this check, so no
+Image or manifest was written. The first duration includes compilation/queue
+and the second is the warm invocation; these are not device timings.
+The duplicate post-link TLS-script rewrite is removed; the script is already
+written before the same link command.
+
+For the hourly RQ4 only, quote 565 reduces W2's original source-arrival prefix
+from ten seconds to two, retaining all eighteen labelled W2 points per model.
+Every retained row keeps its original text, input/output lengths, and SLO;
+only the original arrival is divided by its labelled Poisson rate, as before.
+Each prefix contains one actual request; none of the points is empty.
+The sum of last planned arrival offsets across those windows drops from
+414.646262 to 87.913686 seconds per model. This is a calculation from the
+corpora, not measured serving performance. Both original five-request AgentX
+samples, the 540/900-second job allocations, 1500-second total hard limit,
+repeat counts, pass conditions, and baseline receipt reuse remain as recorded.
+The full-suite W2 prefix remains ten seconds.
+
+Before a guest handles termination, it now saves QMP `info registers -a` in
+`guest/launcher.json` as `termination_registers`, or records the QMP error.
+The normal teardown and outer hard deadline still apply. The existing artifact
+collector already includes that JSON. This supplies the owner/AP instruction
+pointers missing from the current Flash evidence.
+
+## Metric boundary
+
+The two frozen `agentx-*-modelos-sample20` corpora contain five independent
+requests, each with an empty `prefix_group` and empty `after`. The scene
+boundary explicitly says they are not full-session/job-level results.
+`eval/loadgen/client.py:508` groups complete planned sessions for `jobs_row`;
+with no session IDs it returns `None`. Therefore these scenes can produce
+request TTFT/TPOT and request throughput, but do not produce complete-session
+jobs/hour even after all five requests finish. Existing `sessions20` scenes
+supply those dependencies; RQ4 currently reuses Flash's RQ2 session source.
+There is no 27B session job in this RQ4 plan. No independent-request rate is
+renamed into complete-session throughput, and the frozen plan is unchanged.
+
+## Remaining device observation
+
+No extra device job was started. The next scheduled RQ4 must record 27B and
+Flash completion counts and P50/P99 first-token and per-token times. Complete
+AgentX session jobs/hour remains subject to the metric boundary above.
+The current logs do not identify Flash's blocked instruction or an execution
+fault; the preparation changes alone do not establish that its first request
+will complete. If that request still stops, retain `termination_registers` and
+the unchanged guest log to locate the owner and worker before making an
+execution change. Existing baseline receipts are referenced, not rerun.
+
+## Host verification
+
+On parent `8dcac1053`, both `os` and `models` passed
+`cargo test --no-run --lib --tests` with and without `--features kernel`.
+The real `x86_64-unknown-none` release role build passed. Ten existing Rust
+focused tests and 32 existing Python tests passed; no Rust source or test
+source is changed. RQ4 dry-run resolves both jobs and all 38 windows without
+starting a GPU. Its exit status still records the existing baseline receipt
+missing fields plus the dry-run notice. Host checks exercise both successful
+and failed QMP sampling before teardown, and verify every retained W2 row
+against its original corpus and arrival scaling. No test lines were added.

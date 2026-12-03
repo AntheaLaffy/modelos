@@ -104,7 +104,10 @@ including on a runner whose model disks predate a graph format change.
 
 `modelos-arch-host records <image.bin> <output-dir>` derives the paired native
 records in one host invocation: `arch.bin`, `recipe.bin`, and the hybrid
-`program.bin`. The publisher runs that command before replacing any records.
+`program.bin`. The publisher runs that command before replacing any records, using the canonical
+build's `cargo` directory and the same optimization level (2) as the role.
+Switching native Images reuses that one host executable rather than compiling
+it again in a rotating host-test directory.
 
 In-place publication holds the existing GPU lease only while writing the Image
 and manifest, excluding active guests that reference the immutable inode.

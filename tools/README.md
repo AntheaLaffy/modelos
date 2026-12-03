@@ -24,6 +24,9 @@ receipt, a report or an artifact.
 
 `paths.py` for the host roots; the toolchain under `paths['toolchain']`; the
 canonical Cargo target directory in `.cargo/config.toml` (never override it).
+The Image metadata publisher selects that same `<build>/cargo` directory
+explicitly, so the host-test wrapper does not redirect its executable into
+a rotating test slot. Its release optimization level is 2, matching the role.
 
 ## Test
 

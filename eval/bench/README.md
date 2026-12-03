@@ -85,7 +85,9 @@ Flash scene in their existing portions.
 Hourly batches keep every figure point and original request length. They shorten
 arrival windows, use one repeat, and proportionally shorten job caps where needed.
 RQ4 replays AgentX and the W2 Poisson rates directly, without the old fixed-shape
-closed loops or Flash functional prompts. Existing baseline receipts are cited;
+closed loops or Flash functional prompts. Its hourly W2 windows use the original
+two-second source-arrival prefix at every rate; the full suite keeps ten seconds.
+Both five-request AgentX samples and all labelled W2 points remain. Existing baseline receipts are cited;
 prior hourly summaries also supply baseline references and RQ1/RQ4 source jobs.
 Each job is dry-run before submission. Budget termination is recorded separately
 from completion. `results/bench/` summaries name the RQ portion, source commit,

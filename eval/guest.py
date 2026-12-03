@@ -706,6 +706,11 @@ class Guest:
 
                 def interrupted(signum, frame):
                     old = self.signal_handlers.get(signum)
+                    try:
+                        self.record['termination_registers'] = self.qmp('human-monitor-command', {'command-line': 'info registers -a'})
+                    except Exception as error:
+                        self.record['termination_registers'] = dict(error=repr(error))
+                    self.save()
                     self.close()
                     if callable(old):
                         old(signum, frame)

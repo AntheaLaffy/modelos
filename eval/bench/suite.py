@@ -269,8 +269,9 @@ def prepare(item, out, real_traffic=False):
                     timeout_ms=source.get('request_timeout_ms', 120000)))
                 cfg["artifacts"].extend(source.get("artifacts", []))
             cfg['scene']['windows'].extend(agent)
-        # Replay the same ten-second source prefix at each rate. W2's frozen
+        # Replay one original source prefix at every rate. W2's frozen
         # corpora are Poisson at 1 rps; scaling arrivals preserves that process.
+        source_window = 2 if real_traffic else 10
         budget = scene('rq3-budget-large-on-sample20')['scene']
         logical = next(key for key, name in budget['model_names'].items() if name == cfg['scene']['model'])
         for variant in ('1x', 'in2x', 'out2x'):
@@ -280,11 +281,11 @@ def prepare(item, out, real_traffic=False):
             for rate in (.125, .25, .5, 1, 2, 4):
                 label = f'w2-{model}-{variant}-rate-{rate:g}'
                 target = out/(label+'.jsonl')
-                scaled = [dict(r, arrival_ns=round(r['arrival_ns']/rate)) for r in rows if r['arrival_ns'] < 10e9]
+                scaled = [dict(r, arrival_ns=round(r['arrival_ns']/rate)) for r in rows if r['arrival_ns'] < source_window*1e9]
                 target.write_text(''.join(json.dumps(r)+'\n' for r in scaled))
                 cfg['artifacts'].append(dict(path=str(target), immutable=True))
                 cfg['scene']['windows'].append(dict(label=label, corpus=str(target),
-                    source_corpus=str(source), poisson_rate=rate, source_window_s=10,
+                    source_corpus=str(source), poisson_rate=rate, source_window_s=source_window,
                     closed_clients=False, slo=slo, timeout_ms=cfg.get('request_timeout_ms', 120000)))
     if real_traffic:
         cfg.pop('closed_shapes', None)

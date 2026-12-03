@@ -36,6 +36,9 @@ payloads, schedules fresh cold samples, and uses the same worker launch and
 GPU lease for functional and performance suites. `perf.py` and `cold.py` have
 no separate controller entry. The `eval/perf.py JOB` worker remains the SIGTERM
 target for `ci/device-bench.sh`: it retains its measurement and tears down the guest.
+Before SIGTERM/SIGINT teardown, `guest/launcher.json` retains QMP
+`info registers -a` as `termination_registers`, or the QMP error, so a timed-out
+request retains its owner and worker instruction pointers. The outer job cap remains.
 The manually dispatched `device-bench.yml` workflow selects `modelos-g485` or
 `modelos-lab`, runs beside development in a temporary detached g485 worktree
 or the lab device's existing checkout,
