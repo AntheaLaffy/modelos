@@ -583,7 +583,9 @@ impl RamTier {
     /// there); `None` past the last chunk.
     pub fn chunk(&self, index: usize) -> Option<(crate::memory::ObjectId, u64)> {
         if index == POOL_CHUNKS {
-            return unsafe { self.tables_object() }.map(|object| (object.id, object.bytes));
+            let tables = unsafe { (*self.tables.get()).as_ref().map(MemoryRegion::object) }?;
+            return unsafe { objects::with_memory(|memory| memory.get(tables).ok()) }
+                .map(|object| (object.id, object.bytes));
         }
         let chunks = unsafe { &*self.pool.get() };
         chunks
@@ -621,15 +623,6 @@ impl RamTier {
         }
         let base = self.gpu(slot as usize / POOL_CHUNK);
         (base != 0).then(|| (base + self.slot_offset(slot), self.slot_bytes(slot)))
-    }
-    /// The tables' own Object: the pool names every slot in them, and C7
-    /// charges them as the pool's last backing. `None` before adoption.
-    ///
-    /// # Safety
-    /// Owner core, as every `objects::with_memory` call.
-    pub unsafe fn tables_object(&self) -> Option<crate::memory::Object> {
-        let tables = unsafe { (*self.tables.get()).as_ref().map(MemoryRegion::object) }?;
-        objects::with_memory(|memory| memory.get(tables).ok())
     }
     /// The slot that holds (`layer`, `expert`)'s blob now, with no read and
     /// no claim; `None` when the pool does not hold it. The walk reads it

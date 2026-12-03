@@ -169,7 +169,6 @@ pub unsafe fn bind<'s, 'a, 'd>(
         .map_err(|_| Error::Invalid)?;
     slot.slot.image.set(1);
     Ok(BoundProgram {
-        record,
         slot,
         storage,
         recording,
@@ -181,7 +180,6 @@ pub unsafe fn bind<'s, 'a, 'd>(
 /// template throughout the next actual Flight.
 #[must_use]
 pub struct BoundProgram<'s, 'a, 'd> {
-    pub(super) record: &'s InstalledProgram<'a>,
     pub(super) slot: SlotLease<'s, 'a>,
     storage: Storage<'d>,
     recording: Recording,
