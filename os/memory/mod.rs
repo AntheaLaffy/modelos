@@ -674,57 +674,28 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         }
         Ok(false)
     }
-    /// Ordered shape admission across tiers sharing the same Object records.
-    /// Numerical snapshots use the original range/split mechanism; no IDs,
-    /// allocations or VA grants escape this query. `preceding` accounts for
-    /// original metadata/command records allocated before these targets.
-    pub(crate) fn needs_room_for_tiered_asks<I>(&self, preceding: usize, asks: I) -> Result<bool>
-    where
-        I: IntoIterator<Item = Result<(Tier, Ask)>> + Clone,
-    {
-        self.room_query(None, preceding, asks)
-    }
-    /// The tier `asks` cannot be placed in now: RAM when its RAM asks do not
-    /// fit, else VRAM when all of them together do not, else none.
-    pub(crate) fn short_tier<I>(&self, preceding: usize, asks: I) -> Result<Option<Tier>>
-    where
-        I: IntoIterator<Item = Result<(Tier, Ask)>> + Clone,
-        I::IntoIter: Clone,
-    {
-        let ram = asks
-            .clone()
-            .into_iter()
-            .filter(|ask| ask.as_ref().map_or(true, |(tier, _)| *tier == Tier::Ram));
-        if self.needs_room_for_tiered_asks(preceding, ram)? {
-            return Ok(Some(Tier::Ram));
-        }
-        Ok(self.needs_room_for_tiered_asks(preceding, asks)?.then_some(Tier::Vram))
-    }
-    /// An optimistic, read-only reclaim bound. Even every other Instance's
-    /// Objects may go, but the asker's accepted/staged owners and owner-zero
-    /// system Objects remain. This never frees a grant, pin, map or Version.
-    pub(crate) fn needs_room_after_peers<I>(
+    /// The first tier whose ordered asks cannot fit, sharing Object records
+    /// across tiers. `preceding` counts metadata/command records allocated first;
+    /// a shortage of those records needs RAM. With `peers`, optimistically reclaim
+    /// other Instances' Objects, retaining this owner's and system Objects.
+    /// The query never frees a grant, pin, map or Version.
+    pub(crate) fn room_query<I>(
         &self,
-        owner: u64,
+        peers: Option<u64>,
         preceding: usize,
         asks: I,
-    ) -> Result<bool>
+    ) -> Result<Option<Tier>>
     where
         I: IntoIterator<Item = Result<(Tier, Ask)>> + Clone,
     {
-        self.room_query(Some(owner_word(owner)), preceding, asks)
-    }
-    fn room_query<I>(&self, peers: Option<u32>, preceding: usize, asks: I) -> Result<bool>
-    where
-        I: IntoIterator<Item = Result<(Tier, Ask)>> + Clone,
-    {
+        let peers = peers.map(owner_word);
         let peer = |entry: &Entry| {
             peers.is_some_and(|owner| entry.owner != 0 && entry.owner != owner)
                 && entry.object.is_some()
         };
         let available = self.occupancy().1 + self.entries.iter().filter(|e| peer(e)).count();
         let Some(mut records) = available.checked_sub(preceding) else {
-            return Ok(true);
+            return Ok(Some(Tier::Ram));
         };
         // One live copy of a tier's ledger at a time: a `Snapshot<R>` is tens
         // of kilobytes, and holding three overflowed a host test's stack. The
@@ -747,12 +718,12 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             for ask in asks.clone() {
                 let (ask_tier, ask) = ask?;
                 if ask_tier == tier && snapshot.needs_room(ask)? {
-                    return Ok(true);
+                    return Ok(Some(tier));
                 }
             }
             records = snapshot.records;
         }
-        Ok(false)
+        Ok(None)
     }
     pub fn largest_free_aligned(&self, tier: Tier, alignment: u64) -> Result<u64> {
         Ok(self.pools[tier as usize]

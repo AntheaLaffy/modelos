@@ -277,11 +277,11 @@ mod pressure_tests {
         // Each of Resources' RAM buffers is one aligned extent of its own record.
         fn ram_needs_room_in(ram: &[Ask], memory: &memory::ObjectMemory<16, 32>) -> Result<bool> {
             memory
-                .needs_room_for_tiered_asks(
-                    0,
+                .room_query(
+                    None, 0,
                     ram.iter().copied().filter(|ask| ask.bytes != 0).map(|ask| Ok((Tier::Ram, ask))),
                 )
-                .map_err(|_| Error::Capacity)
+                .map(|tier| tier.is_some()).map_err(|_| Error::Capacity)
         }
         let mut memory = memory::ObjectMemory::<16, 32>::new(98);
         memory

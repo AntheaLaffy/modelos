@@ -25,7 +25,9 @@ asks and the same budget table before consuming the reservation. A wait keeps
 the reservation and records those exact ordered asks;
 an admitted construction uses the same Requirements and metadata offsets.
 First admission and suspended retry share this physical fit and peer-reclaim
-query; `ResourcePlan` directly carries Ready, room, retain or policy deferral.
+query; one pass through RAM, VRAM and Disk returns the first tier that needs
+room, sharing the Object record count across the tiers. `ResourcePlan` directly
+carries Ready, room, retain or policy deferral.
 Eager preparation uses the largest constant bank retained by the module layout.
 
 Two disjoint 4 GiB VA leases supply driver windows, not physical mappings.

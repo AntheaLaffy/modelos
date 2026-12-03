@@ -645,9 +645,9 @@ mod metadata_admission_tests {
                 .iter()
                 .all(|(tier, ask)| *tier == Tier::Ram && !ask.pieces));
             assert!(objects::with_memory(
-                |m| m.needs_room_for_tiered_asks(0, asks.iter().copied().map(Ok))
+                |m| m.room_query(None, 0, asks.iter().copied().map(Ok))
             )
-            .unwrap());
+            .unwrap().is_some());
             assert_eq!(
                 objects::with_memory(|m| (m.stats(Tier::Ram), m.occupancy())),
                 before

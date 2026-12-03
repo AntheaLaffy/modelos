@@ -367,15 +367,15 @@ pub fn resource_plan<const O: usize, const R: usize>(
         }
     }
     let Some(tier) = memory
-        .short_tier(records, asks.clone().map(Ok))
+        .room_query(None, records, asks.clone().map(Ok))
         .map_err(|_| Error::Capacity)?
     else {
         return Ok(ResourcePlan::Ready);
     };
     let retain = match instance {
         Some(instance) => memory
-            .needs_room_after_peers(instance, records, asks.map(Ok))
-            .map_err(|_| Error::Capacity)?,
+            .room_query(Some(instance), records, asks.map(Ok))
+            .map_err(|_| Error::Capacity)?.is_some(),
         None => false,
     };
     Ok(if retain { ResourcePlan::Retain(tier) } else { ResourcePlan::NeedsRoom(tier) })
@@ -560,60 +560,42 @@ mod tests {
 
     #[test]
     fn aligned_hole_is_a_room_fact_even_when_total_ram_is_enough() {
-        let mut memory = memory::ObjectMemory::<16, 16>::new(41);
-        memory
-            .add_range(
-                Tier::Ram,
-                Range {
-                    address: 2 * MIB,
-                    bytes: 32 * MIB,
-                },
-            )
-            .unwrap();
-        let a = memory
-            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
-            .unwrap();
-        let _middle = memory
-            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
-            .unwrap();
-        let c = memory
-            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
-            .unwrap();
-        let _tail = memory
-            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
-            .unwrap();
-        memory.free(a).unwrap();
-        memory.free(c).unwrap();
-        assert_eq!(memory.stats(Tier::Ram).free_bytes, 16 * MIB);
-        assert_eq!(memory.stats(Tier::Ram).largest_free, 8 * MIB);
+        for tier in [Tier::Ram, Tier::Vram, Tier::Disk] {
+            let mut memory = memory::ObjectMemory::<16, 16>::new(41);
+            for pool in [Tier::Ram, Tier::Vram, Tier::Disk] {
+                memory.add_range(pool, Range { address: 2 * MIB, bytes: 32 * MIB }).unwrap();
+            }
+            memory.act_for(2);
+            let a = memory.allocate(Kind::Tensor, tier, 8 * MIB, 2 * MIB).unwrap();
+            let _middle = memory.allocate(Kind::Tensor, tier, 8 * MIB, 2 * MIB).unwrap();
+            let c = memory.allocate(Kind::Tensor, tier, 8 * MIB, 2 * MIB).unwrap();
+            let _tail = memory.allocate(Kind::Tensor, tier, 8 * MIB, 2 * MIB).unwrap();
+            memory.free(a).unwrap();
+            memory.free(c).unwrap();
+            assert_eq!(memory.stats(tier).free_bytes, 16 * MIB);
+            assert_eq!(memory.stats(tier).largest_free, 8 * MIB);
+            let before = (memory.stats(tier), memory.occupancy());
+            let large = [(tier, Ask::from((12 * MIB, 2 * MIB)))];
+            assert_eq!(resource_plan(&memory, 0, None, large.into_iter(), None).unwrap(),
+                ResourcePlan::NeedsRoom(tier));
+            assert_eq!(resource_plan(&memory, 0, Some(1), large.into_iter(), None).unwrap(),
+                ResourcePlan::NeedsRoom(tier));
+            assert_eq!(resource_plan(&memory, 0, Some(2), large.into_iter(), None).unwrap(),
+                ResourcePlan::Retain(tier));
 
-        let asks = requirements(Ask::from((12 * MIB, 2 * MIB)));
-
-        assert_eq!(
-            resource_plan(&memory, 0, None,
-                asks.room_asks(),
-                Some((&asks, &BudgetTable {
-                    ram_bytes: u64::MAX,
-                    vram_bytes: u64::MAX,
-                })),
-            )
-                .unwrap(),
-            ResourcePlan::NeedsRoom(Tier::Ram)
-        );
-
-        let smaller = requirements(Ask::from((8 * MIB, 2 * MIB)));
-
-        assert_eq!(
-            resource_plan(&memory, 0, None,
-                smaller.room_asks(),
-                Some((&smaller, &BudgetTable {
-                    ram_bytes: u64::MAX,
-                    vram_bytes: u64::MAX,
-                })),
-            )
-                .unwrap(),
-            ResourcePlan::Ready
-        );
+            let small = Ask::from((8 * MIB, 2 * MIB));
+            assert_eq!(resource_plan(&memory, 0, None, [(tier, small)].into_iter(), None).unwrap(),
+                ResourcePlan::Ready);
+            // The first ask consumes the only record left after metadata;
+            // later tiers must see that same shared record count.
+            let records = memory.occupancy().1;
+            assert_eq!(resource_plan(&memory, records - 1, None,
+                [(Tier::Ram, small), (tier, small)].into_iter(), None).unwrap(),
+                ResourcePlan::NeedsRoom(tier));
+            assert_eq!(resource_plan(&memory, records + 1, None,
+                large.into_iter(), None).unwrap(), ResourcePlan::NeedsRoom(Tier::Ram));
+            assert_eq!((memory.stats(tier), memory.occupancy()), before);
+        }
     }
 
     #[test]
