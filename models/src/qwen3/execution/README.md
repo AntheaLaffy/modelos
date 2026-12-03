@@ -117,7 +117,9 @@ Physical RAM reuse and disk tier remain separately qualified in job records.
 
 MTP acceptance, promotion, metadata selection and draft token/hidden handoff
 run in the same GPU Program and retire at its one fence. The Step owns every
-metadata snapshot and output bank. Its argument table binds Request state,
+metadata snapshot and output bank. Without verification, the Step reads the
+target sample bank directly in Request order; only verification gathers the
+accepted last column into the next-token bank. Its argument table binds Request state,
 convolution row indices, sample ranges and metadata banks; COPY ports bind
 hidden transfers and sampled prompt tails. Changing the row distribution
 within the same target/draft shape reuses the recording. Draft kernels retain

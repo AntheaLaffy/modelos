@@ -156,3 +156,38 @@ metadata 从 20 条、2796/2804 bytes 改为 5 条、36848/36852 bytes；
 ## 05:00 CI 与 05:14 检查 57
 
 后续两批的 B1 in128、B1 in2048 和 B16 in128 各 5 个样本，其延迟、首 token、吞吐中位数、job 与版本分别保留在 [两批完整记录](ci-private-medians-20261203.md)。CI 为 `7e87b877c` / run 47039332097；检查 57 为 `cd30193d0`。CI B16 为 3329.320905 ms / 565.255236 ms / 615.140462 tok/s；检查 57 B16 为 3334.654413 ms / 565.711554 ms / 614.156595 tok/s。前文检查 52–56 及历史最优继续保留；没有为补记重跑场景。
+
+## Decode Program 内的重复答案搬运
+
+以 `20d7624f4` 审计检查 54→55 的 decode GPU Program 累计增加
+36.805856 ms。已有计时仍只有整段 Program，不能把这段差值分给某个
+kernel/COPY，也没有为归因另起设备。上述 metadata COPY 的位置不变。
+
+`qwen3/execution/mtp.rs` 的 target 先将 ArgMax 答案写入 bank 0。
+没有 verification 时，一行就是一个 Request，输出已经按请求排序；
+但随后每个已到输出阶段的 Request 仍执行一次 `next` fragment，调用
+原始 embedding gather，把同一个 token 搬进 NEXT_BANK。prime ids
+直接读 bank 0，second ids 读 PRIME_BANK；这些非验证的 `next` 搬运只为
+Step 返回值另造一份答案。`Flight::collect` 也直接读取 bank 0。
+
+这条尾部路径位于第一个 target kernel 之后、`Sequence::finish` 的尾
+QMD acquire 和结束时间戳之前，属于现有 GPU Program 计时。内部的
+FP8 workspace reset、采样 semaphore reset 和 MTP hidden/state 保存
+各有原始 kernel 或 checkpoint 读者，这次保留它们。没有新增时钟或
+采集路径，也没有把 CPU 准备时间算到 GPU 中。
+
+修改让非验证 Step 直接引用 bank 0，删除对应的 `next` gather；验证
+仍通过原始 embedding 从接受列选择最后一个 token，写 NEXT_BANK 后
+作为 Step 返回值。COPY、draft handoff、状态保存、时间戳和最终 fence
+仍沿同一 Program。B16 的每轮非验证 decode 少 16 次 kernel launch，
+127 轮合计少 2032 次；这是静态命令数，没有换算为设备毫秒收益。
+旧检查两版都存在这条搬运，不能称它解释了 54→55 的全部增量。
+
+普通/kernel 两种配置的聚焦测试各 8 项通过，四种 os/models no-run
+编译和实际 `x86_64-unknown-none` release role 构建通过。原有录制用例
+同时检查非验证 decode、prefill 不再写 NEXT_BANK，以及验证仍写接受列，
+并保留双 slot 重放和模拟输出对照；生产 Rust 净减 1 行，测试净变 0。
+原 Image 尚缺此前提交的新 shape 声明，直接跑有两项入口失败；与改前
+一致复用已留存的当前 metadata fixture 和原始模块后，聚焦测试全部通过。
+设备数字交下一既定 CI 批次回填，不改 benchmark 或 kernel。原始日志位于
+`/workspaces/.agent-state/coordinator/pod-agents/t-0652-27b-b16-decode/evidence/`。

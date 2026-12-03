@@ -547,7 +547,7 @@ impl<'a> Binding<'a> {
                         let present = match name {
                             "target" => true,
                             "accept" | "columns" => mtp && round.verify,
-                            "next" => mtp && round.work[i].position + round.work[i].count >= round.prompt[i],
+                            "next" => round.verify && round.work[i].position + round.work[i].count >= round.prompt[i],
                             "indices" | "prime_metadata" | "prime_hidden" | "prime" => round.pass(i, true),
                             "prime_state" => round.pass(i, true) && round.verify,
                             "prime_ids" => round.pass(i, true) && (round.verify || round.work[i].position + round.work[i].count >= round.prompt[i]),
@@ -581,11 +581,10 @@ impl<'a> Binding<'a> {
                             "columns" => gather(&mut sequence, [1,4,3,1,4], index,
                                 readback.sub(((RECURRENT_TABLE+3*i)*8) as u64,24), recurrent, &[0,216], &[]).map_err(invalid),
                             "next" => {
-                                let (first, n) = if round.verify { (first as usize, round.work[i].count as usize) } else { (i,1) };
-                                let patches = [(216, ARGUMENTS*i+4), (664, ARGUMENTS*i+5)];
+                                let n = u64::from(round.work[i].count);
                                 gather(&mut sequence, [1,4,n as u32,1,4], index,
-                                    readback.sub((first*8) as u64,(n*8) as u64), bank(NEXT_BANK).sub((i*8) as u64,8),
-                                    if round.verify { &[0] } else { &[0,216] }, if round.verify { &patches } else { &[] }).map_err(invalid)
+                                    readback.sub(first*8,n*8), bank(NEXT_BANK).sub((i*8) as u64,8),
+                                    &[0], &[(216, ARGUMENTS*i+4), (664, ARGUMENTS*i+5)]).map_err(invalid)
                             }
                             "indices" => copy(indices_ports[i].unwrap()).map_err(invalid),
                             _ => {
@@ -658,7 +657,7 @@ impl<'a> Binding<'a> {
             if !mtp {
                 return self.bind_target_step(program, slot, &port_operands[..count], step, output, round.sampled);
             }
-            let receipt = &output[NEXT_BANK * ROWS..NEXT_BANK * ROWS + batch.len()];
+            let receipt = &output[(if round.verify { NEXT_BANK * ROWS } else { 0 })..][..batch.len()];
             for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
             let (storage, _) = preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local);
             frame.write(Flight { round, rounds, output, timing: storage.timing });

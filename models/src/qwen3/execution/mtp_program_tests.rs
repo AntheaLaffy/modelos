@@ -143,12 +143,10 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let channel = unsafe { Channel::inherit_engine(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
-    let binding = unsafe { super::super::Binding::after_model_activation(channel, 37, super::super::Source::Hybrid(rounds),
+    let mut native = unsafe { super::super::Binding::after_model_activation(channel, 37, super::super::Source::Hybrid(rounds),
         registry, windows, local, &mappings, inputs, &preparation) };
-    let mut native = binding;
     let batches = [[work], [sibling]];
-    let key = work.handle;
-    let ready = [ReadyRequest { key, ready_tokens: 1, proposals: 0 }];
+    let ready = [ReadyRequest { key: work.handle, ready_tokens: 1, proposals: 0 }];
     let limits = [0, 1, 2].map(|pass| PassLimit { pass, physical_rows: 128, query_work: u64::MAX, per_request_rows: 128 });
     let mut planner = Planner::new(16, 3).unwrap();
     let mut programs = Vec::new();
@@ -191,7 +189,6 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!(staged, &flight.round.assignments[0].slots()[..staged.len()]);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };
-        let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight") };
         let key = flight.round.template_key(preparation.image, &[target_rows; ROWS]);
         let installed = unsafe { preparation.cached(&key) }.unwrap();
         let bytes = &bytes[..installed.commands.0.len()];
@@ -313,9 +310,8 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let batch = &batches[0];
     let ready = ready(batch);
     let demands = ready.map(|r| PassDemand { request: r.key, pass: 0, target_rows: 4, target_query_work: 4 });
-    let target_only = &demands;
     let slot = preparation.slots().reserve().unwrap();
-    let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: target_only },
+    let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
         TokenBudget { round: StepRound::Slots, useful_tokens: 8, passes: &limits, batch_slots: 16 }).unwrap();
     let mut step = native.prepare_hybrid_program(rounds, Phase::Prefill, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
     let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
@@ -450,7 +446,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
 #[test]
 #[ignore = "sole 27B Image; compares fresh recording and retained replay, GPU/MMU emulated"]
 fn verification_row_distributions_share_the_original_recording() {
-    for (phase, prompt, a, b) in [(Phase::Decode, 2, [2, 3], [3, 2]),
+    for (phase, prompt, a, b) in [(Phase::Decode, 2, [1, 1], [1, 1]), (Phase::Decode, 2, [2, 3], [3, 2]),
         (Phase::Prefill, 8, [2, 3], [3, 2]), (Phase::Prefill, 8, [2, 5], [3, 4]),
         (Phase::Prefill, 32, [17, 18], [18, 17])] {
         let cases = [(0, a), (1, b), (0, b), (1, a)];
@@ -524,9 +520,8 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let channel = unsafe { Channel::inherit_engine(Aliases { fifo: fifo.as_mut_ptr(), entries: 4,
         userd: userd.as_mut_ptr(), userd_bytes: 144, doorbell: bell.as_mut_ptr(), doorbell_bytes: 148, token: 9 },
         memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 4), modelos_core::gpu::channel::Engine::Compute) }.unwrap();
-    let binding = unsafe { super::super::Binding::after_model_activation(channel, 37, super::super::Source::Hybrid(rounds),
+    let mut native = unsafe { super::super::Binding::after_model_activation(channel, 37, super::super::Source::Hybrid(rounds),
         registry, windows, local, &mappings, inputs, &preparation) };
-    let mut native = binding;
 
     let original = [work, sibling];
     let mut result = Vec::new();
@@ -553,6 +548,11 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
         let push = unsafe { core::slice::from_raw_parts(
             (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,
             areas.push.bytes() as usize / 4) }.to_vec();
+        let parameters = kernel_parameters(&descriptors, &push, areas.descriptors.address());
+        for i in 0..batch.len() {
+            let next = (areas.readback.address() + ((NEXT_BANK * ROWS + i) * 8) as u64).to_le_bytes();
+            assert_eq!(parameters.iter().filter(|p| p.get(..8) == Some(next.as_slice())).count(), usize::from(phase == Phase::Decode && counts.iter().any(|&n| n > 1)));
+        }
         step.cancel();
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
