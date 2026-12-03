@@ -110,9 +110,6 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     let serial = next_id(0).unwrap();
     let consumed = [10, 11, 12];
     r.begin_write(serial, work[0].position, work[0].count);
-    let unposted = Step::new(serial, &[], &work).unwrap();
-    let unposted = unsafe { unposted.retirement() }.unwrap();
-    assert!(matches!(r.commit_item(&unposted, &consumed, 2), Err(Error::Invalid)));
     assert_eq!(r.writer(), Some(serial));
     let mut step = Step::new(serial, &nodes, &work).unwrap();
     let mut queue = CpuQueue::<1>::new();
@@ -127,7 +124,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         panic!("the original worker must return the completion");
     };
     assert!(done.succeeded());
-    let record = r.commit_item(&done, &consumed, 2).unwrap();
+    let record = r.commit_item(&done, &consumed, 2);
     unsafe { commit_batch(&record, 1) };
     unsafe { r.release_writer_after_fence() };
     assert_eq!(done.token(0), None);
@@ -162,7 +159,6 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     };
     assert!(!drained.succeeded());
     assert_eq!(drained.status(), Status::Cancelled);
-    assert!(matches!(r.commit_item(&drained, &[12, 13], 2), Err(Error::Invalid)));
     unsafe { r.release_writer_after_fence() };
     assert_eq!(r.version(), before);
     assert_eq!(r.writer(), None);
@@ -272,7 +268,7 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
     };
-    let record = r.commit_item(&done, &[9, 10, 11, 12], 4).unwrap();
+    let record = r.commit_item(&done, &[9, 10, 11, 12], 4);
     unsafe { commit_batch(&record, 1) };
     unsafe { r.release_writer_after_fence() };
     assert_eq!(r.version().position, 4);

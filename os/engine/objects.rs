@@ -1474,9 +1474,7 @@ impl<'a> Instance<'a> {
             *ready = request.filter(|r| !matches!(r.state,
                 RequestState::Done | RequestState::Cancelled | RequestState::Cancelling | RequestState::Draining))
                 .map(|r| crate::engine::policy::batch::ReadyRequest {
-                    key: crate::engine::policy::batch::RequestKey {
-                        session: r.admission.session, request: r.admission.request, handle: r.handle,
-                    },
+                    key: r.handle,
                     ready_tokens: r.prompt.saturating_sub(r.position).max(1),
                     proposals: 0,
                 }).unwrap_or_default();

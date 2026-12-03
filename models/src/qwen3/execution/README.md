@@ -25,8 +25,8 @@ New shapes record once at seal. Tokens, state writers and submission remain
 in seal; one admitted slot uses the same path after its predecessor drains.
 
 After the device fence, sampled tokens are read and validated once into the
-caller's output scratch. The entire batch must pass before Commit; the owner
-publishes scratch only after retirement succeeds. MTP uses the same readback.
+caller's output scratch. The entire batch must pass before Commit, which consumes that approved completion;
+the owner publishes scratch only after retirement succeeds. MTP uses the same readback.
 
 NativeAcceptance charges VRAM descriptors and a separate coherent CPU source
 through Memory/Space. One CAB5 prefix and device acquire restore descriptors

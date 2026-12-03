@@ -349,9 +349,7 @@ fn rotated_candidates_keep_their_identity_and_capacity_across_a_cancelled_hole()
     let expected = [5, 0, 2, 3];
     let intent = c.engine.program_planner.as_ref().unwrap().intent();
     for (entry, &i) in intent.entries.iter().zip(&expected) {
-        assert_eq!(entry.request.handle, handles[i]);
-        assert_eq!(entry.request.session, 10 + i as u64);
-        assert_eq!(entry.request.request, i as u32 + 1);
+        assert_eq!(entry.request, handles[i]);
         assert_eq!(entry.useful_tokens, i as u32 + 2);
     }
     assert_eq!(intent.entries.len(), expected.len());

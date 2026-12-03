@@ -219,9 +219,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     ] {
         if sibling_present { slot.requests[1] = sibling.take(); }
         use modelos_core::engine::policy::batch::*;
-        let mut ready = [ReadyRequest { key: RequestKey {
-            session: 1, request: next[0].request, handle: next[0].handle,
-        }, ready_tokens: 1, proposals: (MAX_WINDOW - 1) as u32 }];
+        let mut ready = [ReadyRequest { key: next[0].handle, ready_tokens: 1, proposals: (MAX_WINDOW - 1) as u32 }];
         let mut demands = [PassDemand::default(); 2 * MAX_WINDOW];
         let mut limits = [PassLimit::default(); 2];
         let (count, budget) = slot.program_facts(modelos_core::Phase::Decode,
@@ -249,7 +247,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let works_mixed = [next[0], mixed[1]];
     use modelos_core::engine::policy::batch::*;
     let mut ready = works_mixed.map(|work| ReadyRequest {
-        key: RequestKey { session: 1, request: work.request, handle: work.handle },
+        key: work.handle,
         ready_tokens: 1, proposals: (MAX_WINDOW - 1) as u32,
     });
     let mut demands = [PassDemand::default(); 4];

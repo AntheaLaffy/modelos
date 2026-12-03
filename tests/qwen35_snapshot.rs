@@ -337,7 +337,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             panic!("the original copy must retire successfully");
         };
         let done = unsafe { step.retirement() }.unwrap();
-        unsafe { target.restore_after_fence(&done, &snapshot.version()) }.unwrap();
+        unsafe { target.restore_after_fence(&done, &snapshot.version()) };
         assert_eq!(target.version(), version);
         assert_eq!(snapshot.object(), frame_map.object());
         owner.retire(frame_map);

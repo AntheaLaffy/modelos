@@ -143,7 +143,7 @@ with patch.object(flash_image,'directory',configured):
             use modelos_core::engine::policy::batch::*;
             let works = [work(1), work(2)];
             let mut ready = works.map(|work| ReadyRequest {
-                key: RequestKey { session: 1, request: work.request, handle: work.handle },
+                key: work.handle,
                 ready_tokens: 16, proposals: (MAX_WINDOW - 1) as u32,
             });
             let mut demands = [PassDemand::default(); 4];

@@ -240,7 +240,7 @@ pub fn publish_kv(
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
     };
-    let record = lease.commit_item(&done, tokens, keep).unwrap();
+    let record = lease.commit_item(&done, tokens, keep);
     unsafe { commit_batch(&record, 1) };
     unsafe { lease.release_writer_after_fence() };
 }

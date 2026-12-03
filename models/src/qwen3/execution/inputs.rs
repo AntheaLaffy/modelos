@@ -13,7 +13,7 @@ use modelos_core::{
     memory::state::{
         commit_batch,
         kv::{KvPool, KvReservation},
-        Commit, KvDemand, Version,
+        Commit, KvDemand,
     },
     memory::ObjectMemory,
     platform::objects,
@@ -287,18 +287,6 @@ impl<'a> Inputs<'a> {
             slice::from_raw_parts(self.cpu.add(self.layout.assignments).cast(), self.assigned)
         }
     }
-    /// Source history must be the known-owned prompt, never this Step's output.
-    pub(super) unsafe fn restore(
-        &self,
-        w: Work,
-        version: &Version,
-        done: &modelos_core::model::program::CompletedStep<'_>,
-    ) -> Result<()> {
-        self.reservation(w)
-            .restore_after_fence(done, version)?;
-        self.set_speculation(w, Speculation::EMPTY);
-        Ok(())
-    }
     /// Publish only the target's accepted input prefix, after every pass of
     /// the enclosing Step (including selected state copies) really fenced.
     pub(super) unsafe fn commit_work(
@@ -306,9 +294,9 @@ impl<'a> Inputs<'a> {
         done: &modelos_core::model::program::CompletedStep<'_>,
         work: &[Work],
         keeps: &[u32],
-    ) -> Result<()> {
+    ) {
         if work.is_empty() {
-            return Ok(());
+            return;
         }
         let records = self.cpu.add(self.layout.commits).cast::<Commit>();
         for (i, (w, a)) in work.iter().zip(self.assignments()).enumerate() {
@@ -326,7 +314,7 @@ impl<'a> Inputs<'a> {
             let keep = keeps.get(i).copied().unwrap_or(w.count);
             let record = a
                 .reservation()
-                .commit_item(done, tokens, keep)?;
+                .commit_item(done, tokens, keep);
             records.add(i).write(record);
         }
         commit_batch(records, self.assigned as u32);
@@ -334,6 +322,5 @@ impl<'a> Inputs<'a> {
             a.reservation()
                 .release_writer_after_fence();
         }
-        Ok(())
     }
 }

@@ -283,7 +283,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn retire(&mut self, proof: os_model::program::CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         if matches!(self.retained, Some(RetainedRound::Mtp(_))) { return self.retire_mtp(proof, out); }
         let Some(RetainedRound::Target { sampled }) = self.retained.as_ref() else { return Err(Error::State); };
-        let (step_id, step_batch) = (proof.id(), proof.batch());
+        let step_batch = proof.batch();
         let publish = proof.succeeded();
         let validation = if !publish {
             Err(Error::State)
@@ -306,25 +306,11 @@ impl<'a> Runtime<'a> for Binding<'a> {
             self.in_place_failed = true;
             return Err(Error::Engine);
         }
-        let state = if validation.is_ok() {
+        if validation.is_ok() {
             unsafe { self.compiler.inputs.commit_work(&proof, step_batch, &[]) }
         } else {
             self.compiler.inputs.assignments().iter()
                 .for_each(|a| unsafe { a.reservation().release_writer_after_fence() });
-            Ok(())
-        };
-        // An unknown publication/abort failure retains the actual Program,
-        // immutable Step and all pins for recovery; it cannot become idle.
-        if let Err(error) = state {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            modelos_core::log::note(
-                b"ROLE_NATIVE_RETIRE commit_failed serial=",
-                &[(b"", step_id), (b" code=", error as u64)],
-            );
-            if self.compiler.model.hybrid() {
-                self.in_place_failed = true;
-            }
-            return Err(error);
         }
         self.device.as_mut().unwrap().clear_prepared()?;
         self.retained = None;
@@ -337,7 +323,9 @@ impl<'a> Runtime<'a> for Binding<'a> {
         version: &Version,
         done: &os_model::program::CompletedStep<'_>,
     ) -> Result<()> {
-        self.compiler.inputs.restore(work, version, done)
+        self.compiler.inputs.reservation(work).restore_after_fence(done, version);
+        self.compiler.inputs.set_speculation(work, crate::qwen3_5::speculation::Speculation::EMPTY);
+        Ok(())
     }
     fn version(&self, work: Work) -> Result<Version> {
         if self.in_place_failed {

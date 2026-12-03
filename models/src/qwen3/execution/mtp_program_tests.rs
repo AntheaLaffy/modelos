@@ -146,7 +146,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         registry, windows, local, &mappings, inputs, &preparation) };
     let mut native = binding;
     let batches = [[work], [sibling]];
-    let key = RequestKey { session: 1, request: 1, handle: work.handle };
+    let key = work.handle;
     let ready = [ReadyRequest { key, ready_tokens: 1, proposals: 0 }];
     let limits = [0, 1, 2].map(|pass| PassLimit { pass, physical_rows: 128, query_work: u64::MAX, per_request_rows: 128 });
     let mut planner = Planner::new(16, 3).unwrap();
@@ -155,7 +155,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     for (previous, requested_slot, target_rows, request_slot) in [(0,0,3,0),(1,1,2,1),(2,0,3,1),(3,1,2,0),(0,1,3,0)] {
         let batch = &batches[request_slot];
         let work = batch[0];
-        let key = RequestKey { request: work.request, handle: work.handle, ..key };
+        let key = work.handle;
         let ready = [ReadyRequest { key, ..ready[0] }];
         let demands = [0, 1, 2].map(|pass| PassDemand { request: key, pass,
             target_rows: if pass == 2 { 1 } else { target_rows }, target_query_work: u64::from(target_rows) });
@@ -260,7 +260,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let batches = [[fresh[0], fresh[1]], [fresh[2], fresh[0]]]
         .map(|batch| batch.map(|w| Work { count: 4, ..w }));
     let ready = |batch: &[Work; 2]| batch.map(|w| ReadyRequest {
-        key: RequestKey { session: 1, request: w.request, handle: w.handle }, ready_tokens: 4, proposals: 0 });
+        key: w.handle, ready_tokens: 4, proposals: 0 });
     let demands = |ready: &[ReadyRequest; 2]| ready.iter().flat_map(|r| [0, 1].map(|pass|
         PassDemand { request: r.key, pass, target_rows: 4, target_query_work: 4 })).collect::<Vec<_>>();
     let mut planner = Planner::new(16, 6).unwrap();
@@ -341,7 +341,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     ] {
         assert_eq!(runtime.preferred_prefix_tokens(position, maximum), Ok(expected));
     }
-    let ready = [ReadyRequest { key: RequestKey { session: 1, request: work.request, handle: work.handle }, ready_tokens: 1, proposals: 2 }];
+    let ready = [ReadyRequest { key: work.handle, ready_tokens: 1, proposals: 2 }];
     let mut planner = Planner::new(16, 16 * runtime.program_capacity().1).unwrap();
     for (suggestion, target_budget, expected) in [(2, 3, 3), (2, 2, 2), (2, 1, 1), (1, 3, 2), (0, 3, 1)] {
         let state = Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: suggestion, ..Speculation::EMPTY };
@@ -533,7 +533,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let batches = cases.iter().map(|(_, counts)| core::array::from_fn::<_, 2, _>(|i| Work {
         position: if phase == Phase::Prefill { prompt - counts[i] } else { 2 }, ..original[i] })).collect::<Vec<_>>();
     for (&(requested_slot, counts), batch) in cases.iter().zip(&batches) {
-        let ready = batch.map(|w| ReadyRequest { key: RequestKey { session: 1, request: w.request, handle: w.handle },
+        let ready = batch.map(|w| ReadyRequest { key: w.handle,
             ready_tokens: 1, proposals: 2 });
         let demands = ready.iter().zip(counts).flat_map(|(r, count)| [0, 1, 2].map(|pass|
             PassDemand { request: r.key, pass, target_rows: if pass == 2 { 1 } else { count }, target_query_work: u64::from(count) })).collect::<Vec<_>>();

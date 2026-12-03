@@ -608,19 +608,16 @@ impl KvReservation {
     pub fn begin_write(&self, step: u64, position: u32, rows: u32) {
         self.writer.set(Some(Writer { step, position, rows }));
     }
-    /// Form a Commit for the exact writer after its Step has fenced. The caller
-    /// retains the admitted token view through commit_batch.
-    pub fn commit_item(&self, done: &CompletedStep<'_>, tokens: &[i32], keep: u32) -> Result<Commit> {
-        if !done.succeeded() || !done.was_accepted() {
-            return Err(Error::Invalid);
-        }
+    /// Form a Commit after the owner approves the writer's successful Step.
+    /// The caller retains the admitted token view through commit_batch.
+    pub fn commit_item(&self, _done: &CompletedStep<'_>, tokens: &[i32], keep: u32) -> Commit {
         let w = self.writer.get().unwrap();
-        Ok(Commit {
+        Commit {
             version: self.version.get(),
             tokens: tokens.as_ptr(),
             keep,
             position: u64::from(w.position),
-        })
+        }
     }
     /// Adopt an already copied known-input prefix into a fresh private span.
     /// # Safety
@@ -629,14 +626,10 @@ impl KvReservation {
     /// source is the frozen Version of those rows.
     pub unsafe fn restore_after_fence(
         &self,
-        done: &CompletedStep<'_>,
+        _done: &CompletedStep<'_>,
         source: &Version,
-    ) -> Result<()> {
-        if !done.succeeded() || !done.was_accepted() || !done.batch().is_empty() {
-            return Err(Error::Invalid);
-        }
+    ) {
         super::copy_version(self.version.get(), source);
-        Ok(())
     }
     /// Release this exact writer once publication or recovery is settled.
     /// # Safety

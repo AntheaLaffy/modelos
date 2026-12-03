@@ -7,7 +7,7 @@ use std::vec::Vec;
 
 fn plan(tokens: &[u32], rows: u32) -> Vec<u32> {
     let ready: Vec<_> = tokens.iter().enumerate().map(|(slot, &ready_tokens)| ReadyRequest {
-        key: RequestKey { handle: Handle { slot: slot as u32 }, request: slot as u32 + 1, session: 1 },
+        key: Handle { slot: slot as u32 },
         ready_tokens, proposals: 0,
     }).collect();
     let demands: Vec<_> = ready.iter().map(|request| PassDemand {

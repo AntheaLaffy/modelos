@@ -23,11 +23,7 @@ pub(crate) fn ready_batch(
         .map(|work| {
             let prefill = work.position < work.count;
             modelos_core::engine::policy::batch::ReadyRequest {
-                key: modelos_core::engine::policy::batch::RequestKey {
-                    session: 1,
-                    request: work.request,
-                    handle: work.handle,
-                },
+                key: work.handle,
                 proposals: 0,
                 ready_tokens: if prefill {
                     work.count.saturating_sub(work.position).min(quantum)

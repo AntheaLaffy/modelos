@@ -6,20 +6,11 @@ use crate::{Error, Handle, Result, Work};
 use crate::engine::objects::{Phase, Policy, StepBudget};
 use alloc::vec::Vec;
 
-/// Stable identity of one admitted Request in the planner.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(C)]
-pub struct RequestKey {
-    pub session: u64,
-    pub request: u32,
-    pub handle: Handle,
-}
-
 /// Owner-ready candidates and useful progress for the current turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct ReadyRequest {
-    pub key: RequestKey,
+    pub key: Handle,
     /// Useful progress of the exact next action whose pass costs are listed.
     pub ready_tokens: u32,
     /// Policy cap on extra verification rows; zero keeps only target progress.
@@ -33,7 +24,7 @@ pub struct ReadyRequest {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct PassDemand {
-    pub request: RequestKey,
+    pub request: Handle,
     pub pass: u16,
     pub target_rows: u32,
     pub target_query_work: u64,
@@ -93,7 +84,7 @@ pub struct RowPolicy {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct PlanEntry {
-    pub request: RequestKey,
+    pub request: Handle,
     pub useful_tokens: u32,
 }
 
@@ -183,7 +174,7 @@ impl Planner {
         // Reuse the intent arena for candidate progress until pass facts arrive.
         self.entries.clear();
         for r in ready.iter() {
-            let (w, _) = info(r.key.handle);
+            let (w, _) = info(r.key);
             let useful_tokens = if w.position < w.count {
                 r.ready_tokens.min(policy.budget.prefill_tokens)
             } else { r.ready_tokens };
@@ -194,7 +185,7 @@ impl Planner {
         let phase = |w: Work| if w.position < w.count { Phase::Prefill } else { Phase::Decode };
         let rank = |h: Handle| (h.slot as usize + policy.slots - policy.cursor) % policy.slots;
         let first = self.entries.iter().min_by_key(|e| {
-            let (w, deadline) = info(e.request.handle);
+            let (w, deadline) = info(e.request);
             let p = phase(w);
             let priority = if policy.mixed { p != Phase::Prefill }
                 else { policy.max_batch > 1 && policy.last_phase == Some(p) };
@@ -202,16 +193,16 @@ impl Planner {
                 deadline
             } else { 0 };
             (priority, deadline, rank(w.handle))
-        })?.request.handle;
+        })?.request;
         let phase = phase(info(first).0);
         let mixing = policy.mixed && phase == Phase::Prefill;
-        let start = self.entries.partition_point(|e| e.request.handle.slot < first.slot);
+        let start = self.entries.partition_point(|e| e.request.slot < first.slot);
         let rotated = self.entries[start..].iter().chain(self.entries[..start].iter());
         let mut count = 0;
         self.decode_prefix = 0;
         for class in 0..if mixing { 2 } else { 1 } {
             for e in rotated.clone() {
-                let (w, _) = info(e.request.handle);
+                let (w, _) = info(e.request);
                 let decode = w.position >= w.count;
                 if if mixing { decode == (class == 0) } else { decode == (phase == Phase::Decode) } {
                     work[count] = w;
@@ -330,7 +321,7 @@ mod tests {
         let mut ready = [next_request(0), next_request(1), next_request(2)];
         ready[0].ready_tokens = 5;
         let mut work = ready.map(|r| Work {
-            handle: r.key.handle, request: r.key.request, position: 0, count: 5, token: 7,
+            handle: r.key, request: r.key.slot + 10, position: 0, count: 5, token: 7,
         });
         let mut planner = Planner::new(3, 3).unwrap();
         let order = RowPolicy {
@@ -356,7 +347,7 @@ mod tests {
         ready[1].ready_tokens = 9;
         ready[3].ready_tokens = 9;
         let mut work = ready.map(|r| Work {
-            handle: r.key.handle, request: r.key.request, position: if r.key.handle.slot % 2 == 0 { 9 } else { 0 }, count: 9, token: 7,
+            handle: r.key, request: r.key.slot + 10, position: if r.key.slot % 2 == 0 { 9 } else { 0 }, count: 9, token: 7,
         });
         let mut planner = Planner::new(5, 5).unwrap();
         let candidates = work;
@@ -464,11 +455,7 @@ mod tests {
 
     fn next_request(slot: u32) -> ReadyRequest {
         ReadyRequest {
-            key: RequestKey {
-                session: 1,
-                request: slot + 10,
-                handle: Handle { slot },
-            },
+            key: Handle { slot },
             ready_tokens: 1,
             proposals: 2,
             ..ReadyRequest::default()
@@ -544,12 +531,12 @@ mod tests {
             TokenBudget { round: StepRound::Slots, useful_tokens: 2, passes: &limits, batch_slots: 2 },
         ).unwrap();
         let mut work = requests.map(|r| Work {
-            handle: r.key.handle,
-            request: r.key.request, position: 0, count: 64, token: 7,
+            handle: r.key,
+            request: r.key.slot + 10, position: 0, count: 64, token: 7,
         });
         let mut selected = requests;
         assert_eq!(intent.select(&mut work, &mut selected), 1);
-        assert_eq!(work[0].handle.slot, requests[1].key.handle.slot);
+        assert_eq!(work[0].handle.slot, requests[1].key.slot);
         assert_eq!(work[0].count, 64);
         assert_eq!(selected[0].ready_tokens, intent.entries[0].useful_tokens);
 
@@ -687,7 +674,7 @@ mod tests {
             let first = if cap == 0 { (2, 1) } else { (3, 2) };
             let expected: Vec<_> = [first, (1, 2), (3, 2)].into_iter().enumerate()
                 .flat_map(|(request, (count, rows))| (0..count).map(move |pass| (request + 1, pass, rows))).collect();
-            assert_eq!(intent.passes.iter().map(|d| (d.request.handle.slot as usize, d.pass, d.target_rows))
+            assert_eq!(intent.passes.iter().map(|d| (d.request.slot as usize, d.pass, d.target_rows))
                 .collect::<Vec<_>>(), expected);
             let left = if cap == 0 { [1, 2, 2] } else { [0, 1, 0] };
             assert_eq!(planner.remaining.iter().map(|l| (l.physical_rows, l.query_work)).collect::<Vec<_>>(),
@@ -730,12 +717,12 @@ mod tests {
                 [requests[4].key, requests[6].key]);
             assert_eq!(intent.request_passes().map(|p| p[0].target_rows).collect::<Vec<_>>(), [2, 1]);
             let mut work: Vec<_> = requests.iter().map(|r| Work {
-                handle: r.key.handle, request: r.key.request, position: 0, count: 64, token: 7,
+                handle: r.key, request: r.key.slot + 10, position: 0, count: 64, token: 7,
             }).collect();
             let mut selected = requests.clone();
             assert_eq!(intent.select(&mut work, &mut selected), 2);
             assert_eq!([work[0].handle, work[1].handle],
-                [requests[4].key.handle, requests[6].key.handle]);
+                [requests[4].key, requests[6].key]);
             assert_eq!([selected[0].ready_tokens, selected[1].ready_tokens], [1, 2]);
             assert_eq!([work[0].count, work[1].count], [64, 64]);
             assert_eq!(planner.remaining[0].physical_rows, 0);

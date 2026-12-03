@@ -2,7 +2,7 @@
 
 `Version`, `initialize`, `copy_version` and `commit_batch` are the canonical
 state publication interface. Initialization directly publishes the fenced empty state;
-Commit publishes the owner's completed append without rechecking its position.
+Commit publishes the owner's approved successful append without rechecking position or Step outcome.
 `Commit(n_keep)` tracks consumed input history,
 never generated output. The owner validates device-returned counts and tokens
 at readback; Commit directly publishes its constructed records. `Region`, `SchemaWorkspace` and

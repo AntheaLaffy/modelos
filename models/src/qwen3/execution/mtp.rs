@@ -711,7 +711,7 @@ impl<'a> Binding<'a> {
                 &flight.round.work[..batch.len()],
                 &flight.round.keep[..batch.len()],
             )
-        }?;
+        };
         for (i, &work) in flight.round.work[..batch.len()].iter().enumerate() {
             self.compiler
                 .inputs
