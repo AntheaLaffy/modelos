@@ -14,7 +14,7 @@ mod catalogue;
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;
 fn state_maps(model: &Model<'_>, owner: &mut support::Owner) -> Vec<Mapping> {
-    let schema = model.slot_schema(0).unwrap();
+    let schema = model.slot_schema(0);
     if schema.ranges() != 0 {
         return (0..schema.ranges())
             .map(|i| {
@@ -128,7 +128,7 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
             let states = state_maps(&model, &mut owner);
             let state_refs: Vec<_> = states.iter().collect();
             let bank = unsafe {
-                BankBinding::after_activation(model.slot_schema(0).unwrap(), &state_refs)
+                BankBinding::after_activation(model.slot_schema(0), &state_refs)
             };
             let learned = weights(&model, &mut owner, &states);
             let arena = owner.map(0xb800000000, 8 << 20);

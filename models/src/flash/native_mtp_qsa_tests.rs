@@ -50,7 +50,7 @@ print(json.dumps(out))
     })
 }
 fn state_maps(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
-    let schema = model.slot_schema(0).unwrap();
+    let schema = model.slot_schema(0);
     if schema.ranges() != 0 {
         return (0..schema.ranges())
             .map(|i| {
@@ -170,7 +170,7 @@ fn mtp_attention_keeps_original_dense_source_operands() {
             let states = state_maps(&model, &mut owner);
             let state_refs: Vec<_> = states.iter().collect();
             let bank = unsafe {
-                BankBinding::after_activation(model.slot_schema(0).unwrap(), &state_refs)
+                BankBinding::after_activation(model.slot_schema(0), &state_refs)
             };
             let weight_maps = weights(&model, &mut owner, &states);
             let arena = owner.map(0xb800000000, 8 << 20);
@@ -250,7 +250,6 @@ fn mtp_attention_keeps_original_dense_source_operands() {
                 chunk.pools.storage.key_q8,
                 model
                     .slot_schema(bank.selected())
-                    .unwrap()
                     .address(s.key)
                     .unwrap()
             );
@@ -258,7 +257,6 @@ fn mtp_attention_keeps_original_dense_source_operands() {
                 chunk.pools.page_table,
                 model
                     .slot_schema(bank.selected())
-                    .unwrap()
                     .address(s.page_table_va)
                     .unwrap()
             );

@@ -267,8 +267,8 @@ impl<'a> FlashSlot<'a> {
                 for l in 0..layers {
                     let declared = Move::EMPTY
                         .gated(
-                            Producer::after_prepare(&(*pointer).asked, l as u32 + 1)?,
-                            Release::after_prepare(&(*pointer).copied, l as u32 + 1)?,
+                            Producer::after_prepare(&(*pointer).asked, l as u32 + 1),
+                            Release::after_prepare(&(*pointer).copied, l as u32 + 1),
                         )
                         .listed((*pointer).list.get() as u64, RING as u32);
                     core::ptr::addr_of_mut!((*pointer).moves[l]).write(declared);
@@ -278,8 +278,8 @@ impl<'a> FlashSlot<'a> {
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
         // The worker waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
-        let producer = unsafe { Producer::after_prepare(seq, 1) }?;
-        let release = unsafe { Release::after_prepare(flag, layers as u32) }?;
+        let producer = unsafe { Producer::after_prepare(seq, 1) };
+        let release = unsafe { Release::after_prepare(flag, layers as u32) };
         step.append(Node {
             device: 1,
             op: Op::Cpu {

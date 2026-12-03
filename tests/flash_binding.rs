@@ -136,7 +136,7 @@ fn actual() {
     let data = current();
     let model = flash::Model::parse(&data).unwrap();
     let slots = model.live().slots.count;
-    if model.slot_schema(0).unwrap().ranges() == 0 {
+    if model.slot_schema(0).ranges() == 0 {
         // A solo Image has identity addresses. Exercise its actual retained
         // backing rather than require another captured slot to exist.
         assert_eq!(slots, 1);
@@ -154,7 +154,7 @@ fn actual() {
                 a.va <= gdn && gdn + bytes <= a.va + bank.bytes
             })
             .unwrap();
-        let schema = model.slot_schema(0).unwrap();
+        let schema = model.slot_schema(0);
         let mut owner = Owner::new();
         let object = owner
             .memory
@@ -192,7 +192,7 @@ fn actual() {
         return;
     }
     for slot in [0, slots - 1] {
-        let schema = model.slot_schema(slot).unwrap();
+        let schema = model.slot_schema(slot);
         assert!(schema.ranges() > 1);
         let mut owner = Owner::new();
         let mut leases = Vec::new();

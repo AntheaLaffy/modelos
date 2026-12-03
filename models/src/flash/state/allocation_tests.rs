@@ -154,7 +154,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
             let snapshot = owner.map_in(Tier::Ram, 0xe400000000, space.1);
             let mut crossed = 0;
             for selected in 0..layout.banks {
-                let schema = context.model.slot_schema(selected).unwrap();
+                let schema = context.model.slot_schema(selected);
                 let bank = unsafe { BankBinding::after_activation(schema, &live) };
                 let (base, address, bytes) = schema.range(0);
                 for seam in seams {
@@ -309,7 +309,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 let maps = [&kv, &destination, &source];
                 let snapshot = owner.map_in(Tier::Ram, 0xe400000000, space.1);
                 for selected in 0..banks {
-                    let schema = state.bank(selected).unwrap();
+                    let schema = state.bank.select(selected);
                     let bank = unsafe { BankBinding::after_activation(schema, &maps) };
                     let range = bank.range(main.pool.key, 1).unwrap();
                     assert_eq!(range.mapping().object(), kv_id);
@@ -360,7 +360,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     let mut graphs = std::vec::Vec::new();
                     let mut context = native_context(&input, &original, &mut graphs);
                     if !draft {
-                        context.model.live = crate::flash::Live::parse(&declaration).unwrap();
+                        (context.model.live, context.model.bank) = crate::flash::Live::parse(&declaration).unwrap();
                         context.model.slot_data = &declaration;
                     }
                     assert_eq!(context.model.composed_draft_declared().unwrap(), draft);
@@ -389,7 +389,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     );
                     let active = raw.qsa_layer(0);
                     assert_eq!(active.pool.key, main.pool.key);
-                    let selected = context.model.slot_schema(0).unwrap();
+                    let selected = context.model.slot_schema(0);
                     let bank = unsafe { BankBinding::after_activation(selected, &maps) };
                     let mut regions = vec![super::super::Region::default(); space.0 as usize];
                     let used = context

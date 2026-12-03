@@ -166,8 +166,8 @@ impl Live {
         unsafe { record(data, self.slot_end()? as u64) }.map_err(Into::into)
     }
     /// Parse the live header and bound its slot table, draft input and
-    /// every append site inside the part once, so readers find them in range.
-    pub fn parse(data: &[u8]) -> Result<Self> {
+    /// every append site inside the part once, retaining the parsed bank view.
+    pub fn parse(data: &[u8]) -> Result<(Self, modelos_core::memory::Bank<'_>)> {
         let l: Live = unsafe { record(data, 0) }?;
         if l.magic != *b"MOSLIV01"
             || l.version != 8
@@ -178,12 +178,17 @@ impl Live {
         {
             return Err(Error::Invalid);
         }
-        if l.slots.ranges != 0 {
-            super::slots::bank(data, &l, 0)?;
-        }
+        let bank = if l.slots.ranges == 0 {
+            modelos_core::memory::Bank::identity()
+        } else {
+            modelos_core::memory::Bank::new(
+                data.get(l.slots.rows as usize..l.slot_end()?).ok_or(Error::Invalid)?,
+                l.slots.count, 0,
+            ).map_err(|_| Error::Invalid)?
+        };
         l.draft_input(data)?;
         l.draft_appends(data)?.try_for_each(|site| site.map(drop))?;
-        Ok(l)
+        Ok((l, bank))
     }
     pub(super) fn slot_end(&self) -> Result<usize> {
         (self.slots.count as usize)

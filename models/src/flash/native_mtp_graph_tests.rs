@@ -39,7 +39,7 @@ impl Places for Addresses {
 }
 
 fn state_maps(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
-    let schema = model.slot_schema(0).unwrap();
+    let schema = model.slot_schema(0);
     if schema.ranges() != 0 {
         return (0..schema.ranges())
             .map(|i| {
@@ -208,7 +208,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let states = state_maps(&model, &mut owner);
             let state_refs: Vec<_> = states.iter().collect();
             let bank = unsafe {
-                BankBinding::after_activation(model.slot_schema(0).unwrap(), &state_refs)
+                BankBinding::after_activation(model.slot_schema(0), &state_refs)
             };
             let weights = assets(&model, &mut owner, &states);
             let inputs = owner.map(0xb800000000, (16 << 20) + (256 << 10));

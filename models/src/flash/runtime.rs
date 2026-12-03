@@ -491,7 +491,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let Some(bank) = bank else {
                 continue;
             };
-            let schema = model.slot_schema(slot as u32)?;
+            let schema = model.slot_schema(slot as u32);
             let mut canonical = (schema.ranges() == 0).then_some(address);
             for index in 0..schema.ranges() {
                 let (slot_zero, selected, region_bytes) = schema.range(index);

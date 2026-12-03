@@ -402,8 +402,10 @@ impl StateLayout {
             cpu,
             destination,
             kv,
+            bank: modelos_core::memory::Bank::new(
+                core::slice::from_raw_parts(rows.cast::<u8>(), self.rows.bytes), self.banks, 0,
+            ).map_err(|_| Error::Invalid)?,
         };
-        frame.bank(0)?;
         p.add(self.record.at).cast::<StateFrame<'a>>().write(frame);
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         Ok(frame)
@@ -413,6 +415,7 @@ impl StateLayout {
 pub struct StateFrame<'a> {
     layout: StateLayout,
     shape: Shape<'a>,
+    pub(crate) bank: modelos_core::memory::Bank<'a>,
     source: MappedRange<'a>,
     cpu: &'a [UnsafeCell<u8>],
     destination: MappedRange<'a>,
@@ -440,15 +443,6 @@ impl<'a> StateFrame<'a> {
     }
     pub fn shape(&self) -> &Shape<'a> {
         &self.shape
-    }
-    pub fn bank(&self, bank: u32) -> Result<modelos_core::memory::Bank<'a>> {
-        let bytes = unsafe {
-            core::slice::from_raw_parts(
-                self.cpu.as_ptr().cast::<u8>().add(self.layout.rows.at),
-                self.layout.rows.bytes,
-            )
-        };
-        modelos_core::memory::Bank::new(bytes, self.layout.banks, bank).map_err(|_| Error::Invalid)
     }
     /// Image initialization descriptors, fenced with compute by the same Step.
     pub fn reset(&self, bank: u32) -> impl Iterator<Item = Result<CopyOperands>> + '_ {

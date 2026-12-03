@@ -222,7 +222,7 @@ pub(super) fn exercise(
             }
         }
         let arguments = |groups: v::BankGroups<'_, '_>, port: usize| {
-            let schema = model.slot_schema(0).unwrap();
+            let schema = model.slot_schema(0);
             let ranges = schema.ranges() as usize;
             let group = groups.groups().iter().find(|g| g.first as usize == port / ranges).unwrap();
             schema.select(group.bank.selected()).range((port % ranges) as u32).1

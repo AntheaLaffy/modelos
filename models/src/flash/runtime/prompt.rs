@@ -85,7 +85,7 @@ impl<'a> Composition<'a> {
             let done = &*core::ptr::addr_of!((*at).done);
             core::ptr::addr_of_mut!((*at).declared).write(
                 Move::EMPTY
-                    .gated(Producer::NONE, Release::after_prepare(done, 1)?)
+                    .gated(Producer::NONE, Release::after_prepare(done, 1))
                     .listed(list as u64, (count + 1) as u32),
             );
             CoherentFlag::after_prepare(
@@ -324,7 +324,7 @@ impl<'a> FlashSlot<'a> {
             };
         }
         let banks = BankGroups::new(&group_table[..count], round.rows);
-        let schema = self.model.slot_schema(0)?;
+        let schema = self.model.slot_schema(0);
         let arguments = |port: usize| {
             let ranges = schema.ranges() as usize;
             let group = round.groups.iter().flatten().find(|g| g.first as usize == port / ranges).unwrap();

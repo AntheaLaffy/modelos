@@ -187,8 +187,8 @@ fn a_node_posts_once_its_producer_reached_and_publishes_its_release_on_completio
         kernel: 1,
         args: 0,
         rows: Rows { first: 0, count: 1 },
-        producer: Producer { address: core::ptr::addr_of!(produced) as u64, value: 7 },
-        release: Release { address: core::ptr::addr_of!(released) as u64, value: 5 },
+        producer: unsafe { Producer::after_prepare(&produced, 7) },
+        release: unsafe { Release::after_prepare(&released, 5) },
     };
     for advanced in [7, 9] {
         produced.store(0, Ordering::Release);
@@ -222,14 +222,14 @@ fn a_copy_posts_after_the_worker_publishes_and_its_consumer_waits_for_its_releas
     let worker = AtomicU32::new(0);
     let copied = AtomicU32::new(0);
     let plan = memory.begin_move(object, Tier::Ram, 1).unwrap().gated(
-        Producer { address: core::ptr::addr_of!(worker) as u64, value: 3 },
-        Release { address: core::ptr::addr_of!(copied) as u64, value: 4 },
+        unsafe { Producer::after_prepare(&worker, 3) },
+        unsafe { Release::after_prepare(&copied, 4) },
     );
     let consumer = Op::Cpu {
         kernel: 1,
         args: 0,
         rows: Rows { first: 0, count: 1 },
-        producer: Producer { address: core::ptr::addr_of!(copied) as u64, value: 4 },
+        producer: unsafe { Producer::after_prepare(&copied, 4) },
         release: Release::NONE,
     };
     let nodes = [

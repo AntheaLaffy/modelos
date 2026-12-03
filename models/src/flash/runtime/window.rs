@@ -34,11 +34,11 @@ impl<'a> FlashSlot<'a> {
         // last layer's `flag`; it raises each layer's `flag` itself.
         let rows = Rows { first: 0, count: r.rows };
         let producer = if r.device_plan { Producer::NONE } else {
-            unsafe { Producer::after_prepare(seq, 1) }?
+            unsafe { Producer::after_prepare(seq, 1) }
         };
         let release = unsafe {
             Release::after_prepare(flag, if r.device_plan { 1 } else { layers as u32 })
-        }?;
+        };
         self.walk_round = self.walk_round.wrapping_add(1);
         let args = u64::from(self.walk_round) << 16 | if r.device_plan { 0 } else { layers as u64 };
         step.append(Node {

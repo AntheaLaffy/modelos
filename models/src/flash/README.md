@@ -294,7 +294,10 @@ Prompt workers use the scratch size and alignment charged by the composition lay
 
 Coherent seq/flag CPU aliases are bound once with Live ports and retained
 in the native execution frame; prompt and window preparation reset those
-same aliases. All address resolution uses the OS retained Mapping view.
+same aliases. CPU dependency construction takes those prepared words directly;
+Step posting and completion retain their acquire/release operations. All address
+resolution uses the OS retained Mapping view. Image parsing and fresh state binding
+retain one bank view each; choosing a bank only selects from that admitted view.
 
 The activation factory selects the fixed context layout, then parses the admitted
 Directory once when binding the model. Immutable

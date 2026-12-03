@@ -98,13 +98,8 @@ impl<const PUBLISHES: bool> Flag<PUBLISHES> {
     /// storage. Retain it and all producers/consumers through Step drainage.
     /// Values stay in 0..2^31 without reset or reuse until then. A release
     /// has one producer and never replaces the Op's collected result.
-    pub unsafe fn after_prepare(word: &core::sync::atomic::AtomicU32, value: u32) -> Result<Self> {
-        let flag = Self { address: word.as_ptr() as u64, value };
-        let limit = if PUBLISHES { value } else { 1 << 31 };
-        if word.load(core::sync::atomic::Ordering::Acquire) >= limit {
-            return Err(Error::Invalid);
-        }
-        Ok(flag)
+    pub unsafe fn after_prepare(word: &core::sync::atomic::AtomicU32, value: u32) -> Self {
+        Self { address: word.as_ptr() as u64, value }
     }
     pub const NONE: Self = Self { address: 0, value: 0 };
     pub fn is_none(&self) -> bool {

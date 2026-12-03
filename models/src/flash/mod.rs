@@ -68,6 +68,7 @@ pub struct Model<'a> {
     image: modelos_core::image::Directory<'a>,
     prompt: Prompt<'a>,
     live: Live,
+    bank: modelos_core::memory::Bank<'a>,
     experts: Experts<'a>,
     slot_data: &'a [u8],
     state: Option<state::Shape<'a>>,
@@ -175,7 +176,7 @@ impl<'a> Model<'a> {
             .part(Part::Live)
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Invalid)?;
-        let live = Live::parse(slot_data)?;
+        let (live, bank) = Live::parse(slot_data)?;
         let experts = Experts::parse(
             image
                 .part(Part::Experts)
@@ -205,6 +206,7 @@ impl<'a> Model<'a> {
             image,
             prompt,
             live,
+            bank,
             experts,
             slot_data,
             native_state: core::cell::Cell::new(core::ptr::null()),
@@ -326,11 +328,8 @@ impl<'a> Model<'a> {
         })
     }
     /// Metadata only, for the Engine to reserve/initialize the declared banks.
-    pub fn slot_schema(&self, slot: u32) -> Result<modelos_core::memory::Bank<'_>> {
-        if let Some(state) = self.native_state() {
-            return state.bank(slot);
-        }
-        slots::bank(self.slot_data, &self.live, slot)
+    pub fn slot_schema(&self, slot: u32) -> modelos_core::memory::Bank<'_> {
+        self.native_state().map_or(self.bank, |state| state.bank).select(slot)
     }
     /// Effective state is owned by this activation, or the retained Image.
     pub(crate) fn state(&self) -> Result<&state::Shape<'a>> {
@@ -388,7 +387,7 @@ impl<'a> Model<'a> {
         slot: u32,
         mut each: impl FnMut(u64, u64, u64) -> Result<()>,
     ) -> Result<()> {
-        let schema = self.slot_schema(slot)?;
+        let schema = self.slot_schema(slot);
         if schema.ranges() != 0 {
             for index in 0..schema.ranges() {
                 let (canonical, selected, bytes) = schema.range(index);

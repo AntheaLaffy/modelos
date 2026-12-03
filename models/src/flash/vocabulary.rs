@@ -354,7 +354,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             let parameters = call.parameters;
             self.model.record_call(self.registry, &mut *sequence, call)?;
             if let Some((bank, offsets)) = state {
-                let schema = self.model.slot_schema(bank.selected()).map_err(|_| gpu::Error::Invalid)?;
+                let schema = self.model.slot_schema(bank.selected());
                 let first = self.banks.groups.iter().find(|g| g.bank.selected() == bank.selected()).unwrap().first;
                 for &offset in offsets.iter().filter(|_| schema.ranges() != 0) {
                     let address = u64::from_le_bytes(parameters[offset..offset + 8].try_into().unwrap());

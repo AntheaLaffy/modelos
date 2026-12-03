@@ -640,12 +640,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         // their existing path.
         let banks: &'a mut [Option<modelos_core::image::BankBinding<'a>>;
                     flash::runtime::MAX_REQUESTS] = &mut *self.state_banks.get();
-        for (index, bank) in banks.iter_mut().enumerate() {
-            *bank = self
-                .model
-                .slot_schema(index as u32)
-                .ok()
-                .map(|schema| modelos_core::image::BankBinding::after_activation(schema, mappings));
+        for (index, bank) in banks.iter_mut().enumerate().take(self.model.live().slots.count as usize) {
+            *bank = Some(modelos_core::image::BankBinding::after_activation(
+                self.model.slot_schema(index as u32), mappings));
         }
         // The per-layer walks run on the last AP, on a ring this context
         // owns, published and woken before the round can post to it.

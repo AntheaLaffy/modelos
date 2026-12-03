@@ -133,8 +133,8 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
         assert_eq!(q[10] & (1 << 16), 0);
     }
     // The worker sees the exact flags through CPU aliases of the GPU words.
-    let producer = unsafe { Producer::after_prepare(&h_cpu, 7) }.unwrap();
-    let release = unsafe { Release::after_prepare(&x_cpu, 9) }.unwrap();
+    let producer = unsafe { Producer::after_prepare(&h_cpu, 7) };
+    let release = unsafe { Release::after_prepare(&x_cpu, 9) };
     assert!(!producer.is_none());
     assert!(!release.is_none());
     drop((h, x));
