@@ -118,7 +118,7 @@ fn entries_are_found_by_name_and_listed_by_index() {
 fn a_launch_evaluates_the_frame_and_writes_fields_and_addresses() {
     let bytes = record();
     let recipe = Recipe::parse(&bytes).unwrap();
-    let launch = recipe.launch(0, &[-3, 9], &[0x1122_3344_5566_7788]).unwrap();
+    let launch = recipe.launch_frame::<MAX_PARAMETERS>(0, &[-3, 9], &[0x1122_3344_5566_7788]).unwrap();
     // a + own = -3 + 10, ceil(9 / 4) = 3; register 4 also sizes the workspace.
     assert_eq!(launch.bytes, 16);
     assert_eq!(launch.parameters[..4], 7u32.to_le_bytes());
@@ -130,18 +130,18 @@ fn a_launch_evaluates_the_frame_and_writes_fields_and_addresses() {
     assert_eq!(launch.workspace_bytes, 7);
     assert_eq!(launch.semaphore_bytes, 0);
     // The second entry only differs in its constant.
-    assert_eq!(recipe.launch(1, &[3, 9], &[0]).unwrap().shared, 1);
+    assert_eq!(recipe.launch_frame::<MAX_PARAMETERS>(1, &[3, 9], &[0]).unwrap().shared, 1);
 }
 
 #[test]
 fn a_launch_rejects_wrong_arguments_addresses_and_out_of_range_fields() {
     let bytes = record();
     let recipe = Recipe::parse(&bytes).unwrap();
-    assert!(matches!(recipe.launch(0, &[1], &[0]), Err(Error::Invalid)));
-    assert!(matches!(recipe.launch(0, &[1, 2], &[]), Err(Error::Invalid)));
-    assert!(matches!(recipe.launch(2, &[1, 2], &[0]), Err(Error::Invalid)));
+    assert!(matches!(recipe.launch_frame::<MAX_PARAMETERS>(0, &[1], &[0]), Err(Error::Invalid)));
+    assert!(matches!(recipe.launch_frame::<MAX_PARAMETERS>(0, &[1, 2], &[]), Err(Error::Invalid)));
+    assert!(matches!(recipe.launch_frame::<MAX_PARAMETERS>(2, &[1, 2], &[0]), Err(Error::Invalid)));
     // 200 does not fit the signed byte field.
-    assert!(matches!(recipe.launch(0, &[200, 9], &[0]), Err(Error::Bounds)));
+    assert!(matches!(recipe.launch_frame::<MAX_PARAMETERS>(0, &[200, 9], &[0]), Err(Error::Bounds)));
 }
 
 #[test]

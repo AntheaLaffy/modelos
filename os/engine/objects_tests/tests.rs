@@ -4,7 +4,7 @@ use super::*;
 extern crate std;
 use self::std::boxed::Box;
 #[path = "host_tests.rs"]
-mod host;
+pub(crate) mod host;
 #[path = "prefix_tests.rs"]
 mod prefix;
 use host::Knobs;

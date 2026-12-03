@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Original PyTorch FP32 ArgMax, including its required semaphore reset.
-use modelos_core::gpu::program::Step;
+use modelos_core::gpu::program::{Step, MAX_PARAMETERS};
 use super::{gate::record, Op};
 use modelos_core::gpu::{program::Recipe, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -25,7 +25,7 @@ pub fn build(
 ) -> Result<()> {
     let args = [rows.into(), vocab.into(), device.compute_units.into(), device.max_threads_per_sm.into()];
     let addresses = [logits.address(), tokens.address(), partial.address(), semaphores.address()];
-    let l = recipe.launch(recipe.entry(b"argmax")?, &args, &addresses)?;
+    let l = recipe.launch_frame::<MAX_PARAMETERS>(recipe.entry(b"argmax")?, &args, &addresses)?;
     if l.semaphore_bytes != 0 {
         sink(Step::Copy { source: zeros.address(), destination: semaphores.address(), bytes: l.semaphore_bytes as u32 })?;
     }

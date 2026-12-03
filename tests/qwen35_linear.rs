@@ -69,8 +69,8 @@ fn original_b1_quant_and_gemv_match_every_parameter_byte_and_launch_dimension() 
     let maps = views::captured_maps(&mut owner, &f.views);
     let v = views::capture_views(&maps, &f.views);
     let calls = [
-        matrix().launch(matrix().entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],f.rows,f.quant[3]].map(i64::from), &[v[0].address(),v[1].address(),v[2].address()]).unwrap(),
-        matrix().launch(matrix().entry(b"fp8_gemv").unwrap(), &f.gemv[1..].iter().copied().map(i64::from).collect::<Vec<_>>(), &[v[5].address(),v[1].address(),v[3].address(),v[4].address()]).unwrap(),
+        matrix().launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(matrix().entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],f.rows,f.quant[3]].map(i64::from), &[v[0].address(),v[1].address(),v[2].address()]).unwrap(),
+        matrix().launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(matrix().entry(b"fp8_gemv").unwrap(), &f.gemv[1..].iter().copied().map(i64::from).collect::<Vec<_>>(), &[v[5].address(),v[1].address(),v[3].address(),v[4].address()]).unwrap(),
     ];
     for (call, (grid, block, shared, data)) in calls.iter().zip(&f.launches) {
         assert_eq!(
@@ -90,7 +90,7 @@ fn b16_quantization_uses_source_stride_for_both_input_and_output_extents() {
     let input = MappedRange::new(&map, 0, n * 2);
     let out = MappedRange::new(&map, 1 << 20, n);
     let scale = MappedRange::new(&map, 2 << 20, 4);
-    let call = matrix().launch(matrix().entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],16,f.quant[3]].map(i64::from), &[input.address(),out.address(),scale.address()]).unwrap();
+    let call = matrix().launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(matrix().entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],16,f.quant[3]].map(i64::from), &[input.address(),out.address(),scale.address()]).unwrap();
     assert_eq!(call.grid, [16, 1, 1]);
 
 }
@@ -135,8 +135,8 @@ fn every_original_b1_fp8_projection_reconstructs_its_argument_banks() {
         let maps = views::captured_maps(&mut owner, &f.views);
         let v = views::capture_views(&maps, &f.views);
         let calls = [
-            matrix().launch(matrix().entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],f.rows,f.quant[3]].map(i64::from), &[v[0].address(),v[1].address(),v[2].address()]).unwrap(),
-            matrix().launch(matrix().entry(b"fp8_gemv").unwrap(), &f.gemv[1..].iter().copied().map(i64::from).collect::<Vec<_>>(), &[v[5].address(),v[1].address(),v[3].address(),v[4].address()]).unwrap(),
+            matrix().launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(matrix().entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],f.rows,f.quant[3]].map(i64::from), &[v[0].address(),v[1].address(),v[2].address()]).unwrap(),
+            matrix().launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(matrix().entry(b"fp8_gemv").unwrap(), &f.gemv[1..].iter().copied().map(i64::from).collect::<Vec<_>>(), &[v[5].address(),v[1].address(),v[3].address(),v[4].address()]).unwrap(),
         ];
         for (call, (grid, block, shared, reference)) in calls.iter().zip(&f.launches) {
             assert_eq!(
@@ -171,8 +171,8 @@ fn the_published_27b_image_recipe_is_the_compilers_record_and_reproduces_the_cap
     let maps = views::captured_maps(&mut owner, &f.views);
     let v = views::capture_views(&maps, &f.views);
     let calls = [
-        image.launch(image.entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],f.rows,f.quant[3]].map(i64::from), &[v[0].address(),v[1].address(),v[2].address()]).unwrap(),
-        image.launch(image.entry(b"fp8_gemv").unwrap(), &f.gemv[1..].iter().copied().map(i64::from).collect::<Vec<_>>(), &[v[5].address(),v[1].address(),v[3].address(),v[4].address()]).unwrap(),
+        image.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(image.entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],f.rows,f.quant[3]].map(i64::from), &[v[0].address(),v[1].address(),v[2].address()]).unwrap(),
+        image.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(image.entry(b"fp8_gemv").unwrap(), &f.gemv[1..].iter().copied().map(i64::from).collect::<Vec<_>>(), &[v[5].address(),v[1].address(),v[3].address(),v[4].address()]).unwrap(),
     ];
     for (call, (grid, block, shared, data)) in calls.iter().zip(&f.launches) {
         assert_eq!((&call.grid, &call.block, call.shared), (grid, block, *shared));

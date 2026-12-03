@@ -83,7 +83,7 @@ struct Host {
     join: Option<Join>,
 }
 /// An idle channel over leaked memory, which the device fences never touch.
-fn channel() -> crate::Channel<'static> {
+pub(crate) fn channel() -> crate::Channel<'static> {
     let fifo = Box::leak(Box::new([0u64; 8]));
     let userd = Box::leak(Box::new([0u32; 36]));
     let bell = Box::leak(Box::new([0u32; 37]));
@@ -176,6 +176,7 @@ impl Runtime<'static> for Host {
             },
         }))
     }
+    fn program_capacity(&self) -> (usize, usize) { (1, 1) }
     fn program_facts<'p>(
         &self, phase: Phase, work: &[Work],
         ready: &mut [crate::engine::policy::batch::ReadyRequest],

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Shared original PyTorch embedding and SGLang dense SiLU call factories.
-use modelos_core::gpu::program::Step;
+use modelos_core::gpu::program::{Step, MAX_PARAMETERS};
 use super::{gate::record, Invocation, Op};
 use modelos_core::gpu::{program::Recipe, Result};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -32,7 +32,7 @@ pub fn embedding(
 ) -> Result<()> {
     let args = [rows.into(), columns.into(), vocab.into(), blocks.into()];
     let addresses = [output.address(), weight.address(), indices.address()];
-    let mut launch = recipe.launch(recipe.entry(b"embedding")?, &args, &addresses)?;
+    let mut launch = recipe.launch_frame::<MAX_PARAMETERS>(recipe.entry(b"embedding")?, &args, &addresses)?;
     // Original TensorInfo source row stride, measured in BF16 storage elements.
     launch.parameters[324..328].copy_from_slice(&source_stride.to_le_bytes());
     record(program, Op::Embedding, &launch, sink)

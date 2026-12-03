@@ -1490,9 +1490,6 @@ impl Body {
         }
         Ok(())
     }
-    pub(crate) fn arena_buffer(&self, slot: usize) -> &MemoryRegion<CoherentRam> {
-        self.arenas[slot].buffer.as_ref().unwrap()
-    }
     pub(crate) unsafe fn streamed_read(&self, index: usize) -> Option<(usize, u64)> {
         let read = &*self.reads.add(index);
         (read.arena != 0 && self.arenas[read.arena].buffer.is_none())

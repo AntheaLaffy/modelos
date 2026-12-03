@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! BF16 projections through the Image's recipe frames of the original cuBLAS
 //! entries. A recipe entry is named for its program; callers pick the program.
-use modelos_core::gpu::program::Step;
+use modelos_core::gpu::program::{Step, MAX_PARAMETERS};
 use super::Op;
 use modelos_core::gpu::{program::{Launch, Recipe}, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -62,7 +62,7 @@ pub(super) fn frame_at<const N: usize>(
 impl Projection {
     fn launch(&self, recipe: &Recipe<'_>, entry: &[u8], rows: u32, splits: u32, last: u64, addresses: &[u64]) -> Result<Launch> {
         let args = [rows.into(), self.columns.into(), self.inner.into(), splits.into(), last as i64];
-        recipe.launch(recipe.entry(entry)?, &args, addresses)
+        recipe.launch_frame::<MAX_PARAMETERS>(recipe.entry(entry)?, &args, addresses)
     }
     pub fn vector(
         &self,
@@ -73,7 +73,7 @@ impl Projection {
     ) -> Result<()> {
         let args = [1, self.columns.into(), self.inner.into(), 32, 4];
         let addresses = [b.input.address(), b.weight.address(), b.output.address()];
-        let l = recipe.launch(recipe.entry(b"gemv128")?, &args, &addresses)?;
+        let l = recipe.launch_frame::<MAX_PARAMETERS>(recipe.entry(b"gemv128")?, &args, &addresses)?;
         record(program, Op::GateVector, &l, sink)
     }
     /// The unsplit call writes the final output directly.
@@ -108,7 +108,7 @@ impl Projection {
         let (input, weight, output) = (b.input.address(), b.weight.address(), b.output.address());
         let multiply = self.launch(recipe, entry, rows, splits, 0, &[input, weight, output, workspace.address()])?;
         let args = [rows.into(), self.columns.into(), self.inner.into(), splits.into(), reduction_rows.into()];
-        let reduction = recipe.launch(recipe.entry(b"splitk")?, &args, &[workspace.address(), output])?;
+        let reduction = recipe.launch_frame::<MAX_PARAMETERS>(recipe.entry(b"splitk")?, &args, &[workspace.address(), output])?;
         record(programs[0], op, &multiply, sink)?;
         record(programs[1], Op::GateReduction, &reduction, sink)
     }

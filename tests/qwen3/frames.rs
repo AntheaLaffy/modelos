@@ -4,7 +4,7 @@
 use modelos_core::gpu::program::Launch;
 fn launch(entry: &str, args: &[i64], addresses: &[u64]) -> Launch {
     let recipe = super::model::recipes();
-    recipe.launch(recipe.entry(entry.as_bytes()).unwrap(), args, addresses).unwrap()
+    recipe.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(recipe.entry(entry.as_bytes()).unwrap(), args, addresses).unwrap()
 }
 fn word(l: &Launch, at: usize) -> u32 {
     u32::from_le_bytes(l.parameters[at..at + 4].try_into().unwrap())

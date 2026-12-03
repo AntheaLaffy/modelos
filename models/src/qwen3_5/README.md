@@ -7,7 +7,7 @@ published. At runtime the OS composer walks `modelos.arch`; `Wave` supplies
 graph-resolved operands, retained weight addresses and round facts to `Recipe::stage`. Variable-length GDN
 verification visits the same data stages for every Request and candidate,
 restoring all prior selections before replacing histories. Leaf frame
-serializers also use `Recipe::launch` through `gate::frame`.
+serializers also use `Recipe::launch_frame` through `gate::frame`.
 
 The Image's records (`Schema`, `specialization::Table`,
 `mtp::Descriptor`, the shape templates) are checked only for their own header

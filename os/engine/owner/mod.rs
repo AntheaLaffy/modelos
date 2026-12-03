@@ -39,7 +39,6 @@ impl Gpu<'_> {
             self.planned_slot = native.program_slots().map(|slots| slots.reserve().ok_or(Error::State)).transpose()?;
         }
         let (demands_per_request, passes) = native.program_capacity();
-        let (demands_per_request, passes) = (demands_per_request.max(1), passes.max(1));
         let entries = self.capacity;
         let pass_capacity = entries.checked_mul(passes).ok_or(Error::Capacity)?;
         let planner = match self.program_planner.as_mut() {

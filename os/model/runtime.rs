@@ -159,9 +159,7 @@ pub trait Runtime<'a> {
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
     /// Maximum demand records per Request (including alternatives), and physical passes.
-    fn program_capacity(&self) -> (usize, usize) {
-        (0, 0)
-    }
+    fn program_capacity(&self) -> (usize, usize);
 
     /// Describe the retained Program shape for the full ready batch.
     /// `ready` is in Work order and carries the current Request and Version.
@@ -171,14 +169,12 @@ pub trait Runtime<'a> {
     /// The owner calls this only for a binding that declares retained passes.
     fn program_facts<'p>(
         &self,
-        _phase: Phase,
-        _work: &[Work],
-        _ready: &mut [ReadyRequest],
-        _demands: &mut [PassDemand],
-        _limits: &'p mut [PassLimit],
-    ) -> Result<(usize, TokenBudget<'p>)> {
-        Err(Error::Invalid)
-    }
+        phase: Phase,
+        work: &[Work],
+        ready: &mut [ReadyRequest],
+        demands: &mut [PassDemand],
+        limits: &'p mut [PassLimit],
+    ) -> Result<(usize, TokenBudget<'p>)>;
 
     /// The activation's charged slots; accepted work keeps its actual lease.
     fn program_slots(&self) -> Option<&'a BindingSlots<'a>> { None }
@@ -200,13 +196,11 @@ pub trait Runtime<'a> {
     /// the same owner can return them after a proved refusal or drainage.
     fn seal_program_step(
         &mut self,
-        _phase: Phase,
-        _step: crate::step::Step<'a>,
-        _plan: (BatchIntent<'_>, Option<SlotLease<'a, 'a>>),
-        _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
-    ) -> Result<ProgramStep<'a>> {
-        Err(Error::State)
-    }
+        phase: Phase,
+        step: crate::step::Step<'a>,
+        plan: (BatchIntent<'_>, Option<SlotLease<'a, 'a>>),
+        checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
+    ) -> Result<ProgramStep<'a>>;
     /// Complete readback and Commit, or abort after real Step drainage.
     /// Validate device-returned counts and tokens before Commit or exposing `out`.
     fn retire(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()>;

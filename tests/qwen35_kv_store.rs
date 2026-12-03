@@ -10,7 +10,7 @@ fn matrix() -> modelos_core::gpu::program::Recipe<'static> {
 /// rows, slots, the reserved slot, threads and warps.
 fn store(args: [i64; 10], addresses: &[u64]) -> modelos_core::gpu::program::Launch {
     let r = matrix();
-    r.launch(r.entry(b"kv_store_fp8").unwrap(), &args, addresses).unwrap()
+    r.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(r.entry(b"kv_store_fp8").unwrap(), &args, addresses).unwrap()
 }
 fn word(p: &mut &[u8]) -> u32 {
     let v = u32::from_le_bytes(p[..4].try_into().unwrap());

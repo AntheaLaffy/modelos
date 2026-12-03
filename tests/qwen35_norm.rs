@@ -51,7 +51,7 @@ fn all_original_norm_arguments_and_launches_match() {
         let shared = word(&mut p);
         let image = Recipe::parse(&bytes).unwrap();
         let entry = match kind {Kind::Rms => b"hybrid_rms_norm" as &[u8],Kind::Residual => b"hybrid_add_rms_norm"};
-        let c = image.launch(image.entry(entry).unwrap(), &[rows,norm[0],norm[4]].map(i64::from), &v.iter().map(|v|v.address()).collect::<Vec<_>>()).unwrap();
+        let c = image.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(image.entry(entry).unwrap(), &[rows,norm[0],norm[4]].map(i64::from), &v.iter().map(|v|v.address()).collect::<Vec<_>>()).unwrap();
         assert_eq!(&c.parameters[..c.bytes], &p[..52]);
         p = &p[52..];
         assert_eq!((c.grid, c.block, c.shared), (grid, block, shared));
@@ -75,7 +75,7 @@ fn dynamic_rows_follow_two_row_ctas_and_keep_full_residual_views() {
     let bytes = image_recipe();
     let image = Recipe::parse(&bytes).unwrap();
     for rows in [1, 16, 17] {
-        let c = image.launch(image.entry(b"hybrid_add_rms_norm").unwrap(), &[rows,5120,1e-6f32.to_bits()].map(i64::from), &v.iter().map(|v|v.address()).collect::<Vec<_>>()).unwrap();
+        let c = image.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(image.entry(b"hybrid_add_rms_norm").unwrap(), &[rows,5120,1e-6f32.to_bits()].map(i64::from), &v.iter().map(|v|v.address()).collect::<Vec<_>>()).unwrap();
         assert_eq!(c.grid, [rows.div_ceil(2), 1, 1]);
         for at in [8, 24, 40] {
             assert_eq!(&c.parameters[at..at + 8], &(rows as u64).to_le_bytes());

@@ -138,11 +138,6 @@ impl<'a> Recipe<'a> {
         Ok(())
     }
 
-    /// Evaluate entry `entry` for `args` and write each address of `addresses`
-    /// at the offsets its frame names.
-    pub fn launch(&self, entry: u32, args: &[i64], addresses: &[u64]) -> Result<Launch> {
-        self.launch_frame(entry, args, addresses)
-    }
     /// Evaluate directly into a frame sized for the caller's original ABI.
     pub fn launch_frame<const N: usize>(&self, entry: u32, args: &[i64], addresses: &[u64]) -> Result<Launch<N>> {
         let e = self.item(self.word(5)? as usize, self.word(3)?, entry)?;
@@ -294,7 +289,7 @@ impl<'a> Recipe<'a> {
                 // A kernel of the entry in register `a`, run as the launch's role or the entry's name.
                 0 | 3 => {
                     let entry = u32::try_from(register(&regs, a)?).map_err(|_| Error::Bounds)?;
-                    let launch = self.launch(entry, args, addresses)?;
+                    let launch = self.launch_frame::<MAX_PARAMETERS>(entry, args, addresses)?;
                     if kind == 3 {
                         // A probe records nothing: it leaves the sizes the launch asks for in registers b and b + 1.
                         regs.get_mut(b as usize..b as usize + 2).ok_or(Error::Invalid)?.copy_from_slice(&[i128::from(launch.workspace_bytes), i128::from(launch.semaphore_bytes)]);

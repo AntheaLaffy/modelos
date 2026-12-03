@@ -9,7 +9,7 @@ fn matrix() -> modelos_core::gpu::program::Recipe<'static> {
 fn launch(entry: &[u8], args: &[u32], addresses: &[u64]) -> modelos_core::gpu::program::Launch {
     let r = matrix();
     let args: Vec<_> = args.iter().map(|&a| i64::from(a)).collect();
-    r.launch(r.entry(entry).unwrap(), &args, addresses).unwrap()
+    r.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(r.entry(entry).unwrap(), &args, addresses).unwrap()
 }
 fn word(p: &mut &[u8]) -> u32 {
     let v = u32::from_le_bytes(p[..4].try_into().unwrap());

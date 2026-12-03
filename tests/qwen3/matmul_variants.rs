@@ -53,7 +53,7 @@ for n in r['launches']:
             .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
             .collect();
         let launch = |entry: &str, args: &[i64], addresses: &[u64]| {
-            recipe.launch(recipe.entry(entry.as_bytes()).unwrap(), args, addresses).unwrap()
+            recipe.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(recipe.entry(entry.as_bytes()).unwrap(), args, addresses).unwrap()
         };
         let l = if name.contains("wmma") {
             // LinearCombinationRelu<float>::Params aligns alpha_ptr to 8:

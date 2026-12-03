@@ -91,7 +91,7 @@ fn every_original_matrix_and_quantizer_matches_normalized_bytes_and_launches() {
         let maps = views::captured_maps(&mut owner, &f.views);
         let v = views::capture_views(&maps, &f.views);
         let c = original_recipe::launch(2, &f.frame, &v.iter().map(|v| v.address()).collect::<Vec<_>>()).unwrap();
-        let q = matrix().launch(matrix().entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],f.rows,f.quant[3]].map(i64::from), &[v[7].address(),v[0].address(),v[3].address()]).unwrap();
+        let q = matrix().launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(matrix().entry(b"fp8_quant").unwrap(), &[f.quant[1],f.quant[0],f.quant[4],f.quant[5],f.rows,f.quant[3]].map(i64::from), &[v[7].address(),v[0].address(),v[3].address()]).unwrap();
         assert_eq!(&c.parameters[..c.bytes], f.reference);
         assert_eq!(&q.parameters[..q.bytes], f.qreference);
         assert_eq!((q.grid, q.block, q.shared), (f.qgrid, f.qblock, f.qshared));

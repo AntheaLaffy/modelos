@@ -369,38 +369,8 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
 #[test]
 fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
     extern crate std;
-    use crate::gpu::channel::{Aliases, Pending};
-    use crate::resources::table::Table;
     use crate::Channel;
-    struct DeviceMemory {
-        fifo: [u64; 8],
-        userd: [u32; 0x90 / 4],
-        doorbell: [u32; 0x94 / 4],
-        pending: [Pending; 7],
-    }
-    // The channel's memory outlives the Gpu, so it is leaked, not dropped.
-    let memory = std::boxed::Box::leak(std::boxed::Box::new(DeviceMemory {
-        fifo: [0; 8],
-        userd: [0; 0x90 / 4],
-        doorbell: [0; 0x94 / 4],
-        pending: [Pending::FREE; 7],
-    }));
-    let channel = unsafe {
-        Channel::inherit_engine(
-            Aliases {
-                fifo: memory.fifo.as_mut_ptr(),
-                entries: 8,
-                userd: memory.userd.as_mut_ptr(),
-                userd_bytes: 0x90,
-                doorbell: memory.doorbell.as_mut_ptr(),
-                doorbell_bytes: 0x94,
-                token: 7,
-            },
-            Table::from_raw_parts(memory.pending.as_mut_ptr(), memory.pending.len()),
-            crate::gpu::channel::Engine::Compute,
-        )
-        .unwrap()
-    };
+    let channel = crate::engine::objects::tests::host::channel();
     // The device is idle while the model's worker acknowledges its stop.
     struct Port {
         channel: Option<Channel<'static>>,
@@ -427,6 +397,21 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         }
         fn mixed(&self) -> bool {
             false
+        }
+        fn program_capacity(&self) -> (usize, usize) { (0, 0) }
+        fn program_facts<'p>(
+            &self, _: Phase, _: &[Work],
+            _: &mut [crate::engine::policy::batch::ReadyRequest],
+            _: &mut [PassDemand], _: &'p mut [PassLimit],
+        ) -> Result<(usize, crate::engine::policy::batch::TokenBudget<'p>)> {
+            panic!("no device work in this fixture")
+        }
+        fn seal_program_step(
+            &mut self, _: Phase, _: Step<'a>,
+            _: (crate::engine::policy::batch::BatchIntent<'_>, Option<SlotLease<'a, 'a>>),
+            _: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
+        ) -> Result<ProgramStep<'a>> {
+            panic!("no device work in this fixture")
         }
         fn retire(
             &mut self,

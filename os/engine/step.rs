@@ -503,8 +503,6 @@ impl<'a> Gpu<'a> {
         // back its unposted slot. An outstanding Step can still defer it.
         let reserved = self.planned_slot.take();
         let native = self.native.as_mut().ok_or(Error::State)?;
-        let previous_serial = self.serial;
-        self.serial += 1;
         let plan = self.program_planner.as_ref().unwrap().intent();
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
         for ((row, source), entry) in rows.iter_mut().zip(work).zip(plan.entries) {
@@ -512,11 +510,10 @@ impl<'a> Gpu<'a> {
         }
         let batch: &'a [Work] = rows;
         policy.join(&**native, batch, plan, self.table, inputs)?;
-        let serial = if reserved.is_some() {
-            next_id(previous_serial)?
-        } else { self.serial };
-        self.serial = serial;
-        let step = Step::open_in(serial, batch, core::mem::take(&mut self.spare));
+        self.serial = if reserved.is_some() {
+            next_id(self.serial)?
+        } else { self.serial + 1 };
+        let step = Step::open_in(self.serial, batch, core::mem::take(&mut self.spare));
         let mut pool = self.copy_pool;
         let task = native.seal_program_step(
             phase, step, (plan, reserved), &mut || worker_copy(&mut pool),
