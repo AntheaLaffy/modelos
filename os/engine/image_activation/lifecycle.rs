@@ -193,13 +193,8 @@ impl Resident {
         }
         // Same Image Space, same resource mappings, and the original model
         // Device service one prefix transfer between other owner Steps.
-        let maps = match self.resources.as_ref() {
-            Some(r) => r.mappings().unwrap_or(&[]),
-            None => &[],
-        };
         let prefix_progress = instance.engine.service_prefix(
             space,
-            maps,
             matches!(self.down, Some(Down::Pressure | Down::Evicting)) || instance.state() == crate::InstanceState::Retired,
             &mut |space, regions| match self.resources.as_mut() {
                 Some(resources) => resources.back_restore(space, regions),

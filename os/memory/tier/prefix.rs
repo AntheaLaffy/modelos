@@ -58,7 +58,6 @@ struct Frame {
     regions: Vec<crate::memory::Region>,
     copy: memory::Move,
     schema: Vec<u8>,
-    refs: Vec<&'static Mapping>,
     snapshot: Option<Snapshot>,
     valid: bool,
     planned: bool,
@@ -68,8 +67,7 @@ impl Frame {
         size_of::<Self>() as u64
             + (self.key.capacity() * 4
                 + self.schema.capacity()
-                + self.regions.capacity() * size_of::<crate::memory::Region>()
-                + self.refs.capacity() * size_of::<&Mapping>()) as u64
+                + self.regions.capacity() * size_of::<crate::memory::Region>()) as u64
             + if self.planned || self.buffer.is_some() {
                 self.frame.bytes
             } else {
@@ -279,7 +277,7 @@ impl Pending {
     }
 }
 /// This handle moves; its live radix headers and Entry/node/key storage never
-/// do. Image lends its original Space and mappings once per owner pass.
+/// do. Image lends its original Space once per owner pass.
 pub(crate) struct Store {
     owner: ObjectId,
     image: u64,
@@ -399,7 +397,6 @@ impl Store {
                         && !f.entry.cache.is_null()
                         && f.entry.readers == 0
                         && f.entry.backing.tier == Tier::Ram as u32
-                        && f.refs.is_empty()
                         && !f.mapping.has_ownership()
                         && self.pending.as_ref().is_none_or(|p| p.slot != *slot)
                 })
@@ -520,7 +517,6 @@ impl Store {
                             regions: Vec::new(),
                             copy: memory::Move::EMPTY,
                             schema: Vec::new(),
-                            refs: Vec::new(),
                             snapshot: None,
                             valid: false,
                             planned: false,
@@ -671,7 +667,6 @@ impl Store {
         &mut self,
         space: &mut Space<'_>,
         native: Option<&mut (dyn Runtime<'a> + 'a)>,
-        live: &'static [&'static Mapping],
         serial: &mut u64,
         retired: bool,
         back_restore: &mut dyn FnMut(&mut Space<'_>, &[Region]) -> Result<bool>,
@@ -699,7 +694,6 @@ impl Store {
                     &mut op,
                     space,
                     native,
-                    live,
                     back_restore,
                 )
             } else {
@@ -756,12 +750,10 @@ impl Store {
         op: &mut Pending,
         space: &mut Space<'_>,
         native: &mut (dyn Runtime<'a> + 'a),
-        live: &'static [&'static Mapping],
         back_restore: &mut dyn FnMut(&mut Space<'_>, &[Region]) -> Result<bool>,
     ) -> Result<bool> {
-        let charged = op.step.is_none().then(|| self.bytes());
         let f = &mut *self.frames[op.slot];
-        if let Some(charged) = charged {
+        if op.step.is_none() {
             if !native.is_idle() {
                 return Ok(false);
             }
@@ -770,20 +762,6 @@ impl Store {
                 if op.kind == Kind::Restore {
                     return op.finish_restore(f, Ok(()));
                 }
-                op.done = true;
-                return Ok(true);
-            }
-            let needed = live.len() + 1;
-            let more = needed.saturating_sub(f.refs.capacity());
-            let can_reserve = charged
-                .checked_add((more * size_of::<&Mapping>()) as u64)
-                .is_some_and(|n| n <= self.capacity[Tier::Ram as usize]);
-            if !can_reserve || f.refs.try_reserve_exact(needed).is_err() {
-                if op.kind == Kind::Restore {
-                    op.cancelled = true;
-                    return op.finish_restore(f, Ok(()));
-                }
-                f.planned = false;
                 op.done = true;
                 return Ok(true);
             }
@@ -838,9 +816,6 @@ impl Store {
                     }
                 }
                 f.copy = memory::Move::EMPTY.listed(copies.as_ptr() as u64, count as u32);
-                f.refs.clear();
-                f.refs.extend_from_slice(live);
-                f.refs.push(cmd_map);
                 let step = Step::new(
                     op.ticket,
                     &[Node {
@@ -900,16 +875,9 @@ impl Store {
                 };
                 Ok((step, transfer))
             })();
-            match prepared {
-                Ok((step, transfer)) => {
-                    op.transfer = Some(transfer);
-                    op.step = Some(step);
-                }
-                Err(error) => {
-                    f.refs.clear();
-                    return Err(error);
-                }
-            }
+            let (step, transfer) = prepared?;
+            op.transfer = Some(transfer);
+            op.step = Some(step);
         }
         let step = op.step.as_mut().unwrap();
         let cmd_map = &*(f.mapping.mapped.as_ref().unwrap().mapping() as *const Mapping);
@@ -929,8 +897,6 @@ impl Store {
             step.post_ready(&mut [&mut device])?;
             return Ok(false);
         }
-        // Drop compiler Mapping borrows BEFORE Image park/rebinding.
-        f.refs.clear();
         let Some(completion) = op.completion else {
             objects::with_memory(|m| op.cancel_copy(f, m))?;
             return Ok(true);
@@ -1100,7 +1066,6 @@ mod tests {
                 regions: Vec::new(),
                 copy: memory::Move::EMPTY,
                 schema: alloc::vec![5; 32],
-                refs: Vec::new(),
                 snapshot: None,
                 valid: true,
                 planned: false,
@@ -1304,7 +1269,6 @@ mod tests {
                 regions: Vec::new(),
                 copy: memory::Move::EMPTY,
                 schema,
-                refs: Vec::new(),
                 snapshot: Some(snapshot),
                 valid: false,
                 planned: false,

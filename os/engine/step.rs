@@ -463,14 +463,13 @@ impl<'a> Gpu<'a> {
     pub fn is_native(&self) -> bool {
         self.native.is_some()
     }
-    /// Image lends its original Space/mappings after binding and through park.
+    /// Image lends its original Space after binding and through park.
     /// # Safety
     /// One owner serializes all Image/model/Store users and retains every
     /// mapping and frame until its exact accepted copy/unmap users drain.
     pub(crate) unsafe fn service_prefix(
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
-        live: &'static [&'static crate::gpu::page_tables::Mapping],
         retired: bool,
         back_restore: &mut dyn FnMut(&mut crate::gpu::device::space::Space<'_>, &[crate::memory::Region]) -> Result<bool>,
     ) -> Result<bool> {
@@ -480,7 +479,6 @@ impl<'a> Gpu<'a> {
         self.prefix.poll(
             space,
             self.native.as_deref_mut(),
-            live,
             &mut self.serial,
             retired,
             back_restore,
