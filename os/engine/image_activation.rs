@@ -206,10 +206,7 @@ pub(crate) fn bind_to(
     let binding = acceptance.take_binding()?;
     let result = match prepared.reactivation {
         Some(_) => instance.bind_model_reactivation(binding, prepared.step),
-        None => {
-            instance.bind_model_activation(binding);
-            Ok(())
-        }
+        None => instance.bind_model_activation(binding),
     };
     match result {
         Ok(()) => Ok(()),

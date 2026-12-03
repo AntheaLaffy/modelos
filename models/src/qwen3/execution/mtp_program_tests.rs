@@ -403,9 +403,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         rows: 1, accepted: 0, ms: 1.0, ..Default::default()
     });
     let mut gpu = modelos_core::engine::Gpu::new();
-    gpu.bind_model(modelos_core::model::Binding::after_retention(&mut runtime));
     let mut owner_batch = [work; 16];
     unsafe { gpu.bind_batch_storage(owner_batch.as_mut_ptr(), owner_batch.len()); }
+    gpu.bind_model(modelos_core::model::Binding::after_retention(&mut runtime)).ok().unwrap();
     let areas = preparation.slots().reserve().unwrap().storage();
     let readback = unsafe { (base + (areas.readback.address() - preparation_map.virtual_address()) as usize) as *mut i64 };
     let signal = unsafe { (base + (areas.signal.address() - preparation_map.virtual_address()) as usize) as *mut u32 };

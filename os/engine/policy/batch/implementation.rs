@@ -161,10 +161,6 @@ impl Planner {
         })
     }
 
-    pub(crate) fn capacity(&self) -> (usize, usize) {
-        (self.entry_limit, self.pass_limit)
-    }
-
     /// Order slot-ordered candidates for C8 facts, without truncating a batch.
     /// Phase fairness chooses the anchor; native causal rows keep decode first.
     pub(crate) fn order(

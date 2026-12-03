@@ -334,7 +334,7 @@ pub unsafe fn run(
     Instance::loaded_into(instance.as_mut_ptr(), 93, image, modelos_core::engine::Gpu::new(), Policy::RoundRobin,
         Box::new(loaded::Policy::new(loaded::DEFAULT)?), workspace);
     let mut instance = instance.assume_init();
-    instance.bind_model_activation(modelos_core::model::Binding::after_retention(&mut binding));
+    instance.bind_model_activation(modelos_core::model::Binding::after_retention(&mut binding)).map_err(|(error, _)| error)?;
     let mut events = [None];
     for (index, request) in requests.iter().enumerate() {
         let prompt = core::slice::from_raw_parts(request.tokens, request.count as usize);

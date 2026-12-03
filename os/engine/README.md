@@ -36,11 +36,12 @@ registry insertion cannot move that timing to another Instance.
 While a Step runs, its accepted Work retains the exact useful row counts.
 The owner reuses the charged ready table for candidate Request identities and
 row capacity upper bounds. While the predecessor runs, the owner reserves the
-other binding slot and prepares the existing Planner and pass-fact capacity,
-preserving its existing command source until shape selection.
-No token, scratch or writer is borrowed. After Commit and acknowledgement the
-planner selects the actual Program; binding copies that source only when it
-is not already materialized in the slot, then relocates and patches its ports.
+other binding slot, preserving its command source until shape selection.
+The model binding initializes Planner and pass-fact capacity once from the
+immutable architecture and the Instance's declared Request capacity.
+No token, scratch or writer is borrowed. Preparation selects known rows and
+immutable Program references; seal fills returned tokens and takes writers after Commit.
+Binding copies its command source only when it is not already materialized in the slot.
 One admitted slot runs serially. Admission, cancellation, policy changes and
 retirement drop
 the unsubmitted lease; accepted work retains its slot through the actual fence.

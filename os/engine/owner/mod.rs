@@ -35,8 +35,8 @@ impl Gpu<'_> {
         predecessor: bool,
     ) -> Result<()> {
         if self.planned_slot.is_some() { return Ok(()); }
-        let Some(mut slot) = self.reserve_step(predecessor)? else { return Ok(()) };
-        let native = self.native.as_mut().unwrap();
+        let Some(native) = self.native.as_mut() else { return Ok(()) };
+        let Some(mut slot) = native.program_slots(predecessor).and_then(|slots| slots.reserve()) else { return Ok(()) };
         let planner = self.program_planner.as_mut().unwrap();
         let Some((phase, count, first)) = planner.order(work, ready, order, info) else { return Ok(()) };
         let (work, ready) = (&mut work[..count], &mut ready[..count]);

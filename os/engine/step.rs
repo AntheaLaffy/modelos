@@ -410,11 +410,32 @@ impl<'a> Gpu<'a> {
     pub unsafe fn bind_copy_pool(&mut self, pool: &'a crate::gpu::copy::Pool<'a>) {
         self.copy_pool = Some(pool);
     }
-    /// Hold the original model runtime with fresh binding observations.
-    pub fn bind_model(&mut self, native: impl Into<Binding<'a>>) {
+    /// Bind the runtime and allocate its immutable architecture's planning capacity.
+    pub fn bind_model(&mut self, native: impl Into<Binding<'a>>) -> core::result::Result<(), (Error, Binding<'a>)> {
         let native = native.into();
+        let setup: Result<Planner> = (|| {
+            let (demands_per_request, passes) = native.program_capacity();
+            let pass_capacity = self.capacity.checked_mul(passes).ok_or(Error::Capacity)?;
+            let planner = Planner::new(self.capacity, pass_capacity)?;
+            let demands = self.capacity.checked_mul(demands_per_request).ok_or(Error::Capacity)?;
+            self.program_demands
+                .try_reserve_exact(demands.saturating_sub(self.program_demands.len()))
+                .map_err(|_| Error::Capacity)?;
+            self.program_limits
+                .try_reserve_exact(passes.saturating_sub(self.program_limits.len()))
+                .map_err(|_| Error::Capacity)?;
+            self.program_demands.resize(demands, PassDemand::default());
+            self.program_limits.resize(passes, PassLimit::default());
+            Ok(planner)
+        })();
+        self.program_planner = Some(match setup {
+            Ok(planner) => planner,
+            Err(error) => return Err((error, native)),
+        });
+        self.planned_slot = None;
         self.mixed = native.mixed();
         self.native = Some(native);
+        Ok(())
     }
     /// The bound model, for callers that read its per-Request state.
     pub fn model(&self) -> Option<&dyn crate::model::Runtime<'a>> {
@@ -458,8 +479,8 @@ impl<'a> Gpu<'a> {
             self.spare = step.into_storage();
         }
     }
-    /// The original owner-charged immutable Work copy; retained through Step or
-    /// recovery. No borrow of the caller's reusable scheduler batch survives.
+    /// Bind the Instance's request capacity before its model. The original
+    /// owner-charged Work copy remains retained through Step or recovery.
     pub unsafe fn bind_batch_storage(&mut self, batch: *mut Work, capacity: usize) {
         self.planned_slot = None;
         self.batch = batch;
@@ -469,31 +490,6 @@ impl<'a> Gpu<'a> {
     pub(crate) fn posted_rows(&self) -> &[Work] {
         unsafe { core::slice::from_raw_parts(self.batch, self.count) }
     }
-    /// Reserve the successor's slot and planning capacity without touching
-    /// the accepted Step's rows, state writers or device preparation.
-    pub(crate) fn reserve_step(&mut self, predecessor: bool) -> Result<Option<SlotLease<'a, 'a>>> {
-        let Some(native) = self.native.as_ref() else { return Ok(None) };
-        let Some(slot) = native.program_slots(predecessor).and_then(|slots| slots.reserve()) else { return Ok(None) };
-        let (demands_per_request, passes) = native.program_capacity();
-        let entries = self.capacity;
-        let pass_capacity = entries.checked_mul(passes).ok_or(Error::Capacity)?;
-        if self.program_planner.as_ref().is_none_or(|p|
-            p.capacity().0 < entries || p.capacity().1 < pass_capacity)
-        {
-            self.program_planner = Some(Planner::new(entries, pass_capacity)?);
-        }
-        let demands = self.capacity.checked_mul(demands_per_request).ok_or(Error::Capacity)?;
-        self.program_demands
-            .try_reserve_exact(demands.saturating_sub(self.program_demands.len()))
-            .map_err(|_| Error::Capacity)?;
-        self.program_limits
-            .try_reserve_exact(passes.saturating_sub(self.program_limits.len()))
-            .map_err(|_| Error::Capacity)?;
-        self.program_demands.resize(demands, PassDemand::default());
-        self.program_limits.resize(passes, PassLimit::default());
-        Ok(Some(slot))
-    }
-
     /// Compile and post the owner's current work, consuming its actual planned slot.
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work], policy: &mut crate::engine::policy::loaded::Policy, inputs: &crate::engine::policy::loaded::Inputs) -> Result<()> {
         // Once an idle owner tries this plan, every early failure must give
@@ -673,7 +669,7 @@ impl<'a> crate::Instance<'a> {
         if let Err(error) = self.engine.complete_placement(step) {
             return Err((error, binding));
         }
-        self.engine.bind_model(binding);
+        self.engine.bind_model(binding)?;
         // The bound model reads its Instance's policy table from the first Step.
         self.restart_placement();
         if let Err(error) = self.poll_placement() {
@@ -691,13 +687,14 @@ impl<'a> crate::Instance<'a> {
     /// Deliver actual fenced model resources to THIS registered Image Instance.
     /// Readiness follows the exact same activation Step used to admit Binding;
     /// parsing/registering metadata alone cannot reach this boundary.
-    pub fn bind_model_activation(&mut self, binding: impl Into<Binding<'a>>) {
+    pub fn bind_model_activation(&mut self, binding: impl Into<Binding<'a>>) -> core::result::Result<(), (Error, Binding<'a>)> {
+        self.engine.bind_model(binding)?;
         self.complete_activation();
-        self.engine.bind_model(binding);
         // A bound model installs its policy's table before its first Step
         // (design: "Policies produce tables ... the mechanism only reads
         // it"); a control request replaces it between Steps (`set_policy`).
         self.restart_placement();
+        Ok(())
     }
 
 }
