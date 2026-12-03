@@ -6,7 +6,7 @@ extern crate std;
 use super::*;
 use crate::engine::objects::tests::{finish_park, instance, served, wake, TestInstance};
 use crate::engine::objects::{Admission, InstanceState};
-use crate::gpu::runlist::Runlists;
+use crate::gpu::runlist::{Priority, Runlists};
 use std::collections::BTreeMap;
 use crate::Error;
 
@@ -311,7 +311,7 @@ fn admit_takes_a_request_through_the_plan_and_rejects_what_the_instance_would() 
 }
 
 /// Run `post_ranked` over `all` with channel-as-runlist ranks (channel -1 has
-/// none), a priority equal to the rank, and no preemption; every post counts
+/// none), High for channel 0 and Low otherwise, and no preemption; each post counts
 /// one Step. Returns the posting order and the posted total.
 fn ranked_order(all: &mut [Candidate], cursor: &mut u64) -> (std::vec::Vec<u64>, usize) {
     let mut order = std::vec::Vec::new();
@@ -319,7 +319,7 @@ fn ranked_order(all: &mut [Candidate], cursor: &mut u64) -> (std::vec::Vec<u64>,
         all,
         cursor,
         |candidate| usize::try_from(candidate.channel).ok(),
-        |rank| rank as u8,
+        |rank| if rank == 0 { Priority::High } else { Priority::Low },
         |_, _| false,
         |_, candidate| {
             order.push(candidate.id);
@@ -334,12 +334,12 @@ fn ranked_order(all: &mut [Candidate], cursor: &mut u64) -> (std::vec::Vec<u64>,
 #[test]
 fn ranked_posting_rotates_from_the_last_poster_and_puts_the_higher_priority_first() {
     // Distinct channels never block each other, so every ready one posts.
-    // Rank 0 beats rank 2 regardless of rotation.
+    // High beats Low; different Low runlists keep their rotation.
     let mut all = [candidate(1, 2, 0), candidate(2, 0, 0), candidate(3, 1, 0)];
     let mut cursor = 0;
     let (order, posted) = ranked_order(&mut all, &mut cursor);
-    assert_eq!((order, posted), (std::vec![2, 3, 1], 3));
-    assert_eq!(cursor, 1);
+    assert_eq!((order, posted), (std::vec![2, 1, 3], 3));
+    assert_eq!(cursor, 3);
 
     // Equal ranks keep the rotation: the cursor is 2, so 3 is offered first.
     let mut all = [candidate(1, 0, 0), candidate(2, 0, 0), candidate(3, 0, 0)];
@@ -351,34 +351,30 @@ fn ranked_posting_rotates_from_the_last_poster_and_puts_the_higher_priority_firs
 }
 
 #[test]
-fn ranked_posting_reads_each_priority_once_and_rotates_ties_after_priority_changes() {
-    use core::cell::Cell;
-    let reads = Cell::new(0usize);
+fn ranked_posting_rotates_three_tiers_without_ranking_unpostable_instances() {
     let mut all: [Candidate; MAX_INSTANCES] =
         core::array::from_fn(|i| candidate(i as u64 + 1, i as i32, 0));
+    all[MAX_INSTANCES - 1].channel = -1;
+    for i in (0..MAX_INSTANCES).step_by(11) { all[i].state = 3; }
     let mut cursor = MAX_INSTANCES as u64 - 2;
     for high in [0, 1] {
         let start = cursor as usize % MAX_INSTANCES;
-        reads.set(0);
         let mut seen = std::vec::Vec::new();
         let posted = post_ranked(
             &mut all,
             &mut cursor,
-            |candidate| Some(candidate.channel as usize),
-            |rank| {
-                reads.set(reads.get() + 1);
-                u8::from(rank % 2 != high)
+            |candidate| {
+                assert!(POSTABLE.contains(&candidate.state));
+                usize::try_from(candidate.channel).ok()
             },
+            |rank| if rank % 2 == high { Priority::High } else { Priority::Low },
             |_, _| false,
             |index, _| { seen.push(index); Ok(1) },
         ).unwrap();
-        assert_eq!((posted, reads.get()), (MAX_INSTANCES, MAX_INSTANCES));
-        let rotated: std::vec::Vec<_> = (0..MAX_INSTANCES)
-            .map(|i| (start + i) % MAX_INSTANCES).collect();
-        let expected: std::vec::Vec<_> = rotated.iter().copied()
-            .filter(|i| i % 2 == high)
-            .chain(rotated.iter().copied().filter(|i| i % 2 != high)).collect();
-        assert_eq!(seen, expected);
+        let mut expected: std::vec::Vec<_> = (0..MAX_INSTANCES)
+            .map(|i| (start + i) % MAX_INSTANCES).filter(|i| i % 11 != 0).collect();
+        expected.sort_by_key(|&i| if i == MAX_INSTANCES - 1 { 2 } else { usize::from(i % 2 != high) });
+        assert_eq!((seen.as_slice(), posted), (expected.as_slice(), expected.len()));
         assert_eq!(cursor, *seen.last().unwrap() as u64 + 1);
     }
 }
@@ -407,7 +403,7 @@ fn a_higher_runlist_posts_into_a_channel_it_preempts_and_errors_propagate() {
         &mut all,
         &mut cursor,
         |candidate| Some(candidate.id as usize),
-        |rank| rank as u8,
+        |rank| if rank == 1 { Priority::High } else { Priority::Low },
         |mine, theirs| mine > theirs,
         |index, candidate| {
             order.push((index, candidate.id));
@@ -423,7 +419,7 @@ fn a_higher_runlist_posts_into_a_channel_it_preempts_and_errors_propagate() {
         &mut all,
         &mut cursor,
         |candidate| Some(candidate.id as usize),
-        |rank| rank as u8,
+        |rank| if rank == 1 { Priority::High } else { Priority::Low },
         |_, _| false,
         |index, _| if index == 0 { Err(Error::Invalid) } else { Ok(1) },
     );

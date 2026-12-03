@@ -14,6 +14,7 @@
 pub use crate::engine::objects::Event;
 use crate::engine::objects::{Admission, Handle, Instance};
 use crate::engine::policy::Observation;
+use crate::gpu::runlist::Priority;
 use crate::Result;
 use alloc::{vec, vec::Vec};
 
@@ -128,15 +129,7 @@ pub fn pass<'a>(
             &mut candidates[..count],
             cursor,
             |candidate| runlist_of(runlists, candidate.channel),
-            |list| {
-                runlists
-                    .get(list)
-                    .map(|held| match held.priority {
-                        crate::gpu::runlist::Priority::High => 0,
-                        crate::gpu::runlist::Priority::Low => 1,
-                    })
-                    .unwrap_or(u8::MAX)
-            },
+            |list| runlists.get(list).unwrap().priority,
             |mine, theirs| match (runlists.get(mine), runlists.get(theirs)) {
                 (Some(mine), Some(theirs)) => mine.preempts(&theirs),
                 _ => false,
@@ -306,14 +299,12 @@ impl Candidate {
 /// candidate's channel, or `None` when it has no runlist (the captured path,
 /// which reaches every channel and so waits for all of them).
 ///
-/// A stable order is what makes this worth doing: an unstably sorted set would
-/// starve a low list whenever a high one is ready, and a fixed rotation within
-/// the list is what keeps one Instance of that list from taking every Step.
+/// Each priority follows the same rotation from the last successful poster.
 pub fn post_ranked(
     all: &mut [Candidate],
     cursor: &mut u64,
     rank: impl Fn(&Candidate) -> Option<usize>,
-    rank_priority: impl Fn(usize) -> u8,
+    rank_priority: impl Fn(usize) -> Priority,
     preempts: impl Fn(usize, usize) -> bool,
     mut post_one: impl FnMut(usize, &mut Candidate) -> Result<u64>,
 ) -> Result<usize> {
@@ -325,39 +316,31 @@ pub fn post_ranked(
         .position(|candidate| candidate.id == *cursor)
         .map(|index| (index + 1) % all.len())
         .unwrap_or(0);
-    // Highest priority first, the rotation order within one priority. A
-    // candidate with no rank sorts last: it needs every channel clear.
-    let mut order = [(u8::MAX, 0usize); MAX_INSTANCES];
-    let count = all.len().min(MAX_INSTANCES);
-    for at in 0..count {
-        let index = (start + at) % all.len();
-        order[at] = (rank(&all[index]).map(&rank_priority).unwrap_or(u8::MAX), at);
-    }
-    // The relative rotation index preserves ties without a stable-sort buffer.
-    order[..count].sort_unstable();
     let mut posted = 0;
-    for step in 0..count {
-        let index = (start + order[step].1) % all.len();
-        // A Step may post into a channel another Step holds only when its
-        // runlist preempts the holder's, which is the one way compute work
-        // interrupts compute work.
-        if !POSTABLE.contains(&all[index].state) {
-            continue;
-        }
-        let postable = {
-            let mut blockers = all[index].blockers(all).peekable();
-            blockers.peek().is_none()
-                || rank(&all[index]).is_some_and(|mine| {
-                    blockers.all(|other| rank(other).is_some_and(|theirs| preempts(mine, theirs)))
-                })
-        };
-        if !postable {
-            continue;
-        }
-        let count = post_one(index, &mut all[index])?;
-        if count > 0 {
-            *cursor = all[index].id;
-            posted += count as usize;
+    for priority in [Some(Priority::High), Some(Priority::Low), None] {
+        for at in 0..all.len().min(MAX_INSTANCES) {
+            let index = (start + at) % all.len();
+            if !POSTABLE.contains(&all[index].state)
+                || rank(&all[index]).map(&rank_priority) != priority
+            {
+                continue;
+            }
+            // Only a preempting runlist may post onto an occupied channel.
+            let postable = {
+                let mut blockers = all[index].blockers(all).peekable();
+                blockers.peek().is_none()
+                    || rank(&all[index]).is_some_and(|mine| {
+                        blockers.all(|other| rank(other).is_some_and(|theirs| preempts(mine, theirs)))
+                    })
+            };
+            if !postable {
+                continue;
+            }
+            let count = post_one(index, &mut all[index])?;
+            if count > 0 {
+                *cursor = all[index].id;
+                posted += count as usize;
+            }
         }
     }
     Ok(posted)
