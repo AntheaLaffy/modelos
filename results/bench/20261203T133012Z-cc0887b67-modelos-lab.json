@@ -1,0 +1,206 @@
+{
+  "dry_run": false,
+  "gpu_started": false,
+  "reused": [
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-kvcached",
+      "receipt": "bench-rq1-count-2-kvcached-1795863550465501413",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413/done.json"
+      ],
+      "commit": "ea3bf6a5e04062301228e24c132af16bef0f94bf",
+      "pass_": true
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sleep1",
+      "receipt": "bench-rq1-count-2-sleep1-1795867547222721558",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558/done.json"
+      ],
+      "commit": "9025f0e3e6a10d57f12e8689f9767d86f9bfecc0",
+      "pass_": false
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sleep2",
+      "receipt": "bench-rq1-count-2-sleep2-1796303467775251731",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731",
+        "/workspaces/modelos/evidence/ci-device/47111160501-1-modelos-g485/suite/bench-rq1-count-2-sleep2-1796303467775251731.log"
+      ],
+      "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+      "pass_": false,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47111160501",
+      "censored": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ]
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-sllm-native",
+      "receipt": "bench-rq1-count-2-sllm-native-1796303551880188477",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477",
+        "/workspaces/modelos/evidence/ci-device/47111160501-1-modelos-g485/suite/bench-rq1-count-2-sllm-native-1796303551880188477.log"
+      ],
+      "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+      "pass_": false,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47111160501",
+      "censored": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ]
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-mps",
+      "receipt": "bench-rq1-count-2-mps-1796303635734029075",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075",
+        "/workspaces/modelos/evidence/ci-device/47111160501-1-modelos-g485/suite/bench-rq1-count-2-mps-1796303635734029075.log"
+      ],
+      "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+      "pass_": false,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47111160501",
+      "censored": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ]
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-resident-timeslice",
+      "receipt": "bench-rq1-count-2-resident-timeslice-1796303719945583564",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564",
+        "/workspaces/modelos/evidence/ci-device/47111160501-1-modelos-g485/suite/bench-rq1-count-2-resident-timeslice-1796303719945583564.log"
+      ],
+      "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+      "pass_": false,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47111160501",
+      "censored": true,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ]
+    },
+    {
+      "part": "RQ1",
+      "scene": "rq1-count-2-aegaeon",
+      "receipt": "bench-rq1-count-2-aegaeon-1796303804550111276",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276",
+        "/workspaces/modelos/evidence/ci-device/47111160501-1-modelos-g485/suite/bench-rq1-count-2-aegaeon-1796303804550111276.log"
+      ],
+      "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+      "pass_": false,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47111160501",
+      "censored": false,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/perf-done.json'",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/observed.jsonl'",
+        "requests: every planned request observation",
+        "requests.scaled_slo.attainment",
+        "requests.scaled_slo.requests"
+      ]
+    }
+  ],
+  "parts": {
+    "RQ1": {
+      "planned_jobs": [
+        {
+          "names": [
+            "rq1-large-count-2-modelos-sample20",
+            "rq1-large-count-4-modelos-sample20",
+            "rq1-large-count-6-modelos-sample20",
+            "rq1-large-count-8-modelos-sample20",
+            "rq3-budget-large-off-sample20",
+            "rq3-budget-large-on-sample20"
+          ],
+          "limit_s": 660,
+          "window_s": null,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        }
+      ],
+      "jobs": []
+    }
+  },
+  "missing_outputs": [
+    "/workspaces/mirror/model-disks/flash-live8/flash-parts.json: /workspaces/mirror/model-disks/flash-live8/flash-parts.json",
+    "/workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw: /workspaces/mirror/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "/workspaces/mirror/model-disks/flash-live8/flash-parts.raw: /workspaces/mirror/model-disks/flash-live8/flash-parts.raw"
+  ],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ1-large",
+  "commit": "cc0887b67b558d2873ec928287354f23d51b9eda",
+  "runner": "modelos-lab",
+  "time": "2026-12-03T13:30:13.298095+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47116332044",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47116332044-1-modelos-lab/suite",
+  "unavailable": [],
+  "end": 1796304613.4806807
+}
