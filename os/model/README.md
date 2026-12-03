@@ -51,7 +51,9 @@ Join tables hold owner-published destinations for each Expert dictionary.
 Prompt grouping admits GPU keys once while building the retained source,
 offset and count rows; CPU consumers reuse those intervals.
 
-`Runtime::join_policy/read_join` expose the retained Join bank and source facts.
+`Runtime::join_policy/read_join` expose the retained Join bank and sizing.
+`Runtime::policy_sources` borrows the owner's current source bitmaps through the
+policy Context; tier and Join hooks read those same facts without copying them.
 After batch planning and before Step preparation, the loaded policy publishes
 one dictionary split using that Program's PCIe and staging limits. Each Step's
 workers borrow the validated Target cells directly; there is no compiled fallback publisher.

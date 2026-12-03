@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -217,8 +217,8 @@ impl DraftOutcome {
     }
 }
 
-/// The adaptive tier's swap table: `entries` and the mechanism's own
-/// `resident`/`at_hand` hold the state a policy reads and writes.
+/// The adaptive tier's counts and pending swaps. Source facts are borrowed
+/// through `Context`, shared with the Join hook.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Swaps {
@@ -227,20 +227,10 @@ pub struct Swaps {
     pub experts: u32,
     /// Per (layer, expert) routing counts, in (layer, Expert) order.
     pub usage: [f32; USAGE],
-    /// Whether VRAM holds the Expert in a slot the cache filled.
-    pub resident: [u8; USAGE / 8],
-    /// Whether a missing Expert can come in now: the GPU maps its blob.
-    pub at_hand: [u8; USAGE / 8],
     /// Entry `i`: the swap it holds.
     pub entries: [Swap; SWAPS],
     /// Entry `i`'s writing round; 0 when the entry is free.
     pub rounds: [u32; SWAPS],
-}
-impl Swaps {
-    /// Whether `bits` holds bit `index`.
-    pub fn bit(bits: &[u8; USAGE / 8], index: usize) -> bool {
-        bits[index / 8] & (1 << (index % 8)) != 0
-    }
 }
 
 /// One ready Request's next decode window and preceding fenced outcome.
@@ -291,9 +281,8 @@ pub const JOIN_ENTRIES: usize = 512;
 /// Bits a facts array holds, one per (layer, entry).
 pub const JOIN_BITS: usize = JOIN_LAYERS * JOIN_ENTRIES / 8;
 
-/// The composed prompt's Join table for one publication: what the policy
-/// reads (the mechanism's per-key source facts) and what it writes (one
-/// strategy per layer and one destination per (layer, key)).
+/// The composed prompt's Join sizing and destinations for one publication.
+/// Source facts are borrowed through `Context`, shared with the tier hook.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Join {
@@ -303,11 +292,6 @@ pub struct Join {
     pub strategy: [u32; JOIN_LAYERS],
     /// Layer-major destinations, one `Target` value per (layer, key).
     pub targets: [u32; JOIN_LAYERS * JOIN_ENTRIES],
-    /// Whether (layer, key) is resident in VRAM now.
-    pub resident: [u8; JOIN_BITS],
-    /// Whether a warm RAM-tier copy of (layer, key) has a retained GPU
-    /// alias now.
-    pub probe: [u8; JOIN_BITS],
     /// The next Program's PCIe share and available source staging entries.
     pub pcie: u32,
     pub room: u32,
@@ -348,6 +332,11 @@ pub struct Context {
     /// Which hooks this round asks for (the `HOOK_*` bits).
     pub hooks: u32,
     pub counters: Counters,
+    /// Non-null owner-held bitmaps, valid and read-only for this call, indexed
+    /// with `JOIN_ENTRIES` stride. Resident takes precedence over mapped RAM.
+    pub resident: *const [u8; JOIN_BITS],
+    /// Retained RAM blobs with a current GPU alias.
+    pub at_hand: *const [u8; JOIN_BITS],
     /// The link's measured rate in bytes a second; 0 while unmeasured.
     pub link: u64,
     /// The placement table the mechanism reads now, and the one it reads next.
@@ -387,6 +376,8 @@ impl Default for Context {
             version: VERSION,
             hooks: 0,
             counters: Counters::default(),
+            resident: &[0; JOIN_BITS],
+            at_hand: &[0; JOIN_BITS],
             link: 0,
             placement: Placement::NONE,
             placement_out: Placement::NONE,
@@ -457,17 +448,6 @@ mod tests {
         assert!(flags(DraftOutcome::LOOKUP));
         assert!(flags(DraftOutcome::LOOKUP | 2));
         assert!(!flags(2));
-    }
-
-    #[test]
-    fn swap_bits_index_little_endian_within_a_byte() {
-        let mut bits = [0u8; USAGE / 8];
-        bits[0] = 0b0000_0010;
-        bits[USAGE / 8 - 1] = 0b1000_0000;
-        assert!(!Swaps::bit(&bits, 0));
-        assert!(Swaps::bit(&bits, 1));
-        assert!(!Swaps::bit(&bits, 8));
-        assert!(Swaps::bit(&bits, USAGE - 1));
     }
 
     #[test]

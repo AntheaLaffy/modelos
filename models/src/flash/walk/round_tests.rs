@@ -94,14 +94,15 @@ fn the_runtime_swap_records_use_the_current_residency_and_keep_their_rounds() {
     let filler = Filler::new();
     let mut residency = [-1i32; 4];
     residency[1] = 5;
+    unsafe { modelos_core::engine::policy::abi::Join::set_fact(&mut *filler.resident_sources.get(), 0, 1, true); }
     filler.fills.residency_at.store(residency.as_mut_ptr() as u64, Ordering::Relaxed);
     filler.fills.geometry.store(1 << 32 | 4, Ordering::Relaxed);
     filler.fills.cache_filled.store(6, Ordering::Relaxed);
     let mut records = unsafe { std::boxed::Box::<Swaps>::new_zeroed().assume_init() };
     assert!(filler.read_swaps(&mut records));
     assert_eq!((records.layers, records.experts), (1, 4));
-    assert!(Swaps::bit(&records.resident, 1));
-    assert!(!Swaps::bit(&records.resident, 2));
+    assert!(modelos_core::engine::policy::abi::Join::fact(filler.sources().0, 0, 1));
+    assert!(!modelos_core::engine::policy::abi::Join::fact(filler.sources().0, 0, 2));
     records.entries[0] = Swap { gain: 1.0, layer: 0, incoming: 2, outgoing: 1 };
     records.rounds[0] = 7;
     filler.write_swaps(&records);

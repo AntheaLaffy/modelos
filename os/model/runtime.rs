@@ -109,7 +109,11 @@ pub trait Runtime<'a> {
     fn join_policy(&self) -> Option<super::join::Bank<'_>> {
         None
     }
-    /// Read source facts for the same frozen plan used to prepare the Step.
+    /// Owner-held resident and mapped RAM source facts, borrowed between Steps.
+    fn policy_sources(&self) -> (&[u8; crate::engine::policy::abi::JOIN_BITS], &[u8; crate::engine::policy::abi::JOIN_BITS]) {
+        (&[0; crate::engine::policy::abi::JOIN_BITS], &[0; crate::engine::policy::abi::JOIN_BITS])
+    }
+    /// Read Join sizing for the same frozen plan used to prepare the Step.
     fn read_join(&self, _join: &mut crate::engine::policy::abi::Join, _batch: &[Work], _plan: BatchIntent<'_>) -> Result<()> {
         Ok(())
     }

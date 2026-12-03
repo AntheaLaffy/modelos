@@ -82,7 +82,7 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
                 join.strategy[layer as usize] = 2; // Scan
                 for key in 0..join.entries {
                     let at = layer as usize * modelos_policy_abi::JOIN_ENTRIES + key as usize;
-                    let resident = Join::fact(&join.resident, layer, key);
+                    let resident = Join::fact(unsafe { &*context.resident }, layer, key);
                     join.targets[at] = if resident { 0 } else { 2 }; // Resident / Cpu
                 }
             }

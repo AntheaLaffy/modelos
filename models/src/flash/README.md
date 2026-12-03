@@ -205,7 +205,8 @@ the charged argument frame before execution; no first-round table backup or
 CPU reset of running state remains.
 
 The compiled Join policy publishes its destinations over each full Expert
-dictionary before the Step, using resident and kept mapped RAM sources and
+dictionary before the Step, borrowing resident and kept mapped RAM source facts
+through the same policy Context as adaptive placement, and using
 pending adaptive priorities. Workers validate routed IDs and read this table;
 they do not rebuild eligibility dictionaries or select a default policy after
 a GPU doorbell. A loaded policy continues to own its published destinations.

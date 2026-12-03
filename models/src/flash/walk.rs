@@ -1807,9 +1807,6 @@ impl Filler {
             let n = usage.len().min(count);
             out.usage[..n].copy_from_slice(&usage[..n]);
         }
-        let (resident, probe) = self.sources();
-        out.resident = *resident;
-        out.at_hand = *probe;
         for (i, entry) in self.fills.pending.iter().enumerate() {
             match Pending::unpack(entry.load(Ordering::Acquire)) {
                 Some(p) => {

@@ -291,7 +291,8 @@ impl Policy {
         }
         let table = table.filter(|_| self.object.serves(abi::HOOK_TIER))
             .filter(|table| table.read_swaps(&mut self.swaps));
-        if table.is_some() {
+        if let Some(table) = table {
+            (context.resident, context.at_hand) = table.policy_sources();
             context.hooks |= abi::HOOK_TIER;
             context.swaps = &mut *self.swaps as *mut abi::Swaps;
         }
@@ -323,8 +324,10 @@ impl Policy {
         join.room = 0;
         join.publish = 0;
         runtime.read_join(join, batch, plan)?;
+        let (resident, at_hand) = runtime.policy_sources();
         let mut context = abi::Context {
             hooks: abi::HOOK_JOIN,
+            resident, at_hand,
             placement, placement_out: placement,
             counters: runtime.placement_counters().unwrap_or_default(),
             kv: inputs.kv.unwrap_or_default(),

@@ -29,8 +29,8 @@ pub mod pcie;
 
 use core::cell::UnsafeCell;
 use modelos_policy_abi::{
-    Context, Counters, Drafts, Placement, Plan, Swaps, Tier, HOOK_DRAFT, HOOK_PLACEMENT, HOOK_PLAN, HOOK_ROUTE,
-    HOOK_TIER, HOOK_JOIN, OK, SWAPS,
+    Context, Counters, Drafts, Join, Placement, Plan, Swaps, Tier, HOOK_DRAFT, HOOK_PLACEMENT, HOOK_PLAN, HOOK_ROUTE,
+    HOOK_TIER, HOOK_JOIN, JOIN_BITS, OK, SWAPS,
 };
 
 #[cfg(not(test))]
@@ -89,7 +89,7 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     }
     if context.hooks & HOOK_PLACEMENT != 0 {
         let swaps = if context.hooks & HOOK_TIER != 0 {
-            unsafe { context.swaps.as_mut() }
+            unsafe { context.swaps.as_mut().map(|table| (table, &*context.resident, &*context.at_hand)) }
         } else {
             None
         };
@@ -98,7 +98,7 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     }
     if context.hooks & HOOK_JOIN != 0 {
         if let Some(table) = unsafe { context.join.as_mut() } {
-            join::publish(table);
+            join::publish(table, unsafe { &*context.resident }, unsafe { &*context.at_hand });
         }
     }
     if context.hooks & HOOK_DRAFT != 0 {
@@ -123,7 +123,7 @@ impl State {
         mut table: Placement,
         seen: Counters,
         link: u64,
-        swaps: Option<&mut Swaps>,
+        swaps: Option<(&mut Swaps, &[u8; JOIN_BITS], &[u8; JOIN_BITS])>,
     ) -> Placement {
         // `PcieAuto`, unless the table fixes the share: it starts at a
         // one-Request window once the link is measured and reads every
@@ -153,11 +153,11 @@ impl State {
             }
         }
         self.alone = seen.alone_windows;
-        if let Some(swaps) = swaps {
+        if let Some((swaps, resident, at_hand)) = swaps {
             let every = u64::from(adapt::EVERY);
             for window in self.decode..seen.decode_windows {
                 if (window + 1) % every == 0 {
-                    adapt_round(swaps, ((window + 1) / every) as u32);
+                    adapt_round(swaps, ((window + 1) / every) as u32, resident, at_hand);
                 }
             }
         }
@@ -213,7 +213,7 @@ impl State {
 /// One round of the adaptive tier: an entry waiting eight rounds is
 /// dropped, a pending swap's Experts are left alone, the best swaps fill
 /// the free entries (`adapt::choose`), then every count decays.
-fn adapt_round(t: &mut Swaps, round: u32) {
+fn adapt_round(t: &mut Swaps, round: u32, resident: &[u8; JOIN_BITS], at_hand: &[u8; JOIN_BITS]) {
     let (layers, experts) = (t.layers, t.experts);
     if experts == 0 || experts as usize > adapt::MAX_EXPERTS {
         return;
@@ -247,8 +247,8 @@ fn adapt_round(t: &mut Swaps, round: u32) {
         &t.usage[..count],
         layers,
         experts,
-        |l, e| !held(l, e) && Swaps::bit(&t.resident, key(l, e)),
-        |l, e| !held(l, e) && Swaps::bit(&t.at_hand, key(l, e)),
+        |l, e| !held(l, e) && Join::fact(resident, l, e),
+        |l, e| !held(l, e) && Join::fact(at_hand, l, e),
         &mut out[..free],
     );
     let mut next = 0usize;
@@ -370,22 +370,20 @@ mod tests {
             layers: 1,
             experts: 4,
             usage: [0.0; USAGE],
-            resident: [0; USAGE / 8],
-            at_hand: [0; USAGE / 8],
             entries: [adapt::Swap::default(); SWAPS],
             rounds: [0; SWAPS],
         });
         swaps.usage[..4].copy_from_slice(&[3.0, 0.5, 5.0, 1.0]);
-        swaps.resident[0] = 0b0011;
-        swaps.at_hand[0] = 0b1100;
+        let (mut resident, mut at_hand) = ([0; JOIN_BITS], [0; JOIN_BITS]);
+        (resident[0], at_hand[0]) = (0b0011, 0b1100);
         let mut s = state();
         let seen = |decode_windows| Counters {
             decode_windows,
             ..Counters::default()
         };
-        s.place(Placement::NONE, seen(3), 0, Some(&mut swaps));
+        s.place(Placement::NONE, seen(3), 0, Some((&mut swaps, &resident, &at_hand)));
         assert!(swaps.rounds.iter().all(|&r| r == 0), "three windows are not a round");
-        s.place(Placement::NONE, seen(4), 0, Some(&mut swaps));
+        s.place(Placement::NONE, seen(4), 0, Some((&mut swaps, &resident, &at_hand)));
         assert_eq!(swaps.rounds[0], 1);
         assert_eq!(
             swaps.entries[0],
@@ -398,11 +396,11 @@ mod tests {
         );
         assert!((swaps.usage[2] - 3.5).abs() < 1e-5, "every count decays by 0.7");
         // The pending swap holds its Experts: the next round writes nothing new.
-        s.place(Placement::NONE, seen(8), 0, Some(&mut swaps));
+        s.place(Placement::NONE, seen(8), 0, Some((&mut swaps, &resident, &at_hand)));
         assert_eq!(swaps.rounds[1], 0);
         // A swap that waited eight rounds is dropped and its entry freed.
         swaps.usage[..4].fill(0.0);
-        adapt_round(&mut swaps, 9);
+        adapt_round(&mut swaps, 9, &resident, &at_hand);
         assert_eq!(swaps.rounds[0], 0);
     }
 

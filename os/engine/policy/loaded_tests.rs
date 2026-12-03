@@ -364,12 +364,13 @@ fn swaps() -> Box<abi::Swaps> {
     swaps.layers = 1;
     swaps.experts = 4;
     swaps.usage[..4].copy_from_slice(&[0.0, 0.25, 0.5, 0.75]);
-    swaps.resident[0] = 0b0011;
-    swaps.at_hand[0] = 0b1111;
     swaps
 }
 fn run_swaps(policy: &mut Policy, swaps: &mut abi::Swaps, counters: crate::engine::policy::Counters, link: u64) -> abi::Placement {
+    let (mut resident, mut at_hand) = ([0; abi::JOIN_BITS], [0; abi::JOIN_BITS]);
+    (resident[0], at_hand[0]) = (0b0011, 0b1111);
     let mut context = abi::Context {
+        resident: &resident, at_hand: &at_hand,
         placement: abi::Placement::NONE,
         placement_out: abi::Placement::NONE,
         counters, link,

@@ -71,7 +71,7 @@ struct Join {
     entries: u32,
     strategy: Vec<UnsafeCell<u32>>,
     targets: Vec<UnsafeCell<u32>>,
-    resident: Vec<bool>,
+    resident: Box<[u8; crate::engine::policy::abi::JOIN_BITS]>,
 }
 struct Host {
     knobs: &'static Knobs,
@@ -214,16 +214,12 @@ impl Runtime<'static> for Host {
             ))
         }
     }
-    fn read_join(&self, out: &mut crate::engine::policy::abi::Join, _: &[Work], _: crate::engine::policy::batch::BatchIntent<'_>) -> Result<()> {
-        let join = self.join.as_ref().unwrap();
+    fn policy_sources(&self) -> (&[u8; crate::engine::policy::abi::JOIN_BITS], &[u8; crate::engine::policy::abi::JOIN_BITS]) {
+        let resident = &*self.join.as_ref().unwrap().resident;
+        (resident, resident)
+    }
+    fn read_join(&self, _out: &mut crate::engine::policy::abi::Join, _: &[Work], _: crate::engine::policy::batch::BatchIntent<'_>) -> Result<()> {
         self.knobs.join_reads.set(self.knobs.join_reads.get() + 1);
-        for layer in 0..join.layers {
-            for key in 0..join.entries {
-                let resident = join.resident[(layer * join.entries + key) as usize];
-                crate::engine::policy::abi::Join::set_fact(&mut out.resident, layer, key, resident);
-                crate::engine::policy::abi::Join::set_fact(&mut out.probe, layer, key, resident);
-            }
-        }
         Ok(())
     }
     fn seal_program_step(
@@ -308,9 +304,9 @@ pub(crate) fn binding(
 ) -> Binding<'static> {
     let join = join.map(|(layers, entries, resident)| {
         let cells = (layers * entries) as usize;
-        let mut facts = self::std::vec![false; cells];
+        let mut facts = Box::new([0; crate::engine::policy::abi::JOIN_BITS]);
         for &(layer, key) in resident {
-            facts[(layer * entries + key) as usize] = true;
+            crate::engine::policy::abi::Join::set_fact(&mut facts, layer, key, true);
         }
         Join {
             layers,

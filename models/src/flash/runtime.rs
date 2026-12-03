@@ -540,11 +540,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         join.pcie = filler.pcie_share(alone, prompt || captured);
         join.room = self.model.live().plan.staging_cap.min(if prompt { 2 * super::walk::prompt::GROUP as u32 } else { 64 });
         if !prompt { join.priority_len = filler.join_priority(&mut join.priority) as u32; }
-        let (resident, probe) = filler.sources();
-        join.resident = *resident;
-        for ((out, &source), &held) in join.probe.iter_mut().zip(probe).zip(resident) {
-            *out = source & !held;
-        }
         Ok(())
     }
     fn placement_counters(&self) -> Option<modelos_core::engine::policy::Counters> {
@@ -561,6 +556,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn fill(&self) -> (u64, u64) {
         self.filler.map_or((0, 0), |filler| filler.fill())
+    }
+    fn policy_sources(&self) -> (&[u8; modelos_core::engine::policy::abi::JOIN_BITS], &[u8; modelos_core::engine::policy::abi::JOIN_BITS]) {
+        self.filler.unwrap().sources()
     }
     fn read_swaps(&self, swaps: &mut modelos_core::engine::policy::abi::Swaps) -> bool {
         self.filler.is_some_and(|filler| filler.read_swaps(swaps))
