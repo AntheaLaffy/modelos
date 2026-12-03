@@ -63,7 +63,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
             k_norm:l.key_norm.address,k:0x9000000000+i as u64*0x20000,v:0x9000010000+i as u64*0x20000,
             output_weight:l.output.address,post_norm:l.output_norm.address,gate_up_weight:l.gate_up.address,down_weight:l.down.address }
     }).collect();
-    let step_bytes = crate::activation::preparation::StepStorage::new::<()>(1).bytes;
+    let step_bytes = crate::activation::preparation::StepStorage::new::<()>().bytes;
     let staging = model.architecture().shape_classes().next().unwrap().staging_layout(registry.largest_constant_bank().unwrap());
     let mut layout = crate::activation::preparation::preparation_layout(
         staging,4096,3,

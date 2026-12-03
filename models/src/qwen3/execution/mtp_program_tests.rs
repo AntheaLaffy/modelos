@@ -169,9 +169,11 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             TokenBudget { round: StepRound::Slots, useful_tokens: 1, passes: &limits, batch_slots: 16 }).unwrap();
         let mut step = native.prepare_hybrid_program(rounds, Phase::Decode, modelos_core::step::Step::open(next_id(9001).unwrap(), batch), (intent, slot)).unwrap();
         let extra = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8 };
-        let nodes = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).nodes).cast::<Node<'_>>(), 1) };
-        assert!(matches!(nodes[0].op, Op::Gpu));
-        assert_eq!(nodes.len(), 1);
+        let layout = Flight::layout(true);
+        assert_eq!(layout.frame % core::mem::align_of::<Flight<'_>>(), 0);
+        assert!(layout.frame >= gpu::program::Timing::BYTES as usize);
+        assert!(layout.bytes >= layout.frame + core::mem::size_of::<Flight<'_>>());
+        assert_eq!(layout.bytes % core::mem::align_of::<CopyOperands>(), 0);
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
         let copies = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout(true).bytes).cast::<CopyOperands>(),
             Flight::copy_ports(&geometry, batch.len())) };

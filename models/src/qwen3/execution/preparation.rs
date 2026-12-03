@@ -56,7 +56,7 @@ impl<'a> Preparation<'a> {
         ]);
         let (_, cpu) = self.step_storage(slot)?;
         // The charged slot keeps operands beside recording ports until installation.
-        let copies = cpu.add(crate::activation::preparation::StepStorage::new::<()>(1).bytes).cast::<CopyOperands>();
+        let copies = cpu.add(crate::activation::preparation::StepStorage::new::<()>().bytes).cast::<CopyOperands>();
         let ports = copies.add(last_rows.len() + 1).cast::<core::mem::MaybeUninit<CopySlot>>();
         copies.write(*upload);
         let mut copy_count = 1;

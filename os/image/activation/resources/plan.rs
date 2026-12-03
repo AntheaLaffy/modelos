@@ -228,15 +228,6 @@ pub enum ResourcePlan {
     Retain(Tier),
 }
 
-impl ResourcePlan {
-    pub(crate) fn reclaim(self, run: impl FnOnce(Tier) -> bool) -> bool {
-        match self {
-            Self::NeedsRoom(tier) => run(tier),
-            _ => false,
-        }
-    }
-}
-
 /// Inspect the same ordered asks at first admission and suspended retry.
 /// Held backing stays charged in ObjectMemory and asks for no new allocation.
 pub fn resource_plan<const O: usize, const R: usize>(

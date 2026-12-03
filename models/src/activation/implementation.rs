@@ -883,7 +883,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                 shape.staging_layout(bank),
                 state.metadata_bytes,
                 self.facts.batch,
-                (crate::activation::preparation::StepStorage::new::<()>(1).bytes
+                (crate::activation::preparation::StepStorage::new::<()>().bytes
                     + (self.facts.batch as usize + 1) * (core::mem::size_of::<modelos_core::gpu::program::CopyOperands>()
                         + core::mem::size_of::<modelos_core::gpu::program::CopySlot>())) as u64,
             )

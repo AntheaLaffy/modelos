@@ -38,7 +38,7 @@ pub(crate) fn preparation_layout(
     output_rows: u32,
     extra_bytes: u64,
 ) -> Result<PreparationLayout> {
-    let extra_bytes = extra_bytes.max(StepStorage::new::<()>(1).bytes as u64);
+    let extra_bytes = extra_bytes.max(StepStorage::new::<()>().bytes as u64);
     let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
     let push_words = u64::try_from(staging.push_words).map_err(|_| Error::Capacity)?;
     let push = push_words * 4;
@@ -81,26 +81,19 @@ pub struct Preparation<'a> {
 
 /// Regions owned by a prepared Program.
 pub(crate) struct StepStorage {
-    pub nodes: usize,
     pub frame: usize,
     pub bytes: usize,
 }
 impl StepStorage {
-    pub(crate) fn new<T>(nodes: usize) -> Self {
+    pub(crate) fn new<T>() -> Self {
         fn add(at: &mut usize, bytes: usize, alignment: usize) -> usize {
             let start = (*at + alignment - 1) & !(alignment - 1);
             *at = start + bytes;
             start
         }
         let mut at = Timing::BYTES as usize;
-        let node_at = add(
-            &mut at,
-            nodes * core::mem::size_of::<modelos_core::step::Node>(),
-            core::mem::align_of::<modelos_core::step::Node>(),
-        );
         let frame = add(&mut at, core::mem::size_of::<T>(), core::mem::align_of::<T>());
         Self {
-            nodes: node_at,
             frame,
             bytes: add(&mut at, 0, 8),
         }
@@ -169,7 +162,7 @@ impl<'a> Preparation<'a> {
 
     /// # Safety
     /// Caller holds this slot and excludes every old Program and AP reader.
-    /// The resulting node/scratch aliases stay inside that same Step ticket.
+    /// The resulting frame/scratch aliases stay inside that same Step ticket.
     pub(crate) unsafe fn step_storage(
         &self,
         slot: &SlotLease<'_, 'a>,

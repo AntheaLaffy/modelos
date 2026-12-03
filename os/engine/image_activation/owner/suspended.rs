@@ -226,12 +226,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_a_reclaimable_shortage_runs_the_reclaim() {
-        assert!(ResourcePlan::NeedsRoom(Tier::Vram).reclaim(|tier| tier == Tier::Vram));
-        assert!(!ResourcePlan::NeedsRoom(Tier::Vram).reclaim(|_| false));
-        assert!(!ResourcePlan::Retain(Tier::Vram).reclaim(|_| panic!("a retained shortage is not reclaimed")));
-        assert!(!ResourcePlan::Ready.reclaim(|_| panic!("a fit needs no reclaim")));
-    }
-
 }

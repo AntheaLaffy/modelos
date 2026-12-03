@@ -127,10 +127,13 @@ unsafe fn wait_room(
     if admission == ResourcePlan::Ready {
         return false;
     }
-    if !admission.reclaim(|tier| images.is_some_and(|images| images.request_room(tier, asker))) {
-        if let Ok(room) = suspended::Room::allocations(records, asks) {
-            *pending = Some((stage, room));
+    if let (ResourcePlan::NeedsRoom(tier), Some(images)) = (admission, images) {
+        if images.request_room(tier, asker) {
+            return true;
         }
+    }
+    if let Ok(room) = suspended::Room::allocations(records, asks) {
+        *pending = Some((stage, room));
     }
     true
 }

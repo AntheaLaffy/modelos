@@ -235,8 +235,8 @@ impl Flight<'_> {
             .map_err(|_| Error::Capacity)
     }
     pub(crate) fn layout(mtp: bool) -> StepStorage {
-        if mtp { StepStorage::new::<Self>(1) }
-        else { StepStorage::new::<()>(1) }
+        if mtp { StepStorage::new::<Self>() }
+        else { StepStorage::new::<()>() }
     }
 }
 impl<'a> Binding<'a> {
@@ -673,13 +673,11 @@ impl<'a> Binding<'a> {
             )?;
             let submission = bound.submission(self.compiler.mappings);
             self.device.as_mut().unwrap().prepare(submission)?;
-            let destination = extra_cpu.add(layout.nodes).cast::<Node<'a>>();
-            destination.write(Node {
+            step.append(Node {
                 device: 0,
                 op: Op::Gpu,
                 after: 0,
-            });
-            step.append(destination.read())?;
+            })?;
             let sampled = (*frame).round.sampled;
             let step = bound.prepare_step(step, sampled.then_some(receipt));
             self.retained = Some(RetainedRound::Mtp(&mut *frame));
