@@ -87,16 +87,16 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
             initial[513] = 1;
             let storage =
                 unsafe { core::slice::from_raw_parts_mut(cpu.add(512), layout.storage.size()) };
-            // A shorter supplied subview cannot be expanded into its parent.
-            let short = MappedRange::new(&mapping, 512, mapped.bytes() - 1);
-            assert!(unsafe { layout.initialize(storage, short, &initial) }.is_err());
-            assert!(storage.iter().all(|&b| b == 0xa7));
             assert!(
-                unsafe { layout.initialize(storage, mapped, &initial[..initial.len() - 1]) }
+                unsafe { layout.initialize_with(storage, mapped, |_, _| Err(Error::Invalid)) }
                     .is_err()
             );
-            assert!(storage.iter().all(|&b| b == 0xa7));
-            let frame = unsafe { layout.initialize(storage, mapped, &initial) }.unwrap();
+            let frame = unsafe {
+                layout.initialize_with(storage, mapped, |layer, expert| {
+                    Ok(initial[layer as usize * g.experts as usize + expert as usize])
+                })
+            }
+            .unwrap();
             assert_eq!(frame.mapped().mapping().object(), mapping.object());
             let roles = frame.roles();
             assert_eq!(roles.tok.bytes, 0);

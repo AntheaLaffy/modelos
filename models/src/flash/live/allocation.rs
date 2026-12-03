@@ -114,43 +114,21 @@ impl WindowPortsLayout {
             record,
         })
     }
-    /// Initialize CPU port records, not a state bank or a completed device Op.
+    /// Initialize CPU port records with placement streamed from the admitted
+    /// Expert directory; no temporary table is needed.
     /// # Safety
     /// CPU and mapped are the same charged coherent RAM Object, MMU-fenced
     /// and exclusive. Earlier users drained. Retain it through all consumers.
+    /// Both views cover this storage layout, with CPU aligned to it.
     /// This is the unmodified layout returned for these declared capacities.
-    /// `initial` is disjoint, immutable placement metadata whose filled slots
+    /// The callback borrows disjoint, immutable placement whose filled slots
     /// the activation separately transfers before publishing residency.
-    pub unsafe fn initialize<'a>(
-        self,
-        cpu: &'a mut [u8],
-        mapped: MappedRange<'a>,
-        initial: &[i32],
-    ) -> Result<WindowPorts<'a>> {
-        if initial.len() != self.residency.bytes as usize / 4 {
-            return Err(Error::Invalid);
-        }
-        self.initialize_with(cpu, mapped, |layer, expert| {
-            Ok(initial[layer as usize * self.experts as usize + expert as usize])
-        })
-    }
-    /// As initialize, with placement streamed from the admitted Expert
-    /// directory directly into charged records; no temporary table is needed.
-    /// # Safety
-    /// The same alias/lifetime/exclusion contract as initialize applies.
-    /// The callback borrows immutable placement and does not alias this frame.
     pub unsafe fn initialize_with<'a>(
         self,
         cpu: &'a mut [u8],
         mapped: MappedRange<'a>,
         mut initial: impl FnMut(u32, u32) -> Result<i32>,
     ) -> Result<WindowPorts<'a>> {
-        if cpu.len() != self.storage.size()
-            || cpu.as_ptr() as usize % self.storage.align() != 0
-            || mapped.bytes() < self.storage.size() as u64
-        {
-            return Err(Error::Invalid);
-        }
         let mapped = mapped.head(self.storage.size() as u64);
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
         let table = cpu.as_mut_ptr().add(self.residency.offset as usize).cast::<i32>();
