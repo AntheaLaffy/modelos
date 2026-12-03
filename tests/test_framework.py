@@ -2996,10 +2996,10 @@ except BlockingIOError:sys.exit(7)
                 client_environment=str(env),
                 python=str(python),
                 payload=["qemu", "-kernel", str(kernel)],
+                lifecycle=dict(models=[dict(path=str(env)), dict(path=str(env), corpus=str(corpus))]),
             )
-            # Consumed paths are sufficient. Producer declarations only choose
-            # immutable sharing; unannotated inputs still get independent copies.
             frozen = artifacts.freeze_perf(config, store, root / "job")
+            self.assertEqual([m.get('corpus') for m in frozen['lifecycle']['models']], [None, frozen['corpus']])
             corpus.write_text("changed")
             disk.write_text("changed")
             kernel.write_text("changed")

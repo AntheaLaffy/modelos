@@ -85,11 +85,15 @@ jobs:
             git -C "$tree" merge --ff-only "$GITHUB_SHA"
           fi
           echo "SOURCE_COMMIT=$(git -C "$tree" rev-parse HEAD)" >> "$GITHUB_ENV"
+          # Use the original dispatch hour, including when this run is retried.
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
           if [ -z "$PART" ] || [ "$PART" = hourly ]; then
-            # Use the original dispatch hour, including when this run is retried.
-            created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
             parts=(RQ1-small RQ1-large RQ4 RQ2 RQ3 RQ5-M1)
             PART=${parts[$(( $(date -u -d "$created" +%s) / 3600 % ${#parts[@]} ))]}
+          fi
+          echo "MODELOS_ROTATION_TIME=$(date -u -d "$created" +%s)" >> "$GITHUB_ENV"
+          if [ "$DEVICE" = modelos-lab ] && [ "$PART" = RQ1-large ]; then
+            PART=RQ1-small
           fi
           echo "SUITE_PART=$PART" >> "$GITHUB_ENV"
       - name: Run the frozen suite portion beside development

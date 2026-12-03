@@ -1,0 +1,128 @@
+{
+ "runs": [
+  {
+   "run": 47111160501,
+   "commit": "65360390a",
+   "result_commit": "b9c9c2ec5",
+   "runner": "modelos-g485",
+   "job": "/workspaces/modelos/jobs/bench-rq1-large-count-2-modelos-sample20-1796302813121978214",
+   "submission_to_job_start_s": 562.673,
+   "job_start_to_client_ready_s": 19.588,
+   "client_observation_s": 71.672863543,
+   "suite_limit_s": 660,
+   "partial": true,
+   "terminal_requests": 1,
+   "complete": 1,
+   "planned_requests": 10,
+   "scaled_slo": {
+    "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+    "requests": 1,
+    "met": 0,
+    "attainment": 0.0,
+    "models": 1,
+    "models_at_90pct": 0
+   },
+   "boundary": "Interrupted summary of terminal requests only; raw observations retain the full plan and in-flight responses. Not full-window SLO or full-run throughput.",
+   "raw_data": [
+    "/workspaces/modelos/jobs/bench-rq1-large-count-2-modelos-sample20-1796302813121978214/done.json",
+    "/workspaces/modelos/jobs/bench-rq1-large-count-2-modelos-sample20-1796302813121978214/window-0-config.json",
+    "/workspaces/modelos/jobs/bench-rq1-large-count-2-modelos-sample20-1796302813121978214/window-0.json",
+    "/workspaces/modelos/jobs/bench-rq1-large-count-2-modelos-sample20-1796302813121978214/window-0-observed.jsonl",
+    "/workspaces/modelos/jobs/bench-rq1-large-count-2-modelos-sample20-1796302813121978214/guest/eval-boot.log",
+    "/workspaces/modelos/evidence/ci-device/47111160501-1-modelos-g485/suite/bench-rq1-large-count-2-modelos-sample20-1796302813121978214.log"
+   ]
+  },
+  {
+   "run": 47116332044,
+   "commit": "cc0887b67",
+   "result_commit": "3eb2fa404",
+   "runner": "modelos-lab",
+   "gpu_started": false,
+   "missing": "/workspaces/mirror/model-disks/flash-live8/flash-parts.json"
+  }
+ ],
+ "baselines": [
+  {
+   "scene": "rq1-count-2-sleep2",
+   "job": "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731",
+   "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+   "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+   "perf_error": "SystemExit('terminated by signal 15')",
+   "requests_file_present": false,
+   "scaled_slo": null,
+   "rerun": false
+  },
+  {
+   "scene": "rq1-count-2-sllm-native",
+   "job": "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477",
+   "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+   "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+   "perf_error": "SystemExit('terminated by signal 15')",
+   "requests_file_present": false,
+   "scaled_slo": null,
+   "rerun": false
+  },
+  {
+   "scene": "rq1-count-2-mps",
+   "job": "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075",
+   "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+   "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+   "perf_error": "SystemExit('terminated by signal 15')",
+   "requests_file_present": false,
+   "scaled_slo": null,
+   "rerun": false
+  },
+  {
+   "scene": "rq1-count-2-resident-timeslice",
+   "job": "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564",
+   "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+   "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+   "perf_error": "SystemExit('terminated by signal 15')",
+   "requests_file_present": false,
+   "scaled_slo": null,
+   "rerun": false
+  },
+  {
+   "scene": "rq1-count-2-aegaeon",
+   "job": "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276",
+   "commit": "65360390a9c5be78825437a467eeae8e6ed6dd1e",
+   "error": "KeyError('corpus')",
+   "perf_error": null,
+   "requests_file_present": false,
+   "scaled_slo": null,
+   "rerun": false
+  },
+  {
+   "scene": "rq1-count-2-sleep1",
+   "job": "/workspaces/modelos/jobs/bench-rq1-count-2-sleep1-1795867547222721558",
+   "commit": "9025f0e3e6a10d57f12e8689f9767d86f9bfecc0",
+   "error": "RuntimeError(\"SystemExit('terminated by signal 15')\")",
+   "perf_error": "SystemExit('terminated by signal 15')",
+   "requests_file_present": false,
+   "scaled_slo": null,
+   "rerun": false
+  },
+  {
+   "scene": "rq1-count-2-kvcached",
+   "job": "/workspaces/modelos/jobs/bench-rq1-count-2-kvcached-1795863550465501413",
+   "commit": "ea3bf6a5e04062301228e24c132af16bef0f94bf",
+   "error": null,
+   "perf_error": null,
+   "requests_file_present": true,
+   "scaled_slo": {
+    "boundary": "each request against its own model's TTFT and time-a-token targets times the run's scale; a failed or short stream never meets them",
+    "requests": 600,
+    "met": 600,
+    "attainment": 1.0,
+    "models": 2,
+    "models_at_90pct": 2,
+    "scale": 1.0
+   },
+   "rerun": false
+  }
+ ],
+ "remaining": [
+  "No matched RQ1-large vendor scene exists in the current suite; count-2 vendor scenes use the original small-model workload.",
+  "The g485 guest logged ROLE_INSTANCE_FAILED step=owner for Flash in Parking, live=0, ticket=15, error=2 (State); the precise failing call is not identified by the retained log. Longer budget does not establish that this state failure is repaired."
+ ]
+}

@@ -3,6 +3,9 @@
 The g485 runner pod runs one BusyBox cron daemon, installed by
 `bash eval/ci/install-device-schedule.sh`. It dispatches `device-bench.yml` on
 `main` with `part=hourly`: g485 at minute 00 UTC and lab at minute 30 UTC.
+The RQ1-large slot runs one original large point on g485; on lab it runs the
+existing RQ1-small batch because all large points contain Flash. The result
+records the actual batch name. Flash model disks are not transferred to lab.
 GitHub's schedule trigger is removed; the runner's cron is the sole automatic
 trigger. Workflow dispatch remains available for an immediate batch.
 

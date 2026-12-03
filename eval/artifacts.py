@@ -56,10 +56,7 @@ def snapshot_file(source, target, *, immutable=False):
 
 
 def snapshot_tree(source, target, *, immutable=False, existing=False):
-    def member(src, dst):
-        return snapshot_file(src, dst)
-
-    shutil.copytree(source, target, symlinks=True, copy_function=member, dirs_exist_ok=existing)
+    shutil.copytree(source, target, symlinks=True, copy_function=snapshot_file, dirs_exist_ok=existing)
 
 
 def freeze_perf(config, storage, job, *, require_corpus=True):
@@ -141,7 +138,8 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
         config["cold_start"] = mode
     if config.get("lifecycle"):
         mode=dict(config["lifecycle"])
-        mode["models"]=[dict(model,path=copy(model["path"],directory=True),corpus=copy(model["corpus"]))
+        mode["models"]=[dict(model,path=copy(model["path"],directory=True),
+                             **(dict(corpus=copy(model["corpus"])) if model.get("corpus") else {}))
                         for model in mode["models"]]
         for model in mode["models"]:
             if model.get("checkpoint",{}).get("stdio"):

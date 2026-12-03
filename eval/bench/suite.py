@@ -33,10 +33,6 @@ BATCHES = {"RQ1-small": ("RQ1", 1200), "RQ1-large": ("RQ1", 1500),
            **{p: (p, seconds) for p, seconds in PARTS.items() if p != "RQ1"}}
 
 
-def canonical(name):
-    return name.removesuffix("-window300")
-
-
 def receipts(prior=()):
     found = {}
     for line in (ROOT / "results/index.jsonl").read_text().split('\n'):
@@ -44,13 +40,13 @@ def receipts(prior=()):
             continue
         row = json.loads(line)
         name = row.get("bench", {}).get("experiment", row.get("case", ""))
-        found.setdefault(canonical(name), []).append(row)
+        found.setdefault(name.removesuffix("-window300"), []).append(row)
     for report in prior:
         for part in report.get('parts', {}).values():
             for job in part['jobs']:
                 if job.get('job') and not job.get('error'):
                     for name in job['points']:
-                        found.setdefault(canonical(name), []).append(dict(id=Path(job['job']).name,
+                        found.setdefault(name.removesuffix("-window300"), []).append(dict(id=Path(job['job']).name,
                             raw_data=job.get('raw_data'), commit=report.get('commit'),
                             runner=report.get('runner'), run_url=report.get('run_url'),
                             censored=job.get('censored'), missing_outputs=job.get('missing_outputs'),
@@ -76,7 +72,7 @@ def absolute(value):
 def timing(names, history):
     """Latest measured setup/traffic boundary, including submission and build."""
     for name in names:
-        for row in reversed(history.get(canonical(name), [])):
+        for row in reversed(history.get(name.removesuffix("-window300"), [])):
             job = paths["jobs"] / row["id"]
             request = next((job / path for path in ("requests-config.json", "window-0-config.json",
                 "client-start.json", "cold-0/client-start.json") if (job / path).is_file()), None)
@@ -106,8 +102,8 @@ def plan(history):
     def add(part, names, seconds, window=10, vendor=False):
         if isinstance(names, str):
             names = [names]
-        if vendor and history.get(canonical(names[0])):
-            r = history[canonical(names[0])][-1]
+        if vendor and history.get(names[0].removesuffix("-window300")):
+            r = history[names[0].removesuffix("-window300")][-1]
             reused.append(dict(part=part, scene=names[0], receipt=r["id"],
                                raw_data=r.get("raw_data"), commit=r.get("commit"), pass_=r.get("values", {}).get("pass"),
                                **{k: r[k] for k in ('runner', 'run_url', 'censored', 'missing_outputs', 'stages', 'stage_fields', 'stages_attempted') if k in r}))
@@ -661,6 +657,12 @@ def main():
             items = [dict(items[0], names=[name for j in items[:2] for name in j['names']],
                           limit_s=sum(j['limit_s'] for j in items[:2]), window_s=8)] \
                 if args.part == 'RQ1-small' else items[2:]
+            if args.part == 'RQ1-large':
+                names = items[0]['names']
+                cycle = int(os.environ.get('MODELOS_ROTATION_TIME', time.time())) // (6 * 3600)
+                items[0] = dict(items[0], names=[names[cycle % len(names)]], rotating_points=names,
+                                limit_s=seconds-60-sum(j['limit_s'] for j in items[1:]),
+                                timing=timing([names[cycle % len(names)]], receipts(history)))
         scale = min(1, (seconds-60)/sum(j['limit_s'] for j in items)) if items else 1
         for item in items:
             item['limit_s'] = int(item['limit_s']*scale)

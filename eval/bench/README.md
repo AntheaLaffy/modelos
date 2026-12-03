@@ -64,9 +64,21 @@ and weights park/restore. The job keeps `lifecycle/model-0/costs.jsonl` with raw
 RPC timings/outputs and `costs.json` with the resulting estimates. Decode and
 switch costs use singleton observations; prefill scales from one observed
 prompt, without batch/context fitting. These are preparation/function inputs,
-separate from replay/SLO measurements. The scene runs in `RQ1-large` with a
-300-second cap before batch scaling; the large-model job gets 660 seconds so
-RQ1's total caps stay within 2700 seconds. Existing baseline receipts are reused.
+separate from replay/SLO measurements. The frozen full-suite plan retains the
+300-second baseline and 660-second large-model caps. Existing baseline receipts
+are reused, including failed attempts and missing files; reuse never reruns them.
+
+Hourly RQ1-large assigns one of its six original points to g485 per dispatch,
+rotating by the original dispatch timestamp in six-hour steps, including retries.
+`planned_jobs.rotating_points` retains the whole rotation. The selected point
+gets 1440 seconds when all baselines have receipts, with 60 seconds left within
+the 1500-second batch. Its five requests per Instance, long contexts, response
+limits, SLOs and model bindings remain unchanged. This avoids sharing 660 seconds
+between a build and six complete closed replays. The lab's corresponding dispatch
+runs RQ1-small and reports that actual batch name: every RQ1-large point includes
+Flash, whose disks stay on g485. Small-model baselines are labelled by their
+original scene; they do not supply a matched large-model comparison. No new
+device run is dispatched to confirm this change.
 
 Hourly batches keep every figure point and original request length. They shorten
 arrival windows, use one repeat, and proportionally shorten job caps where needed.
