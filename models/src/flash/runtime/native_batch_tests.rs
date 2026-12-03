@@ -165,7 +165,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let (count, token) = (request.count, request.prompt[2]);
     request.count = 2;
     request.prompt[2] = 105;
-    let next = [Work { position: 2, count: 1, ..works[0] }];
+    let next = [Work { position: 2, token: 105, count: 1, ..works[0] }];
     slot.lookup = Some(Lookup {
         request: 0, at: 2, tokens: [201, 0, 0, 0, 0, 0, 0, 0], count: 1, matched: 3,
     });

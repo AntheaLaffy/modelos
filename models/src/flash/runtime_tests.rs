@@ -352,11 +352,11 @@ fn flash_declares_and_retains_the_c7_preparation_handoff() {
         let state = context.state_layout().unwrap();
         assert!(context.preparation_layout(modelos_core::model::graph::ShapeClassId(shape.0 + 100), state, 2048).unwrap().is_none());
         let preparation_layout = context.preparation_layout(shape, state, 2048).unwrap().unwrap();
-        assert!(preparation_layout.slots[1].is_none());
-        let slot = preparation_layout.slots[0].unwrap();
-        assert_eq!(slot.descriptor_source, preparation_layout.template_descriptors);
-        assert_eq!(slot.descriptors, preparation_layout.template_descriptors);
-        assert_eq!(slot.push, preparation_layout.template_push);
+        for slot in preparation_layout.slots.map(Option::unwrap) {
+            assert_eq!(slot.descriptor_source, preparation_layout.template_descriptors);
+            assert_eq!(slot.descriptors, preparation_layout.template_descriptors);
+            assert_eq!(slot.push, preparation_layout.template_push);
+        }
         let mut owner = support::Owner::new();
         let mapping = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut bytes = std::vec![0; mapping.bytes() as usize + preparation_support::alignment(preparation_layout)];

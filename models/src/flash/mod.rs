@@ -288,7 +288,7 @@ impl<'a> Model<'a> {
                         let hi = (canonical + bytes).min(base + span.offset + span.bytes);
                         if lo < hi {
                             let source = source + lo - base - span.offset;
-                            model.image.data(source, hi - lo)?;
+                            source.checked_add(hi - lo).filter(|end| *end <= model.image.initializer_bytes()).ok_or(Error::Invalid)?;
                             u32::try_from(hi - lo).map_err(|_| Error::Capacity)?;
                             copies.push(InitSpan { source: Initialization::Payload(source),
                                 offset: lo, bytes: hi - lo });

@@ -216,7 +216,7 @@ impl<'a> Recipe<'a> {
 
     /// Evaluate directly into a frame sized for the caller's original ABI.
     pub fn launch_frame<const N: usize>(&self, entry: u32, args: &[i64], addresses: &[u64]) -> Result<Launch<N>> {
-        let e = &self.entries[entry as usize];
+        let e = self.entries.get(entry as usize).ok_or(Error::Invalid)?;
         let f = &self.frames[e.word(2) as usize];
         let (bytes, arguments, constants, instructions) =
             (f.word(1) as usize, f.word(2) as usize, f.word(4), f.word(5));
@@ -226,19 +226,13 @@ impl<'a> Recipe<'a> {
             return Err(Error::Invalid);
         }
         let mut regs = [0i128; REGISTERS];
-        for (i, arg) in args.iter().enumerate() {
-            regs[i] = i128::from(*arg);
+        for (i, value) in args.iter().map(|v| i128::from(*v))
+            .chain((0..own as usize).map(|i| i128::from(e.value(4 + 2 * i))))
+            .chain((0..constants as usize).map(|i| i128::from(f.value(18 + 2 * i))))
+            .enumerate() {
+            regs[i] = value;
         }
-        let mut next = arguments;
-        for i in 0..own as usize {
-            regs[next + i] = i128::from(e.value(4 + 2 * i));
-        }
-        next += own as usize;
-        let mut at = 18;
-        for i in 0..constants as usize {
-            regs[next + i] = i128::from(f.value(at + 2 * i));
-        }
-        at += 2 * constants as usize;
+        let mut at = 18 + 2 * constants as usize;
         f.run(at, instructions, &mut regs)?;
         at += 5 * instructions as usize;
         let mut launch = Launch {
@@ -254,13 +248,18 @@ impl<'a> Recipe<'a> {
         let seed = f.0[seed_at..].as_flattened();
         launch.parameters[..seed.len()].copy_from_slice(seed);
         for _ in 0..fields {
-            let (offset, width, source) = (f.word(at) as usize, (f.word(at + 1) & 0xff) as usize, regs[f.word(at + 2) as usize]);
+            let (offset, kind, source) = (f.word(at) as usize, f.word(at + 1), regs[f.word(at + 2) as usize]);
+            let width = (kind & 0xff) as usize;
+            let shift = i128::from(kind >> 8 != 0) << (8 * width - 1);
+            if !(0..(1i128 << (8 * width))).contains(&(source + shift)) {
+                return Err(Error::Bounds);
+            }
             launch.field(offset, width, source);
             at += 3;
         }
         for _ in 0..slots {
             let (operand, offset) = (f.word(at) as usize, f.word(at + 1) as usize);
-            let address = addresses[operand];
+            let address = *addresses.get(operand).ok_or(Error::Invalid)?;
             launch.field(offset, 8, i128::from(address));
             at += 2;
         }

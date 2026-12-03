@@ -34,7 +34,7 @@ jobs:
           git -C /workspaces/repository -c credential.helper="$auth" fetch -q origin "$GITHUB_SHA"
           git -C /workspaces/repository worktree add --detach "$WORKTREE" "$GITHUB_SHA"
           git -C /workspaces/repository worktree lock "$WORKTREE"
-      - name: Refresh retained dense declarations
+      - name: Refresh retained model declarations
         run: |
           set -eu
           mkdir -p "$UNIT_OUTPUT"
@@ -49,6 +49,7 @@ jobs:
           import json, os
           from pathlib import Path
           from tools.arch.publish import publish
+          from tools.arch.flash import refresh
           from tools.paths import build_locks, paths
           out = Path(os.environ['UNIT_OUTPUT'])
           for model in ('0.6b', '8b'):
@@ -59,22 +60,29 @@ jobs:
               if any(existing.get(name) != data.hex() for name, data in records.items()):
                   with build_locks(paths['build'], exclusive=True):
                       publish(image, image, records)
+          manifest = paths['cache'] / 'flash-live8-captured/flash-parts.json'
+          with build_locks(paths['build'], exclusive=True):
+              refresh(json.loads(manifest.read_text()), manifest)
           PYTHON
       - name: Run unit tests with retained inputs
         run: |
           set -euo pipefail
+          ulimit -c 0
           mkdir -p "$UNIT_OUTPUT"
           cd "$WORKTREE"
           ./modelos test unit --output "$UNIT_OUTPUT" 2>&1 | tee "$UNIT_OUTPUT/unit.log"
+      - name: Remove the unit checkout
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -d "$WORKTREE" ]; then
+            mkdir -p "$UNIT_OUTPUT"
+            git -C "$WORKTREE" ls-files --others -z | tar --sparse -C "$WORKTREE" --null -T - -cf "$UNIT_OUTPUT/checkout-outputs.tar"
+            git -C /workspaces/repository worktree unlock "$WORKTREE" || true
+            git -C /workspaces/repository worktree remove --force "$WORKTREE"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: unit-results
           path: ${{ env.UNIT_OUTPUT }}
-      - name: Remove the unit checkout
-        if: always()
-        run: |
-          if [ -d "$WORKTREE" ]; then
-            git -C /workspaces/repository worktree unlock "$WORKTREE"
-            git -C /workspaces/repository worktree remove "$WORKTREE"
-          fi
