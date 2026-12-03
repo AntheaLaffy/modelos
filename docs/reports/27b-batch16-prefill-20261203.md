@@ -191,3 +191,23 @@ FP8 workspace reset、采样 semaphore reset 和 MTP hidden/state 保存
 一致复用已留存的当前 metadata fixture 和原始模块后，聚焦测试全部通过。
 设备数字交下一既定 CI 批次回填，不改 benchmark 或 kernel。原始日志位于
 `/workspaces/.agent-state/coordinator/pod-agents/t-0652-27b-b16-decode/evidence/`。
+
+## Real RQ trace follow-up
+
+The existing hourly RQ4 27B AgentX/W2 job now selects the existing `--trace`
+builder feature through its generated scene. No fixed-shape B16 or short-request
+window is added. `ROLE_ROUND_PROFILE.batch` records the batch that actually ran;
+B16 decode means `batch=0000000000000010` with all sixteen linked
+`TRACE_REQUEST` rows carrying `prefill=0`; mixed batches retain their per-row
+phase rather than being labelled pure B16 decode. If that membership does not occur in the real traffic, the receipt
+has no new B16 observation. The historical 36.805856 ms remains tied to checks
+54/55; this wiring supplies no new device number or attribution for it.
+
+The profile and each request row share `(instance, step)`, retaining the actual
+Step ID across prefix COPY publication. The row includes session/request/handle,
+input position and posted row count; its session/request joins the existing
+admission and flush records. Actual runtime `cargo_features` and requested
+`build_options` are retained in the suite job receipt; the original `inputs.json` and `done.json`,
+guest serial stream and per-window client logs remain in its `raw_data` directory.
+Trace values are hexadecimal and intervals overlap. No historical scene was
+rerun and no device was started for this change.

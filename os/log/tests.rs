@@ -112,11 +112,10 @@ object=0000000000000005 kind=0000000000000001 tier=0000000000000001 \
 address=0000000100000000 bytes=0000000000200000 version=0000000000000003\n\
 TRACE_COMMIT before=0000000000000010 after=0000000000000012\n"
     );
-    // The round profile, wider than TRACE_WINDOW, fits whole.
     let mut line = [0u8; trace::LINE];
-    let names: [&[u8]; 9] = [
+    let names: [&[u8]; 11] = [
         b"",
-        b" tokens=",
+        b" step=", b" batch=", b" tokens=",
         b" wall_ns=",
         b" pass_ns=",
         b" fill_ns=",
@@ -126,7 +125,7 @@ TRACE_COMMIT before=0000000000000010 after=0000000000000012\n"
         b" wait_ns=",
     ];
     let at = fields(&mut line, b"ROLE_ROUND_PROFILE instance=", &names.map(|name| (name, u64::MAX)));
-    assert_eq!(at, 245);
+    assert_eq!(at, 290);
     assert!(line[..at].ends_with(b" wait_ns=ffffffffffffffff\n"));
     empty();
 }

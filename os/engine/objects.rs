@@ -350,6 +350,7 @@ pub struct Accounting {
 }
 #[derive(Clone, Copy)]
 struct Flight {
+    step: u64,
     posted_at: u64,
     phase: Phase,
     first: usize,
@@ -1539,7 +1540,7 @@ impl<'a> Instance<'a> {
         }
         self.output[..count].fill(u32::MAX);
         self.flight = Some(Flight {
-            phase, first, count, posted_at: now,
+            phase, first, count, step: self.engine.serial, posted_at: now,
             complete: false, publish_cursor: 0, publish_ticket: None, answered: false,
         });
         self.prepare_step()?;
@@ -1781,6 +1782,15 @@ impl<'a> Instance<'a> {
         let mut emitted = 0;
         for (j, w) in self.batch[..n].iter().enumerate() {
             let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
+            if crate::log::trace::ON && !cancelled_only {
+                crate::log::trace::positions(b"TRACE_REQUEST instance=", &[
+                    (b"", self.instance), (b" step=", flight.step),
+                    (b" session=", r.admission.session), (b" request=", u64::from(w.request)),
+                    (b" handle=", u64::from(w.handle.slot)), (b" position=", u64::from(w.position)),
+                    (b" rows=", u64::from(self.engine.posted_rows()[j].count)),
+                    (b" prefill=", u64::from(phase == Phase::Prefill && w.position < w.count)),
+                ]);
+            }
             if r.state == RequestState::Cancelling {
                 r.state = RequestState::Cancelled;
                 events[emitted] = Some(Event {
@@ -1834,6 +1844,8 @@ impl<'a> Instance<'a> {
                     b"ROLE_ROUND_PROFILE instance=",
                     &[
                         (b"", self.instance),
+                        (b" step=", flight.step),
+                        (b" batch=", n as u64),
                         (b" tokens=", emitted as u64),
                         (b" wall_ns=", elapsed_ns),
                         (b" pass_ns=", now),

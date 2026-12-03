@@ -44,13 +44,9 @@ CI 的 `/configuration/build/runtime/cargo_features` 为 `[]`。`os/log/trace.rs
 
 其中前次已定位的依赖仍在：activation 的 `Resident::poll` → `Gpu::service_prefix` → `Store::poll/advance`；`Instance::poll_prefix_publications` 等待 SAVE 的 COPY 和映射退休，Flight 保留时后续 post 不启动。05:00 日志有 `ROLE_PREFIX saved` 和 `save_cancelled`，包含字节数和在相邻准入/flush 之间的行序，但没有时间戳；request 字段在这些请求中均为 1，没有 session 或 ticket，不能凭它算 COPY 时间或跨请求归属。
 
-下一整点统一 CI 的短请求诊断请求已登记在 Workspace 的 `test-requests.md`，保持原场景、输入、重复数、内存和绑核：
+Quote 660 后，后续只接既定真实 RQ 批次，不再安排短请求诊断或历史重测。旧 05:00 CI 的 `cargo_features=[]`，历史 `a885b9082` 的 guest 日志也没有 `ROLE_ROUND_PROFILE`；两者均没有本文所缺的逐轮分段。新记录不能补出历史到当前的逐段差值，原数字、原日志和 null 字段保留。
 
-1. 使用现有 `tools/build.py --trace` 接线，保留 receipt 的 `cargo_features` 条件及全部 guest 原始日志，获取每个 round 的 `wall_ns/pass_ns/kernel_ns/fill_ns/copy_ns/cpu_ns/wait_ns`；同时保留已有 admission 和 flush 行。`eval/ci/device-bench.sh` 通过 `bench run` 重新调用 builder，`eval/bench/bench.py::build_command` 转发的是 scene 的 `build_options`；诊断批次应让实际生成的 builder 命令收到 `--trace`，只提前手工构建 trace 后照常运行默认场景会重新选择空 feature。trace 会输出其他诊断，记录该构建条件，不把它和默认构建混写。
-2. 如要继续分开提交前区间，需要 guest 单调时钟下的关联边界：session、Handle、instance、Step/前缀 ticket；prefix SAVE 接受、COPY fence、映射退休、取消完成；实际 post 前后（分别覆盖准备/绑定/上传），以及完成观察。只在这些边界累计并输出，避免逐次 poll 的串口输出进入被测区间。
-3. `pass_ns-wall_ns` 还原的是 owner pass 采样点，可能早于同一 pass 的准入，不能当作真实 post 调用时刻。GPU Program 的起点在 `Sequence::start_timing`，初始描述符/元数据上传在首次 compute 的时间戳之前；独立 prefix SAVE 也不在此区间。上述新增边界用于区分这些工作，不能用 `copy_ns=0` 排除它们。
-
-本次没有根据缺失的分段改动执行代码，没有重新测量历史记录。尚缺的是历史到当前的逐段差值，以及由诊断明确支持的下一处重复工作；已把具体缺字段和所需输出交给下一批，而不是再次安排默认构建。
+真实 RQ4 的既有 Flash/27B 作业由 suite 在生成场景时传 `build_options=["--trace"]`，builder 仍是同一个。实际 feature 读取 job 的 `inputs.json` 的 build/runtime，并抄入 `suite.json`，不从请求开关推断已生效。`ROLE_ROUND_PROFILE` 增加真实 Step 和 batch，同一 trace 的 `TRACE_REQUEST` 行按 `(instance, step)` 记录各行 session/request/handle/position/rows/prefill，关联原 admission/flush；原始串口与窗口请求记录留在同一 job 目录。这里没有新增短请求窗口，也没有另起采集链。接线细节见 [Flash 报告](flash-prefill-cpu-20261203.md#device-follow-up)。
 
 ## 验证
 

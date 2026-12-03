@@ -15,8 +15,8 @@ use crate::memory::Object;
 pub const ON: bool = cfg!(feature = "trace");
 
 /// Room for the widest line including its newline: `ROLE_ROUND_PROFILE`
-/// with nine sixteen-digit fields is 245 bytes.
-pub const LINE: usize = 256;
+/// with eleven sixteen-digit fields is 290 bytes.
+pub const LINE: usize = 320;
 
 /// One positions line: `label`, then each ` name=` and its value in hex.
 pub fn positions(label: &[u8], values: &[(&[u8], u64)]) {

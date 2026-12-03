@@ -28,7 +28,9 @@ post-poll deadlines, Step timing and channel occupancy.
 Missing or overflowed owners forbid dispatch. Counters report accepted
 submissions; a refusal returns its error without a guessed-shape retry.
 Fenced publications remain available even if a later post refuses.
-Each Instance's Flight retains its own Step start time. Completion records
+Each Instance's Flight retains its original Step ID and start time. Trace profile
+and request rows join on `(instance, step)`, even when prefix publications use
+later serials. Completion records
 post-to-answer time once, even when snapshot copies keep the Flight alive;
 registry insertion cannot move that timing to another Instance.
 While a Step runs, its accepted Work retains the exact useful row counts.

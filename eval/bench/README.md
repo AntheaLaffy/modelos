@@ -51,6 +51,10 @@ prior hourly summaries also supply baseline references and RQ1/RQ4 source jobs.
 Each job is dry-run before submission. Budget termination is recorded separately
 from completion. `results/bench/` summaries name the RQ portion, source commit,
 runner, job paths and reused receipts; the original jobs and logs stay on disk.
+The hourly RQ4 native Flash/27B jobs select the existing `--trace` builder option.
+Each suite job copies actual `cargo_features` from its frozen `inputs.json`
+build/runtime and retains requested `build_options` beside the raw job directory.
+Missing inputs remain null; trace does not add a scene or alter request lengths.
 Use the next scheduled hour to verify a change; do not dispatch another device run.
 
 RQ4's frozen AgentX sample20 corpora and sample manifests are regular files in

@@ -207,6 +207,8 @@ def prepare(item, out, real_traffic=False):
                 timeout_ms=cfg['request_timeout_ms'], closed_clients=True))
     if names[0].startswith("agentx-") and "modelos" in names[0] and not item.get('sessions'):
         model = "27b" if "27b" in names[0] else "flash"
+        if real_traffic:
+            cfg.setdefault("build_options", []).append("--trace")
         if model == "27b" and not real_traffic:
             floor = scene("qwen38-27b-nvfp4-modelos")
             for key in ("corpus", "reference_corpus", "long_corpus", "closed_shapes", "python", "client_environment", "reference_engine"):
@@ -492,8 +494,11 @@ def run_job(item, cfg, out, deadline, build):
             if setup.exists():
                 row['raw_data'].append(str(setup))
             index.write(json.dumps(row)+'\n')
-    files = [str(job)] if job.exists() else []
-    return dict(points=item["names"], job=str(job), censored=termed, exitcode=child.exitcode,
+    files = [str(path) for path in (job, out/(job.name+".log")) if path.exists()]
+    receipt = job / "inputs.json"
+    runtime = json.loads(receipt.read_text()).get("build", {}).get("runtime", {}) if receipt.is_file() else {}
+    return dict(build_options=cfg.get("build_options", []), cargo_features=runtime.get("cargo_features"),
+                points=item["names"], job=str(job), censored=termed, exitcode=child.exitcode,
                 missing_outputs=outputs(cfg, job),
                 elapsed_s=round(time.monotonic()-start, 3), raw_data=files)
 

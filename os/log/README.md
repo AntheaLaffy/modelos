@@ -7,6 +7,13 @@ advances one ready UART batch, including between requests. Request retirement
 does not wait for the port. Direct output and a full deferred ring still flush
 preceding bytes in order. Overflow drops whole lines and retains its count.
 
+The existing Cargo `trace` feature enables per-round `ROLE_ROUND_PROFILE`
+and per-row `TRACE_REQUEST` records through this same ring and UART. Both carry
+`instance`/`step`; request rows carry the admitted session/request and actual
+position/row count. Fields are hexadecimal. The widest profile is 290 bytes
+including newline, within the 320-byte formatter buffer. Trace flush timing is
+part of that diagnostic build condition; the feature remains off by default.
+
 Dependencies are core atomics and the actual UART port. No clock, allocator,
 model policy or second output implementation lives here. The boot envelope
 re-exports these same functions for its existing callers. Retain single-writer

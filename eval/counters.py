@@ -23,30 +23,6 @@ FIELDS = ('steps', 'step_elapsed_ns', 'metadata_ns', 'compose_ns', 'emit_ns',
           'parks', 'wakes', 'park_ns', 'wake_ns', 'park_bytes', 'wake_bytes', 'park_submit_ns', 'park_copy_ns', 'park_map_ns', 'park_fence_ns', 'park_ready_ns', 'wake_submit_ns', 'wake_copy_ns', 'wake_map_ns', 'wake_fence_ns', 'wake_ready_ns',
           'routed_expert_rows_total', 'cpu_expert_rows_total')
 
-ROUND = ('tokens', 'wall_ns', 'fill_ns', 'copy_ns', 'kernel_ns', 'cpu_ns', 'wait_ns')
-
-
-def round_profiles(log):
-    """Per-round rows and their sums from the serial log's ROLE_ROUND_PROFILE lines.
-
-    Every model prints one line a round. Kernel, copy and CPU time are what the
-    devices reported for the round's Programs, Moves and CPU Ops, fill is the
-    disk read time of the round, wait is time CPU Ops held for a producer flag.
-    Fields overlap wall_ns and each other; they are not an additive partition.
-    """
-    rows = []
-    for line in log.splitlines():
-        at = line.find('ROLE_ROUND_PROFILE ')
-        if at < 0:
-            continue
-        fields = dict(part.split('=', 1) for part in line[at:].split()[1:] if '=' in part)
-        try:
-            rows.append({name: int(fields[name]) for name in ('instance',) + ROUND})
-        except (KeyError, ValueError):
-            continue
-    return dict(rounds=rows, totals={name: sum(r[name] for r in rows) for name in ROUND})
-
-
 def decode(stats):
     """Read the actual wire version; never invent an additive time partition."""
     raw = stats.get('engine_profile', [])
