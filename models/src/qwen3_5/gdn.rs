@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! SGLang fused decode convolution, packed recurrence and gated RMSNorm ABI.
 //! No GPU arithmetic: these arguments select unchanged captured entries.
-use modelos_core::gpu::program::Step;
-use modelos_core::gpu::{program::Recipe, Error, Result};
+use modelos_core::gpu::{program::{Recipe, Step}, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 
 /// Compile-time dimensions of the selected original Triton entries. They are
@@ -25,28 +24,6 @@ pub struct Specialization {
     pub epsilon_bits: u32,
 }
 
-/// All views borrow the original owner mappings. Callers retain their leases
-/// through the enclosing Step and publish state only at its completion fence.
-pub struct Buffers<'a> {
-    pub projected_qkvz: MappedRange<'a>,
-    pub projected_ba: MappedRange<'a>,
-    pub conv_state: MappedRange<'a>,
-    pub initial_state: MappedRange<'a>,
-    pub final_state: MappedRange<'a>,
-    pub state_indices: MappedRange<'a>,
-    pub conv_weight: MappedRange<'a>,
-    pub a_log: MappedRange<'a>,
-    pub dt_bias: MappedRange<'a>,
-    pub norm_weight: MappedRange<'a>,
-    pub qkv: MappedRange<'a>,
-    pub z: MappedRange<'a>,
-    pub b: MappedRange<'a>,
-    pub a: MappedRange<'a>,
-    pub value: MappedRange<'a>,
-    pub normalized: MappedRange<'a>,
-    pub rstd: MappedRange<'a>,
-}
-use super::{Invocation, Op};
 /// Borrowed operands of the original SGLang convolution alone. Separating
 /// this entry lets verification retain each temporal prefix before recurrence.
 #[derive(Clone, Copy)]
@@ -61,63 +38,6 @@ pub struct ConvolutionBuffers<'a> {
     pub b: MappedRange<'a>,
     pub a: MappedRange<'a>,
 }
-impl Specialization {
-    pub fn convolution(&self, recipe: &Recipe<'_>, rows: u32, b: ConvolutionBuffers<'_>) -> Result<Invocation<96, Op>> {
-        let s = self;
-        let channels = 2 * s.key_heads * s.key_dim + s.value_heads * s.value_dim;
-        let operands = [b.qkv, b.z, b.b, b.a, b.projected_qkvz, b.projected_ba, b.state, b.weight, b.indices];
-        super::gate::frame(recipe, b"gdn_convolution", Op::Convolution, &[], &operands, ([rows, channels.div_ceil(s.conv_tile), 1], [s.conv_threads, 1, 1], 0))
-    }
-    /// Compose one row per admitted Request. The enclosing model owns slot
-    /// selection and checks the contents of state_indices before publication.
-    /// State can be in place or have distinct input/output Version banks.
-    /// QKV and B scratch may be reused by the LAST norm, as in SGLang.
-    pub fn decode(
-        &self,
-        recipe: &Recipe<'_>,
-        rows: u32,
-        b: &Buffers<'_>,
-        mut emit: impl FnMut(Invocation<96, Op>) -> Result<()>,
-    ) -> Result<()> {
-        let s = self;
-        let heads = rows * s.value_heads;
-        let conv = s.convolution(
-            recipe,
-            rows,
-            ConvolutionBuffers {
-                projected_qkvz: b.projected_qkvz,
-                projected_ba: b.projected_ba,
-                state: b.conv_state,
-                weight: b.conv_weight,
-                indices: b.state_indices,
-                qkv: b.qkv,
-                z: b.z,
-                b: b.b,
-                a: b.a,
-            },
-        )?;
-        let recurrent = super::gate::frame(
-            recipe,
-            b"gdn_recurrence",
-            Op::Recurrence,
-            &[s.scale_bits.into()],
-            &[b.qkv, b.a, b.b, b.a_log, b.dt_bias, b.value, b.initial_state, b.final_state, b.state_indices],
-            ([s.value_dim.div_ceil(s.recurrent_value_tile), heads, 1], [s.recurrent_threads, 1, 1], s.recurrent_shared),
-        )?;
-        let norm = super::gate::frame(
-            recipe,
-            b"gdn_norm",
-            Op::GatedNorm,
-            &[s.value_dim.into(), heads.into(), s.epsilon_bits.into()],
-            &[b.value, b.normalized, b.norm_weight, b.z, b.rstd],
-            ([heads, 1, 1], [s.norm_threads, 1, 1], 0),
-        )?;
-        emit(conv)?;
-        emit(recurrent)?;
-        emit(norm)
-    }
-}
-
 /// Parameter element types of the original vLLM fused GDN MTP entry.
 #[derive(Clone, Copy)]
 pub enum MtpBias {
@@ -134,17 +54,10 @@ impl MtpBias {
             _ => Err(Error::Unsupported),
         }
     }
-    fn code(self) -> u32 {
-        match self {
-            Self::Float32 => 0,
-            Self::Bfloat16 => 1,
-            Self::Float16 => 2,
-        }
-    }
 }
 /// The witnessed float-state, HV/H=3, SiLU original entry. Head dimensions
 /// are128; the installed original caller supports at most8 temporal columns.
-/// This constructs host arguments only, not a speculative execution owner.
+/// The Image producer reads this geometry when publishing verification stages.
 pub struct Mtp {
     pub key_heads: u32,
     pub value_heads: u32,
@@ -153,14 +66,6 @@ pub struct Mtp {
     pub norm_bfloat16: bool,
     pub scale_bits: u32,
     pub epsilon_bits: u32,
-}
-#[derive(Clone, Copy)]
-pub struct MtpStrides {
-    pub mixed_row: u64,
-    pub a_row: u64,
-    pub b_row: u64,
-    pub gate_row: u64,
-    pub state_slot: u64,
 }
 pub struct MtpBuffers<'a> {
     pub mixed_qkv: MappedRange<'a>,
@@ -176,33 +81,6 @@ pub struct MtpBuffers<'a> {
     pub norm_weight: MappedRange<'a>,
     pub output: MappedRange<'a>,
 }
-impl Mtp {
-    /// The owner stages monotone query offsets, valid positive state slots
-    /// and an accepted count in1..=state_columns for each nonempty sequence.
-    /// Original slot0 is invalid. Every temporal state and operand stays
-    /// retained through the Step fence; rejected suffixes are not published.
-    pub fn build(&self, recipe: &Recipe<'_>, requests: u32, s: MtpStrides, b: MtpBuffers<'_>) -> Result<Invocation<192, Op>> {
-        let args = [
-            self.key_heads.into(),
-            self.value_heads.into(),
-            self.state_columns.into(),
-            self.bias.code().into(),
-            self.norm_bfloat16.into(),
-            self.scale_bits.into(),
-            self.epsilon_bits.into(),
-            s.mixed_row as i64,
-            s.a_row as i64,
-            s.b_row as i64,
-            s.gate_row as i64,
-            s.state_slot as i64,
-        ];
-        let operands = [
-            b.mixed_qkv, b.a, b.b, b.a_log, b.dt_bias, b.state_indices, b.cu_seqlens, b.accepted, b.state, b.gate, b.norm_weight, b.output,
-        ];
-        super::gate::frame(recipe, b"gdn_mtp", Op::Recurrence, &args, &operands, ([requests, self.value_heads, 1], [256, 1, 1], 0))
-    }
-}
-
 /// Original SG convolution plus original fused MTP GDN recurrence. The SG
 /// convolution runs serially for each Request's candidate tokens; each compact
 /// history is saved by an ordered copy. This retains the original SG layout

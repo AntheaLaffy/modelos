@@ -4,7 +4,7 @@ use modelos_core::gpu::program::Step;
 use modelos_core::gpu::{Cubin, Error};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::program::Recipe;
-use modelos_models::qwen3_5::{gdn::{Buffers, Specialization}, Invocation, Op};
+use modelos_models::qwen3_5::{gdn::Specialization, Op};
 #[allow(dead_code)]
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
@@ -70,27 +70,6 @@ fn fixture() -> Fixture {
         launches,
     }
 }
-fn buffers<'a>(v: &[MappedRange<'a>]) -> Buffers<'a> {
-    Buffers {
-        projected_qkvz: v[0],
-        projected_ba: v[1],
-        conv_state: v[2],
-        initial_state: v[3],
-        final_state: v[4],
-        state_indices: v[5],
-        conv_weight: v[6],
-        a_log: v[7],
-        dt_bias: v[8],
-        norm_weight: v[9],
-        qkv: v[10],
-        z: v[11],
-        b: v[12],
-        a: v[13],
-        value: v[14],
-        normalized: v[15],
-        rstd: v[16],
-    }
-}
 #[path = "support/capture_views.rs"]
 mod views;
 use views::{capture_views, captured_maps};
@@ -101,79 +80,71 @@ fn original_operand_views_reconstruct_all_three_parameter_banks() {
     let mut owner = support::Owner::new();
     let maps = captured_maps(&mut owner, &f.views);
     let views = capture_views(&maps, &f.views);
-    let mut calls = Vec::new();
-    f.spec
-        .decode(&Recipe::parse(&bytes).unwrap(), f.rows, &buffers(&views), |call| {
-            calls.push(call);
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(
-        calls.iter().map(|c| c.op).collect::<Vec<_>>(),
-        [Op::Convolution, Op::Recurrence, Op::GatedNorm]
-    );
-    for (c, (grid, block, shared, parameters)) in calls.iter().zip(&f.launches) {
-        assert_eq!((&c.grid, &c.block, c.shared), (grid, block, *shared));
-        assert_eq!(c.parameters(), parameters);
+    let r = Recipe::parse(&bytes).unwrap();
+    let scale = [i64::from(f.spec.scale_bits)];
+    let norm = [f.spec.value_dim.into(), (f.rows * f.spec.value_heads).into(), f.spec.epsilon_bits.into()];
+    for ((entry, args, slots), (grid, block, shared, parameters)) in [
+        (&b"gdn_convolution"[..], &[][..], & [10, 11, 12, 13, 0, 1, 2, 6, 5][..]),
+        (b"gdn_recurrence", &scale, &[10, 13, 12, 7, 8, 14, 3, 4, 5]),
+        (b"gdn_norm", &norm, &[14, 15, 9, 11, 16]),
+    ].into_iter().zip(&f.launches) {
+        let args: Vec<_> = grid.iter().chain(block).chain([shared]).map(|v| i64::from(*v)).chain(args.iter().copied()).collect();
+        let addresses: Vec<_> = slots.iter().map(|i| views[*i].address()).collect();
+        let call = r.launch_frame::<96>(r.entry(entry).unwrap(), &args, &addresses).unwrap();
+        assert_eq!((&call.grid, &call.block, call.shared), (grid, block, *shared));
+        assert_eq!(&call.parameters[..call.bytes], parameters);
     }
 }
 #[test]
-fn relocated_b16_uses_separate_version_banks_and_dynamic_row_grids() {
+fn relocated_b16_uses_the_serving_recipe_and_in_place_state() {
     let f = fixture();
-    let bytes = recipe::matrix();
+    let (page, directory, data) = hybrid_input::input();
+    let header = modelos_core::image::NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+    let schema = modelos_models::qwen3_5::image::Schema::parse(&data, header.bind(&directory).unwrap()).unwrap();
+    let r = schema.recipe().unwrap();
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 256 << 20);
-    let mut at = 0u64;
-    let views: Vec<_> = f
-        .views
-        .iter()
-        .enumerate()
-        .map(|(i, &(_, n))| {
-            // State and weights keep their source dimensions; row buffers grow.
-            let bytes = if [0, 1, 5, 10, 11, 12, 13, 14, 15, 16].contains(&i) {
-                n / f.rows as u64 * 16
-            } else {
-                n
-            };
-            let v = MappedRange::new(&map, at, bytes);
-            at = (at + bytes + 4095) & !4095;
-            v
-        })
-        .collect();
-    let mut calls: Vec<Invocation<96, Op>> = Vec::new();
-    f.spec
-        .decode(&Recipe::parse(&bytes).unwrap(), 16, &buffers(&views), |c| {
-            calls.push(c);
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(calls[0].grid[0], 16);
-    assert_eq!(calls[1].grid[1], 16 * f.spec.value_heads);
-    assert_eq!(calls[2].grid[0], 16 * f.spec.value_heads);
-    let p = calls[1].parameters();
+    let mut at = 0;
+    let views: Vec<_> = f.views.iter().enumerate().map(|(i, &(_, bytes))| {
+        let bytes = if [0, 1, 5, 10, 11, 12, 13, 14, 15, 16].contains(&i) { bytes / u64::from(f.rows) * 16 } else { bytes };
+        let v = MappedRange::new(&map, at, bytes);
+        at = (at + bytes + 4095) & !4095;
+        v
+    }).collect();
+    let names: &[&[u8]] = &[b"Packed", b"GateBa", b"conv_state", b"recurrent_state", b"", b"gdn_indices", b"conv_weight", b"a_log", b"dt_bias", b"gdn_norm", b"Qkv", b"Z", b"B", b"A", b"Value", b"Normalized", b"Rstd"];
+    let input = |name: &[u8]| Ok(names.iter().position(|n| *n == name).map_or(0, |i| views[i].address() as i64));
+    let stage = [b"gated_delta".as_slice(), &16u32.to_le_bytes()].concat();
+    let operands = [0, views[0].address(), views[1].address(), views[10].address(), views[14].address(), views[15].address(), 0, 0, views[5].address()];
+    let mut calls = Vec::new();
+    r.stage(&stage, 0, input, &operands, &mut |c| {
+        if let Step::Kernel { role, parameters, grid, .. } = c {
+            let op = u32::from_le_bytes(role[4..8].try_into().unwrap());
+            if [Op::Convolution as u32, Op::Recurrence as u32, Op::GatedNorm as u32].contains(&op) {
+                calls.push((op, grid, parameters.to_vec()));
+            }
+        }
+        Ok(())
+    }).unwrap();
+    assert_eq!(calls.iter().map(|c| c.0).collect::<Vec<_>>(), [Op::Convolution as u32, Op::Recurrence as u32, Op::GatedNorm as u32]);
+    assert_eq!(calls[0].1[0], 16);
+    assert_eq!(calls[1].1[1], 16 * f.spec.value_heads);
+    assert_eq!(calls[2].1[0], 16 * f.spec.value_heads);
+    let p = &calls[1].2;
     let pointer = |at| u64::from_le_bytes(p[at..at + 8].try_into().unwrap());
     assert_eq!(pointer(48), views[3].address());
-    assert_eq!(pointer(56), views[4].address());
-    assert_ne!(pointer(48), pointer(56));
+    assert_eq!(pointer(56), views[3].address());
     assert_eq!(&p[80..96], &[0; 16]);
-}
-#[test]
-fn refusal_from_the_common_recorder_is_propagated() {
-    let f = fixture();
-    let bytes = recipe::matrix();
-    let mut owner = support::Owner::new();
-    let maps = captured_maps(&mut owner, &f.views);
-    let views = capture_views(&maps, &f.views);
+    assert_eq!(pointer(0), views[10].address());
+    assert_eq!(pointer(40), views[14].address());
+    assert_eq!(u64::from_le_bytes(calls[2].2[8..16].try_into().unwrap()), views[15].address());
     let mut calls = 0;
-    assert_eq!(
-        f.spec.decode(&Recipe::parse(&bytes).unwrap(), f.rows, &buffers(&views), |_| {
-            calls += 1;
-            Err(Error::Busy)
-        }),
+    assert_eq!(r.stage(&stage, 0, input, &operands, &mut |_| {
+        calls += 1;
         Err(Error::Busy)
-    );
+    }), Err(Error::Busy));
     assert_eq!(calls, 1);
 }
+
 #[test]
 #[ignore = "original cubins: set MODELOS_GDN_CAPTURE and run with --include-ignored"]
 fn original_elf_admits_the_recorded_abi_boundaries() {
@@ -205,7 +176,6 @@ fn original_elf_admits_the_recorded_abi_boundaries() {
 #[test]
 #[ignore = "set MODELOS_GDN_MTP_BINDINGS to original production MTP source"]
 fn original_mtp_verification_uses_fresh_parameters_and_owned_temporal_state() {
-    use modelos_models::qwen3_5::gdn::{Mtp, MtpBias, MtpBuffers, MtpStrides};
     let data =
         std::fs::read(std::env::var_os("MODELOS_GDN_MTP_BINDINGS").expect("original MTP GDN bank"))
             .unwrap();
@@ -227,39 +197,12 @@ fn original_mtp_verification_uses_fresh_parameters_and_owned_temporal_state() {
     let mut owner = support::Owner::new();
     let maps = captured_maps(&mut owner, &objects);
     let v = capture_views(&maps, &objects);
-    let spec = Mtp {
-        key_heads: w[2],
-        value_heads: w[3],
-        state_columns: w[4],
-        bias: MtpBias::from_word(w[6]).unwrap(),
-        norm_bfloat16: w[7] != 0,
-        scale_bits: w[8],
-        epsilon_bits: w[9],
-    };
-    let strides = MtpStrides {
-        mixed_row: s[0],
-        a_row: s[1],
-        b_row: s[2],
-        gate_row: s[3],
-        state_slot: s[4],
-    };
-    let buffers = |state| MtpBuffers {
-        mixed_qkv: v[0],
-        a: v[1],
-        b: v[2],
-        a_log: v[3],
-        dt_bias: v[4],
-        state_indices: v[5],
-        cu_seqlens: v[6],
-        accepted: v[7],
-        state,
-        gate: v[9],
-        norm_weight: v[10],
-        output: v[11],
-    };
     let bytes = recipe::matrix();
     let recipe = Recipe::parse(&bytes).unwrap();
-    let call = spec.build(&recipe, w[0], strides, buffers(v[8])).unwrap();
+    let args: Vec<i64> = [w[0], w[3], 1, 256, 1, 1, 0, w[2], w[3], w[4], w[6], w[7], w[8], w[9]]
+        .into_iter().map(i64::from).chain(s.iter().map(|v| *v as i64)).collect();
+    let addresses: Vec<_> = v.iter().map(|v| v.address()).collect();
+    let call = recipe.launch_frame::<192>(recipe.entry(b"gdn_mtp").unwrap(), &args, &addresses).unwrap();
     let mut word = || {
         let v = u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
         at += 4;
@@ -270,7 +213,7 @@ fn original_mtp_verification_uses_fresh_parameters_and_owned_temporal_state() {
     let shared = word();
     let n = word() as usize;
     assert_eq!((call.grid, call.block, call.shared), (grid, block, shared));
-    assert_eq!(call.parameters(), &data[at..at + n]);
+    assert_eq!(&call.parameters[..call.bytes], &data[at..at + n]);
     assert_eq!(at + n, data.len());
     println!(
         "original MTP GDN parameter_bytes={n} differences=0; owned temporal state"

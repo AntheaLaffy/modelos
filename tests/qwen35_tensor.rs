@@ -2,7 +2,7 @@
 use modelos_core::gpu::program::Step;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::program::Recipe;
-use modelos_models::qwen3_5::{tensor::{embedding, silu}};
+use modelos_models::qwen3_5::{tensor::embedding};
 #[allow(dead_code)]
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
@@ -55,8 +55,10 @@ fn original_embedding_and_silu_match_all_live_fields_and_launches() {
         let maps = views::captured_maps(&mut owner, &objects);
         let v = views::capture_views(&maps, &objects);
         let (args, grid, block, shared) = if kind == 1 {
-            let c = silu(&Recipe::parse(&recipe::matrix()).unwrap(), w[0], w[1], v[0], v[1]).unwrap();
-            (c.parameters().to_vec(), c.grid, c.block, c.shared)
+            let bytes = recipe::matrix();
+            let r = Recipe::parse(&bytes).unwrap();
+            let c = r.launch_frame::<96>(r.entry(b"silu").unwrap(), &[w[0].into(), w[1].into()], &[v[0].address(), v[1].address()]).unwrap();
+            (c.parameters[..c.bytes].to_vec(), c.grid, c.block, c.shared)
         } else {
             launch(&w, [v[0], v[1], v[2]])
         };
@@ -87,7 +89,9 @@ fn sixteen_rows_charge_both_gate_halves_and_all_embedding_outputs() {
     let mut owner = support::Owner::new();
     let maps = views::captured_maps(&mut owner, &objects);
     let v = views::capture_views(&maps, &objects);
-    assert_eq!(silu(&Recipe::parse(&recipe::matrix()).unwrap(), 16, 17408, v[0], v[1]).unwrap().grid, [68, 1, 1]);
+    let bytes = recipe::matrix();
+    let r = Recipe::parse(&bytes).unwrap();
+    assert_eq!(r.launch_frame::<96>(r.entry(b"silu").unwrap(), &[16, 17408], &[v[0].address(), v[1].address()]).unwrap().grid, [68, 1, 1]);
     let (parameters, grid, _, _) = launch(&[16, 5120, 248320, 40], [v[2], v[3], v[4]]);
     assert_eq!(grid, [40, 1, 1]);
     assert_eq!(&parameters[440..444], &16u32.to_le_bytes());

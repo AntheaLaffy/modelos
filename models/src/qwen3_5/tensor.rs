@@ -1,19 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! Shared original PyTorch embedding and SGLang dense SiLU call factories.
+//! Original PyTorch index-select and Image-time MTP input geometry.
 use modelos_core::gpu::program::{Step, MAX_PARAMETERS};
-use super::{gate::record, Invocation, Op};
+use super::{gate::record, Op};
 use modelos_core::gpu::{program::Recipe, Result};
 use modelos_core::memory::state::transfer::MappedRange;
-pub fn silu(
-    recipe: &Recipe<'_>,
-    rows: u32,
-    columns: u32,
-    input: MappedRange<'_>,
-    output: MappedRange<'_>,
-) -> Result<Invocation<96, Op>> {
-    let l = recipe.launch_frame::<96>(recipe.entry(b"silu")?, &[rows.into(), columns.into()], &[input.address(), output.address()])?;
-    Ok(Invocation { op: Op::SiluMul, data: l.parameters, used: l.bytes, grid: l.grid, block: l.block, shared: l.shared })
-}
 /// Original indexSelectSmallIndex<int64,uint32,2,2,-2>. Its inner grid
 /// policy is supplied by the original source/Image, while row count is live.
 #[allow(clippy::too_many_arguments)]

@@ -3,7 +3,6 @@
 //! Staging is unpublished until LIST upload and the final native channel fence.
 
 mod flag;
-mod kernel;
 mod layout;
 mod recipe;
 mod relocation;
@@ -13,7 +12,6 @@ mod template;
 mod timing;
 
 pub use flag::CoherentFlag;
-pub use kernel::Invocation;
 pub use layout::StagingLayout;
 pub use recipe::{Launch, Recipe, Step, MAX_PARAMETERS};
 use relocation::{KernelSite, RelocationSite};

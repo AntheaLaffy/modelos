@@ -5,7 +5,6 @@
 pub mod gdn;
 
 mod program;
-pub use modelos_core::gpu::program::Invocation;
 pub use program::Op;
 pub mod binding;
 pub mod gate;

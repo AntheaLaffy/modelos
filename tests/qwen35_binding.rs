@@ -280,7 +280,7 @@ fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout()
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW and MODELOS_MTP_LINEARS to original production inputs"]
 fn image_mtp_recipes_reconstruct_all_original_projection_calls() {
-    use modelos_models::qwen3_5::{gate::Buffers, mtp::Weight};
+    use modelos_models::qwen3_5::mtp::Weight;
 
     fn word(p: &mut &[u8]) -> u32 {
         let v = u32::from_le_bytes(p[..4].try_into().unwrap());
@@ -325,30 +325,64 @@ fn image_mtp_recipes_reconstruct_all_original_projection_calls() {
                 t.shape[..2] == [columns as u64, inner as u64]
             })
             .unwrap();
-        let recipe = desc.projection(weight, rows).unwrap();
-        assert_eq!(recipe.splits, splits);
+        let projection = desc.projection(weight, rows).unwrap();
+        assert_eq!(projection.splits, splits);
+        let (weight_name, input_name, output_name): (&[u8], &[u8], &[u8]) = match weight {
+            Weight::Fc => (b"mtp.fc", b"MtpConcat", b"Residual"),
+            Weight::Qkv => (b"mtp.qkv", b"Hidden", b"Packed"),
+            Weight::Output => (b"mtp.output", b"Normalized", b"Hidden"),
+            Weight::GateUp => (b"mtp.gate_up", b"Hidden", b"GateUp"),
+            Weight::Down => (b"mtp.down", b"Activation", b"Hidden"),
+        };
+        let recipe = schema.recipe().unwrap();
+        let frames = |rows: u32| {
+            let entry: &[u8] = match (projection.mode, projection.variant) {
+                (0, _) => b"gemv128", (1 | 2, 0) => b"gemm", (1 | 2, _) => b"gemm_w32_k128",
+                (_, 0) => b"gemm_t128x64_k64", _ => b"gemm_t256x64_k32",
+            };
+            let args = if rows == 1 { [1, columns.into(), inner.into(), 32, 4] }
+                else { [rows.into(), columns.into(), inner.into(), splits.into(), if n == 5 {v[4].address() as i64} else {0}] };
+            let addresses = [v[0].address(), v[1].address(), v[2].address(), if n == 4 {v[3].address()} else {v[2].address()}];
+            let mut calls = vec![recipe.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(recipe.entry(entry).unwrap(), &args, &addresses[..if rows == 1 {3} else {4}]).unwrap()];
+            if n == 4 {
+                let args = [rows.into(), columns.into(), inner.into(), splits.into(), if projection.mode == 2 {16} else {projection.reduction_rows.into()}];
+                calls.push(recipe.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(recipe.entry(b"splitk").unwrap(), &args, &[v[3].address(), v[2].address()]).unwrap());
+            }
+            calls.into_iter().map(|l| (l.grid, l.block, l.shared, l.parameters[..l.bytes].to_vec())).collect::<Vec<_>>()
+        };
+        // Captures have 4/125 live rows; serving uses the existing 16/128 shape classes.
+        let shape = [1u32, 16, 128, 2048].into_iter().find(|n| *n >= rows).unwrap();
+        let stage = [b"draft".as_slice(), &shape.to_le_bytes()].concat();
+        let input = |name: &[u8]| Ok(if name == weight_name { v[1].address() as i64 }
+            else if name == input_name { v[0].address() as i64 }
+            else if name == output_name { v[2].address() as i64 }
+            else { (match name {
+                b"MtpWorkspace" => if n > 3 {v[3].address()} else {0},
+                b"Semaphores" => if n == 5 {v[4].address()} else {0},
+                b"semaphore_bytes" => if n == 5 {v[4].bytes()} else {0},
+                b"tokens" | b"requests" => rows.into(), b"cores" | b"blocks" | b"kv_slots" => 1,
+                b"Zeros" => zeros.address(), b"zero_bytes" => zeros.bytes(), _ => 0,
+            }) as i64 });
         let mut calls = Vec::new();
-        recipe
-            .emit(
-                rows,
-                &schema.recipe().unwrap(),
-                Buffers {
-                    input: v[0],
-                    weight: v[1],
-                    output: v[2],
-                },
-                if n > 3 { v[3] } else { zeros },
-                if n == 5 { v[4] } else { zeros },
-                zeros,
-                &mut |c| {
-                    if let Step::Kernel { parameters, grid, block, shared, .. } = c {
-                        calls.push((grid, block, shared, parameters.to_vec()));
-                    }
-                    Ok(())
-                },
-            )
-            .unwrap();
-        for (grid, block, shared, args) in calls {
+        let mut selected = false;
+        recipe.stage(&stage, 0, input, &[0; 3], &mut |c| {
+            if let Step::Kernel { role, parameters, grid, block, shared } = c {
+                let program = u32::from_le_bytes(role[..4].try_into().unwrap());
+                let op = u32::from_le_bytes(role[4..8].try_into().unwrap());
+                let reduction = op == modelos_models::qwen3_5::Op::GateReduction as u32;
+                let bound_weight = match parameters.len() {
+                    152 => parameters.get(..8), 360 => parameters.get(288..296), 440 => parameters.get(352..360), _ => None,
+                };
+                selected = if reduction {selected && program == projection.reduction}
+                    else {program == projection.program && bound_weight == Some(v[1].address().to_le_bytes().as_slice())};
+                if selected {
+                    calls.push((grid, block, shared, parameters.to_vec()));
+                }
+            }
+            Ok(())
+        }).unwrap();
+        assert_eq!(calls, frames(shape), "published draft {shape} weight {weight:?}");
+        for (grid, block, shared, args) in frames(rows) {
             let expected_grid = core::array::from_fn(|_| word(&mut p));
             let expected_block = core::array::from_fn(|_| word(&mut p));
             let expected_shared = word(&mut p);

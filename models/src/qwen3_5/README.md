@@ -6,8 +6,8 @@ lowers the specialization and exact matrix templates when the Image is
 published. At runtime the OS composer walks `modelos.arch`; `Wave` supplies
 graph-resolved operands, retained weight addresses and round facts to `Recipe::stage`. Variable-length GDN
 verification visits the same data stages for every Request and candidate,
-restoring all prior selections before replacing histories. Leaf frame
-serializers also use `Recipe::launch_frame` through `gate::frame`.
+restoring all prior selections before replacing histories. Original parameter
+banks are compared through the public `Recipe::launch_frame` evaluator.
 
 Each wave binds its dynamic COPY operands once: fresh state clears, convolution
 history ports, saved target hidden rows and prompt head gathers. Recording
@@ -20,20 +20,19 @@ The Image's records (`Schema`, `specialization::Table`,
 and record bounds; their fields are not cross-checked against each other or
 against the model facts, and operand sizes are not re-checked at build time.
 
-`gdn::Specialization` describes the original SGLang entries selected for the
-Image. Its decode tail takes owner-retained mappings for the projections,
-state, slot indices, weights and scratch. It emits convolution/unpack,
-recurrence and gated RMSNorm into the common `gpu::program::Sequence` through
-`commands::record`. Triton's specialization and the checkpoint supply all
-dimensions; no allocation, scheduling, state commit or device arithmetic lives
-here. Fresh prompt convolution uses its existing `has_initial=false` table entry:
+The Image's `gated_delta` stage emits convolution/unpack, recurrence and
+gated RMSNorm using owner-retained projections, state, slot indices, weights
+and scratch. The `draft` stage also supplies every MTP projection, including
+its split-K reduction and semaphore clear. Triton's specialization and the
+checkpoint supply all dimensions; no allocation, scheduling, state commit or
+device arithmetic lives here. Fresh prompt convolution uses its existing `has_initial=false` table entry:
 it supplies zero history and writes the complete convolution state, including
 short prompts. Only recurrence is cleared before that parallel prompt kernel;
 decode retains both convolution and recurrence initialization. These copies
 use the common zero-prefix encoder on the same Program and completion fence.
 
-Input and output recurrence Version banks may differ. The final norm
-may reuse dead projection scratch, as the original worker does.
+Decode recurrence updates its bound state in place. The final norm may reuse
+dead projection scratch, as the original worker does.
 
 The full tensor binding, attention, NVFP4 MLP/head and Runtime integration are
 still being implemented. This module alone is not a servable model.
@@ -465,8 +464,8 @@ encoding for both families. Hybrid schema and tensor semantics stay here.
 
 Hybrid lowering uses the common recipe `Step` for kernels and COPYs. Its role
 carries the program index and operation tag to the registry lookup; there is
-no model-private command container. Leaf serializers evaluate directly into
-their ABI-sized parameter arrays, which move into the existing Invocation.
+no model-private command container. Public `Launch` frames own their parameter
+arrays; `Step::Kernel` borrows those bytes directly.
 Norm and head launches use stage frames directly, with no second runtime
 geometry record or parameter-frame copy. Specialized shapes are inputs to the
 same frame that emits parameters and geometry; stage evaluation never replaces
