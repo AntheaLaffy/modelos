@@ -1,0 +1,479 @@
+{
+  "dry_run": false,
+  "gpu_started": true,
+  "reused": [
+    {
+      "part": "RQ2",
+      "scene": "cold-start-criu",
+      "receipt": "bench-cold-start-criu-1794495212022526566",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-cold-start-criu-1794495212022526566/done.json"
+      ],
+      "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+      "pass_": true,
+      "missing_outputs": []
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-sglang",
+      "receipt": "bench-cold-start-sglang-1794495766669804514",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-cold-start-sglang-1794495766669804514/done.json"
+      ],
+      "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+      "pass_": true,
+      "missing_outputs": []
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-27b-sglang-sample20",
+      "receipt": "bench-cold-start-27b-sglang-sample20-1795859329754407984",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1795859329754407984/done.json"
+      ],
+      "commit": "bafe784199d855c2e08aa303aa885ef8d2cf6086",
+      "pass_": false,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1795859329754407984/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1795859329754407984/perf-done.json'",
+        "/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1795859329754407984/cold-start.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1795859329754407984/cold-start.json'",
+        "cold_start: every fresh guest sample"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-27b-vllm-sample20",
+      "receipt": "bench-cold-start-27b-vllm-sample20-1796289508261868391",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391",
+        "/workspaces/modelos/evidence/ci-device/47074054994-1-modelos-lab/suite/bench-cold-start-27b-vllm-sample20-1796289508261868391.log"
+      ],
+      "commit": "2c2e408b40a8a424580b410ce21ed469f15c0555",
+      "pass_": false,
+      "runner": "modelos-lab",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47074054994",
+      "censored": false,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/perf-done.json'",
+        "/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/cold-start.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/cold-start.json'",
+        "cold_start: every fresh guest sample"
+      ],
+      "stages": null,
+      "stage_fields": null,
+      "stages_attempted": null
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-27b-llamacpp-sample20",
+      "receipt": "bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/done.json"
+      ],
+      "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+      "pass_": true,
+      "missing_outputs": []
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-flash-llamacpp-sample20",
+      "receipt": "bench-cold-start-flash-llamacpp-sample20-1795904296590405891",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-cold-start-flash-llamacpp-sample20-1795904296590405891/done.json"
+      ],
+      "commit": "82047f3d87fa3b3538b5fceb1e11c878e5bcaf32",
+      "pass_": true,
+      "missing_outputs": []
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-27b-vllm-sleep1-sample20",
+      "receipt": "bench-activation-27b-vllm-sleep1-sample20-1795872552592009252",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1795872552592009252/done.json"
+      ],
+      "commit": "6852f2115b9ccb092c526acbddd8c538dcb5c7a1",
+      "pass_": false,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1795872552592009252/lifecycle/activation.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1795872552592009252/lifecycle/activation.json'",
+        "lifecycle: every activation sample",
+        "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1795872552592009252/lifecycle/idle-cost.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1795872552592009252/lifecycle/idle-cost.json'"
+      ]
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-27b-vllm-sleep2-sample20",
+      "receipt": "bench-activation-27b-vllm-sleep2-sample20-1796289508639882214",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214",
+        "/workspaces/modelos/evidence/ci-device/47074054994-1-modelos-lab/suite/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214.log"
+      ],
+      "commit": "2c2e408b40a8a424580b410ce21ed469f15c0555",
+      "pass_": false,
+      "runner": "modelos-lab",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47074054994",
+      "censored": false,
+      "missing_outputs": [
+        "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/perf-done.json'",
+        "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/requests.json'",
+        "requests.requests",
+        "requests.complete",
+        "requests.ttft_p50_ms",
+        "requests.ttft_p99_ms",
+        "requests.tpot_p50_ms",
+        "requests.tpot_p99_ms",
+        "requests: full planned request accounting",
+        "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/observed.jsonl'",
+        "requests: every planned request observation"
+      ],
+      "stages": null,
+      "stage_fields": null,
+      "stages_attempted": null
+    }
+  ],
+  "parts": {
+    "RQ2": {
+      "budget_s": 900,
+      "jobs": [
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "cold-start-27b-modelos-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796310012293043352",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796310012293043352/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796310012293043352/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796310012293043352/cold-start.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796310012293043352/cold-start.json'",
+            "cold_start: every fresh guest sample"
+          ],
+          "elapsed_s": 230.309,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47133222200-1-modelos-g485/suite/bench-cold-start-27b-modelos-sample20-1796310012293043352.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "activation-modelos-27b"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796310242602906086",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796310242602906086/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-modelos-27b-1796310242602906086/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796310242602906086/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-modelos-27b-1796310242602906086/window-0.json'",
+            "activation-modelos-27b.requests",
+            "activation-modelos-27b.complete",
+            "activation-modelos-27b.ttft_p50_ms",
+            "activation-modelos-27b.ttft_p99_ms",
+            "activation-modelos-27b.tpot_p50_ms",
+            "activation-modelos-27b.tpot_p99_ms",
+            "activation-modelos-27b: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796310242602906086/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-modelos-27b-1796310242602906086/window-0-observed.jsonl'",
+            "activation-modelos-27b: every planned request observation",
+            "activation-modelos-27b.jobs.jobs_per_hour_per_user",
+            "activation-modelos-27b.jobs.jobs_per_hour_per_gpu",
+            "activation-modelos-27b: every planned session",
+            "activation-modelos-27b: per-turn session timings"
+          ],
+          "elapsed_s": 80.259,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47133222200-1-modelos-g485/suite/bench-activation-modelos-27b-1796310242602906086.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "cold-start-flash-modelos-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1796310322862797703",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1796310322862797703/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1796310322862797703/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1796310322862797703/cold-start.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1796310322862797703/cold-start.json'",
+            "cold_start: every fresh guest sample"
+          ],
+          "elapsed_s": 170.185,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47133222200-1-modelos-g485/suite/bench-cold-start-flash-modelos-sample20-1796310322862797703.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "activation-modelos-flash"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-activation-modelos-flash-1796310493048795867",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-activation-modelos-flash-1796310493048795867/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-modelos-flash-1796310493048795867/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-activation-modelos-flash-1796310493048795867/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-modelos-flash-1796310493048795867/window-0.json'",
+            "activation-modelos-flash.requests",
+            "activation-modelos-flash.complete",
+            "activation-modelos-flash.ttft_p50_ms",
+            "activation-modelos-flash.ttft_p99_ms",
+            "activation-modelos-flash.tpot_p50_ms",
+            "activation-modelos-flash.tpot_p99_ms",
+            "activation-modelos-flash: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-activation-modelos-flash-1796310493048795867/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-modelos-flash-1796310493048795867/window-0-observed.jsonl'",
+            "activation-modelos-flash: every planned request observation",
+            "activation-modelos-flash.jobs.jobs_per_hour_per_user",
+            "activation-modelos-flash.jobs.jobs_per_hour_per_gpu",
+            "activation-modelos-flash: every planned session",
+            "activation-modelos-flash: per-turn session timings"
+          ],
+          "elapsed_s": 80.247,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47133222200-1-modelos-g485/suite/bench-activation-modelos-flash-1796310493048795867.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "agentx-flash-modelos-sessions20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-0.json'",
+            "flash-sessions-1.requests",
+            "flash-sessions-1.complete",
+            "flash-sessions-1.ttft_p50_ms",
+            "flash-sessions-1.ttft_p99_ms",
+            "flash-sessions-1.tpot_p50_ms",
+            "flash-sessions-1.tpot_p99_ms",
+            "flash-sessions-1: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-0-observed.jsonl'",
+            "flash-sessions-1: every planned request observation",
+            "flash-sessions-1.jobs.jobs_per_hour_per_user",
+            "flash-sessions-1.jobs.jobs_per_hour_per_gpu",
+            "flash-sessions-1: every planned session",
+            "flash-sessions-1: per-turn session timings",
+            "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-1.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-1.json'",
+            "flash-sessions-2.requests",
+            "flash-sessions-2.complete",
+            "flash-sessions-2.ttft_p50_ms",
+            "flash-sessions-2.ttft_p99_ms",
+            "flash-sessions-2.tpot_p50_ms",
+            "flash-sessions-2.tpot_p99_ms",
+            "flash-sessions-2: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-1-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-1-observed.jsonl'",
+            "flash-sessions-2: every planned request observation",
+            "flash-sessions-2.jobs.jobs_per_hour_per_user",
+            "flash-sessions-2.jobs.jobs_per_hour_per_gpu",
+            "flash-sessions-2: every planned session",
+            "flash-sessions-2: per-turn session timings",
+            "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-2.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-2.json'",
+            "flash-sessions-4.requests",
+            "flash-sessions-4.complete",
+            "flash-sessions-4.ttft_p50_ms",
+            "flash-sessions-4.ttft_p99_ms",
+            "flash-sessions-4.tpot_p50_ms",
+            "flash-sessions-4.tpot_p99_ms",
+            "flash-sessions-4: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-2-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1796310573296486228/window-2-observed.jsonl'",
+            "flash-sessions-4: every planned request observation",
+            "flash-sessions-4.jobs.jobs_per_hour_per_user",
+            "flash-sessions-4.jobs.jobs_per_hour_per_gpu",
+            "flash-sessions-4: every planned session",
+            "flash-sessions-4: per-turn session timings"
+          ],
+          "elapsed_s": 230.585,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47133222200-1-modelos-g485/suite/bench-agentx-flash-modelos-sessions20-1796310573296486228.log"
+          ]
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "cold-start-27b-modelos-sample20"
+          ],
+          "limit_s": 240,
+          "window_s": null,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796289272076540594",
+            "setup_s": 171.044,
+            "before_job_start_s": 152.987,
+            "job_start_to_ready_s": 18.057,
+            "traffic_and_teardown_s": 62.52,
+            "boundary": "submission (build/queue included) to cold-0/client-start.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        },
+        {
+          "names": [
+            "activation-modelos-27b"
+          ],
+          "limit_s": 90,
+          "window_s": null,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "cold-start-flash-modelos-sample20"
+          ],
+          "limit_s": 180,
+          "window_s": null,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1795940616315131046",
+            "setup_s": 963.83,
+            "before_job_start_s": 948.564,
+            "job_start_to_ready_s": 15.266,
+            "traffic_and_teardown_s": 120.47,
+            "boundary": "submission (build/queue included) to cold-0/client-start.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        },
+        {
+          "names": [
+            "activation-modelos-flash"
+          ],
+          "limit_s": 90,
+          "window_s": null,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sessions20"
+          ],
+          "limit_s": 240,
+          "window_s": null,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sessions20-1795904397329255554",
+            "setup_s": 92.151,
+            "before_job_start_s": 32.481,
+            "job_start_to_ready_s": 59.67,
+            "traffic_and_teardown_s": 991.842,
+            "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "sessions": true
+        }
+      ],
+      "sum_job_caps_s": 840,
+      "hard_bound_s": 900,
+      "unverified_timing": [
+        [
+          "activation-modelos-27b"
+        ],
+        [
+          "activation-modelos-flash"
+        ]
+      ],
+      "setup_exceeds_cap": [
+        {
+          "names": [
+            "cold-start-flash-modelos-sample20"
+          ],
+          "limit_s": 180,
+          "window_s": null,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-cold-start-flash-modelos-sample20-1795940616315131046",
+            "setup_s": 963.83,
+            "before_job_start_s": 948.564,
+            "job_start_to_ready_s": 15.266,
+            "traffic_and_teardown_s": 120.47,
+            "boundary": "submission (build/queue included) to cold-0/client-start.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        }
+      ],
+      "park_wake_sources": [
+        "/workspaces/modelos/jobs/bench-rq1-large-count-2-modelos-sample20-1796302813121978214",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796299213402049761",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-fixed-modelos-1796299692236516410",
+        "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796310242602906086",
+        "/workspaces/modelos/jobs/bench-activation-modelos-flash-1796310493048795867"
+      ],
+      "rq1_sources": [
+        "/workspaces/modelos/jobs/bench-rq1-large-count-2-modelos-sample20-1796302813121978214",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796299213402049761",
+        "/workspaces/modelos/jobs/bench-rq1-count-2-fixed-modelos-1796299692236516410"
+      ],
+      "park_wake_samples": []
+    }
+  },
+  "missing_outputs": [
+    "cold-start-27b-sglang-sample20: /workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1795859329754407984/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1795859329754407984/perf-done.json'",
+    "cold-start-27b-sglang-sample20: /workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1795859329754407984/cold-start.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-sglang-sample20-1795859329754407984/cold-start.json'",
+    "cold-start-27b-sglang-sample20: cold_start: every fresh guest sample",
+    "cold-start-27b-vllm-sample20: /workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/perf-done.json'",
+    "cold-start-27b-vllm-sample20: /workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/cold-start.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-cold-start-27b-vllm-sample20-1796289508261868391/cold-start.json'",
+    "cold-start-27b-vllm-sample20: cold_start: every fresh guest sample",
+    "activation-27b-vllm-sleep1-sample20: /workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1795872552592009252/lifecycle/activation.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1795872552592009252/lifecycle/activation.json'",
+    "activation-27b-vllm-sleep1-sample20: lifecycle: every activation sample",
+    "activation-27b-vllm-sleep1-sample20: /workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1795872552592009252/lifecycle/idle-cost.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1795872552592009252/lifecycle/idle-cost.json'",
+    "activation-27b-vllm-sleep2-sample20: /workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/perf-done.json'",
+    "activation-27b-vllm-sleep2-sample20: /workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/requests.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/requests.json'",
+    "activation-27b-vllm-sleep2-sample20: requests.requests",
+    "activation-27b-vllm-sleep2-sample20: requests.complete",
+    "activation-27b-vllm-sleep2-sample20: requests.ttft_p50_ms",
+    "activation-27b-vllm-sleep2-sample20: requests.ttft_p99_ms",
+    "activation-27b-vllm-sleep2-sample20: requests.tpot_p50_ms",
+    "activation-27b-vllm-sleep2-sample20: requests.tpot_p99_ms",
+    "activation-27b-vllm-sleep2-sample20: requests: full planned request accounting",
+    "activation-27b-vllm-sleep2-sample20: /workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep2-sample20-1796289508639882214/observed.jsonl'",
+    "activation-27b-vllm-sleep2-sample20: requests: every planned request observation",
+    "/workspaces/modelos/jobs/bench-rq1-large-count-2-modelos-sample20-1796302813121978214/perf-done.json: RQ2 activation stage CDF samples",
+    "/workspaces/modelos/jobs/bench-rq1-large-count-2-modelos-sample20-1796302813121978214/perf-done.json: RQ1 per-request queueing/activation/prefill/decode",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/perf-done.json: RQ2 activation stage CDF samples",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-sleep2-1796303467775251731/perf-done.json: RQ1 per-request queueing/activation/prefill/decode",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/perf-done.json: RQ2 activation stage CDF samples",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-sllm-native-1796303551880188477/perf-done.json: RQ1 per-request queueing/activation/prefill/decode",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/perf-done.json: RQ2 activation stage CDF samples",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-mps-1796303635734029075/perf-done.json: RQ1 per-request queueing/activation/prefill/decode",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/perf-done.json: RQ2 activation stage CDF samples",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-resident-timeslice-1796303719945583564/perf-done.json: RQ1 per-request queueing/activation/prefill/decode",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/perf-done.json: RQ2 activation stage CDF samples",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-aegaeon-1796303804550111276/perf-done.json: RQ1 per-request queueing/activation/prefill/decode",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796299213402049761/perf-done.json: RQ2 activation stage CDF samples",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-modelos-1796299213402049761/perf-done.json: RQ1 per-request queueing/activation/prefill/decode",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-fixed-modelos-1796299692236516410/perf-done.json: RQ2 activation stage CDF samples",
+    "/workspaces/modelos/jobs/bench-rq1-count-2-fixed-modelos-1796299692236516410/perf-done.json: RQ1 per-request queueing/activation/prefill/decode",
+    "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796310242602906086/perf-done.json: RQ2 activation stage CDF samples",
+    "/workspaces/modelos/jobs/bench-activation-modelos-flash-1796310493048795867/perf-done.json: RQ2 activation stage CDF samples",
+    "RQ2: park/wake stage CDF samples"
+  ],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ2",
+  "commit": "d4365bb5c5f87f34ce7c1557ac84bda135c5e67f",
+  "runner": "modelos-g485",
+  "time": "2026-12-03T15:00:11.674057+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47133222200",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47133222200-1-modelos-g485/suite",
+  "unavailable": [],
+  "cpu": [],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796310803.9071991,
+  "total_hard_bound_s": 900,
+  "elapsed_s": 792.206,
+  "batch_complete": false
+}
