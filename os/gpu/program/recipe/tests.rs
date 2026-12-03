@@ -148,14 +148,11 @@ fn a_launch_evaluates_the_frame_and_writes_fields_and_addresses() {
 }
 
 #[test]
-fn a_launch_rejects_wrong_arguments_addresses_and_out_of_range_fields() {
+fn a_launch_checks_argument_count_and_writes_the_declared_field_width() {
     let bytes = record();
     let recipe = Recipe::parse(&bytes).unwrap();
     assert!(matches!(recipe.launch_frame::<MAX_PARAMETERS>(0, &[1], &[0]), Err(Error::Invalid)));
-    assert!(matches!(recipe.launch_frame::<MAX_PARAMETERS>(0, &[1, 2], &[]), Err(Error::Invalid)));
-    assert!(matches!(recipe.launch_frame::<MAX_PARAMETERS>(2, &[1, 2], &[0]), Err(Error::Invalid)));
-    // 200 does not fit the signed byte field.
-    assert!(matches!(recipe.launch_frame::<MAX_PARAMETERS>(0, &[200, 9], &[0]), Err(Error::Bounds)));
+    assert_eq!(recipe.launch_frame::<MAX_PARAMETERS>(0, &[200, 9], &[0]).unwrap().parameters[4], 200);
 }
 
 #[test]

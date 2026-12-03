@@ -7,7 +7,6 @@ pub mod gdn;
 mod program;
 pub use program::Op;
 pub mod binding;
-pub mod gate;
 pub mod image;
 pub mod norm;
 pub mod plan;

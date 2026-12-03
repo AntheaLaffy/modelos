@@ -200,7 +200,12 @@ impl<'a, 'b> Builder<'a, 'b> {
                 matches!(s.op, Op::GateMatrix | Op::GateTensor) && c[..2] == [2*vh, f.hidden]
                     && (c[4] == rows || (c[4] == 0 && rows == 16 && s.op == Op::GateMatrix))
             }).unwrap();
-            let name = std::str::from_utf8(modelos_models::qwen3_5::gate::matrix_entry(&spec).unwrap()).unwrap();
+            let name = match (spec.op, spec.constants()[5]) {
+                (Op::GateMatrix, 0) => "gemm",
+                (Op::GateMatrix, 1) => "gemm_w32_k128",
+                (Op::GateTensor, 0) => "gemm_t128x64_k64",
+                _ => panic!("unsupported gate specialization"),
+            };
             let split = if spec.op == Op::GateMatrix {s.prog.eqk(verification,0)} else {always};
             let splits = s.prog.k(spec.constants()[2].into()); let one = s.prog.k(1);
             let count = s.prog.sel(split,splits,one); let dest = s.prog.sel(split,workspace,output);
