@@ -168,19 +168,6 @@ impl<'a> Preparation<'a> {
         }, aliases.relocations)
     }
 
-    /// # Safety
-    /// Caller holds this slot and excludes every old Program and AP reader.
-    /// The resulting frame/scratch aliases stay inside that same Step ticket.
-    pub(crate) unsafe fn step_storage(
-        &self,
-        slot: &SlotLease<'_, 'a>,
-    ) -> Result<(MappedRange<'a>, *mut u8)> {
-        let area = slot.storage().extra.ok_or(Error::State)?;
-        let aliases = slot.aliases();
-
-        Ok((area, aliases.extra.as_mut_ptr().cast()))
-    }
-
     /// Retain this shape in C7-owned source storage, independently of its slot.
     /// # Safety
     /// The serialized source allocator retains C7 and the CPU source through template readers; current Mappings stay

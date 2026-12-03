@@ -295,7 +295,7 @@ impl<'a> Binding<'a> {
             let mtp = rounds.geometry().has_mtp();
             let preparation = self.stable_preparation;
             let layout = Flight::layout();
-            let (_, extra_cpu) = preparation.step_storage(slot)?;
+            let extra_cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
             let prepared = extra_cpu.add(layout.frame).cast::<Prepared<'a>>();
             let frame = core::ptr::addr_of_mut!((*prepared).flight).cast::<Flight<'a>>();
             let assignment_cpu = core::ptr::addr_of_mut!((*prepared).assignments).cast::<KvAssignment<'a>>();
@@ -727,8 +727,7 @@ impl<'a> Binding<'a> {
         &mut self, step: modelos_core::step::Step<'a>, slot: SlotLease<'a, 'a>,
     ) -> Result<ProgramStep<'a>> {
         unsafe {
-            let preparation = self.stable_preparation;
-            let (_, cpu) = preparation.step_storage(&slot)?;
+            let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
             let prepared = cpu.add(Flight::layout().frame).cast::<Prepared<'a>>();
             let flight = &mut *(*prepared).flight.as_mut_ptr();
             let round = &mut flight.round;

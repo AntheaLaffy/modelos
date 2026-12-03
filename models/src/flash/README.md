@@ -15,6 +15,8 @@ HC read and output share one operand binding and the common HC encoder. Builders
 ordinals to full Program sources, including the module extent and original symbol,
 then match the activation Registry exactly. `models/flash/programs.py` fixes
 vocabulary ordinals before variable MMQ rows. Recording launches that Entry directly.
+CUTLASS matrices encode the shared GPU parameter frame; each caller binds the
+Registry entry directly into the final Call.
 H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
 Activation enumerates each prompt binding once, deduplicating complete Program
@@ -387,7 +389,8 @@ selected template, reusing commands already materialized in that slot.
 
 Flash declares its immutable Program templates and one writable command slot
 through the shared preparation layout. C7 allocates, maps and retains those
-backings and hands their aliases to the activation context. Descriptor uploads
+backings and hands their aliases to the activation context. Prepared rounds use
+the lease's extra CPU alias directly. Descriptor uploads
 use C7's CPU source and VRAM destination; window, MTP, worker and output data
 remain in the model argument/workspace frame. Retirement drops the runtime
 and preparation views before C7 releases their backing Objects.

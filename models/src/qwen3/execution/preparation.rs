@@ -55,7 +55,7 @@ impl<'a> Preparation<'a> {
             if config.phase == 1 { config.rows.into() } else { config.decode_rows.into() },
             if config.phase == 1 { 0 } else { config.max_extend.div_ceil(64).into() },
         ]);
-        let (_, cpu) = self.step_storage(slot)?;
+        let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
         // The charged slot keeps operands beside recording ports until installation.
         let frame = crate::activation::preparation::StepStorage::new::<model::ForwardConfig>();
         cpu.add(frame.frame).cast::<model::ForwardConfig>().write(plan.config);

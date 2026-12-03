@@ -502,7 +502,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         (*self.composition_frame.get())
             .as_mut()
             .ok_or(Error::State)?
-            .bind_mapping(&self.model, range)
+            .host = Some(range);
+        Ok(())
     }
     fn argument_demand(&self) -> Option<modelos_core::memory::Range> {
         if self.model.live().roles.seq.bytes != 0 { return None; }

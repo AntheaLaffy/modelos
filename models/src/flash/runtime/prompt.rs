@@ -123,7 +123,7 @@ impl<'a> FlashSlot<'a> {
             u64::from(solo && plan.rows == 1) | ((if prompt { 2 } else { u64::from(device_plan) }) << 1)
                 | (u64::from(solo) << 3) | (u64::from(solo && plan.rows > 1 && plan.groups[0].unwrap().known) << 4)]);
         unsafe {
-            let (_, cpu) = frame.preparation().step_storage(slot)?;
+            let cpu = slot.aliases().extra.as_mut_ptr().cast::<u8>();
             cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame)
                 .cast::<PreparedRound<'a>>().write(PreparedRound { plan, draft, captured, key });
         }
@@ -134,7 +134,7 @@ impl<'a> FlashSlot<'a> {
         &mut self, step: &mut Step<'a>, slot: os_model::program::SlotLease<'a, 'a>,
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramBinding<'a, 'a, 'a>> {
-        let (_, cpu) = unsafe { self.native_execution.preparation().step_storage(&slot) }?;
+        let cpu = unsafe { slot.aliases().extra.as_mut_ptr().cast::<u8>() };
         let PreparedRound { mut plan, draft, captured, key } = unsafe {
             cpu.add(crate::activation::preparation::StepStorage::new::<PreparedRound<'_>>().frame).cast::<PreparedRound<'a>>().read()
         };

@@ -35,7 +35,8 @@ lowering, output read loop or model-side CUDA command cache remains.
 
 While a Step runs, the Planner prepares dense and hybrid successor rows,
 COPY operands and immutable Programs in the other charged slot. Hybrid candidate
-tokens and assignment views stay in that slot. The predecessor's admitted passes
+tokens and assignment views stay in that slot, accessed through the lease's
+extra CPU alias. The predecessor's admitted passes
 supply the successor's MTP capacity; actual tokens and acceptance tables are
 filled at seal. Preparation never claims a writer
 or changes the preceding Step's input frame. Seal patches returned decode tokens,

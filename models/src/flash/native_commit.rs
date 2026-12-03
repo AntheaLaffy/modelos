@@ -121,7 +121,7 @@ impl Model<'_> {
         let g = self.prompt().weights().geometry();
         let channels = g.channels().ok_or(Error::Bounds)?;
         for group in groups.commit_rows() {
-            let records = records(groups.commit_record(&group, p.records)?, group.rows);
+            let records = records(groups.commit_record(&group, p.records), group.rows);
             let w = self.prompt().weights();
             let (canonical, bytes) = self.state().map_err(|_| Error::Invalid)?.gdn_layer(p.layer - p.layer / g.attention_interval);
             let state = group.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
@@ -163,7 +163,7 @@ impl Model<'_> {
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
         for group in groups.commit_rows() {
-            let records = records(groups.commit_record(&group, p.records)?, group.rows);
+            let records = records(groups.commit_record(&group, p.records), group.rows);
             let w = self.prompt().weights();
             let s = self.state().map_err(|_| Error::Invalid)?.qsa_layer(p.layer / g.attention_interval);
             let width = u64::from(g.idx_dim);
@@ -233,7 +233,7 @@ impl Model<'_> {
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         for group in groups.commit_rows() {
-            let records = records(groups.commit_record(&group, p.records)?, group.rows);
+            let records = records(groups.commit_record(&group, p.records), group.rows);
             let (canonical, bytes) = self.state().map_err(|_| Error::Invalid)?.ple_history();
             let history = group.bank.range(canonical, bytes).map_err(|_| Error::Invalid)?;
             let snapshots = group.slice(p.snapshots, bytes);

@@ -108,7 +108,7 @@ impl<'image> Model<'image> {
             }
             .build()
         };
-        let down = matrix(
+        let (down_index, down) = matrix(
             normalized.address(),
             d,
             wd.data,
@@ -160,7 +160,7 @@ impl<'image> Model<'image> {
             if !is_normalized {
                 sink(Call::new(&norm, self.entry(registry, 1)?, [rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?, 1, 1]))?;
             }
-            sink(down.call(self, registry)?)?;
+            sink(Call::with(&down, self.entry(registry, down_index)?, down.grid, down.block, down.shared))?;
             sink(
                 Call::new(&silu,
                     self.entry(registry, 2)?,
@@ -172,8 +172,8 @@ impl<'image> Model<'image> {
                     ],
                 ),
             )?;
-            if let Some(up) = up {
-                sink(up.call(self, registry)?)?;
+            if let Some((index, up)) = up {
+                sink(Call::with(&up, self.entry(registry, index)?, up.grid, up.block, up.shared))?;
                 sink(
                     Call::new(&mix,
                         self.entry(registry, 3)?,
@@ -188,8 +188,8 @@ impl<'image> Model<'image> {
             } else {
                 sink(Call::new(&mix, self.entry(registry, 14)?, [g.n / 32, rows.div_ceil(128), 1]))?;
             }
-            if let Some(injection) = inject_gemm {
-                sink(injection.call(self, registry)?)?;
+            if let Some((index, injection)) = inject_gemm {
+                sink(Call::with(&injection, self.entry(registry, index)?, injection.grid, injection.block, injection.shared))?;
             }
             Ok(())
         }

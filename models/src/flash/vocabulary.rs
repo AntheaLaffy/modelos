@@ -303,14 +303,14 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
         self,
         group: &BankGroup<'_>,
         records: MappedRange<'m>,
-    ) -> gpu::Result<MappedRange<'m>> {
+    ) -> MappedRange<'m> {
         let Some(stride) = self.commit_stride else {
-            return Ok(records);
+            return records;
         };
         let stride = u64::from(stride) * 4;
         let offset = u64::from(group.first) * stride;
         let bytes = (u64::from(group.rows) + 2) * 4;
-        Ok(records.sub(offset, bytes))
+        records.sub(offset, bytes)
     }
 }
 
@@ -1195,8 +1195,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     }
                     .build()
                 };
-                let call = matrix(xn.address(), down.address(), lo.address(), g.lr, g.n * g.hc);
-                sink(call.call(self.model, self.registry)?)?;
+                let (index, call) = matrix(xn.address(), down.address(), lo.address(), g.lr, g.n * g.hc);
+                sink(Call::with(&call, self.model.entry(self.registry, index)?, call.grid, call.block, call.shared))?;
                 let a = Recipe::arguments::<256>([(8, lo.address()), (8, lo16.address()), (8, 0), (8, count * lr)]);
                 sink(Call::new(&a,
                     self.model.entry(self.registry, 2)?,
@@ -1206,14 +1206,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         1,
                     ],
                 ))?;
-                let call = matrix(
+                let (index, call) = matrix(
                     lo16.address(),
                     up.address(),
                     gated.address(),
                     g.n * g.hc,
                     g.lr,
                 );
-                sink(call.call(self.model, self.registry)?)?;
+                sink(Call::with(&call, self.model.entry(self.registry, index)?, call.grid, call.block, call.shared))?;
                 let a = Recipe::arguments::<256>([
                     (8, r.address()), (8, scales.address()), (8, norm.address()), (8, gated.address()),
                     (8, mixed.address()), (8, 0), (8, count), (8, mixed_h.address()), (8, 0),

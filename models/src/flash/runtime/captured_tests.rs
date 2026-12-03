@@ -93,7 +93,7 @@ with tempfile.TemporaryDirectory() as d:
         unsafe { model.bind_native_state(state) };
         let mut arguments = unsafe { NativeExecutionArguments::initialize(&layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
-        unsafe { arguments.bind_mapping(&model, full(&host)) }.unwrap();
+        arguments.host = Some(full(&host));
         let (composition, frame) = arguments.finish(graph, full(&workspace), &preparation).unwrap();
         let resets: Vec<_> = model.state_frame().unwrap().reset(0).collect::<Result<_>>().unwrap();
         assert!(resets.iter().all(|copy| model.state().unwrap().visit_access_regions(|_, region| {

@@ -141,7 +141,7 @@ pub struct NativeExecutionArguments<'a> {
     layout: &'a NativeExecutionLayout<'a>,
     composition: CompositionFrame<'a>,
     cpu: &'a [UnsafeCell<u8>],
-    host: Option<MappedRange<'a>>,
+    pub(crate) host: Option<MappedRange<'a>>,
 }
 impl<'a> NativeExecutionArguments<'a> {
     /// # Safety
@@ -187,14 +187,6 @@ impl<'a> NativeExecutionArguments<'a> {
             cpu,
             host: None,
         })
-    }
-    /// Bind the actual argument Mapping after its MMU fence; not a state fence.
-    /// # Safety
-    /// Exclusive activation. The Mapping aliases this charged CPU allocation;
-    /// retain it until every argument reader drains.
-    pub unsafe fn bind_mapping(&mut self, _model: &Model<'a>, host: MappedRange<'a>) -> Result<()> {
-        self.host = Some(host);
-        Ok(())
     }
     pub(crate) fn finish(
         self,

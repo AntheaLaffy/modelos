@@ -31,9 +31,9 @@ fn original_unsplit_rows_strides_epilogue_and_datatypes() {
         for (columns, narrow) in [(256, false), (124, true)] {
             m.columns = columns;
             m.accumulate = narrow;
-            let l = m.build();
+            let (index, l) = m.build();
             assert_eq!(
-                l.index,
+                index,
                 match (precision, narrow) {
                     (Precision::Bf16, false) => BF16_WIDE,
                     (Precision::Bf16, true) => BF16_NARROW,
@@ -79,7 +79,7 @@ fn parameter_encoding_preserves_owner_strides_and_operand_addresses() {
     m.output_stride = 252;
     m.input += 1;
     m.output = (1 << 57) - 16;
-    let l = m.build();
+    let (_, l) = m.build();
     assert_eq!(signed(&l.parameters, 56), 2552);
     assert_eq!(signed(&l.parameters, 120), 4 * 252);
     assert_eq!(u64::from_le_bytes(l.parameters[280..288].try_into().unwrap()), m.input);

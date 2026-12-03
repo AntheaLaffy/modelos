@@ -2,7 +2,7 @@
 //! Original Flash CUTLASS BF16/F16 projection and GGUF dequant launch data.
 //! No GPU implementation, allocation, upload, host wait, policy or Commit.
 use super::{program::Call, Model};
-use modelos_core::gpu::{self};
+use modelos_core::gpu::{self, program::Launch};
 use modelos_core::memory::state::transfer::MappedRange;
 type Result<T> = gpu::Result<T>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,28 +32,10 @@ pub struct Matrix {
     pub output_stride: u32,
     pub accumulate: bool,
 }
-pub struct Launch {
-    pub index: u32,
-    pub parameters: [u8; 360],
-    pub grid: [u32; 3],
-    pub shared: u32,
-}
-impl Launch {
-    pub(super) fn call<'a>(&'a self, model: &Model<'_>, registry: crate::flash::program::Registry<'a>) -> Result<Call<'a>> {
-        Ok(Call {
-            entry: model.entry(registry, self.index)?,
-            parameters: &self.parameters,
-            grid: self.grid,
-            block: [128, 1, 1],
-            shared: self.shared,
-            cluster: None, state: &[], patches: &[],
-        })
-    }
-}
 impl Matrix {
     /// The original library's unsplit float32 epilogue. Tensor row strides are
     /// current owner data; padding and both unused fields are canonical zero.
-    pub fn build(&self) -> Launch {
+    pub fn build(&self) -> (u32, Launch<360>) {
         let (m, n, k) = (self.rows, self.columns, self.depth);
         let (x, w, y) = (self.input, self.weight, self.output);
         let narrow = n % 128 != 0;
@@ -119,12 +101,11 @@ impl Matrix {
             (Precision::F16, false) => F16_WIDE,
             (Precision::F16, true) => F16_NARROW,
         };
-        Launch {
-            index,
-            parameters: p,
-            grid: [gx, tiled_n.div_ceil(swizzle), 1],
-            shared,
-        }
+        (index, Launch {
+            parameters: p, bytes: 360,
+            grid: [gx, tiled_n.div_ceil(swizzle), 1], block: [128, 1, 1], shared,
+            workspace_bytes: 0, semaphore_bytes: 0,
+        })
     }
 }
 /// BF16 optionally retains the low half; quantized weights use the original
@@ -182,15 +163,15 @@ impl<'image> Model<'image> {
         };
         match p.input {
             Input::Bf16 { high, low } => {
-                let first = matrix(Precision::Bf16, high.address(), w.data, false);
+                let (index, first) = matrix(Precision::Bf16, high.address(), w.data, false);
                 let second = if let Some(low) = low {
                     Some(matrix(Precision::Bf16, low.address(), w.data, true))
                 } else {
                     None
                 };
-                sink(first.call(self, registry)?)?;
-                if let Some(second) = second {
-                    sink(second.call(self, registry)?)?;
+                sink(Call::with(&first, self.entry(registry, index)?, first.grid, first.block, first.shared))?;
+                if let Some((index, second)) = second {
+                    sink(Call::with(&second, self.entry(registry, index)?, second.grid, second.block, second.shared))?;
                 }
                 Ok(())
             }
@@ -228,7 +209,7 @@ impl<'image> Model<'image> {
                 }
                 let groups = u64::from(n) * u64::from(k / 32);
                 let grid = groups.div_ceil(256) as u32;
-                let gemm = matrix(Precision::F16, input.address(), scratch.address(), false);
+                let (gemm_index, gemm) = matrix(Precision::F16, input.address(), scratch.address(), false);
                 {
                     sink(Call {
                         entry: self.entry(registry, index)?,
@@ -238,7 +219,7 @@ impl<'image> Model<'image> {
                         shared: 0,
                         cluster: None, state: &[], patches: &[],
                     })?;
-                    sink(gemm.call(self, registry)?)
+                    sink(Call::with(&gemm, self.entry(registry, gemm_index)?, gemm.grid, gemm.block, gemm.shared))
                 }
             }
         }
@@ -261,7 +242,7 @@ mod tests {
             accumulate,
         }
     }
-    fn word(l: &Launch, at: usize) -> u32 {
+    fn word(l: &Launch<360>, at: usize) -> u32 {
         u32::from_le_bytes(l.parameters[at..at + 4].try_into().unwrap())
     }
     #[test]
@@ -272,29 +253,29 @@ mod tests {
             (Precision::Bf16, 192, BF16_NARROW),
             (Precision::F16, 192, F16_NARROW),
         ] {
-            let l = matrix(precision, 64, columns, false).build();
-            assert_eq!(l.index, index);
+            let (actual, _) = matrix(precision, 64, columns, false).build();
+            assert_eq!(actual, index);
         }
-        let wide = matrix(Precision::Bf16, 64, 256, false).build();
-        let narrow = matrix(Precision::Bf16, 64, 192, false).build();
+        let (_, wide) = matrix(Precision::Bf16, 64, 256, false).build();
+        let (_, narrow) = matrix(Precision::Bf16, 64, 192, false).build();
         assert_eq!((wide.shared, narrow.shared), (73728, 98304));
     }
     #[test]
     fn grid_tiles_rows_by_64_and_columns_by_tile_width() {
-        let l = matrix(Precision::Bf16, 65, 128, false).build();
+        let (_, l) = matrix(Precision::Bf16, 65, 128, false).build();
         assert_eq!((word(&l, 0), word(&l, 4), word(&l, 8)), (65, 128, 64));
         assert_eq!((word(&l, 12), word(&l, 16)), (2, 1));
         assert_eq!(l.grid, [2, 1, 1]);
         // Six column tiles swizzle by eight: grid x multiplies, grid y divides.
-        let l = matrix(Precision::Bf16, 64, 768, false).build();
+        let (_, l) = matrix(Precision::Bf16, 64, 768, false).build();
         assert_eq!(word(&l, 16), 6);
         assert_eq!(word(&l, 24), 3);
         assert_eq!(l.grid, [8, 1, 1]);
     }
     #[test]
     fn accumulate_selects_beta_and_addresses_are_recorded() {
-        let first = matrix(Precision::Bf16, 64, 128, false).build();
-        let second = matrix(Precision::Bf16, 64, 128, true).build();
+        let (_, first) = matrix(Precision::Bf16, 64, 128, false).build();
+        let (_, second) = matrix(Precision::Bf16, 64, 128, true).build();
         assert_eq!((word(&first, 248), word(&first, 252)), (0x3f800000, 0));
         assert_eq!(word(&second, 252), 0x3f800000);
         assert_eq!(
@@ -315,7 +296,7 @@ mod tests {
         m.input = 0;
         m.weight = 0x20008;
         m.output = 1 << 57;
-        let l = m.build();
+        let (_, l) = m.build();
         assert_eq!((word(&l, 0), word(&l, 4), word(&l, 8)), (0, 124, 7));
         assert_eq!(word(&l, 36), 64);
         assert_eq!(i64::from_le_bytes(l.parameters[56..64].try_into().unwrap()), 9);
