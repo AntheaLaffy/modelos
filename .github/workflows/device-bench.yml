@@ -35,11 +35,18 @@ jobs:
         run: |
           set -eu
           echo "/workspaces/.agent-state/coordinator/bin" >> "$GITHUB_PATH"
-          tree=/workspaces/repository
-          echo "WORKTREE=$tree" >> "$GITHUB_ENV"
           auth='!f(){ echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
-          git -C "$tree" -c credential.helper="$auth" fetch -q origin main
-          git -C "$tree" merge --ff-only "$GITHUB_SHA"
+          git -C /workspaces/repository -c credential.helper="$auth" fetch -q origin main
+          if [ "$DEVICE" = modelos-g485 ]; then
+            tree="/workspaces/worktrees/ci-device-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            echo "WORKTREE=$tree" >> "$GITHUB_ENV"
+            git -C /workspaces/repository worktree add --detach "$tree" "$GITHUB_SHA"
+            git -C /workspaces/repository worktree lock "$tree"
+          else
+            tree=/workspaces/repository
+            echo "WORKTREE=$tree" >> "$GITHUB_ENV"
+            git -C "$tree" merge --ff-only "$GITHUB_SHA"
+          fi
           echo "SOURCE_COMMIT=$(git -C "$tree" rev-parse HEAD)" >> "$GITHUB_ENV"
           if [ -z "$SCENES" ]; then
             case "$DEVICE" in
@@ -86,3 +93,19 @@ jobs:
                           '--input', '-'], input=json.dumps(body), text=True,
                          stdout=subprocess.DEVNULL, check=True)
           PYTHON
+      - name: Retain g485 receipts and remove its temporary worktree
+        if: always() && inputs.device == 'modelos-g485'
+        env:
+          RECEIPT: ${{ steps.measure.outputs.receipt }}
+        run: |
+          set -eu
+          if [ -d "${WORKTREE:-}" ]; then
+            receipt=${RECEIPT:-/workspaces/modelos/evidence/ci-device/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$RUNNER_NAME}
+            mkdir -p "$receipt/eval/bench"
+            if [ -d "$WORKTREE/eval/bench/scenes" ]; then
+              mv "$WORKTREE/eval/bench/scenes" "$receipt/eval/bench/scenes"
+            fi
+            mv "$WORKTREE/results/index.jsonl" "$receipt/index.jsonl"
+            git -C /workspaces/repository worktree unlock "$WORKTREE"
+            git -C /workspaces/repository worktree remove --force "$WORKTREE"
+          fi

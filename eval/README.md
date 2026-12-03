@@ -37,7 +37,8 @@ GPU lease for functional and performance suites. `perf.py` and `cold.py` have
 no separate controller entry. The `eval/perf.py JOB` worker remains the SIGTERM
 target for `ci/device-bench.sh`: it retains its measurement and tears down the guest.
 The manually dispatched `device-bench.yml` workflow selects `modelos-g485` or
-`modelos-lab`, uses the device's existing checkout, runs beside development,
+`modelos-lab`, runs beside development in a temporary detached g485 worktree
+or the lab device's existing checkout,
 and commits this run's summary through the contents API to `results/bench/`.
 The lab runner holds the existing lab check lock, inherits CPU 0–7,20–23,
 and reads `lab-avoid` before each scene. It accepts only the installed short,
@@ -49,8 +50,8 @@ cleanup. `ci/device-summary.py` reads completed
 measurements or incremental client/cold receipts, retaining job status,
 configuration, sample counts and medians. Logs and the summary remain under
 `/workspaces/modelos/evidence/ci-device/`; the appended index, resolved scenes
-and raw jobs remain in place. Publishing never resets the checkout's index
-or creates a worktree.
+and raw jobs remain in place. The g485 cleanup retains its index and resolved
+scenes before removing the temporary worktree. Publishing uses the contents API.
 `REPLAY=<receipt directory> OUT=<output directory> bash eval/ci/device-bench.sh
 "scene:seconds ..."` summarizes existing scene logs and statuses without a guest.
 Ordinary performance jobs and a scene's closed batch use
