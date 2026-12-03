@@ -940,7 +940,7 @@ impl<'a> Instance<'a> {
     /// Publish placement and adaptive-tier tables between Steps. Per-Request
     /// draft advice is handed to C4 when the next ready batch is selected.
     fn policy_round(&mut self) {
-        let link = self.engine.native.as_mut().map_or(0, |native| native.device_mut().channel().link());
+        let link = self.engine.native.as_mut().map_or(0, |native| native.link());
         // The model's own kept inputs, read before the object borrows the
         // engine mutably for its draft table.
         // The last published counter observation of the KV Object: input to

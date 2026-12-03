@@ -12,10 +12,11 @@ the original Instance owns scheduling, admission and Commit.
 Dependencies are the OS Image, Memory and GPU/Program contracts. The native
 serving adapters retain their allocation and execution owners in the OS.
 On Linux, `linux::run` reads the same native hybrid Image, binds the production
-metadata/state/graph recipes, and submits original kernels through vendor-driver
-callbacks. The vendor driver manages allocation residency in GPU and host RAM.
-Its CUDA decode graph is recorded once and replayed with fresh row
-tables. Completion fences authorize the existing Memory Commit. The RQ5 stock
+serving Binding and Request broker, and drives the original Instance owner.
+Its CUDA Device records original kernels at seal, launches on the owner's Step,
+and returns fenced output to the shared Runtime retirement and Memory Commit.
+The vendor driver manages allocation residency in GPU and host RAM, retaining
+its serial decode graph while the shared preparation refreshes row tables. The RQ5 stock
 guest worker is `eval/linux_image.py`, built through the `linux-image` example;
 its one shared library replaces `core/mtp-build/linux-image.so`.
 Flash's Linux source-worker/Join and graph-Image binding remains unavailable.

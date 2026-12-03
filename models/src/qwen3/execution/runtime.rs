@@ -34,6 +34,12 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
         self.device.as_mut().unwrap()
     }
+    fn devices_mut(&mut self) -> (&mut (dyn modelos_core::Device + 'a), Option<&mut dyn modelos_core::Device>, Option<&mut dyn modelos_core::Device>) {
+        #[cfg(target_os = "linux")]
+        if let Some(vendor) = self.vendor.as_mut() { return (vendor, None, None); }
+        (self.device.as_mut().unwrap(), None, None)
+    }
+    fn link(&mut self) -> u64 { self.device.as_ref().map_or(0, |d| d.channel().link()) }
     fn training_mappings(&self) -> &'a [&'a modelos_core::gpu::page_tables::Mapping] {
         self.compiler.mappings
     }
@@ -90,6 +96,8 @@ impl<'a> Runtime<'a> for Binding<'a> {
             let graph = self.compiler.model.architecture();
             let batch_slots = graph.shape_classes().next().unwrap().batch_slots;
             let supports_mtp = graph.shape_class(HYBRID_DECODE_CLASS).is_some_and(|shape| shape.passes().len() > 1);
+            #[cfg(target_os = "linux")]
+            let supports_mtp = supports_mtp && self.vendor.is_none();
             let mtp = supports_mtp && work.len() < batch_slots as usize;
             let class = match (phase == Phase::Decode, mtp) {
                 (true, true) => HYBRID_DECODE_CLASS, (true, false) => HYBRID_FULL_TARGET_CLASS,
@@ -249,8 +257,8 @@ impl<'a> Runtime<'a> for Binding<'a> {
             };
             let output = &*aliases.readback;
             let (program, copies) = preparation.record_dense(
-                rounds.model, &forward, last_rows, self.compiler.registry,
-                &slot, &upload, self.compiler.windows, self.compiler.local, sampled,
+                rounds.model, &forward, last_rows, self.compiler.registry.unwrap(),
+                &slot, &upload, self.compiler.windows.unwrap(), self.compiler.local.unwrap(), sampled,
             ).map_err(stage(6))?;
             Ok((program, copies, output))
         })();
@@ -292,7 +300,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             self.compiler.inputs.assignments().iter()
                 .for_each(|a| unsafe { a.reservation().release_writer_after_fence() });
         }
-        self.device.as_mut().unwrap().clear_prepared()?;
+        self.clear_prepared()?;
         self.retained = None;
         unsafe { self.compiler.inputs.clear_assignments() };
         validation

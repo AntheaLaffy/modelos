@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Retained GPU-only hybrid passes in the engine's original Step.
+extern crate alloc;
 use crate::qwen;
 use super::{
     read_cells, Binding, RetainedRound, Source,
@@ -255,6 +256,8 @@ impl<'a> Binding<'a> {
         let result = (|| unsafe {
             let batch = step.batch();
             let mtp = rounds.geometry().has_mtp();
+            #[cfg(target_os = "linux")]
+            let mtp = mtp && self.vendor.is_none();
             let preparation = self.compiler.stable_preparation;
             let mut round = MtpRound {
                 batch,
@@ -356,6 +359,29 @@ impl<'a> Binding<'a> {
                     cpu,
                     &mut scratch_layout,
                 )?;
+            #[cfg(target_os = "linux")]
+            if let Some(vendor) = self.vendor.as_mut() {
+                let layout = target.scratch.layout();
+                let facts = qwen::arch::hybrid_facts(&layout);
+                let graph = rounds.model.architecture().with_facts(&facts);
+                vendor.prepare(layout.is_prompt(), written.uploads(&rounds.metadata.layout,
+                    source.address(), rounds.metadata.destination.address()), output, round.sampled, |vendor| {
+                    let mut copies = alloc::vec![MaybeUninit::uninit(); Flight::copy_ports(&rounds.geometry(), batch.len())];
+                    let mut ports = target.copy_ports(round.sampled, &mut copies)?;
+                    modelos_core::model::graph::compose(&graph, &target, 0..rounds.model.schema().facts().layers,
+                        qwen::arch::mask(layout.is_prompt(), false, round.sampled), layout.rows(), target.scratch.arena(), gpu::Error::from,
+                        |op, layer, _, operands| target.lower(op, layer, operands, &mut ports, &mut |c, _| vendor.command(c))).map(|_| ())
+                })?;
+                step.append(Node { device: 0, op: Op::Gpu, after: 0 })?;
+                for (w, a) in batch.iter().zip(assignments) {
+                    a.reservation().begin_write(serial, w.position, w.count);
+                }
+                self.retained = Some(RetainedRound::Target { sampled: round.sampled });
+                step.seal();
+                return Ok(modelos_core::model::program::StepTicket::new(step,
+                    modelos_core::model::program::ProgramBinding::Vendor(slot),
+                    round.sampled.then_some(&output[..batch.len()])));
+            }
             let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget)) } else { None };
             let layout = Flight::layout(mtp);
             let (_, extra_cpu) = preparation.step_storage(&slot)?;
@@ -410,7 +436,7 @@ impl<'a> Binding<'a> {
             let cached = preparation.cached(&key);
             let mut recording = if cached.is_none() {
                 slot.begin_recording();
-                Some(preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local))
+                Some(preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap()))
             } else { None };
             let ports = core::slice::from_raw_parts_mut(copy_cpu.add(capacity).cast::<MaybeUninit<CopySlot>>(), capacity);
             if mtp {
@@ -478,7 +504,7 @@ impl<'a> Binding<'a> {
                 let frames = &rounds.model.schema().recipe;
                 let identity = readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64);
                 let record = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, fixed: &[usize]| -> gpu::Result<()> {
-                    qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
+                    qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry.unwrap(), sequence)?;
                     for &argument in fixed { sequence.argument(argument, 0, readback.address()); }
                     sequence.argument(432, 0, readback.address());
                     Ok(())
@@ -504,7 +530,7 @@ impl<'a> Binding<'a> {
                     sequence.append(|sequence| modelos_core::model::graph::compose(&graph, &wave,
                         0..rounds.model.schema().facts().layers, mask, layout.rows(), wave.scratch.arena(), gpu::Error::from,
                         |op, layer, _, operands| wave.lower(op, layer, operands, &mut bound, &mut |command, port| {
-                            let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
+                            let copied = qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry.unwrap(), sequence)?;
                             if let Some(port) = port { copies[start+port].write(copied.unwrap()); }
                             if let gpu::program::Step::Kernel { role: (_, op), .. } = command {
                                 if wave.inputs.verification.is_some() && op == qwen3_5::Op::Convolution {
@@ -553,7 +579,7 @@ impl<'a> Binding<'a> {
                                 append(&mut sequence, &target, round.sampled, uploads.len(), target_ports.take().unwrap(), ports).map_err(Into::into)
                             }
                             "accept" => {
-                                GREEDY.record(self.compiler.registry, &mut sequence,
+                                GREEDY.record(self.compiler.registry.unwrap(), &mut sequence,
                                     readback.sub((ACCEPTANCE * 8) as u64, (GREEDY.cells()*8) as u64),
                                     bank(0), bank(COLUMN_BANK), batch.len())?;
                                 for argument in (0..64).step_by(8) { sequence.argument(argument, 0, readback.address()); }
@@ -640,7 +666,7 @@ impl<'a> Binding<'a> {
             }
             let receipt = &output[(if round.verify { NEXT_BANK * ROWS } else { 0 })..][..batch.len()];
             for i in 0..batch.len() { round.keep[i] = round.work[i].count; }
-            let (storage, _) = preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local);
+            let (storage, _) = preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap());
             frame.write(Flight { round, rounds, output, timing: storage.timing });
             let bound = modelos_core::model::program::bind(
                 program, slot, storage, (&port_operands[..count], &|port| arguments[port]), &[],
@@ -659,8 +685,8 @@ impl<'a> Binding<'a> {
             self.retained = Some(RetainedRound::Mtp(&mut *frame));
             Ok(step)
         })();
-        if result.is_err() && self.retained.is_none() && !self.device.as_ref().unwrap().channel().in_flight() {
-            self.device.as_mut().unwrap().clear_prepared()?;
+        if result.is_err() && self.retained.is_none() && self.device.as_ref().is_none_or(|d| !d.channel().in_flight()) {
+            self.clear_prepared()?;
             for a in self.compiler.inputs.assignments() {
                 if a.reservation().writer() == Some(serial) {
                     unsafe { a.reservation().release_writer_after_fence() };

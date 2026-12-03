@@ -132,3 +132,9 @@ padded StoreKV indices remain sink zero. Prompt chunk/launch dimensions still
 select distinct shapes. The actual 27B Image fixture compares fresh recordings
 and retained replay byte for byte in both Step slots; it emulates GPU/MMU and
 establishes no device performance result.
+
+The Linux CUDA adapter binds the same `Binding`, `Inputs` and preparation slot.
+The original Instance owns admission, prompt chunking, output progression and
+transport release. Hybrid seal lowers its prepared target into the vendor's
+capture callbacks; the Device launches and fences it, then the common Runtime
+validates readback and commits its reserved inputs.

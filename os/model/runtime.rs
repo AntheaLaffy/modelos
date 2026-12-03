@@ -68,18 +68,20 @@ pub struct CheckpointLayout {
 pub trait Runtime<'a> {
     /// Actual OS/runlist queue ID of this model's retained Channel.
     fn queue_id(&self) -> u32;
-    /// The same original device used for all submission and completion.
+    /// Native channel access for OS training and prefix transfers.
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a>;
+    /// The native PCI link, or zero for a vendor-owned queue.
+    fn link(&mut self) -> u64 { self.device_mut().channel().link() }
     /// Original Image mappings available to an exclusive training update.
     fn training_mappings(&self) -> &'a [&'a crate::gpu::page_tables::Mapping] { &[] }
-    /// The round's devices: the GPU one and, for a model whose rounds carry
+    /// The round's devices: its native or vendor GPU port and, for a model whose rounds carry
     /// CPU Ops (Flash's per-layer walks), the CPU device over the worker
     /// rings it was given at activation, and the COPY device that runs the
     /// Step's declared Moves (device 2, only beside the CPU one). A round's
     /// Step posts to all of them and polls all of them.
     fn devices_mut(
         &mut self,
-    ) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>, Option<&mut dyn crate::Device>) {
+    ) -> (&mut (dyn crate::Device + 'a), Option<&mut dyn crate::Device>, Option<&mut dyn crate::Device>) {
         (self.device_mut(), None, None)
     }
     /// Reserve private prompt/Version/KV ownership in the existing broker.

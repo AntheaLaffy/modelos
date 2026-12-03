@@ -349,7 +349,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn devices_mut(
         &mut self,
     ) -> (
-        &mut GpuDevice<'a, 'a>,
+        &mut (dyn modelos_core::engine::Device + 'a),
         Option<&mut dyn modelos_core::engine::Device>,
         Option<&mut dyn modelos_core::engine::Device>,
     ) {

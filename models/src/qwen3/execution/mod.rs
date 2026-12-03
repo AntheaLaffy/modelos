@@ -56,6 +56,8 @@ fn fenced_readback_checks_device_tokens_before_narrowing() {
 /// envelope or a non-null context.
 pub struct Binding<'a> {
     queue_id: u32,
+    #[cfg(target_os = "linux")]
+    vendor: Option<crate::linux::Vendor<'a>>,
     device: Option<GpuDevice<'a, 'a>>,
     compiler: Compiler<'a>,
     retained: Option<RetainedRound<'a>>,
@@ -63,9 +65,9 @@ pub struct Binding<'a> {
 }
 struct Compiler<'a> {
     model: Source<'a>,
-    registry: Registry<'a>,
-    windows: DriverWindows,
-    local: LocalStorage,
+    registry: Option<Registry<'a>>,
+    windows: Option<DriverWindows>,
+    local: Option<LocalStorage>,
     mappings: &'a [&'a Mapping],
     stable_preparation: &'a crate::activation::preparation::Preparation<'a>,
     inputs: Inputs<'a>,
@@ -75,6 +77,23 @@ enum RetainedRound<'a> {
     Mtp(&'a mut mtp::Flight<'a>),
 }
 impl<'a> Binding<'a> {
+    /// Bind the same compiler and Request broker to a vendor-owned CUDA device.
+    /// # Safety
+    /// The caller retains every vendor allocation and CPU alias through drainage.
+    #[cfg(target_os = "linux")]
+    pub(crate) unsafe fn after_vendor_activation(
+        model: Source<'a>, inputs: Inputs<'a>,
+        preparation: &'a crate::activation::preparation::Preparation<'a>,
+        vendor: crate::linux::Vendor<'a>,
+    ) -> Self {
+        Self {
+            queue_id: 0, device: None, vendor: Some(vendor), retained: None, in_place_failed: false,
+            compiler: Compiler {
+                model, inputs, stable_preparation: preparation, mappings: &[],
+                registry: None, windows: None, local: None,
+            },
+        }
+    }
     /// # Safety
     /// activation initialized THESE exact code/weights/state/local and channel
     /// resources, including actual device/MMU fences. Per-round metadata is
@@ -104,14 +123,16 @@ impl<'a> Binding<'a> {
         let device = GpuDevice::new(channel);
         Self {
             queue_id,
+            #[cfg(target_os = "linux")]
+            vendor: None,
             device: Some(device),
             retained: None,
             in_place_failed: false,
             compiler: Compiler {
                 model,
-                registry,
-                windows,
-                local,
+                registry: Some(registry),
+                windows: Some(windows),
+                local: Some(local),
                 mappings,
                 stable_preparation: preparation,
                 inputs,
@@ -149,7 +170,7 @@ impl<'a> Binding<'a> {
         if let Some(peer) = preparation.slots().reserve() {
             if !peer.has_source() {
                 let (storage, _) = unsafe {
-                    preparation.slot_recording_storage(&peer, self.compiler.windows, self.compiler.local)
+                    preparation.slot_recording_storage(&peer, self.compiler.windows.unwrap(), self.compiler.local.unwrap())
                 };
                 drop(unsafe {
                     modelos_core::model::program::bind(program, peer, storage, (copies, &|port| [][port]), &[])
@@ -157,7 +178,7 @@ impl<'a> Binding<'a> {
             }
         }
         let (storage, _) = unsafe {
-            preparation.slot_recording_storage(&slot, self.compiler.windows, self.compiler.local)
+            preparation.slot_recording_storage(&slot, self.compiler.windows.unwrap(), self.compiler.local.unwrap())
         };
         let bound = unsafe {
             modelos_core::model::program::bind(program, slot, storage, (copies, &|port| [][port]), &[])
@@ -209,7 +230,13 @@ impl<'a> Binding<'a> {
         };
         Ok((inputs.reservation(w), prompt))
     }
+    fn clear_prepared(&mut self) -> Result<()> {
+        if let Some(device) = self.device.as_mut() { device.clear_prepared()?; }
+        Ok(())
+    }
     pub(crate) fn is_idle(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.vendor.is_some() { return self.retained.is_none() && !self.in_place_failed; }
         self.retained.is_none()
             && !self.in_place_failed
             && self.device.as_ref().is_some_and(|device|

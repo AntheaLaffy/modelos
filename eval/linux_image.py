@@ -251,6 +251,8 @@ class Cuda:
         self.api('cuCtxSynchronize', [])
 
     def program(self, mode, key):
+        if mode == 4:
+            return 0 if key in self.graphs else 1
         if mode == 0:
             if key not in self.graphs:
                 return 1

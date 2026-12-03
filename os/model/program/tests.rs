@@ -209,7 +209,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         assert_eq!(unsafe { step.retirement() }.unwrap().succeeded(), !cancel);
         assert_eq!(slots.first.image.get(), if cancel { 1 } else { 3 });
         gpu.clear_prepared().unwrap();
-        let BoundProgram { slot, storage: returned, .. } = step.retire().ok().unwrap();
+        let crate::model::program::ProgramBinding::Native(BoundProgram { slot, storage: returned, .. }) = step.retire().ok().unwrap() else { panic!() };
         drop(slot);
         storage = Storage { descriptors: areas.descriptors, descriptor_source: areas.descriptor_source, push: areas.push,
             descriptor_bytes: unsafe { core::slice::from_raw_parts_mut(descriptor_cpu, 8192) },

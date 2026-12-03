@@ -6,7 +6,7 @@ retain their typed views inside that same charged context. Engine schedules the
 original compiler/device through an exclusive runtime borrow. Model builders
 seal their complete prepared node list with a charged SlotLease before posting.
 Each leased slot holds its device ranges and CPU aliases together; C7 retains
-their resources. Each ProgramStep owns its BoundProgram through the actual device completions;
+their resources. Each ProgramStep retains its native BoundProgram or vendor slot through device completions;
 pure Step callers retain their resources in the generic StepTicket.
 
 The public interface is the root `Factory`/`Model`, followed by

@@ -166,7 +166,7 @@ impl Runtime<'static> for Host {
     }
     fn devices_mut(
         &mut self,
-    ) -> (&mut GpuDevice<'static, 'static>, Option<&mut dyn Device>, Option<&mut dyn Device>) {
+    ) -> (&mut (dyn Device + 'static), Option<&mut dyn Device>, Option<&mut dyn Device>) {
         (&mut self.gpu, Some(&mut self.cpu), None)
     }
     fn reserve(&mut self, work: Work, prompt: &[u32], _: u32) -> Result<()> {

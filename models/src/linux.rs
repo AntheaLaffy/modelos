@@ -3,25 +3,28 @@
 //! The driver owns storage and submits original kernels. Model operands,
 //! metadata, state initialization and Commit use the serving implementation.
 extern crate std;
-use crate::{qwen, qwen3::native::metadata::KvAssignment, qwen3_5 as hybrid};
+use crate::{qwen, qwen3::execution::{Binding, Inputs, InputsLayout, Source}, qwen3_5 as hybrid};
 use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::{self, page_tables::Mapping, program::Step as Command},
     image::{FileRange, MappedPart, NativeBinding, NativeHeader, ProgramPayload},
     memory::{
         self,
-        state::{commit_batch, transfer::MappedRange},
+        state::transfer::MappedRange,
         Kind, ObjectMemory, Range, Tier,
     },
-    model::{graph::compose, program::StepTicket},
+    model::{program::SlotStorage, PreparationHandoff, PreparationSlot},
     resources::{Completion, Device, Op, Posted, Ticket},
-    step::{Node, Step},
-    Error, Handle, Result, Work,
+    engine::{objects::{Admission, InstanceWorkspace, InstanceWorkspaceLayout}, policy::loaded},
+    platform::objects,
+    Envelope, Image, Instance, Policy,
+    Error, Result, Work,
 };
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
     rc::Rc,
+    boxed::Box,
     vec,
     vec::Vec,
 };
@@ -32,6 +35,7 @@ use std::{
 /// failure; before freeing it must synchronize or destroy the driver context.
 #[repr(C)]
 pub struct Driver {
+    /// Managed storage: the returned GPU address is also a live CPU alias.
     pub allocate: unsafe extern "C" fn(u64) -> u64,
     pub upload: unsafe extern "C" fn(u64, *const u8, usize) -> i32,
     pub load: unsafe extern "C" fn(u32, *const u8, usize, *const u8, usize) -> i32,
@@ -40,9 +44,10 @@ pub struct Driver {
     pub read: unsafe extern "C" fn(*mut u8, u64, usize) -> i32,
     pub sync: unsafe extern "C" fn() -> i32,
     /// 0: replay cached decode (1 means absent), 1: begin recording,
-    /// 2: finish recording and launch, 3: discard failed recording.
+    /// 2: finish recording and launch, 3: discard failed recording,
+    /// 4: query whether a recorded key exists (1 means absent).
     /// Key 1 is replaced for each prompt;
-    /// key 2 retains the fixed decode shape across Requests.
+    /// key 2 retains the fixed serial decode shape across Requests.
     pub program: unsafe extern "C" fn(u32, u64) -> i32,
     /// 0: request start, 1: committed output, 2: request end.
     pub event: unsafe extern "C" fn(u32, u32, u32, u32) -> i32,
@@ -71,7 +76,8 @@ fn read(file: &mut File, span: FileRange) -> Result<Vec<u8>> {
 }
 // The vendor allocation's GPU address is also its ledger location; no synthetic
 // page tables, physical addresses or emulated MMU completion are involved.
-fn mapping(driver: &Driver, memory: &mut ObjectMemory<128, 256>, bytes: u64) -> Result<Mapping> {
+type Memory = ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>;
+fn mapping(driver: &Driver, memory: &mut Memory, bytes: u64) -> Result<Mapping> {
     let bytes = bytes.max(4096).next_multiple_of(4096);
     let address = unsafe { (driver.allocate)(bytes) };
     if address == 0 {
@@ -86,7 +92,7 @@ fn range(map: &Mapping) -> MappedRange<'_> {
 }
 fn bank(
     driver: &Driver,
-    memory: &mut ObjectMemory<128, 256>,
+    memory: &mut Memory,
     file: &mut File,
     span: FileRange,
 ) -> Result<Mapping> {
@@ -109,85 +115,72 @@ fn bank(
     }
     Ok(map)
 }
-enum Recorded {
-    Kernel(u32, Vec<u8>, [u32; 3], [u32; 3], u32),
-    Copy(u64, u64, u32),
-}
-struct Program<'a> {
+/// CUDA storage/submission seam for the serving Binding's prepared target.
+/// The vendor owns its executable graph; no second command list or Step loop.
+pub(crate) struct Vendor<'a> {
     driver: &'a Driver,
-    commands: Rc<[Recorded]>,
+    output: u64,
+    readback: &'a [UnsafeCell<i64>],
     key: u64,
+    recorded: bool,
     pending: Option<Ticket>,
     failed: bool,
 }
-impl Device for Program<'_> {
+impl<'a> Vendor<'a> {
+    pub(crate) unsafe fn prepare(
+        &mut self, prompt: bool,
+        uploads: impl Iterator<Item = gpu::program::CopyOperands>,
+        readback: &'a [UnsafeCell<i64>], sampled: bool,
+        record: impl FnOnce(&mut Self) -> gpu::Result<()>,
+    ) -> Result<()> {
+        for copy in uploads {
+            status((self.driver.upload)(copy.destination, copy.source as *const u8, copy.bytes as usize))?;
+        }
+        self.readback = if sampled { readback } else { &[] };
+        self.key = if prompt { 1 } else { 2 };
+        self.recorded = false;
+        self.failed = false;
+        if self.key == 2 {
+            match (self.driver.program)(4, self.key) {
+                0 => { self.recorded = true; return Ok(()); }
+                1 => {},
+                code => return status(code),
+            }
+        }
+        status((self.driver.program)(1, self.key))?;
+        let result = record(self).map_err(Error::from);
+        if result.is_err() { let _ = (self.driver.program)(3, self.key); }
+        result
+    }
+    pub(crate) unsafe fn command(&mut self, command: Command<'_, (u32, hybrid::Op)>) -> gpu::Result<()> {
+        let code = match command {
+            Command::Kernel { role: (program, _), parameters, grid, block, shared } =>
+                (self.driver.kernel)(program, parameters.as_ptr(), parameters.len(), grid.as_ptr(), block.as_ptr(), shared),
+            Command::Copy { source, destination, bytes } => (self.driver.copy)(source, destination, bytes),
+        };
+        if code == 0 { Ok(()) } else { Err(gpu::Error::Invalid) }
+    }
+
+}
+impl Device for Vendor<'_> {
     fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
         self.pending = Some(ticket);
-        if self.key == 2 {
-            match unsafe { (self.driver.program)(0, self.key) } {
-                0 => return Ok(Posted::Accepted),
-                1 => {}
-                _ => {
-                    self.failed = true;
-                    return Ok(Posted::Accepted);
-                }
-            }
-        }
-        if unsafe { (self.driver.program)(1, self.key) } != 0 {
-            self.failed = true;
-            return Ok(Posted::Accepted);
-        }
-        // Post remains accepted on an API error: collect the stream's fence
-        // before returning a failed completion and releasing any operands.
-        for command in self.commands.iter() {
-            let code = unsafe {
-                match command {
-                    Recorded::Kernel(program, parameters, grid, block, shared) => {
-                        (self.driver.kernel)(
-                            *program,
-                            parameters.as_ptr(),
-                            parameters.len(),
-                            grid.as_ptr(),
-                            block.as_ptr(),
-                            *shared,
-                        )
-                    }
-                    Recorded::Copy(source, destination, bytes) => {
-                        (self.driver.copy)(*source, *destination, *bytes)
-                    }
-                }
-            };
-            if code != 0 {
-                self.failed = true;
-                break;
-            }
-        }
-        if self.failed {
-            // End/discard the capture; a partial graph must never be launched.
-            let _ = unsafe { (self.driver.program)(3, self.key) };
-        } else if unsafe { (self.driver.program)(2, self.key) } != 0 {
-            self.failed = true;
-        }
+        // API failure after launch still needs the stream fence before retirement.
+        self.failed = unsafe { (self.driver.program)(if self.recorded { 0 } else { 2 }, self.key) } != 0;
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
-        let Some(ticket) = self.pending else {
-            return Ok(None);
-        };
+        let Some(ticket) = self.pending else { return Ok(None); };
         status(unsafe { (self.driver.sync)() })?;
         self.pending = None;
-        Ok(Some(Completion {
-            ticket,
-            result: if self.failed {
-                Err(Error::Engine)
-            } else {
-                Ok(())
-            },
-            busy_ns: 0,
-        }))
+        let result = if self.failed { Err(Error::Engine) } else {
+            if self.readback.is_empty() { Ok(()) } else {
+                status(unsafe { (self.driver.read)(self.readback.as_ptr().cast_mut().cast(), self.output, self.readback.len() * 8) })
+            }
+        };
+        Ok(Some(Completion { ticket, result, busy_ns: 0 }))
     }
 }
-
 /// Execute serial requests using the Image's target prefill and decode Programs.
 /// This backend currently admits native hybrid Images; Flash's graph Image
 /// requires its source worker/Join binding and is not reported as executed here.
@@ -214,7 +207,7 @@ pub unsafe fn run(
     let schema = directory
         .tensor_inline_named(b"modelos.qwen3_5")?
         .ok_or(Error::Invalid)?;
-    let mut memory = ObjectMemory::<128, 256>::new(93);
+    let mut memory = Memory::new(93);
     let weights = bank(driver, &mut memory, &mut file, header.weights())?;
     let rotary = bank(driver, &mut memory, &mut file, header.rotary())?;
     let parts = [
@@ -273,7 +266,7 @@ pub unsafe fn run(
     )?;
     let backing = memory::KvBacking::reserve(&mut memory, Tier::Vram, kv_bytes, 256, capacity, 1)?;
     let kv_map = Mapping::after_vendor_mapping(&mut memory, backing.object(), kv_address)?;
-    let mut pool = memory::KvPool::<256>::from_backing(backing).map_err(|(e, _)| e)?;
+    let mut pool = memory::KvPool::<{ objects::RANGES }>::from_backing(backing).map_err(|(e, _)| e)?;
     let metadata_layout = hybrid::metadata::Layout::for_model(model.schema(), capacity)?;
     let metadata_map = mapping(driver, &mut memory, metadata_layout.bytes())?;
     let workspace_layout = hybrid::workspace::Layout::maximum(model.schema())?;
@@ -307,186 +300,57 @@ pub unsafe fn run(
             max_threads_per_sm: driver.max_threads_per_sm,
         },
     )?;
-    // u64 storage gives the production serializer its required aligned CPU view.
-    let cpu: Vec<_> = (0..metadata_layout.bytes().div_ceil(8))
-        .map(|_| UnsafeCell::new(0u64))
-        .collect();
-    let cpu = core::slice::from_raw_parts(
-        cpu.as_ptr().cast::<UnsafeCell<u8>>(),
-        metadata_layout.bytes() as usize,
-    );
+    let input_map = mapping(driver, &mut memory, InputsLayout::new(facts.sequence, 1)?.bytes as u64)?;
+    core::ptr::write_bytes(input_map.virtual_address() as *mut u8, 0, input_map.bytes() as usize);
+    let input_cpu = core::slice::from_raw_parts_mut(input_map.virtual_address() as *mut u64, input_map.bytes() as usize / 8);
+    let inputs = Inputs::after_mapping(range(&input_map), input_cpu, facts.sequence, 1, &mut pool, &mut memory)?;
+    let row_map = mapping(driver, &mut memory, metadata_layout.bytes())?;
+    core::ptr::write_bytes(row_map.virtual_address() as *mut u8, 0, metadata_layout.bytes() as usize);
+    let rows = core::slice::from_raw_parts_mut(row_map.virtual_address() as *mut UnsafeCell<u8>, metadata_layout.bytes() as usize);
+    let mut readback = [UnsafeCell::new(0i64)];
+    let unused = MappedRange::new(&output, 0, 0);
+    let preparation = crate::activation::preparation::Preparation::new(weights.object(), PreparationHandoff {
+        template: Rc::new(modelos_core::image::activation::resources::TemplateSources::new(
+            gpu::program::TemplateStorage { descriptors: &mut [], push_words: &mut [], relocations: &mut [] })),
+        slots: [Some(PreparationSlot {
+            storage: SlotStorage { rows: range(&row_map), descriptor_source: None, descriptors: unused,
+                push: unused, readback: range(&output), signal: unused, extra: None },
+            rows,
+            descriptor_source: &mut [], push: &mut [], readback: &mut readback, signal: &mut [],
+            relocations: &mut [], extra: &mut [],
+        }), None],
+    })?;
     status((driver.sync)())?;
-    let mut serial = 0;
-    let mut decode_program: Option<Rc<[Recorded]>> = None;
+    let mut binding = Binding::after_vendor_activation(Source::Hybrid(rounds), inputs, &preparation,
+        Vendor { driver, output: output.virtual_address(), readback: &[], key: 0,
+            recorded: false, pending: None, failed: false });
+    let mut bounds = Envelope::declared(&directory.envelope(), header.weights().bytes)?;
+    bounds.max_batch = 1;
+    bounds.host = bounds.weights_host + bounds.request_host;
+    let image = Image::candidate(facts.key, bounds);
+    let mut owner_storage = vec![0u64; InstanceWorkspaceLayout::for_image(&image)?.bytes.div_ceil(8)];
+    let workspace = InstanceWorkspace::bind(&image, owner_storage.as_mut_ptr().cast(), owner_storage.len() * 8)?;
+    let mut instance = Box::<Instance>::new_uninit();
+    Instance::loaded_into(instance.as_mut_ptr(), 93, image, modelos_core::engine::Gpu::new(), Policy::RoundRobin,
+        Box::new(loaded::Policy::new(loaded::DEFAULT)?), workspace);
+    let mut instance = instance.assume_init();
+    instance.bind_model_activation(modelos_core::model::Binding::after_retention(&mut binding));
+    let mut events = [None];
     for (index, request) in requests.iter().enumerate() {
         let prompt = core::slice::from_raw_parts(request.tokens, request.count as usize);
-        if prompt.iter().any(|&token| token >= facts.vocab) {
-            return Err(Error::Invalid);
-        }
-        let mut work = Work {
-            handle: Handle { slot: 0 },
-            request: index as u32 + 1,
-            position: 0,
-            token: 0,
-            count: request.count,
-        };
-        let reservation = pool.reserve(
-            &mut memory,
-            work.handle,
-            memory::state::KvDemand::new(work.request, request.count, request.outputs)?,
-        )?;
-        reservation.initialize_after_fence();
-        let mut slots = vec![0; reservation.capacity() as usize];
-        reservation.write_slots(&mut slots)?;
-        let assignments = [KvAssignment::from_memory(
-            &reservation,
-            &slots,
-            range(&kv_map),
-        )];
+        let admission = Admission { session: 1, sharing_scope: 0, request: index as u32 + 1,
+            output: request.outputs, first_deadline: 0, token_interval: 0 };
+        instance.admit(admission, prompt)?;
         status((driver.event)(0, index as u32, 0, 0))?;
-        let mut produced = 0;
-        while produced < request.outputs {
-            // Preserve prompt chunking and decode phase in the production
-            // serializer; a final one-token prompt chunk remains a prompt.
-            work.count = if work.position < request.count {
-                (request.count - work.position)
-                    .min(facts.rows.min(hybrid::workspace::PROMPT_WAVE_ROWS))
-            } else {
-                1
-            };
-            let prefill = work.position < request.count;
-            let sampled = !prefill || work.position + work.count == request.count;
-            let (wave, written) = rounds.prepare(
-                &[work],
-                prompt,
-                &assignments,
-                u32::from(!prefill),
-                range(&output),
-                None,
-                None,
-                cpu,
-                |rows, prompt| hybrid::workspace::Layout::for_shape(model.schema(), rows, prompt),
-            )?;
-            let layout = wave.scratch.layout();
-            let graph_facts = qwen::arch::hybrid_facts(&layout);
-            let graph = model.architecture().with_facts(&graph_facts);
-            let mut copies = vec![
-                core::mem::MaybeUninit::uninit();
-                crate::qwen3::execution::mtp::Flight::copy_ports(&geometry, 1)
-            ];
-            let mut ports = wave.copy_ports(sampled, &mut copies)?;
-            let mut commands = Vec::new();
-            // Publish precisely the production serializer's upload ranges.
-            for copy in written.uploads(
-                &metadata_layout,
-                cpu.as_ptr() as u64,
-                metadata_map.virtual_address(),
-            ) {
-                status((driver.upload)(
-                    copy.destination,
-                    copy.source as *const u8,
-                    copy.bytes as usize,
-                ))?;
-            }
-            if prefill || decode_program.is_none() {
-                compose(
-                    &graph,
-                    &wave,
-                    0..facts.layers,
-                    qwen::arch::mask(layout.is_prompt(), false, sampled),
-                    layout.rows(),
-                    wave.scratch.arena(),
-                    gpu::Error::from,
-                    |op, layer, _, operands| {
-                        wave.lower(op, layer, operands, &mut ports, &mut |command, _| {
-                            commands.push(match command {
-                                Command::Kernel {
-                                    role: (program, _),
-                                    parameters,
-                                    grid,
-                                    block,
-                                    shared,
-                                } => Recorded::Kernel(
-                                    program,
-                                    parameters.to_vec(),
-                                    grid,
-                                    block,
-                                    shared,
-                                ),
-                                Command::Copy {
-                                    source,
-                                    destination,
-                                    bytes,
-                                } => Recorded::Copy(source, destination, bytes),
-                            });
-                            Ok(())
-                        })
-                    },
-                )?;
-            }
-            let commands = if prefill {
-                Rc::from(commands)
-            } else {
-                decode_program
-                    .get_or_insert_with(|| Rc::from(commands))
-                    .clone()
-            };
-            let mut program = Program {
-                driver,
-                commands,
-                key: if prefill { 1 } else { 2 },
-                pending: None,
-                failed: false,
-            };
-            serial += 1;
-            reservation.begin_write(serial, work.position, work.count);
-            let batch = [work];
-            let step = Step::new(
-                serial,
-                &[Node {
-                    device: 0,
-                    op: Op::Gpu,
-                    after: 0,
-                }],
-                &batch,
-            )?;
-            let mut ticket = StepTicket::new(step, (), None);
-            ticket.poll(&mut [&mut program])?;
-            let done = ticket.retirement().ok_or(Error::State)?;
-            if !done.succeeded() {
-                return Err(Error::Engine);
-            }
-            let mut token = -1i64;
-            if sampled {
-                status((driver.read)(
-                    (&mut token as *mut i64).cast(),
-                    output.virtual_address(),
-                    8,
-                ))?;
-                if token < 0 || token >= facts.vocab as i64 {
-                    return Err(Error::Engine);
-                }
-            }
-            let consumed: Vec<i32> = if prefill {
-                prompt[work.position as usize..(work.position + work.count) as usize]
-                    .iter()
-                    .map(|&t| t as i32)
-                    .collect()
-            } else {
-                vec![work.token as i32]
-            };
-            let commit = reservation.commit_item(&done, &consumed, work.count);
-            commit_batch(&commit, 1);
-            reservation.release_writer_after_fence();
-            work.position += work.count;
-            if sampled {
-                produced += 1;
-                work.token = token as u32;
-                status((driver.event)(1, index as u32, token as u32, produced))?;
+        while instance.accounting().live != 0 {
+            modelos_core::engine::owner_loop::post(&mut instance, 0)?;
+            let count = modelos_core::engine::owner_loop::poll(&mut instance, &mut events, 0)?;
+            for event in events[..count].iter().flatten() {
+                status((driver.event)(1, index as u32, event.token, event.sequence))?;
+                if event.terminal { instance.acknowledge(event.session, event.handle, 0)?; }
             }
         }
         status((driver.event)(2, index as u32, 0, 0))?;
-        pool.release(&mut memory, reservation).map_err(|(e, _)| e)?;
     }
     Ok(())
 }
