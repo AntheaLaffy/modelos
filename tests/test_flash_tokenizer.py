@@ -29,7 +29,7 @@ FLASH_IDS = [248045, 846, 198, 3710, 369, 264, 5010, 1898, 30, 248046, 198,
 
 class FlashTokenizer(unittest.TestCase):
     def setUp(self):
-        disk = paths['model_disks'] / 'flash-parts.raw'
+        disk = paths['model_disks'] / 'flash-live8/flash-parts.raw'
         if not disk.exists():
             self.skipTest('no Flash parts disk at ' + str(disk))
         self.part = tokenizer_part(disk)

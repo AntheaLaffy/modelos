@@ -293,11 +293,7 @@ impl<'a> Model<'a> {
     }
     pub(crate) fn composed_draft_declared(&self) -> Result<bool> {
         Ok(self.prompt.weights().draft_options().is_some()
-            && if self.live.is_declaration() {
-                self.live.draft.max_rows != 0
-            } else {
-                self.draft_input()?.is_some()
-            })
+            && self.draft_input()?.is_some())
     }
     pub fn draft_input(&self) -> Result<Option<Role>> {
         self.live.draft_input(self.slot_data)
@@ -333,9 +329,6 @@ impl<'a> Model<'a> {
     pub fn slot_schema(&self, slot: u32) -> Result<modelos_core::memory::Bank<'_>> {
         if let Some(state) = self.native_state() {
             return state.bank(slot);
-        }
-        if self.live.is_declaration() {
-            return Err(Error::State);
         }
         slots::bank(self.slot_data, &self.live, slot)
     }

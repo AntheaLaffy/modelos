@@ -4,11 +4,11 @@ extern crate std;
 fn live(ranges: u32) -> std::vec::Vec<u8> {
     let mut l: Live = unsafe { core::mem::zeroed() };
     l.magic = *b"MOSLIV01";
-    l.version = 6;
+    l.version = 8;
     l.header = 32;
     l.top_k = 1;
     l.max_tokens = 1;
-    l.bytes = (size_of::<Live>() + size_of::<Role>() + 8) as u64;
+    l.bytes = (size_of::<Live>() + size_of::<Role>() + 16) as u64;
     l.slots.count = 1;
     l.slots.ranges = ranges;
     l.slots.rows = size_of::<Live>() as u32;

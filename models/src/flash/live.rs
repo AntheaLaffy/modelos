@@ -52,7 +52,7 @@ impl<'a> Iterator for DraftAppends<'a> {
         Some(parsed)
     }
 }
-/// Named MOSLIV01/v6 wire ports. Their addresses and extents are Image data;
+/// Named MOSLIV01/v8 wire ports. Their addresses and extents are Image data;
 /// the fixed schema has one field per operation, not a model-size array count.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -161,35 +161,24 @@ pub struct Live {
     pub slots: super::slots::Slots,
 }
 impl Live {
-    /// Native deployment facts only; no Image pointer is a port binding.
-    pub fn is_declaration(&self) -> bool {
-        self.version == 7
-    }
-    /// The native numeric attention window.
+    /// Numeric attention-window limit; zero means the full declared context.
     pub fn window_cells(&self, data: &[u8]) -> Result<u64> {
-        if !self.is_declaration() {
-            return Ok(0);
-        }
-        if data.len() as u64 != self.bytes {
-            return Err(Error::Invalid);
-        }
-        unsafe { record(data, size_of::<Live>() as u64) }.map_err(Into::into)
+        unsafe { record(data, self.slot_end()? as u64) }.map_err(Into::into)
     }
     /// Parse the live header and bound its slot table, draft input and
     /// every append site inside the part once, so readers find them in range.
     pub fn parse(data: &[u8]) -> Result<Self> {
         let l: Live = unsafe { record(data, 0) }?;
         if l.magic != *b"MOSLIV01"
-            || !matches!(l.version, 6 | 7)
+            || l.version != 8
             || l.header != 32
             || l.bytes != data.len() as u64
             || l.top_k == 0
             || l.max_tokens == 0
-            || (l.is_declaration() && l.slot_end()?.checked_add(8) != Some(data.len()))
         {
             return Err(Error::Invalid);
         }
-        if !l.is_declaration() {
+        if l.slots.ranges != 0 {
             super::slots::bank(data, &l, 0)?;
         }
         l.draft_input(data)?;
@@ -204,29 +193,17 @@ impl Live {
             .and_then(|n| n.checked_add(self.slots.rows as usize))
             .ok_or(Error::Invalid)
     }
-    /// The original MTP protocol's named input allocation. An empty role
-    /// means no drafter; the captured residual is never a substitute.
+    /// Named drafter input extent; zero VA declares unbound capacity.
+    /// An empty role means no drafter; the captured residual is no substitute.
     pub fn draft_input(&self, data: &[u8]) -> Result<Option<Role>> {
-        if self.is_declaration() {
-            return Ok(None);
-        }
-        if data.len() as u64 != self.bytes {
-            return Err(Error::Invalid);
-        }
-        let at = self.slot_end()?;
+        let at = self.slot_end()?.checked_add(8).ok_or(Error::Invalid)?;
         let role: Role = unsafe { record(data, at as u64) }?;
         Ok((role.bytes != 0).then_some(role))
     }
     pub fn draft_appends<'a>(&self, data: &'a [u8]) -> Result<DraftAppends<'a>> {
-        if data.len() as u64 != self.bytes {
-            return Err(Error::Invalid);
-        }
-        if self.is_declaration() {
-            return Ok(DraftAppends { data: &[], left: 0 });
-        }
         let at = self
             .slot_end()?
-            .checked_add(size_of::<Role>())
+            .checked_add(8 + size_of::<Role>())
             .ok_or(Error::Invalid)?;
         let [count, _]: [u32; 2] = unsafe { record(data, at as u64) }?;
         Ok(DraftAppends {

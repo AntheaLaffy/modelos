@@ -37,8 +37,10 @@ Publish those cold inputs with `modelos capture parts --weights PACK
 --initializer INITIALIZER --output DIRECTORY`. Omit `--programs` for a native
 graph; retained captured Images can still supply their opaque Program payload.
 `rebuild.json` retains the captured recipe used by the replay host fixtures.
-Replay fixtures read `{cache}/flash-initial-v2-captured/flash-parts.raw` and its
+Replay fixtures read `{cache}/flash-live8-captured/flash-parts.raw` and its
 `rebuild.json`, regenerated from that recipe through the current producers.
+Both producers publish Live v8 with the same slot/window/input/append layout;
+native input extents have zero addresses until activation binds their storage.
 Both captured and composed inputs contain v6 weight declarations (Tensor tags
 and byte offsets) and a v6 prompt with its explicit native header, including
 an empty native table when unused. No runtime reader accepts older formats.

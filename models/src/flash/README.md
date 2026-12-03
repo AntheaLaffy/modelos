@@ -1,5 +1,8 @@
 # Flash model builders
 
+Capture and composition both publish Live v8: slot ranges, a numeric window,
+a named draft input extent and append records. Empty records declare absent operands.
+
 The adapter reads the selected Image's prompt, tensor, Live, routing and state
 records. Program builders lower original embedding, PLE, HC, GDN, QSA, Rows
 and Expert operations into the shared GPU recorder. H/X dependencies and the

@@ -86,7 +86,7 @@ class FlashParts(unittest.TestCase):
         catalogue=json.loads(Path(data['source_catalog']).with_name('catalog.json').read_text())['objects']
         cold_experts=expert_catalogue({},data['prefill']['weights']['geometry'],catalogue,native=True)
         native=live(*arguments,templates=graph['templates'])
-        self.assertEqual(struct.unpack_from('<I',native,8)[0],6)
+        self.assertEqual(struct.unpack_from('<I',native,8)[0],8)
         self.assertTrue(roles['draft']['appends'],'source metadata remains unchanged')
         with captured_initializer() as (original,base,size):
             original.seek(base+size-LOCATOR.size);locator=LOCATOR.unpack(original.read(LOCATOR.size))
@@ -168,10 +168,9 @@ class FlashParts(unittest.TestCase):
             for draft,templates in ((None,None),(roles['draft'],[]),(roles['draft'],None)):
                 raw=live(roles['roles'],roles['shape'],roles['max_t'],roles['plan'],
                          roles['residency'],draft,roles['slots'],templates=templates)
-                self.assertEqual(struct.unpack_from('<I',raw,8)[0],6)
+                self.assertEqual(struct.unpack_from('<I',raw,8)[0],8)
                 path.write_bytes(raw)
                 out=json.loads(subprocess.check_output([str(self.decoder),'--live',str(path)],text=True))
-                self.assertFalse(out['declaration'])
                 self.assertEqual(out['input'],draft is not None)
                 self.assertEqual(out['rows'],roles['max_t'])
                 self.assertEqual(out['slots'],roles['slots']['count'])
@@ -190,9 +189,9 @@ class FlashParts(unittest.TestCase):
                     '--mtp-window','1024',*extra],cache_blob=1048576)
                 path.write_bytes(raw)
                 out=json.loads(subprocess.check_output([str(self.decoder),'--live',str(path)],text=True))
-                self.assertEqual(out,dict(declaration=True,rows=rows,slots=slots,drafts=drafts,
-                    context=context,window_cells=1024,input=False,port_addresses=0))
-                for offset,value in ((8,6),(272,0x8000),(536,0x8000),(736,0x8000)):
+                self.assertEqual(out,dict(rows=rows,slots=slots,drafts=drafts,
+                    context=context,window_cells=1024,input=True,port_addresses=0))
+                for offset,value in ((8,6),(12,0),(24,0),(744,0x8000)):
                     bad=bytearray(raw);struct.pack_into('<I',bad,offset,value);path.write_bytes(bad)
                     result=subprocess.run([str(self.decoder),'--live',str(path)],capture_output=True,text=True)
                     self.assertNotEqual(result.returncode,0)

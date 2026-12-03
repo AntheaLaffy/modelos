@@ -58,7 +58,7 @@ def select(functions,lengths,copies):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data',type=Path,default=paths['datasets']/'traces')
-    parser.add_argument('--flash-parts',type=Path,default=paths['model_disks']/'flash-parts.raw')
+    parser.add_argument('--flash-parts',type=Path,default=paths['model_disks']/'flash-live8/flash-parts.raw')
     parser.add_argument('--instances-per-image',type=int,default=2)
     parser.add_argument('--output',required=True,type=Path)
     parser.add_argument('--manifest',required=True,type=Path)

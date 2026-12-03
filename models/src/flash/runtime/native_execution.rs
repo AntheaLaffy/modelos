@@ -118,12 +118,7 @@ impl NativeExecutionLayout {
                 model.prompt().weights().geometry()?,
                 live.max_tokens,
                 live.plan.staging_cap,
-                (if live.is_declaration() {
-                    live.slots.flags & 1 != 0
-                } else {
-                    live.roles.commit_b.bytes != 0
-                })
-                .then_some(live.slots.count),
+                (live.slots.flags & 1 != 0).then_some(live.slots.count),
             )?)
         } else {
             None

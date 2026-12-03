@@ -79,7 +79,7 @@ fn dump(kind: &str, output: &Path, rows: u32) {
     } else {
         use modelos_models::flash;
         let path = std::env::var("MODELOS_FLASH_PARTS")
-            .unwrap_or_else(|_| "/local-nvme/model-disks/flash-parts.raw".into());
+            .unwrap_or_else(|_| "/local-nvme/model-disks/flash-live8/flash-parts.raw".into());
         let mut f = fs::File::open(path).unwrap();
         let mut h = [0; 512];
         f.read_exact(&mut h).unwrap();

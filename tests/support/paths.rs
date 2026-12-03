@@ -97,7 +97,7 @@ pub fn native_image(model: &str) -> PathBuf {
 /// An explicit `MODELOS_FLASH_PARTS` still selects its input.
 pub fn flash_parts() -> PathBuf {
     std::env::var_os("MODELOS_FLASH_PARTS").map(PathBuf::from)
-        .unwrap_or_else(|| root("cache").join("flash-initial-v2-captured/flash-parts.raw"))
+        .unwrap_or_else(|| root("cache").join("flash-live8-captured/flash-parts.raw"))
 }
 
 /// `path` as a string, asserting it exists: a test that needs an asset names

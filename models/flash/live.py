@@ -33,10 +33,9 @@ def encode(roles, shape, max_tokens, plan, residency, draft=None, slots=None, *,
     count=slots['count'];rows=slots['ranges']
     if count<1 or any(len(dest)!=count-1 for _,_,dest in rows):
         raise ValueError('Slot view count differs from the Image slot geometry')
-    body += struct.pack('<IIQQII',count,len(rows),slots['port_va'],slots['port_bytes'],752,0)
+    body += struct.pack('<IIQQII',count,len(rows),slots['port_va'],slots['port_bytes'],752,int(roles['commitb']['bytes'] != 0))
     body += b''.join(struct.pack('<'+'Q'*(count+1),size,base,*dest) for base,size,dest in rows)
-    # One captured format: the named drafter input and append records. A
-    # package without these operands carries an empty role and append list.
+    body += struct.pack('<Q',0) # No numeric attention-window limit in the capture.
     input_bytes = (draft['max_rows']*draft['hc']*draft['embedding']*4
                    if draft is not None and 'input' in draft else 0)
     body += ROLE.pack(draft['input'] if input_bytes else 0, input_bytes)
@@ -46,11 +45,11 @@ def encode(roles, shape, max_tokens, plan, residency, draft=None, slots=None, *,
         constants = bytes.fromhex(site['constants'])
         body += struct.pack('<4I',site['template'],site['qmd'],site['parameters'],len(constants))
         body += constants
-    return HEADER.pack(b'MOSLIV01', 6, HEADER.size, HEADER.size+len(body), max_tokens, top_k)+body
+    return HEADER.pack(b'MOSLIV01', 8, HEADER.size, HEADER.size+len(body), max_tokens, top_k)+body
 
 
 def native(geometry, arguments, *, cache_blob):
-    """Native deployment declaration, with no CPU/GPU pointer or port payload.
+    """Native deployment capacities, with no CPU/GPU pointer or port payload.
 
     Window/draft limits follow generate.cpp's spec/suffix/lookup options;
     actual port geometry/storage belongs to WindowPortsLayout/NativeMtpFrame.
@@ -96,4 +95,6 @@ def native(geometry, arguments, *, cache_blob):
         body+=bytes(136)
     body+=struct.pack('<IIQQII',args.batch if batch else 1,0,0,0,752,int(batch))
     body+=struct.pack('<Q',max(0,args.mtp_window) if mtp else 0)
-    return HEADER.pack(b'MOSLIV01',7,HEADER.size,HEADER.size+len(body),capacity,geometry['top_k'])+body
+    body+=ROLE.pack(0,capacity*geometry['hc']*geometry['n']*4 if mtp else 0)
+    body+=struct.pack('<II',0,0) # Composition has no captured append sites.
+    return HEADER.pack(b'MOSLIV01',8,HEADER.size,HEADER.size+len(body),capacity,geometry['top_k'])+body

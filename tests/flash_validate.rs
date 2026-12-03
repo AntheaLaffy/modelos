@@ -136,7 +136,7 @@ fn flash_activation_previews_original_modules_before_bank_reads() {
             use modelos_core::image::{Directory, FileRange, Program, ProgramPayload, Programs};
             use modelos_core::model::Factory as _;
             let path = std::env::var_os("MODELOS_FLASH_PARTS").map_or_else(
-                || paths::root("model_disks").join("flash-parts.raw"),
+                || paths::root("model_disks").join("flash-live8/flash-parts.raw"),
                 std::path::PathBuf::from,
             );
             let input = physical_parts(&path).expect("published Flash cold-parts disk");

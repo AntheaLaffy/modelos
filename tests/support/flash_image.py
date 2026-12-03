@@ -7,7 +7,7 @@ def captured_build():
     """Receipt of the capture rebuilt with the current schema."""
     import json
     from tools.paths import paths
-    return json.loads((paths['cache']/'flash-initial-v2-captured/rebuild.json').read_text())
+    return json.loads((paths['cache']/'flash-live8-captured/rebuild.json').read_text())
 
 
 def captured_initializer():
@@ -16,7 +16,7 @@ def captured_initializer():
     from contextlib import contextmanager
     from tools.paths import paths
     from kernels.capture.image.flash_parts import HEADER
-    path=Path(os.environ.get('MODELOS_FLASH_PARTS',paths['cache']/'flash-initial-v2-captured/flash-parts.raw'))
+    path=Path(os.environ.get('MODELOS_FLASH_PARTS',paths['cache']/'flash-live8-captured/flash-parts.raw'))
     @contextmanager
     def opened():
         with path.open('rb') as stream:

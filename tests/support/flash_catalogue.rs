@@ -33,7 +33,7 @@ if sys.argv[1]=='1':
  from tests.support.flash_image import source_weights
  weights,_=source_weights()
 else:
- recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
+ recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-live8/flash-parts.json']['offload_data']
  manifest=json.loads(Path(recipe['manifest']).read_text())
  profile=json.loads(Path(recipe['prefill_state']).read_text())
  _,state=prepare_state(recipe['prefill_state'])
@@ -56,7 +56,7 @@ for _,space,ident,targs,source in NATIVE_COMMIT_KERNELS+NATIVE_MMVQ_KERNELS+NATI
  matches=[(m,n) for m,fs in enumerate(found) for n in fs if pattern.search(n) and source in n]
  if not matches:
   import json
-  recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
+  recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-live8/flash-parts.json']['offload_data']
   originals=source_modules(recipe['prefill_executable'])
   for original in originals:
    names_in_module=functions(original)
