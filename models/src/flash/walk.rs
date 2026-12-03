@@ -1,36 +1,18 @@
 // SPDX-License-Identifier: MIT
-//! Flash's per-layer CPU walk: the host half of a window step, as the original
-//! Verifier and its Expert pool run it (`src/core/verify.cpp`,
-//! `src/core/expert_source.cpp`).
+//! Flash's per-layer worker beside the retained GPU Program. Each layer's
+//! doorbell publishes routes and input; the worker reads the policy Join,
+//! writes resident/PCIe group tables, then releases `flag_a` and `flag_b`.
+//! Probe prepares routed misses; Scan streams the full nonresident dictionary.
+//! Both use one source scheduler, bounded by the existing RAM tier's slots.
+//! Each blob's landed parts release its CPU rows while later reads continue;
+//! helpers share only disjoint output rows. A batch retains its source entries
+//! and slots until every CPU reader and source writer drains. The worker's
+//! `flag` releases the layer's combine after all CPU rows are complete.
 //!
-//! The round's CPU Op for step k waits (its producer) until the GPU's doorbell
-//! has published layer k's routing (`seq` reaches k + 1). The walk then writes
-//! the layer's plan into the Live `plan` arrays, in the pool's own layout
-//! (`counts | start | dst | tok | ptr | ptr2 | start2 | dst2`): the resident
-//! Experts the routing names, as groups of entries in routing order, each
-//! group's blob its residency slot in the cache. It raises flagA (plan
-//! published) and flagB (no PCIe share), then computes the CPU share: every
-//! pair whose Expert missed gets that Expert's output for its token in its
-//! `ymiss` row, unweighted, and every hit's row is zeroed, because `ymiss` is
-//! reused from layer to layer (the pool's own rule). The Op's release then
-//! raises `flag`.
-//!
-//! A missed Expert's blob is on the weight source disk. The walk names a
-//! step's misses in `Fills` as one request; the owner reads their blobs into
-//! the pool through the OS source owner, on every free lane of the
-//! weight reader, and the walk waits for them before it computes.
-//! The pool is the Expert bank's RAM tier: as many blobs as the RAM beside
-//! `POOL_RESERVE` holds, kept between rounds by (layer, Expert), so the owner
-//! reads only the ones the pool does not hold. A slot the round needs is
-//! pinned until its walk has computed; the others are taken back in clock
-//! order.
-//!
-//! The resident Experts use the same packed slot offsets the activation
-//! fills: a VRAM prefix through one reused RAM stage, then a RAM suffix read
-//! in place. Slot IDs stay the Image's original residency IDs. `mark_misses`
-//! rewrites IDs past the actual filled prefix as misses before the activation
-//! copies the table up; GPU group pointers use the
-//! immutable offset table, not the largest blob's stride.
+//! Resident groups use the activation's original packed slot offsets. Kept
+//! PCIe sources remain pinned through the Program's reads; prompt staging
+//! reuses the declared COPY Move and StreamRing. Unrouted Scan keys prepare
+//! their source without doing arithmetic or changing routed output order.
 mod join;
 use super::runtime::{Composition, HostBuffer};
 use modelos_core::model::experts::resident::ResidentSources;
@@ -73,8 +55,7 @@ const PLE_LANES: usize = modelos_core::disk::weights::LANES;
 // One row plus a sector on either side, rounded to a sector boundary.
 const PLE_STRIDE: usize = 1536;
 const TAG_PLE: u32 = 1;
-/// Distinct Experts a Flash prompt layer can miss. Window lists still
-/// contain only their own routed pairs (`plan.cap`).
+/// Distinct sources in a Flash layer, including Scan keys without routed rows.
 pub(crate) const MAX_MISSES: usize = modelos_core::model::experts::source::MAX_MISSES;
 /// A pending swap of the adaptive tier, packed in one word: valid, landed
 /// (its fetch is in a published round), layer, incoming and outgoing
@@ -137,7 +118,7 @@ pub(crate) struct Fills {
     /// The owner's placement table and the Image's captured PCIe share.
     placement: Cell<modelos_core::engine::policy::abi::Placement>,
     pub(crate) pcie_image: AtomicU32,
-    /// The CPU pool's wall time and the missed Experts it computed, since
+    /// The CPU source/compute wall time and the Experts with rows, since
     /// the Instance started (Strata's `ms_run` and `multi_misses`).
     pool_ns: AtomicU64,
     pool_jobs: AtomicU64,
@@ -743,37 +724,6 @@ impl<'a> Walk<'a> {
     pub(crate) fn helper(&self, scratch: *mut Scratch) -> Self {
         Self { scratch, ..*self }
     }
-    /// Put a step's missed Experts on the board, take entries with the
-    /// helpers until none are left, and wait until every one is computed.
-    pub(crate) fn share(&self, step: u32, entries: core::ops::Range<usize>, rows: Share) -> Result<()> {
-        let fills = unsafe { &*self.fills };
-        let count = entries.end;
-        fills.board_step.store(step, Ordering::Relaxed);
-        unsafe { (*fills.board_rows.get()).write(rows); }
-        fills.board_done.store(entries.start as u32, Ordering::Relaxed);
-        fills.board_error.store(0, Ordering::Relaxed);
-        // The count is in the board word with the fence, so an entry is
-        // taken only while its own fence is open. With the count in a
-        // field of its own, a helper that found the last fence fully
-        // taken could read this one's larger count before the fence
-        // moved, take one past the old end, compute it over a mix of the two
-        // steps and count it as done for this one: rows of `ymiss` changed
-        // after they were written and the walk raised `flag` while a helper
-        // was still writing (`late` 18 and 23 in graph-native-route-co11
-        // and co12; picks differing at 1 to 3 of 256 positions a boot).
-        let fence = (fills.board.load(Ordering::Relaxed) >> 32) + 1;
-        fills
-            .board
-            .store(fence << 32 | (count as u64) << 16 | entries.start as u64, Ordering::Release);
-        self.take(fence);
-        while fills.board_done.load(Ordering::Acquire) < count as u32 {
-            unsafe { modelos_core::platform::wait::mos_role_wait_word(fills.board_done.as_ptr(), count as u32, 4096); }
-        }
-        if fills.board_error.load(Ordering::Acquire) != 0 {
-            return Err(Error::Engine);
-        }
-        Ok(())
-    }
     /// Take and compute the board's entries of `fence` until none are
     /// left. An entry is taken by moving the board's cursor past it, so the
     /// step, rows and slots read before the move are that fence's.
@@ -798,30 +748,65 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let expert = fills.source.entries[entry as usize].load(Ordering::Relaxed) as i32;
-            let slot = fills.source.slots[entry as usize].load(Ordering::Relaxed) as usize;
             self.mark(step, 4, entry as usize);
             // Claim first: this fence cannot replace its row view until
             // every claimed entry has published board_done.
             let rows = unsafe { (*fills.board_rows.get()).assume_init() };
-            if self.compute(step, slot, expert, rows).is_err() {
-                fills.board_error.store(1, Ordering::Release);
+            if unsafe { rows.counts.add(expert as usize).read() } != 0 {
+                let ready = &fills.source.ready[entry as usize];
+                while ready.load(Ordering::Acquire) != 3 && fills.source.failed.load(Ordering::Acquire) == 0 {
+                    unsafe { modelos_core::platform::wait::mos_role_wait_word(ready.as_ptr(), 3, 4096); }
+                }
+                let slot = fills.source.slots[entry as usize].load(Ordering::Relaxed) as usize;
+                if fills.source.failed.load(Ordering::Acquire) != 0 || self.compute(step, slot, expert, rows).is_err() {
+                    fills.board_error.store(1, Ordering::Release);
+                }
             }
             fills.board_done.fetch_add(1, Ordering::AcqRel);
         }
     }
-    /// The captured walk asks for its missed blobs in one request, which
-    /// the owner's pass reads on every free lane of the weight reader
-    /// (`modelos_core::model::experts::source`), then waits until no read of it is left (a
-    /// failed read can leave other lanes writing).
-    pub(crate) fn fill(&mut self, step: u32, misses: &[u32]) -> Result<()> {
+    /// Stream the ordered layer sources through the existing RAM tier. Each
+    /// blob releases its CPU readers as its parts land, beside later reads.
+    /// The next batch reuses slots only after both readers and writers drain.
+    pub(crate) fn dispatch(&self, step: u32, mut experts: &[u32], rows: Share) -> Result<()> {
         let source = unsafe { &(*self.fills).source };
-        self.mark(step, 3, misses.len());
-        let request = source.begin(step, misses)?;
-        while source.quiet.load(Ordering::Acquire) != request {
-            unsafe { modelos_core::platform::wait::mos_role_wait_word(source.quiet.as_ptr(), request, 4096); }
-        }
-        if source.failed.load(Ordering::Acquire) != 0 {
-            return Err(Error::Engine);
+        while !experts.is_empty() {
+            let n = source.tier.claimable_prefix(step, experts)?;
+            if n == 0 { return Err(Error::Capacity); }
+            self.mark(step, 3, n);
+            let request = source.begin(step, &experts[..n])?;
+            let started = super::runtime::now_ns();
+            let fills = unsafe { &*self.fills };
+            fills.board_step.store(step, Ordering::Relaxed);
+            unsafe { (*fills.board_rows.get()).write(rows); }
+            fills.board_done.store(0, Ordering::Relaxed);
+            fills.board_error.store(0, Ordering::Relaxed);
+            // The count is in the board word with the fence, so an entry is
+            // taken only while its own fence is open. With the count in a
+            // field of its own, a helper that found the last fence fully
+            // taken could read this one's larger count before the fence
+            // moved, take one past the old end, compute it over a mix of the two
+            // steps and count it as done for this one: rows of `ymiss` changed
+            // after they were written and the walk raised `flag` while a helper
+            // was still writing (`late` 18 and 23 in graph-native-route-co11
+            // and co12; picks differing at 1 to 3 of 256 positions a boot).
+            let fence = (fills.board.load(Ordering::Relaxed) >> 32) + 1;
+            fills
+                .board
+                .store(fence << 32 | (n as u64) << 16, Ordering::Release);
+            self.take(fence);
+            while fills.board_done.load(Ordering::Acquire) < n as u32 {
+                unsafe { modelos_core::platform::wait::mos_role_wait_word(fills.board_done.as_ptr(), n as u32, 4096); }
+            }
+            fills.pool_ns.fetch_add(super::runtime::now_ns().saturating_sub(started), Ordering::Relaxed);
+            fills.pool_jobs.fetch_add(experts[..n].iter().filter(|&&e| unsafe { rows.counts.add(e as usize).read() } != 0).count() as u64, Ordering::Relaxed);
+            while source.quiet.load(Ordering::Acquire) != request {
+                unsafe { modelos_core::platform::wait::mos_role_wait_word(source.quiet.as_ptr(), request, 4096); }
+            }
+            if source.failed.load(Ordering::Acquire) != 0 || fills.board_error.load(Ordering::Acquire) != 0 {
+                return Err(Error::Engine);
+            }
+            experts = &experts[n..];
         }
         Ok(())
     }
@@ -955,10 +940,6 @@ impl Walk<'_> {
         fence(Ordering::SeqCst);
         unsafe { (*self.flag_a).store(layer + 1, Ordering::Release) };
     }
-    /// How many of `experts`, in order, the pool can hold at once.
-    pub(crate) fn claimable(&self, layer: u32, experts: &[u32]) -> Result<usize> {
-        unsafe { (*self.tier).claimable_prefix(layer, experts) }
-    }
     fn walk_step(&mut self, args: u64, rows: Rows) -> Result<()> {
         // `args` is `(round << 16) | step`.
         let step = (args & 0xffff) as u32;
@@ -1006,7 +987,8 @@ impl Walk<'_> {
         // neither read nor computed. Its rows stay zero, so it adds nothing,
         // and the other Experts keep the weights the router gave them (no
         // renormalisation).
-        if tail != 0 && self.tail_eligible && missed != 0 {
+        if policy.strategy == modelos_core::model::join::Strategy::Probe
+            && tail != 0 && self.tail_eligible && missed != 0 {
             let top_k = self.top_k as usize;
             let mut kept = 0usize;
             let share = self.window();
@@ -1025,19 +1007,8 @@ impl Walk<'_> {
             }
             missed = kept;
         }
-        // The share over PCIe (Strata's `expert_pool_dispatch_multi`): of the
-        // layer's `missed` Experts, the last `(missed x pcie_num) >> 8` in
-        // routing order whose blob the pool already holds in a chunk the GPU
-        // maps, at most the plan's staging slots, run on the GPU as the
-        // plan's second group list (`ptr2`, `start2`, `counts[2]`), each
-        // `ptr2` its pool slot's GPU address, which the window reads after
-        // `flagB` (`pcie_mode` 1 in place, 2 staged by its own copy kernel).
-        // Strata takes only pinned blobs, so a miss that needs a read stays
-        // the CPU's and nothing waits for the disk before the plan. The
-        // misses are reordered with the PCIe share first: the step's one fill
-        // request claims those slots before any read it makes picks a victim.
-        // A slot is not reused before the next step's fill, which the GPU's
-        // next doorbell precedes.
+        // Already-kept PCIe sources stay pinned through the Program's reads;
+        // CPU source streaming cannot evict them.
         unsafe {
             self.start.add(groups).write_volatile(entries as i32);
         }
@@ -1071,28 +1042,7 @@ impl Walk<'_> {
             (*self.flag_b).store(step + 1, Ordering::Release);
         }
         self.mark(step, 2, cpu);
-        if cpu + fetches != 0 {
-            // One request: the PCIe share's claims, then the CPU's reads.
-            self.fill(step, &misses[..fetches + cpu])?;
-            // The CPU's share is the request's tail: its entries and slots
-            // move to the board's head, where `share` and `compute` read them.
-            if fetches != 0 {
-                for k in 0..cpu {
-                    misses[k] = misses[fetches + k];
-                    let expert = fills.source.entries[fetches + k].load(Ordering::Relaxed);
-                    fills.source.entries[k].store(expert, Ordering::Relaxed);
-                    let slot = fills.source.slots[fetches + k].load(Ordering::Acquire);
-                    fills.source.slots[k].store(slot, Ordering::Release);
-                }
-            }
-        }
-        if cpu != 0 {
-            let filled = super::runtime::now_ns();
-            self.share(step, 0..cpu, self.window())?;
-            let spent = super::runtime::now_ns().saturating_sub(filled);
-            fills.pool_ns.fetch_add(spent, Ordering::Relaxed);
-            fills.pool_jobs.fetch_add(cpu as u64, Ordering::Relaxed);
-        }
+        self.dispatch(step, &misses[fetches..fetches + cpu], self.window())?;
         self.mark(step, 5, missed);
         fence(Ordering::SeqCst);
         Ok(())

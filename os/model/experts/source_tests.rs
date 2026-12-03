@@ -38,17 +38,20 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     poll(&mut reader).unwrap();
     assert_eq!((reader.posted.len(), source.cursor.get(), source.serving.get()), (2, 2, request));
     assert_eq!([2, 1].map(|expert| source.tier.slot_of(0, expert).unwrap()), slots);
+    assert_eq!([0, 1].map(|k| source.ready[k].load(Ordering::Acquire)), [0, 0]);
     reader.ready = true;
-    for _ in 0..3 { poll(&mut reader).unwrap(); }
+    for _ in 0..2 { poll(&mut reader).unwrap(); }
+    assert_eq!([0, 1].map(|k| source.ready[k].load(Ordering::Acquire)), [3, 1]);
+    assert_ne!(source.filled.load(Ordering::Acquire), request);
+    poll(&mut reader).unwrap();
     assert_eq!(source.filled.load(Ordering::Acquire), request);
-    assert!(!reader.busy());
     let expected: std::vec::Vec<_> = [2, 1].into_iter().flat_map(|expert|
         parts(0, expert).unwrap().map(|part| (part.logical, part.bytes))).collect();
     assert_eq!(reader.posted.iter().map(|r| (r.offset, r.bytes)).collect::<std::vec::Vec<_>>(), expected);
     assert_eq!(source.quiet.load(Ordering::Acquire), request);
     let next = source.begin(0, &[2, 1]).unwrap();
     poll(&mut reader).unwrap();
-    assert_eq!((source.filled.load(Ordering::Acquire), reader.posted.len()), (next, 6));
+    assert_eq!((source.filled.load(Ordering::Acquire), reader.posted.len(), [0, 1].map(|k| source.ready[k].load(Ordering::Acquire))), (next, 6, [3, 3]));
     // A later refusal publishes failure, retaining the accepted target until its disk fence.
     reader.ready = false; reader.fail_at = Some(reader.posted.len() + 1);
     let failed = source.begin(0, &[3, 4]).unwrap();

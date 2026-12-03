@@ -20,7 +20,7 @@ struct Seeding {
 
 pub struct Source {
     /// The walk's request number, its layer, and `entries[..count]`, the
-    /// layer's missed Experts. A number, not the step: two rounds' requests
+    /// layer's ordered Experts. A number, not the step: two rounds' requests
     /// for the same layer must not look answered.
     pub requested: AtomicU32,
     pub layer: AtomicU32,
@@ -28,6 +28,9 @@ pub struct Source {
     pub entries: [AtomicU32; MAX_MISSES],
     /// The pool slot that holds each entry's blob, once filled.
     pub slots: [AtomicU32; MAX_MISSES],
+    /// Landed parts per entry (three means readable), also for warm slots.
+    /// Entries and their slots stay fixed through this request's CPU readers.
+    pub ready: [AtomicU32; MAX_MISSES],
     /// The request number once every requested blob is in the pool.
     pub filled: AtomicU32,
     /// The reader has no remaining writer for this request fence.
@@ -63,6 +66,7 @@ impl Source {
             count: AtomicU32::new(0),
             entries: [const { AtomicU32::new(0) }; MAX_MISSES],
             slots: [const { AtomicU32::new(0) }; MAX_MISSES],
+            ready: [const { AtomicU32::new(0) }; MAX_MISSES],
             filled: AtomicU32::new(0),
             quiet: AtomicU32::new(0),
             failed: AtomicU32::new(0),
@@ -83,8 +87,9 @@ impl Source {
         if self.failed.load(Ordering::Acquire) != 0 {
             return Err(Error::Engine);
         }
-        for (cell, &expert) in self.entries.iter().zip(experts) {
+        for ((cell, ready), &expert) in self.entries.iter().zip(&self.ready).zip(experts) {
             cell.store(expert, Ordering::Relaxed);
+            ready.store(0, Ordering::Relaxed);
         }
         self.layer.store(layer, Ordering::Relaxed);
         self.count.store(experts.len() as u32, Ordering::Relaxed);
@@ -317,6 +322,11 @@ impl Source {
                     need,
                 )?;
             self.need_count.set(needed as u32);
+            let mut next = 0;
+            for k in 0..count as usize {
+                if next < needed && need[next] == k { next += 1; }
+                else { self.ready[k].store(3, Ordering::Release); }
+            }
         }
         // Every part of every needed blob, on as many lanes as are free.
         let layer = fills.layer.load(Ordering::Relaxed);
@@ -336,7 +346,7 @@ impl Source {
                     },
                     to,
                     offset + p.destination,
-                    EXPERT_PART,
+                    EXPERT_PART | ((k as u32) << 8),
                 )? {
                     return Ok(());
                 }
@@ -376,7 +386,8 @@ impl Source {
     ) -> Result<()> {
         let result = (|| {
             while let Some(tag) = reader.landed()? {
-                if tag == EXPERT_PART {
+                if tag & 0xff == EXPERT_PART {
+                    self.ready[(tag >> 8) as usize].fetch_add(1, Ordering::Release);
                     self.landed.set(self.landed.get() + 1);
                 } else {
                     row_landed(tag)?;

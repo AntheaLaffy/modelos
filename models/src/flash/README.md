@@ -100,13 +100,18 @@ device-side row composer of its own.
 Grouping admits GPU route IDs once and retains source, offset and count rows.
 GPU rows are counted while writing offsets, in each producer's existing order.
 Join policy publishes available sources, the PCIe fraction and staging quota;
-workers apply them to the current grouped misses, preserving each producer's
-order. Adaptive Probe reads these counts to keep routed outgoing slots untouched.
-Tail skip visits each missed Expert's grouped original pairs, retaining router
+Probe prepares grouped routed misses; Scan prepares the complete layer
+source dictionary, including keys without routed rows. Both use the same
+capacity-bounded source batches and work board. Kept PCIe sources use the
+existing Move and StreamRing beside the retained Program's compute.
+Adaptive Probe reads these counts to keep routed outgoing slots untouched.
+Probe tail skip visits each missed Expert's grouped original pairs, retaining router
 ranks and weights without renormalization.
 Prompt and window CPU Experts share the same work board and per-AP scratch;
-its entries name the filled CPU tail, leaving PCIe sources to the GPU. The
-walk waits for every claimed Expert before source or row tables are reused.
+its entries name a source batch, leaving kept PCIe sources to the GPU. Each
+Expert's three landed parts release its CPU rows while later reads continue;
+unrouted Scan keys prepare sources without arithmetic. The walk drains both
+CPU readers and source writers before reusing entries, slots or row tables.
 CPU Experts consume those grouped intervals directly, preserving the complete
 Expert's singleton choice across scratch batches. Quantization reads the routed
 input rows and the down kernel writes `ymiss` directly; only quantized rows and
@@ -116,8 +121,9 @@ Residency coverage changes with the owner's slot replacements, so native
 windows read the maintained count rather than scanning the dictionary. Join
 reads kept sources from the tier owner's fenced GPU address publication;
 resident Experts need no probe and source lookups do not rescan Mappings.
-Source assignment and release use the retained atomic slots directly, published
-by the original filled fence; owner keep handling shares one pool count.
+Source assignment and release use the retained atomic slots directly. Per-entry
+readiness permits streaming; the original quiet fence retains I/O drainage.
+Owner keep handling shares one pool count.
 Flash declares Expert geometry within C7's room and adopts the resulting
 original chunk/table pins together with its reader. Prompt retirement only
 collects completion; the activation resource owner handles pool growth.

@@ -92,8 +92,7 @@ impl<'a> PromptBody<'a> {
         let (ids, mut tables) = c.routing(self.rows.get());
         let summary = tables.build(ids, g.top_k, policy, false)?;
         let order = &tables.order[..summary.experts];
-        let (gpu_order, mut cpu) = order.split_at(
-            order.partition_point(|&e| tables.offsets[e as usize] < summary.gpu_rows));
+        let (gpu_order, cpu) = order.split_at(summary.gpu_experts);
         let ring = c.device(DeviceBuffer::StreamRing).address();
         let blob_bytes = self.model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
         let pointers = c.host_pointer(HostBuffer::GroupPointers).cast::<u64>();
@@ -141,16 +140,9 @@ impl<'a> PromptBody<'a> {
             x: c.host_pointer(HostBuffer::Input).cast(),
             ymiss: c.host_pointer(HostBuffer::Routed).cast(),
         };
-        // Kept PCIe sources need no fill; CPU reads overlap the GPU groups.
-        while !cpu.is_empty() {
-            let n = walk.claimable(layer, cpu)?;
-            if n == 0 {
-                return Err(Error::Capacity);
-            }
-            walk.fill(layer, &cpu[..n])?;
-            walk.share(layer, 0..n, share)?;
-            cpu = &cpu[n..];
-        }
+        // The same source stream serves prompt and captured workers. Scan's
+        // order includes unrouted keys; only keys with rows do arithmetic.
+        walk.dispatch(layer, cpu, share)?;
         Ok(())
     }
 }

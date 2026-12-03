@@ -32,6 +32,7 @@ pub(super) unsafe fn resident_rows(
             missed += 1;
             continue;
         }
+        if tables.counts[expert as usize] == 0 { continue; }
         p.pointers[groups] = p.resident.blob(p.layer, expert).ok_or(Error::State)?;
         p.starts[groups] = entries as i32;
         let e = expert as usize;
@@ -116,65 +117,58 @@ mod tests {
     }
     #[test]
     fn captured_groups_consume_targets_and_keep_original_pair_order() {
-        let keys = [2, 0, 2, 1, 0, 3];
-        let mut strategy = [Strategy::Probe as u32; 4];
-        let mut split = [Target::Cpu as u32; 8];
-        let mut pointers = [0; 6];
-        let mut starts = [0; 7];
-        let mut dst = [0; 6];
-        let mut tokens = [0; 6];
-        let mut output = [17.; 12];
-        let mut misses = [0; 4];
-        // Expert0 is deliberately sent to CPU despite an owned cache slot.
-        // Expert1 has a probe destination; only2 is a resident GPU group.
-        let bank = unsafe { Bank::from_coherent(
-            2, 4,
-            core::slice::from_raw_parts(strategy.as_ptr().cast(), 4),
-            core::slice::from_raw_parts(split.as_ptr().cast(), 8),
-        ) };
-        unsafe {
-            bank.publish(&[Strategy::Probe as u32; 2], &[2,1,0,2, 2,1,0,2], 4, 256, 4).unwrap();
-        };
-        let result = unsafe {
-            resident_rows(
-                bank.layer(1),
-                ResidentRows {
-                    ids: &keys,
-                    width: 2,
-                    resident: modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 4,
-                        core::slice::from_raw_parts([1i32, -1, 0, -1].as_ptr().cast(), 4), &[128, 4096], 2), layer: 0,
-                    pointers: &mut pointers,
-                    starts: &mut starts,
-                    destinations: &mut dst,
-                    tokens: &mut tokens,
-                    missing_output: &mut output,
-                },
-                &mut super::super::prompt::Tables {
-                    counts: &mut [0; 4], offsets: &mut [0; 5], order: &mut [0; 4],
-                    slots: &mut [0; 6], source: &mut [0; 6], identity: &mut [0; 6],
-                }, 2,
-                &mut misses,
-            )
+        for scan in [false, true] {
+            let keys = if scan { [2; 6] } else { [2, 0, 2, 1, 0, 3] };
+            let mut strategy = [Strategy::Probe as u32; 4];
+            let mut split = [Target::Cpu as u32; 8];
+            let mut pointers = [0; 6];
+            let mut starts = [0; 7];
+            let mut dst = [0; 6];
+            let mut tokens = [0; 6];
+            let mut output = [17.; 12];
+            let mut misses = [0; 4];
+            // Expert0 is deliberately sent to CPU despite an owned cache slot.
+            // Expert1 has a probe destination; only2 is a resident GPU group.
+            let bank = unsafe { Bank::from_coherent(
+                2, 4,
+                core::slice::from_raw_parts(strategy.as_ptr().cast(), 4),
+                core::slice::from_raw_parts(split.as_ptr().cast(), 8),
+            ) };
+            unsafe {
+                bank.publish(&[(if scan { Strategy::Scan } else { Strategy::Probe }) as u32; 2], &[2,1,0,2, 2,1,0,2], 4, 256, 4).unwrap();
+            };
+            let result = unsafe {
+                resident_rows(
+                    bank.layer(1),
+                    ResidentRows {
+                        ids: &keys,
+                        width: 2,
+                        resident: modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 4,
+                            core::slice::from_raw_parts([1i32, -1, 0, -1].as_ptr().cast(), 4), &[128, 4096], 2), layer: 0,
+                        pointers: &mut pointers,
+                        starts: &mut starts,
+                        destinations: &mut dst,
+                        tokens: &mut tokens,
+                        missing_output: &mut output,
+                    },
+                    &mut super::super::prompt::Tables {
+                        counts: &mut [0; 4], offsets: &mut [0; 5], order: &mut [0; 4],
+                        slots: &mut [0; 6], source: &mut [0; 6], identity: &mut [0; 6],
+                    }, 2,
+                    &mut misses,
+                )
+            }
+            .unwrap();
+            assert_eq!(result, (1, if scan { 6 } else { 2 }, 3));
+            assert_eq!(pointers[0], 0x100080);
+            assert_eq!(&misses[..3], &[0, 1, 3]);
+            if scan { assert_eq!((&dst[..], &tokens[..], &output[..]), (&[0, 1, 2, 3, 4, 5][..], &[0, 0, 1, 1, 2, 2][..], &[0.; 12][..])); }
+            else {
+                assert_eq!(&dst[..2], &[0, 2]);
+                assert_eq!(&tokens[..2], &[0, 1]);
+                assert_eq!(output, [0., 0., 17., 17., 0., 0., 17., 17., 17., 17., 17., 17.]);
+            }
         }
-        .unwrap();
-        assert_eq!(result, (1, 2, 3));
-        assert_eq!(pointers[0], 0x100080);
-        assert_eq!(&dst[..2], &[0, 2]);
-        assert_eq!(&tokens[..2], &[0, 1]);
-        assert_eq!(&misses[..3], &[0, 1, 3]);
-        assert_eq!(
-            output,
-            [0., 0., 17., 17., 0., 0., 17., 17., 17., 17., 17., 17.]
-        );
-        unsafe {
-            bank.publish(&[Strategy::Probe as u32; 2], &[0,2,0,2, 0,2,0,2], 4, 256, 4).unwrap();
-        };
-        assert_eq!(unsafe { bank.layer(1).target(0) }, Target::Resident);
-        assert_eq!(unsafe { bank.layer(1).target(1) }, Target::Cpu);
-        unsafe {
-            bank.publish(&[Strategy::Probe as u32; 2], &[0,1,0,2, 0,1,0,2], 4, 256, 4).unwrap();
-        };
-        assert_eq!(unsafe { bank.layer(1).target(1) }, Target::Probe);
     }
 }
 

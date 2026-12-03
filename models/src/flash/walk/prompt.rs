@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Shared prompt and captured-window route grouping in charged scratch.
-//! Policy publishes sources and a share; grouping selects routed misses.
+//! Probe groups routed misses; Scan prepares the whole layer dictionary.
 //! Prompt groups keep ascending Expert IDs; captured groups keep first
 //! occurrence and original pair order.
-use modelos_core::{model::join::{Table, Target}, Error, Result};
+use modelos_core::{model::join::{Strategy, Table, Target}, Error, Result};
 
 pub const GROUP: usize = 16;
 /// Owner-provided scratch, either coherent RAM or temporary recording data.
@@ -11,7 +11,7 @@ pub const GROUP: usize = 16;
 pub struct Tables<'a> {
     pub counts: &'a mut [u32],
     pub offsets: &'a mut [u32],
-    /// Active Experts: prompt GPU groups then CPU tail, captured first occurrence.
+    /// Probe routes or the Scan dictionary: prompt GPU block then CPU tail.
     pub order: &'a mut [u32],
     pub slots: &'a mut [i32],
     pub source: &'a mut [i32],
@@ -21,26 +21,33 @@ pub struct Tables<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Summary {
     pub experts: usize,
+    /// Prompt GPU source prefix; captured plans materialize their own ports.
+    pub gpu_experts: usize,
     pub gpu_rows: u32,
     pub cpu_rows: u32,
 }
 impl Tables<'_> {
-    /// Prompt GPU groups use ascending IDs before the CPU tail. Captured
-    /// groups use first occurrence order; both keep each Expert's pair order.
+    /// Probe keeps routed keys; Scan includes every nonresident source even
+    /// without rows. Both preserve each Expert's original pair order.
     pub fn build(&mut self, ids: &[i32], top_k: u32, table: Table<'_>, captured: bool) -> Result<Summary> {
         let experts = table.entries();
+        let scan = table.strategy == Strategy::Scan;
         self.counts[..experts].fill(0);
         let mut count = 0;
         for &e in ids {
             let e = usize::try_from(e).ok().filter(|&e| e < experts).ok_or(Error::Invalid)?;
-            if captured && self.counts[e] == 0 {
+            if captured && !scan && self.counts[e] == 0 {
                 self.order[count] = e as u32;
                 count += 1;
             }
             self.counts[e] += 1;
         }
-        let (mut row, mut gpu_rows) = (0, 0);
+        let (mut row, mut gpu_rows, mut gpu_experts) = (0, 0, 0);
         if captured {
+            if scan {
+                for e in 0..experts { self.order[e] = e as u32; }
+                count = experts;
+            }
             for &e in &self.order[..count] {
                 self.offsets[e as usize] = row;
                 row += self.counts[e as usize];
@@ -48,7 +55,7 @@ impl Tables<'_> {
             }
         } else {
             count = 0;
-            let misses = (0..experts).filter(|&e| self.counts[e] != 0
+            let misses = (0..experts).filter(|&e| (scan || self.counts[e] != 0)
                 && table.target(e as u32) != Target::Resident).count();
             let skip = misses - (misses * table.pcie as usize >> 8);
             // GPU block, then CPU block, exactly as prefill.cpp's m.off.
@@ -56,19 +63,19 @@ impl Tables<'_> {
                 let (mut at, mut picked) = (0, 0);
                 for e in 0..experts {
                     let target = table.target(e as u32);
-                    let gpu = target == Target::Resident || (self.counts[e] != 0
+                    let gpu = target == Target::Resident || ((scan || self.counts[e] != 0)
                         && at >= skip && target == Target::Probe && picked < table.room);
-                    if target != Target::Resident && self.counts[e] != 0 { at += 1; }
+                    if target != Target::Resident && (scan || self.counts[e] != 0) { at += 1; }
                     if gpu && target == Target::Probe { picked += 1; }
                     if gpu == cpu { continue; }
                     self.offsets[e] = row;
                     row += self.counts[e];
-                    if self.counts[e] != 0 {
+                    if self.counts[e] != 0 || (scan && target != Target::Resident) {
                         self.order[count] = e as u32;
                         count += 1;
                     }
                 }
-                if !cpu { gpu_rows = row; }
+                if !cpu { gpu_rows = row; gpu_experts = count; }
             }
         }
         self.offsets[experts] = row;
@@ -85,6 +92,7 @@ impl Tables<'_> {
         }
         Ok(Summary {
             experts: count,
+            gpu_experts,
             gpu_rows,
             cpu_rows: row - gpu_rows,
         })
@@ -112,7 +120,7 @@ mod tests {
         };
         let ids = [3, 1, 0, 3, 1, 2, 3, 0];
         let s = t.build(&ids, 2, Table::from_policy(modelos_core::model::join::Strategy::Probe, &[Target::Resident, Target::Cpu, Target::Probe, Target::Resident], 256, 4), false).unwrap();
-        assert_eq!(s, Summary { experts: 4, gpu_rows: 6, cpu_rows: 2 });
+        assert_eq!(s, Summary { experts: 4, gpu_experts: 3, gpu_rows: 6, cpu_rows: 2 });
         assert_eq!(t.counts, &[2, 2, 1, 3]);
         assert_eq!(t.offsets, &[0, 6, 2, 3, 8]);
         assert_eq!(&t.order[..s.experts], &[0, 2, 3, 1]);
@@ -131,15 +139,18 @@ mod tests {
         }
         // Rebuild the same storage for no GPU groups; no previous rows leak.
         let s = t.build(&ids, 2, Table::from_policy(modelos_core::model::join::Strategy::Scan, &[Target::Cpu; 4], 0, 0), false).unwrap();
-        assert_eq!(s, Summary { experts: 4, gpu_rows: 0, cpu_rows: 8 });
+        assert_eq!(s, Summary { experts: 4, gpu_experts: 0, gpu_rows: 0, cpu_rows: 8 });
         assert_eq!(t.slots, &[5, 2, 0, 6, 3, 4, 7, 1]);
         assert_eq!(&t.order[..s.experts], &[0, 1, 2, 3]);
-        let resident = Table::from_policy(modelos_core::model::join::Strategy::Resident, &[Target::Resident; 4], 0, 0);
-        let s = t.build(&[3, 0, 3, 0], 2, resident, false).unwrap();
-        assert_eq!((&t.order[..s.experts], s.gpu_rows, s.cpu_rows), (&[0, 3][..], 4, 0));
-        assert_eq!(&t.slots[..4], &[2, 0, 3, 1]);
-        let s = t.build(&[], 2, resident, false).unwrap();
-        assert_eq!(s, Summary { experts: 0, gpu_rows: 0, cpu_rows: 0 });
+        for captured in [false, true] {
+            let scan = Table::from_policy(Strategy::Scan, &[Target::Resident, Target::Cpu, Target::Probe, Target::Cpu], 256, 1);
+            let s = t.build(&[0, 0], 2, scan, captured).unwrap();
+            assert_eq!(&t.counts[..], &[2, 0, 0, 0]);
+            if captured { assert_eq!(&t.order[..s.experts], &[0, 1, 2, 3]); }
+            else { assert_eq!((&t.order[..s.experts], s.gpu_experts, s.gpu_rows, s.cpu_rows), (&[0, 2, 1, 3][..], 2, 2, 0)); }
+        }
+        let s = t.build(&[], 2, Table::from_policy(Strategy::Scan, &[Target::Cpu; 4], 0, 0), false).unwrap();
+        assert_eq!((s.experts, s.gpu_experts, s.gpu_rows, s.cpu_rows), (4, 0, 0, 0));
     }
     #[test]
     fn out_of_range_expert_ids_are_refused() {
