@@ -140,20 +140,17 @@ def plan(history):
                  "cold-start-flash-llamacpp-sample20",
                  "activation-27b-vllm-sleep1-sample20", "activation-27b-vllm-sleep2-sample20"):
         add("RQ2", name, 60, window=None, vendor=True)
-    # Budget on/off is already RQ1's twins. The default chat is shared by two bars.
-    for model in ("27b", "flash"):
-        for mechanism, states in (("chat", ("on", "no-priority", "no-preemption")),
-                                  ("copy", ("off", "on")), ("pages", ("off", "on"))):
-            for state in states:
-                add("RQ3", f"rq3-{mechanism}-{model}-{state}-sample20", 52, window=5)
+    # Budget on/off is already RQ1's twins. Keep each input set together;
+    # consecutive default arms reuse the same build, with independent guests.
     for model in ("27b", "flash"):
         for state in ("off", "on"):
-            add("RQ3", f"rq3-faults-{model}-{state}-sample20", 52, window=5)
-    for model in ("27b", "flash"):
-        for state in ("off", "on"):
-            add("RQ3", f"rq3-counters-{model}-{state}-sample20", 52, window=5)
+            for mechanism in ("copy", "pages", "faults", "counters"):
+                add("RQ3", f"rq3-{mechanism}-{model}-{state}-sample20", 38, window=2)
+    for model in ("flash", "27b"):
+        for state in ("on", "no-priority", "no-preemption"):
+            add("RQ3", f"rq3-chat-{model}-{state}-sample20", 38, window=2)
     for item in jobs['RQ3']:
-        item['limit_s'] = min(item['limit_s'], (PARTS['RQ3'] - 60) // len(jobs['RQ3']))
+        item['limit_s'] = (PARTS['RQ3'] - 60) // len(jobs['RQ3'])
     evidence = ROOT/'eval/bench/evidence/xsched-function-r3.json'
     failure = json.loads(evidence.read_text())
     reused.append(dict(part="RQ3", baseline="XSched", points=["rq3-xsched-chat-agent"],
@@ -873,10 +870,12 @@ def main():
                                 limit_s=seconds-60-sum(j['limit_s'] for j in items[1:]),
                                 timing=timing([names[cycle % len(names)]], receipts(history)))
         items = [j for j in items if runnable(j['names'][0])]
-        scale = min(1, (seconds-60)/sum(j['limit_s'] for j in items)) if items else 1
+        scale = (seconds-60)/sum(j['limit_s'] for j in items) if items else 1
+        if part != 'RQ3':
+            scale = min(1, scale)
         for item in items:
             item['limit_s'] = int(item['limit_s']*scale)
-            if item['window_s'] is not None:
+            if item['window_s'] is not None and part != 'RQ3':
                 item['window_s'] *= scale
         jobs, selected = {part: items}, {part: seconds}
     report = dict(dry_run=args.dry_run, gpu_started=False, reused=reused, parts={}, missing_outputs=[],

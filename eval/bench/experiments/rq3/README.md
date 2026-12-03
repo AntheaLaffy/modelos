@@ -108,18 +108,35 @@ restore backs the declared destination regions before its ordinary COPY. The
 `rq3-faults-flash-{off,on}-sample20` pair changes only demand paging. Hardware
 TLB miss collection still requires the device observer described above.
 
-The hourly RQ3 batch uses a five-second source-arrival prefix and a five-second
-client observation timer, with one repeat and unchanged input/output lengths.
-All five AgentX sample rows arrive at zero, so an arrival prefix alone does not
-bound the closed-client replay. The timer retains interrupted snapshots; these
-remain partial and do not pass the full-run completion checks. Each of the
-twenty-two hardware points has a 38-second build/queue/boot/traffic/cleanup cap:
-836 seconds under the original 900-second batch bound. The suite divides the
-840-second point budget by the scheduled point count. XSched's existing
-`xsched-function-r3.json` and job are cited as a function-failure receipt,
-without retrying that baseline or supplying a performance number. The point
-remains named in the suite's reused receipts. Mixed chat corpora and manifests
-are regular Git files so lab uses the original bytes too.
+The hourly RQ3 batch uses a two-second source-arrival prefix and a two-second
+client observation timer, with one repeat and unchanged input/output lengths,
+request timeouts and builder switches. All five AgentX sample rows arrive at
+zero, so an arrival prefix alone does not bound the closed-client replay.
+The timer retains interrupted snapshots; these remain partial and keep the
+original completion verdict. Each point still has its own fresh guest.
+
+The runner allocates the 840-second point budget after filtering unavailable
+runner inputs: g485 retains all twenty-two points at 38 seconds each (836
+seconds); lab retains its eight single-model 27B points at 105 seconds each
+(840 seconds). Both batches keep the original 900-second hard bound. TERM is
+sent ten seconds before each cap, so execution gets 28 and 95 seconds,
+respectively, with the remainder reserved for cleanup. The two-second traffic
+window is independent of this allocation and is never expanded on lab.
+Single-model points run together by boot input and switch; four consecutive
+default arms can reuse one canonical build. Flash chat follows Flash hardware
+with the same boot inputs, then the 27B/Flash mixed-chat group runs last.
+Flash-dependent points, including the 27B/Flash mixed chat, remain g485-only.
+No point or figure is removed and no result from another switch is substituted.
+
+The 16:00/16:30 failures and every point's elapsed time are recorded in
+`analysis/rq3-failures-20261203.md`. The allocation repair does not establish
+that g485 startup fits: two historical mixed-chat setup observations were
+122.401 and 130.730 seconds, above its 28-second execution slice. The next
+scheduled batch must retain lease/build/submit timing and actual observations;
+there is no new device measurement from this change. XSched's existing
+`xsched-function-r3.json` and job remain cited without another baseline run or
+an invented performance number. Mixed chat corpora and manifests remain Git
+files with their original bytes.
 
 Interrupted raw observations retain every planned request, including response
 tokens and first-response times received before the window closes. Unfinished

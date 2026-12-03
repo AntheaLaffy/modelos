@@ -55,3 +55,108 @@ regular RQ3 batch on each runner must verify setup fits these caps and inspect
 completion, per-model timing and actual mechanism engagement. This change is
 not itself a GPU timing result. The 900-second bound and figure definitions
 are unchanged; no extra device workflow is dispatched.
+
+
+## 16:00 g485 and 16:30 lab: per-point budget investigation
+
+- g485 run [47145302438](https://github.com/yunwei37/modelos/actions/runs/47145302438),
+  source `fe1833151`, suite elapsed **620.872 s**, 22 points, all exit `-15`.
+  Workflow measurement step: 16:00:11–16:10:32 UTC (about 621 s).
+- Lab run [47151290087](https://github.com/yunwei37/modelos/actions/runs/47151290087),
+  source `734317e13`, suite elapsed **225.810 s**, eight points, all exit `-15`.
+  Workflow measurement step: 16:30:11–16:33:58 UTC (about 227 s).
+- Both original artifacts were downloaded with `gh run download`; full job
+  logs were saved with `gh run view --log`. Downloaded archives, extracted
+  originals and full logs remain under
+  `/workspaces/modelos/evidence/t-1912-rq3-budget/run-<run-id>/` and
+  `run-<run-id>-job.log`. No original result is edited or removed.
+
+Every point's requested cap was **38 s**. `plan()` divided 840 seconds by
+all 22 g485 points before runner filtering. Lab then removed 14 Flash-dependent
+points, but its scale was capped at one: its eight caps still totaled only
+304 seconds. `run_job()` sends TERM at `limit_s - 10`; each child exited
+immediately around 28.17 seconds, leaving most of that cleanup allowance unused.
+This was repeated single-point termination, not exhaustion of the 900-second
+RQ3 hard bound. Neither run produced a new request measurement.
+
+| Runner | Point (without `rq3-` / `-sample20`) | Elapsed s | Last recorded phase |
+|---|---|---:|---|
+| g485 | `chat-27b-on` | 28.177 | No phase output |
+| g485 | `chat-27b-no-priority` | 28.175 | No phase output |
+| g485 | `chat-27b-no-preemption` | 28.174 | No phase output |
+| g485 | `copy-27b-off` | 28.175 | No phase output |
+| g485 | `copy-27b-on` | 28.189 | No phase output |
+| g485 | `pages-27b-off` | 28.194 | No phase output |
+| g485 | `pages-27b-on` | 28.179 | No phase output |
+| g485 | `chat-flash-on` | 28.191 | No phase output |
+| g485 | `chat-flash-no-priority` | 28.180 | No phase output |
+| g485 | `chat-flash-no-preemption` | 28.186 | No phase output |
+| g485 | `copy-flash-off` | 28.192 | No phase output |
+| g485 | `copy-flash-on` | 28.193 | No phase output |
+| g485 | `pages-flash-off` | 28.189 | No phase output |
+| g485 | `pages-flash-on` | 28.181 | No phase output |
+| g485 | `faults-27b-off` | 28.186 | No phase output |
+| g485 | `faults-27b-on` | 28.183 | No phase output |
+| g485 | `faults-flash-off` | 28.190 | No phase output |
+| g485 | `faults-flash-on` | 28.182 | No phase output |
+| g485 | `counters-27b-off` | 28.184 | No phase output |
+| g485 | `counters-27b-on` | 28.180 | Role compilation output |
+| g485 | `counters-flash-off` | 28.184 | No phase output |
+| g485 | `counters-flash-on` | 28.199 | No phase output |
+| lab | `copy-27b-off` | 28.181 | Role/text build |
+| lab | `copy-27b-on` | 28.165 | Role/text build |
+| lab | `pages-27b-off` | 28.164 | Role/text build |
+| lab | `pages-27b-on` | 28.164 | Role/text build |
+| lab | `faults-27b-off` | 28.168 | Role/text build |
+| lab | `faults-27b-on` | 28.173 | Submitted at +27.660 s; supervisor interrupted |
+| lab | `counters-27b-off` | 28.167 | Role/text build |
+| lab | `counters-27b-on` | 28.169 | Kernel build |
+
+Lab acquired its build/submission lease within 0.00011 seconds for every
+point. Its first three points stopped during the text build; pages-on reached
+text build completion at 13.54 s, faults-off finished the text build in 0.05 s,
+and counters-on reached the kernel build. Faults-on alone submitted at
+`1796315581.156352`, **27.660 s** after its job-name timestamp. Its supervisor
+started at `1796315581.573520` and ended at `1796315581.5766504`, recording
+`SystemExit('job supervisor interrupted by signal 15')`, peak guest RSS zero
+and no guest capture. Thus its cap paid for build/publication/submission,
+leaving no guest observation interval. All eight build commands and actual
+role/text compiler durations are preserved in the downloaded point logs.
+
+On g485, 21 complete point log files contain zero bytes; counters-27b-on
+contains role compilation warnings, without a finished build or submission.
+The original `bench.cmd_run()` did not log lease acquisition/build invocation,
+so those empty logs cannot distinguish lease wait from a silent builder or
+its compilation-slot wait, nor identify a historical lock holder. The artifact
+manifest lists all 22 new job directories as absent. Older jobs included for
+`timing` are separate receipts and do not establish execution of these new jobs.
+Current main already logs lease wait, build invocation and submission; it is
+used unchanged here. No specific competing process is asserted without a record.
+
+### Bounded repair and remaining g485 startup work
+
+The runner now allocates caps after its existing runner filter, allowing lab
+**105 s per point** (95 s before TERM), totaling 840 s. g485 retains 38 s
+per point and all 22 points. The source-arrival/observation window is shortened
+from five to two seconds; both repeat counts remain one. These changes do not
+change requests, input/output lengths, per-request timeouts, scene mechanisms,
+figure definitions, baseline reuse, or the 900-second hard bound.
+
+Single-model points are grouped by model and switch. Four consecutive on arms
+share boot inputs and default builder options, so the canonical builder can
+reuse its existing receipt; each still gets a separate guest and observation.
+This avoids repeatedly interleaving a default build with an ablated build.
+Flash chat follows Flash hardware using the same boot input set; 27B/Flash
+chat follows last. The original sequence switched boot-input sets six times;
+the new sequence switches twice. Both mixed workloads require Flash and remain
+on g485, while lab provisions only its eight original single-model points.
+
+This is a partial budget repair, **not evidence that every g485 pair can now
+produce numbers within one dispatch**. Its recorded chat-on and no-priority
+setup times are 122.401 and 130.730 s, against 28 s before TERM. Shortening a
+traffic window cannot remove that startup time. There is no recorded startup
+boundary for the other 20 points in this run. Further g485 work needs the next
+already-scheduled RQ3 lease/build/submit and guest startup records to locate
+and reduce the preparation cost; changing the point set, inventing timings,
+or lengthening the frozen batch would not resolve that evidence gap.
+No device, guest, Image build or extra workflow is started by this task.
