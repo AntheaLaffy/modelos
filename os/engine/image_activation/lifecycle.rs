@@ -193,7 +193,7 @@ impl Resident {
         }
         // Same Image Space, same resource mappings, and the original model
         // Device service one prefix transfer between other owner Steps.
-        let prefix_progress = instance.engine.service_prefix(
+        let prefix_progress = instance.service_prefix(
             space,
             matches!(self.down, Some(Down::Pressure | Down::Evicting)) || instance.state() == crate::InstanceState::Retired,
             &mut |space, regions| match self.resources.as_mut() {
@@ -1398,7 +1398,7 @@ impl Retained {
                 continue;
             };
             // The serial line is the guest's; a host test has none.
-            match instance.engine.prefix.shed(0) {
+            match instance.shed_prefix(0) {
                 Ok(0) => {}
                 Ok(_bytes) => {
                     crate::log::note(b"ROLE_PREFIX_RAM reclaimed instance=", &[(b"", id as u64), (b" bytes=", _bytes as u64), (b" for=", exclude as u64)]);

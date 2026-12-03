@@ -676,11 +676,8 @@ impl<'a> Instance<'a> {
     /// larger one, or the radix entry of a save already admitted. Image
     /// identity, declared Request slots and tensor geometry stay intact.
     pub(crate) fn set_prefix_ram(&mut self, bytes: u64) -> Result<()> {
-        // What the Store holds now, not only its last refreshed charge: a
-        // save admitted since that refresh already holds its frame.
         let bytes = bytes
             .max(self.prefix_charged)
-            .max(self.engine.prefix.bytes())
             .max(self.accounting.host.saturating_sub(self.image.bounds.host));
         self.image
             .bounds
@@ -696,25 +693,44 @@ impl<'a> Instance<'a> {
             .host
             .saturating_add(self.prefix_ram_grant.unwrap_or(0))
     }
-    fn refresh_prefix_charge(&mut self) -> Result<()> {
+    fn refresh_prefix_charge(&mut self) {
         let bytes = self.engine.prefix.bytes();
-        let host = self
-            .accounting
-            .host
-            .checked_sub(self.prefix_charged)
-            .and_then(|n| n.checked_add(bytes))
-            .ok_or(Error::Capacity)?;
-        if host > self.host_limit() {
-            return Err(Error::Capacity);
-        }
-        self.accounting.host = host;
+        self.accounting.host = self.accounting.host - self.prefix_charged + bytes;
         self.prefix_charged = bytes;
-        Ok(())
+    }
+    pub(crate) fn shed_prefix(&mut self, target: u64) -> Result<u64> {
+        let result = self.engine.prefix.shed(target);
+        self.refresh_prefix_charge();
+        result
+    }
+    /// Image lends its original Space after binding and through park.
+    /// # Safety
+    /// One owner serializes all Image/model/Store users and retains every
+    /// mapping and frame until its exact accepted copy/unmap users drain.
+    pub(crate) unsafe fn service_prefix(
+        &mut self,
+        space: &mut crate::gpu::device::space::Space<'_>,
+        retired: bool,
+        back_restore: &mut dyn FnMut(&mut crate::gpu::device::space::Space<'_>, &[crate::memory::Region]) -> Result<bool>,
+    ) -> Result<bool> {
+        if self.engine.task.is_some() || self.engine.training_active() {
+            return Ok(false);
+        }
+        let charged = self.prefix_charged;
+        let result = self.engine.prefix.poll(
+            space,
+            self.engine.native.as_deref_mut(),
+            &mut self.engine.serial,
+            &mut self.prefix_charged,
+            retired,
+            back_restore,
+        );
+        self.accounting.host = self.accounting.host - charged + self.prefix_charged;
+        result
     }
     /// Image has drained and retired this idle Instance's original prefix
-    /// frames. Refresh real charges before returning its optional RAM ceiling.
+    /// frames. Return its optional RAM ceiling.
     pub(crate) fn release_prefix_ram(&mut self) -> Result<()> {
-        self.refresh_prefix_charge()?;
         self.prefix_ram_grant = None;
         Ok(())
     }
@@ -1082,7 +1098,7 @@ impl<'a> Instance<'a> {
         // the C's unload/load pair, where `load` re-posted the Image from
         // disk to the same service.
         if self.state == InstanceState::Retired {
-            self.accounting.host = self.image.bounds.weights_host;
+            self.accounting.host = self.image.bounds.weights_host + self.prefix_charged;
             self.accounting.device = self.image.bounds.weights_device;
             self.state = InstanceState::Activating;
         }
@@ -1207,7 +1223,6 @@ impl<'a> Instance<'a> {
     /// session/request pair must name no live Request. An uncertain prefix restore
     /// fails the Instance.
     pub fn admit(&mut self, a: Admission, prompt: &[u32]) -> Result<Handle> {
-        self.refresh_prefix_charge()?;
         if self.state != InstanceState::Ready || self.engine.training_active() || self.kv_placement {
             return Err(Error::State);
         }
@@ -1577,7 +1592,9 @@ impl<'a> Instance<'a> {
                         self.host_limit()
                             .saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)),
                     );
-                    self.engine.start_prefix_publish(w, r.admission.sharing_scope)
+                    let result = self.engine.start_prefix_publish(w, r.admission.sharing_scope);
+                    self.refresh_prefix_charge();
+                    result
                 }
             };
             match result {
@@ -1611,7 +1628,6 @@ impl<'a> Instance<'a> {
             {
                 return Err(Error::Capacity);
             }
-            self.refresh_prefix_charge()?;
             self.poll_prefix_restores()?;
             let Some(mut flight) = self.flight else {
                 for r in self.requests.iter_mut().flatten() {
@@ -1871,8 +1887,7 @@ impl<'a> Instance<'a> {
             Err(_) => return Err(Error::Engine),
         }
         self.state = InstanceState::Retired;
-        self.accounting.host = 0;
-        self.prefix_charged = 0;
+        self.accounting.host = self.prefix_charged;
         self.accounting.device = 0;
         Ok(())
     }

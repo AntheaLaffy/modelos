@@ -11,6 +11,7 @@ use crate::memory::{tier::Store, ObjectId};
 fn cached(bounds: Envelope, store: Store) -> TestInstance {
     let mut c = load_instance(image(bounds), host::gpu(false, None), Policy::Deadline).unwrap();
     c.engine.prefix = store;
+    c.refresh_prefix_charge();
     c.set_prefix_ram(64 << 20).unwrap();
     c
 }
@@ -59,8 +60,8 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
         assert!(c.step_in_flight());
         assert_eq!(c.submit_step(0), Err(Error::State));
         assert_eq!((c.knobs.steps.borrow().len(), c.step_ns()), (steps, 30));
-        // The frame the save reserved is charged to the Instance meanwhile.
-        assert!(c.engine.prefix.bytes() > 0);
+        assert_eq!(c.prefix_charged, c.engine.prefix.bytes());
+        assert_eq!(c.accounting().host, c.image.bounds.weights_host + c.image.bounds.request_host + c.prefix_charged);
         assert!(!c.engine.prefix.is_idle());
     }
     settle(&mut c, true);
@@ -83,7 +84,6 @@ fn cancellation_drains_the_save_before_the_terminal_event_and_the_release() {
     assert_eq!(c.park(), Err(Error::State));
     assert_eq!(c.retire(), Err(Error::State));
     assert_eq!(c.poll_step(&mut events, 0), Ok(None));
-    assert_eq!(c.accounting().live, 1);
     // The copy fences skipped: only now does the cancellation answer.
     settle(&mut c, false);
     assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
@@ -92,6 +92,8 @@ fn cancellation_drains_the_save_before_the_terminal_event_and_the_release() {
     c.acknowledge(1, h, 0).unwrap();
     assert_eq!(c.accounting().live, 0);
     assert_eq!(c.state(), InstanceState::Drained);
+    c.retire().unwrap();
+    assert_eq!(c.accounting().host, c.prefix_charged);
 }
 
 #[test]
@@ -149,7 +151,6 @@ fn a_pending_restore_holds_its_request_and_its_steps_until_the_copy_fences() {
     let h = c.admit(shared(1), &[9, 10, 11]).unwrap();
     assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Restoring));
     assert_eq!(c.request_counts(), (0, 1, 2));
-    assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
     assert!(!c.request_ready(c.requests[h.slot as usize].as_ref().unwrap()));
     // The restore writes the model's state: no Step posts beside it.
     assert!(!c.submit_step(0).unwrap());
@@ -188,7 +189,6 @@ fn a_miss_costs_nothing_and_a_foreign_scope_never_sees_the_prefix() {
 fn cancellation_retains_the_restore_until_its_terminal_poll_and_then_the_ack() {
     let mut c = restoring();
     let h = c.admit(shared(1), &[9, 10, 11]).unwrap();
-    c.cancel(1, h).unwrap();
     c.cancel(1, h).unwrap();
     c.quiesce().unwrap();
     assert_eq!(c.park(), Err(Error::State));

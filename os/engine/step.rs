@@ -463,27 +463,6 @@ impl<'a> Gpu<'a> {
     pub fn is_native(&self) -> bool {
         self.native.is_some()
     }
-    /// Image lends its original Space after binding and through park.
-    /// # Safety
-    /// One owner serializes all Image/model/Store users and retains every
-    /// mapping and frame until its exact accepted copy/unmap users drain.
-    pub(crate) unsafe fn service_prefix(
-        &mut self,
-        space: &mut crate::gpu::device::space::Space<'_>,
-        retired: bool,
-        back_restore: &mut dyn FnMut(&mut crate::gpu::device::space::Space<'_>, &[crate::memory::Region]) -> Result<bool>,
-    ) -> Result<bool> {
-        if self.task.is_some() || self.training_active() {
-            return Ok(false);
-        }
-        self.prefix.poll(
-            space,
-            self.native.as_deref_mut(),
-            &mut self.serial,
-            retired,
-            back_restore,
-        )
-    }
     /// Reset serving state; training keeps its cancelled task and operand
     /// pins until the original device fence drains.
     pub(crate) fn discard_step(&mut self) {

@@ -614,6 +614,7 @@ impl Store {
         space: &mut Space<'_>,
         native: Option<&mut (dyn Runtime<'a> + 'a)>,
         serial: &mut u64,
+        charged: &mut u64,
         retired: bool,
         back_restore: &mut dyn FnMut(&mut Space<'_>, &[Region]) -> Result<bool>,
     ) -> Result<bool> {
@@ -622,12 +623,18 @@ impl Store {
         if retired {
             self.invalidate()?;
         }
-        let disk = self
-            .service_cache(space, serial, retired)?;
+        let slot = self.moving.as_ref().map(|m| m.slot).or_else(|| self.readback_slot());
+        let held = slot.map_or(0, |slot| self.frames[slot].charge());
+        let disk = self.service_cache(space, serial, retired);
+        if let Some(slot) = slot {
+            *charged = *charged - held + self.frames[slot].charge();
+        }
+        let disk = disk?;
         if disk.blocked || self.disk_busy() {
             return Ok(disk.progress);
         }
         if let Some(mut op) = self.pending.take() {
+            let held = self.frames[op.slot].charge();
             let result = if op.done {
                 let frame = &mut self.frames[op.slot];
                 if frame.mapping.has_ownership() {
@@ -636,19 +643,13 @@ impl Store {
                     Ok(false)
                 }
             } else if let Some(native) = native {
-                self.advance(
-                    &mut op,
-                    space,
-                    native,
-                    back_restore,
-                )
+                self.advance(&mut op, space, native, back_restore)
             } else {
                 Ok(false)
             };
+            *charged = *charged - held + self.frames[op.slot].charge();
             self.pending = Some(op);
-            return result
-                .map(|progress| progress || disk.progress)
-                ;
+            return result.map(|progress| progress || disk.progress);
         }
         for f in &mut self.frames {
             if f.valid || !f.entry.cache.is_null() {
@@ -657,11 +658,14 @@ impl Store {
             if f.mapping.has_ownership() && !f.retire_mapping(space)? {
                 return Ok(false);
             }
+            let held = f.charge();
             f.retire_backing()?;
+            *charged = *charged - held + f.charge();
         }
         if retired {
             self.scopes.clear();
             self.frames.clear();
+            *charged = 0;
             self.image = 0;
         }
         Ok(disk.progress)

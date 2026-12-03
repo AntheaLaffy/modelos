@@ -87,7 +87,7 @@ impl PrefixCache {
         });
         instance.engine.prefix.share(room);
         let shed = if store > room {
-            instance.engine.prefix.shed(room)
+            instance.shed_prefix(room)
         } else {
             Ok(0)
         };
