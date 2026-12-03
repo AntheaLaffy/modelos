@@ -200,7 +200,7 @@ impl<'a> Model<'a> {
         if live.slots.count == 0 || live.slots.count as usize > runtime::MAX_REQUESTS {
             return Err(Error::Capacity);
         }
-        let experts = Experts::parse(
+        let mut experts = Experts::parse(
             image
                 .part(Part::Experts)
                 .map_err(|_| Error::Invalid)?
@@ -213,6 +213,7 @@ impl<'a> Model<'a> {
                 .ok_or(Error::Invalid)?,
         )
         .map_err(|_| Error::Invalid)?;
+        experts.bind_sources(&sources)?;
         let parse_graph = |index| image.architecture(index).map_err(|_| Error::Invalid).and_then(Graph::parse);
         let graph = parse_graph(0)?;
         let draft_graphs = core::array::from_fn(|index| parse_graph(index as u32 + 1));

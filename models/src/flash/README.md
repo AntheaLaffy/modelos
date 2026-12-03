@@ -32,9 +32,9 @@ argument initialization and subsequent windows borrow that same layout. The head
 overwrites active target rows; CPU acceptance seeds overwrite their selected cells.
 MMQ rejects zero row counts/divisors and bounds its original ABI output storage.
 PLE row preparation borrows the charged destination slice and rejects excess rows.
-Expert catalogue parsing bounds each Image record array. Source slicing uses
-the retained Format and source records directly, returning the shared CachePart
-for activation fills and RAM seeds.
+Expert catalogue parsing bounds each Image record array. Model binding resolves
+source keys once into each layer's Format and three CachePart declarations;
+activation fills, RAM seeds and serving reads only add the Expert offset.
 Both producers write Expert v2 Initial records: captured backing flags and slots
 name actual placement; disk-only records keep slot -1 and preferred candidate
 ranks. Cache placement reads these records directly. Candidates remain unfilled

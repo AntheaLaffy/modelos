@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Immutable Expert catalogue borrowed from the activated Image.
+//! Per-layer Expert declarations bound to the activated Image source catalogue.
+use super::alloc::vec::Vec;
 use modelos_core::image::record;
 use core::mem::size_of;
 use modelos_core::{model::CachePart, Error, Result};
@@ -59,6 +60,7 @@ pub struct Initial {
 pub struct Experts<'a> {
     data: &'a [u8],
     header: Header,
+    layers: Vec<(Format, [CachePart; 3])>,
 }
 impl<'a> Experts<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
@@ -83,7 +85,13 @@ impl<'a> Experts<'a> {
             data.get(offset as usize..usize::try_from(end).map_err(|_| Error::Invalid)?)
                 .ok_or(Error::Invalid)?;
         }
-        Ok(Experts { data, header: h })
+        let layers = (0..h.layers).map(|layer| {
+            let format = unsafe { record(data,
+                u64::from(h.formats) + u64::from(layer) * size_of::<Format>() as u64,
+            ) }?;
+            Ok((format, [CachePart::default(); 3]))
+        }).collect::<Result<_>>()?;
+        Ok(Experts { data, header: h, layers })
     }
     /// Cold native Images declare no cache placement or completed fill.
     pub fn disk_initialization(&self) -> bool {
@@ -155,10 +163,7 @@ impl<'a> Experts<'a> {
         self.header.ple
     }
     pub fn format(&self, layer: u32) -> Result<Format> {
-        unsafe { record(
-            self.data,
-            u64::from(self.header.formats) + u64::from(layer) * size_of::<Format>() as u64,
-        ) }.map_err(Into::into)
+        self.layers.get(layer as usize).map(|layer| layer.0).ok_or(Error::Invalid)
     }
     pub fn pcie(&self, layer: u32) -> Result<u32> {
         unsafe { record(
@@ -174,11 +179,19 @@ impl<'a> Experts<'a> {
                     * size_of::<Initial>() as u64,
         ) }.map_err(Into::into)
     }
-    pub fn keys(&self, layer: u32) -> Result<[[u8; 16]; 3]> {
-        unsafe { record(
-            self.data,
-            u64::from(self.header.keys) + u64::from(layer) * 48,
-        ) }.map_err(Into::into)
+    pub(super) fn bind_sources(&mut self, sources: &modelos_core::image::Sources<'_>) -> Result<()> {
+        for (layer, (f, parts)) in self.layers.iter_mut().enumerate() {
+            let keys: [[u8; 16]; 3] = unsafe { record(
+                self.data, u64::from(self.header.keys) + layer as u64 * 48,
+            ) }?;
+            for (i, key) in keys.iter().enumerate() {
+                let object = sources.find(key).map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?;
+                let (bytes, destination) = if i < 2 { (f.up, i as u64 * f.up) }
+                    else { (f.bytes - f.down, f.down) };
+                parts[i] = CachePart { logical: object.logical, bytes, destination };
+            }
+        }
+        Ok(())
     }
 }
 
@@ -306,30 +319,12 @@ impl super::Model<'_> {
         }
         Ok(c + 1)
     }
-    /// Frozen Image keys resolve through the ONE source catalogue. Retain this
-    /// Model and the selected read-only source binding through transfer fences.
-    /// The recipe does not fetch, map, allocate or make an ExpertBlob ready.
+    /// Source binding retains each layer's three ranges through transfer fences.
+    /// Expert reads only offset those declarations; they do not resolve keys.
     pub fn expert_parts(&self, layer: u32, expert: u32) -> Result<[CachePart; 3]> {
-        let f = self.experts().format(layer)?;
-        let mut out = [CachePart::default(); 3];
-        for (i, key) in self.experts().keys(layer)?.iter().enumerate() {
-            let object = self
-                .sources()
-                .find(key)
-                .map_err(|_| Error::Invalid)?
-                .ok_or(Error::Invalid)?;
-            let (count, destination) = if i < 2 {
-                (f.up, i as u64 * f.up)
-            } else {
-                (f.bytes - f.down, f.down)
-            };
-            out[i] = CachePart {
-                logical: object.logical + u64::from(expert) * count,
-                bytes: count,
-                destination,
-            };
-        }
-        Ok(out)
+        let mut parts = self.experts.layers.get(layer as usize).ok_or(Error::Invalid)?.1;
+        for part in &mut parts { part.logical += u64::from(expert) * part.bytes; }
+        Ok(parts)
     }
 }
 

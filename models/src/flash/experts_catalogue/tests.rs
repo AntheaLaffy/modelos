@@ -6,9 +6,6 @@ extern crate std;
 mod support;
 #[test]
 fn native_cache_factory_binds_profile_sources_and_actual_chunk_addresses() {
-    factory_cache(false);
-}
-fn factory_cache(full: bool) {
     std::thread::Builder::new()
         .stack_size(8 << 20)
         .spawn(move || {
@@ -19,11 +16,7 @@ fn factory_cache(full: bool) {
             let data = source.image().part(image::Part::Experts).unwrap().unwrap();
             let at = data.as_ptr() as usize - input.as_ptr() as usize;
             let mut header: Header = unsafe { record(data, 0) }.unwrap();
-            let mut ranked = std::vec![header.layers * header.experts - 1, 1, header.experts];
-            if full {
-                let first = ranked.clone();
-                ranked.extend((0..header.layers * header.experts).filter(|r| !first.contains(r)));
-            }
+            let ranked = std::vec![header.layers * header.experts - 1, 1, header.experts];
             let mut ranks = std::vec![0; (header.layers * header.experts) as usize];
             for (rank, &entry) in ranked.iter().enumerate() {
                 ranks[entry as usize] = rank as u32 + 1;
@@ -66,13 +59,8 @@ fn factory_cache(full: bool) {
             }
             .unwrap();
             let cold = bound.cache().unwrap();
-            assert_eq!(
-                (cold.va, cold.slots),
-                (
-                    0,
-                    ranked.len().min(crate::activation::MAX_CACHE_SLOTS) as u32
-                )
-            );
+            assert_eq!((cold.va, cold.slots),
+                (0, ranked.len().min(crate::activation::MAX_CACHE_SLOTS) as u32));
             assert!(!bound.cache_ram());
             let mut mappings = std::vec::Vec::new();
             let mut chunks = std::vec::Vec::new();
@@ -87,17 +75,20 @@ fn factory_cache(full: bool) {
                 mappings.push(mapping);
             }
             for (slot, entry) in ranked.into_iter().take(3).enumerate() {
-                let expected = model
-                    .expert_parts(entry / header.experts, entry % header.experts)
-                    .unwrap();
+                let layer = entry / header.experts;
+                let f = model.experts().format(layer).unwrap();
+                let keys: [[u8; 16]; 3] = unsafe { record(model.experts().data,
+                    u64::from(header.keys) + u64::from(layer) * 48) }.unwrap();
+                let expected = core::array::from_fn(|i| {
+                    let object = model.sources().find(&keys[i]).unwrap().unwrap();
+                    let bytes = if i < 2 { f.up } else { f.bytes - f.down };
+                    CachePart { logical: object.logical + u64::from(entry % header.experts) * bytes,
+                        bytes, destination: if i < 2 { i as u64 * f.up } else { f.down } }
+                });
                 let mut parts = [modelos_core::model::CachePart::default(); 3];
                 assert_eq!(bound.cache_parts(slot as u32, &mut parts).unwrap(), 3);
-                for (a, b) in parts.iter().zip(expected) {
-                    assert_eq!(
-                        (a.logical, a.bytes, a.destination),
-                        (b.logical, b.bytes, b.destination)
-                    );
-                }
+                assert_eq!(parts, expected);
+                assert_eq!(model.expert_parts(layer, entry % header.experts).unwrap(), expected);
             }
             bound.bind_cache(0xee00000000, &chunks).unwrap();
             assert_eq!(bound.cache().unwrap().va, mappings[0].virtual_address());
@@ -121,6 +112,9 @@ fn factory_cache(full: bool) {
             for mapping in mappings {
                 owner.retire(mapping);
             }
+            drop(model);
+            input[at + header.keys as usize..at + header.keys as usize + 16].fill(0xff);
+            assert!(super::super::Model::parse(&input).is_err());
         })
         .unwrap()
         .join()
@@ -147,6 +141,7 @@ fn native_cache_candidates_follow_original_ranks_without_claiming_residency() {
     let unprofiled = Experts {
         data: &empty,
         header: experts.header,
+        layers: Vec::new(),
     };
     assert_eq!(unprofiled.cache_slots(&mut slots).unwrap(), 0);
     assert_eq!(slots, [u32::MAX; 6]);
@@ -181,6 +176,7 @@ fn ranked_bytes(ranks: &[u32]) -> std::vec::Vec<u8> {
 fn ranked_catalogue(data: &[u8], layers: u32, experts: u32) -> Experts<'_> {
     Experts {
         data,
+        layers: Vec::new(),
         header: Header {
             magic: *b"MOSEXPR1",
             version: 2,
