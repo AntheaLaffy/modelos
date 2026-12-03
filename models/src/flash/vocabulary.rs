@@ -14,7 +14,7 @@ use super::{
     expert::{Combine, CpuExchange, Shared},
     gdn::{Buffers as GdnBuffers, Gdn},
     hc::{Buffers as HcBuffers, Half, Next, Read, ReadWeights, Write},
-    linear::{Input, Projection, WeightId},
+    linear::{Input, Matrix, Precision, Projection, WeightId},
     mmq::{Dense, ProductBuffers},
     mtp,
     prelude::{self, Broadcast, NativeEmbedding},
@@ -639,21 +639,34 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "mtp_rms" => {
                 let groups = scalar(4)?;
-                self.model.mtp_rms_calls(self.registry,
-                    &mtp::Rms {
-                        input: range(0)?,
-                        weight: range(1)?,
-                        columns: scalar(2)?,
-                        rows: rows.checked_mul(scalar(3)?).ok_or(gpu::Error::Bounds)?,
-                        groups,
-                    },
-                    if groups > 1 {
-                        Some(role(mtp::GROUPED_NORM)?)
-                    } else {
-                        None
-                    },
-                    &mut sink,
-                )
+                let columns = scalar(2)?;
+                let rows = rows.checked_mul(scalar(3)?).ok_or(gpu::Error::Bounds)?;
+                let g = self.model.prompt().weights().geometry();
+                let input = range(0)?
+                    .head(crate::flash::product(&[u64::from(rows), u64::from(columns), 4])?);
+                let weight = range(1)?
+                    .head(crate::flash::product(&[u64::from(columns), u64::from(groups), 4])?);
+
+                if groups > 1 {
+                    if columns < 1024 {
+                        return Err(gpu::Error::Unsupported);
+                    }
+                    let role = role(mtp::GROUPED_NORM)?;
+                    let a = Recipe::arguments::<256>([
+                        (8, input.address()), (8, weight.address()), (8, input.address()), (4, (columns) as u64),
+                        (4, (groups) as u64), (4, (g.eps.to_bits()) as u64),
+                    ]);
+                    sink(Call::with(&a, role, [rows, 1, 1], [1024, 1, 1], 0))
+                } else {
+                    super::qsa::rms(self.model, self.registry,
+                        &mut sink,
+                        input.address(),
+                        weight.address(),
+                        rows,
+                        columns,
+                        g.eps.to_bits(),
+                    )
+                }
             }
             "native_shared_swiglu" => self.model.native_shared_swiglu_calls(self.registry,
                 &super::native_moe::SwigluInput {
@@ -911,23 +924,53 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 if factor != 1 && factor != g.hc {
                     return Err(gpu::Error::Invalid);
                 }
-                let bounds = range(7)?;
-                let offset = if factor == 1 { 0 } else { 8 };
-                let bounds = bounds.sub(offset, 8);
-                self.model.mtp_projection_calls(self.registry,
-                    &mtp::Projection {
-                        rows: rows.checked_mul(factor).ok_or(gpu::Error::Bounds)?,
-                        columns: scalar(1)?,
-                        units: scalar(2)?,
-                        input: range(4)?,
-                        buffers: ProductBuffers {
-                            weights: range(3)?,
-                            output: range(5)?,
-                            quantized: range(6)?,
-                            bounds,
-                            identity: range(8)?,
-                            fixup: Some(range(9)?),
-                        },
+                let bounds = range(7)?.sub(if factor == 1 { 0 } else { 8 }, 8);
+                let rows = rows.checked_mul(factor).ok_or(gpu::Error::Bounds)?;
+                let columns = scalar(1)?;
+                let units = scalar(2)?;
+                let buffers = ProductBuffers {
+                    weights: range(3)?,
+                    output: range(5)?,
+                    quantized: range(6)?,
+                    bounds,
+                    identity: range(8)?,
+                    fixup: Some(range(9)?),
+                };
+                let mut chosen = None;
+                for i in 0..self.model.prompt().mmq_rows() {
+                    let entry = self.model.prompt().mmq(i).map_err(|_| gpu::Error::Invalid)?;
+                    if entry.kind == 8 {
+                        chosen = Some(entry);
+                        break;
+                    }
+                }
+                let entry = chosen.ok_or(gpu::Error::Missing)?;
+                let quantizer = self.model
+                    .prompt()
+                    .quantize(entry.layout)
+                    .map_err(|_| gpu::Error::Invalid)?[0]
+                    .ok_or(gpu::Error::Missing)?;
+                let input = range(4)?
+                    .head(crate::flash::product(&[u64::from(rows), u64::from(g.n), 4])?);
+                let quantized = buffers.quantized.head(super::mmq::q8_bytes(rows, g.n)?);
+
+                // Original quantize(x, nullptr, ..., Q8_0, N, N, rows), including
+                // channels=1. ggml's host wrapper passes n_expert_used=0 for the
+                // non-scatter device entry, independently of the host ne3=1.
+                let a = Recipe::arguments::<256>([
+                    (8, input.address()), (8, 0), (8, quantized.address()), (8, u64::from(g.n)), (8, u64::from(g.n)),
+                    (8, u64::from(rows) * u64::from(g.n)), (8, u64::from(rows) * u64::from(g.n)),
+                    (8, u64::from(g.n).next_multiple_of(512)), (4, (rows) as u64), (4, (1) as u64), (4, (0) as u64),
+                ]);
+                sink(Call::with(&a, self.model.entry(self.registry, quantizer)?, [rows, g.n.div_ceil(512), 1], [128, 1, 1], 0))?;
+                self.model.dense_calls(self.registry,
+                    &Dense {
+                        kind: 8,
+                        rows,
+                        columns,
+                        depth: g.n,
+                        units,
+                        buffers,
                     },
                     &mut sink,
                 )
@@ -939,23 +982,83 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 role(mtp::ADD_STREAMS)?,
                 &mut sink,
             ),
-            "mtp_hc" => self.model.mtp_hc_calls(self.registry,
-                &mtp::Hc {
-                    rows,
-                    residual: range(0)?,
-                    norm: range(1)?,
-                    down: range(2)?,
-                    up: range(3)?,
-                    scales: range(4)?,
-                    normalized: range(5)?,
-                    low: range(6)?,
-                    low_bf16: range(7)?,
-                    gated: range(8)?,
-                    mixed: range(9)?,
-                    mixed_f16: range(10)?,
-                },
-                &mut sink,
-            ),
+            "mtp_hc" => {
+                let g = self.model.prompt().weights().geometry();
+                if (g.n, g.hc, g.lr) != (2560, 4, 320) {
+                    return Err(gpu::Error::Unsupported);
+                }
+                let n = u64::from(g.n);
+                let hc = u64::from(g.hc);
+                let d = n * hc;
+                let lr = u64::from(g.lr);
+                let count = u64::from(rows);
+                let r = range(0)?.head(crate::flash::product(&[count, d, 4])?);
+                let norm = range(1)?.head(d * 4);
+                let down = range(2)?.head(crate::flash::product(&[d, lr, 2])?);
+                let up = range(3)?.head(crate::flash::product(&[lr, d, 2])?);
+                let scales = range(4)?.head(count * hc * 4);
+                let xn = range(5)?.head(crate::flash::product(&[count, d, 2])?);
+                let lo = range(6)?.head(count * lr * 4);
+                let lo16 = range(7)?.head(count * lr * 2);
+                let gated = range(8)?.head(crate::flash::product(&[count, d, 4])?);
+                let mixed = range(9)?.head(count * n * 4);
+                let mixed_h = range(10)?.head(count * n * 2);
+
+                let a = Recipe::arguments::<256>([
+                    (8, r.address()), (8, norm.address()), (4, (g.eps.to_bits()) as u64), (8, scales.address()),
+                    (8, xn.address()), (8, 0), (8, d), (4, (0) as u64),
+                ]);
+                sink(Call::new(&a,
+                    self.model.entry(self.registry, 1)?,
+                    [rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?, 1, 1],
+                ))?;
+                let matrix = |input, weight, output, columns, depth| {
+                    Matrix {
+                        precision: Precision::Bf16,
+                        rows,
+                        columns,
+                        depth,
+                        input,
+                        input_stride: depth,
+                        weight,
+                        output,
+                        output_stride: columns,
+                        accumulate: false,
+                    }
+                    .build()
+                };
+                let call = matrix(xn.address(), down.address(), lo.address(), g.lr, g.n * g.hc);
+                sink(call.call(self.model, self.registry)?)?;
+                let a = Recipe::arguments::<256>([(8, lo.address()), (8, lo16.address()), (8, 0), (8, count * lr)]);
+                sink(Call::new(&a,
+                    self.model.entry(self.registry, 2)?,
+                    [
+                        u32::try_from((count * lr).div_ceil(256)).map_err(|_| gpu::Error::Bounds)?,
+                        1,
+                        1,
+                    ],
+                ))?;
+                let call = matrix(
+                    lo16.address(),
+                    up.address(),
+                    gated.address(),
+                    g.n * g.hc,
+                    g.lr,
+                );
+                sink(call.call(self.model, self.registry)?)?;
+                let a = Recipe::arguments::<256>([
+                    (8, r.address()), (8, scales.address()), (8, norm.address()), (8, gated.address()),
+                    (8, mixed.address()), (8, 0), (8, count), (8, mixed_h.address()), (8, 0),
+                ]);
+                sink(Call::new(&a,
+                    self.model.entry(self.registry, 3)?,
+                    [
+                        u32::try_from((count * n).div_ceil(256)).map_err(|_| gpu::Error::Bounds)?,
+                        1,
+                        1,
+                    ],
+                ))
+            }
             "dense_mmq" => self.model.dense_calls(self.registry,
                 &Dense {
                     rows: rows.checked_mul(scalar(0)?).ok_or(gpu::Error::Bounds)?,
