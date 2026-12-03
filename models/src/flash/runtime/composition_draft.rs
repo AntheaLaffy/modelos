@@ -83,7 +83,7 @@ impl<'a> Composition<'a> {
         let g = model.geometry();
         // E-9 retains its original scratch capacity. The second interval
         // belongs to the streamed Expert copy, not a larger draft batch.
-        let region = self.stream_ring(0)?;
+        let region = self.stream_ring(0);
         let batches = mtp::Batches::plan(
             &g,
             original.count,
@@ -119,16 +119,16 @@ impl<'a> Composition<'a> {
                 .map(|buffer| region.address() + offsets[buffer as usize]),
             capacity,
             row_bytes,
-            tokens: self.host(HostBuffer::MtpRecords)?.sub(0, u64::from(original.count) * 4),
+            tokens: self.host(HostBuffer::MtpRecords).sub(0, u64::from(original.count) * 4),
             token_cpu: self.host_pointer(HostBuffer::MtpRecords).cast(),
             // Residual is buffer zero, so its offset is always zero.
             residual: self.arena.sub(0, self.graph.buffer_bytes(arch::buffer::RESIDUAL, original.count)?),
-            bounds: self.host(HostBuffer::MtpBatch)?.sub(bounds_offset, self.host(HostBuffer::MtpBatch)?.bytes() - bounds_offset),
+            bounds: self.host(HostBuffer::MtpBatch).sub(bounds_offset, self.host(HostBuffer::MtpBatch).bytes() - bounds_offset),
             bounds_cpu: cpu.add(bounds_offset as usize).cast(),
-            records: self.host(HostBuffer::MtpRows)?,
+            records: self.host(HostBuffer::MtpRows),
             records_cpu: self.host_pointer(HostBuffer::MtpRows).cast(),
             heads: g.kv_heads,
-            fixup: self.device(DeviceBuffer::Fixup)?,
+            fixup: self.device(DeviceBuffer::Fixup),
             batches,
             hc: g.hc,
             options, facts,

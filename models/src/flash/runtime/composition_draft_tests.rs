@@ -157,7 +157,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     let (tokens, bytes) = prepared.live(0, vocabulary::MTP_NEXT_TOKENS).unwrap();
                     assert_eq!(
                         tokens,
-                        c.host(HostBuffer::MtpRecords).unwrap().address() + u64::from(first) * 4
+                        c.host(HostBuffer::MtpRecords).address() + u64::from(first) * 4
                     );
                     assert_eq!(bytes, u64::from(rows) * 4);
                     let heads = model.geometry().kv_heads as usize;
@@ -165,7 +165,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     let records = unsafe { core::slice::from_raw_parts(
                         c.host_pointer(HostBuffer::MtpRows).add(record_offset).cast::<i32>(), rows as usize * (heads + 5),
                     ) };
-                    let record_base = c.host(HostBuffer::MtpRows).unwrap().address() + record_offset as u64;
+                    let record_base = c.host(HostBuffer::MtpRows).address() + record_offset as u64;
                     assert_eq!(prepared.live(0, vocabulary::NATIVE_WINDOW_STEPS).unwrap(),
                         (record_base + u64::from(rows) * 4, u64::from(rows) * 16));
                     assert_eq!(prepared.live(0, vocabulary::NATIVE_WINDOW_POSITIONS).unwrap(),
@@ -182,11 +182,11 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     assert_eq!(bytes, u64::from(rows) * 40960);
                     assert_eq!(
                         prepared.arena.address(),
-                        c.device(DeviceBuffer::StreamRing).unwrap().address()
+                        c.device(DeviceBuffer::StreamRing).address()
                     );
                     assert_eq!(
                         prepared.live(0, vocabulary::MTP_MMQ_FIXUP).unwrap().0,
-                        c.device(DeviceBuffer::Fixup).unwrap().address()
+                        c.device(DeviceBuffer::Fixup).address()
                     );
                     let size = *graph_size.get_or_insert(prepared.arena.bytes());
                     assert_eq!(size, prepared.arena.bytes());

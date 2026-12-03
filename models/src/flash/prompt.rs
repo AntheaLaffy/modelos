@@ -321,7 +321,7 @@ mod capacity_tests {
                     unsafe { c.join_bank().publish(&strategies, &targets, layout.experts as usize) }.unwrap();
                     let policy = unsafe {
                         c.join_policy(0)
-                    }.unwrap();
+                    };
                     assert_eq!(policy.table.strategy, Strategy::Probe);
                     for loaded in [false, true] {
                         if loaded {

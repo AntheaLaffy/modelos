@@ -119,7 +119,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         (16, 16, 16, 16)
     );
     let dest = MappedRange::new(&destination, 0, layout.bytes());
-    let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+    let bound = unsafe { written.bind(&layout, &out, dest) };
     assert_eq!(bound.initial_slots, (0..16).collect::<Vec<_>>());
     let word = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 4;
@@ -160,7 +160,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         ),
         (48, 16, 16, 0)
     );
-    let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+    let bound = unsafe { written.bind(&layout, &out, dest) };
     let wide = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 8;
         u64::from_le_bytes(out[at..at + 8].try_into().unwrap())
@@ -284,7 +284,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         (2, 2, 2, 2)
     );
     assert_eq!(written.physical_rows, 128);
-    let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+    let bound = unsafe { written.bind(&layout, &out, dest) };
     assert_eq!(bound.initial_slots, &[2, 15]);
     let word = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 4;
@@ -346,7 +346,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
     assert_eq!(written.physical_rows, 16);
     assert_eq!(written.summary.rows, 16);
     assert_eq!(written.initial_count, 0);
-    let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+    let bound = unsafe { written.bind(&layout, &out, dest) };
     assert!(bound.prompt.is_none());
     let word = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 4;
@@ -504,7 +504,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         }
         .write(&layout, &mut out, None, None)
         .unwrap();
-        let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+        let bound = unsafe { written.bind(&layout, &out, dest) };
         let prompt = bound.prompt.as_ref().unwrap();
         let tokens = work.iter().map(|w| w.count).sum::<u32>();
         assert_eq!(written.physical_rows, 2048);
@@ -673,7 +673,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         }
         .write(&layout, &mut out, None, None)
         .unwrap();
-        let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+        let bound = unsafe { written.bind(&layout, &out, dest) };
         assert_eq!(
             bound.prompt.is_some(),
             !decode,
@@ -801,7 +801,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
             None,
         )
         .unwrap();
-    let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+    let bound = unsafe { written.bind(&layout, &out, dest) };
     assert!(bound.prompt.is_none());
     assert_eq!((written.physical_rows, written.summary.rows), (16, 5));
     assert!(!written.summary.partition);
@@ -883,7 +883,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     round.chunk = None;
     assert!(split.summary.partition);
     assert!(split.summary.partial_rows > split.summary.rows);
-    let bound = unsafe { split.bind(&layout, &out, dest) }.unwrap();
+    let bound = unsafe { split.bind(&layout, &out, dest) };
     let read = |v: MappedRange<'_>, n: usize| {
         let at = (v.address() - dest.address()) as usize + n * 4;
         u32::from_le_bytes(out[at..at + 4].try_into().unwrap())
@@ -960,7 +960,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
             Some((&shifted_ids, 3)),
         )
         .unwrap();
-    let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+    let bound = unsafe { written.bind(&layout, &out, dest) };
     assert_eq!((written.summary.rows, written.physical_rows), (3, 16));
     assert!(bound.inputs.causal);
     assert!(bound.inputs.verification.is_none());
@@ -1116,7 +1116,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         .unwrap();
     assert_eq!((written.summary.rows, written.physical_rows), (3, 16));
     assert_eq!(written.summary.indices, 262144);
-    let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+    let bound = unsafe { written.bind(&layout, &out, dest) };
     let wide = |range: MappedRange<'_>, i: usize| {
         let at = (range.address() - dest.address()) as usize + i * 8;
         u64::from_le_bytes(out[at..at + 8].try_into().unwrap())

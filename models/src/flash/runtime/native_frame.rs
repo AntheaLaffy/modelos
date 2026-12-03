@@ -100,12 +100,12 @@ impl<'a> NativeLayerFrame<'a> {
     pub fn graph(&self) -> &Graph<'a> {
         &self.graphs[usize::from(self.self_commit)]
     }
-    pub fn arena(&self) -> Result<MappedRange<'a>> {
-        Ok(self.device.sub(self.layout.arena.offset, self.layout.arena.bytes))
+    pub fn arena(&self) -> MappedRange<'a> {
+        self.device.sub(self.layout.arena.offset, self.layout.arena.bytes)
     }
     pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
         let bytes = self.graph().buffer_bytes(index, self.rows)?;
-        Ok(self.arena()?.sub(self.offsets[index as usize], bytes))
+        Ok(self.arena().sub(self.offsets[index as usize], bytes))
     }
     /// The layer's grouped Experts, writing their routed rows to `output`.
     pub(crate) fn group_work(&self, output: MappedRange<'a>) -> Result<GroupWork<'a>> {
@@ -117,7 +117,7 @@ impl<'a> NativeLayerFrame<'a> {
             sub16: true,
         })
     }
-    pub fn keep(&self) -> Result<MappedRange<'a>> {
-        Ok(self.host.sub(self.layout.keep.offset, self.layout.keep.bytes))
+    pub fn keep(&self) -> MappedRange<'a> {
+        self.host.sub(self.layout.keep.offset, self.layout.keep.bytes)
     }
 }

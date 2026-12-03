@@ -399,9 +399,9 @@ impl Layout {
     pub fn bytes(&self) -> u64 {
         self.bytes
     }
-    pub fn view<'a>(&self, range: MappedRange<'a>, buffer: Buffer) -> Result<MappedRange<'a>> {
+    pub fn view<'a>(&self, range: MappedRange<'a>, buffer: Buffer) -> MappedRange<'a> {
         let s = self.spans[buffer as usize];
-        Ok(range.sub(s.offset, s.bytes))
+        range.sub(s.offset, s.bytes)
     }
 }
 #[cfg(test)]

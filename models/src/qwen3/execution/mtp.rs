@@ -356,7 +356,7 @@ impl<'a> Binding<'a> {
                     &mut scratch_layout,
                 )
                 .map_err(invalid)?;
-            let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget).map_err(invalid)?) } else { None };
+            let target_hidden = if mtp { Some(target.scratch.get(Buffer::MtpTarget)) } else { None };
             let metadata_bytes = u32::try_from(rounds.metadata.layout.bytes()).map_err(|_| Error::Capacity)?;
             let upload = CopyOperands { source: source.address(), destination: rounds.metadata.destination.address(), bytes: metadata_bytes };
             let drafts = round.passes != 0;
@@ -368,7 +368,7 @@ impl<'a> Binding<'a> {
             copy_cpu.write(upload);
             let mut count = 1;
             rounds.geometry().initialize_rows(rounds.model.schema(), target.initialize_slots,
-                rounds.state, target.scratch.get(Buffer::Zeros).map_err(invalid)?, |command| {
+                rounds.state, target.scratch.get(Buffer::Zeros), |command| {
                     let gpu::program::Step::Copy { source, destination, bytes } = command else { unreachable!() };
                     copy_cpu.add(count).write(CopyOperands { source, destination, bytes });
                     count += 1;
@@ -462,8 +462,8 @@ impl<'a> Binding<'a> {
                     row += u64::from(w.count);
                     let bytes = rounds.geometry().hidden_row_bytes();
                     copy_cpu.add(count).write(CopyOperands {
-                        source: target.scratch.get(Buffer::Hidden).map_err(invalid)?.address() + (row - 1) * bytes,
-                        destination: target.scratch.get(Buffer::HeadHidden).map_err(invalid)?.address() + i as u64 * bytes,
+                        source: target.scratch.get(Buffer::Hidden).address() + (row - 1) * bytes,
+                        destination: target.scratch.get(Buffer::HeadHidden).address() + i as u64 * bytes,
                         bytes: bytes as u32,
                     });
                     count += 1;
@@ -584,7 +584,7 @@ impl<'a> Binding<'a> {
                     arguments[ARGUMENTS*i + 6 + usize::from(!prime)] = readback.address() + first as u64;
                     let ids = match &draft.round { qwen3_5::forward::Round::Draft { ids, .. } => *ids, _ => unreachable!() };
                     arguments[ARGUMENTS*i + 8] = ids.address() + u64::from(round.work[i].count - 1) * 4;
-                    let hidden = draft.scratch.get(Buffer::Hidden).map_err(invalid)?;
+                    let hidden = draft.scratch.get(Buffer::Hidden);
                     let row_bytes = rounds.geometry().hidden_row_bytes();
                     if prime {
                         let first: u64 = round.work[..i].iter().map(|w| u64::from(w.count)).sum();
@@ -595,7 +595,7 @@ impl<'a> Binding<'a> {
                     if head != 0 {
                         copy_cpu.add(count + usize::from(prime)).write(CopyOperands {
                             source: hidden.address() + u64::from(input.count - 1) * row_bytes,
-                            destination: draft.scratch.get(Buffer::HeadHidden).map_err(invalid)?.address(), bytes: row_bytes as u32,
+                            destination: draft.scratch.get(Buffer::HeadHidden).address(), bytes: row_bytes as u32,
                         });
                     }
                     if let Some(sequence) = sequence.as_mut() {

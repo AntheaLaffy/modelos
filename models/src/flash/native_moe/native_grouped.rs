@@ -40,8 +40,6 @@ impl<'a, 'image> DeclaredGroups<'a, 'image> {
         if (g.experts, g.top_k) != (512, 10) {
             return Err(Error::Unsupported);
         }
-        let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;
-        ExpertLayout::from_format(&f)?;
         let capacity = rows * g.top_k;
         let entries = u64::from(capacity);
         let tables = GroupTables {
@@ -51,18 +49,6 @@ impl<'a, 'image> DeclaredGroups<'a, 'image> {
             tokens: tables.tokens.head(entries * 4),
             destinations: tables.destinations.head(entries * 4),
         };
-        if tables.pointers.address() & 7 != 0
-            || [
-                tables.starts,
-                tables.counts,
-                tables.tokens,
-                tables.destinations,
-            ]
-            .iter()
-            .any(|t| t.address() & 3 != 0)
-        {
-            return Err(Error::Invalid);
-        }
         Ok(Self {
             model,
             layer,

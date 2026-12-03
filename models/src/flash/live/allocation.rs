@@ -186,12 +186,7 @@ impl<'a> WindowPorts<'a> {
     /// All port/cache/staging mappings remain retained by the activation, which
     /// fences actual Expert transfers before exposing residency as filled.
     /// `plan` is the unmodified result of this frame's plan method.
-    pub unsafe fn bind_live(&self, template: &Live, plan: Plan) -> Result<&'a Live> {
-        if template.max_tokens != self.layout.capacity
-            || template.top_k.checked_mul(template.max_tokens) != Some(self.layout.pairs)
-        {
-            return Err(Error::Invalid);
-        }
+    pub unsafe fn bind_live(&self, template: &Live, plan: Plan) -> &'a Live {
         let roles = self.roles();
         let mut live = *template;
         live.roles = roles;
@@ -208,7 +203,7 @@ impl<'a> WindowPorts<'a> {
             .cast::<Live>();
         record.write(live);
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        Ok(&*record)
+        &*record
     }
     fn role(&self, span: Span) -> Role {
         Role {

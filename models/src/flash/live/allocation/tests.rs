@@ -159,7 +159,7 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
             template.max_tokens = 8;
             template.top_k = 10;
             template.slots.count = 4;
-            let live = unsafe { frame.bind_live(&template, plan) }.unwrap();
+            let live = unsafe { frame.bind_live(&template, plan) };
             assert_eq!(live.roles.tok.va, roles.tok.va);
             assert_eq!(live.plan.arrays, plan.arrays);
             assert_eq!(live.residency.va, residency.va);

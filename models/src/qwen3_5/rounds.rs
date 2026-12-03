@@ -38,7 +38,6 @@ impl<'a> Rounds<'a> {
     ) -> Result<Self> {
         let layout = state::Layout::for_tokens(model.schema(), kv_slots - 1)?;
 
-        workspace::Layout::maximum(model.schema())?.view(workspace, workspace::Buffer::Zeros)?;
         Ok(Self {
             model,
             layers,
@@ -120,7 +119,7 @@ impl<'a> Rounds<'a> {
         let scratch = Scratch::bind(scratch_layout(rows, prompt)?, self.workspace)
             .with_auxiliary(b.zeros, output);
         let round = match (draft, b.prompt) {
-            (Some(_), _) => Round::Draft { ids: b.draft_ids, hidden: scratch.get(workspace::Buffer::Hidden)? },
+            (Some(_), _) => Round::Draft { ids: b.draft_ids, hidden: scratch.get(workspace::Buffer::Hidden) },
             (_, Some(p)) => Round::Prompt(p.plan, p.tables),
             _ => Round::Decode,
         };

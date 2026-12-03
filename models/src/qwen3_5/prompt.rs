@@ -79,7 +79,7 @@ pub fn gather_head(
     clear(
         target.address() + sequences * row,
         (u64::from(layout.sample_rows()) - sequences) * row,
-        scratch.get(B::Zeros)?,
+        scratch.get(B::Zeros),
         sink,
     )
 }
@@ -90,7 +90,7 @@ impl Gdn<'_, '_> {
         let w = self.weights;
         let input = |name: &[u8]| -> Result<i64> {
             if let Some(b) = B::ALL.into_iter().find(|b| b.name().as_bytes() == name) {
-                return Ok(self.scratch.get(b)?.address() as i64);
+                return Ok(self.scratch.get(b).address() as i64);
             }
             let name = core::str::from_utf8(name).map_err(|_| Error::Invalid)?;
             if let Some(field) = name.strip_prefix("prompt.") {
@@ -118,13 +118,13 @@ impl Gdn<'_, '_> {
                 "a_log" => w.a_log.range().address() as i64,
                 "dt_bias" => w.dt_bias.range().address() as i64,
                 "gdn_norm" => w.norm.range().address() as i64,
-                "zero_bytes" => self.scratch.get(B::Zeros)?.bytes() as i64,
+                "zero_bytes" => self.scratch.get(B::Zeros).bytes() as i64,
                 _ => return Err(Error::Invalid),
             })
         };
         let mut operands = [0; 13];
-        for (at, b) in operands.iter_mut().zip([B::Hidden,B::Packed,B::GateBa,B::Qkv,B::Value,B::Normalized]) { *at = self.scratch.get(b)?.address(); }
-        operands[7] = self.scratch.get(B::Zeros)?.address();
+        for (at, b) in operands.iter_mut().zip([B::Hidden,B::Packed,B::GateBa,B::Qkv,B::Value,B::Normalized]) { *at = self.scratch.get(b).address(); }
+        operands[7] = self.scratch.get(B::Zeros).address();
         for (at, v) in operands[8..].iter_mut().zip([self.tables.indices,self.tables.has_initial,self.tables.indptr,self.tables.chunk_indices,self.tables.chunk_offsets]) { *at = v.address(); }
         super::commands::stage(&self.model.schema().recipe()?, b"gdn_prompt", self.scratch.rows(), 0, input, &operands, sink)
     }

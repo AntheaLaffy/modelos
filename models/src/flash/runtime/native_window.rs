@@ -487,7 +487,7 @@ impl NativeWindowFrame<'_> {
             }
             stage => {
                 let view = match (stage, role) {
-                    (Stage::Body { .. }, V::GDN_KEEP) => Some(window.layer(layer)?.keep()?),
+                    (Stage::Body { .. }, V::GDN_KEEP) => Some(window.layer(layer)?.keep()),
                     (Stage::Body { .. }, V::NATIVE_BLOCK_OUTPUT | V::NATIVE_INJECTION)
                         if layer > 1 =>
                     {

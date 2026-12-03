@@ -150,9 +150,9 @@ impl Layout {
     pub(crate) fn draft_bytes(&self) -> usize {
         self.spans[Field::Zeros as usize].offset as usize
     }
-    fn view<'a>(&self, range: MappedRange<'a>, field: Field) -> Result<MappedRange<'a>> {
+    fn view<'a>(&self, range: MappedRange<'a>, field: Field) -> MappedRange<'a> {
         let s = self.spans[field as usize];
-        Ok(range.sub(s.offset, s.bytes))
+        range.sub(s.offset, s.bytes)
     }
 }
 pub struct Round<'a> {
@@ -429,7 +429,7 @@ impl Written {
         l: &Layout,
         cpu: &'a [u8],
         range: MappedRange<'a>,
-    ) -> Result<Bound<'a>> {
+    ) -> Bound<'a> {
         let view = |f| l.view(range, f);
         let requests = slice::from_raw_parts(
             cpu.as_ptr()
@@ -440,34 +440,34 @@ impl Written {
         let inputs = forward::Inputs {
             requests,
             causal: self.causal,
-            ids: view(Field::Ids)?,
-            positions: view(Field::Positions)?,
-            gdn_indices: view(Field::Gdn)?,
-            store_indices: view(Field::Store)?,
-            expert_mask: view(Field::Expert)?,
+            ids: view(Field::Ids),
+            positions: view(Field::Positions),
+            gdn_indices: view(Field::Gdn),
+            store_indices: view(Field::Store),
+            expert_mask: view(Field::Expert),
             summary: self.summary,
             verification: if self.verification {
                 Some(forward::Verification {
-                    state_indices: view(Field::SpecIndices)?,
-                    cu_seqlens: view(Field::GdnIndptr)?,
-                    accepted: view(Field::Accepted)?,
+                    state_indices: view(Field::SpecIndices),
+                    cu_seqlens: view(Field::GdnIndptr),
+                    accepted: view(Field::Accepted),
                 })
             } else {
                 None
             },
             tables: forward::Tables {
-                query_indptr: view(Field::QueryIndptr)?,
-                kv_indptr: view(Field::KvIndptr)?,
-                indices: view(Field::Indices)?,
-                last_page: view(Field::LastPage)?,
-                requests: view(Field::Requests)?,
-                query_tiles: view(Field::QueryTiles)?,
-                kv_tiles: view(Field::KvTiles)?,
-                merge_indptr: view(Field::MergeIndptr)?,
-                output_indptr: view(Field::OutputIndptr)?,
-                valid: view(Field::Valid)?,
-                chunk_size: view(Field::Chunk)?,
-                total_rows: view(Field::Total)?,
+                query_indptr: view(Field::QueryIndptr),
+                kv_indptr: view(Field::KvIndptr),
+                indices: view(Field::Indices),
+                last_page: view(Field::LastPage),
+                requests: view(Field::Requests),
+                query_tiles: view(Field::QueryTiles),
+                kv_tiles: view(Field::KvTiles),
+                merge_indptr: view(Field::MergeIndptr),
+                output_indptr: view(Field::OutputIndptr),
+                valid: view(Field::Valid),
+                chunk_size: view(Field::Chunk),
+                total_rows: view(Field::Total),
             },
         };
         let initial = l.spans[Field::Initial as usize];
@@ -479,24 +479,24 @@ impl Written {
             Some(Prompt {
                 plan,
                 tables: prompt::Tables {
-                    indices: view(Field::Gdn)?,
-                    has_initial: view(Field::HasInitial)?,
-                    indptr: view(Field::GdnIndptr)?,
-                    chunk_indices: view(Field::ChunkIndices)?,
-                    chunk_offsets: view(Field::ChunkOffsets)?,
+                    indices: view(Field::Gdn),
+                    has_initial: view(Field::HasInitial),
+                    indptr: view(Field::GdnIndptr),
+                    chunk_indices: view(Field::ChunkIndices),
+                    chunk_offsets: view(Field::ChunkOffsets),
                 },
             })
         } else {
             None
         };
-        Ok(Bound {
+        Bound {
             inputs,
             physical_rows: self.physical_rows,
             prompt,
             initial_slots,
-            zeros: view(Field::Zeros)?,
-            draft_ids: view(Field::DraftIds)?,
-        })
+            zeros: view(Field::Zeros),
+            draft_ids: view(Field::DraftIds),
+        }
     }
 }
 /// Coherent metadata port retained by the same activation/round owner.
@@ -532,7 +532,7 @@ impl<'a> Port<'a> {
             chunk,
         };
         let written = round.write(&self.layout, out, verification, draft)?;
-        let bound = written.bind(&self.layout, out, self.destination)?;
+        let bound = written.bind(&self.layout, out, self.destination);
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         Ok(bound)
     }

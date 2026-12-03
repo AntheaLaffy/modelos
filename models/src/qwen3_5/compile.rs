@@ -123,7 +123,7 @@ impl<'image> Model<'image, Hybrid<'image>> {
         let histories = if !wave.state_layout.has_mtp() || copies.is_empty() {
             None
         } else {
-            Some(wave.scratch.get(Buffer::MtpTarget)?)
+            Some(wave.scratch.get(Buffer::MtpTarget))
         };
         let history_count = if histories.is_none() { 0 } else if wave.inputs.verification.is_some() {
             work.iter().map(|w| w.count as usize).sum()
@@ -153,8 +153,8 @@ impl<'image> Model<'image, Hybrid<'image>> {
                 state_copies += 1;
             }
             if op == "sample" && !copies.is_empty() && matches!(command, Step::Copy { source, .. }
-                if wave.scratch.get(Buffer::Hidden)?.address() <= source
-                    && source - wave.scratch.get(Buffer::Hidden)?.address() < wave.scratch.get(Buffer::Hidden)?.bytes()) {
+                if wave.scratch.get(Buffer::Hidden).address() <= source
+                    && source - wave.scratch.get(Buffer::Hidden).address() < wave.scratch.get(Buffer::Hidden).bytes()) {
                 copies[copy_count + state_copies + head_copies].write(copied.unwrap());
                 head_copies += 1;
             }

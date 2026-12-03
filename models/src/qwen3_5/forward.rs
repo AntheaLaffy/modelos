@@ -103,14 +103,14 @@ impl Wave<'_, '_> {
             conv: super::gdn::ConvolutionBuffers {
                 projected_qkvz: s.at(&o[1])?, projected_ba: s.at(&o[2])?,
                 state: conv, weight: w.convolution.range(), indices: modelos_core::memory::state::transfer::MappedRange::new(self.inputs.gdn_indices.mapping(), o[8].value - self.inputs.gdn_indices.mapping().virtual_address(), o[8].bytes),
-                qkv: s.at(&o[3])?, z: s.get(B::Z)?, b: s.get(B::B)?, a: s.get(B::A)?,
+                qkv: s.at(&o[3])?, z: s.get(B::Z), b: s.get(B::B), a: s.get(B::A),
             },
             histories: self.state_layout.convolution_histories(m.schema(), i, state)?,
             gdn: super::gdn::MtpBuffers {
-                mixed_qkv: s.at(&o[3])?, a: s.get(B::A)?, b: s.get(B::B)?,
+                mixed_qkv: s.at(&o[3])?, a: s.get(B::A), b: s.get(B::B),
                 a_log: w.a_log.range(), dt_bias: w.dt_bias.range(),
                 state_indices: v.state_indices, cu_seqlens: v.cu_seqlens, accepted: v.accepted,
-                state: recurrent, gate: s.get(B::Z)?, norm_weight: w.norm.range(), output: s.at(&o[5])?,
+                state: recurrent, gate: s.get(B::Z), norm_weight: w.norm.range(), output: s.at(&o[5])?,
             },
         }.build(&m.schema().recipe()?, &mut *sink)?;
         self.recipe_stage(b"gdn_output", i, s, o, sink)?;
@@ -125,7 +125,7 @@ impl Wave<'_, '_> {
         let state = self.stage_state(o)?;
         let input = |name: &[u8]| -> Result<i64> {
             if let Some(b) = B::ALL.into_iter().find(|b| b.name().as_bytes() == name) {
-                return Ok(scratch.get(b)?.address() as i64);
+                return Ok(scratch.get(b).address() as i64);
             }
             let name = core::str::from_utf8(name).map_err(|_| Error::Invalid)?;
             if let Some(field) = name.strip_prefix("table.") {
@@ -211,8 +211,8 @@ impl Wave<'_, '_> {
                     let Round::Draft {ids,hidden} = self.round else { return Err(Error::Invalid); };
                     if name == "draft_ids" {ids.address() as i64} else {hidden.address() as i64}
                 }
-                "semaphore_bytes" => scratch.get(B::Semaphores)?.bytes() as i64,
-                "zero_bytes" => scratch.get(B::Zeros)?.bytes() as i64,
+                "semaphore_bytes" => scratch.get(B::Semaphores).bytes() as i64,
+                "zero_bytes" => scratch.get(B::Zeros).bytes() as i64,
                 "gdn_indices" => self.inputs.gdn_indices.address() as i64,
                 "conv_state" | "recurrent_state" => {
                     let (conv, recurrent) = self.state_layout.gdn(self.model.schema(), layer, state)?;
@@ -296,7 +296,7 @@ impl Wave<'_, '_> {
         match op {
             "embedding" => {
                 self.state_layout.initialize_rows(self.model.schema(), self.initialize_slots,
-                    self.stage_state(o)?, s.get(B::Zeros)?, &mut *sink)?;
+                    self.stage_state(o)?, s.get(B::Zeros), &mut *sink)?;
                 self.recipe_stage(b"embedding", 0, s, o, sink)
             },
             "input_norm" => self.recipe_stage(b"input_norm", layer, s, o, sink),
@@ -319,41 +319,39 @@ impl Wave<'_, '_> {
         }
     }
 }
-fn place(range: Result<MappedRange<'_>>) -> modelos_core::Result<(u64, u64)> {
-    range.map(|r| (r.address(), r.bytes())).map_err(|_| modelos_core::Error::Invalid)
-}
 /// The hybrid graph's state group 0 and Live ports (`tools/arch/graph.rs`):
 /// 0..7 for every round, a prompt's chunk tables as 8..12, a draft's ids and
 /// hidden rows as 13 and 14.
 impl Places for Wave<'_, '_> {
     fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
-        place(Ok(self.state))
+        Ok((self.state.address(), self.state.bytes()))
     }
     fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
         let i = &self.inputs;
         let t = || match &self.round {
             Round::Prompt(_, t) => Ok(*t),
-            _ => Err(Error::Invalid),
+            _ => return Err(modelos_core::Error::Invalid),
         };
-        place(match role {
-            0 => Ok(i.ids),
-            1 => Ok(i.positions),
-            2 => Ok(i.gdn_indices),
-            3 => Ok(i.store_indices),
-            4 => Ok(i.expert_mask),
+        let range = match role {
+            0 => i.ids,
+            1 => i.positions,
+            2 => i.gdn_indices,
+            3 => i.store_indices,
+            4 => i.expert_mask,
             5 => self.scratch.get(B::Zeros),
             6 => self.scratch.get(B::Tokens),
-            7 => Ok(i.tables.indices),
-            8 => t().map(|t| t.indices),
-            9 => t().map(|t| t.has_initial),
-            10 => t().map(|t| t.indptr),
-            11 => t().map(|t| t.chunk_indices),
-            12 => t().map(|t| t.chunk_offsets),
+            7 => i.tables.indices,
+            8 => t()?.indices,
+            9 => t()?.has_initial,
+            10 => t()?.indptr,
+            11 => t()?.chunk_indices,
+            12 => t()?.chunk_offsets,
             13 | 14 => match &self.round {
-                Round::Draft { ids, hidden } => Ok(if role == 13 { *ids } else { *hidden }),
-                _ => Err(Error::Invalid),
+                Round::Draft { ids, hidden } => if role == 13 { *ids } else { *hidden },
+                _ => return Err(modelos_core::Error::Invalid),
             },
-            _ => Err(Error::Invalid),
-        })
+            _ => return Err(modelos_core::Error::Invalid),
+        };
+        Ok((range.address(), range.bytes()))
     }
 }

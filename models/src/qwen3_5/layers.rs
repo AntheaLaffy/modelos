@@ -26,10 +26,10 @@ impl<'a> Scratch<'a> {
         let offset = r.value.checked_sub(self.range.address()).ok_or(Error::Bounds)?;
         Ok(self.range.sub(offset, r.bytes))
     }
-    pub fn get(&self, b: B) -> Result<MappedRange<'a>> {
+    pub fn get(&self, b: B) -> MappedRange<'a> {
         match b {
-            B::Zeros if self.zeros.is_some() => Ok(self.zeros.unwrap()),
-            B::Tokens if self.tokens.is_some() => Ok(self.tokens.unwrap()),
+            B::Zeros if self.zeros.is_some() => self.zeros.unwrap(),
+            B::Tokens if self.tokens.is_some() => self.tokens.unwrap(),
             _ => self.layout.view(self.range, b),
         }
     }

@@ -478,7 +478,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let (mut storage, relocations) = unsafe { preparation.slot_recording_storage(&lease,
                 DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) }.unwrap();
-            let flag_range = composition.host(HostBuffer::Prelude).unwrap()
+            let flag_range = composition.host(HostBuffer::Prelude)
                 .sub(core::mem::offset_of!(PreludeCopies, done) as u64, 4);
             let workers = unsafe { native.program_workers(0, [Ok(CoherentFlag::after_prepare(flag_range, 0))], 0..0) }.unwrap();
             // Updating the per-Step tail preserves the activation's fixed flags.

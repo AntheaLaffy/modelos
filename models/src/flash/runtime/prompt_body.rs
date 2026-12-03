@@ -70,7 +70,7 @@ impl<'a> PromptBody<'a> {
         let c = self.composition;
         let g = c.layout();
         let experts = g.experts as usize;
-        let policy = c.join_policy(layer)?;
+        let policy = c.join_policy(layer);
         let (ids, mut tables) = c.routing(self.rows);
         let mut on_cpu = [false; MAX_MISSES];
         policy.table.cpu_mask(&mut on_cpu[..experts])?;
@@ -107,7 +107,7 @@ impl<'a> PromptBody<'a> {
             let list = &mut *self.list.get();
             if gpu != 0 {
                 let bytes = self.model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
-                let ring = c.device(DeviceBuffer::StreamRing)?.address();
+                let ring = c.device(DeviceBuffer::StreamRing).address();
                 for (k, copy) in list[..gpu].iter_mut().enumerate() {
                     *copy = CopyOperands {
                         source: walk.filled_gpu(layer, k)?,
@@ -161,7 +161,7 @@ impl<'a> PromptBody<'a> {
         policy: crate::flash::vocabulary::JoinPolicy<'_>,
     ) -> Result<()> {
         let (c, model) = (self.composition, self.model);
-        let ring = c.device(DeviceBuffer::StreamRing)?;
+        let ring = c.device(DeviceBuffer::StreamRing);
         let blob_bytes = model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
         let pointers = c.host_pointer(HostBuffer::GroupPointers).cast::<u64>();
         let starts = c.host_pointer(HostBuffer::GroupStarts).cast::<u32>();

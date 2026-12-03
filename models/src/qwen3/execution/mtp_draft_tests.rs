@@ -87,7 +87,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     let (recorded, input) = unsafe { r.draft(rounds, 0, true, whole(&output), &cpu, r.work[0].count, &mut scratch_layout) }.unwrap();
     assert_eq!((input.position, input.count, input.token), (4, 3, 101));
     assert_eq!(recorded.scratch.rows(), 16);
-    let retained_hidden = recorded.scratch.get(Buffer::Hidden).unwrap().address();
+    let retained_hidden = recorded.scratch.get(Buffer::Hidden).address();
     drop(recorded);
     for (samples, keep, next) in [([999, 102, 103], 1, 999), ([101, 999, 103], 2, 999), ([101, 102, 103], 3, 103)] {
         r.states[0] = Speculation { drafts_at: 4, draft_input: 100, drafts: [101, 102], draft_count: 2, ..Speculation::EMPTY };
@@ -99,13 +99,13 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         assert_eq!((input.position, input.count), (4, keep));
         assert_eq!(draft.scratch.rows(), 16);
         assert_eq!(draft.inputs.summary.rows, 16);
-        let zero = draft.scratch.get(Buffer::Zeros).unwrap();
+        let zero = draft.scratch.get(Buffer::Zeros);
         assert!((0..4096).all(|i| word(zero, i, 1) == 0));
         assert!(cpu[metadata_layout.bytes() as usize..].iter()
             .all(|cell| unsafe { *cell.get() == 0xa5 }));
         assert_eq!(word(draft.inputs.tables.query_indptr, 1, 4), u64::from(keep));
         for row in keep as usize..16 { assert_eq!(word(draft.inputs.store_indices, row, 8), 0); }
-        assert_eq!(draft.scratch.get(Buffer::Hidden).unwrap().address(), retained_hidden);
+        assert_eq!(draft.scratch.get(Buffer::Hidden).address(), retained_hidden);
         let Round::Draft { ids, .. } = draft.round else { panic!("draft") };
         for row in 0..keep as usize {
             assert_eq!(word(ids, row, 4), u64::from(if row + 1 < keep as usize { 101 + row as u32 } else { next }));
@@ -116,7 +116,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
                     if row < keep as usize { 4 + row as u64 } else { 0 });
             }
         }
-        assert_eq!(draft.scratch.get(Buffer::Tokens).unwrap().address(), output.virtual_address() + (ROWS * 8) as u64);
+        assert_eq!(draft.scratch.get(Buffer::Tokens).address(), output.virtual_address() + (ROWS * 8) as u64);
         drop(draft);
         // The production selector stores only this prefix. Its shared zero
         // page and page list stay byte-identical for every accepted length.
@@ -130,7 +130,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
         assert_eq!((input.position, input.count, input.token), (4 + keep, 1, 777));
         let Round::Draft { ids, .. } = second.round else { panic!("draft") };
         assert_eq!(word(ids, 0, 4), 777);
-        assert_eq!(second.scratch.get(Buffer::Tokens).unwrap().address(), output.virtual_address() + (SECOND_BANK * ROWS * 8) as u64);
+        assert_eq!(second.scratch.get(Buffer::Tokens).address(), output.virtual_address() + (SECOND_BANK * ROWS * 8) as u64);
     }
     // A short live prefix retains its recorded prompt shape and tail sampler.
     r.work[0] = Work { position: 0, count: 128, ..work };
@@ -146,7 +146,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     // Drive the actual Step payload's metadata/index selection. No device
     // completion is synthesized.
     let target = unsafe { rounds.prepare(&batch, &[], &assignments, 1, whole(&output).head((ROWS * 8) as u64), Some(qwen3_5::metadata::Verification { tokens: &[100, 101, 102], previous: &[None] }), None, &cpu, &mut scratch_layout) }.unwrap();
-    assert_ne!(target.scratch.get(Buffer::MtpTarget).unwrap().address(), target.scratch.get(Buffer::Hidden).unwrap().address());
+    assert_ne!(target.scratch.get(Buffer::MtpTarget).address(), target.scratch.get(Buffer::Hidden).address());
     drop(target);
     let output_cells: Vec<_> = (0..Flight::readback_cells(metadata_layout.bytes()).unwrap()).map(|_| UnsafeCell::new(0i64)).collect();
     for (samples, keep) in [([999, 102, 103], 1), ([101, 999, 103], 2), ([101, 102, 103], 3)] {

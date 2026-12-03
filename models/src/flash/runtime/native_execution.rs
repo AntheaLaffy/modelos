@@ -377,11 +377,11 @@ impl<'a> NativeExecutionFrame<'a> {
             let original = model.live();
             let plan = ports.plan(
                 cache,
-                composition.stream_ring(0)?,
+                composition.stream_ring(0),
                 original.plan.pcie_mode,
                 original.plan.pcie_num,
             )?;
-            model.bind_native_live(ports.bind_live(original, plan)?);
+            model.bind_native_live(ports.bind_live(original, plan));
         }
         let roles = model.live().roles;
         let mut flags = [core::ptr::null_mut(); 4];

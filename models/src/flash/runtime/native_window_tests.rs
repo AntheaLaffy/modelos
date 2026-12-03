@@ -119,7 +119,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let mut qsa = 0;
                         for layer in 0..layout.layers {
                             let frame = window.layer(layer).unwrap();
-                            let arena = frame.arena().unwrap();
+                            let arena = frame.arena();
                             assert!(arena.address() >= prior_end);
                             // The next layer follows the entire frame, including hidden/hits.
                             prior_end = arena.address() + frame.layout.device.size() as u64;
@@ -280,7 +280,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         full(&host), MappedRange::new(&device, 0, layout.device.size() as u64 - 1),
                     )
                 }.unwrap();
-                assert!(backed.layer(layout.layers - 1).unwrap().arena().is_ok());
+                assert_eq!(backed.layer(layout.layers - 1).unwrap().arena().mapping().object(), device.object());
                 owner.retire(device);
                 owner.retire(host);
                 unsafe { dealloc(cpu, allocation) };

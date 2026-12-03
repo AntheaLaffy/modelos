@@ -333,12 +333,12 @@ impl<'a> Composition<'a> {
         self.frame.state_counts()
     }
     /// One Image-declared layer's strategy and split in the charged frame.
-    pub fn join_ranges(&self, layer: u32) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
+    pub fn join_ranges(&self, layer: u32) -> (MappedRange<'a>, MappedRange<'a>) {
         let entries = u64::from(self.frame.layout.experts);
-        Ok((
-            self.host(HostBuffer::JoinStrategy)?.sub(u64::from(layer) * 4, 4),
-            self.host(HostBuffer::JoinTable)?.sub(u64::from(layer) * entries * 4, entries * 4),
-        ))
+        (
+            self.host(HostBuffer::JoinStrategy).sub(u64::from(layer) * 4, 4),
+            self.host(HostBuffer::JoinTable).sub(u64::from(layer) * entries * 4, entries * 4),
+        )
     }
     /// Borrow the generic OS policy-bank port over this charged frame.
     pub fn join_bank(&self) -> modelos_core::model::join::Bank<'a> {
@@ -366,25 +366,25 @@ impl<'a> Composition<'a> {
     /// these views during recording. Existing derived GPU/CPU rows remain pinned.
     pub unsafe fn join_policy(
         &self, layer: u32,
-    ) -> Result<super::super::vocabulary::JoinPolicy<'a>> {
-        let (strategy, targets) = self.join_ranges(layer)?;
-        Ok(super::super::vocabulary::JoinPolicy {
+    ) -> super::super::vocabulary::JoinPolicy<'a> {
+        let (strategy, targets) = self.join_ranges(layer);
+        super::super::vocabulary::JoinPolicy {
             table: self.join_bank().layer(layer), strategy, targets,
-        })
+        }
     }
-    pub fn device(&self, id: DeviceBuffer) -> Result<MappedRange<'a>> {
+    pub fn device(&self, id: DeviceBuffer) -> MappedRange<'a> {
         let span = self.frame.layout.device(id);
-        Ok(self.arena.sub(span.offset, span.bytes))
+        self.arena.sub(span.offset, span.bytes)
     }
-    pub fn host(&self, id: HostBuffer) -> Result<MappedRange<'a>> {
+    pub fn host(&self, id: HostBuffer) -> MappedRange<'a> {
         let span = self.frame.layout.host(id);
-        Ok(self.mapped.sub(span.offset, span.bytes))
+        self.mapped.sub(span.offset, span.bytes)
     }
     /// One original grouped interval; its reader's fence precedes its next fill.
-    pub(super) fn stream_ring(&self, interval: usize) -> Result<MappedRange<'a>> {
-        let ring = self.device(DeviceBuffer::StreamRing)?;
+    pub(super) fn stream_ring(&self, interval: usize) -> MappedRange<'a> {
+        let ring = self.device(DeviceBuffer::StreamRing);
         let bytes = ring.bytes() / 2;
-        Ok(ring.sub(interval as u64 * bytes, bytes))
+        ring.sub(interval as u64 * bytes, bytes)
     }
     /// The prompt worker's COPY over this frame's charged commands and
     /// release word, on the idle channel `taken`.
@@ -395,7 +395,7 @@ impl<'a> Composition<'a> {
         &self,
         taken: modelos_core::gpu::copy::Taken<'a>,
     ) -> Result<modelos_core::gpu::device::mover::Mover<'a, 'a>> {
-        let frame = self.host(HostBuffer::CopyCommands)?;
+        let frame = self.host(HostBuffer::CopyCommands);
         let command_bytes = frame.bytes() - 4;
         let pointer = self.host_pointer(HostBuffer::CopyCommands);
         let words = core::slice::from_raw_parts_mut(
@@ -509,7 +509,7 @@ impl modelos_core::model::graph::Places for Composition<'_> {
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
         use super::super::vocabulary;
         if matches!(role, vocabulary::JOIN_STRATEGY | vocabulary::JOIN_TABLE) {
-            let (strategy, table) = self.join_ranges(layer)?;
+            let (strategy, table) = self.join_ranges(layer);
             let range = if role == vocabulary::JOIN_STRATEGY {
                 strategy
             } else {
@@ -525,7 +525,7 @@ impl modelos_core::model::graph::Places for Composition<'_> {
             vocabulary::EXPERT_INPUT => HostBuffer::Input,
             _ => return Err(Error::Invalid),
         };
-        let range = self.host(id)?;
+        let range = self.host(id);
         Ok((range.address(), range.bytes()))
     }
 }

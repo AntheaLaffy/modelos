@@ -356,7 +356,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                         assert_eq!(parameters.len(), 1064);
                         assert_eq!(
                             u64::from_le_bytes(parameters[1008..1016].try_into().unwrap()),
-                            wave.scratch.get(B::Tokens).unwrap().address()
+                            wave.scratch.get(B::Tokens).address()
                         );
                     }
                     if verify && op == Op::GateMatrix {
@@ -407,7 +407,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 initialize_slots: &[],
                 round: Round::Draft {
                     ids: at(20000, u64::from(rows) * 4),
-                    hidden: wave.scratch.get(B::MtpTarget).unwrap(),
+                    hidden: wave.scratch.get(B::MtpTarget),
                 },
             };
             let mut attention_requests = Vec::new();
@@ -443,9 +443,9 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 "three shifted rows share one causal Request"
             );
 
-            let target = wave.scratch.get(B::MtpTarget).unwrap();
+            let target = wave.scratch.get(B::MtpTarget);
             assert!(copies.contains(&(
-                wave.scratch.get(B::Hidden).unwrap().address(),
+                wave.scratch.get(B::Hidden).address(),
                 target.address(),
                 3 * model.schema().facts().hidden * 2,
             )));
@@ -496,8 +496,8 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                     + usize::from(state_layout.has_mtp())
             );
         }
-        let zeros = wave.scratch.get(B::Zeros).unwrap();
-        let semaphores = wave.scratch.get(B::Semaphores).unwrap();
+        let zeros = wave.scratch.get(B::Zeros);
+        let semaphores = wave.scratch.get(B::Semaphores);
         assert_eq!(
             *copies.last().unwrap(),
             (zeros.address(), semaphores.address(), rows * 4)
@@ -508,10 +508,10 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             rows,
             248320,
             device,
-            wave.scratch.get(B::LogitsFloat).unwrap(),
+            wave.scratch.get(B::LogitsFloat),
             at(8192, 16),
             semaphores,
-            wave.scratch.get(B::Tokens).unwrap(),
+            wave.scratch.get(B::Tokens),
             zeros,
             &mut |_| Ok(())
         )
@@ -588,7 +588,7 @@ fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, maximum.bytes());
     let range = MappedRange::new(&map, 0, maximum.bytes());
-    let saved = maximum.view(range, B::MtpTarget).unwrap();
+    let saved = maximum.view(range, B::MtpTarget);
     assert_eq!(
         saved.bytes(),
         u64::from(schema.facts().rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS)) * u64::from(schema.facts().hidden) * 2
@@ -600,7 +600,7 @@ fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
         Layout::for_shape(&schema, 16, None).unwrap(),
         Layout::for_shape(&schema, prompt_rows, Some((1, prompt_rows.div_ceil(chunk)))).unwrap(),
     ] {
-        let target = layout.view(range, B::MtpTarget).unwrap();
+        let target = layout.view(range, B::MtpTarget);
         assert_eq!(
             (target.address(), target.bytes()),
             (saved.address(), saved.bytes())

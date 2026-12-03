@@ -74,7 +74,7 @@ impl<'a> Composition<'a> {
         &self,
         fill: impl FnOnce(&mut [CopyOperands]) -> Result<usize>,
     ) -> Result<(CoherentFlag<'a>, *const Move)> {
-        let span = self.host(HostBuffer::Prelude)?;
+        let span = self.host(HostBuffer::Prelude);
         let at = unsafe { self.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>() };
         let capacity = (span.bytes() as usize - core::mem::size_of::<PreludeCopies>())
             / core::mem::size_of::<CopyOperands>();
@@ -393,11 +393,11 @@ impl<'a> FlashSlot<'a> {
                 }
             } else {
                 GroupTables {
-                    counts: c.host(HostBuffer::GroupCounts)?,
-                    starts: c.host(HostBuffer::GroupStarts)?,
-                    destinations: c.host(HostBuffer::Identity)?,
-                    tokens: c.host(HostBuffer::Source)?,
-                    pointers: c.host(HostBuffer::GroupPointers)?,
+                    counts: c.host(HostBuffer::GroupCounts),
+                    starts: c.host(HostBuffer::GroupStarts),
+                    destinations: c.host(HostBuffer::Identity),
+                    tokens: c.host(HostBuffer::Source),
+                    pointers: c.host(HostBuffer::GroupPointers),
                 }
             }) };
             let mut declared: [MaybeUninit<DeclaredGroups<'a, 'a>>; MAX_LAYERS] =
@@ -427,8 +427,8 @@ impl<'a> FlashSlot<'a> {
                     Some(window) => window.layer(l as u32)?.group_work(port(roles.ymiss.va, roles.ymiss.bytes)?)?,
                     None => GroupWork {
                         mixed: mixed.unwrap(),
-                        hidden: c.device(DeviceBuffer::QuantizedHidden)?,
-                        output: c.host(HostBuffer::Routed)?,
+                        hidden: c.device(DeviceBuffer::QuantizedHidden),
+                        output: c.host(HostBuffer::Routed),
                         staged: false, sub16: true,
                     },
                 };
@@ -436,18 +436,18 @@ impl<'a> FlashSlot<'a> {
                 plans[l].write(GroupPlan {
                     layer: l as u32,
                     device_plan: round.device_plan,
-                    table: c.host(HostBuffer::GroupCounts)?,
-                    routed: if round.window.is_some() { port(roles.ymiss.va, roles.ymiss.bytes)? } else { c.host(HostBuffer::Routed)? },
-                    slots: c.host(HostBuffer::Slots)?,
+                    table: c.host(HostBuffer::GroupCounts),
+                    routed: if round.window.is_some() { port(roles.ymiss.va, roles.ymiss.bytes)? } else { c.host(HostBuffer::Routed) },
+                    slots: c.host(HostBuffer::Slots),
                     groups,
                     work,
                     exchange: Some(CpuExchange {
-                        input: if round.window.is_some() { port(roles.x.va, roles.x.bytes)? } else { c.host(HostBuffer::Input)? },
+                        input: if round.window.is_some() { port(roles.x.va, roles.x.bytes)? } else { c.host(HostBuffer::Input) },
                         h,
                         tables,
                         x: x_ready,
                     }),
-                    join: Some(unsafe { c.join_policy(l as u32) }?),
+                    join: Some(unsafe { c.join_policy(l as u32) }),
                 });
             }
             let plans = unsafe {
@@ -503,10 +503,7 @@ impl<'a> FlashSlot<'a> {
                             graph: frame.graph(),
                             layers: layer..layer + 1,
                             segments,
-                            arena: frame
-                                .arena()
-                                .map_err(|_| modelos_core::gpu::Error::Invalid)?
-                                .address(),
+                            arena: frame.arena().address(),
                             places: body,
                         });
                     }

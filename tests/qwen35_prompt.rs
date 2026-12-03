@@ -29,8 +29,8 @@ mod support;
 fn verify_kkt_reset(recipe: &prompt::Gdn<'_, '_>, requests: &[Request]) {
     let chunk = recipe.model.compiled().unique(Op::PrefillKkt).unwrap().constants()[3] as usize;
     let heads = recipe.model.schema().linear_geometry().unwrap()[1] as usize;
-    let a = recipe.scratch.get(B::PromptA).unwrap();
-    let zeros = recipe.scratch.get(B::Zeros).unwrap();
+    let a = recipe.scratch.get(B::PromptA);
+    let zeros = recipe.scratch.get(B::Zeros);
     let row_bytes = heads * chunk * 2;
     let live = recipe.shape.tokens as usize * row_bytes;
     let mut data = vec![0xa5; a.bytes() as usize];
@@ -298,15 +298,15 @@ fn exercise(record: bool, whole: bool) {
         let head = scratch.sample();
         assert_eq!(head.rows(), if requests == 1 { 1 } else { 16 });
         assert_eq!(
-            head.get(B::Logits).unwrap().bytes(),
+            head.get(B::Logits).bytes(),
             head.rows() as u64 * model.schema().facts().vocab as u64 * 2
         );
         assert_eq!(
-            scratch.get(B::PromptG).unwrap().bytes(),
+            scratch.get(B::PromptG).bytes(),
             rows as u64 * 48 * 4
         );
         assert_eq!(
-            scratch.get(B::PromptH).unwrap().bytes(),
+            scratch.get(B::PromptH).bytes(),
             shape.chunks as u64 * 48 * 128 * 128 * 2
         );
         let tables = prompt::Tables {
@@ -386,17 +386,17 @@ fn exercise(record: bool, whole: bool) {
                         if op == Op::PrefillGating {
                             assert_eq!(
                                 u64::from_le_bytes(parameters[24..32].try_into().unwrap()),
-                                scratch.get(B::GateBa).unwrap().address() + 96
+                                scratch.get(B::GateBa).address() + 96
                             );
                             assert_eq!(
                                 u64::from_le_bytes(parameters[32..40].try_into().unwrap()),
-                                scratch.get(B::GateBa).unwrap().address()
+                                scratch.get(B::GateBa).address()
                             );
                         }
                         if op == Op::PrefillNorm {
                             assert_eq!(
                                 u64::from_le_bytes(parameters[24..32].try_into().unwrap()),
-                                scratch.get(B::Packed).unwrap().address() + 20480
+                                scratch.get(B::Packed).address() + 20480
                             );
                         }
                         if matches!(op, Op::GateMatrix | Op::GateTensor) {
@@ -413,7 +413,7 @@ fn exercise(record: bool, whole: bool) {
                     }
                     Step::Copy { destination, .. } => {
                         copies += 1;
-                        let a = scratch.get(B::PromptA).unwrap();
+                        let a = scratch.get(B::PromptA);
                         if a.address() <= destination && destination < a.address() + a.bytes() {
                             resets += 1;
                         }
@@ -456,7 +456,7 @@ fn exercise(record: bool, whole: bool) {
             println!("tokens={tokens} requests={requests} original_GDN_parallel_common_sequence_bytes={} push_words={} roots={}; EMULATED upload/data/MMU/fences",r.bytes,r.words,r.roots);
         }
         let mut gathered = Vec::new();
-        prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden).unwrap(), scratch.get(B::HeadHidden).unwrap()], (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
+        prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
             if let Step::Copy {
                 source,
                 destination,
@@ -475,9 +475,9 @@ fn exercise(record: bool, whole: bool) {
             assert_eq!(
                 (source, destination, bytes),
                 (
-                    scratch.get(B::Hidden).unwrap().address()
+                    scratch.get(B::Hidden).address()
                         + plan.last_row(i as u32) as u64 * 10240,
-                    head.get(B::HeadHidden).unwrap().address() + i as u64 * 10240,
+                    head.get(B::HeadHidden).address() + i as u64 * 10240,
                     10240
                 )
             );
@@ -609,7 +609,7 @@ fn exercise(record: bool, whole: bool) {
             let mut gathered = 0;
                 hybrid_input::walk(&full, true, |command|{match command{
                 Step::Copy{source,destination,bytes:_bytes}=>{
-                    copies+=1;if source>=full.scratch.get(B::Hidden).unwrap().address()&&source<full.scratch.get(B::Hidden).unwrap().address()+tokens as u64*10240&&destination>=full.scratch.get(B::HeadHidden).unwrap().address()&&destination<full.scratch.get(B::HeadHidden).unwrap().address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
+                    copies+=1;if source>=full.scratch.get(B::Hidden).address()&&source<full.scratch.get(B::Hidden).address()+tokens as u64*10240&&destination>=full.scratch.get(B::HeadHidden).address()&&destination<full.scratch.get(B::HeadHidden).address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
                 },
                 Step::Kernel { role: (program, op), parameters, grid, block, shared }=>{kernels+=1;match op{
                     Op::PrefillAttention=>{attentions+=1;let entry=directory.program(program).unwrap();let name=std::str::from_utf8(entry.entry).unwrap();assert!(name.contains("MaskModeE1ELj64"));assert_eq!((block,shared),([32,4,1],98304));assert_eq!(grid,[summary.blocks,1,model.schema().facts().kv_heads]);assert_eq!(u32::from_le_bytes(parameters[36..40].try_into().unwrap()),requests);assert_eq!(u32::from_le_bytes(parameters[360..364].try_into().unwrap()),tokens);assert_eq!(parameters[380],0);},
@@ -654,13 +654,13 @@ fn exercise(record: bool, whole: bool) {
                 scratch: Scratch::bind(Layout::for_shape(model.schema(), rows, Some((1, 1))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes())),
                 round: forward::Round::Draft {
                     ids: inputs.ids,
-                    hidden: full.scratch.get(B::MtpTarget).unwrap(),
+                    hidden: full.scratch.get(B::MtpTarget),
                 },
                 initialize_slots: &[],
                 ..full
             };
-            let hidden = draft.scratch.get(B::Hidden).unwrap();
-            let head = draft.scratch.get(B::HeadHidden).unwrap();
+            let hidden = draft.scratch.get(B::Hidden);
+            let head = draft.scratch.get(B::HeadHidden);
             let mut gathers = Vec::new();
             let mut picks = 0;
             hybrid_input::walk_mask(
@@ -707,7 +707,7 @@ fn exercise(record: bool, whole: bool) {
     let head = scratch.sample();
     assert_eq!(head.rows(), 16);
     let mut copies = Vec::new();
-    prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden).unwrap(), scratch.get(B::HeadHidden).unwrap()], (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
+    prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], (0..plan.shape().sequences).map(|i| plan.last_row(i)), &mut |c| {
         let Step::Copy {
             source,
             destination,
@@ -724,14 +724,14 @@ fn exercise(record: bool, whole: bool) {
         assert_eq!(
             copies[i],
             (
-                scratch.get(B::Hidden).unwrap().address() + last * 10240,
-                head.get(B::HeadHidden).unwrap().address() + i as u64 * 10240,
+                scratch.get(B::Hidden).address() + last * 10240,
+                head.get(B::HeadHidden).address() + i as u64 * 10240,
                 10240
             )
         );
     }
-    let target = head.get(B::HeadHidden).unwrap().address() + 3 * 10240;
-    let zeros = scratch.get(B::Zeros).unwrap().address();
+    let target = head.get(B::HeadHidden).address() + 3 * 10240;
+    let zeros = scratch.get(B::Zeros).address();
     let mut cleared = 0u64;
     for &(source, destination, bytes) in &copies[3..] {
         assert_eq!(destination, target + cleared);
@@ -741,7 +741,7 @@ fn exercise(record: bool, whole: bool) {
     }
     assert_eq!(cleared, 13 * 10240);
     assert_eq!(
-        head.get(B::Logits).unwrap().bytes(),
+        head.get(B::Logits).bytes(),
         16 * model.schema().facts().vocab as u64 * 2
     );
     println!("ragged_head rows=3/16 tails=64,65,192 cleared_bytes={cleared}; maximum_prompt_arena_bytes={}",maximum.bytes());
