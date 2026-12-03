@@ -430,7 +430,6 @@ impl<'a> FlashSlot<'a> {
                 };
                 let [h, tables, x_ready] = workers[3*l..3*l+3] else { unreachable!() };
                 plans[l].write(GroupPlan {
-                    layer: l as u32,
                     device_plan: round.device_plan,
                     table: c.host(HostBuffer::GroupCounts),
                     routed: if round.window.is_some() { port(roles.ymiss.va, roles.ymiss.bytes)? } else { c.host(HostBuffer::Routed) },

@@ -155,7 +155,6 @@ impl Model<'_> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        down_key(p.rows)?;
         let g = self.geometry();
         let tensor = |w: Weight, ne0: u32, ne1: u32, kind: u32| {
             modelos_core::image::retained_range(
@@ -275,7 +274,6 @@ impl Model<'_> {
         p: &Write<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        down_key(p.rows)?;
         let g = self.geometry();
         let bytes = u64::from(p.rows) * u64::from(g.n) * 4;
         let residual = p.residual.head(bytes * u64::from(g.hc));

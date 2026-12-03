@@ -143,7 +143,6 @@ pub fn write_mtp_records(
 pub struct GroupPlan<'plan, 'a, 'image> {
     /// The whole dictionary is resident; only the device plans its groups.
     pub device_plan: bool,
-    pub layer: u32,
     /// The retained Live table this plan names, not a host pointer in the graph.
     pub table: MappedRange<'a>,
     pub routed: MappedRange<'a>,
@@ -192,7 +191,7 @@ impl Places for PlanPlaces<'_, '_, '_> {
         ) {
             return self.places.live(layer, role);
         }
-        let p = match self.plans.iter().find(|p| p.layer == layer) {
+        let p = match self.plans.get(layer as usize) {
             Some(plan) => plan,
             None if matches!(role, JOIN_STRATEGY | JOIN_TABLE) => {
                 return self.places.live(layer, role)
@@ -327,8 +326,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         let role = |symbol| self.model.entry_role(self.registry, symbol);
         let exchange = self
             .plans
-            .iter()
-            .find(|p| p.layer == layer && !p.device_plan)
+            .get(layer as usize)
+            .filter(|p| !p.device_plan)
             .and_then(|p| p.exchange);
         if op == "native_ple" {
             if let Some(plan) = self.plans.first().filter(|p| p.device_plan) {
@@ -672,7 +671,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "resident_plan" if self.plans.iter().any(|p| p.layer == layer && !p.device_plan) => Ok(()),
+            "resident_plan" if self.plans.get(layer as usize).is_some_and(|p| !p.device_plan) => Ok(()),
             "resident_plan" => self.model.resident_plan_calls(self.registry,
                 &super::native_moe::PlanInput {
                     layer,
@@ -1146,7 +1145,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 a.wide(u64::from(rows));
                 sink(a.call_with(self.model.entry(self.registry, ROUTE_KERNEL)?, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
             }
-            "route_readback" if self.plans.iter().any(|p| p.layer == layer && p.device_plan) => Ok(()),
+            "route_readback" if self.plans.get(layer as usize).is_some_and(|p| p.device_plan) => Ok(()),
             "route_readback" | "expert_input_readback" => {
                 copy_range(range(0)?, range(1)?, sequence).map(|_| ())
             }
@@ -1154,8 +1153,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "expert_groups" => {
                 let p = self
                     .plans
-                    .iter()
-                    .find(|p| p.layer == layer)
+                    .get(layer as usize)
                     .ok_or(gpu::Error::Missing)?;
                 let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
                 if !p.device_plan { sequence.wait_external(cpu.tables)?; }
