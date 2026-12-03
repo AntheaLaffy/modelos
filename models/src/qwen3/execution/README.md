@@ -96,8 +96,13 @@ row selection while alternating both binding slots and checks Program reuse.
 Hybrid verification also binds convolution restore/snapshot COPY ports; changing
 the previous accepted column leaves the retained Program unchanged. A fresh
 Request binds its restore port to its canonical state instead of a history cell.
-First-use GDN clears also bind COPY ports. A shape retains the fresh-row pattern,
-while changing its Request slot identities only updates the existing operands.
+First-use GDN clears bind COPY ports; their count selects the command geometry,
+while their positions in the batch and Request slots only update operands.
+Non-verifying prime token handoff uses a COPY port: the target sample's low u32
+at the prompt boundary, otherwise the staged next prompt token stays in place.
+The key retains draft matrix sizes and pass/sample presence because those change
+original kernel launches. Dense keys retain row/output counts, the effective
+decode prefix and extend tile count for the same reason.
 
 The `actual_image_06b_http128_waits_for_the_original_kv_pool` CPU fixture
 uses the Image's initial physical token capacity rather than allocating its

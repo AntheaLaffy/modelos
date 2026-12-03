@@ -23,7 +23,7 @@ use modelos_core::{
     model::program::{ProgramStep, CompletedStep, SlotLease},
     Error, Phase, Result, Work,
 };
-pub(crate) const ARGUMENTS: usize = 9; // State bases, sample, length, metadata banks and last draft ID.
+pub(crate) const ARGUMENTS: usize = 8; // State bases, sample, length and metadata banks.
 const ROWS: usize = qwen::arch::MTP_TARGET_ROWS as usize;
 const GREEDY: modelos_core::model::speculation::Greedy = modelos_core::model::speculation::Greedy { batch: ROWS, width: 3, wide: true };
 const PRIME_BANK: usize = 1;
@@ -149,18 +149,16 @@ impl<'a> MtpRound<'a> {
     }
     fn template_key(&self, image: modelos_core::resources::ObjectId, prime_rows: &[u32; ROWS]) -> modelos_core::model::graph::TemplateKey {
         let mut dimensions = [0; 20];
-        for (i, w) in self.work[..self.count].iter().enumerate() {
-            dimensions[i] = u64::from(if !self.pass(i, true) { 0u32 } else { prime_rows[i] })
-                | (u64::from(w.position + w.count >= self.prompt[i]) << 32)
-                | (u64::from(self.pass(i, true) && self.prime_sample(i)) << 33)
-                | (u64::from(self.pass(i, false)) << 34)
-                | (u64::from(self.pass(i, true)) << 35)
-                | (u64::from(w.position == 0) << 40);
+        for i in 0..self.count {
+            dimensions[i] = u64::from(if self.pass(i, true) { prime_rows[i] } else { 0 })
+                | (u64::from(self.pass(i, true) && self.prime_sample(i)) << 32)
+                | (u64::from(self.pass(i, false)) << 33);
         }
-        dimensions[ROWS] = u64::from(
-            u32::from(self.verify) | (u32::from(self.sampled) << 1)
-                | ((self.count as u32) << 2)
-                | (self.work[..self.count].iter().map(|w| w.count).sum::<u32>() << 8));
+        // Counts control original scalar/grid ABIs and COPY command counts.
+        // Fresh slot identities and the prompt boundary are only patch data.
+        dimensions[ROWS] = self.count as u64
+            | (u64::from(self.work[..self.count].iter().map(|w| w.count).sum::<u32>()) << 8)
+            | ((self.work[..self.count].iter().filter(|w| w.position == 0).count() as u64) << 40);
         modelos_core::model::graph::TemplateKey {
             image,
             shape: match (self.phase == Phase::Decode, self.passes != 0) {
@@ -235,7 +233,7 @@ impl Flight<'_> {
         // The full target-hidden save and the head's zero-padding copies are ports too.
         let padding = 1 + (ROWS as u64 * geometry.hidden_row_bytes()).div_ceil(4096).next_power_of_two().ilog2() as usize;
         6 + padding + 3 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
-            + if geometry.has_mtp() { ROWS + 2 * batch + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) } else { 0 }
+            + if geometry.has_mtp() { ROWS + 3 * batch + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) } else { 0 }
     }
     pub(crate) fn readback_cells(draft_bytes: usize) -> Result<u32> {
         u32::try_from(METADATA as u64 + 2 * ROWS as u64 * draft_bytes.div_ceil(8) as u64)
@@ -301,7 +299,6 @@ impl<'a> Binding<'a> {
                 first_draft: 0,
             };
             let mut decode = 0;
-            let mut prime_rows = [0; ROWS];
             for (i, (&w, passes)) in batch.iter().zip(intent.request_passes()).enumerate() {
                 let prompt = self.compiler.inputs.prompt(w);
                 round.prompt[i] = prompt.len() as u32;
@@ -421,7 +418,7 @@ impl<'a> Binding<'a> {
                     rounds.state.address() + slot * u64::from(geometry.mtp_columns()) * conv,
                     rounds.state.address() + slot * recurrent,
                     geometry.mtp_hidden(rounds.state, w.handle.slot, 0)?.address(),
-                    readback.address() + row as u64 * 8, u64::from(w.count), 0, 0, 0,
+                    readback.address() + row as u64 * 8, u64::from(w.count), 0, 0,
                 ]);
                 if round.verify {
                     arguments[ARGUMENTS*batch.len()+row..ARGUMENTS*batch.len()+row+w.count as usize]
@@ -473,10 +470,8 @@ impl<'a> Binding<'a> {
                         snapshots += 1;
                     }
                     let (draft, input) = prepared.unwrap();
-                    if prime { prime_rows[i] = draft.scratch.rows(); }
                     arguments[ARGUMENTS*i + 6 + usize::from(!prime)] = readback.address() + first as u64;
                     let ids = match &draft.round { qwen3_5::forward::Round::Draft { ids, .. } => *ids, _ => unreachable!() };
-                    arguments[ARGUMENTS*i + 8] = ids.address() + u64::from(round.work[i].count - 1) * 4;
                     let hidden = draft.scratch.get(Buffer::Hidden);
                     let row_bytes = rounds.geometry().hidden_row_bytes();
                     if prime {
@@ -484,15 +479,24 @@ impl<'a> Binding<'a> {
                         copy_cpu.add(count).write(CopyOperands { source: target_hidden.unwrap().address() + first * row_bytes,
                             destination: hidden.address(), bytes: (u64::from(input.count) * row_bytes) as u32 });
                     }
+                    let handoffs = usize::from(prime) * (1 + usize::from(!round.verify));
+                    if prime && !round.verify {
+                        let destination = ids.address() + u64::from(input.count - 1) * 4;
+                        copy_cpu.add(count + 1).write(CopyOperands {
+                            source: if round.work[i].position + round.work[i].count >= round.prompt[i] {
+                                readback.address() + i as u64 * 8
+                            } else { destination }, destination, bytes: 4,
+                        });
+                    }
                     let draft_ports = draft.copy_ports(round.prime_sample(i),
-                        core::slice::from_raw_parts_mut(copy_cpu.add(count + usize::from(prime)).cast::<MaybeUninit<CopyOperands>>(),
-                            capacity - count - usize::from(prime)))?;
-                    let head = draft_ports.operands.len();
-                    drafts[i][usize::from(!prime)] = Some((draft, input, first, variants, count, Some(draft_ports)));
-                    count += usize::from(prime) + head;
+                        core::slice::from_raw_parts_mut(copy_cpu.add(count + handoffs).cast::<MaybeUninit<CopyOperands>>(),
+                            capacity - count - handoffs))?;
+                    let start = count;
+                    count += handoffs + draft_ports.operands.len();
+                    drafts[i][usize::from(!prime)] = Some((draft, input, first, variants, start, Some(draft_ports)));
                 }
             }
-            let mut key = round.template_key(preparation.image, &prime_rows);
+            let mut key = round.template_key(preparation.image, &core::array::from_fn(|i| drafts[i][0].as_ref().map_or(0, |d| d.0.scratch.rows())));
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
             let cache = &mut *preparation.cache.get();
             let at = cache.iter().position(|(shape, _)| *shape == key);
@@ -575,10 +579,9 @@ impl<'a> Binding<'a> {
                         let present = match name {
                             "target" => true,
                             "accept" | "columns" => mtp && round.verify,
-                            "next" => round.verify && round.work[i].position + round.work[i].count >= round.prompt[i],
-                            "indices" | "prime_metadata" | "prime_hidden" | "prime" => round.pass(i, true),
+                            "next" => round.verify,
+                            "indices" | "prime_metadata" | "prime_hidden" | "prime_ids" | "prime" => round.pass(i, true),
                             "prime_state" => round.pass(i, true) && round.verify,
-                            "prime_ids" => round.pass(i, true) && (round.verify || round.work[i].position + round.work[i].count >= round.prompt[i]),
                             "second_metadata" | "second_hidden" | "second_ids" | "second" => round.pass(i, false),
                             _ => return Err(Error::Invalid),
                         };
@@ -646,26 +649,21 @@ impl<'a> Binding<'a> {
                                         }).map_err(Into::into)
                                     }
                                     "prime_hidden" => copy(*port).map_err(Into::into),
-                                    "prime_ids" | "second_ids" => {
-                                        let (n, source, destination, index) = if !prime {
-                                            let n = if round.work[i].count > 16 { 1 } else { round.work[i].count };
-                                            (n, bank(PRIME_BANK+i).sub(0,u64::from(n)*8), ids, if n == 1 { identity } else { column })
-                                        } else if round.verify {
-                                            (input.count, readback.sub(first*8,u64::from(input.count)*8), ids, identity)
-                                        } else { (1, readback.sub((i*8) as u64,8), ids.sub(u64::from(input.count-1)*4,4), identity) };
-                                        if prime && round.verify {
-                                            gather(&mut sequence, [input.count,2,n,1,4], index, source, destination, &[],
-                                                &[(216,ARGUMENTS*i+4),(440,length),(664,length)]).map_err(Into::into)
-                                        } else {
-                                            let patches = if prime { &[(0,ARGUMENTS*i+8)][..] }
-                                                else if round.work[i].count <= 16 { &[(664,length)][..] } else { &[] };
-                                            gather(&mut sequence, [1,2,n,1,4], index, source, destination, &[216], patches).map_err(Into::into)
-                                        }
+                                    "prime_ids" if round.verify => gather(&mut sequence,
+                                        [input.count,2,input.count,1,4], identity,
+                                        readback.sub(first*8,u64::from(input.count)*8), ids, &[],
+                                        &[(216,ARGUMENTS*i+4),(440,length),(664,length)]).map_err(Into::into),
+                                    "prime_ids" => copy(*port + 1).map_err(Into::into),
+                                    "second_ids" => {
+                                        let n = if round.work[i].count > 16 { 1 } else { round.work[i].count };
+                                        let patches = if round.work[i].count <= 16 { &[(664,length)][..] } else { &[] };
+                                        gather(&mut sequence, [1,2,n,1,4], if n == 1 { identity } else { column },
+                                            bank(PRIME_BANK+i).sub(0,u64::from(n)*8), ids, &[216], patches).map_err(Into::into)
                                     }
                                     "second_hidden" => gather(&mut sequence, [1,(row_bytes/2) as u32,round.work[i].count,1,(row_bytes/2) as u32],
                                         column, previous_hidden.unwrap(), hidden, &[], &[(664,length)]).map_err(Into::into),
                                     "prime" | "second" => {
-                                        let start = *port + usize::from(prime);
+                                        let start = *port + usize::from(prime) * (1 + usize::from(!round.verify));
                                         let draft_ports = draft_ports.take().unwrap();
                                         append(&mut sequence, draft, round.prime_sample(i), start, draft_ports, ports).map_err(Into::into)
                                     }
@@ -869,9 +867,8 @@ mod tests {
         let original = first.template_key(IMAGE, &[16; ROWS]);
         first.work[0].handle.slot = 5;
         assert_eq!(first.template_key(IMAGE, &[16; ROWS]), original);
-        let relocated = first.template_key(IMAGE, &[16; ROWS]);
         first.states[0].previous = 3;
-        assert_eq!(first.template_key(IMAGE, &[16; ROWS]), relocated);
+        assert_eq!(first.template_key(IMAGE, &[16; ROWS]), original);
         let mut fresh = round(&batch, 1, 2, 9);
         fresh.work[0].position = 0;
         fresh.passes = 1;
@@ -925,20 +922,21 @@ mod tests {
             r.template_key(IMAGE, &[16; ROWS])
         };
         assert_ne!(shape(&pair, &[2, 2]), shape(&triple, &[1, 1, 2]));
+        assert_eq!(shape(&[input(0), input(1)], &[2, 2]), shape(&[input(1), input(0)], &[2, 2]));
     }
 
     #[test]
     fn nonterminal_prompt_primes_known_inputs_without_a_sample_or_second_pass() {
         let batch = [input(0)];
-        let mut r = round(&batch, 128, 256, 260);
+        let mut r = round(&batch, 128, 129, 129);
         r.phase = Phase::Prefill;
         r.passes = 1;
         r.verify = false;
         r.sampled = true;
         let sampled = r.template_key(IMAGE, &[16; ROWS]);
-        r.sampled = false;
-        assert_ne!(r.template_key(IMAGE, &[16; ROWS]), sampled);
-        r.next[0] = 55;
+        r.prompt[0] = 128;
+        assert_eq!(r.template_key(IMAGE, &[16; ROWS]), sampled);
+        r.prompt[0] = 129; r.sampled = false; r.next[0] = 55;
         assert!(!r.prime_sample(0));
         assert!(!r.pass(0, false));
         r.keep[0] = 128;

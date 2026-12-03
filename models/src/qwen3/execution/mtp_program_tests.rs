@@ -261,7 +261,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         Work { handle: modelos_core::Handle { slot: 5 }, request: 4, ..prefill }];
     for w in fresh { native.compiler.inputs.reserve(w, &[1, 2, 3, 4, 5, 6, 7, 8], 12).unwrap(); }
     let batches = [[fresh[0], fresh[1]], [fresh[2], fresh[0]]]
-        .map(|batch| batch.map(|w| Work { count: 4, ..w }));
+        .map(|batch| core::array::from_fn::<_, 2, _>(|i| Work { count: 4, position: u32::from(batch[i].handle.slot % 2 == 0), ..batch[i] }));
     let ready = |batch: &[Work; 2]| batch.map(|w| ReadyRequest {
         key: w.handle, ready_tokens: 4, proposals: 0, ..Default::default() });
     let demands = |ready: &[ReadyRequest; 2]| ready.iter().flat_map(|r| [0, 1].map(|pass|
@@ -290,7 +290,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let push = unsafe { core::slice::from_raw_parts(
             (base + (areas.push.address() - preparation_map.virtual_address()) as usize) as *const u32,
             areas.push.bytes() as usize / 4) };
-        let slots = batch.map(|w| w.handle.slot);
+        let slots: Vec<_> = batch.iter().filter(|w| w.position == 0).map(|w| w.handle.slot).collect();
         let zeros = metadata.zeros;
         let mut cleared = 0;
         geometry.initialize_rows(&slots, true, whole(&state), zeros, |command| {
@@ -301,7 +301,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             cleared += u64::from(bytes);
             Ok(())
         }).unwrap();
-        assert_eq!(cleared, 2 * u64::from(geometry.layer_counts()[0]) * geometry.cell_bytes()[1]);
+        assert_eq!(cleared, slots.len() as u64 * u64::from(geometry.layer_counts()[0]) * geometry.cell_bytes()[1]);
         step.cancel();
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));

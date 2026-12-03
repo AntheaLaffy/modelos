@@ -50,9 +50,10 @@ impl<'a> Preparation<'a> {
         // Original dense kernels embed row/output counts and the decode-prefix
         // split in their scalar arguments and launches. Extend lengths instead
         // come from qo; only ceil(max_extend / 64) changes its launch grid.
-        key.dimensions[..5].copy_from_slice(&[
-            config.rows.into(), config.outputs.into(), config.phase.into(),
-            config.decode_rows.into(), config.max_extend.div_ceil(64).into(),
+        key.dimensions[..4].copy_from_slice(&[
+            config.rows.into(), config.outputs.into(),
+            if config.phase == 1 { config.rows.into() } else { config.decode_rows.into() },
+            if config.phase == 1 { 0 } else { config.max_extend.div_ceil(64).into() },
         ]);
         let (_, cpu) = self.step_storage(slot)?;
         // The charged slot keeps operands beside recording ports until installation.

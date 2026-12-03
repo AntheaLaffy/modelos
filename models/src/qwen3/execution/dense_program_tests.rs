@@ -95,7 +95,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         let f=&mut forward.config;
         for (i,w) in work.iter().enumerate() { f.rows+=w.count; last[i]=f.rows-1; }
         (f.outputs,f.max_extend,f.tokens,f.phase)=(work.len() as u32,*counts.iter().max().unwrap(),areas.readback.address(),u32::from(counts==[1,1,1]));
-        if f.phase==1 { f.selected=f.hidden+u64::from(last[0])*u64::from(f.hidden_size)*2; }
+        if f.phase==1 { f.selected=f.hidden+u64::from(last[0])*u64::from(f.hidden_size)*2; f.decode_rows=requested_slot as u32; }
         for address in [&mut forward.config.ids,&mut forward.config.positions,&mut forward.config.slots,&mut forward.config.lengths,
             &mut forward.config.indptr,&mut forward.config.indices,&mut forward.config.qo,&mut forward.config.counter_zero] { *address=metadata.virtual_address(); }
         let upload=CopyOperands { source:areas.rows.address(),destination:whole(&metadata).address(),bytes:512 };
@@ -106,7 +106,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
             modelos_core::model::program::bind(program,slot,storage,(copies, &|port| [][port]),&[])
         }.unwrap();
         let f = &forward.config;
-        let shape = (f.rows, f.outputs, f.phase, f.decode_rows, f.max_extend.div_ceil(64), sampled);
+        let shape = (f.rows, f.outputs, f.phase, if f.phase==1 { f.rows } else { f.decode_rows }, f.max_extend.div_ceil(64), sampled);
         if let Some((_, cached)) = programs.iter().find(|(rows, _)| *rows == shape) {
             assert_eq!(*cached,(program.commands.descriptors.as_ptr_range(), program.commands.push_words.as_ptr_range()),"shape {shape:?} was re-recorded");
         } else {
