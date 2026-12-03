@@ -121,19 +121,14 @@ impl<'a, 'c, D: BorrowMut<GpuDevice<'a, 'c>>> Device for Mover<'a, 'c, D> {
             }
             _ => return Err(Error::Invalid),
         };
-        let (list, capacity) = plan.list();
-        // The Step's producer dependency fenced before post reads this list.
-        let list = if capacity == 0 {
-            &[]
-        } else {
-            unsafe { core::slice::from_raw_parts(list as *const CopyOperands, capacity as usize) }
-        };
-        let count = list.iter().position(|copy| copy.bytes == 0).unwrap_or(list.len());
+        let (list, count) = plan.list();
         if count == 0 {
             self.empty = Some(ticket);
             return Ok(Posted::Accepted);
         }
-        let copies = list[..count].iter().map(|copy| copy.with_release(self.release, 1));
+        // The Step's producer dependency fenced before post reads this list.
+        let list = unsafe { core::slice::from_raw_parts(list as *const CopyOperands, count as usize) };
+        let copies = list.iter().map(|copy| copy.with_release(self.release, 1));
         let words = dma::encode_batch(copies, false, self.commands).map_err(|_| Error::Capacity)?;
         // Channel resets the coherent release before publishing accepted commands.
         let started = unsafe { crate::platform::envelope::role_now_ns() };
@@ -142,7 +137,7 @@ impl<'a, 'c, D: BorrowMut<GpuDevice<'a, 'c>>> Device for Mover<'a, 'c, D> {
         ) } {
             Ok(()) => {
                 let bytes = if plan.object().location.tier == Tier::Ram && plan.destination().tier == Tier::Vram {
-                    list[..count].iter().map(|copy| u64::from(copy.bytes)).sum()
+                    list.iter().map(|copy| u64::from(copy.bytes)).sum()
                 } else { 0 };
                 self.device.borrow_mut().copying = Some((started, bytes));
                 Ok(Posted::Accepted)

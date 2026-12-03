@@ -201,7 +201,7 @@ impl CompositionLayout {
                 + u64::from(rows.div_ceil(64)) * 16,
             copy_bytes,
             (core::mem::size_of::<super::prompt::PreludeCopies>()
-                + (copies + 1) * core::mem::size_of::<CopyOperands>()) as u64,
+                + copies * core::mem::size_of::<CopyOperands>()) as u64,
             row * (5 + u64::from(g.kv_heads)) * 4,
             u64::from(rows.div_ceil(64)) * 2 * core::mem::size_of::<modelos_core::gpu::program::CopyOperands>() as u64,
         ]) {

@@ -261,7 +261,7 @@ impl<'c> Resources<'c> {
                 step.append(Node {
                     device: 1,
                     op: Op::Move {
-                        plan: (*moves)[index].as_ref().unwrap_or(&crate::memory::Move::EMPTY),
+                        plan: (*moves)[index].as_ref().unwrap(),
                     },
                     after: 1,
                 })?;

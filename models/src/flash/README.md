@@ -80,6 +80,7 @@ device-side row composer of its own.
 
 Grouping admits GPU route IDs once and retains source, offset and count rows.
 GPU rows are counted while writing offsets, in each producer's existing order.
+Adaptive Probe reads these counts to keep routed outgoing slots untouched.
 CPU Experts consume those grouped intervals directly, preserving the complete
 Expert's singleton choice across scratch batches. Quantization reads the routed
 input rows and the down kernel writes `ymiss` directly; only quantized rows and
@@ -245,8 +246,9 @@ nonempty preludes acquire one after their COPY Move completes.
 Prompt workers and per-layer PCIe Moves append after that prelude Move,
 so the first prompt keeps its state reset in the same Step.
 
-Reset and prelude lists use the same `CopyOperands` records;
-the prelude borrows each list directly before staging its declared Move.
+Reset and prelude lists use the same `CopyOperands` records and actual lengths.
+A prompt worker publishes each Move's length before `asked`; the list stays
+unchanged until `copied`. Preludes stage their known count without an extra slot.
 
 Miss assignment and release load only the published `count` prefix; the
 request and completion release/acquire protocol still orders its cells.

@@ -10,8 +10,8 @@ pub(in crate::flash::walk) struct ProbeRows<'a> {
     pub room: usize,
     pub pending: &'a [AtomicU64],
     pub resident: modelos_core::model::experts::resident::ResidentSources<'a>,
-    /// Whether a row of this window routes the Expert in this layer.
-    pub routes: &'a dyn Fn(u32) -> bool,
+    /// This window's grouped row counts for the layer's Experts.
+    pub counts: &'a [u32],
 }
 /// # Safety
 /// One captured Walk owns these coherent tables after routing fenced. Source
@@ -45,7 +45,7 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             // hit rows read in this same Step, so the swap waits for a window
             // that does not route it and the incoming Expert is an ordinary
             // miss here.
-            if (p.routes)(swap.outgoing) {
+            if p.counts[swap.outgoing as usize] != 0 {
                 continue;
             }
             if join.target(swap.incoming) != Target::Probe {
@@ -142,7 +142,7 @@ mod tests {
                         room: 4,
                         pending: &pending,
                         resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
-                        routes: &|_| false,
+                        counts: &[0; 8],
                     },
                     |e| {
                         [1, 2, 7]
@@ -197,7 +197,7 @@ mod tests {
                         room: 4,
                         pending: &pending,
                         resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
-                        routes: &|e| e == 0,
+                        counts: &[1, 0, 0, 0, 0, 0, 0, 0],
                     },
                     |e| {
                         [1, 2, 7]
@@ -244,7 +244,7 @@ mod tests {
                                 room: 4,
                                 pending: &pending,
                                 resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
-                                routes: &|_| false,
+                                counts: &[0; 8],
                             },
                             |_| None,
                             |_, _, _, _| panic!("no source"),

@@ -551,9 +551,8 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             for count in [0, 1, MAX_COPIES, 0, 1] {
                 let (flag, plan) = composition.prelude_copies(|out| { out[..count].copy_from_slice(&copies[..count]); Ok(count) }).unwrap();
                 assert_eq!(plan, &prelude.declared as *const Move);
-                let list = unsafe { core::slice::from_raw_parts(prelude.list.get().cast::<CopyOperands>(), count + 1) };
-                assert_eq!(list[count].bytes, 0);
-                assert_eq!(&list[..count], &copies[..count]);
+                let list = unsafe { core::slice::from_raw_parts(prelude.list.get().cast::<CopyOperands>(), count) };
+                assert_eq!((prelude.declared.list().1 as usize, list), (count, &copies[..count]));
                 assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
                 let mut descriptors = [];
                 let mut push = [0; 6];

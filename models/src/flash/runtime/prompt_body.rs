@@ -114,9 +114,7 @@ impl<'a> PromptBody<'a> {
                     };
                 }
             }
-            if let Some(end) = list.get_mut(gpu) {
-                end.bytes = 0;
-            }
+            self.moves[layer as usize].set_list_len(gpu as u32);
             self.asked.store(layer + 1, Ordering::Release);
             while self.copied.load(Ordering::Acquire) <= layer {
                 core::hint::spin_loop();
@@ -270,7 +268,7 @@ impl<'a> FlashSlot<'a> {
                             Producer::after_prepare(&(*pointer).asked, l as u32 + 1),
                             Release::after_prepare(&(*pointer).copied, l as u32 + 1),
                         )
-                        .listed((*pointer).list.get() as u64, RING as u32);
+                        .listed((*pointer).list.get() as u64, 0);
                     core::ptr::addr_of_mut!((*pointer).moves[l]).write(declared);
                 }
             }

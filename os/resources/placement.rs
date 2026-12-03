@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Shared placement descriptions, not an allocator or transaction owner.
 use super::{ObjectId, Producer, Release};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 /// Backing tier of the current Object placement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,7 +48,7 @@ pub struct Move {
     destination: Location,
     producer: Producer,
     release: Release,
-    list: (u64, u32),
+    list: (u64, AtomicU32),
 }
 impl Move {
     /// A stand-in with no backing, for a node slot a Step may not fill: the
@@ -73,7 +74,7 @@ impl Move {
         },
         producer: Producer::NONE,
         release: Release::NONE,
-        list: (0, 0),
+        list: (0, AtomicU32::new(0)),
     };
     /// Only OS mechanisms construct a plan after retaining its backing. The
     /// Memory transaction still validates its exact pending Object/version.
@@ -83,7 +84,7 @@ impl Move {
             destination,
             producer: Producer::NONE,
             release: Release::NONE,
-            list: (0, 0),
+            list: (0, AtomicU32::new(0)),
         }
     }
     /// Declared at recording: the copy posts once `producer` has reached its
@@ -93,16 +94,21 @@ impl Move {
         self.release = release;
         self
     }
-    /// Declared at recording: up to `capacity` operands at `list` (a CPU
-    /// address), with a zero-byte entry ending the list early. The producer writes them
-    /// before it publishes, so the post reads what it selected.
+    /// Declared at recording: exactly `count` operands at `list` (a CPU
+    /// address). The producer writes operands and length before publishing.
     /// GPU Moves use this list; object/destination retain the Memory plan.
-    pub fn listed(mut self, list: u64, capacity: u32) -> Self {
-        self.list = (list, capacity);
+    pub fn listed(mut self, list: u64, count: u32) -> Self {
+        self.list = (list, AtomicU32::new(count));
         self
     }
-    pub(crate) fn list(&self) -> (u64, u32) {
-        self.list
+    /// The sole producer updates the length while no COPY reads the list,
+    /// before publishing this Move's producer flag.
+    pub fn set_list_len(&self, count: u32) {
+        self.list.1.store(count, Ordering::Relaxed);
+    }
+    /// The producer-selected CPU operand list and its current length.
+    pub fn list(&self) -> (u64, u32) {
+        (self.list.0, self.list.1.load(Ordering::Relaxed))
     }
     pub(crate) fn flags(&self) -> (Producer, Release) {
         (self.producer, self.release)

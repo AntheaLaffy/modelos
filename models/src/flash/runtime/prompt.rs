@@ -57,8 +57,8 @@ impl PromptRound<'_> {
     }
 }
 /// A stage's prelude COPY, in the host frame: the operands the owner writes
-/// (a zero-byte entry ends them), the flag the declared Move raises when they
-/// are done, and the Move. The stage's Program waits for the flag.
+/// and their actual count, the flag raised by the declared Move, and the Move.
+/// The stage's Program waits for the flag.
 #[repr(C)]
 pub(super) struct PreludeCopies {
     done: AtomicU32,
@@ -78,15 +78,13 @@ impl<'a> Composition<'a> {
             / core::mem::size_of::<CopyOperands>();
         let flag = unsafe {
             let list = (*at).list.get().cast::<CopyOperands>();
-            let count = fill(core::slice::from_raw_parts_mut(list, capacity - 1))?;
-            list.add(count)
-                .write(CopyOperands { source: 0, destination: 0, bytes: 0 });
+            let count = fill(core::slice::from_raw_parts_mut(list, capacity))?;
             core::ptr::addr_of_mut!((*at).done).write(AtomicU32::new(0));
             let done = &*core::ptr::addr_of!((*at).done);
             core::ptr::addr_of_mut!((*at).declared).write(
                 Move::EMPTY
                     .gated(Producer::NONE, Release::after_prepare(done, 1))
-                    .listed(list as u64, (count + 1) as u32),
+                    .listed(list as u64, count as u32),
             );
             CoherentFlag::after_prepare(
                 span.sub(core::mem::offset_of!(PreludeCopies, done) as u64, 4),
@@ -574,7 +572,7 @@ impl<'a> FlashSlot<'a> {
             op: Op::Gpu,
             after: 0,
         })?;
-        if unsafe { (*prelude.list.get().cast::<CopyOperands>()).bytes } != 0 {
+        if prelude.declared.list().1 != 0 {
             step.append(Node {
                 device: 2,
                 op: Op::Move { plan: &prelude.declared },

@@ -22,6 +22,10 @@ of inventing a mutable BAR slice. Original arenas resolve RAM table words;
 immutable payloads never do. MMU port/coherence uncertainty retains ownership
 and refuses ticket completion until actual reset.
 
+`Mover` encodes exactly the operand count retained in its Move. Dynamic
+producers set the count before their dependency flag and retain the list until
+COPY completion, including an empty list's Step completion.
+
 ## Public interface
 
 `Restore::{new, take_mmu, take_channels}` and `Claim::for_program`.

@@ -162,9 +162,8 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             core::slice::from_raw_parts(target.pointer(), 4096),
             core::slice::from_raw_parts(disk_bytes.pointer(), 4096)
         );
-        let terminated = [CopyOperands { source: 0, destination: 0, bytes: 0 }, copies[0]];
         for plan in [crate::memory::Move::EMPTY,
-            crate::memory::Move::EMPTY.listed(terminated.as_ptr() as u64, 2)] {
+            crate::memory::Move::EMPTY.listed(copies.as_ptr() as u64, 0)] {
             let ticket = Ticket { step: 7, op: 2 };
             assert_eq!(mover.post(ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Accepted));
             assert_eq!(mover.poll().unwrap().unwrap().ticket, ticket);

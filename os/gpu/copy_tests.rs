@@ -302,14 +302,13 @@ fn a_declared_move_runs_the_list_its_worker_wrote_and_completes_its_ticket() {
     let mut taken = lease.take().unwrap();
     let mut share = crate::gpu::channel::Share { outstanding: 3, views: 2 };
     unsafe { taken.channel.attach(&mut share) };
-    let end = CopyOperands { source: 0, destination: 0, bytes: 0 };
     let list = [
         CopyOperands { source: data.address() + 256, destination: data.address() + 768, bytes: 128 },
         CopyOperands { source: data.address() + 768, destination: data.address() + 1024, bytes: 128 },
-        end,
+        CopyOperands { source: data.address(), destination: data.address() + 2048, bytes: 256 },
     ];
-    let plan = Move::EMPTY.listed(list.as_ptr() as u64, 3);
-    let nothing = Move::EMPTY.listed(list[2..].as_ptr() as u64, 1);
+    let plan = Move::EMPTY.listed(list.as_ptr() as u64, 0);
+    plan.set_list_len(2);
     let mut peer = unsafe { Mover::bind(taken.channel, (push, &mut words), (signal, &done)) };
     let ticket = Ticket { step: 7, op: 3 };
     assert!(Step::poll(&mut peer).unwrap().is_none());
@@ -327,7 +326,8 @@ fn a_declared_move_runs_the_list_its_worker_wrote_and_completes_its_ticket() {
     assert!(Step::poll(&mut peer).unwrap().is_none());
     assert_eq!(share.outstanding, 0);
     // A layer with nothing to copy completes without a hardware post.
-    assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &nothing }, &[]), Ok(Posted::Accepted));
+    plan.set_list_len(0);
+    assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Accepted));
     peer = peer.into_device().err().unwrap();
     assert_eq!(Step::post(&mut peer, ticket, &Op::Move { plan: &plan }, &[]), Ok(Posted::Busy));
     assert_eq!(Step::poll(&mut peer).unwrap().unwrap().ticket, ticket);

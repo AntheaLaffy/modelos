@@ -1046,7 +1046,7 @@ impl Walk<'_> {
                 &mut misses,
             )
         }?;
-        drop(tables);
+        let counts = &*tables.counts;
         // The adaptive tier's counts (Strata's `expert_pool_dispatch_multi`):
         // every routed (token, Expert) of a decode round adds one.
         if fills.round_decode.load(Ordering::Relaxed) != 0 {
@@ -1108,9 +1108,7 @@ impl Walk<'_> {
                     room: self.staging_cap.min(64),
                     pending: &fills.pending,
                     resident: self.resident_view,
-                    routes: &|expert| {
-                        (0..n).any(|i| self.ids.add(i).read_volatile() == expert as i32)
-                    },
+                    counts,
                 },
                 |expert| self.pool_gpu(step, expert),
                 |q, expert, blob, into| {
