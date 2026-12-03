@@ -1029,12 +1029,8 @@ impl<'a> Space<'a> {
         let s = &mut *self.state;
         s.counter = s.counter.on(CounterEvent::Remap);
         objects::with_memory(|memory| {
-            let (tables, hw) = (s.tables.as_mut().unwrap(), s.mmu.as_mut().unwrap());
-            match phase {
-                0 => tables.move_destination(memory, hw, plan, alias.unwrap().range().address),
-                1 => tables.remap_move(memory, hw, mapping, plan),
-                _ => tables.retire_move_alias(memory, hw, alias.unwrap().range().address, alias.unwrap().range().bytes),
-            }
+            s.tables.as_mut().unwrap().update_move(memory, s.mmu.as_mut().unwrap(),
+                plan, mapping, alias.map(Reservation::range), phase)
         })
     }
     pub(crate) fn poll_update(

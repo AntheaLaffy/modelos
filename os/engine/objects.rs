@@ -602,13 +602,6 @@ impl<'a> Instance<'a> {
         };
         Error::Engine
     }
-    /// A failed placement leaves the Instance `Retained` with nothing placed:
-    /// its next Request wakes it from its Image.
-    fn abandon_placement(&mut self) {
-        self.engine.discard_step();
-        self.state = InstanceState::Retained;
-    }
-
     /// Initialize persistent Instance storage without a batch-sized stack copy,
     /// after the owner has loaded the engine and retained any failed load
     /// separately.
@@ -989,7 +982,8 @@ impl<'a> Instance<'a> {
         if self.state != from || self.holds_requests() || self.placement_request().is_some() {
             return Err(Error::State);
         }
-        self.post_park();
+        self.engine.post_placement(false);
+        self.state = InstanceState::Parking;
         Ok(())
     }
     /// When this Instance last had ready work (0: never), for the VRAM
@@ -1041,10 +1035,6 @@ impl<'a> Instance<'a> {
         if deadline != 0 && (self.waiting_deadline == 0 || deadline < self.waiting_deadline) {
             self.waiting_deadline = deadline;
         }
-    }
-    fn post_park(&mut self) {
-        self.engine.post_placement(false);
-        self.state = InstanceState::Parking;
     }
     /// Record what the owner measured of this Instance's last Step, so
     /// `activate` can route by it.
@@ -1146,7 +1136,8 @@ impl<'a> Instance<'a> {
                 Ok(true)
             }
             Err(_) => {
-                self.abandon_placement();
+                self.engine.discard_step();
+                self.state = InstanceState::Retained;
                 Err(Error::Engine)
             }
         }

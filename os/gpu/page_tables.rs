@@ -509,28 +509,21 @@ impl<const TABLES: usize> PageTables<TABLES> {
         })();
         result
     }
-    /// The Move owns this alias's destination bytes; it grants no new Object
-    /// or Mapping pin. Keep the plan until this alias is unmapped and fenced.
-    pub(crate) fn move_destination<const O: usize, const R: usize, H: Hardware>(
+    /// Map the Move-owned destination alias, replace drained source leaves
+    /// retaining their granule and pin, then retire the alias. Keep the Move
+    /// and both VA ranges until COPY and all three updates fence.
+    pub(crate) fn update_move<const O: usize, const R: usize, H: Hardware>(
         &mut self, memory: &mut ObjectMemory<O, R>, hw: &mut H,
-        plan: &crate::memory::Move, va: u64,
+        plan: &crate::memory::Move, mapping: &Mapping, alias: Option<Range>, phase: u8,
     ) -> Result<PendingUpdate<H::Fence>, Error> {
-        let fence = self.map_backing(memory, hw, plan.destination(), plan.object().bytes, va, PAGE)?;
-        Ok(PendingUpdate { root: self.root, fence })
-    }
-    /// Replace only the drained block's original leaves, retaining their size,
-    /// Object id, VA and pin. Publication waits for this invalidate and COPY.
-    pub(crate) fn remap_move<const O: usize, const R: usize, H: Hardware>(
-        &mut self, memory: &mut ObjectMemory<O, R>, hw: &mut H,
-        mapping: &Mapping, plan: &crate::memory::Move,
-    ) -> Result<PendingUpdate<H::Fence>, Error> {
-        let fence = self.map_backing(memory, hw, plan.destination(), mapping.bytes, mapping.va, mapping.granule)?;
-        Ok(PendingUpdate { root: self.root, fence })
-    }
-    pub(crate) fn retire_move_alias<const O: usize, const R: usize, H: Hardware>(
-        &mut self, memory: &mut ObjectMemory<O, R>, hw: &mut H, va: u64, bytes: u64,
-    ) -> Result<PendingUpdate<H::Fence>, Error> {
-        let fence = self.clear_backing(memory, hw, va, bytes, PAGE)?;
+        let fence = match phase {
+            0 => self.map_backing(memory, hw, plan.destination(), plan.object().bytes, alias.unwrap().address, PAGE)?,
+            1 => self.map_backing(memory, hw, plan.destination(), mapping.bytes, mapping.va, mapping.granule)?,
+            _ => {
+                let alias = alias.unwrap();
+                self.clear_backing(memory, hw, alias.address, alias.bytes, PAGE)?
+            }
+        };
         Ok(PendingUpdate { root: self.root, fence })
     }
     fn clear_backing<const O: usize, const R: usize, H: Hardware>(
@@ -813,7 +806,7 @@ mod tests {
         for reset in [true, false] {
             let plan = unsafe { m.begin_mapped_move(mapping.owner(), Tier::Ram) }.unwrap();
             let alias = va + (128 << 20);
-            let mut update = pt.move_destination(&mut m, &mut hw, &plan, alias).unwrap();
+            let mut update = pt.update_move(&mut m, &mut hw, &plan, &mapping, Some(Range { address: alias, bytes }), 0).unwrap();
             hw.ready = false;
             assert!(!update.poll(&mut hw).unwrap());
             assert_eq!(m.get(id).unwrap().location.address, original);
@@ -821,19 +814,19 @@ mod tests {
             hw.ready = true;
             assert!(update.poll(&mut hw).unwrap());
             if reset { hw.fail = Some(hw.writes + 2); }
-            let remap = pt.remap_move(&mut m, &mut hw, &mapping, &plan);
+            let remap = pt.update_move(&mut m, &mut hw, &plan, &mapping, None, 1);
             let mut update = if reset {
                 assert!(matches!(remap, Err(Error::Uncertain)));
                 hw.fail = None;
                 let original = crate::memory::Move::reserved(plan.object(), plan.object().location);
-                pt.remap_move(&mut m, &mut hw, &mapping, &original).unwrap()
+                pt.update_move(&mut m, &mut hw, &original, &mapping, None, 1).unwrap()
             } else { remap.unwrap() };
             hw.ready = false;
             assert!(!update.poll(&mut hw).unwrap());
             assert_eq!(m.stats(Tier::Ram).allocated_bytes, bytes);
             hw.ready = true;
             assert!(update.poll(&mut hw).unwrap());
-            let mut update = pt.retire_move_alias(&mut m, &mut hw, alias, bytes).unwrap();
+            let mut update = pt.update_move(&mut m, &mut hw, &plan, &mapping, Some(Range { address: alias, bytes }), 2).unwrap();
             hw.ready = false;
             assert!(!update.poll(&mut hw).unwrap());
             hw.ready = true;
