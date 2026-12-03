@@ -309,8 +309,10 @@ def cmd_run(a, entry=None, scene_override=None):
     # builder/readers keep their own artifact leases; holding those EX here
     # would deadlock a child. --wait retains the transaction through teardown;
     # without it, test returns after freezing its recorded submission inputs.
+    print(f"{time.time():.6f} {a.experiment}: waiting for build/submission lease", flush=True)
     with build_submission(a.build):
         if build_argv:
+            print(f"{time.time():.6f} build: " + " ".join(build_argv), flush=True)
             built = subprocess.call(build_argv, cwd=ROOT)
             if built:
                 raise SystemExit(f"{a.experiment}: build with {scene['inputs']} failed")
@@ -319,7 +321,7 @@ def cmd_run(a, entry=None, scene_override=None):
                 "--config", str(resolved), "--output", str(output)]
         if a.wait:
             argv.append("--wait")
-        print(" ".join(argv), flush=True)
+        print(f"{time.time():.6f} submit: " + " ".join(argv), flush=True)
         code = subprocess.call(argv, cwd=ROOT)
     if a.wait and (output / "done.json").is_file():
         from eval.result import index_row

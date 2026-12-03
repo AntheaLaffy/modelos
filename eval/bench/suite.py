@@ -126,10 +126,9 @@ def plan(history):
                  "agentx-flash-llamacpp-sample20"):
         add("RQ4", name, 84, window=None, vendor=True)
     for model in ("27b", "flash"):
-        add("RQ2", f"cold-start-{model}-modelos-sample20", 240 if model == "27b" else 180, window=None)
-        add("RQ2", f"activation-modelos-{model}", 90, window=None)
-    add("RQ2", "agentx-flash-modelos-sessions20", 240, window=None)
-    jobs['RQ2'][-1]['sessions'] = True
+        add("RQ2", f"cold-start-{model}-modelos-sample20", 210 if model == "27b" else 180, window=None)
+        add("RQ2", f"activation-modelos-{model}", 120, window=None)
+    add("RQ2", "agentx-flash-modelos-sessions20", 210, window=None)
     for name in ("cold-start-criu", "cold-start-sglang", "cold-start-27b-sglang-sample20",
                  "cold-start-27b-vllm-sample20", "cold-start-27b-llamacpp-sample20",
                  "cold-start-flash-llamacpp-sample20",
@@ -221,7 +220,7 @@ def prepare(item, out, real_traffic=False):
             cfg["scene"]["windows"] = windows
         if len(names) > 1:
             cfg['scene'].pop('model_instances', None)
-    if item.get('sessions'):
+    if names[0].endswith("-sessions20"):
         # Same resident Flash; concurrency changes between windows, never by another boot.
         # Window receipts carry the session metrics; the single-replay indexer
         # would otherwise look for requests.json and report a missing replay.
@@ -248,8 +247,8 @@ def prepare(item, out, real_traffic=False):
             cfg["artifacts"].append(dict(path=str(target), immutable=True))
             cfg["scene"]["windows"].append(dict(label=f"flash-sessions-{n}", corpus=str(target),
                 source_corpus=absolute(scene(names[0])['corpus']), concurrent_clients=n,
-                timeout_ms=cfg['request_timeout_ms'], closed_clients=True, window_s=30))
-    if names[0].startswith("agentx-") and "modelos" in names[0] and not item.get('sessions'):
+                timeout_ms=cfg['request_timeout_ms'], closed_clients=True, window_s=15 if real_traffic else 30))
+    if names[0].startswith("agentx-") and "modelos" in names[0] and not names[0].endswith("-sessions20"):
         model = "27b" if "27b" in names[0] else "flash"
         if real_traffic:
             cfg.setdefault("build_options", []).append("--trace")
@@ -295,7 +294,7 @@ def prepare(item, out, real_traffic=False):
         " Quote565 suite: original request lengths; arrival prefix only; one repeat. "
         "W2 source-prefix arrivals are divided by the labelled Poisson rate. "
         "Session windows retain every sessions20 turn and tool gap; session tails serialize admission to the labelled client count. "
-        "Each session window observes 30 seconds, retaining interrupted snapshots and all planned turns as the jobs denominator; partial windows are not completed runs. "
+        f"Each session window observes {15 if real_traffic else 30} seconds, retaining interrupted snapshots and all planned turns as the jobs denominator; partial windows are not completed runs. "
         "Consecutive windows share the boot and its cache state. Budget termination is censored, not completion.")
     if len(names) > 1:
         cfg['boundary'] += " Retained copies require matching source, creation class and placement quota, with drained requests; changed copies are unloaded and recreated. Published unloaded/live=0 is required before reusing their capacity. Base quotas are restored then reapplied. Warm state is not a cold-state equivalence claim. Original per-point response limits and input/output lengths are retained."
@@ -833,7 +832,6 @@ def main():
     args = parser.parse_args()
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=False)
-    started = time.monotonic()
     history = [json.loads(p.read_text()) for p in sorted((ROOT/'results/bench').glob('*.json'))]
     prior = [r for r in history if args.part and r.get('runner') == os.environ.get('RUNNER_NAME', 'local')]
     jobs, reused = plan(receipts(history))

@@ -122,19 +122,21 @@ larger files carry original head/tail byte ranges, with omissions recorded.
 Runner originals remain untouched. Artifacts are retained for 30 days.
 
 RQ2 uses one fresh guest per cold-start point in the hourly subset. The 27B
-cold start and activation jobs get 240 and 90 seconds; Flash gets 180 and 90
-seconds, followed by a 240-second session job. With the existing vendor receipts
-reused, caps total 840 seconds plus 60 seconds of margin. The activation jobs
+cold start and activation jobs get 210 and 120 seconds; Flash gets 180 and 120
+seconds, followed by a 210-second session job. This keeps each model's jobs
+together, so its cold build is followed by activation before switching inputs.
+With the existing vendor receipts reused, caps total 840 seconds plus 60 seconds of margin. The activation jobs
 use one sample of their existing original wake corpus and retain the park/wake
 submit, copy, map, fence and ready counters in `activation-cost.json`.
 Baseline receipts are referenced even when files are absent; missing filenames
 remain in the report and are not rerun. Lifecycle baselines are read from
-`lifecycle/activation.json` and `lifecycle/idle-cost.json`.
+`lifecycle/activation.json` and `lifecycle/idle-cost.json`. Submission logs mark
+the build/submission lease wait and the builder invocation before guest submission.
 
 The original Flash sessions20 corpus and manifest are stored in Git, preserving
 all 76 turns, lengths, dependency edges and tool gaps across both runners. Each
-N=1/2/4 window observes 30 seconds, keeps interrupted request/session snapshots
-and drains disconnected requests before the next N. Every original turn remains
+N=1/2/4 window observes 15 seconds in the hourly batch (30 in the full
+suite), keeps interrupted request/session snapshots and drains disconnected requests before the next N. Every original turn remains
 in the job denominator. Partial windows remain incomplete and fail the original
 full-output checks; their first-response observations and session misses survive
 instead of preventing later N windows from running.
