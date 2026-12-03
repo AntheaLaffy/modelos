@@ -1,0 +1,175 @@
+{
+  "inspected_utc": "2026-12-03T04:45:40.276892+00:00",
+  "inspected_main": "981b0b0a502e040031a5e28d48c268a3fcb950ee",
+  "status": "blocked_on_retained_lab_job_access",
+  "scene": "headline-qwen2-mixed-modelos",
+  "job_id": "bench-headline-qwen2-mixed-modelos-1796261591127856131",
+  "execution_commit": "f4a34164c393d8f1945b3203a548ba492fe90f0e",
+  "source": "results/lab-multimodel-run-20261203.json",
+  "conditions": {
+    "gpu": "lab group 15",
+    "scheduled_utc": "2026-12-03T01:30:01Z",
+    "cpu_mask": "0-7,20-23",
+    "guest_vcpus": 8,
+    "guest_memory_mib": 32768,
+    "arrival_window_s": 599,
+    "config": {
+      "engine": "modelos",
+      "protocol": "sglang",
+      "model": "Qwen3-0.6B",
+      "url": "http://10.0.2.15:8000/generate",
+      "replay": "/workspaces/repository/eval/bench/corpora/qwen2-mixed-trace-hour.jsonl",
+      "replay_time_scale": 0.16666666666666666,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "slo": null,
+      "model_map": {
+        "qwen3-8b-half": {
+          "url": "http://10.0.2.15:8000/generate/3",
+          "model": "Qwen3-8B"
+        },
+        "qwen3-0.6b-half": {
+          "url": "http://10.0.2.15:8000/generate/1",
+          "model": "Qwen3-0.6B"
+        }
+      },
+      "allow_missing_reference": true,
+      "capture_reference": true,
+      "diagnostic": true,
+      "timeout_ms": 120000,
+      "launcher_manifest": "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131/guest/launcher.json",
+      "qemu_pids": [
+        181651,
+        181661
+      ],
+      "output": "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131/requests.json",
+      "raw_output": "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131/requests-observed.jsonl",
+      "end": 1796261611.9348712
+    }
+  },
+  "recorded_measurements": {
+    "requests": 178,
+    "complete": 178,
+    "requests_without_first_token": 0,
+    "ttft_p50_ms": 59.513754,
+    "models": [
+      {
+        "model_id": "qwen3-8b-half",
+        "requests": 67,
+        "complete": 67,
+        "fraction_complete": 1.0,
+        "due_to_first_p50_ms": 60.078469,
+        "due_to_first_p99_ms": 1305.139432,
+        "due_to_end_p50_ms": 1507.649266,
+        "due_to_end_p99_ms": 3366.292892,
+        "slo_requests": 66,
+        "fraction_slo": 0.9850746268656716,
+        "meets_interactive_slo": false,
+        "slo_requests_100ms": 62,
+        "fraction_slo_100ms": 0.9253731343283582,
+        "meets_slo_100ms": false
+      },
+      {
+        "model_id": "qwen3-0.6b-half",
+        "requests": 111,
+        "complete": 111,
+        "fraction_complete": 1.0,
+        "due_to_first_p50_ms": 59.413149,
+        "due_to_first_p99_ms": 168.616228,
+        "due_to_end_p50_ms": 406.26367,
+        "due_to_end_p99_ms": 2146.192547,
+        "slo_requests": 111,
+        "fraction_slo": 1.0,
+        "meets_interactive_slo": true,
+        "slo_requests_100ms": 96,
+        "fraction_slo_100ms": 0.8648648648648649,
+        "meets_slo_100ms": false
+      }
+    ]
+  },
+  "existing_interactive_slo": {
+    "ttft_ms": 500,
+    "tpot_ms": 30,
+    "required_fraction": 0.99,
+    "source_commit": "f4a34164c393d8f1945b3203a548ba492fe90f0e",
+    "source_path": "eval/loadgen/client.py",
+    "functions": [
+      "quantile",
+      "models_rows"
+    ]
+  },
+  "deduced_8b_request": {
+    "basis": "All 67 requests complete and have a first token; nearest-rank p99 is rank 67. Exactly 66 satisfy both interactive limits, so the maximum-TTFT request is the single SLO miss.",
+    "ttft_ms": 1305.139432,
+    "excess_over_ttft_limit_ms": 805.139432,
+    "request_index": null,
+    "case_id": null,
+    "dispatch_us": null,
+    "tpot_ms": null,
+    "queue_ns": null,
+    "activation_ns": null,
+    "prefill_ns": null,
+    "competing_06b_requests": null
+  },
+  "local_paths": [
+    {
+      "path": "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131",
+      "exists": false
+    },
+    {
+      "path": "/workspaces/.agent-state/lanes/design-1129/lab-receipts/lab-20261203T01",
+      "exists": false
+    },
+    {
+      "path": "/workspaces/modelos/evidence/lab-multimodel-20261203",
+      "exists": false
+    }
+  ],
+  "lab_access": {
+    "command": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=5",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "lab",
+      "ls -l /workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131"
+    ],
+    "exit": 255,
+    "stderr": "root@lab: Permission denied (publickey,password)."
+  },
+  "retained_files_needed": [
+    "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131/requests-observed.jsonl",
+    "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131/requests.json",
+    "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131/guest/eval-boot.log",
+    "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131/guest/launcher.json",
+    "/workspaces/modelos/jobs/bench-headline-qwen2-mixed-modelos-1796261591127856131/perf-done.json",
+    "/workspaces/.agent-state/lanes/design-1129/lab-receipts/lab-20261203T01/summary.json"
+  ],
+  "remaining": [
+    "Identify the maximum-TTFT 8B request from its retained per-request row.",
+    "Relate that request to existing guest admission, activation, Step and fence records only where identity and clock boundaries are recorded.",
+    "Optimize a shared mechanism if the request evidence identifies unnecessary work, and use the existing mixed-model scheduled check."
+  ],
+  "production_line_delta": 0,
+  "test_line_delta": 0,
+  "new_device_run": false,
+  "runtime_change": false,
+  "validation": {
+    "source_measurements_equal": true,
+    "execution_source_slo_checked": true,
+    "nearest_rank": 67,
+    "existing_summary_tests_exit": 0,
+    "production_line_delta": 0,
+    "test_line_delta": 0,
+    "builds": {
+      "os-host": 0,
+      "models-host": 0,
+      "os-kernel": 0,
+      "models-kernel": 0,
+      "role": 0
+    }
+  }
+}
