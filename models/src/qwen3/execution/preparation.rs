@@ -45,7 +45,7 @@ impl<'a> Preparation<'a> {
         let config = &plan.config;
         let mut key = TemplateKey {
             image: self.image, shape: crate::qwen::arch::DENSE_SAMPLE_CLASS,
-            pass: None, mask: if sampled { 0b11 } else { 0b01 }, dimensions: [0; 20],
+            mask: if sampled { 0b11 } else { 0b01 }, dimensions: [0; 20],
         };
         // Original dense kernels embed row/output counts and the decode-prefix
         // split in their scalar arguments and launches. Extend lengths instead

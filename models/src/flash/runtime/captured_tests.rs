@@ -139,7 +139,7 @@ with tempfile.TemporaryDirectory() as d:
             let index = window_template(rows as u32);
             let mut key = modelos_core::model::graph::TemplateKey {
                 image: preparation.image, shape: crate::flash::arch::EXECUTION_CLASS,
-                pass: None, mask: u32::MAX, dimensions: [0; 20],
+                mask: u32::MAX, dimensions: [0; 20],
             };
             key.dimensions[0] = rows as u64;
             key.dimensions[1] = u64::from(index);

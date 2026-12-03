@@ -207,17 +207,13 @@ impl Places for PlanPlaces<'_, '_, '_> {
         ) {
             return self.places.live(layer, role);
         }
-        let mut plans = self.plans.iter().filter(|p| p.layer == layer);
-        let p = match plans.next() {
+        let p = match self.plans.iter().find(|p| p.layer == layer) {
             Some(plan) => plan,
             None if matches!(role, JOIN_STRATEGY | JOIN_TABLE) => {
                 return self.places.live(layer, role)
             }
             None => return Err(modelos_core::Error::Invalid),
         };
-        if plans.next().is_some() {
-            return Err(modelos_core::Error::Invalid);
-        }
         if matches!(role, JOIN_STRATEGY | JOIN_TABLE) {
             return Ok(p.join.map_or((0, 0), |join| {
                 let range = if role == JOIN_STRATEGY {

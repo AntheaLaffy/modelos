@@ -499,7 +499,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 modelos_core::gpu::launch::acquire_words(flag_range.address(), 0, true));
             let key = modelos_core::model::graph::TemplateKey {
                 image: preparation.image, shape: crate::flash::arch::EXECUTION_CLASS,
-                pass: None, mask: u32::MAX, dimensions: [0; 20],
+                mask: u32::MAX, dimensions: [0; 20],
             };
             let installed = unsafe { preparation.retain_and_install(&recorded, &[copy_port], key) }.unwrap();
             drop(lease);

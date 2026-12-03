@@ -560,7 +560,7 @@ pub(super) fn exercise(
                 let slot = frame_slot;
                 let mut key = modelos_core::model::graph::TemplateKey {
                     image: preparation.image, shape: crate::flash::arch::EXECUTION_CLASS,
-                    pass: None, mask: u32::MAX, dimensions: [0; 20],
+                    mask: u32::MAX, dimensions: [0; 20],
                 };
                 key.dimensions[0] = 3;
                 let installed = unsafe { preparation.retain_and_install(&program, &[], key) }.unwrap();

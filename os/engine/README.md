@@ -129,3 +129,6 @@ The default policy publishes admission plans through the same loaded-object
 HOOK_PLAN entry as attached policies. The owner supplies queue, request and
 work budget; it reads the published Plan without calculating a second plan.
 An absent or refused plan leaves admission at the request's output budget.
+
+Training callers build, post and drain `Round::step` directly. `Job::begin`
+pins parameters and gradients; `Round::finish` unpins them and frees gradients.

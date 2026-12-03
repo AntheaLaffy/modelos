@@ -42,7 +42,6 @@ impl PromptRound<'_> {
         let mode = if self.window.is_none() { 2 } else { u64::from(self.device_plan) };
         let mut key = modelos_core::model::graph::TemplateKey {
             image, shape: crate::flash::arch::EXECUTION_CLASS,
-            pass: None,
             mask: u32::MAX, dimensions: [0; 20],
         };
         key.dimensions[..4].copy_from_slice(&[u64::from(self.rows),

@@ -6,7 +6,7 @@
 //! the lifetime boundary, not a forward/backward implementation. Kernel Ops
 //! use the same Step/Device interface as serving. No host enqueue retires data.
 use crate::memory::{self, Kind, Lease, ObjectId, ObjectMemory, Tier};
-use crate::step::{Completion, Device, Node, Status, Step};
+use crate::step::{Status, Step};
 
 /// One trainable parameter: its BF16 weight and the two Adam moment tensors,
 /// all Tensor objects of identical byte length in the same ObjectMemory.
@@ -21,22 +21,16 @@ impl Parameter {
         [self.weight, self.first_moment, self.second_moment]
     }
 }
-/// Round admission, memory and graph failures. `State` means the Job's own
+/// Round admission and memory failures. `State` means the Job's own
 /// admission rules rejected the call and nothing was pinned or allocated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     State,
     Memory(memory::Error),
-    Graph(crate::Error),
 }
 impl From<memory::Error> for Error {
     fn from(value: memory::Error) -> Self {
         Self::Memory(value)
-    }
-}
-impl From<crate::Error> for Error {
-    fn from(value: crate::Error) -> Self {
-        Self::Graph(value)
     }
 }
 /// `Result` over this module's `Error`.
@@ -141,7 +135,8 @@ impl<const P: usize> Job<P> {
 /// closed: device recovery must establish ownership before memory is reused.
 pub struct Round<'job, 'graph, const P: usize> {
     job: &'job mut Job<P>,
-    step: Step<'graph>,
+    /// The update graph; Job operands stay pinned until `finish` after draining.
+    pub step: Step<'graph>,
     gradients: [Option<ObjectId>; P],
     leases: [[Option<Lease>; 4]; P],
     retired: bool,
@@ -151,38 +146,6 @@ impl<'graph, const P: usize> Round<'_, 'graph, P> {
     /// or after `finish`, which frees it.
     pub fn gradient(&self, index: usize) -> Option<ObjectId> {
         self.gradients.get(index).copied().flatten()
-    }
-    /// Append one Op to this round's graph, returning the node index used as a
-    /// predecessor. The Step's own capacity and predecessor rules apply.
-    pub fn append(&mut self, node: Node<'graph>) -> Result<u16> {
-        Ok(self.step.append(node)?)
-    }
-    /// Close the graph so no further Op can be appended; post and poll to
-    /// drain it.
-    pub fn seal(&mut self) {
-        self.step.seal();
-    }
-    /// Post pending Ops to the devices and return how many were accepted.
-    pub fn post_ready(&mut self, devices: &mut [&mut dyn Device]) -> Result<usize> {
-        Ok(self.step.post_ready(devices)?)
-    }
-    /// Route a device completion into the graph; a stale, duplicate or
-    /// foreign ticket yields `Error::Graph(Error::Invalid)`.
-    pub fn complete(&mut self, device: usize, completion: Completion) -> Result<()> {
-        Ok(self.step.complete(device, completion)?)
-    }
-    /// Post nothing new and drain the Ops already in flight.
-    pub fn cancel(&mut self) {
-        self.step.cancel();
-    }
-    /// The Step's lifecycle status; the Round is over only once it is drained.
-    pub fn status(&self) -> Status {
-        self.step.status()
-    }
-    /// True once the Step can be `finish`ed: every Op fenced, cancelled or
-    /// failed, and nothing is still in flight.
-    pub fn is_drained(&self) -> bool {
-        self.step.is_drained()
     }
     /// Release this round's pins and gradients and clear Job admission.
     /// Requires a drained Step and a memory table still owning every pinned
@@ -282,7 +245,7 @@ mod tests {
             let mut round = job
                 .begin::<64, 8>(&mut memory, id, Tier::Ram, 1)
                 .expect("a rising id admits");
-            round.seal();
+            round.step.seal();
             assert_eq!(
                 round.finish::<64, 8>(&mut memory).unwrap(),
                 crate::resources::Status::Complete
@@ -297,7 +260,7 @@ mod tests {
         let mut round = job
             .begin::<64, 8>(&mut memory, 3, Tier::Ram, 1)
             .expect("above the last admits");
-        round.seal();
+        round.step.seal();
         round.finish::<64, 8>(&mut memory).unwrap();
         assert_eq!(job.fenced_updates(), 3);
     }

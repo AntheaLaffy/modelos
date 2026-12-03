@@ -55,12 +55,12 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
         .unwrap();
     let gradient = round.gradient(0).unwrap();
     assert_eq!(memory.get(gradient).unwrap().kind, Kind::Gradient);
-    round.append(gpu()).unwrap();
-    round.append(gpu()).unwrap();
-    round.append(gpu()).unwrap();
-    round.seal();
+    round.step.append(gpu()).unwrap();
+    round.step.append(gpu()).unwrap();
+    round.step.append(gpu()).unwrap();
+    round.step.seal();
     let mut queue = Queue(Vec::new());
-    assert_eq!(round.post_ready(&mut [&mut queue]).unwrap(), 3);
+    assert_eq!(round.step.post_ready(&mut [&mut queue]).unwrap(), 3);
     queue.0.reverse();
     for operation in 0..3 {
         assert_eq!(memory.free(gradient), Err(MemoryError::Busy));
@@ -71,7 +71,7 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
         );
         let ticket = queue.0.pop().unwrap();
         assert_eq!(ticket.op, operation);
-        round
+        round.step
             .complete(
                 0,
                 Completion {
@@ -98,16 +98,16 @@ fn cancellation_drains_before_the_gradient_is_reclaimed() {
         .begin::<16, 16>(&mut memory, 12, Tier::Ram, 64)
         .unwrap();
     let gradient = round.gradient(0).unwrap();
-    round.append(gpu()).unwrap();
-    round.seal();
+    round.step.append(gpu()).unwrap();
+    round.step.seal();
     let mut queue = Queue(Vec::new());
-    round.post_ready(&mut [&mut queue]).unwrap();
-    round.cancel();
+    round.step.post_ready(&mut [&mut queue]).unwrap();
+    round.step.cancel();
     assert_eq!(
         round.finish(&mut memory),
         Err(Error::Memory(MemoryError::Busy))
     );
-    round
+    round.step
         .complete(
             0,
             Completion {
@@ -141,7 +141,7 @@ fn failed_admission_rolls_back_and_foreign_finish_keeps_lease() {
         .begin::<16, 16>(&mut memory, 20, Tier::Ram, 64)
         .unwrap();
     let gradient = round.gradient(0).unwrap();
-    round.seal();
+    round.step.seal();
     let mut foreign = ObjectMemory::<16, 16>::new(92);
     assert_eq!(
         round.finish(&mut foreign),
@@ -185,16 +185,16 @@ fn a_job_round_posts_and_drains_through_the_step_interface() {
         .begin::<16, 16>(&mut memory, 40, Tier::Ram, 64)
         .unwrap();
     let gradient = round.gradient(0).unwrap();
-    round.append(gpu()).unwrap();
-    round.seal();
+    round.step.append(gpu()).unwrap();
+    round.step.seal();
     assert!(device.poll().unwrap().is_none());
-    assert_eq!(round.post_ready(&mut [&mut device]).unwrap(), 1);
-    assert_eq!(round.status(), Status::Running);
-    assert!(!round.is_drained());
+    assert_eq!(round.step.post_ready(&mut [&mut device]).unwrap(), 1);
+    assert_eq!(round.step.status(), Status::Running);
+    assert!(!round.step.is_drained());
     assert_eq!(memory.free(gradient), Err(MemoryError::Busy));
-    round.complete(0, device.poll().unwrap().unwrap()).unwrap();
-    assert_eq!(round.post_ready(&mut [&mut device]).unwrap(), 0);
-    assert!(round.is_drained(), "the completion drained the Step");
+    round.step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(round.step.post_ready(&mut [&mut device]).unwrap(), 0);
+    assert!(round.step.is_drained(), "the completion drained the Step");
     assert_eq!(device.0.len(), 1, "the Op was posted once");
     assert!(device.poll().unwrap().is_none());
     assert_eq!(round.finish(&mut memory).unwrap(), Status::Complete);

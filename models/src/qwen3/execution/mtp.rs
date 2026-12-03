@@ -174,7 +174,7 @@ impl<'a> MtpRound<'a> {
             image,
             shape: if self.phase == Phase::Decode { crate::qwen::arch::HYBRID_DECODE_CLASS }
                 else { crate::qwen::arch::HYBRID_PREFILL_CLASS },
-            pass: None, mask: crate::qwen::arch::mask(self.phase != Phase::Decode, self.verify, self.sampled),
+            mask: crate::qwen::arch::mask(self.phase != Phase::Decode, self.verify, self.sampled),
             dimensions,
         }
     }

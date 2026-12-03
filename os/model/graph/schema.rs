@@ -352,8 +352,6 @@ pub struct TemplateKey {
     /// The Image-owned object in whose lifetime the template is installed.
     pub image: ObjectId,
     pub shape: ShapeClassId,
-    /// A declared pass within the shape, or the complete shape when absent.
-    pub pass: Option<u16>,
     /// The segments of the graph the recording visits.
     pub mask: u32,
     /// Producer-declared dimensions of the recorded command shape.

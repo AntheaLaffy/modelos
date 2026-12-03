@@ -146,7 +146,6 @@ impl<'a> Graphs<'a> {
         // Per template: every table it names lies inside the directory.
         for i in 0..h.count {
             let w = g.template(i)?;
-            if h.producer == 1 && w.kind == WINDOW && w.input_count == 0 { return Err(Error::Invalid); }
             let table = |at: u32, count: u32, stride: usize| {
                 extent(data, u64::from(at), u64::from(count), stride as u64)
             };
@@ -161,7 +160,7 @@ impl<'a> Graphs<'a> {
             for index in 0..w.input_count {
                 let input: [u32; 6] = record(data, w.inputs as usize + index as usize * 24)?;
                 table(input[3], input[4], 1)?;
-                if input[0] >= w.qmd_count || input[2] < 0x380 || input[4] < 0x380
+                if input[2] < 0x380 || input[4] < 0x380
                     || input[2] as u64 + 8 > u64::from(input[4])
                     || 0x380 + u64::from(input[5]) > u64::from(input[4]) {
                     return Err(Error::Invalid);
