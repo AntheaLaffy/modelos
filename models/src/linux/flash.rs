@@ -75,7 +75,7 @@ pub(super) unsafe fn run(mut file: File, capacity: u64, requests: &[Request], dr
         bytes, sector: offset / 512, crc: 0, source_device: 1 };
     let loads = ImageLoads::new(ModelSource::Graph {
         programs: segment(7, word(32), word(40)), initializer: segment(8, metadata.offset, metadata.bytes), source_device: 1,
-    }, &directory, capacity, driver.source_bytes)?;
+    }, &directory, capacity)?;
     let mut source_queue = ExtentQueue::try_new(FileQueue { read: driver.source_read, completed: None },
         &extents, sources.capacity()).map_err(|(e, _)| e)?;
     let mut banks = Vec::new();

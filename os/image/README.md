@@ -53,10 +53,10 @@ compiler. The final `model::runtime::Binding` goes to the original Instance,
 returning the same resources on refusal. This removes architecture names from
 the boot/activation owner without creating a second loader or owner loop.
 
-`loading::NativeSources` walks the admitted catalogue's models in order
-without interpreting model names or geometry. `StagingRanges` composes
-opaque part extents for the original reader/upload owners. Both are pure views;
-actual runtime ownership, DMA and publication remain in activation.
+The activation owner walks the admitted catalogue's models in order without
+interpreting model names or geometry. `loading::staging_ranges` iterates opaque
+part extents for the original reader/upload owners; actual runtime ownership,
+DMA and publication remain in activation.
 
 Metadata parsing, template selection and retained bank bindings return
 `image::Result` with named `image::Error` classes. Graph templates borrow bounded

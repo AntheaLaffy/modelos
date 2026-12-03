@@ -482,7 +482,7 @@ mod staging_reservation_tests {
             let reads = reads.as_mut_ptr().cast::<Read>();
             let mut prepared = 0;
             let mut waiting = None;
-            let sources = [16 * M, 24 * M].map(|bytes| Ok(FileRange { offset: 0, bytes }));
+            let sources = [16 * M, 24 * M].map(|bytes| FileRange { offset: 0, bytes });
             assert!(!Body::reserve_pieces(
                 reads, &mut prepared, &mut waiting, sources
             )

@@ -254,9 +254,9 @@ fn canonical_current_system_image_reserves_ram_but_not_external_model_disks() {
     let c = BootCatalogue::parse(&bytes, capacity).unwrap();
     let count = c.ram_count().unwrap();
     let models = c.model_count();
-    let mut cursor = modelos_core::image::loading::NativeSources::new();
     let mut selected = Vec::new();
-    while let Some((index, source)) = cursor.next(&c).unwrap() {
+    for index in 0..models {
+        let source = c.model(index).unwrap();
         assert!(matches!(
             source,
             modelos_core::image::ModelSource::Native { .. }
@@ -264,16 +264,12 @@ fn canonical_current_system_image_reserves_ram_but_not_external_model_disks() {
         assert!(selected.iter().all(|(old, _)| *old != index));
         selected.push((index, source));
     }
-    assert_eq!(
-        selected.len(),
-        modelos_core::image::loading::NativeSources::count(&c).unwrap()
-    );
+    assert_eq!(selected.len(), models as usize);
     assert_eq!(
         selected.len(),
         2,
         "the actual selected canonical inputs contain two Native Images"
     );
-    assert!(cursor.next(&c).unwrap().is_none());
     let mut m = ObjectMemory::<64, 128>::new(15);
     add(&mut m, &c);
     let mut slots: Vec<_> = (0..count).map(|_| Slot::FREE).collect();
@@ -485,7 +481,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
 #[test]
 fn catalogue_cursor_and_actual_native_staging_keep_all_source_extents() {
     use modelos_core::image::{
-        loading::{NativeSources, StagingRanges},
+        loading::staging_ranges,
         NativeHeader, NativePart,
     };
     // The original system descriptor admits Native sources by format, not by
@@ -494,13 +490,9 @@ fn catalogue_cursor_and_actual_native_staging_keep_all_source_extents() {
     p32(&mut raw, 32 + 2 * 40 + 4, 7);
     sign(&mut raw);
     let c = BootCatalogue::parse(&raw, capacity).unwrap();
-    let mut cursor = NativeSources::new();
-    assert_eq!(NativeSources::count(&c).unwrap(), 1);
-    let (index, source) = cursor.next(&c).unwrap().unwrap();
-    assert_eq!(index, 0);
+    assert_eq!(c.model_count(), 1);
+    let source = c.model(0).unwrap();
     assert!(matches!(source,modelos_core::image::ModelSource::Native{image}if image.device==7));
-    assert!(cursor.next(&c).unwrap().is_none());
-    assert!(cursor.next(&c).unwrap().is_none());
     let mut memory = ObjectMemory::<
         { modelos_core::platform::objects::OBJECTS },
         { modelos_core::platform::objects::RANGES },
@@ -536,10 +528,9 @@ fn catalogue_cursor_and_actual_native_staging_keep_all_source_extents() {
                 .allocate(Kind::Program, Tier::Ram, h.weights().bytes, 2 << 20)
                 .is_err());
         }
-        let plan = StagingRanges::new(NativePart::Weights, h.weights()).unwrap();
+        let mut plan = staging_ranges(NativePart::Weights, h.weights());
         let mut end = 0;
-        for i in 0..plan.len().unwrap() {
-            let part = plan.get(i).unwrap();
+        for part in plan.by_ref() {
             assert_eq!(part.offset - h.weights().offset, end);
             let backing = (part.bytes + (2 << 20) - 1) & !((2 << 20) - 1);
             let object = memory
@@ -551,10 +542,9 @@ fn catalogue_cursor_and_actual_native_staging_keep_all_source_extents() {
             pieces += 1;
         }
         assert_eq!(end, h.weights().bytes);
-        assert!(plan.get(plan.len().unwrap()).is_err());
-        let whole = StagingRanges::new(NativePart::Programs, h.programs()).unwrap();
-        assert_eq!(whole.len().unwrap(), 1);
-        assert_eq!(whole.get(0).unwrap(), h.programs());
+        assert!(plan.next().is_none());
+        let whole: Vec<_> = staging_ranges(NativePart::Programs, h.programs()).collect();
+        assert_eq!(whole, [h.programs()]);
     }
     assert!(pieces > 2);
     println!("actual Native headers: {} staged weight Objects fit fragmented32GiB layout; no payload reads, upload, GPU or Ready claim",pieces);

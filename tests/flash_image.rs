@@ -193,7 +193,7 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
             initializer,
             source_device: 11,
         };
-        let loads = ImageLoads::new(source, &directory, capacity, u64at(24))
+        let loads = ImageLoads::new(source, &directory, capacity)
             .map_err(|_| "invalid load plan")?;
         let mut counts = [0u32; 3];
         for load in loads.iter() {

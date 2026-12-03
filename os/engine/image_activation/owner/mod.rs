@@ -64,7 +64,7 @@ pub(crate) struct Owner {
     gpu_settled: bool,
     gpu_space: Slot<crate::gpu::device::space::Space<'static>, crate::resources::Error>,
     native_channels: Slot<crate::gpu::device::channels::Channels<'static>, crate::gpu::Error>,
-    native_sources: image::loading::NativeSources,
+    next_native_source: u32,
     current_source: Option<u64>,
     source_publication: Option<crate::image::activation::registration::Source>,
     runtime_operation: Option<u64>,
@@ -157,7 +157,7 @@ impl Owner {
             gpu_settled: false,
             gpu_space: None,
             native_channels: None,
-            native_sources: image::loading::NativeSources::new(),
+            next_native_source: 0,
             current_source: None,
             source_publication: None,
             runtime_operation: None,
@@ -700,39 +700,39 @@ impl Owner {
     /// compiler/channel owners remain retained independently.
     unsafe fn start_next_image(&mut self, first_step: u64) -> crate::Result<()> {
         let catalogue = (&*self.system_ptr).catalogue();
-        match self.native_sources.next(&catalogue)? {
-            Some((index, source)) => {
-                self.current_source = Some(u64::from(index) + 1);
-                crate::log::note(b"ROLE_NATIVE_CATALOGUE source_index=", &[(b"", index as u64)]);
-                // Publish this source so the control plane can name it: a
-                // copy request names `slot + 1`, and the row carries the
-                // device and the admission the request will need.
-                let (device, bytes) = match source {
-                    image::ModelSource::Native { image } => (image.device, image.bytes),
-                    image::ModelSource::Graph { initializer, .. } => {
-                        (initializer.device, initializer.bytes)
-                    }
-                };
-                self.source_publication = Some(crate::image::activation::registration::Source {
-                    slot: u64::from(index),
-                    device: u64::from(device),
-                    bytes,
-                });
-                self.native_image = Some(image::activation::Activation::open(
-                    source,
-                    first_step,
-                    self.models,
-                ));
-                // A first activation is timed from here to ready, as a wake
-                // is (`policy::budget::value`).
-                self.began = Some(envelope::role_now_ns());
-            }
-            None => {
-                self.native_catalogue_done = true;
-                crate::log::note(b"ROLE_NATIVE_CATALOGUE exhausted loaded=", &[
-                    (b"", self.retained_activations.as_ref().map_or(0, |r| r.len()) as u64),
-                ]);
-            }
+        if self.next_native_source < catalogue.model_count() {
+            let index = self.next_native_source;
+            self.next_native_source += 1;
+            let source = catalogue.model(index).map_err(|_| crate::Error::Invalid)?;
+            self.current_source = Some(u64::from(index) + 1);
+            crate::log::note(b"ROLE_NATIVE_CATALOGUE source_index=", &[(b"", index as u64)]);
+            // Publish this source so the control plane can name it: a
+            // copy request names `slot + 1`, and the row carries the
+            // device and the admission the request will need.
+            let (device, bytes) = match source {
+                image::ModelSource::Native { image } => (image.device, image.bytes),
+                image::ModelSource::Graph { initializer, .. } => {
+                    (initializer.device, initializer.bytes)
+                }
+            };
+            self.source_publication = Some(crate::image::activation::registration::Source {
+                slot: u64::from(index),
+                device: u64::from(device),
+                bytes,
+            });
+            self.native_image = Some(image::activation::Activation::open(
+                source,
+                first_step,
+                self.models,
+            ));
+            // A first activation is timed from here to ready, as a wake
+            // is (`policy::budget::value`).
+            self.began = Some(envelope::role_now_ns());
+        } else {
+            self.native_catalogue_done = true;
+            crate::log::note(b"ROLE_NATIVE_CATALOGUE exhausted loaded=", &[
+                (b"", self.retained_activations.as_ref().map_or(0, |r| r.len()) as u64),
+            ]);
         }
         Ok(())
     }

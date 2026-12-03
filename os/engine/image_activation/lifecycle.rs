@@ -14,7 +14,7 @@ use crate::image::activation::{
     Activation,
 };
 use crate::{
-    image::{loading::NativeSources, BootCatalogue},
+    image::BootCatalogue,
     Error, Result,
 };
 use alloc::vec::Vec;
@@ -687,7 +687,7 @@ impl Retained {
     pub unsafe fn new(catalogue: &BootCatalogue<'_>) -> Result<Self> {
         let mut slots = Vec::new();
         slots
-            .try_reserve_exact(NativeSources::count(catalogue)?)
+            .try_reserve_exact(catalogue.model_count() as usize)
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             slots,

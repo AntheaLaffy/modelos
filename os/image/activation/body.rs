@@ -7,7 +7,7 @@ use crate::{
     disk::weights::{Plan, ReadLanes, SourceDisk, WeightReader},
     engine::{Device, Node, Op, Status, Step},
     image::{
-        loading::{ImageLoads, LoadBank, LoadSource, StagingRanges, BANK_ALIGN, BANK_GAP},
+        loading::{staging_ranges, ImageLoads, LoadBank, LoadSource, BANK_ALIGN, BANK_GAP},
         FileRange, ModelSource, NativeDirectory, NativeHeader, NativePart, ProgramPayload,
     },
     memory::{CoherentRam, MemoryRegion, Move, ObjectId, Tier},
@@ -117,10 +117,7 @@ impl Body {
         // Only weights are opaque bytes. A chunk is bounded by the original
         // large-page leaf span, so a model never needs one enormous contiguous
         // RAM Object. Modules/rotary retain their existing complete CPU views.
-        self.count = Self::native_pieces(self.bag_header.unwrap()).try_fold(0usize, |n, piece| {
-            piece?;
-            n.checked_add(1).ok_or(Error::Capacity)
-        })?;
+        self.count = Self::native_pieces(self.bag_header.unwrap()).count();
         let layout = self.metadata_layout()?;
         match self.prepare_metadata(&layout) {
             Err(Error::Capacity) => {
@@ -162,32 +159,22 @@ impl Body {
         }
         let admitted = Self::reserve_pieces(
             self.reads, &mut self.prepared, &mut self.waiting_ram,
-            Self::native_pieces(self.bag_header.unwrap()).map(|piece| Ok(piece?.1)),
+            Self::native_pieces(self.bag_header.unwrap()),
         )?;
         if admitted { self.next += self.prepared as u64; }
         Ok(admitted)
     }
     /// The same ordered source pieces size admission and select each read.
-    fn native_pieces(header: NativeHeader) -> impl Iterator<Item = Result<(NativePart, FileRange)>> {
+    fn native_pieces(header: NativeHeader) -> impl Iterator<Item = FileRange> {
         [
             (NativePart::Weights, header.weights()),
             (NativePart::Rotary, header.rotary()),
             (NativePart::Programs, header.programs()),
         ]
         .into_iter()
-        .flat_map(|(kind, whole)| {
-            let ranges = StagingRanges::new(kind, whole);
-            let count = ranges
-                .as_ref()
-                .map_err(|e| *e)
-                .and_then(|r| r.len())
-                .unwrap_or(1);
-            (0..count).map(move |index| {
-                let range = ranges.as_ref().map_err(|e| *e)?.get(index)?;
-                Ok((kind, range))
-            })
-        })
+        .flat_map(|(kind, whole)| staging_ranges(kind, whole))
     }
+
     pub(crate) fn staging_room_asks(&self) -> Result<alloc::vec::Vec<(Tier, crate::memory::Ask)>> {
         if !self.is_native() {
             let requests = graph_ram_requests(self.arenas.iter().enumerate().map(|(i, a)| if self.keeps_arena(i) { a.bytes } else { 0 }), self.metadata_layout()?.layout)?;
@@ -206,7 +193,7 @@ impl Body {
             asks.push((Tier::Ram, (layout.size() as u64, layout.align() as u64).into()));
         }
         for piece in Self::native_pieces(self.bag_header.unwrap()) {
-            let (_, _, bytes, alignment) = Self::staging(piece?.1);
+            let (_, _, bytes, alignment) = Self::staging(piece);
             asks.push((Tier::Ram, (bytes, alignment).into()));
         }
         Ok(asks)
@@ -217,10 +204,9 @@ impl Body {
         reads: *mut Read,
         prepared: &mut usize,
         waiting: &mut Option<core::alloc::Layout>,
-        sources: impl IntoIterator<Item = Result<FileRange>>,
+        sources: impl IntoIterator<Item = FileRange>,
     ) -> Result<bool> {
         for source in sources {
-            let source = source?;
             let (leading, transfer, bytes, alignment) = Self::staging(source);
             let layout = core::alloc::Layout::from_size_align(bytes as usize, alignment as usize)
                 .map_err(|_| Error::Capacity)?;
@@ -343,8 +329,8 @@ impl Body {
         self.disk.in_flight()
     }
     /// Declared count, without granting access to any unwritten source bytes.
-    pub fn piece_count(&self, kind: NativePart) -> Result<usize> {
-        StagingRanges::new(kind, self.source(kind))?.len()
+    pub fn piece_count(&self, kind: NativePart) -> usize {
+        staging_ranges(kind, self.source(kind)).count()
     }
     /// One immutable source only after its exact Disk Step drained. Later
     /// sources may still be device-writable, so no whole-body view is returned.
@@ -361,7 +347,7 @@ impl Body {
             if k == kind {
                 break;
             }
-            at += self.piece_count(k)?;
+            at += self.piece_count(k);
         }
         if at >= self.current {
             return Ok(None);
@@ -857,21 +843,14 @@ impl Body {
     }
 
     unsafe fn prepare(&mut self, directory: &crate::image::Directory<'static>) -> Result<()> {
-        // The plan compares the two segment ends against the metadata disk's
-        // own length, and the source disk's length against the capacity the
-        // Image's catalogue declares for it. The first is this activation's
-        // admitted extent; the second is the declaration, because nothing
-        // has brought the weight source up yet.
+        // Both segment ends must fit the metadata disk's own length.
         let metadata = objects::with_memory(|m| m.get(self.disk_object).map(|o| o.bytes))
             .map_err(|_| Error::Invalid)?;
         let catalogue = directory
             .part(crate::image::Part::Catalogue)
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Invalid)?;
-        let declared = crate::image::Sources::parse(catalogue)
-            .map_err(|_| Error::Invalid)?
-            .capacity();
-        let loads = ImageLoads::new(self.segment, directory, metadata, declared).map_err(|_| Error::Invalid)?;
+        let loads = ImageLoads::new(self.segment, directory, metadata).map_err(|_| Error::Invalid)?;
         let planned = loads.load_count();
         self.count = usize::try_from(planned).map_err(|_| Error::Capacity)?;
         // A deferred admission has not allocated any arena or posted I/O.

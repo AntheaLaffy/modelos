@@ -243,13 +243,8 @@ impl<'c> Upload<'c> {
                     }),
                 )
             } else {
-                let (weights, rotary) = match (
-                    body.piece_count(NativePart::Weights),
-                    body.piece_count(NativePart::Rotary),
-                ) {
-                    (Ok(w), Ok(r)) if w != 0 && r != 0 => (w, r),
-                    _ => return Err((Error::State, None, Some(taken))),
-                };
+                let weights = body.piece_count(NativePart::Weights);
+                let rotary = body.piece_count(NativePart::Rotary);
                 let sources = weights + rotary;
                 (
                     [
@@ -332,9 +327,7 @@ impl<'c> Upload<'c> {
         } else {
             let mut count = 0usize;
             for kind in [NativePart::Weights, NativePart::Rotary] {
-                for i in 0..body.piece_count(kind)? {
-                    let source =
-                        crate::image::loading::StagingRanges::new(kind, body.source(kind))?.get(i)?;
+                for source in crate::image::loading::staging_ranges(kind, body.source(kind)) {
                     count = count.checked_add(
                         usize::try_from(source.bytes.div_ceil(u32::MAX as u64))
                             .map_err(|_| Error::Capacity)?,
