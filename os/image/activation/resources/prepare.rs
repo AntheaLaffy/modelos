@@ -44,7 +44,7 @@ impl<'a> TemplateSources<'a> {
             { let (free, records) = objects::with_memory(|m| (m.stats(Tier::Ram).free_bytes, m.occupancy().1));
               crate::log::note(b"ROLE_TEMPLATE_RAM bytes=", &[(b"", bytes as u64), (b" room=", room), (b" free=", free), (b" records=", records as u64)]); }
             if bytes as u64 > room { return Err(Error::Capacity); }
-            let buffer = MemoryRegion::allocate_ram(Kind::Program as u32, bytes as u64, 256)?;
+            let buffer = MemoryRegion::allocate(Kind::Program as u32, bytes as u64, 256)?;
             let cpu = buffer.pointer();
             (&mut *self.ram.get()).push(Some(buffer));
             *memory = TemplateStorage {

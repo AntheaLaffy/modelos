@@ -419,7 +419,7 @@ impl<'a> Sequence<'a> {
         // Stream recordings consume this round's concrete operands. Native
         // relocations describe reuse of descriptors across later rounds.
         if self.stream.is_some() { return; }
-        let parameter = self.relocations.parameter(parameter_offset);
+        let parameter = self.relocations.parameter_base.unwrap() + parameter_offset;
         let offset = crate::gpu::gsp::wide(&self.stage, parameter) - base;
         self.relocations.note(RelocationSite::Argument { parameter, port, offset, scale });
     }

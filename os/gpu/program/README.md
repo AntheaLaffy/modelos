@@ -19,7 +19,7 @@ reads those slices directly without walking section lengths again.
 Owners construct COPY operands alongside their Moves from the fenced source
 and destination Mappings, retaining both through the enclosing Step's drainage.
 Recorder construction requires relocation storage and worker ports together;
-`Storage::record` also installs timing and descriptor-upload setup. `Sequence::argument` records relocation directly.
+`Storage::record` also installs timing and descriptor-upload setup. Trace retains the latest parameter base and QMD site for argument relocation and chaining.
 Scaled argument ports multiply a bound row-table value before adding the retained
 offset, so existing pointer and packed-scalar ABIs share the same relocation path.
 Trace capacity errors remain reported when sealing. Encoding and sealing retain their real errors.

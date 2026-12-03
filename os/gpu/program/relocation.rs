@@ -126,6 +126,8 @@ pub(super) fn retain_sites(
 pub(super) struct Trace<'a> {
     slots: &'a mut [RelocationSlot],
     used: usize,
+    tail: usize,
+    pub(super) parameter_base: Option<usize>,
     error: Option<Error>,
 }
 
@@ -134,39 +136,36 @@ impl<'a> Trace<'a> {
         Self {
             slots,
             used: 0,
+            tail: 0,
+            parameter_base: None,
             error: None,
         }
     }
 
-    pub(super) fn parameter(&self, offset: usize) -> usize {
-        let kernel = sites(&self.slots[..self.used]).rev().find_map(|site| match site {
-            RelocationSite::Kernel(kernel) => Some(kernel),
-            _ => None,
-        }).unwrap();
-        kernel.start + offset
-    }
-
     pub(super) fn note(&mut self, site: RelocationSite) {
         if self.error.is_none() {
-            match self.slots.get_mut(self.used) {
-                Some(slot) => {
-                    *slot = RelocationSlot(Some(site));
-                    self.used += 1;
+            if let Some(slot) = self.slots.get_mut(self.used) {
+                *slot = RelocationSlot(Some(site));
+                if let RelocationSite::Kernel(kernel) = site {
+                    self.parameter_base = Some(kernel.start);
                 }
-                None => self.error = Some(Error::Bounds),
+                self.used += 1;
+            } else {
+                self.error = Some(Error::Bounds);
             }
         }
     }
 
     pub(super) fn kernel(&mut self, site: RelocationSite, qmd: usize, chained: bool) {
         if chained && self.error.is_none() {
-            let next = self.slots[..self.used].iter_mut().rev().find_map(|slot| match &mut slot.0 {
-                Some(RelocationSite::Kernel(site)) => Some(&mut site.next),
-                Some(RelocationSite::Captured { next, .. }) => Some(next),
-                _ => None,
-            }).expect("the linked predecessor was recorded in this run");
+            let next = match &mut self.slots[self.tail].0 {
+                Some(RelocationSite::Kernel(site)) => &mut site.next,
+                Some(RelocationSite::Captured { next, .. }) => next,
+                _ => unreachable!("the linked predecessor was recorded in this run"),
+            };
             *next = NonZeroUsize::new(qmd);
         }
+        self.tail = self.used;
         self.note(site);
     }
 
