@@ -71,10 +71,12 @@ impl<'a> Preparation<'a> {
             image: self.image, shape: crate::qwen::arch::DENSE_SAMPLE_CLASS,
             pass: None, mask: if sampled { 0b11 } else { 0b01 }, dimensions: [0; 20],
         };
-        key.dimensions[..8].copy_from_slice(&[
+        // Original dense kernels embed row/output counts and the decode-prefix
+        // split in their scalar arguments and launches. Extend lengths instead
+        // come from qo; only ceil(max_extend / 64) changes its launch grid.
+        key.dimensions[..5].copy_from_slice(&[
             config.rows.into(), config.outputs.into(), config.phase.into(),
-            config.max_extend.into(), config.decode_rows.into(), config.device_cores.into(),
-            config.down_splits.into(), config.kv_slots,
+            config.decode_rows.into(), config.max_extend.div_ceil(64).into(),
         ]);
         if let Some(program) = self.cached(&key) {
             return Ok(program);
@@ -93,10 +95,7 @@ impl<'a> Preparation<'a> {
         ).map_err(retention_error)?);
         let mut copy_count = 1;
         let recipe = model.recipe().map_err(|_| modelos_core::Error::Invalid)?;
-        let layers = 0..plan.config.layer_count + 1;
-        let segments = if sampled { 0b11 } else { 0b01 };
-        let rows = plan.config.rows;
-        sequence.append(|sequence| compose(&graph, plan, layers, segments, rows, 0, gpu::Error::from, |op, layer, _, o| {
+        sequence.append(|sequence| compose(&graph, plan, 0..config.layer_count + 1, key.mask, config.rows, 0, gpu::Error::from, |op, layer, _, o| {
             plan.lower(&recipe, last_rows, sampled, op, layer, o, &mut |command| match command {
                 Step::Kernel { role, parameters, grid, block, shared } => {
                     let entry = registry.find(|s| s.role == role)?;

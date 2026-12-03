@@ -4,9 +4,9 @@ use crate::qwen3::native::model::ForwardConfig;
 use crate::qwen3_5::workspace::{Buffer as B, Layout, COUNT};
 use modelos_core::model::graph::{PassShape, ShapeClass, ShapeClassId};
 
-/// One complete dense sampled round. Each immutable recording has exact
-/// phase/row geometry. After its last ticket retires, the same charged cache
-/// can record another geometry; incompatible recordings are never rebound.
+/// One dense graph. Original scalar row/output and decode-prefix ABIs select
+/// supported recordings; extend query lengths are table data within each
+/// 64-row launch tile. Context resources stay fixed within the preparation.
 pub const DENSE_SAMPLE_CLASS: ShapeClassId = ShapeClassId(1);
 const DENSE_SAMPLE_PASSES: [PassShape; 1] = [PassShape {
     id: 0,

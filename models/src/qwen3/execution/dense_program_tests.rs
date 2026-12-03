@@ -63,8 +63,10 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
             output_weight:l.output.address,post_norm:l.output_norm.address,gate_up_weight:l.gate_up.address,down_weight:l.down.address }
     }).collect();
     let step_bytes = crate::activation::preparation::StepStorage::new::<()>(1).bytes;
+    let mut staging = model.native_staging_layout_for_bank(registry.largest_constant_bank().unwrap()).unwrap();
+    staging.descriptors *= 4; staging.push_words *= 4; staging.kernels *= 4;
     let layout = crate::activation::preparation::preparation_layout(
-        model.native_staging_layout_for_bank(registry.largest_constant_bank().unwrap()).unwrap(),4096,3,
+        staging,4096,3,
         (step_bytes+4*core::mem::size_of::<CopyOperands>()) as u64).unwrap();
     let map = owner.map_in(Tier::Ram,0xf100000000,charged::capacity(layout));
     let alignment = charged::alignment(layout);
@@ -74,13 +76,11 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let preparation = Preparation::new(weights.object(), handoff).unwrap();
     let mut programs = Vec::new();
     let mut peak = 0;
-    let retained = [([2,4,2],0),([4,8,4],1),([4,3,1],0),([8,6,2],0),([2,4,2],1)]
+    let retained = [([2,4,2],0),([4,8,4],1),([3,3,2],0),([8,6,2],0),([2,4,2],1)]
         .into_iter().map(|(rows,slot)| (rows,slot,true));
-    // Fill the original charged arena with distinct shapes, then return to an
-    // evicted shape and replay it in the other binding slot.
     let pressure = (3..=18).map(|rows| ([1,1,rows-2],0,false));
     for (counts,requested_slot,reuse) in retained.chain(pressure)
-        .chain([([2,4,2],0,false),([4,3,1],1,true)]) {
+        .chain([([2,4,2],0,false),([3,3,2],1,true)]) {
         if !reuse { programs.clear(); }
         let held = (requested_slot==1).then(|| preparation.slots().reserve().unwrap());
         let slot=preparation.slots().reserve().unwrap();
