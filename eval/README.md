@@ -41,7 +41,7 @@ The manually dispatched `device-bench.yml` workflow selects `modelos-g485` or
 and commits this run's summary to `results/bench/`. Each scene receives SIGTERM
 at its existing limit minus 15 seconds. `ci/device-summary.py` reads completed
 measurements or incremental client/cold receipts, retaining job status,
-configuration, sample counts and medians. Logs remain under
+configuration, sample counts and medians. Logs, the appended index and resolved scenes remain under
 `/workspaces/modelos/evidence/ci-device/`; raw jobs remain in place.
 `REPLAY=<receipt directory> OUT=<output directory> bash eval/ci/device-bench.sh
 "scene:seconds ..."` summarizes existing scene logs and statuses without a guest.

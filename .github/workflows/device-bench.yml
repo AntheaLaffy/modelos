@@ -55,9 +55,12 @@ jobs:
         if: ${{ always() && steps.measure.outputs.result != '' }}
         env:
           RESULT: ${{ steps.measure.outputs.result }}
+          RECEIPT: ${{ steps.measure.outputs.receipt }}
         run: |
           set -eu
           cd "$WORKTREE"
+          mv results/index.jsonl "$RECEIPT/index.jsonl"
+          git restore -- results/index.jsonl
           git add -- "$RESULT"
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Record device benchmark of ${GITHUB_SHA:0:9} on $RUNNER_NAME"
           auth='!f(){ echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
@@ -69,8 +72,21 @@ jobs:
           exit 1
       - name: Remove temporary worktree
         if: always()
+        env:
+          RECEIPT: ${{ steps.measure.outputs.receipt }}
         run: |
           if [ -d "$WORKTREE" ]; then
+            if [ -n "$RECEIPT" ]; then
+              for path in eval/bench/scenes results/bench; do
+                if [ -d "$WORKTREE/$path" ]; then
+                  mkdir -p "$RECEIPT/$(dirname "$path")"
+                  mv "$WORKTREE/$path" "$RECEIPT/$path"
+                fi
+              done
+              if [ -f "$WORKTREE/results/index.jsonl" ] && ! git -C "$WORKTREE" diff --quiet -- results/index.jsonl; then
+                mv "$WORKTREE/results/index.jsonl" "$RECEIPT/interrupted-index.jsonl"
+              fi
+            fi
             git -C /workspaces/repository worktree unlock "$WORKTREE"
             git -C /workspaces/repository worktree remove --force "$WORKTREE"
           fi

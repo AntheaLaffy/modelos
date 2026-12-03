@@ -17,6 +17,7 @@ mkdir -p "$OUT"
 # Keep logs and incremental receipts even when the workflow or a scene fails.
 work=${REPLAY:-${MODELOS_EVIDENCE:-/workspaces/modelos/evidence}/ci-device/${GITHUB_RUN_ID:-$stamp}-${GITHUB_RUN_ATTEMPT:-1}-${RUNNER_NAME:-local}}
 mkdir -p "$work"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "receipt=$work" >> "$GITHUB_OUTPUT"; fi
 if [ -z "${REPLAY:-}" ]; then
   touch "$COORD/device-quiet"
   trap 'mv "$COORD/device-quiet" "$COORD/device-quiet.off" 2>/dev/null || true' EXIT
