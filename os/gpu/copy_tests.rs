@@ -89,12 +89,8 @@ fn an_idle_control_borrow_returns_only_after_its_native_ticket_is_collected() {
 }
 
 #[test]
-fn control_capability_can_skip_the_hint_without_hiding_the_other_copy_context() {
+fn control_capability_selects_an_eligible_slot_without_hiding_the_other_copy_context() {
     let pool = pool();
-    pool.set_table(Table {
-        independent: true,
-        preferred: Some(2),
-    });
     let mut seen = std::vec::Vec::new();
     let control = unsafe {
         pool.take_matching(true, |t| {
@@ -111,7 +107,6 @@ fn control_capability_can_skip_the_hint_without_hiding_the_other_copy_context() 
     unsafe { control.release() }.ok().unwrap();
     pool.set_table(Table {
         independent: false,
-        preferred: Some(3),
     });
     assert!(unsafe { pool.take_matching(false, |_| panic!("disabled data path")) }.is_none());
     let control = unsafe { pool.take_matching(true, |t| t.rm_handle == 73) }.unwrap();

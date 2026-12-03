@@ -17,37 +17,27 @@ pub struct Taken<'a> {
     pub channel: Channel<'a>,
 }
 
-/// Written between owner passes. Disabling independent transfers keeps the
-/// original compute-context copy path. An accepted loan is never revoked.
+/// Disabling independent transfers keeps the original compute-context copy
+/// path. An accepted loan is never revoked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Table {
     pub independent: bool,
-    /// The owner pass's free-copy hint, in the original channel namespace.
-    /// Actual retained queue ownership, rather than this hint, grants a loan.
-    pub preferred: Option<usize>,
 }
 impl Table {
     pub const DEFAULT: Self = Self {
         independent: true,
-        preferred: None,
     };
     /// Initial data-copy policy; accepted loans and control work keep ownership.
     pub const fn configured() -> Self {
         Self {
             independent: !cfg!(feature = "no-copy-engines"),
-            preferred: None,
         }
     }
 }
-struct Slot<'a> {
-    id: u32,
-    taken: Option<Taken<'a>>,
-}
-
 /// Stable storage borrowed by the one serialized owner and its Instances.
 /// Entries follow the actual inherited channels; no model-sized queue bound.
 pub struct Pool<'a> {
-    slots: UnsafeCell<Vec<Slot<'a>>>,
+    slots: UnsafeCell<Vec<Option<Taken<'a>>>>,
     table: Cell<Table>,
 }
 impl<'a> Pool<'a> {
@@ -62,12 +52,9 @@ impl<'a> Pool<'a> {
     /// All installed contexts address the SAME private GPU space. Only an
     /// actual drained context can enter.
     pub unsafe fn install(&self, taken: Taken<'a>) {
-        (*self.slots.get()).push(Slot {
-            id: taken.id,
-            taken: Some(taken),
-        });
+        (*self.slots.get()).push(Some(taken));
     }
-    /// The same serialized owner's scheduling table, not a readiness receipt.
+    /// The serialized owner's independent-copy policy.
     pub fn table(&self) -> Table {
         self.table.get()
     }
@@ -97,20 +84,8 @@ impl<'a> Pool<'a> {
             return None;
         }
         let slots = &mut *self.slots.get();
-        let at = table
-            .preferred
-            .and_then(|id| {
-                slots.iter().position(|s| {
-                    s.id as usize == id && s.taken.as_ref().is_some_and(&mut eligible)
-                })
-            })
-            .or_else(|| {
-                slots.iter().position(|s| {
-                    Some(s.id as usize) != table.preferred
-                        && s.taken.as_ref().is_some_and(&mut eligible)
-                })
-            })?;
-        let taken = slots[at].taken.take()?;
+        let at = slots.iter().position(|s| s.as_ref().is_some_and(&mut eligible))?;
+        let taken = slots[at].take()?;
         Some(Lease {
             pool: self,
             at,
@@ -157,11 +132,11 @@ impl<'a> Lease<'a> {
     pub unsafe fn release(mut self) -> core::result::Result<(), Self> {
         let slots = &mut *self.pool.slots.get();
         if self.taken.as_ref().is_none_or(|t| t.channel.in_flight())
-            || slots[self.at].taken.is_some()
+            || slots[self.at].is_some()
         {
             return Err(self);
         }
-        slots[self.at].taken = self.taken.take();
+        slots[self.at] = self.taken.take();
         Ok(())
     }
     fn returned(&self, channel: Channel<'a>) -> Taken<'a> {

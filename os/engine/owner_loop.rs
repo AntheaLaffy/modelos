@@ -98,11 +98,6 @@ pub fn pass<'a>(
             },
         )?;
     }
-    // A copy engine that is free can take a copy now. A runlist the owner
-    // has in flight is busy; one it has never given a Step is free.
-    pass.free_copy = runlists.free_copy(|at| {
-        candidates.iter().any(|c| c.in_flight > 0 && c.channel == at as i32)
-    });
     Ok(pass)
 }
 
@@ -116,10 +111,6 @@ pub struct Pass {
     pub events: usize,
     /// More Instances than one pass visits.
     pub overflow: bool,
-    /// A copy runlist with no Step in flight, so a copy can start beside the
-    /// compute Steps instead of behind them. `None` when both copy engines
-    /// are busy, or the Image provisioned none.
-    pub free_copy: Option<usize>,
     /// Policy output for the activation owner's next hardware turn.
     pub schedule: Option<crate::gpu::runlist::Runlists>,
 }
@@ -386,8 +377,8 @@ pub type ActivationTurn = alloc::boxed::Box<
 pub struct Live {
     pub events: Vec<Option<Event>>,
     pub runlists: crate::gpu::runlist::Runlists,
-    /// RQ3's independent-copy switch and the preceding pass's availability
-    /// hint. Queue ownership remains in the boot owner's retained copy pool.
+    /// RQ3's independent-copy switch. Queue ownership remains in the boot
+    /// owner's retained copy pool.
     pub copy_table: crate::gpu::copy::Table,
     /// Class binding and initial hardware-preemption policy, separate from live runlist facts.
     pub schedule_table: crate::engine::policy::schedule::Table,
@@ -470,7 +461,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     }
     if count == 0 {
         live.events.fill(None);
-        live.copy_table.preferred = None;
         return Ok(Pass {
             activation,
             ..Pass::default()
@@ -488,7 +478,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     crate::platform::objects::act_for(0);
     let mut result = result?;
     result.activation = activation;
-    live.copy_table.preferred = result.free_copy;
     live.schedule = result.schedule;
     Ok(result)
 }
