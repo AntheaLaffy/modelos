@@ -2,10 +2,9 @@
 //! Source quantizer packets and real Mapping bounds; no device arithmetic.
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_models::qwen3_5::{
-    quantization::{Launch, Quantization, ScaleLayout, SiluQuantization},
-    Invocation, Op,
-};
+use modelos_core::gpu::program::{Launch, Recipe};
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
 #[allow(dead_code)]
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
@@ -27,7 +26,8 @@ struct Fixture {
     layout: u32,
     silu: bool,
     experts: u32,
-    launch: Launch,
+    grid: [u32; 3],
+    block: [u32; 3],
     shared: u32,
     views: Vec<(u64, u64)>,
     parameters: Vec<u8>,
@@ -66,7 +66,8 @@ fn fixture(mut p: &[u8]) -> Fixture {
         layout,
         silu,
         experts,
-        launch: Launch { grid, block },
+        grid,
+        block,
         shared,
         views,
         parameters: p.to_vec(),
@@ -92,38 +93,19 @@ fn bank() -> Vec<Fixture> {
     f
 }
 impl Fixture {
-    fn build(&self, v: &[MappedRange<'_>]) -> Result<Invocation<96, Op>> {
-        let scale = if self.views[1].1 == 0 {
-            None
+    fn build(&self, v: &[MappedRange<'_>]) -> Result<Launch<96>> {
+        let mut addresses: Vec<_> = v.iter().map(|v| v.address()).collect();
+        if self.views[1].1 == 0 { addresses[1] = 0; }
+        let mut args: Vec<_> = self.grid.into_iter().chain(self.block).chain([self.shared]).map(i64::from).collect();
+        let name = if self.kind == 0 {
+            args.extend([self.b,self.m,self.k,self.pk,self.layout].map(i64::from));
+            addresses.truncate(4);
+            b"fp4_quant".as_slice()
         } else {
-            Some(v[1])
+            args.extend([self.m,self.k,u32::from(self.silu),self.experts].map(i64::from));
+            b"fp4_silu_quant".as_slice()
         };
-        if self.kind == 0 {
-            let layout = match self.layout {
-                0 => ScaleLayout::Swizzled128x4,
-                1 => ScaleLayout::Swizzled8x4,
-                2 => ScaleLayout::Linear,
-                _ => panic!("source scale layout"),
-            };
-            Quantization {
-                batches: self.b,
-                rows: self.m,
-                columns: self.k,
-                padded_columns: self.pk,
-                layout,
-                launch: self.launch,
-            }
-            .build(&matrix(), v[0], scale, v[2], v[3])
-        } else {
-            SiluQuantization {
-                rows: self.m,
-                columns: self.k,
-                experts: self.experts,
-                silu: self.silu,
-                launch: self.launch,
-            }
-            .build(&matrix(), v[0], scale, v[2], v[3], v[4])
-        }
+        matrix().launch_frame(matrix().entry(name)?, &args, &addresses)
     }
     fn mapped_views(&self) -> Vec<(u64, u64)> {
         // Null source arguments still need no runtime mapping; a harmless
@@ -153,11 +135,11 @@ fn all_original_quantizers_match_parameter_bytes_and_launch_dimensions() {
         let maps = views::captured_maps(&mut owner, &rv);
         let v = views::capture_views(&maps, &rv);
         let call = f.build(&v).unwrap();
-        assert_eq!(call.parameters(), f.parameters);
-        assert_eq!(call.grid, f.launch.grid);
-        assert_eq!(call.block, f.launch.block);
+        assert_eq!(&call.parameters[..call.bytes], f.parameters);
+        assert_eq!(call.grid, f.grid);
+        assert_eq!(call.block, f.block);
         assert_eq!(call.shared, f.shared);
-        bytes += call.parameters().len();
+        bytes += call.bytes;
     }
     println!(
         "original FP4 quantizers={} parameter_bytes={bytes} differences=0",
@@ -189,7 +171,7 @@ fn sixteen_rows_keep_packed_output_and_padded_scale_arguments() {
     let v = views::capture_views(&maps, &rv);
     let call = f.build(&v).unwrap();
     assert_eq!(
-        u32::from_le_bytes(call.parameters()[4..8].try_into().unwrap()),
+        u32::from_le_bytes(call.parameters[4..8].try_into().unwrap()),
         16
     );
 
@@ -225,6 +207,24 @@ struct TmaCase {
     views: Vec<(u64, u64)>,
     parameters: Vec<u8>,
     frame: Vec<u8>,
+}
+impl TmaCase {
+    fn build(&self, v: &[MappedRange<'_>]) -> Result<Launch<256>> {
+        let (page, directory, schema) = hybrid_input::input();
+        let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
+        let header = modelos_core::image::NativeHeader::parse(&page, bytes).unwrap();
+        let directory = header.bind(&directory).unwrap();
+        let schema = modelos_models::qwen3_5::image::Schema::parse(&schema, directory).unwrap();
+        let original = recipe::hybrid::original(4, &self.frame)?;
+        let index = (0..schema.templates().unwrap()).find(|&i| {
+            let (_, kind, raw) = schema.template_record(i).unwrap();
+            kind == 4 && recipe::hybrid::original(kind, raw).unwrap().shape == original.shape
+        }).unwrap();
+        let matrix = recipe::hybrid(directory);
+        let recipe = Recipe::parse(&matrix)?;
+        let args: Vec<_> = original.patches.iter().map(|&(i, addend)| (v[i].address() + addend) as i64).collect();
+        recipe.launch_frame(recipe.entry(format!("template/{index}").as_bytes())?, &args, &[])
+    }
 }
 fn tma_cases() -> Vec<TmaCase> {
     let raw = include_bytes!("fixtures/qwen35-tma-quantization.bin");
@@ -264,10 +264,9 @@ fn tma_shape_templates_reproduce_original_quantizer_arguments() {
     let all: Vec<_> = cases.iter().flat_map(|c| c.views.iter().copied()).collect();
     let maps = views::captured_maps(&mut owner, &all);
     for c in cases {
-        let t = modelos_models::qwen3_5::quantization::TmaTemplate::parse(&c.frame).unwrap();
         let v = views::capture_views(&maps, &c.views);
-        let call = t.build(v.try_into().ok().unwrap()).unwrap();
-        assert_eq!(call.parameters(), c.parameters);
+        let call = c.build(&v).unwrap();
+        assert_eq!(&call.parameters[..call.bytes], c.parameters);
         assert_eq!(
             (call.grid, call.block, call.shared),
             ([128, 1, 1], [288, 1, 1], 66560)
@@ -283,9 +282,14 @@ fn tma_shape_templates_reproduce_original_quantizer_arguments() {
 }
 #[test]
 fn tma_templates_relocate_both_input_uses_and_reject_malformed_templates() {
-    use modelos_models::qwen3_5::quantization::TmaTemplate;
     for c in tma_cases() {
-        let t = TmaTemplate::parse(&c.frame).unwrap();
+        assert!(matches!(recipe::hybrid::original(4, &c.frame[..319]), Err(Error::Invalid)));
+        let mut long = c.frame.clone(); long.push(0);
+        assert!(matches!(recipe::hybrid::original(4, &long), Err(Error::Invalid)));
+        for at in [7,8] {
+            let mut bad = c.frame.clone(); bad[at] ^= 1;
+            assert!(matches!(recipe::hybrid::original(4, &bad), Err(Error::Invalid)));
+        }
         let mut owner = support::Owner::new();
         let relocated: Vec<_> = c
             .views
@@ -296,14 +300,14 @@ fn tma_templates_relocate_both_input_uses_and_reject_malformed_templates() {
         let maps = views::captured_maps(&mut owner, &relocated);
         let v = views::capture_views(&maps, &relocated);
         let args: [MappedRange<'_>; 4] = v.try_into().ok().unwrap();
-        let call = t.build(args).unwrap();
+        let call = c.build(&args).unwrap();
         for (role, at) in [(0, 16), (1, 24), (2, 32), (3, 40), (0, 128)] {
             assert_eq!(
-                &call.parameters()[at..at + 8],
+                &call.parameters[..call.bytes][at..at + 8],
                 &args[role].address().to_le_bytes()
             );
         }
-        assert_eq!(&call.parameters()[52..128], &[0; 76]);
+        assert_eq!(&call.parameters[..call.bytes][52..128], &[0; 76]);
         for m in maps {
             owner.retire(m);
         }
@@ -397,10 +401,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
         for m in &tensors[base..] {
             operands.push(MappedRange::new(m, 0, m.bytes()));
         }
-        let call = modelos_models::qwen3_5::quantization::TmaTemplate::parse(&c.frame)
-            .unwrap()
-            .build(operands.try_into().ok().unwrap())
-            .unwrap();
+        let call = c.build(&operands).unwrap();
         let binding = unsafe {
             let source = modelos_core::image::Program {
                 role: programs[i].1.as_bytes(),
@@ -425,7 +426,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
             )
         }
         .unwrap();
-        binding.launch(&mut sequence, call.parameters(), call.grid, call.block, call.shared, None).unwrap();
+        binding.launch(&mut sequence, &call.parameters[..call.bytes], call.grid, call.block, call.shared, None).unwrap();
     }
     let result = sequence.finish().unwrap();
     assert_eq!((result.kernels, result.roots, result.copies), (2, 1, 0));

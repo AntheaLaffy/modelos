@@ -78,11 +78,11 @@ they establish no GPU inference or B16 serving result.
 representative graphs and their current tensor identities. The publisher selects those row geometries into the same Recipe; no serving
 process is added.
 
-`quantization` emits the original BF16/E4M3 plain and fused SiLU/mul NVFP4
+The Image recipe emits the original BF16/E4M3 plain and fused SiLU/mul NVFP4
 ABIs. Quantized bytes cover actual rows, scale bytes include the source's
 128x4/8x4 padding, and the fused input retains both activation halves. Its
 per-expert mask and scale are named owner-retained data. A dense mask stores
-the physical row count; the kernel, rather than this serializer, performs gating
+the physical row count; the kernel, rather than the recipe, performs gating
 and quantization. Launch geometry comes from source shape/device selection.
 
 `python3 -m models.qwen3_5.quantization INVENTORY --fp4-bindings FP4_JSON
@@ -283,7 +283,7 @@ single-token prefill waves can expose interior prompt checkpoints before the
 next wave mutates the state. Parallel prefill must preserve that boundary or
 supply original captured state-tracking support.
 
-`prefill::Specialization` reconstructs nine original parallel GDN entry ABIs,
+The Image recipe carries nine original parallel GDN entry ABIs,
 including variable token/sequence/chunk grids and the original in-place state
 stride. `models.qwen3_5.prefill` decodes witnessed production tensor views,
 ELF parameter layouts and explicit constexpr/scalar facts on the host.
@@ -291,11 +291,11 @@ The Image publisher consumes the specialization records directly when
 lowering those entries to Recipe stages; existing decode operation IDs stay unchanged. The
 prefill norm is a separate original variant with three-dimensional Z and four
 rows per block. Dense Q/K/V inputs and live variable-length tables must come
-from the same model owner. These leaves do not themselves replace single-token
-prompt waves. The Image extension producer packages their original entries
+from the same model owner. The same `gdn_prompt` stage lowers these entries for parallel prompt waves;
+`prefill::Shape` carries the live dimensions shared with table staging. The Image extension producer packages their original entries
 and address-free templates through the existing common directory.
 
-`prefill_qkv::Materialization` binds the installed original strided BF16 Q/K/V
+The recipe's `prefill_qkv` frame binds the installed original strided BF16 Q/K/V
 helper with fresh Mapping views and runtime token/head strides. Its three
 dense outputs feed the original Q/K L2 entries and dense V input of the chunk
 recipe. The source observer follows both actual L2 pointer flows and exact
@@ -403,7 +403,7 @@ floor shapes and five repeats, without new boot/request machinery.
 Its CUtensorMap is at parameter offset 128: 180 semantic bytes occupy a
 256-byte bank, including a 76-byte alignment hole. The extractor checks the
 original ELF ABI and joins input/scale/output tensor flow to the same graph's
-following GEMM. `quantization::TmaTemplate` normalizes five declared address
+following GEMM. The Image-time recipe producer normalizes five declared address
 fields while retaining the exact original BF16 descriptor geometry. The
 public binder already supplies the parameter-start pointer that its SASS
 loads from CB0[0x348] and adds 128 to reach that descriptor.

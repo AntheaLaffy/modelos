@@ -2,7 +2,6 @@
 //! Original materialization ABI witnesses; actual MMU metadata, no GPU math.
 use modelos_core::gpu::{program::Recipe, Cubin, Error};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_models::qwen3_5::prefill_qkv::{Materialization, Strides};
 #[allow(dead_code)]
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
@@ -12,8 +11,9 @@ mod support;
 mod views;
 struct Case {
     tokens: u32,
-    spec: Materialization,
-    strides: [Strides; 3],
+    token_tile: u32,
+    heads: u32,
+    strides: [u32; 6],
     views: Vec<(u64, u64)>,
     grid: [u32; 3],
     block: [u32; 3],
@@ -38,18 +38,12 @@ fn cases() -> Vec<Case> {
     let mut result = Vec::new();
     for _ in 0..n {
         let tokens = word(&mut p);
-        let spec = Materialization {
-            key_heads: word(&mut p),
-            value_heads: word(&mut p),
-            dimension: word(&mut p),
-            token_tile: word(&mut p),
-            threads: word(&mut p),
-            shared: word(&mut p),
-        };
-        let strides = core::array::from_fn(|_| Strides {
-            token: word(&mut p),
-            head: word(&mut p),
-        });
+        let key_heads = word(&mut p);
+        let value_heads = word(&mut p);
+        let _dimension = word(&mut p);
+        let token_tile = word(&mut p);
+        let _resources = [word(&mut p), word(&mut p)];
+        let strides = core::array::from_fn(|_| word(&mut p));
         let views = (0..6).map(|_| (wide(&mut p), wide(&mut p))).collect();
         let grid = core::array::from_fn(|_| word(&mut p));
         let block = core::array::from_fn(|_| word(&mut p));
@@ -59,7 +53,8 @@ fn cases() -> Vec<Case> {
         p = &p[n..];
         result.push(Case {
             tokens,
-            spec,
+            token_tile,
+            heads: key_heads + value_heads,
             strides,
             views,
             grid,
@@ -70,6 +65,14 @@ fn cases() -> Vec<Case> {
     }
     assert!(p.is_empty());
     result
+}
+impl Case {
+    fn launch(&self, recipe: Recipe<'_>, tokens: u32, operands: &[MappedRange<'_>]) -> modelos_core::gpu::program::Launch<96> {
+        let args: Vec<_> = [tokens.div_ceil(self.token_tile),self.heads,1].into_iter()
+            .chain(self.block).chain([self.shared,tokens]).chain(self.strides).map(i64::from).collect();
+        let addresses: Vec<_> = operands.iter().map(|v| v.address()).collect();
+        recipe.launch_frame(recipe.entry(b"prefill_qkv").unwrap(), &args, &addresses).unwrap()
+    }
 }
 #[test]
 fn materialization_reconstructs_both_original_prompt_geometries() {
@@ -82,15 +85,13 @@ fn materialization_reconstructs_both_original_prompt_geometries() {
     let mut bytes = 0;
     for c in cases {
         let operands = views::capture_views(&maps, &c.views);
-        let inputs = operands[..3].try_into().unwrap();
-        let outputs = operands[3..].try_into().unwrap();
-        let call = c.spec.build(&recipe, c.tokens, c.strides, inputs, outputs).unwrap();
+        let call = c.launch(recipe, c.tokens, &operands);
         assert_eq!(
             (call.grid, call.block, call.shared),
             (c.grid, c.block, c.shared)
         );
-        assert_eq!(call.parameters(), c.parameters);
-        bytes += call.parameters().len();
+        assert_eq!(&call.parameters[..call.bytes], c.parameters);
+        bytes += call.bytes;
     }
     println!("original_QKV_prepare_shapes=128,2048 parameter_bytes={bytes} ABI_differences=0; actual Mapping/EMULATED visibility, no native GPU");
     for m in maps {
@@ -105,24 +106,15 @@ fn relocated_views_replace_every_source_pointer() {
     let map = owner.map(0x400000000, 512 << 20);
     let operands: [MappedRange<'_>; 6] =
         core::array::from_fn(|i| MappedRange::new(&map, i as u64 * (64 << 20), 64 << 20));
-    let call = c
-        .spec
-        .build(
-            &Recipe::parse(&matrix).unwrap(),
-            2048,
-            c.strides,
-            operands[..3].try_into().unwrap(),
-            operands[3..].try_into().unwrap(),
-        )
-        .unwrap();
+    let call = c.launch(Recipe::parse(&matrix).unwrap(), 2048, &operands);
     assert_eq!(call.grid, [128, 64, 1]);
     for (i, v) in operands.iter().enumerate() {
         assert_eq!(
-            &call.parameters()[i * 8..i * 8 + 8],
+            &call.parameters[..call.bytes][i * 8..i * 8 + 8],
             v.address().to_le_bytes()
         );
     }
-    assert_eq!(&call.parameters()[76..], &[0; 20]);
+    assert_eq!(&call.parameters[..call.bytes][76..], &[0; 20]);
     owner.retire(map);
 }
 #[test]
