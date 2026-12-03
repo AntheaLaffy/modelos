@@ -16,13 +16,18 @@ pub trait Visibility {
 }
 pub struct PeerDma<'a, R, C> {
     window: &'a Window,
+    bar_bus: u64,
     ram: R,
     coherence: C,
 }
 impl<'a, R: DmaAddress, C: Visibility> PeerDma<'a, R, C> {
-    pub fn bind(window: &'a Window, ram: R, coherence: C) -> Self {
+    /// # Safety
+    /// `bar_bus` is this GPU BAR1 in the NVMe device's qualified DMA domain.
+    /// Retain the peer route/IOMMU mapping through every transfer.
+    pub unsafe fn bind(window: &'a Window, bar_bus: u64, ram: R, coherence: C) -> Self {
         Self {
             window,
+            bar_bus,
             ram,
             coherence,
         }
@@ -32,7 +37,10 @@ impl<R: DmaAddress, C: Visibility> DmaAddress for PeerDma<'_, R, C> {
     fn bus(&self, location: Location, bytes: u64, device_writes: bool) -> Result<u64> {
         match location.tier {
             Tier::Ram => self.ram.bus(location, bytes, device_writes),
-            Tier::Vram => Ok(self.window.bus(location.address)),
+            Tier::Vram => self
+                .window
+                .bus(self.bar_bus, location.address, bytes)
+                .map_err(|_| Error::Invalid),
             Tier::Disk => Err(Error::Invalid),
         }
     }

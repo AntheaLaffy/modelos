@@ -145,6 +145,10 @@ struct State<'a> {
     addresses: Option<AddressReservations<{ objects::RANGES }>>,
     domain: Domain,
     owner: Owner,
+    bar_tables: Option<PageTables<{ objects::OBJECTS }>>,
+    bar_pending: Option<crate::gpu::page_tables::bar::PendingWindow<u64>>,
+    bar_window: Option<crate::gpu::page_tables::bar::Window>,
+    bar_cpu: Option<crate::platform::mmio::Mapping>,
     channels:
         [Option<crate::gpu::bootstrap::identity::Allocation>; crate::gpu::runlist::Runlists::MAX],
     bindings: [Option<crate::gpu::fault::Binding>; crate::gpu::runlist::Runlists::MAX],
@@ -703,6 +707,10 @@ impl<'a> Space<'a> {
             addresses: None,
             domain,
             owner,
+            bar_tables: None,
+            bar_pending: None,
+            bar_window: None,
+            bar_cpu: None,
             channels: core::array::from_fn(|at| booted.channel_allocation(at)),
             bindings: [None; crate::gpu::runlist::Runlists::MAX],
             counter: CounterState::Off,
@@ -748,7 +756,57 @@ impl<'a> Space<'a> {
         )?;
         s.addresses = Some(addresses);
         objects::with_memory(|memory| memory.add_range(Tier::Vram, s.owner.vram()))?;
+        // The separate BAR1 instance/PDB is observed through the same retained
+        // BAR0/MMU owner. Never substitute the private compute root.
+        use crate::{gpu::page_tables::Hardware, platform::mmio::{self, Registers}};
+        let hw = s.mmu.as_mut().unwrap();
+        let lo = hw.registers().read32(0xb80f60)?;
+        let hi = hw.registers().read32(0xb80f64)?;
+        if lo & 3 != 0 { return Err(memory::Error::Busy); }
+        if lo & 0x200 == 0 { return Err(memory::Error::Invalid); }
+        let instance = Location {
+            tier: match (lo >> 10) & 3 { 0 => Tier::Vram, 2 | 3 => Tier::Ram, _ => return Err(memory::Error::Invalid) },
+            address: (lo as u64 & 0xfffff000) | ((hi as u64) << 32),
+        };
+        let descriptor = hw.read(Location { address: instance.address + 0x200, ..instance })?;
+        if descriptor & 0x400 != 0 { return Err(memory::Error::Invalid); }
+        let root = Location {
+            tier: match descriptor & 3 { 0 => Tier::Vram, 2 | 3 => Tier::Ram, _ => return Err(memory::Error::Invalid) },
+            address: descriptor & 0x000f_ffff_ffff_f000,
+        };
+        let aperture = restore.claim.unwrap().resource(1).ok_or(memory::Error::Missing)?;
+        s.bar_cpu = Some(mmio::map_resource(aperture.address, aperture.bytes, mmio::Cache::Uncached)?);
+        s.bar_tables = Some(PageTables::new(root, Range { address: 0, bytes: aperture.bytes }));
+        s.bar_pending = Some(s.bar_tables.as_ref().unwrap().prepare_bar(hw, s.owner.vram())?);
         Ok(())
+    }
+    /// Progress the owner-only BAR1 layout beside the existing activation work.
+    /// No CPU address escapes before every new leaf has fenced and read back.
+    pub(crate) unsafe fn bar_ready(&mut self) -> memory::Result<bool> {
+        let s = unsafe { &mut *self.state };
+        let Some(pending) = s.bar_pending.take() else { return Ok(true) };
+        match objects::with_memory(|memory| pending.finish(
+            memory, s.bar_tables.as_mut().unwrap(), s.mmu.as_mut().unwrap(),
+        )) {
+            Ok(window) => {
+                crate::log::note(b"ROLE_BAR1_READY owner_bytes=", &[(b"", window.vram_bytes())]);
+                s.bar_window = Some(window);
+                Ok(true)
+            }
+            Err((error, pending)) => {
+                s.bar_pending = Some(pending);
+                if error == memory::Error::Busy { Ok(false) } else { Err(error) }
+            }
+        }
+    }
+    /// # Safety
+    /// Fresh private code Object, retained by its Mapping, with no GPU reader
+    /// until these posted CPU writes have drained. Only the activation owner writes.
+    pub(crate) unsafe fn write_code(&mut self, mapping: &Mapping, bytes: &[u8]) {
+        let s = &mut *self.state;
+        let object = objects::with_memory(|memory| memory.get(mapping.object())).unwrap();
+        s.bar_window.as_ref().unwrap().write(s.bar_cpu.as_ref().unwrap().pointer(),
+            object.location.address + mapping.object_offset(), bytes);
     }
     /// Service the GPU's own notification rings for this pass, starting
     /// them on the first call (`events::Events`). A sample is delivered only while the counter is armed (its clear completed with no mapping change since),

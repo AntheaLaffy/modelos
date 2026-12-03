@@ -77,7 +77,7 @@ fn actual() {
             let m = ready.module(i).unwrap();
             assert_eq!(m.source, directory.programs().nth(i).unwrap().unwrap());
             assert_eq!(ready.code(i).unwrap().object(), refs[i].object());
-            assert!(m.staging_offset + m.image_bytes <= layout.staging_bytes);
+            assert!(m.image_bytes <= layout.scratch_bytes);
         }
         let template_map = owner.map_in(memory::Tier::Ram, 0x4000000000, 1 << 20);
         let windows = modelos_core::gpu::entry::DriverWindows {

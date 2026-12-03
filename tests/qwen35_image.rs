@@ -124,7 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
         linked += 1;
     }
-    println!("native_image_bytes={bytes} views={} programs={} templates={} compiled_records={} inline_bytes={} inline_bank_mismatches={mismatches} gdn_layers={linear} attention_layers={full} state_slots={} linked_modules={linked} callable_functions={} staging_bytes={}; host metadata/relocation over diagnostic aliases only, no Mapping/upload/activation/GPU/inference",model(schema.count())?,d.metadata().program_count,model(schema.templates())?,schema.compiled().count(),inline.map_or(0,|b|b.len()),model(schema.state_slots())?,functions.len(),layout.staging_bytes);
+    println!("native_image_bytes={bytes} views={} programs={} templates={} compiled_records={} inline_bytes={} inline_bank_mismatches={mismatches} gdn_layers={linear} attention_layers={full} state_slots={} linked_modules={linked} callable_functions={} scratch_bytes={}; host metadata/relocation over diagnostic aliases only, no Mapping/upload/activation/GPU/inference",model(schema.count())?,d.metadata().program_count,model(schema.templates())?,schema.compiled().count(),inline.map_or(0,|b|b.len()),model(schema.state_slots())?,functions.len(),layout.scratch_bytes);
     Ok(())
 }
 

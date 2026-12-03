@@ -52,9 +52,11 @@ means zero. Empty, RAM-only and prepared compute Ops never supply a link rate.
 `page_tables` owns the sole ObjectMemory/PTE/MMU path. Mapping is returned only
 after the actual MMU fence, pins its exact Object generation and must remain
 held through work drainage. `page_tables::mmu` borrows actual BAR0 plus RAM
-access. `page_tables::bar` requires the actual BAR1 PDB and qualified peer route;
-a Window follows full PTE readback, not guessed physical offsets. Peer I/O also
-requires GPU visibility fences before and after DMA.
+access. `page_tables::bar` maps the owner VRAM extent into free intervals of the
+actual BAR1 PDB, preserving inherited translations. Space retains its CPU
+mapping and advances full PTE readback before code activation writes through
+the window. Peer I/O separately requires a qualified device-domain BAR base
+and GPU visibility fences before and after DMA.
 
 `fault_buffer` and `access` consume C369/C365 notifications through the shared
 DMA-ring mechanism, and `device::events` brings both rings up over the domain

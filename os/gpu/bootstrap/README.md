@@ -39,7 +39,13 @@ does not emulate hardware writes or create a second opcode classifier. Legacy
 tapes remain readable, but cannot be claimed by a physical resource factory
 without those facts. NativeContext v2 stays exactly 288 bytes.
 
-BAR1 ownership is a separate missing producer input, independent of NVMe.
+The earlier exclusive full-VRAM BAR1 takeover required a separate producer
+input, independent of NVMe. Current CPU code upload instead observes the
+actual BAR1 bind/PDB through Space, preserves every inherited occupied slot,
+and maps only owner VRAM into free intervals. Its complete mapping and first
+module execution are queued for the unified device check; see
+`docs/design-status.md`. The source investigation below records the exclusive
+takeover boundary; it does not describe the new shared-root CPU layout.
 At `095e1e7eb`, `kernels/capture/replay.py:480–482` emits op31 only for the
 private VAS; `execution::Program::parse` imports that Domain and op33 Facts,
 and `Booted::domain` returns the same private root. Neither record carries
@@ -97,7 +103,8 @@ The remaining producer input is an acknowledged BAR1 retirement/transfer,
 or a takeover with the retained users accounted for and firmware management
 settled. Its actual instance/PDB and walk format must reach Booted before
 Space changes BAR1 PTEs. The current op31 private domain and schedule replies
-do not provide it; full-VRAM BAR mapping is still not connected in production.
+do not provide it. The current segmented owner-only mapping preserves those
+retained users instead of clearing or rebinding their root.
 
 `gpu::device::Claim` supplies actual identity-checked UC BAR and exact-width
 PCI ports to this interface. It retains partial ownership on failure and does

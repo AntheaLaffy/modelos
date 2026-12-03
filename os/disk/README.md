@@ -85,17 +85,17 @@ The GPU peer mapper and its actual cache-maintenance ports still need wiring;
 these mechanisms do not establish physical BAR/NVMe first use.
 
 `PeerDma` now borrows `gpu::page_tables::bar::Window` directly. The Window uses
-the one PageTables implementation, fences and reads back all full-VRAM leaves,
-and binds a distinct BAR virtual offset plus NVMe DMA bus domain. Address
-translation uses that retained domain directly. GPU physical
-offsets never become bus addresses without that live Window. Platform route
-handoff and an actual GPU Visibility implementation remain required. The
+the one PageTables implementation to map owner VRAM across free BAR intervals
+and read back the new leaves. `PeerDma::bind` separately receives the qualified
+NVMe-domain BAR base; CPU resource addresses cannot supply that qualification.
+A transfer stays inside one segment. Platform route handoff and an actual GPU
+Visibility implementation remain required. The
 recorded VFIO guest rejects the GPU BAR DMA map (`-22`):
 `/workspaces/modelos/jobs/gpu-bootstrap-r1/guest/eval-boot.log:1–2` and
 `/workspaces/modelos/jobs/native-channels-r1/guest/eval-boot.log:1–2`. Its
 System NVMe and model virtio disks are file-backed QEMU devices.
 `docs/design-status.md`, “NVMe peer DMA”, records the launcher evidence and
-the missing BAR1 PDB/NVMe-domain route and owner-channel visibility handoff.
+the observed BAR1 PDB and missing NVMe-domain route/cache-visibility handoff.
 The RAM queue is not a direct disk-to-VRAM runtime connection.
 
 The current host's IOMMU address width explains a concrete address mismatch in
@@ -133,14 +133,15 @@ or Image change is included here. The current production RAM DMA mapper now
 rejects VRAM and disk locations, rather than posting their numeric offsets as
 RAM bus addresses. It does not grant a peer route.
 
-The GPU-side handoff remains missing as well: the live BAR1 instance block is
+The live BAR1 instance block is
 named by `NV_VIRTUAL_FUNCTION_PRIV_FUNC_BAR1_BLOCK_LOW_ADDR/HIGH_ADDR`
 (`0xb80f60/0xb80f64`, Hopper `dev_vm.h`, inherited on Blackwell), not by the
 model's private channel PDB. NVIDIA's `kbusBar1InstBlkBind_GH100` binds those
 registers and waits for pending/outstanding to clear; `kbusPatchBar1Pdb_GSPCLIENT`
 uses GSP's `bar1PdeBase`. The retained domain metadata only carries the private
-VAS root, not exclusive BAR1 ownership or its walk format. Consequently the
-test Window cannot be promoted to a production Window by supplying that root.
+VAS root. Space now observes the separate BAR1 instance/PDB and preserves
+retained mappings when adding owner-only intervals; the private compute root
+cannot stand in for that observed BAR1 root.
 `Visibility` also still needs the GPU owner's ordered cache operation and
 completion; an NVMe CQ or CPU memory fence supplies neither. The host NVMe
 `01:00.0` is still the host-storage device bound to `nvme`; the launcher passes

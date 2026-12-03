@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! Full VRAM aperture with actual PageTables preparation and readback; the
-//! hardware port is CPU-only. No physical peer DMA qualification is implied.
+//! Actual BAR page-table preparation/readback over a CPU hardware substitute.
 extern crate std;
 use modelos_core::disk::{DmaAddress, PeerDma, Visibility};
-use modelos_core::gpu::page_tables::{bar::*, Hardware, PageTables, Quiescent};
-use modelos_core::memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
+use modelos_core::gpu::page_tables::{bar::*, Hardware, PageTables};
+use modelos_core::memory::{Error, Location, ObjectMemory, Range, Tier};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 #[derive(Default)]
 struct Mmu {
@@ -51,18 +50,14 @@ fn memory() -> ObjectMemory<64, 64> {
         .unwrap();
     memory
 }
-unsafe fn resource(vram: u64) -> Resource {
-    Resource::inherit(
-        0x100,
-        0x200,
-        0x380000000000,
-        0x200000000,
-        vram,
-        0x800000,
+fn tables(bytes: u64) -> PageTables<32> {
+    PageTables::new_in(
         Location {
             tier: Tier::Ram,
             address: 0x1000,
         },
+        Range { address: 0, bytes },
+        Tier::Ram,
     )
 }
 fn finish(
@@ -81,86 +76,95 @@ fn finish(
     panic!("bounded readback did not finish")
 }
 #[test]
-fn full_vram_over_four_gib_uses_one_mmu_and_nonidentity_bar_offsets() {
-    unsafe {
-        let mut memory = memory();
-        let root = Location {
-            tier: Tier::Ram,
-            address: 0x1000,
-        };
-        let mut tables = PageTables::<32>::new_in(
-            root,
-            Range {
-                address: 0,
-                bytes: 0x200000000,
-            },
-            Tier::Ram,
-        );
-        let mut hw = Mmu::default();
-        let bytes = 0x120001000;
-        let pending = match tables.map_bar(
-            &mut memory,
-            &mut hw,
-            resource(bytes),
-            &Quiescent::after_work_fence(),
-        ) {
-            Ok(p) => p,
-            Err((e, _)) => panic!("{e:?}"),
-        };
-        let pending = match pending.finish(&mut memory, &mut tables, &mut hw) {
-            Err((Error::Busy, p)) => p,
-            _ => panic!("MMU fence missing"),
-        };
-        assert_eq!(memory.stats(Tier::Vram).allocated_bytes, 0);
-
-        hw.ready = true;
-        let window = finish(pending, &mut memory, &mut tables, &mut hw);
-        assert_eq!(window.vram_bytes(), bytes);
-        assert_eq!(window.gpu(), 0x100);
-        assert_eq!(window.bus(0x100001000), 0x380100801000); // BAR mapping VA is 8 MiB, not VRAM PA identity
+fn owner_vram_over_four_gib_skips_retained_large_and_small_mappings() {
+    let mut memory = memory();
+    let mut tables = tables(8 << 30);
+    let mut hw = Mmu::default();
+    // A retained 64 KiB directory at BAR offset zero, and a large leaf at
+    // 4 MiB. Neither half of either PD0 slot may be replaced.
+    for (slot, value) in [
+        (0x1000, 0x2014),
+        (0x2000, 0x3014),
+        (0x3000, 0x4014),
+        (0x4000, 0x5014),
+        (0x5000, 0x6014),
+        (0x6040, 0x7dca50681),
+        (0x6048, 0x7e6710681),
+        (0x5020, 0x800001),
+    ] {
+        hw.words.insert(slot, value);
     }
+    let retained = hw.words.clone();
+    let vram = Range {
+        address: 0xa00000,
+        bytes: 0x120000000,
+    };
+    let pending = unsafe { tables.prepare_bar(&mut hw, vram) }.unwrap();
+    assert_eq!(hw.words, retained, "preflight writes nothing");
+    let pending = match pending.finish(&mut memory, &mut tables, &mut hw) {
+        Err((Error::Busy, p)) => p,
+        _ => panic!("MMU fence missing"),
+    };
+    hw.ready = true;
+    let window = finish(pending, &mut memory, &mut tables, &mut hw);
+    for (at, word) in retained {
+        assert_eq!(hw.words.get(&at), Some(&word));
+    }
+    assert_eq!(window.vram_bytes(), vram.bytes);
+    assert_eq!(
+        window.bus(0x380000000000, 0xa00000, 4096),
+        Ok(0x380000200000)
+    );
+    assert_eq!(
+        window.bus(0x380000000000, 0xc00000, 4096),
+        Ok(0x380000600000)
+    );
+    assert_eq!(window.bus(0, 0xbff000, 8192), Err(Error::Invalid));
+    assert_eq!(window.bus(0, 0x900000, 4096), Err(Error::Missing));
+    assert_eq!(memory.stats(Tier::Vram).allocated_bytes, 0);
 }
 #[test]
-fn changed_pte_never_yields_a_peer_dma_window() {
-    unsafe {
-        let mut memory = memory();
-        let root = Location {
-            tier: Tier::Ram,
-            address: 0x1000,
-        };
-        let mut tables = PageTables::<32>::new_in(
-            root,
+fn insufficient_bar_capacity_writes_nothing_and_changed_pte_never_finishes() {
+    let mut memory = memory();
+    let mut tables = tables(4 << 20);
+    let mut hw = Mmu::default();
+    assert!(matches!(
+        unsafe {
+            tables.prepare_bar(
+                &mut hw,
+                Range {
+                    address: 0,
+                    bytes: 6 << 20,
+                },
+            )
+        },
+        Err(Error::NoSpace)
+    ));
+    assert!(hw.words.is_empty());
+    let pending = unsafe {
+        tables.prepare_bar(
+            &mut hw,
             Range {
                 address: 0,
-                bytes: 0x200000000,
+                bytes: 4 << 20,
             },
-            Tier::Ram,
-        );
-        let mut hw = Mmu::default();
-        let pending = match tables.map_bar(
-            &mut memory,
-            &mut hw,
-            resource(0x400000),
-            &Quiescent::after_work_fence(),
-        ) {
-            Ok(p) => p,
-            Err((e, _)) => panic!("{e:?}"),
-        };
-        hw.ready = true;
-        hw.tamper = true;
-        assert!(matches!(
-            pending.finish(&mut memory, &mut tables, &mut hw),
-            Err((Error::Uncertain, _))
-        ));
-
+        )
     }
+    .unwrap();
+    let pending = match pending.finish(&mut memory, &mut tables, &mut hw) {
+        Err((Error::Busy, pending)) => pending,
+        _ => panic!("missing map fence"),
+    };
+    hw.ready = true;
+    hw.tamper = true;
+    assert!(matches!(
+        pending.finish(&mut memory, &mut tables, &mut hw),
+        Err((Error::Uncertain, _))
+    ));
 }
 struct Ram;
 impl DmaAddress for Ram {
-    fn bus(&self, location: Location, bytes: u64, _: bool) -> modelos_core::Result<u64> {
-        if location.tier != Tier::Ram || bytes == 0 {
-            return Err(modelos_core::Error::Invalid);
-        }
+    fn bus(&self, location: Location, _: u64, _: bool) -> modelos_core::Result<u64> {
         Ok(0x100000000 + location.address)
     }
 }
@@ -185,58 +189,47 @@ impl Visibility for Port {
 }
 #[test]
 fn peer_mapper_keeps_ram_bus_domain_and_requires_both_gpu_visibility_actions() {
-    unsafe {
-        let mut memory = memory();
-        let mut tables = PageTables::<32>::new_in(
-            Location {
-                tier: Tier::Ram,
-                address: 0x1000,
-            },
+    let mut memory = memory();
+    let mut tables = tables(4 << 20);
+    let mut hw = Mmu {
+        ready: true,
+        ..Mmu::default()
+    };
+    let pending = unsafe {
+        tables.prepare_bar(
+            &mut hw,
             Range {
                 address: 0,
-                bytes: 0x200000000,
+                bytes: 4 << 20,
             },
-            Tier::Ram,
-        );
-        let mut hw = Mmu {
-            ready: true,
-            ..Mmu::default()
-        };
-        let pending = match tables.map_bar(
-            &mut memory,
-            &mut hw,
-            resource(0x400000),
-            &Quiescent::after_work_fence(),
-        ) {
-            Ok(p) => p,
-            Err((e, _)) => panic!("{e:?}"),
-        };
-        let window = finish(pending, &mut memory, &mut tables, &mut hw);
-        let coherence = Rc::new(RefCell::new(Coherence::default()));
-        let mut peer = PeerDma::bind(&window, Ram, Port(coherence.clone()));
-        let vram = Location {
-            tier: Tier::Vram,
-            address: 0x3000,
-        };
-        let ram = Location {
-            tier: Tier::Ram,
-            address: 0x3000,
-        };
-        assert_eq!(peer.bus(ram, 4096, true), Ok(0x100003000));
-        assert_eq!(peer.bus(vram, 4096, true), Ok(0x380000803000));
-        assert_eq!(peer.prepare(vram, 4096, true), Ok(false));
-        assert_eq!(peer.finish(vram, 4096, true), Ok(false));
-        coherence.borrow_mut().ready = true;
-        assert_eq!(peer.prepare(vram, 4096, true), Ok(true));
-        assert_eq!(peer.finish(vram, 4096, true), Ok(true));
-        assert_eq!(
-            (coherence.borrow().before, coherence.borrow().after),
-            (2, 2)
-        );
-        assert_eq!(peer.prepare(ram, 4096, true), Ok(true));
-        assert_eq!(
-            (coherence.borrow().before, coherence.borrow().after),
-            (2, 2)
-        );
+        )
     }
+    .unwrap();
+    let window = finish(pending, &mut memory, &mut tables, &mut hw);
+    let coherence = Rc::new(RefCell::new(Coherence::default()));
+    let mut peer = unsafe { PeerDma::bind(&window, 0x380000000000, Ram, Port(coherence.clone())) };
+    let vram = Location {
+        tier: Tier::Vram,
+        address: 0x3000,
+    };
+    let ram = Location {
+        tier: Tier::Ram,
+        address: 0x3000,
+    };
+    assert_eq!(peer.bus(ram, 4096, true), Ok(0x100003000));
+    assert_eq!(peer.bus(vram, 4096, true), Ok(0x380000003000));
+    assert_eq!(peer.prepare(vram, 4096, true), Ok(false));
+    assert_eq!(peer.finish(vram, 4096, true), Ok(false));
+    coherence.borrow_mut().ready = true;
+    assert_eq!(peer.prepare(vram, 4096, true), Ok(true));
+    assert_eq!(peer.finish(vram, 4096, true), Ok(true));
+    assert_eq!(
+        (coherence.borrow().before, coherence.borrow().after),
+        (2, 2)
+    );
+    assert_eq!(peer.prepare(ram, 4096, true), Ok(true));
+    assert_eq!(
+        (coherence.borrow().before, coherence.borrow().after),
+        (2, 2)
+    );
 }

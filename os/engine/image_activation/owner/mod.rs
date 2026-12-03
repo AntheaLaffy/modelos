@@ -1186,7 +1186,7 @@ impl Owner {
                         self.stages.set(Stage::Coded);
                         let layout = code.as_ref().ok().unwrap().layout();
                         crate::log::note(b"ROLE_NATIVE_CODE modules_fenced count=", &[
-                            (b"", layout.modules as u64), (b" entries=", layout.entries as u64), (b" functions=", layout.functions as u64), (b" staging_bytes=", layout.staging_bytes as u64),
+                            (b"", layout.modules as u64), (b" entries=", layout.entries as u64), (b" functions=", layout.functions as u64), (b" scratch_bytes=", layout.scratch_bytes as u64),
                         ]);
                     }
                     Ok(false) => {}

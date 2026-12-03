@@ -175,7 +175,6 @@ impl CompositionLayout {
                     + model.image().tensors.maps() as usize
                     + model.image().controls().maps() as usize
                     + model.prompt().kernels() as usize + 3
-                    + modelos_core::model::activation::CODE_STAGING_MAPS
                     + modelos_core::model::activation::RESOURCE_MAPPINGS
                     + modelos_core::model::activation::ACCEPTANCE_MAPS
                     + 2 // C7 preparation RAM and descriptor VRAM backings

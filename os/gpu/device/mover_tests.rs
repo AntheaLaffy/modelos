@@ -176,9 +176,9 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         let timing = crate::gpu::program::Timing::after_mapping(
             MappedRange::new(&maps[2], 2048, 32), reports,
         );
-        mover.prepare_gpu(Submission::new(
+        mover.device.prepare(crate::gpu::execution::Submission::new(
             false, MemoryRegion::mapped(&maps[2], 0, 16), signal, 1, &live,
-        ).with_timing(timing));
+        ).with_timing(timing)).unwrap();
         let program = Op::Gpu;
         let ticket = Ticket { step: 8, op: 0 };
         let mut share = crate::gpu::channel::Share { outstanding: 3, views: 2 };
@@ -187,7 +187,6 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         for _ in 0..2 {
             assert_eq!(mover.post(ticket, &program, &[]), Ok(Posted::Busy));
             assert!(!mover.device.prepared().unwrap().requires_compute());
-            assert!(mover.gpu.is_none());
             assert!(mover.poll().unwrap().is_none());
             assert_eq!(mover.device.channel().put(), put);
         }

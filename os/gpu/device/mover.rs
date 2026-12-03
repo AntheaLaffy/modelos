@@ -9,7 +9,7 @@ use crate::{
     gpu::{
         dma,
         channel::Channel,
-        execution::{GpuDevice, Submission},
+        execution::GpuDevice,
         program::CopyOperands,
         page_tables::Mapping,
     },
@@ -31,9 +31,6 @@ pub struct Mover<'a, 'c, D = GpuDevice<'a, 'c>> {
     release: u64,
     /// A Move with no transfers still owes the Step one completion.
     empty: Option<Ticket>,
-    /// A stage's own prepared Program (Code's module upload), installed on
-    /// the channel's device when its `Op::Gpu` node posts.
-    gpu: Option<Submission<'a>>,
 }
 impl<'a, 'c> Mover<'a, 'c> {
     /// Bind a producer-written operand list to an idle independent COPY channel.
@@ -66,7 +63,6 @@ impl<'a, 'c> Mover<'a, 'c> {
             signal,
             release: release.address(),
             empty: None,
-            gpu: None,
         }
     }
     /// Bind the owner's mapped command RAM, whose last word is its release.
@@ -89,10 +85,6 @@ impl<'a, 'c> Mover<'a, 'c> {
             (MappedRange::new(mapping, offset, 4), signal),
         )
     }
-    /// Hold a stage's prepared Program for its `Op::Gpu` node.
-    pub fn prepare_gpu(&mut self, submission: Submission<'a>) {
-        self.gpu = Some(submission);
-    }
     /// The channel's device back, once no Move is in flight.
     pub fn into_device(self) -> core::result::Result<GpuDevice<'a, 'c>, Self> {
         if self.in_flight() { Err(self) } else { Ok(self.device) }
@@ -112,11 +104,6 @@ impl<'a, 'c, D: BorrowMut<GpuDevice<'a, 'c>>> Device for Mover<'a, 'c, D> {
         let plan = match *op {
             Op::Move { plan } => plan,
             Op::Gpu => {
-                // A stage's own Program on the same channel: installed
-                // once, then posted like any Program Op.
-                if let Some(submission) = self.gpu.take() {
-                    self.device.borrow_mut().prepare(submission)?;
-                }
                 return self.device.borrow_mut().post(ticket, op, &[]);
             }
             _ => return Err(Error::Invalid),

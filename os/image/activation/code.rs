@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Bind the actual tensor mappings, relocate the Image's original full modules
-//! with the one loader, then upload through the SAME GpuDevice and whole Step.
+//! with the one loader, then write through the GPU owner's fenced BAR1 window.
 use crate::memory::{CoherentRam, MemoryRegion};
 use super::{region, retirement::Allocation};
 use crate::resources::SlotBatch;
 use super::{body::Body, upload::Upload};
-use crate::memory::state::transfer::MappedRange;
 use crate::{
     gpu::device::{channels::Taken, slots::SlotStep, space::Space},
     gpu::{
@@ -13,7 +12,7 @@ use crate::{
         execution::GpuDevice,
     },
     image::{
-        modules::upload::{Layout, Prepared, UploadStorage, Uploaded},
+        modules::upload::{Layout, Uploaded},
         MappedPart, NativeBinding, NativeDirectory, ProgramPayload,
     },
     memory::{self, Kind, Tier},
@@ -21,12 +20,10 @@ use crate::{
     Error, Result,
 };
 use core::{
-    cell::UnsafeCell,
     mem::{align_of, size_of},
     ptr,
 };
 
-use crate::model::activation::CODE_STAGING_MAPS as STAGING_MAPS;
 
 use super::large;
 /// A VRAM allocation or VA reservation that found no room is Capacity, which
@@ -38,13 +35,12 @@ fn room(error: memory::Error) -> Error {
     }
 }
 
-/// Retains charged model/module metadata, original relocated source, code
+/// Retains charged model/module metadata, temporary relocation scratch, code
 /// Objects, MMU tickets, channel and accepted work. No Drop frees or resets.
 #[must_use = "Keep original code and every accepted reader through actual drainage or reset"]
 pub struct Code<'c> {
     metadata: Option<MemoryRegion<CoherentRam>>,
     source: Option<MemoryRegion<CoherentRam>>,
-    command: Option<MemoryRegion<CoherentRam>>,
     model: Option<&'static dyn Model<'static>>,
     factory: &'static dyn Factory,
     /// The programs this Code uploads, and the native directory when the
@@ -53,7 +49,6 @@ pub struct Code<'c> {
     pub(super) native: Option<(NativeDirectory<'static>, core::alloc::Layout)>,
     slots: *mut Allocation,
     refs: *mut &'static gpu::page_tables::Mapping,
-    prepared: *mut Option<Prepared<'static, 'static, 'static>>,
     uploaded: *mut Option<Uploaded<'static, 'static>>,
     payload: ProgramPayload<'static>,
     /// The model's tensor mappings: a native Image's two parts, or a graph
@@ -68,33 +63,25 @@ pub struct Code<'c> {
     rm_handle: u32,
     compute: Option<crate::gpu::bootstrap::topology::Compute>,
     device: Option<GpuDevice<'static, 'c>>,
-    storage: Option<UploadStorage<'static>>,
     failed: Option<Error>,
     done: bool,
     tensors_step: u64,
-    /// A native Code whose module upload is the last node of the body's
-    /// Step (the loads and the piece copies before it).
-    /// That node, and whether it was appended.
-    node: u16,
+    /// The fresh code bytes have been published through BAR1.
     appended: bool,
     /// The fence the next stage continues after.
     fence: Option<u64>,
 }
-/// The exact three RAM owners allocated before any Code binding or mapping.
+/// Metadata and temporary relocation scratch allocated before Code binding.
 struct RamLayout {
     count: usize,
     slots: usize,
     refs: usize,
-    prepared: usize,
     uploaded: usize,
-    asks: [(u64, u64); 3],
+    asks: [(u64, u64); 2],
 }
 impl RamLayout {
     fn new(layout: Layout, model_layout: core::alloc::Layout) -> Result<Self> {
-        let count = layout
-            .modules
-            .checked_add(STAGING_MAPS)
-            .ok_or(Error::Capacity)?;
+        let count = layout.modules;
         let (_, end) = region(0, 1, model_layout.size(), model_layout.align())?;
         let (_, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
         let (_, end) = region(
@@ -115,12 +102,6 @@ impl RamLayout {
             size_of::<&gpu::page_tables::Mapping>(),
             align_of::<&gpu::page_tables::Mapping>(),
         )?;
-        let (prepared, end) = region(
-            end,
-            1,
-            size_of::<Option<Prepared>>(),
-            align_of::<Option<Prepared>>(),
-        )?;
         let (uploaded, end) = region(
             end,
             1,
@@ -129,24 +110,15 @@ impl RamLayout {
         )?;
         let align = align_of::<Allocation>()
             .max(model_layout.align())
-            .max(align_of::<Prepared>())
             .max(align_of::<Uploaded>());
-        let command = layout
-            .push_words
-            .checked_mul(4)
-            .and_then(|n| n.checked_add(4 + 4095))
-            .map(|n| n & !4095)
-            .ok_or(Error::Capacity)?;
         Ok(Self {
             count,
             slots,
             refs,
-            prepared,
             uploaded,
             asks: [
                 (end as u64, align as u64),
-                (large(layout.staging_bytes as u64)?, 2 << 20),
-                (command as u64, 4096),
+                (layout.scratch_bytes.next_multiple_of(4096) as u64, 4096),
             ],
         })
     }
@@ -154,8 +126,8 @@ impl RamLayout {
 /// Atomic reservation of unposted owners. A refusal returns every earlier
 /// grant; no Code view, Mapping or accepted Code Step has been created.
 fn reserve_ram<T>(
-    held: &mut [Option<T>; 3],
-    asks: [(u64, u64); 3],
+    held: &mut [Option<T>; 2],
+    asks: [(u64, u64); 2],
     mut allocate: impl FnMut(u64, u64) -> memory::Result<T>,
     mut release: impl FnMut(&mut Option<T>) -> Result<()>,
 ) -> Result<bool> {
@@ -200,7 +172,7 @@ impl<'c> Code<'c> {
         Ok((count, layout))
     }
     /// Prepare immutable module owners while tensor DMA is running. The same
-    /// activation Step binds tensors and submits code after their upload fences.
+    /// activation binds tensors and publishes code after their upload fences.
     /// # Safety
     /// Fresh private code/argument extents; no accepted model work or concurrent CPU
     /// writer. Retain Body, tensor owner, Space and this owner through all users.
@@ -222,7 +194,7 @@ impl<'c> Code<'c> {
         let model_layout = native.map_or(core::alloc::Layout::new::<u8>(), |(_, layout)| layout);
         let ram = RamLayout::new(layout, model_layout).map_err(|e| (e, None))?;
         let mut asks = alloc::vec::Vec::new();
-        asks.try_reserve_exact(layout.modules + 3).map_err(|_| (Error::Capacity, None))?;
+        asks.try_reserve_exact(layout.modules + 2).map_err(|_| (Error::Capacity, None))?;
         asks.extend(ram.asks.into_iter().map(|ask| (Tier::Ram, memory::Ask::from(ask))));
         asks.extend(modules.iter().copied().map(|ask| (Tier::Vram, ask)));
         if !admit(&asks) {
@@ -235,14 +207,12 @@ impl<'c> Code<'c> {
         let mut code = Self {
             metadata: None,
             source: None,
-            command: None,
             model: None,
             factory,
             programs,
             native,
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
-            prepared: ptr::null_mut(),
             uploaded: ptr::null_mut(),
             payload,
             operands: &[],
@@ -255,15 +225,13 @@ impl<'c> Code<'c> {
             rm_handle,
             compute,
             device: None,
-            storage: None,
             failed: None,
             done: false,
             tensors_step: 0,
-            node: 0,
             appended: false,
             fence: None,
         };
-        match code.prepare(space, ram, &asks[3..]) {
+        match code.prepare(space, ram, &asks[2..]) {
             Ok(()) => Ok(Some(code)),
             Err(e) => {
                 code.failed = Some(e);
@@ -280,7 +248,6 @@ impl<'c> Code<'c> {
         let mut held = [
             self.metadata.take(),
             self.source.take(),
-            self.command.take(),
         ];
         let admitted = reserve_ram(
             &mut held,
@@ -288,7 +255,7 @@ impl<'c> Code<'c> {
             |bytes, alignment| MemoryRegion::allocate(4, bytes, alignment),
             |owner| super::retirement::buffer(owner),
         );
-        [self.metadata, self.source, self.command] = held;
+        [self.metadata, self.source] = held;
         if !admitted? {
             return Err(Error::Capacity);
         }
@@ -296,16 +263,13 @@ impl<'c> Code<'c> {
         let RamLayout {
             slots,
             refs,
-            prepared,
             uploaded,
             ..
         } = ram;
         let base = self.metadata.as_ref().unwrap().pointer();
         self.slots = base.add(slots).cast();
         self.refs = base.add(refs).cast();
-        self.prepared = base.add(prepared).cast();
         self.uploaded = base.add(uploaded).cast();
-        self.prepared.write(None);
         self.uploaded.write(None);
         for i in 0..count {
             self.slots.add(i).write(Allocation::new());
@@ -313,33 +277,13 @@ impl<'c> Code<'c> {
         let programs = self.programs;
         let mut modules = modules.iter();
         for i in 0..count {
-            if i < self.layout.modules
-                && crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)?
-                    != i
+            if crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)? != i
             {
                 continue;
             }
-            let (id, alignment) = if i < self.layout.modules {
-                let (_, ask) = modules.next().unwrap();
-                let id = space
-                    .allocate(Kind::Program, Tier::Vram, ask.bytes, ask.alignment)
-                    .map_err(room)?;
-                (id, ask.alignment)
-            } else {
-                let ram = if i == self.layout.modules {
-                    self.source.as_ref().unwrap()
-                } else {
-                    self.command.as_ref().unwrap()
-                };
-                (
-                    ram.object(),
-                    if i == self.layout.modules {
-                        2 << 20
-                    } else {
-                        4096
-                    },
-                )
-            };
+            let (_, ask) = modules.next().unwrap();
+            let id = space.allocate(Kind::Program, Tier::Vram, ask.bytes, ask.alignment).map_err(room)?;
+            let alignment = ask.alignment;
             let slot = &mut *self.slots.add(i);
             slot.id = Some(id);
             slot.reservation = Some(space.reserve_object(id, alignment).map_err(room)?);
@@ -369,7 +313,7 @@ impl<'c> Code<'c> {
         self.done && self.model.is_none()
     }
     /// Bytes of the charged module objects kept in VRAM; shared module slots
-    /// are empty and counted once. Staging/control RAM is not included here.
+    /// are empty and counted once.
     pub(crate) unsafe fn resident_module_bytes(&self) -> Result<u64> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
@@ -415,7 +359,7 @@ impl<'c> Code<'c> {
         }
         self.model.ok_or(Error::State)
     }
-    /// Only the original Prepared::finish can issue this upload capability.
+    /// Only the owner's completed BAR1 writes issue this upload capability.
     pub fn uploaded(&self) -> Result<&'static Uploaded<'static, 'static>> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
@@ -438,7 +382,7 @@ impl<'c> Code<'c> {
         if !self.done { return Err(Error::State); }
         self.fence.ok_or(Error::State)
     }
-    /// Exact retained code/staging/control mappings after the original upload.
+    /// Exact retained code mappings after the original upload.
     pub fn mappings(&self) -> Result<&'static [&'static gpu::page_tables::Mapping]> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
@@ -446,7 +390,7 @@ impl<'c> Code<'c> {
         unsafe {
             Ok(core::slice::from_raw_parts(
                 self.refs,
-                self.layout.modules + STAGING_MAPS,
+                self.layout.modules,
             ))
         }
     }
@@ -509,25 +453,20 @@ impl<'c> Code<'c> {
         }
         self.done = false;
         self.model = None;
-        // End uploaded/prepared views before moving any original Mapping.
+        // End uploaded views before moving any original Mapping.
         if !self.uploaded.is_null() {
             self.uploaded.write(None);
         }
-        if !self.prepared.is_null() {
-            self.prepared.write(None);
-        }
-        self.storage = None;
         // prepare may have allocated later slots before the first poll:
         // a failed Code retires its unposted reservations too.
         if self.failed.is_some() && !self.slots.is_null() && !self.appended {
-            self.mapped = self.layout.modules + STAGING_MAPS;
+            self.mapped = self.layout.modules;
         }
         if !self.map.unmap(SlotBatch::new(self.slots, 0, self.mapped), space)? {
             return Ok(false);
         }
         self.mapped = 0;
         super::retirement::buffer(&mut self.source)?;
-        super::retirement::buffer(&mut self.command)?;
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
     }
@@ -618,93 +557,37 @@ impl<'c> Code<'c> {
     ) -> Result<bool> {
         // A shared module's slot holds nothing: it maps through its first
         // program's slot.
-        let count = self.layout.modules + STAGING_MAPS;
+        let count = self.layout.modules;
         if self.mapped != count {
             if !self.map.map(SlotBatch::new(self.slots, 0, count), space)? {
                 return Ok(false);
             }
             self.mapped = count;
         }
-        if !self.appended {
-            if (&*self.prepared).is_none() {
-                self.prepare_step()?;
-            }
-            if tensors.completed_step().is_err() { return Ok(false); }
-            self.bind_model(body, tensors)?;
-            let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();
-            body.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(prepared.submission());
-            let device = body.gpu_device();
-            self.node = body.step.as_mut().ok_or(Error::State)?.append(prepared.node(device))?;
-            self.appended = true;
-        }
-        body.step_pass()?;
-        if !body.gpu_node_done(self.node) {
-            return Ok(false);
-        }
-        let prepared = (&mut *self.prepared).take().ok_or(Error::State)?;
-        let (uploaded, storage) = prepared.finish();
-        self.uploaded.write(Some(uploaded));
-        self.storage = Some(storage);
-        // The copy engine stays in the body's Step: Resources' initial
-        // copy follows this node there.
-        self.fence = Some(self.id);
-        self.done = true;
-        return Ok(true);
-    }
-    unsafe fn prepare_step(&mut self) -> Result<()> {
-        let count = self.layout.modules + STAGING_MAPS;
+        if !space.bar_ready().map_err(|_| Error::Engine)? { return Ok(false); }
+        if tensors.completed_step().is_err() { return Ok(false); }
+        self.bind_model(body, tensors)?;
         let programs = self.programs;
         for i in 0..count {
-            let first = if i < self.layout.modules {
-                crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)?
-            } else {
-                i
-            };
-            let m: &'static gpu::page_tables::Mapping = (*self.slots.add(first))
-                .mapped
-                .as_ref()
-                .ok_or(Error::State)?
-                .mapping();
-            self.refs.add(i).write(m);
+            let first = crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)?;
+            let mapping = (*self.slots.add(first)).mapped.as_ref().ok_or(Error::State)?.mapping();
+            self.refs.add(i).write(mapping);
         }
-        let maps: &'static [&'static gpu::page_tables::Mapping] =
-            core::slice::from_raw_parts(self.refs, count);
-        let code = core::slice::from_raw_parts(self.refs, self.layout.modules);
-        let source = self.source.as_ref().unwrap();
-        let command = self.command.as_ref().unwrap();
-        let signal_offset = command.physical().bytes - 4;
-        let signal = &*command
-            .pointer()
-            .add(signal_offset as usize)
-            .cast::<UnsafeCell<u32>>();
-        ptr::write_volatile(signal.get(), 0);
-        let storage = UploadStorage {
-            source: MappedRange::new(
-                maps[self.layout.modules],
-                0,
-                self.layout.staging_bytes as u64,
-            ),
-            source_bytes: core::slice::from_raw_parts_mut(
-                source.pointer(),
-                self.layout.staging_bytes,
-            ),
-            push: MappedRange::new(
-                maps[self.layout.modules + 1],
-                0,
-                self.layout.push_words as u64 * 4,
-            ),
-            push_words: core::slice::from_raw_parts_mut(
-                command.pointer().cast::<u32>(),
-                self.layout.push_words,
-            ),
-            signal: MappedRange::new(maps[self.layout.modules + 1], signal_offset, 4),
-            signal_cpu: signal,
-            value: 1,
-        };
-        let prepared = Prepared::new(self.programs, self.payload, code, self.layout, storage, maps)
-            .map_err(|_| Error::Invalid)?;
-        self.prepared.write(Some(prepared));
-        Ok(())
+        let code = core::slice::from_raw_parts(self.refs, count);
+        let scratch = self.source.as_ref().unwrap();
+        let scratch = core::slice::from_raw_parts_mut(scratch.pointer(), self.layout.scratch_bytes);
+        let uploaded = Uploaded::load(self.programs, self.payload, code, self.layout, scratch, |mapping, bytes| {
+            space.write_code(mapping, bytes);
+            Ok(())
+        }).map_err(|_| Error::Invalid)?;
+        self.uploaded.write(Some(uploaded));
+        // The CPU BAR writes have drained; the existing tensor Step/channel
+        // continues to Resources, which still owns its initialization Move.
+        super::retirement::buffer(&mut self.source)?;
+        self.appended = true;
+        self.fence = Some(self.id);
+        self.done = true;
+        Ok(true)
     }
 }
 

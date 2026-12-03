@@ -73,14 +73,12 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
         let mut code = Code {
             metadata: None,
             source: None,
-            command: None,
             model: None,
             factory: &FACTORY,
             programs: crate::image::Programs { list: &[], key: 0 },
             native: Some((directory, core::alloc::Layout::new::<u8>())),
             slots: &mut allocation,
             refs: ptr::null_mut(),
-            prepared: ptr::null_mut(),
             uploaded: ptr::null_mut(),
             payload: ProgramPayload::new(
                 crate::image::FileRange {
@@ -100,11 +98,9 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             rm_handle: 5,
             compute: None,
             device: None,
-            storage: None,
             failed: None,
             done: false,
             tensors_step: 0,
-            node: 0,
             appended: false,
             fence: Some(7),
         };

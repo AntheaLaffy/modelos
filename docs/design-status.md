@@ -90,7 +90,7 @@ new measurements.
 | Direct channels, GPFIFO, semaphores | `os/gpu/channel.rs`, execution/device ports and Step tickets are in all successful model runs. | Current sealed Steps still need per-shape device submission counts; the historical staged counts are recorded below. A window's spin waits (Strata's `wait_flag_ge_kernel` on the Live `flag`, `flag_a`, `flag_b`) are device semaphore acquires (`Sequence::wait_external`) imported by `runtime/captured.rs::Model::record_captured` through `Sequence::import_captured`, using the captured launch declarations; the unused `gpu/waits.rs` cut-list patcher is deleted. Gaps: a window with a host rendezvous keeps its waits, and a prefill publication's own waits are still the captured ones. Device check requested in `test-requests.md`. |
 | Multiple copy engines | `gpu/device/channels.rs::take_copy`, activation `owner/copies.rs`, prefix movement and Flash copy pool retain original COPY4/COPY5 contexts; `Pass::free_copy` now feeds `copy_table.preferred`. | A CPU worker holds a lent COPY context for its Step (`gpu::copy::Lease`: Qwen's MTP worker, Flash's prompt worker for its PCIe share) and posts beside compute; the Device's separate prepared-COPY slot and its `ROLE_COPY_OVERLAP` receipt are gone. Earlier receipts showed submission overlap only, not whole-round fill/compute overlap. |
 | Runlist priority and CTA preemption | `policy/schedule.rs`, `owner_loop::schedule_plan`, bootstrap execution/preemption and acknowledged schedules are connected. Cargo ablations select their recorded tables. | RQ3 default/off receipts below do not establish two concurrent business contenders; no hardware scheduling gain can be attributed from those points. |
-| Large pages, BAR and polled NVMe | Large-page leaves, PCI BAR CPU mappings and System NVMe are connected; the production peer Window/PeerDma has host coverage only. Disposable device probe `4108898a6` read a temporary 2 MiB BAR1 alias successfully: `/workspaces/modelos/jobs/bench-short-requests-modelos-1796268163541735493`. | PCI-sized BAR1 is 32 GiB; the retained bootstrap declares 32 GiB physical VRAM. GSP VAS/FB allocation succeeded, but RPC 14 returned `0x2a`; the current linear full-VRAM layout conflicts with two retained 64 KiB translations. Full-window preflight job `/workspaces/modelos/jobs/bench-short-requests-modelos-1796268559175324789` wrote no PTEs. Complete retained-mapping layout, NVMe-domain peer route and GPU cache visibility remain open; both boot logs record BAR DMA mapping `-22`. Raw logs and conditions: `results/bar1-device-probe-20261203.json`; details below. |
+| Large pages, BAR and polled NVMe | Large-page leaves, PCI BAR CPU mappings and System NVMe are connected. Space now maps owner VRAM into free BAR1 intervals and code activation uses CPU stores instead of retained RAM DMA staging; the peer path still has host coverage only. Disposable device probe `4108898a6` read a temporary 2 MiB BAR1 alias successfully: `/workspaces/modelos/jobs/bench-short-requests-modelos-1796268163541735493`. | PCI-sized BAR1 is 32 GiB; the retained bootstrap declares 32 GiB physical VRAM. GSP VAS/FB allocation succeeded, but RPC 14 returned `0x2a`; the former linear full-VRAM layout conflicts with two retained 64 KiB translations. Full-window preflight job `/workspaces/modelos/jobs/bench-short-requests-modelos-1796268559175324789` wrote no PTEs. The new segmented layout and first GPU execution require the next unified device check; NVMe-domain peer routing and GPU cache visibility remain open; both boot logs record BAR DMA mapping `-22`. Raw logs and conditions: `results/bar1-device-probe-20261203.json`; details below. |
 | Replayable GPU faults | `gpu/device/events.rs` drains the ring; `image/activation/resources.rs` lays out an optional declared tail; owner/lifecycle route and replay it on every run (the `demand-faults` feature is gone). | Hybrid recurrent-prefix layouts fall back to fully backed state (`Layout::within`); the existence of a tail test is not full-context hybrid first-touch qualification. |
 | Access counters / KV heat | GPU event drain feeds `memory/access.rs` and `policy/kv.rs`; cold-idle park selection reads the heat table. | Heat currently ranks whole idle Instances rather than producing a per-KV-block tier migration table. No selected receipt here establishes a real nonzero notification-to-useful-eviction benefit. Do not label that absence “the ring is unwired”; item 7 needs a bounded batch checkpoint if still material. |
 | CPU workers and waits | Implementation: bounded `UMONITOR`/`UMWAIT`, with a pause fallback when WAITPKG is absent. Production: `dispatch::poll` visits all shared AP registrations, then waits on a descriptor state word only when all rings are idle; unassigned APs wait on the cache/TLB request word. Shared AP registrations were fixed in `75186fe94`. | Host tests cover descriptor dispatch, idle/pending decisions, shared rings, stop acknowledgement and the wait's monitor/recheck race. Device coverage for this address-wait wiring is requested for 0.6B short requests and 27B; no hardware benefit is recorded yet. The prior count-4 bindings crossed the second-Instance State refusal, without proving all long-request deadlines. |
@@ -264,26 +264,45 @@ exit=2
 
 </details>
 
-The runtime gaps are separate from that platform refusal.
-`gpu/page_tables/bar.rs::Resource::inherit` requires the actual BAR1 PDB,
-exclusive ownership and a qualified NVMe-domain bus address/route; PCI CPU
-BAR mappings in `gpu/device.rs::Claim` do not supply those. There is no
-production `Resource::inherit` or `PageTables::map_bar` caller.
-`disk/nvme_device.rs::Startup::poll` still creates
-`NvmeBlockQueue<Bar, Ram>`; `disk/peer.rs::Visibility` has no production
-implementation. A supported platform must hand off that BAR1 resource,
-finish the existing `map_bar` MMU/readback fence, and bind `PeerDma` with
-owner-channel cache visibility before/after the NVMe read. The existing
-`DiskDevice`/`ExtentQueue` Move carries a VRAM destination and must retain
-it until both CQ and visibility completion; `tests/disk_peer.rs` covers that
-lifetime, while `tests/gpu_bar.rs` covers the Window/mapper with hardware
-substitutes. Neither supplies the missing platform handoff or a real cache
-fence. Direct NVMe-to-VRAM runtime wiring remains unimplemented; changing
-only the queue type cannot satisfy these prerequisites. Revisit it when a
-platform supplies the qualified resource and route, and exercise that same
-Move on device before reporting direct peer DMA.
+**Platform prerequisite, retained separately from the GPU CPU window.**
+The g485 inventory in `d64cc1af3` found its only physical NVMe controller
+backing the host root volume. The lab inventory in `5a0d8c3d4` found both
+visible controllers occupied by the runtime and host filesystems (table and
+raw command output above). Neither inventory supplies an unused NVMe for
+passthrough. Together with the file-backed guest NVMe and BAR DMA-map `-22`
+in `e3c92f1e7`, this records NVMe peer DMA as a missing platform facility.
+The NVMe, `PeerDma` and GPU visibility mechanisms remain; no controller is
+unbound and the RAM NVMe queue in `disk/nvme_device.rs::Startup::poll` remains
+appropriate for this platform. Revisit peer wiring when a platform supplies
+an available controller, qualified device-domain BAR route and GPU visibility
+fence. The CPU BAR resource address is never substituted for that route.
 
-The GPU-side gap also exists independently of the absent NVMe route.
+**Segmented CPU BAR1 wiring, 2026-12-03.**
+`gpu/device/space.rs::Space::prepare` observes the actual BAR1 bind and instance
+PDB through the existing retained MMU owner. `page_tables::prepare_bar` walks
+that separate VER3 root, excludes every inherited occupied 2 MiB slot (including
+small-leaf directories), and lays out only the acknowledged owner VRAM extent
+across the remaining intervals. It preflights capacity before PTE writes;
+`bar_ready` maps with the same PageTables implementation and retains partial
+work, table Objects, MMU fences and the uncached CPU aperture through reset.
+All new PTEs must read back before the window is used.
+
+`image/modules/upload.rs::Uploaded::load` relocates each distinct module in
+one temporary CPU scratch, then `Space::write_code` writes fresh code Objects
+through those BAR segments and drains posted stores before first GPU use.
+Both Image formats use that path. The previous permanent RAM DMA source,
+command buffer, two source/control mappings and module-upload Op are removed;
+relocation scratch retires immediately after publication. Host coverage checks
+reserved small/large mappings, nonlinear offsets, capacity refusal, MMU/PTE
+readback, cross-segment stores, module relocation and peer visibility separation.
+The next unified device batch must qualify this complete owner mapping and
+first module execution. The earlier 2 MiB sample remains the only device
+observation for this mapping mechanism; no hardware benefit is claimed here.
+
+The following source investigation and probe records describe the earlier
+exclusive/full-window approach and its measured conditions.
+
+The earlier exclusive-takeover gap was independent of the absent NVMe route.
 `gpu/bootstrap/domain.rs::Domain` imports nine private-VAS words;
 `gpu/device/space.rs::Space::prepare` takes that root and the original MMU,
 not a BAR1 owner. The retained NVIDIA source's
@@ -386,10 +405,11 @@ Both boot logs record `vfio_container_dma_map(... BAR1 ...) = -22` and
 `PCI peer-to-peer transactions on BARs are not supported`; the NVMe remains
 file-backed. These runs supply no qualified physical NVMe-domain peer route
 or GPU-consumer cache-visibility fence. Full production wiring remains open:
-`bar.rs::Resource`/`Window` assumes a linear physical offset, and
-`nvme_device.rs::Startup::poll` still constructs the RAM DMA queue. No probe
-source, replacement mapper, unused production interface or hardware mechanism
-deletion is published. Complete conditions, per-step returns and losslessly
+the earlier `bar.rs::Resource`/`Window` assumed a linear physical offset, and
+`nvme_device.rs::Startup::poll` constructed the RAM DMA queue. The segmented
+CPU wiring above replaces that mapper; NVMe remains RAM-backed on this platform.
+That probe commit published no probe source or replacement mapper and deleted
+no hardware mechanism. Complete conditions, per-step returns and losslessly
 compressed original serial logs are in `results/bar1-device-probe-20261203.json`.
 
 ## 2. Execution structure and avoidable complexity

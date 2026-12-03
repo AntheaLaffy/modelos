@@ -18,8 +18,6 @@ use crate::{
 };
 use core::{alloc::Layout, cell::UnsafeCell};
 
-/// Original source-staging and command aliases beside admitted modules.
-pub const CODE_STAGING_MAPS: usize = 2;
 /// Original private state/local/input aliases beside code and tensor views.
 pub const RESOURCE_MAPS: usize = 8;
 /// The most Mappings `Resources::mappings` lists after code and tensor

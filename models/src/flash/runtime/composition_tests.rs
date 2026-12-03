@@ -111,7 +111,6 @@ fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplic
             + model.image().program_aliases() as usize
             + model.image().tensors.maps() as usize
             + model.image().controls().maps() as usize
-            + modelos_core::model::activation::CODE_STAGING_MAPS
             + modelos_core::model::activation::RESOURCE_MAPPINGS
             + modelos_core::model::activation::ACCEPTANCE_MAPS
             + 2; // C7 preparation backings

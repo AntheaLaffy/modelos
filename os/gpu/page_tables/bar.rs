@@ -1,112 +1,136 @@
 // SPDX-License-Identifier: MIT
-//! Full-VRAM BAR aperture using the same VER3 PageTables implementation.
-//! No payload Object reserves all VRAM: device aperture PTEs are permanent
-//! driver metadata, while each actual DMA retains its existing ObjectMove.
+//! Owner VRAM in free BAR1 intervals; inherited translations stay untouched.
 use super::*;
-/// Actual GPU BAR1 resource, BAR1 PDB and peer route in the selected NVMe DMA
-/// domain. CPU resource PA and a peer DMA bus address are not interchangeable.
-/// This owner is not Copy and remains retained through device reset/drain.
-pub struct Resource {
-    gpu: u32,
-    nvme: u32,
-    bus: u64,
-    bytes: u64,
-    vram: u64,
-    offset: u64,
-    root: Location,
+use alloc::vec::Vec;
+
+struct Segment {
+    physical: u64,
+    bar: Range,
 }
-impl Resource {
-    /// # Safety
-    /// Exclusive actual BAR1/PDB ownership, GPU device generation retained,
-    /// peer path/IOMMU/ACS routing qualified for this exact NVMe PCI function.
-    /// `bus` is the NVMe-domain BAR DMA base, not a CPU pointer or guessed GPU
-    /// PA. All old BAR users are stopped; the supplied PDB is the real BAR1 PDB
-    /// in the same verified Blackwell VER3 57-bit walk format as PageTables.
-    pub unsafe fn inherit(
-        gpu: u32,
-        nvme: u32,
-        bus: u64,
-        bytes: u64,
-        vram: u64,
-        offset: u64,
-        root: Location,
-    ) -> Self {
-        Self {
-            gpu,
-            nvme,
-            bus,
-            bytes,
-            vram,
-            offset,
-            root,
-        }
-    }
-}
-#[must_use = "Retain the BAR resource and PTEs through their MMU/readback fence"]
-pub struct PendingWindow<F> {
-    resource: Resource,
-    fence: Option<F>,
-    granule: u64,
-    checked: u64,
-}
-/// Every PTE for this full VRAM range has been read back after its MMU fence.
-/// Keeping it live does not imply that the NVMe path or GPU caches are coherent.
+/// BAR translations and their backing tables stay with the GPU until reset.
+/// This says nothing about PCI peer routing or GPU consumer cache visibility.
 pub struct Window {
-    resource: Resource,
+    vram: Range,
+    segments: Vec<Segment>,
 }
 impl Window {
-    pub fn gpu(&self) -> u32 {
-        self.resource.gpu
-    }
-    pub fn nvme(&self) -> u32 {
-        self.resource.nvme
-    }
     pub fn vram_bytes(&self) -> u64 {
-        self.resource.vram
+        self.vram.bytes
     }
-    pub fn bus(&self, physical: u64) -> u64 {
-        self.resource.bus + self.resource.offset + physical
+    /// A peer transfer must fit one contiguous BAR interval. Page-sized PRPs
+    /// cannot straddle these 2 MiB boundaries. `base` is the qualified bus base
+    /// in that device's DMA domain, independently of the CPU BAR address.
+    pub fn bus(&self, base: u64, physical: u64, bytes: u64) -> Result<u64, Error> {
+        let segment = self
+            .segments
+            .iter()
+            .find(|s| physical >= s.physical && physical - s.physical < s.bar.bytes)
+            .ok_or(Error::Missing)?;
+        let offset = physical - segment.physical;
+        if bytes > segment.bar.bytes - offset {
+            return Err(Error::Invalid);
+        }
+        Ok(base + segment.bar.address + offset)
+    }
+    /// CPU stores into fresh code Objects before their first GPU use. The
+    /// owner retains the UC mapping and serializes this access through Space.
+    pub(crate) unsafe fn write(&self, cpu: *mut u8, mut physical: u64, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            let segment = self
+                .segments
+                .iter()
+                .find(|s| physical >= s.physical && physical - s.physical < s.bar.bytes)
+                .unwrap();
+            let offset = physical - segment.physical;
+            let n = bytes.len().min((segment.bar.bytes - offset) as usize);
+            let target = cpu.add((segment.bar.address + offset) as usize);
+            let words = n / 4;
+            for (i, word) in bytes[..words * 4].chunks_exact(4).enumerate() {
+                core::ptr::write_volatile(
+                    target.add(i * 4).cast::<u32>(),
+                    u32::from_le_bytes(word.try_into().unwrap()),
+                );
+            }
+            for i in words * 4..n {
+                core::ptr::write_volatile(target.add(i), bytes[i]);
+            }
+            core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+            // Drain posted PCI writes before a GPU can fetch the code.
+            core::ptr::read_volatile(target.add(n - 1));
+            physical += n as u64;
+            bytes = &bytes[n..];
+        }
     }
 }
+#[must_use = "Keep partial BAR mappings and table owners through reset"]
+pub struct PendingWindow<F> {
+    window: Window,
+    next: usize,
+    mapped: bool,
+    fence: Option<F>,
+    checked: u64,
+}
 impl<const T: usize> PageTables<T> {
-    /// Use only on the inherited BAR1 PDB, with no peer user active. The same
-    /// map_backing owns table preparation, rollback and uncertain writes.
-    pub fn map_bar<const O: usize, const R: usize, H: Hardware>(
-        &mut self,
-        memory: &mut ObjectMemory<O, R>,
+    /// Discover free whole 2 MiB slots from the actual BAR1 PDB. Even an empty
+    /// inherited small-leaf directory stays reserved. Preflight the complete
+    /// owner extent before writing any PTE; no heap growth in Memory borrows.
+    /// # Safety
+    /// This is the actual retained BAR1 VER3 root, not the compute root. The
+    /// GPU owner serializes BAR allocation and retains the producer's mappings;
+    /// no independent allocator may claim these free intervals before reset.
+    pub unsafe fn prepare_bar<H: Hardware>(
+        &self,
         hw: &mut H,
-        resource: Resource,
-        _quiescent: &Quiescent,
-    ) -> Result<PendingWindow<H::Fence>, (Error, Resource)> {
-        let granule = if resource.offset & (LARGE - 1) == 0 {
-            LARGE
-        } else {
-            PAGE
-        };
-        match self.map_backing(
-            memory,
-            hw,
-            Location {
-                tier: Tier::Vram,
-                address: 0,
-            },
-            resource.vram,
-            resource.offset,
-            granule,
-        ) {
-            Ok(fence) => Ok(PendingWindow {
-                resource,
-                fence,
-                granule,
-                checked: 0,
-            }),
-            Err(error) => Err((error, resource)),
+        vram: Range,
+    ) -> Result<PendingWindow<H::Fence>, Error> {
+        let vram_end = vram.end()?;
+        let bar_end = self.managed.end()?;
+        if (vram.address | vram.bytes | self.managed.address | self.managed.bytes) & (LARGE - 1)
+            != 0
+        {
+            return Err(Error::Invalid);
         }
+        let mut occupied = Vec::new();
+        self.inherited_ranges(hw, &[], |range| {
+            occupied.push(range);
+            Ok(())
+        })?;
+        let mut segments = Vec::new();
+        let mut va = self.managed.address;
+        let mut physical = vram.address;
+        for reserved in occupied.iter().copied().chain(core::iter::once(Range {
+            address: bar_end,
+            bytes: 0,
+        })) {
+            let end = reserved.address;
+            let bytes = (end - va).min(vram_end - physical);
+            if bytes != 0 {
+                segments.push(Segment {
+                    physical,
+                    bar: Range { address: va, bytes },
+                });
+                physical += bytes;
+            }
+            if physical == vram_end {
+                break;
+            }
+            va = end + reserved.bytes;
+        }
+        if physical != vram_end {
+            return Err(Error::NoSpace);
+        }
+        Ok(PendingWindow {
+            window: Window { vram, segments },
+            next: 0,
+            mapped: false,
+            fence: None,
+            checked: 0,
+        })
     }
 }
 impl<F> PendingWindow<F> {
-    /// Bounded polling: one MMU check and at most one 512-word leaf readback.
-    /// No NVMe DMA address escapes until ALL admitted VRAM PTEs match.
+    /// One interval's mapping, MMU completion or bounded PTE readback per pass.
+    /// Only complete readback exposes the CPU/peer address translation.
     pub fn finish<const O: usize, const R: usize, const T: usize, H: Hardware<Fence = F>>(
         mut self,
         memory: &mut ObjectMemory<O, R>,
@@ -114,49 +138,99 @@ impl<F> PendingWindow<F> {
         hw: &mut H,
     ) -> Result<Window, (Error, Self)> {
         let result = (|| {
+            let segment = &self.window.segments[self.next];
+            if !self.mapped {
+                self.fence = tables.map_backing(
+                    memory,
+                    hw,
+                    at(Tier::Vram, segment.physical),
+                    segment.bar.bytes,
+                    segment.bar.address,
+                    LARGE,
+                )?;
+                self.mapped = true;
+                return Err(Error::Busy);
+            }
             if self.fence.is_none() {
-                self.fence = Some(hw.invalidate(self.resource.root)?);
+                self.fence = Some(hw.invalidate(tables.root)?);
             }
             if !hw.completed(self.fence.as_ref().unwrap())? {
                 return Err(Error::Busy);
             }
-            if self.checked < self.resource.vram {
-                let body = if self.granule == LARGE {
-                    self.resource.vram & !(LARGE - 1)
-                } else {
-                    0
-                };
-                let (leaf, end) = if self.checked < body {
-                    (LARGE, body)
-                } else {
-                    (PAGE, self.resource.vram)
-                };
-                let va = self.resource.offset + self.checked;
-                let count = leaf_count(va, end - self.checked, leaf);
-                let stride = leaf_stride(leaf);
-                let slot = tables
-                    .slot(memory, hw, va, None, leaf)?
-                    .ok_or(Error::Uncertain)?;
-                let mut words = [0u64; 512];
-                hw.read_entries(slot, &mut words[..count * stride])?;
-                for i in 0..count {
-                    let expected = pte(at(Tier::Vram, self.checked + i as u64 * leaf));
-                    if words[i * stride] != expected || stride == 2 && words[i * stride + 1] != 0 {
-                        return Err(Error::Uncertain);
-                    }
-                }
-                self.checked += count as u64 * leaf;
-                if self.checked < self.resource.vram {
-                    return Err(Error::Busy);
+            let va = segment.bar.address + self.checked;
+            let count = leaf_count(va, segment.bar.bytes - self.checked, LARGE);
+            let slot = tables
+                .slot(memory, hw, va, None, LARGE)?
+                .ok_or(Error::Uncertain)?;
+            let mut words = [0; 512];
+            hw.read_entries(slot, &mut words[..count * 2])?;
+            for i in 0..count {
+                if words[i * 2]
+                    != pte(at(
+                        Tier::Vram,
+                        segment.physical + self.checked + i as u64 * LARGE,
+                    ))
+                    || words[i * 2 + 1] != 0
+                {
+                    return Err(Error::Uncertain);
                 }
             }
-            Ok(())
+            self.checked += count as u64 * LARGE;
+            if self.checked == segment.bar.bytes {
+                self.next += 1;
+                self.checked = 0;
+                self.mapped = false;
+                self.fence = None;
+            }
+            if self.next == self.window.segments.len() {
+                Ok(())
+            } else {
+                Err(Error::Busy)
+            }
         })();
         match result {
-            Ok(()) => Ok(Window {
-                resource: self.resource,
-            }),
+            Ok(()) => Ok(self.window),
             Err(error) => Err((error, self)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn code_stores_cross_segments_without_touching_retained_bar_bytes() {
+        let mut cpu = alloc::vec![0x55u8; 8 << 20];
+        let window = Window {
+            vram: Range {
+                address: 2 << 20,
+                bytes: 4 << 20,
+            },
+            segments: alloc::vec![
+                Segment {
+                    physical: 2 << 20,
+                    bar: Range {
+                        address: 2 << 20,
+                        bytes: 2 << 20
+                    }
+                },
+                Segment {
+                    physical: 4 << 20,
+                    bar: Range {
+                        address: 6 << 20,
+                        bytes: 2 << 20
+                    }
+                },
+            ],
+        };
+        unsafe {
+            window.write(cpu.as_mut_ptr(), (4 << 20) - 4, &[1, 2, 3, 4, 5, 6, 7]);
+        }
+        assert_eq!(&cpu[(4 << 20) - 4..4 << 20], &[1, 2, 3, 4]);
+        assert_eq!(&cpu[6 << 20..(6 << 20) + 3], &[5, 6, 7]);
+        assert!(cpu[..2 << 20]
+            .iter()
+            .chain(&cpu[4 << 20..6 << 20])
+            .all(|&b| b == 0x55));
     }
 }
