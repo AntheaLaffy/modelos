@@ -11,7 +11,7 @@ use crate::resources::{
     execution::{Error, Result},
     Completion, Device, Op, Posted, Ticket, Work,
 };
-use crate::memory::MemoryRegion;
+use crate::memory::state::transfer::MappedRange;
 use core::cell::UnsafeCell;
 
 /// A completely prepared Program and its retained operand mappings.
@@ -19,7 +19,7 @@ use core::cell::UnsafeCell;
 /// mappings, not nominal VA ranges or cached layout constants, stay borrowed.
 pub struct Submission<'a> {
     timing: Option<Timing<'a>>,
-    push: MemoryRegion<&'a Mapping>,
+    push: MappedRange<'a>,
     release: &'a UnsafeCell<u32>,
     value: u32,
     _mappings: &'a [&'a Mapping],
@@ -41,7 +41,7 @@ impl<'a> Submission<'a> {
     /// encodable commands and disjoint output/flag ranges.
     /// A timeout is not a release fence.
     pub unsafe fn new(
-        push: MemoryRegion<&'a Mapping>,
+        push: MappedRange<'a>,
         release: &'a UnsafeCell<u32>,
         value: u32,
         mappings: &'a [&'a Mapping],

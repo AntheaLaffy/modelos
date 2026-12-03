@@ -188,7 +188,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let mappings = [&arena_map];
     let submission = unsafe {
         Submission::new(
-            modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4),
+            modelos_core::memory::state::transfer::MappedRange::new(&arena_map, 12288, (packet.len() as u64) * 4),
             release,
             17,
             &mappings,
@@ -238,7 +238,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         .prepare(
             unsafe {
                 Submission::new(
-                    modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4),
+                    modelos_core::memory::state::transfer::MappedRange::new(&arena_map, 12288, (clear.len() as u64) * 4),
                     release,
                     23,
                     &mappings,
@@ -297,7 +297,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let mut model = GpuDevice::new(compute);
     let publish = || unsafe {
         Submission::new(
-            modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4),
+            modelos_core::memory::state::transfer::MappedRange::new(&arena_map, 12288, (clear.len() as u64) * 4),
             release,
             23,
             &mappings,

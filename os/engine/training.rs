@@ -5,7 +5,7 @@
 //! backing between updates; gradient contents have only update lifetime.
 use crate::gpu::{execution::GpuDevice, page_tables::Mapping};
 use core::cell::UnsafeCell;
-use crate::memory::{Lease, MemoryRegion, ObjectId, ObjectMemory};
+use crate::memory::{state::transfer::MappedRange, Lease, ObjectId, ObjectMemory};
 use crate::model::program::{BoundProgram, CompletedStep, ProgramStep, SlotLease};
 use crate::step::{Node, Op, Status, Step};
 use crate::Result;
@@ -28,11 +28,11 @@ impl Parameter {
 pub struct Job<'a, const P: usize> {
     parameters: [Parameter; P],
     leases: [[Option<Lease>; 4]; P],
-    programs: core::array::IntoIter<(MemoryRegion<&'a Mapping>, &'a UnsafeCell<u32>, u32), 3>,
+    programs: core::array::IntoIter<(MappedRange<'a>, &'a UnsafeCell<u32>, u32), 3>,
 }
 impl<'a, const P: usize> Job<'a, P> {
     pub fn begin<const O: usize, const R: usize>(
-        parameters: [Parameter; P], programs: [(MemoryRegion<&'a Mapping>, &'a UnsafeCell<u32>, u32); 3],
+        parameters: [Parameter; P], programs: [(MappedRange<'a>, &'a UnsafeCell<u32>, u32); 3],
         memory: &mut ObjectMemory<O, R>,
     ) -> Result<Self> {
         let mut job = Self { parameters,
@@ -117,7 +117,7 @@ pub(crate) unsafe fn submit(instance: u64, body: &[u8]) -> crate::Result<()> {
     let range = |address: u64, bytes: u64| -> crate::Result<_> {
         mappings.iter().copied().find(|m| address >= m.virtual_address()
             && address.checked_add(bytes).is_some_and(|end| end <= m.virtual_address() + m.bytes()))
-            .map(|m| crate::memory::MemoryRegion::mapped(m, address - m.virtual_address(), bytes))
+            .map(|m| MappedRange::new(m, address - m.virtual_address(), bytes))
             .ok_or(E::Invalid)
     };
     let mut parameters = [None; 4];

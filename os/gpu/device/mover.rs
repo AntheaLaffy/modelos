@@ -26,7 +26,7 @@ pub struct Mover<'a, 'c, D = GpuDevice<'a, 'c>> {
     device: D,
     _channel: PhantomData<&'c ()>,
     commands: &'a mut [u32],
-    push: MemoryRegion<&'a Mapping>,
+    push: MappedRange<'a>,
     signal: &'a UnsafeCell<u32>,
     release: u64,
     /// A Move with no transfers still owes the Step one completion.
@@ -58,7 +58,7 @@ impl<'a, 'c> Mover<'a, 'c> {
         Mover {
             device,
             _channel: PhantomData,
-            push: commands.commands(0, words.len()),
+            push: commands.head(words.len() as u64 * 4),
             commands: words,
             signal,
             release: release.address(),

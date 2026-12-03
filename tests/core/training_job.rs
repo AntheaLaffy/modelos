@@ -1,7 +1,7 @@
 use super::*;
 use crate::{Error,
     gpu::channel::{Aliases, Channel, Engine, Pending, Table},
-    memory::{Error as MemoryError, MemoryRegion, Tier},
+    memory::{Error as MemoryError, Tier},
     model::program::{BindingSlots, SlotStorage, test_support as support},
 };
 use core::cell::UnsafeCell;
@@ -49,7 +49,7 @@ fn forward_backward_optimizer_use_original_channel_and_keep_gradients_until_last
         let mut spare = crate::engine::step::Storage::default();
         for update in 0..2 {
             let programs = core::array::from_fn(|i| (
-                MemoryRegion::mapped(&maps[4], i as u64 * 16, 16), &signal, 9));
+                MappedRange::new(&maps[4], i as u64 * 16, 16), &signal, 9));
             let mut job = Job::begin(parameters, programs, &mut owner.memory).unwrap();
             for phase in 0..3 {
                 let step = Step::open_in(10 + update * 3 + phase as u64, &[], spare);
@@ -88,7 +88,7 @@ fn cancellation_drains_the_accepted_program_without_posting_backward_or_optimize
         let mut device = GpuDevice::new(unsafe { registers.channel() });
         let slots = slots(&maps[4]);
         let programs = core::array::from_fn(|_| (
-            MemoryRegion::mapped(&maps[4], 0, 16), &signal, 7));
+            MappedRange::new(&maps[4], 0, 16), &signal, 7));
         let mut job = Job::begin([p], programs, &mut owner.memory).unwrap();
         let mut task = unsafe { job.bind_step(Step::open(40, &[]), slots.reserve().unwrap(), &mut device, &mappings) }.unwrap();
         unsafe { task.poll(&mut [&mut device]) }.unwrap();
@@ -116,7 +116,7 @@ fn failed_admission_releases_only_the_new_attempts_pins() {
         second_moment: maps[2].object(), gradient: missing };
     let signal = UnsafeCell::new(0u32);
     let programs = || core::array::from_fn(|_| (
-        MemoryRegion::mapped(&maps[0], 0, 16), &signal, 1));
+        MappedRange::new(&maps[0], 0, 16), &signal, 1));
     assert!(matches!(Job::begin([p], programs(), &mut owner.memory), Err(Error::Invalid)));
     let mut job = Job::begin([Parameter { gradient: maps[3].object(), ..p }], programs(), &mut owner.memory).unwrap();
     job.release(&mut owner.memory).unwrap();

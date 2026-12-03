@@ -8,7 +8,7 @@ use crate::{
             CoherentFlag, CopyOperands, ProgramTemplate, Recording, Storage,
         },
     },
-    memory::{MemoryRegion, state::transfer::MappedRange},
+    memory::state::transfer::MappedRange,
     model::PreparationSlot,
     Error, Result,
 };
@@ -165,10 +165,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// # Safety
     /// Commands, operands and coherent release satisfy `Submission::new`;
     /// their Image mappings stay exclusive and live through Step drainage.
-    pub unsafe fn image(slot: SlotLease<'s, 'a>, push: MemoryRegion<&'d Mapping>, release: &'d UnsafeCell<u32>, value: u32) -> Self {
+    pub unsafe fn image(slot: SlotLease<'s, 'a>, push: MappedRange<'d>, release: &'d UnsafeCell<u32>, value: u32) -> Self {
         slot.slot.source.set(None);
         slot.slot.image.set(0);
-        let push = MappedRange::new(push.mapping(), push.address() - push.mapping().virtual_address(), push.bytes());
         Self { slot, commands: Commands::Image(push, release, value), _workers: &[] }
     }
 
@@ -178,10 +177,10 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// until the matching Step is drained and its submission cleared.
     pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Submission<'d> {
         match &self.commands {
-            Commands::Image(push, release, value) => Submission::new(push.commands(0, (push.bytes() / 4) as usize), release, *value, mappings),
+            Commands::Image(push, release, value) => Submission::new(*push, release, *value, mappings),
             Commands::Recording(storage, recording) => {
                 let mut submission = Submission::new(
-                    storage.push.commands((recording.start * 4) as u64, recording.words - recording.start),
+                    storage.push.sub((recording.start * 4) as u64, ((recording.words - recording.start) * 4) as u64),
                     storage.signal_cpu, storage.value, mappings,
                 );
                 if let Some(timing) = storage.timing { submission = submission.with_timing(timing); }

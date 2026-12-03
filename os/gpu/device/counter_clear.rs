@@ -157,7 +157,7 @@ impl Clear {
                 );
                 let offset = va - maps[0].virtual_address();
                 let push =
-                    crate::memory::MemoryRegion::mapped(maps[0], offset, (words.len() as u64) * 4);
+                    crate::memory::state::transfer::MappedRange::new(maps[0], offset, (words.len() as u64) * 4);
                 let submission = Submission::new(push, signal, 1, maps);
                 self.device.as_mut().unwrap().prepare(submission)?;
                 slots.space.begin_counter_clear();

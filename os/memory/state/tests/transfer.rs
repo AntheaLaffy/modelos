@@ -369,7 +369,7 @@ fn subrange_crosses_retained_contiguous_extents() {
     let last = tail.sub(4096, 16);
     assert!(core::ptr::eq(last.mapping(), &third));
     assert!(last.more().is_empty());
-    let commands = tail.commands(4104, 2);
+    let commands = tail.sub(4104, 8);
     assert!(core::ptr::eq(commands.mapping(), &third));
     assert_eq!((commands.address(), commands.bytes()), (start + 8200, 8));
 }

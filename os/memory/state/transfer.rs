@@ -28,16 +28,6 @@ pub struct MappedRange<'a> {
     bytes: u64,
 }
 impl<'a> MappedRange<'a> {
-    /// Command packets occupy one mapped extent.
-    pub fn commands(
-        &self,
-        offset: u64,
-        words: usize,
-    ) -> crate::memory::MemoryRegion<&'a Mapping> {
-        let range = self.sub(offset, words as u64 * 4);
-        crate::memory::MemoryRegion::mapped(range.mapping, range.address - range.mapping.virtual_address(), range.bytes)
-    }
-
     pub fn new(mapping: &'a Mapping, offset: u64, bytes: u64) -> Self {
         Self::over(mapping, &[], offset, bytes)
     }

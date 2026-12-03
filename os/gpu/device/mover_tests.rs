@@ -175,7 +175,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             MappedRange::new(&maps[2], 2048, 32), reports,
         );
         mover.device.prepare(crate::gpu::execution::Submission::new(
-            MemoryRegion::mapped(&maps[2], 0, 16), signal, 1, &live,
+            MappedRange::new(&maps[2], 0, 16), signal, 1, &live,
         ).with_timing(timing)).unwrap();
         let program = Op::Gpu;
         let ticket = Ticket { step: 8, op: 0 };

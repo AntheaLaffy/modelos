@@ -258,7 +258,7 @@ pub unsafe fn submission<'a>(
     mappings: &'a [&'a Mapping],
 ) -> modelos_core::Result<modelos_core::gpu::execution::Submission<'a>> {
     Ok(modelos_core::gpu::execution::Submission::new(
-        storage.push.commands(0, recording.words),
+        storage.push.head(recording.words as u64 * 4),
         storage.signal_cpu, storage.value, mappings,
     ))
 }

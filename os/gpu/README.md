@@ -35,7 +35,8 @@ Cancellation keeps accepted work draining. Multiple Ops mean multiple posts even
 Serving Steps use the original `GpuDevice` directly. `copy::Pool` lends
 exclusive channels to transfer and control owners through `Lease`; worker
 COPY keeps its own Mover and lease through its actual fence.
-Submission borrows the actual Mapping owners; its unsafe preparation contract
+Submission borrows command storage as `MappedRange`, shared with Program slots
+and prelinked Image commands; its unsafe preparation contract
 also retains every initialized operand and coherent release CPU alias through
 fencing or actual reset recovery. Returning an occupied Channel is refused.
 
