@@ -134,11 +134,11 @@ def plan(history):
         add("RQ2", name, 60, window=None, vendor=True)
     # Budget on/off is already RQ1's twins. The default chat is shared by two bars.
     for model in ("27b", "flash"):
-        for state in ("on", "no-priority", "no-preemption"):
-            add("RQ3", f"rq3-chat-{model}-{state}-sample20", 84)
-        for state in ("off", "on"):
-            add("RQ3", f"rq3-copy-{model}-{state}-sample20", 84)
-    add("RQ3", "rq3-xsched-chat-agent", 60, vendor=True)
+        for mechanism, states in (("chat", ("on", "no-priority", "no-preemption")),
+                                  ("copy", ("off", "on")), ("pages", ("off", "on"))):
+            for state in states:
+                add("RQ3", f"rq3-{mechanism}-{model}-{state}-sample20", 56, window=5)
+    add("RQ3", "rq3-xsched-chat-agent", 56, window=5, vendor=True)
     for name in ("rq5-27b-vllm-sample20", "rq5-flash-strata-sample20",
                  "m1-27b-vllm-stages-sample20", "m1-27b-sglang-stages-sample20",
                  "m1-flash-strata-stages-sample20"):
@@ -529,7 +529,7 @@ def main():
                            if os.environ.get('GITHUB_RUN_ID') else None), receipt=str(args.out),
                   unavailable=["RQ1 Aegaeon: no bench scene", "RQ3 LithOS: no bench scene",
                                "RQ4 KTransformers: no bench scene",
-                               "RQ3 access-counter placement, replayable faults, 2MiB pages: no engaged off/on scenes"])
+                               "RQ3 access-counter placement, replayable faults: no engaged off/on scenes; 2MiB pages: TLB-miss collection missing"])
     for part, baseline, filename, key, kind in (
         ('RQ3', 'LithOS', 'libsmctrl-function-r2.json', 'native_function_pass', 'recorded_native_function_failure'),
         ('RQ4', 'KTransformers', 'ktransformers-v0.7.2-architecture.json', 'supported', 'recorded_source_support_limitation')):
