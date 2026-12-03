@@ -1468,8 +1468,7 @@ impl<'a> Instance<'a> {
     /// The accepted Work already holds N's useful counts, freeing this table.
     pub(crate) fn prepare_step(&mut self) -> Result<()> {
         if self.engine.planned_slot.is_some() { return Ok(()); }
-        let slot = self.engine.native.as_ref().and_then(|n| n.program_slots().reserve());
-        if self.flight.is_some() && slot.is_none() { return Ok(()); }
+        if !self.engine.prepare_step()? { return Ok(()); }
         for (ready, request) in self.ready.iter_mut().zip(self.requests.iter()) {
             *ready = request.filter(|r| !matches!(r.state,
                 RequestState::Done | RequestState::Cancelled | RequestState::Cancelling | RequestState::Draining))
@@ -1479,7 +1478,6 @@ impl<'a> Instance<'a> {
                     proposals: 0,
                 }).unwrap_or_default();
         }
-        self.engine.planned_slot = slot;
         Ok(())
     }
     /// Publish one step. Admission may continue while its fence is outstanding.

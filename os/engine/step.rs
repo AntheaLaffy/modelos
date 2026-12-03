@@ -469,13 +469,21 @@ impl<'a> Gpu<'a> {
     pub(crate) fn posted_rows(&self) -> &[Work] {
         unsafe { core::slice::from_raw_parts(self.batch, self.count) }
     }
-    /// Retain capacity for every charged Request and every declared pass.
-    /// Resizing for the same or a smaller shape reuses the existing storage.
-    pub(crate) fn resize_program_facts(&mut self, demands_per_request: usize, passes: usize) -> Result<()> {
-        let demands = self.capacity.checked_mul(demands_per_request).ok_or(Error::Capacity)?;
-        if self.program_demands.len() == demands && self.program_limits.len() == passes {
-            return Ok(());
+    /// Reserve the successor's slot and planning capacity without touching
+    /// the accepted Step's rows, state writers or device preparation.
+    pub(crate) fn prepare_step(&mut self) -> Result<bool> {
+        if self.planned_slot.is_some() { return Ok(true); }
+        let Some(native) = self.native.as_ref() else { return Ok(false) };
+        let Some(slot) = native.program_slots().reserve() else { return Ok(false) };
+        let (demands_per_request, passes) = native.program_capacity();
+        let entries = self.capacity;
+        let pass_capacity = entries.checked_mul(passes).ok_or(Error::Capacity)?;
+        if self.program_planner.as_ref().is_none_or(|p|
+            p.capacity().0 < entries || p.capacity().1 < pass_capacity)
+        {
+            self.program_planner = Some(Planner::new(entries, pass_capacity)?);
         }
+        let demands = self.capacity.checked_mul(demands_per_request).ok_or(Error::Capacity)?;
         self.program_demands
             .try_reserve_exact(demands.saturating_sub(self.program_demands.len()))
             .map_err(|_| Error::Capacity)?;
@@ -484,7 +492,8 @@ impl<'a> Gpu<'a> {
             .map_err(|_| Error::Capacity)?;
         self.program_demands.resize(demands, PassDemand::default());
         self.program_limits.resize(passes, PassLimit::default());
-        Ok(())
+        self.planned_slot = Some(slot);
+        Ok(true)
     }
 
     /// Compile and post the owner's current work, consuming its actual planned slot.

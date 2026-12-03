@@ -18,7 +18,7 @@ impl Gpu<'_> {
     }
     pub fn submit_batch(
         &mut self,
-        instance: u64,
+        _instance: u64,
         order: crate::engine::policy::batch::RowPolicy,
         work: &mut [Work],
         ready: &mut [crate::engine::policy::batch::ReadyRequest],
@@ -26,34 +26,12 @@ impl Gpu<'_> {
         policy: &mut crate::engine::policy::loaded::Policy,
         inputs: &crate::engine::policy::loaded::Inputs,
     ) -> Result<Option<(Phase, usize, usize)>> {
-        // Use the bound native compiler/Channel and the one asynchronous Step.
-        let Some(native) = self.native.as_ref() else {
-            return Err(Error::Engine);
-        };
-        if self.planned_slot.is_none() {
-            self.planned_slot = Some(native.program_slots().reserve().ok_or(Error::State)?);
-        }
-        let (demands_per_request, passes) = native.program_capacity();
-        let entries = self.capacity;
-        let pass_capacity = entries.checked_mul(passes).ok_or(Error::Capacity)?;
-        let planner = match self.program_planner.as_mut() {
-            Some(p) if p.capacity().0 >= entries && p.capacity().1 >= pass_capacity => p,
-            _ => self.program_planner.insert(crate::engine::policy::batch::Planner::new(entries, pass_capacity)?),
-        };
+        self.native.as_ref().ok_or(Error::Engine)?;
+        if !self.prepare_step()? { return Err(Error::State); }
+        let planner = self.program_planner.as_mut().unwrap();
         let Some((phase, count, first)) = planner.order(work, ready, order, info) else { return Ok(None) };
         let (work, ready) = (&mut work[..count], &mut ready[..count]);
         policy.draft(&mut **self.native.as_mut().unwrap(), work, ready, inputs);
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if self.program_demands.is_empty() {
-            crate::log::note(
-                b"ROLE_PROGRAM_PLANNING instance=",
-                &[
-                    (b"", instance),
-                    (b" requests=", work.len() as u64),
-                ],
-            );
-        }
-        self.resize_program_facts(demands_per_request, passes)?;
         let (demand_count, budget) = self
             .native
             .as_ref()
