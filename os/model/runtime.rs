@@ -125,7 +125,7 @@ pub trait Runtime<'a> {
     }
     /// Model-charged per-view observations, read between Steps. Counts are
     /// inputs only and retain their original version/epoch identities.
-    fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
+    fn state_counts(&self) -> Option<&[crate::memory::access::StateCounter]> {
         None
     }
     /// What the model's placement mechanism counted, read by the placement

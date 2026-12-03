@@ -95,29 +95,6 @@ impl StateCounter {
         self.0.iter().filter_map(core::cell::Cell::get)
     }
 }
-/// Borrowed mechanism inputs. Rows with no sample remain None; old rows name
-/// their exact Object version and never grant current ownership.
-#[derive(Clone, Copy)]
-pub struct StateCounters<'a> {
-    rows: &'a [StateCounter],
-}
-impl<'a> StateCounters<'a> {
-    pub fn new(rows: &'a [StateCounter]) -> Self {
-        Self { rows }
-    }
-    pub fn len(&self) -> usize {
-        self.rows.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
-    }
-    pub fn row(&self, index: usize) -> Option<&'a StateCounter> {
-        self.rows.get(index)
-    }
-    pub fn observations(&self) -> impl Iterator<Item = StateUsage> + '_ {
-        self.rows.iter().flat_map(|row| row.rows())
-    }
-}
 /// Attribute only a complete granule within a model-declared state view.
 /// Unlike native KV-pool accounting, this does not classify the entire
 /// enclosing Tensor Object as KV. No mapping, allocation or policy changes.
@@ -233,17 +210,17 @@ mod tests {
     #[test]
     fn counters_expose_rows_by_index_and_flatten_every_observation() {
         let rows = [StateCounter::new(), StateCounter::new()];
-        let counters = StateCounters::new(&rows);
+        let counters = &rows[..];
         assert_eq!((counters.len(), counters.is_empty()), (2, false));
-        assert!(StateCounters::new(&[]).is_empty());
-        assert!(counters.row(2).is_none());
-        assert_eq!(counters.observations().count(), 0);
+        assert!(counters[..0].is_empty());
+        assert!(counters.get(2).is_none());
+        assert_eq!(counters.iter().flat_map(StateCounter::rows).count(), 0);
         rows[0].0[0].set(Some(usage(1, 4)));
         rows[1].0[0].set(Some(usage(2, 5)));
         rows[1].0[1].set(Some(usage(3, 6)));
-        assert!(counters.row(1).is_some());
+        assert!(counters.get(1).is_some());
         assert!(counters
-            .observations()
+            .iter().flat_map(StateCounter::rows)
             .map(|u| u.counts.notifications)
             .eq([4, 5, 6]));
     }

@@ -67,7 +67,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
             let tensor_mapping = owner.map(start, end - start);
             let mappings = [&host, &arena, &tensor_mapping];
             {
-                let mut frame = unsafe {
+                let frame = unsafe {
                     CompositionFrame::initialize(
                         layout,
                         &model,
@@ -75,17 +75,13 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     )
                 }
                 .unwrap();
-                unsafe {
-                    frame.bind_mapping(
-                        MappedRange::new(&host, 0, layout.frame.size() as u64),
-                    )
-                };
-                let c = frame
-                    .finish(
+                let c = unsafe {
+                    frame.finish(
                         graph,
+                        MappedRange::new(&host, 0, layout.frame.size() as u64),
                         MappedRange::new(&arena, 0, layout.arena_bytes),
                     )
-                    .unwrap();
+                };
                 let sequence: Vec<_> = (0..300).collect();
                 let original = Work {
                     handle: Handle {

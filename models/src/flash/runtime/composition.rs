@@ -246,13 +246,12 @@ impl CompositionLayout {
     }
 }
 
-/// The coherent frame is initialized once by activation and mapped later.
+/// The coherent frame is initialized once; finish borrows activation's Mapping.
 /// Shared fields are UnsafeCell bytes; the owner orders accesses by Op fences.
 #[derive(Clone, Copy)]
 pub struct CompositionFrame<'a> {
     pub layout: CompositionLayout,
     cpu: &'a [UnsafeCell<u8>],
-    mapped: Option<MappedRange<'a>>,
 }
 impl<'a> CompositionFrame<'a> {
     /// # Safety
@@ -275,19 +274,13 @@ impl<'a> CompositionFrame<'a> {
         Ok(Self {
             layout,
             cpu,
-            mapped: None,
         })
-    }
-    /// # Safety
-    /// This MMU-fenced range aliases exactly this frame's exclusive RAM bytes.
-    pub unsafe fn bind_mapping(&mut self, range: MappedRange<'a>) {
-        self.mapped = Some(range);
     }
     /// Read-only per-view inputs in the original charged frame. Empty rows
     /// have no attribution; callers order their reads at the policy hook.
-    pub fn state_counts(&self) -> modelos_core::memory::access::StateCounters<'a> {
+    pub fn state_counts(&self) -> &'a [modelos_core::memory::access::StateCounter] {
         let span = self.layout.host(HostBuffer::StateCounts);
-        let rows = unsafe {
+        unsafe {
             core::slice::from_raw_parts(
                 self.cpu
                     .as_ptr()
@@ -296,23 +289,24 @@ impl<'a> CompositionFrame<'a> {
                 span.bytes as usize
                     / core::mem::size_of::<modelos_core::memory::access::StateCounter>(),
             )
-        };
-        modelos_core::memory::access::StateCounters::new(rows)
+        }
     }
-    pub fn finish(self, graph: Graph<'a>, arena: MappedRange<'a>) -> Result<Composition<'a>> {
-        Ok(Composition {
+    /// # Safety
+    /// The MMU-fenced host range aliases exactly this frame's exclusive RAM bytes.
+    pub unsafe fn finish(self, graph: Graph<'a>, host: MappedRange<'a>, arena: MappedRange<'a>) -> Composition<'a> {
+        Composition {
             graph,
             arena,
             inputs: unsafe { NativeInputFrame::bind(
                 self.layout.inputs,
                 &self.cpu[self.layout.input_host.offset as usize..][..self.layout.input_host.bytes as usize],
-                self.mapped.ok_or(Error::State)?.sub(self.layout.input_host.offset, self.layout.input_host.bytes),
+                host.sub(self.layout.input_host.offset, self.layout.input_host.bytes),
                 arena.sub(self.layout.input_device.offset, self.layout.input_device.bytes),
             ) },
             frame: self,
-            mapped: self.mapped.ok_or(Error::State)?,
+            mapped: host,
             operands: Cell::new(&[]),
-        })
+        }
     }
 }
 /// Borrowed buffers for one model; runtime stages retain the activation's
@@ -329,7 +323,7 @@ impl<'a> Composition<'a> {
     pub fn layout(&self) -> CompositionLayout {
         self.frame.layout
     }
-    pub fn state_counts(&self) -> modelos_core::memory::access::StateCounters<'a> {
+    pub fn state_counts(&self) -> &'a [modelos_core::memory::access::StateCounter] {
         self.frame.state_counts()
     }
     /// One Image-declared layer's strategy and split in the charged frame.

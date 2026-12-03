@@ -453,7 +453,7 @@ pub struct Inputs {
 
 impl Inputs {
     /// Read what the Instance's engine kept for a between-Steps round.
-    pub(crate) fn refresh(&mut self, kv: Option<crate::memory::access::Usage>, states: Option<crate::memory::access::StateCounters<'_>>) {
+    pub(crate) fn refresh(&mut self, kv: Option<crate::memory::access::Usage>, states: Option<&[crate::memory::access::StateCounter]>) {
         self.kv = kv.map(|usage| abi::KvRow {
             object_namespace: usage.object.namespace,
             object_slot: usage.object.slot,
@@ -462,7 +462,7 @@ impl Inputs {
         });
         self.states.clear();
         if let Some(rows) = states {
-            self.states.extend(rows.observations().map(|usage| abi::StateRow {
+            self.states.extend(rows.iter().flat_map(crate::memory::access::StateCounter::rows).map(|usage| abi::StateRow {
                 object_namespace: usage.object.namespace,
                 object_slot: usage.object.slot,
                 version: usage.version,

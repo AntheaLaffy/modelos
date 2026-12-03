@@ -517,12 +517,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 bank: slot as u32,
                 role: region.role,
                 layer: region.layer,
-                counter: counters.row(slot * stride + index),
+                counter: counters.get(slot * stride + index),
             }));
         }
         Ok(None)
     }
-    fn state_counts(&self) -> Option<modelos_core::memory::access::StateCounters<'_>> {
+    fn state_counts(&self) -> Option<&[modelos_core::memory::access::StateCounter]> {
         Some(self.composition.state_counts())
     }
     fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work], plan: modelos_core::engine::policy::batch::BatchIntent<'_>) -> Result<()> {

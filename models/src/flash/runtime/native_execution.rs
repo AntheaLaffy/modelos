@@ -258,7 +258,6 @@ impl<'a> NativeExecutionArguments<'a> {
     /// # Safety
     /// The retained Mapping aliases exactly the original charged CPU allocation.
     pub unsafe fn bind_mapping(&mut self, host: MappedRange<'a>) -> Result<()> {
-        self.composition.bind_mapping(host.sub(0, self.layout.composition.frame.size() as u64));
         self.host = Some(host);
         Ok(())
     }
@@ -269,10 +268,11 @@ impl<'a> NativeExecutionArguments<'a> {
         preparation: &'a Preparation<'a>,
     ) -> Result<(Composition<'a>, NativeExecutionFrame<'a>)> {
         let host = self.host.ok_or(Error::State)?;
-        let composition = self.composition.finish(
+        let composition = unsafe { self.composition.finish(
             graph,
+            host.sub(0, self.layout.composition.frame.size() as u64),
             workspace.sub(0, self.layout.composition.arena_bytes),
-        )?;
+        ) };
         let inputs = composition.inputs;
         unsafe { self.layout.window.bind_mapping(self.cpu.as_ptr().cast_mut().cast(),
             host.sub(self.layout.window_host.offset, self.layout.window_host.bytes),

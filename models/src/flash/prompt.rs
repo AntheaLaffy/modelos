@@ -289,7 +289,7 @@ mod capacity_tests {
                         .unwrap();
                     let host = owner.map_object(object, 0xd700000000);
                     let arena = owner.map(0xd800000000, layout.arena_bytes);
-                    let mut frame = unsafe {
+                    let frame = unsafe {
                         CompositionFrame::initialize(
                             layout,
                             &model,
@@ -298,17 +298,13 @@ mod capacity_tests {
                     }
                     .unwrap();
                     assert_eq!(frame.layout.capacity, capacity);
-                    unsafe {
-                        frame.bind_mapping(
-                            MappedRange::new(&host, 0, layout.frame.size() as u64),
-                        )
-                    };
-                    let mut c = frame
-                        .finish(
+                    let mut c = unsafe {
+                        frame.finish(
                             graph,
+                            MappedRange::new(&host, 0, layout.frame.size() as u64),
                             MappedRange::new(&arena, 0, layout.arena_bytes),
                         )
-                        .unwrap();
+                    };
                     let keys = vec![0; (capacity * layout.top_k) as usize];
                     unsafe {
                         core::ptr::copy_nonoverlapping(

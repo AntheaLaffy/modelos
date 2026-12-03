@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! The composition layout of the workspace Flash model, and the frame
-//! `initialize` and `bind_mapping` entry checks.
+//! `initialize` and mapped `finish` entries.
 extern crate std;
 use super::*;
 use std::{vec, vec::Vec};
@@ -58,7 +58,7 @@ fn frame_initialize_makes_every_state_counter_fresh() {
             frame.state_counts().len(),
             span.bytes as usize / core::mem::size_of::<modelos_core::memory::access::StateCounter>()
         );
-        assert_eq!(frame.state_counts().observations().count(), 0);
+        assert_eq!(frame.state_counts().iter().flat_map(modelos_core::memory::access::StateCounter::rows).count(), 0);
         // Bytes outside the counters are zeroed.
         let other = l.host(HostBuffer::RouteIds);
         assert!(cpu_zero(&frame, other));
@@ -91,10 +91,9 @@ fn operand_publication_replaces_pool_aliases_and_keeps_the_base_without_deduplic
         let host = owner.map_object(object, 0xd700000000);
         let arena = owner.map(0xd800000000, layout.arena_bytes);
         let pool = owner.map(0xd900000000, 4096);
-        let mut frame = unsafe { CompositionFrame::initialize(*layout, &model,
+        let frame = unsafe { CompositionFrame::initialize(*layout, &model,
             core::slice::from_raw_parts_mut(cpu, layout.frame.size())) }.unwrap();
-        unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64)) };
-        let composition = frame.finish(graph, MappedRange::new(&arena, 0, layout.arena_bytes)).unwrap();
+        let composition = unsafe { frame.finish(graph, MappedRange::new(&host, 0, layout.frame.size() as u64), MappedRange::new(&arena, 0, layout.arena_bytes)) };
         // Code keeps one Mapping reference for each admitted entry, even when
         // several entries use the same ELF module and Mapping owner.
         let mut programs = Vec::new();
