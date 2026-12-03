@@ -44,7 +44,7 @@ echo 1 > "$group/memory.oom.group"
 echo $$ > "$group/cgroup.procs"
 export RUNNER_ALLOW_RUNASROOT=1
 export CUDA_VISIBLE_DEVICES= NVIDIA_VISIBLE_DEVICES=void
-export CARGO_BUILD_JOBS=4 RUST_TEST_THREADS=4
+export CARGO_BUILD_JOBS=4 RUST_TEST_THREADS=1
 export PATH=/workspaces/.agent-state/coordinator/bin:/usr/local/cargo/bin:/usr/local/bin:/usr/bin:/bin
 cd "$runner"
 while :; do

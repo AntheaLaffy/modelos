@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: 4
-      RUST_TEST_THREADS: 4
+      RUST_TEST_THREADS: 1
       WORKTREE: /workspaces/worktrees/ci-unit-${{ github.run_id }}-${{ github.run_attempt }}
       UNIT_OUTPUT: /workspaces/modelos/evidence/ci-unit/${{ github.run_id }}-${{ github.run_attempt }}
     steps:

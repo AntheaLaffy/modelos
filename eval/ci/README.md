@@ -20,14 +20,15 @@ starts the same cron daemon; its lock prevents duplicate daemons. The token is
 read from the Workspace's existing credential mount on each invocation.
 
 `bash eval/ci/install-unit-runner.sh` installs the separate `modelos-unit`
-listener on the same pod. Main pushes cancel older unit runs on that branch;
-only the CPU listener has the `modelos-unit` label. The GPU listener retains
+listener on the same pod. An active unit run finishes before the latest pending
+main push starts; only the CPU listener has the `modelos-unit` label. The GPU listener retains
 `modelos-g485` and `modelos-gpu` for device batches. Unit tests use retained host
 inputs without launching a guest or acquiring the GPU.
 
 The unit supervisor starts with the existing GPU runner's `run.sh`, restarts
 its listener on exit, and is also restarted by the existing cron each minute.
 Its process tree runs in the pod's `modelos-unit` cgroup with a 5 GB memory-high
-value, a 6 GB hard limit and no swap; Cargo and Rust tests each use four workers.
+value, a 6 GB hard limit and no swap. Cargo uses four build workers; Rust tests
+run one at a time to bound simultaneous retained input buffers.
 The listener and its jobs use nice 15 and idle I/O priority beside device work.
 State and logs stay in `/workspaces/.agent-state/actions-runner-unit`.
