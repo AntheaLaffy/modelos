@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Original head mixer and greedy picker. Arithmetic stays in Strata's
 //! unchanged device modules; the final residual remains available to MTP.
+use modelos_core::gpu::program::{Launch, Recipe};
 use super::{
-    program::{ArgumentBytes, Call},
+    program::Call,
     Model,
 };
 use modelos_core::{
@@ -29,12 +30,8 @@ pub struct Greedy {
     pub ids: u64,
 }
 impl Greedy {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.logits);
-        bytes.word(self.vocabulary);
-        bytes.wide(self.ids);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([(8, self.logits), (4, (self.vocabulary) as u64), (8, self.ids)])
     }
 }
 

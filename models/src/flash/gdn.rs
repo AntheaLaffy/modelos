@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash GDN projections, convolution and recurrence in one Program.
 //! Selected state is bound through actual retained bank owners, not a VA guess.
+use crate::flash::program::Call;
+use modelos_core::gpu::program::Recipe;
 use super::{
     linear::{Input, Projection, WeightId},
     product,
-    program::{self, Arguments as Args},
+    program,
     Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -139,19 +141,12 @@ impl<'image> Model<'image> {
             ] {
                 self.projection_calls(registry, &p, sink)?;
             }
-            let mut a = Args::new();
-            for n in [
-                ab.address(),
-                vector[2].unwrap().address(),
-                vector[3].unwrap().address(),
-                gate.address(),
-                beta.address(),
-                row,
-            ] {
-                a.wide(n);
-            }
+            let a = Recipe::arguments::<256>([
+                (8, ab.address()), (8, vector[2].unwrap().address()), (8, vector[3].unwrap().address()),
+                (8, gate.address()), (8, beta.address()), (8, row),
+            ]);
             sink(
-                a.call_with(
+                Call::with(&a,
                     self.entry(registry, 6)?,
                     [
                         (row * u64::from(g.hv))
@@ -165,30 +160,17 @@ impl<'image> Model<'image> {
                     0,
                 ),
             )?;
-            let mut a = Args::new();
-            for n in [
-                conv,
-                qkv.address(),
-                vector[0].unwrap().address(),
-                hbuf.address(),
-                row,
-            ] {
-                a.wide(n);
-            }
+            let a = Recipe::arguments::<256>([conv, qkv.address(), vector[0].unwrap().address(),
+                hbuf.address(), row].map(|v| (8, v)));
             if p.rows <= 64 {
-                sink(a.call_with(self.entry(registry, 7)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
+                sink(Call::with(&a, self.entry(registry, 7)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
             } else {
-                sink(a.call_with(self.entry(registry, 8)?, [channels / 128, p.rows.div_ceil(64), 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
-                let mut a = Args::new();
-                for n in [conv, qkv.address(), row] {
-                    a.wide(n);
-                }
-                sink(a.call_with(self.entry(registry, 9)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
+                sink(Call::with(&a, self.entry(registry, 8)?, [channels / 128, p.rows.div_ceil(64), 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
+                let a = Recipe::arguments::<256>([(8, conv), (8, qkv.address()), (8, row)]);
+                sink(Call::with(&a, self.entry(registry, 9)?, [channels / 128, 1, 1], [128, 1, 1], 0).state(p.bank, &[0]))?;
             }
-            let mut a = Args::new();
-            a.wide(hbuf.address());
-            a.word(g.eps.to_bits());
-            sink(a.call_with(self.entry(registry, 10)?, [2 * g.hk, p.rows, 1], [g.s, 1, 1], 0))?;
+            let a = Recipe::arguments::<256>([(8, hbuf.address()), (4, (g.eps.to_bits()) as u64)]);
+            sink(Call::with(&a, self.entry(registry, 10)?, [2 * g.hk, p.rows, 1], [g.s, 1, 1], 0))?;
             if let Some(chunk) = chunks {
                 let prep = 4 * (2 * 32 * (g.s + 1) + 2 * 32 * (32 + 1));
                 let scan = 4 * (3 * 32 * (g.s + 4) + heads * (g.s * 16 + 3 * 32 * 16));
@@ -199,59 +181,30 @@ impl<'image> Model<'image> {
                         chunk.address() + plane,
                         chunk.address() + 2 * plane,
                     ];
-                    let mut a = Args::new();
-                    for n in [
-                        hbuf.address(),
-                        gate.address(),
-                        beta.address(),
-                        addresses[0],
-                        addresses[1],
-                        addresses[2],
-                        u64::from(t0),
-                        row,
-                    ] {
-                        a.wide(n);
-                    }
-                    sink(a.call_with(self.entry(registry, 12)?, [count, g.hk, 1], [256, 1, 1], prep))?;
-                    let mut a = Args::new();
-                    for n in [
-                        state.address(),
-                        hbuf.address(),
-                        beta.address(),
-                        addresses[0],
-                        addresses[1],
-                        addresses[2],
-                        y.address(),
-                        u64::from(t0),
-                    ] {
-                        a.wide(n);
-                    }
-                    a.word(count);
-                    a.wide(row);
-                    sink(a.call_with(self.entry(registry, 13)?, [g.hk, g.s / 16, 1], [128 * heads, 1, 1], scan).state(p.bank, &[0]))?;
+                    let a = Recipe::arguments::<256>([
+                        (8, hbuf.address()), (8, gate.address()), (8, beta.address()), (8, addresses[0]),
+                        (8, addresses[1]), (8, addresses[2]), (8, u64::from(t0)), (8, row),
+                    ]);
+                    sink(Call::with(&a, self.entry(registry, 12)?, [count, g.hk, 1], [256, 1, 1], prep))?;
+                    let a = Recipe::arguments::<256>([
+                        (8, state.address()), (8, hbuf.address()), (8, beta.address()), (8, addresses[0]),
+                        (8, addresses[1]), (8, addresses[2]), (8, y.address()), (8, u64::from(t0)),
+                        (4, (count) as u64), (8, row),
+                    ]);
+                    sink(Call::with(&a, self.entry(registry, 13)?, [g.hk, g.s / 16, 1], [128 * heads, 1, 1], scan).state(p.bank, &[0]))?;
                 }
             } else {
-                let mut a = Args::new();
-                for n in [
-                    state.address(),
-                    hbuf.address(),
-                    gate.address(),
-                    beta.address(),
-                    y.address(),
-                    row,
-                ] {
-                    a.wide(n);
-                }
-                sink(a.call_with(self.entry(registry, 11)?, [g.hk * (g.s / 32), 1, 1], [32, 4, heads], 0).state(p.bank, &[0]))?;
+                let a = Recipe::arguments::<256>([
+                    (8, state.address()), (8, hbuf.address()), (8, gate.address()), (8, beta.address()),
+                    (8, y.address()), (8, row),
+                ]);
+                sink(Call::with(&a, self.entry(registry, 11)?, [g.hk * (g.s / 32), 1, 1], [32, 4, heads], 0).state(p.bank, &[0]))?;
             }
-            let mut a = Args::new();
-            a.wide(z.address());
-            a.wide(vector[1].unwrap().address());
-            a.word(g.eps.to_bits());
-            a.wide(y.address());
-            a.wide(yh.address());
-            a.wide(u64::from(g.zv));
-            sink(a.call_with(self.entry(registry, 16)?, [p.rows, g.hv, 1], [g.s, 1, 1], 0))?;
+            let a = Recipe::arguments::<256>([
+                (8, z.address()), (8, vector[1].unwrap().address()), (4, (g.eps.to_bits()) as u64),
+                (8, y.address()), (8, yh.address()), (8, u64::from(g.zv)),
+            ]);
+            sink(Call::with(&a, self.entry(registry, 16)?, [p.rows, g.hv, 1], [g.s, 1, 1], 0))?;
             self.projection_calls(registry, &projection(10, g.zv, g.n, native(yh), out), sink)
         }
     }

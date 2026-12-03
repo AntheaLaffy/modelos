@@ -476,7 +476,130 @@ def program(g, window):
                            for name, first, last, mask in entries])
 
 
-def records(geometry, pooled, *, block=4, head=None, draft_head=None, per_stream=False):
+
+def ple_recipe(g, chunk, scale):
+    """Original prompt PLE order, tile size and ABI as MOSRCP01 Image data."""
+    n, hc = g['n'], g['hc']
+    d = n * hc
+    frames, entries, launches = [], [], []
+
+    def text(data):
+        return [len(data), *struct.unpack('<%dI' % ((len(data) + 3) // 4),
+                                        data + bytes(-len(data) % 4))]
+
+    def frame(role, size, fields, pointers, grid, block=256, seed=b'', shared=0, state=0):
+        constants, ops = [], []
+        def collect(value):
+            if isinstance(value, tuple):
+                for child in value[1:]:
+                    collect(child)
+            elif value != 'rows' and value not in constants:
+                constants.append(value)
+        for value in [*(v for _, _, v in fields), *grid, block, shared, 1, 0]:
+            collect(value)
+        def reg(value):
+            if value == 'rows':
+                return 0
+            if not isinstance(value, tuple):
+                return 1 + constants.index(value)
+            a, b = reg(value[1]), reg(value[2])
+            result = 1 + len(constants) + len(ops)
+            ops.append([{'mul': 2, 'ceil': 3}[value[0]], result, a, b, a])
+            return result
+        fields = [(at, width, reg(v)) for at, width, v in fields]
+        grids = [reg(v) for v in grid]
+        w = [0, size, 1, 0, len(constants), len(ops), len(fields), len(pointers), 0,
+             *grids, reg(block), reg(1), reg(1), reg(shared), 0xffffffff, 0xffffffff]
+        for value in constants:
+            w.extend(struct.unpack('<2I', struct.pack('<q', value)))
+        w += [v for instruction in ops for v in instruction]
+        w += [v for field in fields for v in field]
+        w += [v for field in pointers for v in field]
+        w += list(struct.unpack('<%dI' % (len(seed) // 4), seed))
+        w[0] = len(w)
+        frames.append(w)
+        # Role data: original entry ordinal, then state-pointer offset + 1 (0 means none).
+        entry = [6, 8, len(frames) - 1, 0, role, state]
+        entries.append(entry)
+        return len(entries) - 1
+
+    linear = lambda factor: ('mul', 'rows', factor)
+    grid = lambda factor: [('ceil', linear(factor), 256), 1, 1]
+    convert = frame(18, 32, [(24, 8, linear(n))], [(0, 0), (1, 8), (2, 16)], grid(n))
+    matrices = {}
+    for columns in (d, n):
+        for accumulate in (False, True):
+            seed = bytearray(360)
+            tiles = (columns + 127) // 128
+            log = 3 if tiles >= 6 else 2 if tiles >= 3 else 1 if tiles >= 2 else 0
+            swizzle = 1 << log
+            for at, value in [(4, columns), (8, n), (16, tiles), (20, 1), (24, log),
+                              (32, 1), (36, (n + 63) // 64 * 64), (248, 0x3f800000),
+                              (252, 0x3f800000 if accumulate else 0), (256, 0xffffffff)]:
+                struct.pack_into('<I', seed, at, value)
+            for at, value in [(56, n), (64, 8*n), (72, 128-24*n), (80, 128),
+                              (88, n), (96, 8*n), (104, 128-56*n), (112, 128)]:
+                struct.pack_into('<q', seed, at, value)
+            for i, stride in enumerate((4, 8, -4, -4, 32, 128, 256, 64)):
+                for at in (120 + 8*i, 184 + 8*i):
+                    struct.pack_into('<q', seed, at, stride * columns)
+            matrices[columns, accumulate] = frame(44, 360,
+                [(0, 4, 'rows'), (12, 4, ('ceil', 'rows', 64))],
+                [(0, 280), (1, 288), (2, 296), (2, 304)],
+                [('mul', ('ceil', 'rows', 64), swizzle), (tiles + swizzle - 1)//swizzle, 1], 128, seed, 73728)
+    norm = frame(26, 24, [], [(0, 0), (1, 8), (2, 16)], [linear(hc), 1, 1], 1024)
+    gate = frame(27, 28, [], [(0, 0), (1, 8), (2, 16)], [linear(hc), 1, 1], 512,
+                 struct.pack('<7I', *([0]*6), scale))
+    broadcast = frame(28, 28, [(24, 4, 'rows')], [(0, 0), (1, 8), (2, 16)], grid(d))
+    conv = frame(29, 44, [(40, 4, 'rows')], [(i, i*8) for i in range(5)], grid(d), state=1)
+    advance = frame(30, 20, [(16, 4, 'rows')], [(0, 0), (1, 8)], [(d + 255)//256, 1, 1], state=1)
+
+    # Stage input: rows. Operands: input/residual, seven scratch buffers,
+    # three norms, conv/history, then the two BF16 projection weights.
+    constants = [0, 128, 128*n*4, 128*d*4]
+    def k(value):
+        if value not in constants:
+            constants.append(value)
+        return 17 + constants.index(value)
+    for index in range(len(entries)):
+        k(index)
+    t, emb, hidden = range(17 + len(constants), 20 + len(constants))
+    initial = [[0, emb, 1, k(0), 0], [0, hidden, 2, k(0), 0]]
+    def launch(index, addresses, instructions=()):
+        w = [0, 0, t, k(index), 0, 1, len(addresses), len(instructions),
+             *(v for op in instructions for v in op), t, *addresses, 0]
+        w[0] = len(w)
+        launches.append(w)
+    for _ in range(0, chunk, 128):
+        ops = [[7, t, 0, k(0), 0], [6, t, t, k(128), 0]]
+        launch(convert, [emb, 3, 4], ops)
+        for columns, output, weight in ((d, 5, 15), (n, 7, 16)):
+            launch(matrices[columns, False], [3, weight, output])
+            launch(matrices[columns, True], [4, weight, output])
+        for source, gamma, output in ((5, 10, 5), (hidden, 11, 6)):
+            launch(norm, [source, gamma, output])
+        launch(gate, [5, 6, 8])
+        launch(broadcast, [7, 8, 9])
+        launch(norm, [9, 12, 6])
+        launch(conv, [14, 6, 13, hidden, 9])
+        launch(advance, [14, 6], [[1, 0, 0, k(128), 0],
+            [0, emb, emb, k(128*n*4), 0], [0, hidden, hidden, k(128*d*4), 0]])
+    stage = [0, 3, 1, 16, len(constants), len(initial), len(launches)]
+    for value in constants:
+        stage.extend(struct.unpack('<2I', struct.pack('<q', value)))
+    stage += [v for instruction in initial for v in instruction]
+    stage += [v for launch in launches for v in launch]
+    stage += text(b'rows') + text(b'ple')[1:]
+    stage[0] = len(stage)
+    out = [0x52534f4d, 0x31305043, len(frames), len(entries), 0, 0, 0]
+    out += [v for frame in frames for v in frame]
+    out[5] = len(out)
+    out += [v for entry in entries for v in entry]
+    out[6] = len(out)
+    out += [1, *stage]
+    return struct.pack('<%dI' % len(out), *out)
+
+def records(geometry, pooled, *, chunk, ple_scale, block=4, head=None, draft_head=None, per_stream=False):
     graphs = [prompt(geometry, pooled),
               *(draft(geometry, per_stream, cache)
                 for per_stream in (False, True) for cache in (False, True)),
@@ -488,7 +611,7 @@ def records(geometry, pooled, *, block=4, head=None, draft_head=None, per_stream
                    b'' if qsa else native(geometry, layer, 'gdn-keep', pooled)]
     return (graphs + [ple(geometry), commit(geometry)]
             + (native_mtp(geometry, per_stream, draft_head) if draft_head else [b''] * 5)
-            + [program(geometry, False), program(geometry, True)])
+            + [program(geometry, False), program(geometry, True), ple_recipe(geometry, chunk, ple_scale)])
 
 
 def from_weights(data, pooled, block, *, chunk, live, captured):
@@ -503,7 +626,8 @@ def from_weights(data, pooled, block, *, chunk, live, captured):
     globals_at = struct.unpack_from('<I', data, 56)[0]
     head = (struct.unpack_from('<I', data, globals_at + head_role * 32 + 20)[0], head_role) if globals_count >= head_role + 3 else None
     draft_head = (struct.unpack_from('<I', data, globals_at + 15 * 32 + 20)[0], 15) if has_draft and globals_count >= 37 else None
-    graphs = records(geometry, pooled, block=block, head=head, draft_head=draft_head, per_stream=bool(flags & 1))
+    graphs = records(geometry, pooled, block=block, head=head, draft_head=draft_head, per_stream=bool(flags & 1), chunk=chunk,
+                     ple_scale=struct.unpack_from('<I', data, geometry_at + 88)[0])
     configured = struct.unpack_from('<I', live, 24)[0]
     physical = min(configured, 8) if captured else 8
     window = min(configured, physical)

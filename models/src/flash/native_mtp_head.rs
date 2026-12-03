@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Original MTP head postprocessing. Probabilities are computed before
 //! subset IDs become token IDs; selection carries the raw HC residual.
+use modelos_core::gpu::program::{Launch, Recipe};
 use super::{
-    program::{ArgumentBytes, Call},
+    program::Call,
     Model,
 };
 use modelos_core::{
@@ -33,14 +34,11 @@ pub struct TopProbability {
     pub scratch: u64,
 }
 impl TopProbability {
-    pub fn parameters(&self) -> ArgumentBytes<40> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.logits);
-        bytes.word(self.vocabulary);
-        bytes.wide(self.ids);
-        bytes.wide(self.probabilities);
-        bytes.wide(self.scratch);
-        bytes
+    pub fn parameters(&self) -> Launch<40> {
+        Recipe::arguments::<40>([
+            (8, self.logits), (4, (self.vocabulary) as u64), (8, self.ids), (8, self.probabilities),
+            (8, self.scratch),
+        ])
     }
 }
 
@@ -51,12 +49,8 @@ pub struct MapIds {
     pub rows: u32,
 }
 impl MapIds {
-    pub fn parameters(&self) -> ArgumentBytes<20> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.ids);
-        bytes.wide(self.vocabulary);
-        bytes.word(self.rows);
-        bytes
+    pub fn parameters(&self) -> Launch<20> {
+        Recipe::arguments::<20>([(8, self.ids), (8, self.vocabulary), (4, (self.rows) as u64)])
     }
 }
 
@@ -74,19 +68,12 @@ pub struct Select {
     pub output_probability: u64,
 }
 impl Select {
-    pub fn parameters(&self) -> ArgumentBytes<80> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.residual);
-        bytes.wide(self.stride);
-        bytes.wide(self.ids);
-        bytes.wide(self.row);
-        bytes.wide(self.next_residual);
-        bytes.wide(self.next_token);
-        bytes.wide(self.output);
-        bytes.word(self.draft);
-        bytes.wide(self.probabilities);
-        bytes.wide(self.output_probability);
-        bytes
+    pub fn parameters(&self) -> Launch<80> {
+        Recipe::arguments::<80>([
+            (8, self.residual), (8, self.stride), (8, self.ids), (8, self.row), (8, self.next_residual),
+            (8, self.next_token), (8, self.output), (4, (self.draft) as u64), (8, self.probabilities),
+            (8, self.output_probability),
+        ])
     }
 }
 
@@ -173,11 +160,10 @@ impl<'image> Model<'image> {
         }
         .parameters();
         sink(
-            probability
-                .call_with(roles[0], [8, p.rows, 1], [128, 1, 1], 0),
+            Call::with(&probability, roles[0], [8, p.rows, 1], [128, 1, 1], 0),
         )?;
-        sink(map.call_with(roles[1], [1, 1, 1], [64, 1, 1], 0))?;
-        sink(select.call(roles[2], [1, 1, 1]))
+        sink(Call::with(&map, roles[1], [1, 1, 1], [64, 1, 1], 0))?;
+        sink(Call::new(&select, roles[2], [1, 1, 1]))
     }
 }
 

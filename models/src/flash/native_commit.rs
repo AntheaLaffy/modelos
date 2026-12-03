@@ -2,10 +2,9 @@
 //! Original accepted-prefix Commit argument data and launches over retained
 //! native window and selected-bank views. The Step owner supplies the layer
 //! views and its verdict; these types publish no state version.
-use super::{
-    native_qsa::{RopeTable, Scaling},
-    program::ArgumentBytes,
-};
+use crate::flash::program::Call;
+use modelos_core::gpu::program::{Launch, Recipe};
+use super::native_qsa::{RopeTable, Scaling};
 
 pub const CONV_KEY: &str = "29gdn_conv_commit_layers_kernelEPfxPKfxiPKi";
 pub const STEP_KEY: &str = "29gdn_step_commit_layers_kernelEPfxPKfxiS4_S4_xiiPKi";
@@ -43,15 +42,11 @@ pub struct ConvLayers {
     pub keep: u64,
 }
 impl ConvLayers {
-    pub fn parameters(&self) -> ArgumentBytes<CONV_BYTES> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.history);
-        bytes.wide(self.history_stride);
-        bytes.wide(self.qkv);
-        bytes.wide(self.qkv_stride);
-        bytes.word(self.channels);
-        bytes.wide(self.keep);
-        bytes
+    pub fn parameters(&self) -> Launch<CONV_BYTES> {
+        Recipe::arguments::<CONV_BYTES>([
+            (8, self.history), (8, self.history_stride), (8, self.qkv), (8, self.qkv_stride),
+            (4, (self.channels) as u64), (8, self.keep),
+        ])
     }
 }
 
@@ -71,20 +66,12 @@ pub struct StepLayers {
     pub keep: u64,
 }
 impl StepLayers {
-    pub fn parameters(&self) -> ArgumentBytes<STEP_BYTES> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.state);
-        bytes.wide(self.state_stride);
-        bytes.wide(self.convolved);
-        bytes.wide(self.convolved_stride);
-        bytes.word(self.channels);
-        bytes.wide(self.gate);
-        bytes.wide(self.beta);
-        bytes.wide(self.gate_beta_stride);
-        bytes.word(self.key_heads);
-        bytes.word(self.value_heads);
-        bytes.wide(self.keep);
-        bytes
+    pub fn parameters(&self) -> Launch<STEP_BYTES> {
+        Recipe::arguments::<STEP_BYTES>([
+            (8, self.state), (8, self.state_stride), (8, self.convolved), (8, self.convolved_stride),
+            (4, (self.channels) as u64), (8, self.gate), (8, self.beta), (8, self.gate_beta_stride),
+            (4, (self.key_heads) as u64), (4, (self.value_heads) as u64), (8, self.keep),
+        ])
     }
 }
 
@@ -116,43 +103,20 @@ pub struct IndexAppendLayers {
     pub table: RopeTable,
 }
 impl IndexAppendLayers {
-    pub fn parameters(&self) -> ArgumentBytes<INDEX_BYTES> {
-        let mut p = ArgumentBytes::new();
-        for v in [self.input, self.input_stride, self.positions] {
-            p.wide(v);
-        }
-        for v in [self.position_stride, self.steps, self.first, self.epsilon] {
-            p.word(v);
-        }
-        for table in [
-            &self.layers.gamma,
-            &self.layers.tail_source,
-            &self.layers.tail,
-            &self.layers.dead,
-            &self.layers.pooled,
-            &self.layers.block_positions,
-        ] {
-            for &v in table {
-                p.wide(v);
-            }
-        }
-        p.word(self.max_cells);
-        for v in [
-            self.scaling.theta,
-            self.scaling.frequency,
-            self.scaling.corr_low,
-            self.scaling.corr_high,
-            self.scaling.extrapolation,
-            self.scaling.magnitude,
-        ] {
-            p.word(v);
-        }
-        p.wide(self.mrope);
-        p.wide(self.table.cos);
-        p.wide(self.table.sin);
-        p.word(self.table.max_pos);
-        p.word(0);
-        p
+    pub fn parameters(&self) -> Launch<INDEX_BYTES> {
+        Recipe::arguments([
+            (8, self.input), (8, self.input_stride), (8, self.positions),
+            (4, (self.position_stride) as u64), (4, (self.steps) as u64), (4, (self.first) as u64),
+            (4, (self.epsilon) as u64),
+        ].into_iter()
+            .chain([&self.layers.gamma, &self.layers.tail_source, &self.layers.tail, &self.layers.dead,
+                &self.layers.pooled, &self.layers.block_positions].into_iter().flatten().map(|&v| (8, v)))
+            .chain([
+            (4, (self.max_cells) as u64), (4, (self.scaling.theta) as u64), (4, (self.scaling.frequency) as u64),
+            (4, (self.scaling.corr_low) as u64), (4, (self.scaling.corr_high) as u64), (4, (self.scaling.extrapolation) as u64),
+            (4, (self.scaling.magnitude) as u64), (8, self.mrope), (8, self.table.cos),
+            (8, self.table.sin), (4, (self.table.max_pos) as u64), (4, (0) as u64),
+        ]))
     }
 }
 /// The original indexed copy selects a retained PLE history with keep - 1.
@@ -166,14 +130,10 @@ pub struct CopyIndexed {
     pub elements: u64,
 }
 impl CopyIndexed {
-    pub fn parameters(&self) -> ArgumentBytes<COPY_BYTES> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.output);
-        bytes.wide(self.input);
-        bytes.wide(self.stride);
-        bytes.wide(self.index);
-        bytes.wide(self.elements);
-        bytes
+    pub fn parameters(&self) -> Launch<COPY_BYTES> {
+        Recipe::arguments::<COPY_BYTES>([
+            (8, self.output), (8, self.input), (8, self.stride), (8, self.index), (8, self.elements),
+        ])
     }
 }
 
@@ -249,10 +209,9 @@ impl Model<'_> {
             }
             .parameters();
             sink(
-                conv
-                    .call_with(roles[0], [channels.div_ceil(256), 1, 1], [256, 1, 1], 0).state(group.bank, &[0]).row(group.first),
+                Call::with(&conv, roles[0], [channels.div_ceil(256), 1, 1], [256, 1, 1], 0).state(group.bank, &[0]).row(group.first),
             )?;
-            sink(step.call_with(roles[1], [g.hv, 4, 1], [32, 4, 1], 0).state(group.bank, &[0]).row(group.first))?;
+            sink(Call::with(&step, roles[1], [g.hv, 4, 1], [32, 4, 1], 0).state(group.bank, &[0]).row(group.first))?;
         }
         Ok(())
     }
@@ -323,7 +282,7 @@ impl Model<'_> {
                 RowPatch { offset: 28, row: group.first, value: RowValue::ActiveRows, scale: 1 },
                 RowPatch { offset: 168, row: group.first, value: RowValue::Active, scale: snapshot.address() },
             ];
-            sink(args.call_with(role, [1, 1, 1], [256, 1, 1], 0)
+            sink(Call::with(&args, role, [1, 1, 1], [256, 1, 1], 0)
                 .state(group.bank, &[296, 424, 552, 680]).row(group.first).patch(&patches))?;
         }
         Ok(())
@@ -349,7 +308,7 @@ impl Model<'_> {
                 stride: bytes / 4,
             }
             .parameters();
-            sink(args.call_with(
+            sink(Call::with(&args,
                 role,
                 [(bytes / 4).div_ceil(256).min(64) as u32, 1, 1],
                 [256, 1, 1],

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Original shared Expert and frozen-blob GPU group composition.
 //! Transfers and CPU-Expert rendezvous stay on the Engine's existing devices.
+use modelos_core::gpu::program::Recipe;
 use super::{
     linear::{Input, Projection, WeightId},
     product,
-    program::{Arguments as Args, Call},
+    program::Call,
     Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -113,27 +114,13 @@ impl<'image> Model<'image> {
             let scales = next.scales.head(product(&[rows, u64::from(g.hc), 4])?);
             let normalized = next.normalized.head(product(&[rows, u64::from(d), 2])?);
 
-            let mut a = Args::new();
-            for n in [
-                routed.address(),
-                slots.address(),
-                weights.address(),
-                shared.address(),
-                scalar.address(),
-                0,
-                residual.address(),
-                injection.address(),
-                8,
-                norm.address(),
-            ] {
-                a.wide(n);
-            }
-            a.word(g.eps.to_bits());
-            for n in [scales.address(), normalized.address(), 0, u64::from(d)] {
-                a.wide(n);
-            }
-            a.word(0);
-            sink(a.call(self.entry(registry, 22)?, [p.rows, 1, 1]))
+            let a = Recipe::arguments::<256>([
+                (8, routed.address()), (8, slots.address()), (8, weights.address()), (8, shared.address()),
+                (8, scalar.address()), (8, 0), (8, residual.address()), (8, injection.address()), (8, 8),
+                (8, norm.address()), (4, (g.eps.to_bits()) as u64), (8, scales.address()),
+                (8, normalized.address()), (8, 0), (8, u64::from(d)), (4, (0) as u64),
+            ]);
+            sink(Call::new(&a, self.entry(registry, 22)?, [p.rows, 1, 1]))
         } else {
             let out = p.intermediate.ok_or(gpu::Error::Missing)?.head(product(&[
                 rows,
@@ -141,21 +128,12 @@ impl<'image> Model<'image> {
                 4,
             ])?);
 
-            let mut a = Args::new();
-            for n in [
-                routed.address(),
-                slots.address(),
-                weights.address(),
-                shared.address(),
-                scalar.address(),
-                out.address(),
-                rows,
-                0,
-            ] {
-                a.wide(n);
-            }
+            let a = Recipe::arguments::<256>([
+                (8, routed.address()), (8, slots.address()), (8, weights.address()), (8, shared.address()),
+                (8, scalar.address()), (8, out.address()), (8, rows), (8, 0),
+            ]);
             sink(
-                a.call(
+                Call::new(&a,
                     self.entry(registry, 23)?,
                     [
                         (rows * u64::from(g.n / 4))
@@ -224,12 +202,9 @@ impl<'image> Model<'image> {
         };
         self.projection_calls(registry, &proj(29, g.n, g.ff, f16, gate), sink)?;
         self.projection_calls(registry, &proj(30, g.n, g.ff, f16, up), sink)?;
-        let mut a = Args::new();
-        for n in [gate.address(), up.address(), hidden.address(), row] {
-            a.wide(n);
-        }
+        let a = Recipe::arguments::<256>([(8, gate.address()), (8, up.address()), (8, hidden.address()), (8, row)]);
         sink(
-            a.call(
+            Call::new(&a,
                 self.entry(registry, 20)?,
                 [
                     (row * u64::from(g.ff))
@@ -252,19 +227,12 @@ impl<'image> Model<'image> {
             }
         }
         for t0 in (0..p.rows).step_by(8) {
-            let mut a = Args::new();
-            for n in [
-                input.address() + u64::from(t0) * u64::from(g.n) * 4,
-                u64::from(g.n),
-                weight.address(),
-                scalar.address() + u64::from(t0) * 4,
-                1,
-            ] {
-                a.wide(n);
-            }
-            a.word(g.n);
-            a.word((p.rows - t0).min(8));
-            sink(a.call_with(self.entry(registry, 50 + (best - 32) / 32)?, [1, 1, 1], [best, 1, 1], 0))?;
+            let a = Recipe::arguments::<256>([
+                (8, input.address() + u64::from(t0) * u64::from(g.n) * 4), (8, u64::from(g.n)),
+                (8, weight.address()), (8, scalar.address() + u64::from(t0) * 4), (8, 1), (4, (g.n) as u64),
+                (4, ((p.rows - t0).min(8)) as u64),
+            ]);
+            sink(Call::with(&a, self.entry(registry, 50 + (best - 32) / 32)?, [1, 1, 1], [best, 1, 1], 0))?;
         }
         Ok(())
     }

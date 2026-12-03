@@ -36,6 +36,12 @@ pub struct Launch<const N: usize = MAX_PARAMETERS> {
     pub workspace_bytes: u64,
     pub semaphore_bytes: u64,
 }
+impl<const N: usize> Launch<N> {
+    pub fn bytes(&self) -> &[u8] { &self.parameters[..self.bytes] }
+    fn field(&mut self, offset: usize, width: usize, value: i128) {
+        self.parameters[offset..offset + width].copy_from_slice(&value.to_le_bytes()[..width]);
+    }
+}
 
 /// What a stage evaluated to, for the caller to record.
 pub enum Step<'a, R = &'a [u8]> {
@@ -125,6 +131,18 @@ impl<'a> Record<'a> {
 
 }
 impl<'a> Recipe<'a> {
+    /// A scalar ABI layout and its values, evaluated into the same parameter
+    /// frame as Image recipes. Widths are the original ABI's scalar alignment.
+    pub fn arguments<const N: usize>(fields: impl IntoIterator<Item = (usize, u64)>) -> Launch<N> {
+        let mut launch = Launch { parameters: [0; N], bytes: 0, grid: [0; 3],
+            block: [0; 3], shared: 0, workspace_bytes: 0, semaphore_bytes: 0 };
+        for (width, value) in fields {
+            let offset = (launch.bytes + width - 1) & !(width - 1);
+            launch.field(offset, width, i128::from(value));
+            launch.bytes = offset + width;
+        }
+        launch
+    }
     pub fn parse(bytes: &'a [u8]) -> Result<Self> {
         let (words, rest) = bytes.as_chunks::<4>();
         if !rest.is_empty() || words.len() < FRAMES_AT || bytes[..8] != MAGIC {
@@ -236,13 +254,13 @@ impl<'a> Recipe<'a> {
         launch.parameters[..seed.len()].copy_from_slice(seed);
         for _ in 0..fields {
             let (offset, width, source) = (f.word(at) as usize, (f.word(at + 1) & 0xff) as usize, regs[f.word(at + 2) as usize]);
-            launch.parameters[offset..offset + width].copy_from_slice(&source.to_le_bytes()[..width]);
+            launch.field(offset, width, source);
             at += 3;
         }
         for _ in 0..slots {
             let (operand, offset) = (f.word(at) as usize, f.word(at + 1) as usize);
             let address = addresses[operand];
-            launch.parameters[offset..offset + 8].copy_from_slice(&address.to_le_bytes());
+            launch.field(offset, 8, i128::from(address));
             at += 2;
         }
         let value = |index: u32| -> Result<u32> { u32::try_from(regs[index as usize]).map_err(|_| Error::Bounds) };

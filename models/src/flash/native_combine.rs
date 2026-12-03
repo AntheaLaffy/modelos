@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original routed/shared sum, after the owner's rendezvous.
+use crate::flash::program::Call;
+use modelos_core::gpu::program::{Launch, Recipe};
 use super::*;
 pub const COMBINE_KEY: &str = "16combine_k10_vec4EPK6float4PKfS4_PS2_l";
 #[repr(C)]
@@ -12,14 +14,10 @@ pub struct Combine {
     pub vectors: u64,
 }
 impl Combine {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.parts);
-        bytes.wide(self.weights);
-        bytes.wide(self.shared);
-        bytes.wide(self.output);
-        bytes.wide(self.vectors);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([
+            (8, self.parts), (8, self.weights), (8, self.shared), (8, self.output), (8, self.vectors),
+        ])
     }
 }
 
@@ -54,7 +52,7 @@ impl super::super::Model<'_> {
             vectors: u64::from(g.n / 4),
         }
         .parameters();
-        sink(args.call_with(
+        sink(Call::with(&args,
             combine_role,
             [(g.n / 4).div_ceil(128), p.rows, 1],
             [128, 1, 1],

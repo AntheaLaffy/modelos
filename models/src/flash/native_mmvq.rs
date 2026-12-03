@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Original native MMVQ argument and storage layouts. Kernel selection reads
 //! the Image's original-library result, never an architecture tuning table.
+use modelos_core::gpu::program::{Launch, Recipe};
 use super::{
     linear::WeightId,
-    program::{ArgumentBytes, Call},
+    program::Call,
     Model, PromptNativeMmvq,
 };
 use core::fmt::Write;
@@ -35,12 +36,8 @@ pub struct Quantize {
     pub elements: u32,
 }
 impl Quantize {
-    pub fn parameters(&self) -> ArgumentBytes<20> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.input);
-        bytes.wide(self.output);
-        bytes.word(self.elements);
-        bytes
+    pub fn parameters(&self) -> Launch<20> {
+        Recipe::arguments::<20>([(8, self.input), (8, self.output), (4, (self.elements) as u64)])
     }
 }
 
@@ -56,16 +53,11 @@ pub struct Interleave {
     pub columns_padded: u32,
 }
 impl Interleave {
-    pub fn parameters(&self) -> ArgumentBytes<44> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.input);
-        bytes.wide(self.block_major);
-        bytes.wide(self.position_major);
-        bytes.wide(self.scales);
-        bytes.word(self.blocks);
-        bytes.word(self.elements);
-        bytes.word(self.columns_padded);
-        bytes
+    pub fn parameters(&self) -> Launch<44> {
+        Recipe::arguments::<44>([
+            (8, self.input), (8, self.block_major), (8, self.position_major), (8, self.scales),
+            (4, (self.blocks) as u64), (4, (self.elements) as u64), (4, (self.columns_padded) as u64),
+        ])
     }
 }
 impl Interleave {
@@ -230,9 +222,7 @@ impl Selection {
             binding,
         })
     }
-    pub fn parameters(&self, dot: Dot, interleave: Option<&Interleave>) -> Result<ArgumentBytes<48>> {
-        let mut p = ArgumentBytes::new();
-        p.wide(dot.weights);
+    pub fn parameters(&self, dot: Dot, interleave: Option<&Interleave>) -> Result<Launch<48>> {
         if self.layout == Layout::Interleaved {
             let (input, scales) = if self.binding.columns == 1 {
                 (dot.input, 0)
@@ -247,21 +237,13 @@ impl Selection {
                     i.scales,
                 )
             };
-            p.wide(input);
-            p.wide(scales);
-            p.wide(dot.output);
+            Ok(Recipe::arguments([(8, dot.weights), (8, input), (8, scales), (8, dot.output),
+                (4, u64::from(dot.inputs)), (4, u64::from(dot.outputs))]))
         } else {
-            p.wide(dot.input);
-            p.wide(dot.output);
+            Ok(Recipe::arguments([(8, dot.weights), (8, dot.input), (8, dot.output),
+                (4, u64::from(dot.inputs)), (4, u64::from(dot.outputs))].into_iter()
+                .chain((self.layout == Layout::Multiple).then_some([(8, 0), (8, 0)]).into_iter().flatten())))
         }
-        p.word(dot.inputs);
-        p.word(dot.outputs);
-        if self.layout == Layout::Multiple {
-            // The original generic kernel's PAIR=false ABI still has these.
-            p.wide(0);
-            p.wide(0);
-        }
-        Ok(p)
     }
 }
 
@@ -295,7 +277,7 @@ impl Model<'_> {
             elements,
         }
         .parameters();
-        sink(args.call(role, [elements.div_ceil(256), 1, 1]))
+        sink(Call::new(&args, role, [elements.div_ceil(256), 1, 1]))
     }
     pub(in crate::flash) fn native_mmvq_calls(
         &self,
@@ -362,8 +344,7 @@ impl Model<'_> {
             interleave.as_ref(),
         )?;
         sink(
-            parameters
-                .call_with(role, selection.grid, selection.block, 0),
+            Call::with(&parameters, role, selection.grid, selection.block, 0),
         )
     }
 }

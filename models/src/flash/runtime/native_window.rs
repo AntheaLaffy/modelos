@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! One charged window retains the prelude, every layer's Commit inputs and
 //! the head. The owner supplies storage and orders the existing Step fences.
+use crate::flash::program::Call;
 use super::{
     native_frame::append,
     NativeInputFrame, NativeLayerFrame, NativeLayerLayout,
@@ -285,7 +286,7 @@ impl<'a> NativeWindowFrame<'a> {
             let input = data.address() + ((1+greedy.cells())*8) as u64;
             let parameters = native_commit::CopyIndexed { output: self.commit_host.address(), input,
                 elements: u64::from(self.inputs.rows()+2), index: count.address(), stride: u64::from(self.layout.capacity+2) }.parameters();
-            parameters.call_with(indexed,[1,1,1],[256,1,1],0).record(sequence)?;
+            Call::with(&parameters, indexed,[1,1,1],[256,1,1],0).record(sequence)?;
         }
         for (row, seed) in declaration.seeds.iter().enumerate() {
             if let Some((seed, _)) = seed {
@@ -294,7 +295,7 @@ impl<'a> NativeWindowFrame<'a> {
                     index: self.acceptance_host.address() + core::mem::offset_of!(Acceptance<'_>, selectors) as u64 + row as u64*4,
                     stride: 1,
                 }.parameters();
-                parameters.call_with(indexed,[1,1,1],[256,1,1],0).record(sequence)?;
+                Call::with(&parameters, indexed,[1,1,1],[256,1,1],0).record(sequence)?;
             }
         }
         if let Some((table, records, chain)) = &declaration.tail {
@@ -303,7 +304,7 @@ impl<'a> NativeWindowFrame<'a> {
                 let elements = record.bytes() / 4;
                 let parameters = native_commit::CopyIndexed { output: record.address(),
                     input: table.address() + draft as u64 * record.bytes(), elements, index, stride: elements }.parameters();
-                parameters.call_with(indexed,[1,1,1],[256,1,1],0).record(sequence)?;
+                Call::with(&parameters, indexed,[1,1,1],[256,1,1],0).record(sequence)?;
             }
             let residual = self.inputs.residual().map_err(|_| modelos_core::gpu::Error::Invalid)?;
             let elements = residual.bytes() / u64::from(self.inputs.rows()) / 4;
@@ -311,7 +312,7 @@ impl<'a> NativeWindowFrame<'a> {
                 native_commit::CopyIndexed { output: chain.residual.address(), input: residual.address(), elements, index, stride: elements },
                 native_commit::CopyIndexed { output: chain.token.address(), input: self.target_host.address(), elements: 1, index, stride: 1 },
             ] {
-                parameters.parameters().call_with(indexed,[1,1,1],[256,1,1],0).record(sequence)?;
+                Call::with(&parameters.parameters(), indexed,[1,1,1],[256,1,1],0).record(sequence)?;
             }
         }
         Ok(())

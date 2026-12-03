@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Flash architecture metadata. Device modules are opaque original bytes.
 extern crate alloc;
-use modelos_core::{model::graph::Graph, Error, Result};
+use modelos_core::{gpu::program::Recipe, model::graph::Graph, Error, Result};
 mod prompt;
 /// Flash-owned state schema, live page maps and checkpoint Region planning.
 pub mod state;
@@ -79,6 +79,7 @@ pub struct Model<'a> {
     draft_graphs: [Result<Graph<'a>>; 4],
     native_mtp_graph: Result<Graph<'a>>,
     programs: [Graph<'a>; 2],
+    pub(crate) recipe: Recipe<'a>,
     // Image declarations and the charged activation record share StateFrame.
     // The erased pointer keeps the immutable Image borrow covariant; activation
     // retains its mapped record until every reader drains.
@@ -218,6 +219,7 @@ impl<'a> Model<'a> {
         let native_mtp_graph = parse_graph(13 + 2 * prompt.weights().geometry().layers);
         let programs = [parse_graph(14 + 2 * experts.layers())?,
             parse_graph(15 + 2 * experts.layers())?];
+        let recipe = Recipe::parse(image.architecture(16 + 2 * experts.layers())?).map_err(|_| Error::Invalid)?;
         let state = image.part(Part::State)?.map(state::Shape::parse).transpose()?;
         let state = if image.graphs.count() == 0 { None } else { Some(state.ok_or(Error::Invalid)?) };
         let state = state.map(|shape| alloc::boxed::Box::new(state::allocation::StateFrame {
@@ -232,6 +234,7 @@ impl<'a> Model<'a> {
             graph,
             native_mtp_graph,
             programs,
+            recipe,
             sources,
             image,
             prompt,

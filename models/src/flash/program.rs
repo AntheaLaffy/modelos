@@ -4,7 +4,7 @@
 //! submission and slot ownership belong to the common Program path.
 use super::Model;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::gpu::{self, program::Sequence};
+use modelos_core::gpu::{self, program::{Launch, Sequence}};
 type Result<T> = gpu::Result<T>;
 
 /// The one registry the activation built: `image::modules`'s entries and
@@ -47,53 +47,14 @@ impl<'a> Call<'a> {
         self.state = Some((bank, parameters));
         self
     }
-}
-pub(super) type Arguments = ArgumentBytes<256>;
-/// Encoded original CUDA arguments, including scalar alignment and padding.
-pub struct ArgumentBytes<const N: usize = 256> {
-    bytes: [u8; N],
-    used: usize,
-}
-impl<const N: usize> ArgumentBytes<N> {
-    pub fn bytes(&self) -> &[u8] {
-        &self.bytes[..self.used]
+    pub(super) fn new<const N: usize>(frame: &'a Launch<N>, entry: &'a Entry<'a>, grid: [u32; 3]) -> Self {
+        Self::with(frame, entry, grid, [256, 1, 1], 0)
     }
-    pub(super) fn new() -> Self {
-        Self {
-            bytes: [0; N],
-            used: 0,
-        }
-    }
-    pub(super) fn wide(&mut self, v: u64) {
-        self.used = (self.used + 7) & !7;
-        self.bytes[self.used..self.used + 8].copy_from_slice(&v.to_le_bytes());
-        self.used += 8;
-    }
-    pub(super) fn byte(&mut self, v: u8) {
-        self.bytes[self.used] = v;
-        self.used += 1;
-    }
-    pub(super) fn word(&mut self, v: u32) {
-        self.used = (self.used + 3) & !3;
-        self.bytes[self.used..self.used + 4].copy_from_slice(&v.to_le_bytes());
-        self.used += 4;
-    }
-    pub(super) fn call<'a>(&'a self, entry: &'a Entry<'a>, grid: [u32; 3]) -> Call<'a> {
-        self.call_with(entry, grid, [256, 1, 1], 0)
-    }
-    pub(super) fn call_with<'a>(
-        &'a self,
-        entry: &'a Entry<'a>,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-    ) -> Call<'a> {
-        Call {
-            entry,
-            grid, block, shared,
-            cluster: None, state: None, row: None, patches: &[],
-            parameters: self.bytes(),
-        }
+    pub(super) fn with<const N: usize>(
+        frame: &'a Launch<N>, entry: &'a Entry<'a>,
+        grid: [u32; 3], block: [u32; 3], shared: u32,
+    ) -> Self {
+        Self { entry, grid, block, shared, cluster: None, state: None, row: None, patches: &[], parameters: frame.bytes() }
     }
 }
 

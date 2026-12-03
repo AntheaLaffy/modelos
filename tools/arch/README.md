@@ -40,7 +40,7 @@ Native
 prelude replaces its row-capacity fact; E-9 replaces its capacity, quantized
 extent, stream count and unit-count facts. Its topology remains in the Image.
 
-Two final records, `14 + 2 * layers` (prompt) and `15 + 2 * layers`
+Two Program records, `14 + 2 * layers` (prompt) and `15 + 2 * layers`
 (window), declare complete Program recipes. Each recipe record names a bound
 fragment, its inclusive layer interval and its segment bit mask. The OS
 `compose_program` follows that order and expands repeated bindings. Window
@@ -51,10 +51,16 @@ Program and uses the same declared MTP suffix. Missing MTP catalogue entries
 reserve their five positions even for Images without a drafter.
 
 All architecture ports use the existing buffer, weight, state, Live, fact and
-constant operand kinds. The launch-frame format in `recipe.rs` has no Flash
-entry catalogue or host Join/Expert-group callback protocol; those operations
-retain their original vocabulary/ABI lowering. `flash.py` declares their ports
-without adding a second graph walker or launch interpreter. The host fixture
+constant operand kinds. The final catalogue record, `16 + 2 * layers`, carries a MOSRCP01 launch
+recipe. Prompt PLE's 128-row tiles, conversion, four BF16 projection launches,
+normalizations, gate, broadcast, convolution and history advance are declared
+here with their original ABI frames. Flash resolves retained operands and
+the declared state-pointer offsets; OS Recipe evaluates these frames for the common recorder.
+The native window producer and its PLE kernel vocabulary remain unchanged.
+Other Flash ABI layouts supply scalar widths and values to shared Recipe
+parameter frames, including by-value row tables and their original padding.
+Join and Expert grouping keep their existing vocabulary and host callbacks.
+`flash.py` declares their ports without a second graph walker or interpreter. The host fixture
 helper in `tests/support/flash_image.py` declares the same graphs in memory,
 leaving their opaque banks and original files untouched.
 

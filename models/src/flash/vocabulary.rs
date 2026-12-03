@@ -8,6 +8,7 @@
 //! order of operations, the buffers between them and the layers they run on
 //! are the graph's; nothing here walks layers (`docs/todo.md` item 4).
 extern crate alloc;
+use modelos_core::gpu::program::Recipe;
 use alloc::vec::Vec;
 use super::{
     expert::{Combine, CpuExchange, Shared},
@@ -16,8 +17,8 @@ use super::{
     linear::{Input, Projection, WeightId},
     mmq::{Dense, ProductBuffers},
     mtp,
-    prelude::{self, Broadcast, NativeEmbedding, Ple, PleBuffers},
-    program::{copy_range, Arguments as Args, Call, Registry},
+    prelude::{self, Broadcast, NativeEmbedding},
+    program::{copy_range, Call, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
 };
@@ -533,7 +534,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let i = super::native_mmvq::Interleave::new(
                     range(0)?.address(), range(1)?.address(), scalar(2)?, rows,
                 )?;
-                sink(i.parameters().call(
+                sink(Call::new(&i.parameters(),
                     role(super::native_mmvq::INTERLEAVE_KEY)?,
                     [i.elements.div_ceil(256), 1, 1],
                 ))
@@ -1005,11 +1006,11 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let source = range(0)?;
 
                 let copy = role("27copy_i32_from_mapped_kernelE")?;
-                let mut args = Args::new();
-                args.wide(destination.address());
-                args.wide(source.address());
-                args.word((destination.bytes() / 4) as u32);
-                sink(args.call_with(copy, [1, 1, 1], [128, 1, 1], 0))
+                let args = Recipe::arguments::<256>([
+                    (8, destination.address()), (8, source.address()),
+                    (4, ((destination.bytes() / 4) as u32) as u64),
+                ]);
+                sink(Call::with(&args, copy, [1, 1, 1], [128, 1, 1], 0))
             }
             "embedding" => {
                 self.model.native_embedding_calls(&NativeEmbedding {
@@ -1051,23 +1052,41 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     .native_ple_banked_calls(self.registry, &input, self.banks, self.operands, &mut sink)
             }
             "ple" => {
-                let p = Ple {
-                    rows,
-                    bank: self.banks.one()?,
-                    input: range(0)?,
-                    residual: range(1)?,
-                    buffers: PleBuffers {
-                        bf16: range(2)?,
-                        low: Some(range(3)?),
-                        key: range(4)?,
-                        query: range(5)?,
-                        value: range(6)?,
-                        gate: range(7)?,
-                        gated: range(8)?,
-                    },
-                };
-                self.model
-                    .ple_calls(self.registry, &p, self.operands, &mut sink)
+                let weights = self.model.prompt().weights();
+                let g = weights.geometry();
+                if (g.n, g.hc) != (2560, 4) { return Err(gpu::Error::Unsupported); }
+                let d = u64::from(g.n) * u64::from(g.hc);
+                let bank = self.banks.one()?;
+                let (canonical, bytes) = self.model.state().map_err(|_| gpu::Error::Invalid)?.ple_history();
+                let history = bank.range(canonical, bytes).map_err(|_| gpu::Error::Invalid)?;
+                let mut addresses = [0; 16];
+                for (i, address) in addresses[..9].iter_mut().enumerate() {
+                    *address = range(i)?.address();
+                }
+                for (i, address) in addresses[9..12].iter_mut().enumerate() {
+                    let w = weights.tensor(1, 34 + i as u32).map_err(|_| gpu::Error::Invalid)?;
+                    *address = retained_range(self.operands, w.data, d * 4)?.address();
+                }
+                addresses[12] = retained_range(self.operands,
+                    weights.state().map_err(|_| gpu::Error::Invalid)?.ple_conv, d * 8)?.address();
+                addresses[13] = history.address();
+                for (i, address) in addresses[14..].iter_mut().enumerate() {
+                    *address = weights.tensor(1, 32 + i as u32).map_err(|_| gpu::Error::Invalid)?.data;
+                }
+                self.model.recipe.stage(b"ple", 0, |_| Ok(i64::from(rows)), &addresses, &mut |step| {
+                    let modelos_core::gpu::program::Step::Kernel {
+                        role, parameters, grid, block, shared,
+                    } = step else { return Err(gpu::Error::Invalid) };
+                    let role: &[u8; 8] = role.try_into().map_err(|_| gpu::Error::Invalid)?;
+                    let index = u32::from_le_bytes(role[..4].try_into().unwrap());
+                    let state = u32::from_le_bytes(role[4..].try_into().unwrap());
+                    let offset = [state.wrapping_sub(1) as usize];
+                    sink(Call {
+                        entry: self.model.entry(self.registry, index)?, parameters, grid, block, shared,
+                        cluster: None, state: (state != 0).then_some((bank, &offset[..])),
+                        row: None, patches: &[],
+                    })
+                })
             }
             "hc_output" => {
                 let weights = self.model.prompt().weights();
@@ -1197,12 +1216,10 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     output: logits,
                 };
                 self.model.projection_calls(self.registry, &p, &mut sink)?;
-                let mut a = Args::new();
-                a.wide(logits.address());
-                a.wide(ids.address());
-                a.wide(weights.address());
-                a.wide(u64::from(rows));
-                sink(a.call_with(self.model.entry(self.registry, ROUTE_KERNEL)?, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
+                let a = Recipe::arguments::<256>([
+                    (8, logits.address()), (8, ids.address()), (8, weights.address()), (8, u64::from(rows)),
+                ]);
+                sink(Call::with(&a, self.model.entry(self.registry, ROUTE_KERNEL)?, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
             }
             "route_readback" if self.plans.get(layer as usize).is_some_and(|p| p.device_plan) => Ok(()),
             "route_readback" | "expert_input_readback" => {

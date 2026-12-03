@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original native QSA kernel argument data. Mapping ownership, state
 //! versions and launch geometry are supplied by the retained graph operands.
-use super::program::ArgumentBytes;
+use crate::flash::program::Call;
+use modelos_core::gpu::program::{Launch, Recipe};
 use modelos_core::gpu::{Error, Result};
 
 pub const FWHT_KEY: &str = "14fwht256_kernelEPKfPflf";
@@ -50,12 +51,8 @@ pub struct Snapshot {
     pub vectors: u64,
 }
 impl Snapshot {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.output);
-        bytes.wide(self.input);
-        bytes.wide(self.vectors);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([(8, self.output), (8, self.input), (8, self.vectors)])
     }
 }
 
@@ -67,14 +64,7 @@ pub struct RopeTable {
     pub sin: u64,
     pub max_pos: u32,
 }
-impl RopeTable {
-    fn write(&self, p: &mut ArgumentBytes) {
-        p.wide(self.cos);
-        p.wide(self.sin);
-        p.word(self.max_pos);
-        p.word(0);
-    }
-}
+
 /// The original process scaling, carried as its exact FP32 argument bits.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -86,20 +76,7 @@ pub struct Scaling {
     pub extrapolation: u32,
     pub magnitude: u32,
 }
-impl Scaling {
-    fn write(&self, p: &mut ArgumentBytes) {
-        for v in [
-            self.theta,
-            self.frequency,
-            self.corr_low,
-            self.corr_high,
-            self.extrapolation,
-            self.magnitude,
-        ] {
-            p.word(v);
-        }
-    }
-}
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct NormRope {
@@ -116,20 +93,16 @@ pub struct NormRope {
     pub table: RopeTable,
 }
 impl NormRope {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.input);
-        bytes.word(self.input_stride);
-        bytes.wide(self.gamma);
-        bytes.wide(self.output);
-        bytes.word(self.columns);
-        bytes.word(self.rotated);
-        bytes.word(self.epsilon);
-        self.scaling.write(&mut bytes);
-        bytes.wide(self.positions);
-        bytes.wide(self.mrope);
-        self.table.write(&mut bytes);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([
+            (8, self.input), (4, (self.input_stride) as u64), (8, self.gamma),
+            (8, self.output), (4, (self.columns) as u64), (4, (self.rotated) as u64),
+            (4, (self.epsilon) as u64), (4, (self.scaling.theta) as u64), (4, (self.scaling.frequency) as u64),
+            (4, (self.scaling.corr_low) as u64), (4, (self.scaling.corr_high) as u64), (4, (self.scaling.extrapolation) as u64),
+            (4, (self.scaling.magnitude) as u64), (8, self.positions), (8, self.mrope),
+            (8, self.table.cos), (8, self.table.sin), (4, (self.table.max_pos) as u64),
+            (4, (0) as u64),
+        ])
     }
 }
 
@@ -153,24 +126,17 @@ pub struct IndexAppend {
     pub table: RopeTable,
 }
 impl IndexAppend {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.input);
-        bytes.wide(self.positions);
-        bytes.word(self.position_stride);
-        bytes.word(self.steps);
-        bytes.word(self.first);
-        bytes.wide(self.gamma);
-        bytes.word(self.epsilon);
-        bytes.wide(self.tail);
-        bytes.wide(self.dead);
-        bytes.wide(self.pooled);
-        bytes.wide(self.block_positions);
-        bytes.word(self.max_cells);
-        self.scaling.write(&mut bytes);
-        bytes.wide(self.mrope);
-        self.table.write(&mut bytes);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([
+            (8, self.input), (8, self.positions), (4, (self.position_stride) as u64),
+            (4, (self.steps) as u64), (4, (self.first) as u64), (8, self.gamma),
+            (4, (self.epsilon) as u64), (8, self.tail), (8, self.dead),
+            (8, self.pooled), (8, self.block_positions), (4, (self.max_cells) as u64),
+            (4, (self.scaling.theta) as u64), (4, (self.scaling.frequency) as u64), (4, (self.scaling.corr_low) as u64),
+            (4, (self.scaling.corr_high) as u64), (4, (self.scaling.extrapolation) as u64), (4, (self.scaling.magnitude) as u64),
+            (8, self.mrope), (8, self.table.cos), (8, self.table.sin),
+            (4, (self.table.max_pos) as u64), (4, (0) as u64),
+        ])
     }
 }
 
@@ -182,15 +148,7 @@ pub struct ScoreRows {
     pub dead: [u64; 8],
     pub count: i32,
 }
-impl ScoreRows {
-    fn write(&self, p: &mut ArgumentBytes) {
-        for v in self.pooled.into_iter().chain(self.dead) {
-            p.wide(v);
-        }
-        p.word(self.count as u32);
-        p.word(0);
-    }
-}
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Scores {
@@ -205,18 +163,14 @@ pub struct Scores {
     pub slots: ScoreRows,
 }
 impl Scores {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.pooled);
-        bytes.wide(self.dead);
-        bytes.wide(self.query);
-        bytes.wide(self.steps);
-        bytes.word(self.rows);
-        bytes.wide(self.max_blocks);
-        bytes.wide(self.output);
-        bytes.byte(u8::from(self.early_exit));
-        self.slots.write(&mut bytes);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments([
+            (8, self.pooled), (8, self.dead), (8, self.query), (8, self.steps),
+            (4, u64::from(self.rows)), (8, self.max_blocks), (8, self.output),
+            (1, u64::from(self.early_exit)),
+        ].into_iter()
+            .chain(self.slots.pooled.into_iter().chain(self.slots.dead).map(|v| (8, v)))
+            .chain([(4, u64::from(self.slots.count as u32)), (4, 0)]))
     }
 }
 
@@ -230,14 +184,10 @@ pub struct TopK {
     pub output: u64,
 }
 impl TopK {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.scores);
-        bytes.wide(self.steps);
-        bytes.wide(self.max_blocks);
-        bytes.wide(self.capacity);
-        bytes.wide(self.output);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([
+            (8, self.scores), (8, self.steps), (8, self.max_blocks), (8, self.capacity), (8, self.output),
+        ])
     }
 }
 
@@ -254,34 +204,14 @@ pub struct HostPools {
     pub key_q4: u64,
     pub value_q4: u64,
 }
-impl HostPools {
-    fn write(&self, p: &mut ArgumentBytes) {
-        for v in [
-            self.key_f16,
-            self.value_f16,
-            self.key_q8,
-            self.value_q8,
-            self.key_scale,
-            self.value_scale,
-            self.key_q4,
-            self.value_q4,
-        ] {
-            p.wide(v);
-        }
-    }
-}
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Pools {
     pub storage: HostPools,
     pub page_table: u64,
 }
-impl Pools {
-    fn write(&self, p: &mut ArgumentBytes) {
-        self.storage.write(p);
-        p.wide(self.page_table);
-    }
-}
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct KvAppend {
@@ -301,23 +231,16 @@ pub struct KvAppend {
     pub current_stride: u32,
 }
 impl KvAppend {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.key);
-        bytes.wide(self.value);
-        bytes.wide(self.key_scale);
-        bytes.wide(self.value_scale);
-        bytes.wide(self.page_table);
-        bytes.wide(self.steps);
-        bytes.wide(self.current_key);
-        bytes.wide(self.current_value);
-        bytes.word(self.heads);
-        bytes.word(self.dimension);
-        bytes.word(self.page_size);
-        self.host.write(&mut bytes);
-        bytes.word(self.step_stride);
-        bytes.word(self.current_stride);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([
+            (8, self.key), (8, self.value), (8, self.key_scale),
+            (8, self.value_scale), (8, self.page_table), (8, self.steps),
+            (8, self.current_key), (8, self.current_value), (4, (self.heads) as u64),
+            (4, (self.dimension) as u64), (4, (self.page_size) as u64), (8, self.host.key_f16),
+            (8, self.host.value_f16), (8, self.host.key_q8), (8, self.host.value_q8),
+            (8, self.host.key_scale), (8, self.host.value_scale), (8, self.host.key_q4),
+            (8, self.host.value_q4), (4, (self.step_stride) as u64), (4, (self.current_stride) as u64),
+        ])
     }
 }
 
@@ -339,22 +262,16 @@ pub struct Chunks {
     pub scratch_stride: u64,
 }
 impl Chunks {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.query);
-        self.pools.write(&mut bytes);
-        bytes.wide(self.ids);
-        bytes.wide(self.steps);
-        bytes.word(self.kv_heads);
-        bytes.word(self.page_size);
-        bytes.word(self.scale);
-        bytes.wide(self.accumulators);
-        bytes.wide(self.maxima);
-        bytes.wide(self.sums);
-        bytes.word(self.chunks);
-        bytes.word(self.capacity);
-        bytes.wide(self.scratch_stride);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([
+            (8, self.query), (8, self.pools.storage.key_f16), (8, self.pools.storage.value_f16),
+            (8, self.pools.storage.key_q8), (8, self.pools.storage.value_q8), (8, self.pools.storage.key_scale),
+            (8, self.pools.storage.value_scale), (8, self.pools.storage.key_q4), (8, self.pools.storage.value_q4),
+            (8, self.pools.page_table), (8, self.ids), (8, self.steps),
+            (4, (self.kv_heads) as u64), (4, (self.page_size) as u64), (4, (self.scale) as u64),
+            (8, self.accumulators), (8, self.maxima), (8, self.sums),
+            (4, (self.chunks) as u64), (4, (self.capacity) as u64), (8, self.scratch_stride),
+        ])
     }
 }
 
@@ -370,16 +287,11 @@ pub struct Merge {
     pub scratch_stride: u64,
 }
 impl Merge {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.accumulators);
-        bytes.wide(self.maxima);
-        bytes.wide(self.sums);
-        bytes.word(self.chunks);
-        bytes.wide(self.steps);
-        bytes.wide(self.output);
-        bytes.wide(self.scratch_stride);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([
+            (8, self.accumulators), (8, self.maxima), (8, self.sums), (4, (self.chunks) as u64),
+            (8, self.steps), (8, self.output), (8, self.scratch_stride),
+        ])
     }
 }
 
@@ -393,14 +305,11 @@ pub struct Gate {
     pub dimension: u32,
 }
 impl Gate {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.attention);
-        bytes.wide(self.query_gate);
-        bytes.wide(self.output);
-        bytes.word(self.heads);
-        bytes.word(self.dimension);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([
+            (8, self.attention), (8, self.query_gate), (8, self.output), (4, (self.heads) as u64),
+            (4, (self.dimension) as u64),
+        ])
     }
 }
 
@@ -413,13 +322,8 @@ pub struct Fwht {
     pub scale: u32,
 }
 impl Fwht {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.input);
-        bytes.wide(self.output);
-        bytes.wide(self.rows);
-        bytes.word(self.scale);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([(8, self.input), (8, self.output), (8, self.rows), (4, (self.scale) as u64)])
     }
 }
 
@@ -477,10 +381,10 @@ impl super::Model<'_> {
             max_blocks: blocks, output: p.scores.address(), early_exit: true, slots,
             ..Scores::default()
         }.parameters();
-        sink(score.call_with(roles[3], [256, 1, 1], [256, 1, 1], 0).patch(&patches[..2 * p.rows as usize]))?;
+        sink(Call::with(&score, roles[3], [256, 1, 1], [256, 1, 1], 0).patch(&patches[..2 * p.rows as usize]))?;
         let top = TopK { scores: p.scores.address(), steps: p.steps.address(), max_blocks: blocks,
             capacity, output: p.ids.address() }.parameters();
-        let mut call = top.call_with(roles[4], [8, p.rows, 1], [1024, 1, 1], 0);
+        let mut call = Call::with(&top, roles[4], [8, p.rows, 1], [1024, 1, 1], 0);
         call.shared = u32::try_from(blocks.div_ceil(8) * 4).map_err(|_| Error::Bounds)?;
         call.cluster = Some(modelos_core::gpu::launch::Cluster { dimensions: [8, 1, 1] });
         sink(call)?;
@@ -554,7 +458,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                copy.call_with(
+                Call::with(&copy,
                     roles[0],
                     [(tail_bytes / 16).div_ceil(256).min(64) as u32, 1, 1],
                     [256, 1, 1],
@@ -582,8 +486,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                append
-                    .call_with(roles[1], [1, 1, 1], [256, 1, 1], 0)
+                Call::with(&append, roles[1], [1, 1, 1], [256, 1, 1], 0)
                     .state(group.bank, &[48, 56, 64, 72])
                     .row(group.first),
             )?;
@@ -603,8 +506,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            norm
-                .call_with(roles[2], [p.rows * g.idx_heads, 1, 1], [256, 1, 1], 0),
+            Call::with(&norm, roles[2], [p.rows * g.idx_heads, 1, 1], [256, 1, 1], 0),
         )?;
         Ok(())
     }
@@ -690,8 +592,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            norm
-                .call_with(roles[0], [p.rows * g.kv_heads, 1, 1], [256, 1, 1], 0),
+            Call::with(&norm, roles[0], [p.rows * g.kv_heads, 1, 1], [256, 1, 1], 0),
         )?;
         for r in [p.key, p.value] {
             let fwht = Fwht {
@@ -701,7 +602,7 @@ impl super::Model<'_> {
                 scale: 0x3d800000,
             }
             .parameters();
-            sink(fwht.call_with(
+            sink(Call::with(&fwht,
                 roles[1],
                 [(p.rows * g.kv_heads).div_ceil(4), 1, 1],
                 [32, 4, 1],
@@ -748,8 +649,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                append
-                    .call_with(
+                Call::with(&append,
                         roles[2],
                         [g.kv_heads, g.head_dim / 64, 2 * group.rows],
                         [64, 1, 1],
@@ -790,7 +690,7 @@ impl super::Model<'_> {
             table,
         }
         .parameters();
-        sink(norm.call_with(roles[0], [vectors, 1, 1], [256, 1, 1], 0))?;
+        sink(Call::with(&norm, roles[0], [vectors, 1, 1], [256, 1, 1], 0))?;
         let fwht = Fwht {
             input: query.address(),
             output: query.address(),
@@ -799,8 +699,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            fwht
-                .call_with(roles[1], [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0),
+            Call::with(&fwht, roles[1], [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0),
         )
     }
 }
@@ -903,8 +802,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                part
-                    .call_with(roles[0], [chunks, g.kv_heads, p.rows], [256, 1, 1], 0).state(p.bank, &[24, 32, 40, 48, 72]).row(group.first),
+                Call::with(&part, roles[0], [chunks, g.kv_heads, p.rows], [256, 1, 1], 0).state(p.bank, &[24, 32, 40, 48, 72]).row(group.first),
             )?;
             let merge = Merge {
                 accumulators,
@@ -917,8 +815,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                merge
-                    .call_with(roles[1], [g.heads, p.rows, 1], [256, 1, 1], 0),
+                Call::with(&merge, roles[1], [g.heads, p.rows, 1], [256, 1, 1], 0),
             )?;
             let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
             let fwht = Fwht {
@@ -929,8 +826,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                fwht
-                    .call_with(roles[2], [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0),
+                Call::with(&fwht, roles[2], [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0),
             )?;
             let gate = Gate {
                 attention: p.attention.address(),
@@ -940,7 +836,7 @@ impl super::Model<'_> {
                 dimension: g.head_dim,
             }
             .parameters();
-            sink(gate.call_with(roles[3], [vectors, 1, 1], [256, 1, 1], 0))?;
+            sink(Call::with(&gate, roles[3], [vectors, 1, 1], [256, 1, 1], 0))?;
         }
         Ok(())
     }

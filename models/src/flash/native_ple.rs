@@ -8,10 +8,11 @@ pub const GATE_KEY: &str = "11gate_kernelEPKfS3_Pff";
 pub const BROADCAST_KEY: &str = "16broadcast_kernelEPKfS3_Pf";
 pub const CONV_KEY: &str = "20conv_residual_kernelEPKfS3_PKtS3_S3_PfS6_";
 pub const ADVANCE_KEY: &str = "22history_advance_kernelEPfPKf";
+use modelos_core::gpu::program::{Launch, Recipe};
 use crate::flash::{
     linear::WeightId,
     native_mmvf,
-    program::{ArgumentBytes, Call},
+    program::Call,
     Model,
 };
 use modelos_core::{
@@ -29,14 +30,11 @@ pub struct Norm {
     pub epsilon: u32,
 }
 impl Norm {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.input);
-        bytes.wide(self.gamma);
-        bytes.wide(self.output);
-        bytes.word(self.columns);
-        bytes.word(self.epsilon);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([
+            (8, self.input), (8, self.gamma), (8, self.output), (4, (self.columns) as u64),
+            (4, (self.epsilon) as u64),
+        ])
     }
 }
 
@@ -49,13 +47,8 @@ pub struct Gate {
     pub scale: u32,
 }
 impl Gate {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.key);
-        bytes.wide(self.query);
-        bytes.wide(self.output);
-        bytes.word(self.scale);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([(8, self.key), (8, self.query), (8, self.output), (4, (self.scale) as u64)])
     }
 }
 
@@ -67,12 +60,8 @@ pub struct Broadcast {
     pub output: u64,
 }
 impl Broadcast {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.value);
-        bytes.wide(self.gate);
-        bytes.wide(self.output);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([(8, self.value), (8, self.gate), (8, self.output)])
     }
 }
 
@@ -88,16 +77,11 @@ pub struct ConvResidual {
     pub result: u64,
 }
 impl ConvResidual {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.history);
-        bytes.wide(self.normalized);
-        bytes.wide(self.weights);
-        bytes.wide(self.hidden);
-        bytes.wide(self.gated);
-        bytes.wide(self.conv);
-        bytes.wide(self.result);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([
+            (8, self.history), (8, self.normalized), (8, self.weights), (8, self.hidden), (8, self.gated),
+            (8, self.conv), (8, self.result),
+        ])
     }
 }
 
@@ -108,11 +92,8 @@ pub struct Advance {
     pub normalized: u64,
 }
 impl Advance {
-    pub fn parameters(&self) -> ArgumentBytes {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.history);
-        bytes.wide(self.normalized);
-        bytes
+    pub fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([(8, self.history), (8, self.normalized)])
     }
 }
 
@@ -199,7 +180,7 @@ impl<'image> Model<'image> {
                     epsilon: g.eps.to_bits(),
                 }
                 .parameters();
-                sink(a.call_with(roles[0], [g.hc, 1, 1], [1024, 1, 1], 0))
+                sink(Call::with(&a, roles[0], [g.hc, 1, 1], [1024, 1, 1], 0))
             };
         for row in 0..rows {
             let bank = groups.row(row as u32).bank;
@@ -219,14 +200,14 @@ impl<'image> Model<'image> {
                 scale: g.ple_scale,
             }
             .parameters();
-            sink(a.call_with(roles[1], [g.hc, 1, 1], [512, 1, 1], 0))?;
+            sink(Call::with(&a, roles[1], [g.hc, 1, 1], [512, 1, 1], 0))?;
             let a = Broadcast {
                 value: p.value.address() + row * n * 4,
                 gate: p.gate.address(),
                 output: p.gated.address(),
             }
             .parameters();
-            sink(a.call_with(roles[2], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
+            sink(Call::with(&a, roles[2], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
             emit_norm(
                 p.gated.address(),
                 norms[2].address(),
@@ -243,20 +224,20 @@ impl<'image> Model<'image> {
                 result: hidden,
             }
             .parameters();
-            sink(a.call_with(roles[3], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(bank, &[0]).row(row as u32))?;
+            sink(Call::with(&a, roles[3], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(bank, &[0]).row(row as u32))?;
             let a = Advance {
                 history: history.address(),
                 normalized: p.normalized.address(),
             }
             .parameters();
-            sink(a.call_with(roles[4], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(bank, &[0]).row(row as u32))?;
+            sink(Call::with(&a, roles[4], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(bank, &[0]).row(row as u32))?;
             let a = crate::flash::native_qsa::Snapshot {
                 output: p.snapshots.address() + row * history_bytes,
                 input: history.address(),
                 vectors: history_bytes / 16,
             }
             .parameters();
-            sink(a.call_with(
+            sink(Call::with(&a,
                 roles[5],
                 [(history_bytes / 16).div_ceil(256).min(64) as u32, 1, 1],
                 [256, 1, 1],

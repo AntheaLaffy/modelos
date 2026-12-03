@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: MIT
-//! Original embedding and PLE launch recipes, not new GPU arithmetic.
-//! CPU PLE hash/lookups and activation remain existing owner/device work.
+//! Original device-token gather and stream broadcast arguments.
+//! The Image PLE recipe is evaluated by the common vocabulary recorder.
+use modelos_core::gpu::program::Recipe;
 use super::{
-    linear::{Input, Projection, WeightId},
     product,
-    program::{Arguments as Args, Call},
+    program::Call,
     Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::{
-    gpu::{self, page_tables::Mapping},
-    image::BankBinding,
-};
+use modelos_core::gpu::{self, page_tables::Mapping};
 type Result<T> = gpu::Result<T>;
 #[cfg(test)]
 #[path = "prelude_tests.rs"]
@@ -32,33 +29,6 @@ pub struct Broadcast<'a> {
 /// Original entry keys shared with the Image's kernel catalogue.
 pub const NATIVE_EMBEDDING: &str = "17embed_rows_kernelEiPKhmPKilPf";
 pub const BROADCAST_STREAMS: &str = "24broadcast_streams_kernelEPKfPfli";
-pub struct PleBuffers<'a> {
-    pub bf16: MappedRange<'a>,
-    pub low: Option<MappedRange<'a>>,
-    pub key: MappedRange<'a>,
-    pub query: MappedRange<'a>,
-    pub value: MappedRange<'a>,
-    pub gate: MappedRange<'a>,
-    pub gated: MappedRange<'a>,
-}
-pub struct Ple<'a> {
-    pub rows: u32,
-    pub bank: &'a BankBinding<'a>,
-    /// Original PLE hash/lookup rows, initialized before their first reader.
-    /// An Image initializer or a nominal VA does not prove this input ready.
-    pub input: MappedRange<'a>,
-    pub residual: MappedRange<'a>,
-    pub buffers: PleBuffers<'a>,
-}
-// Exact original native_ple_postops / gr_broadcast binary specialization.
-// The Image supplies these facts; an incompatible Image is refused explicitly.
-fn geometry(model: &Model<'_>) -> Result<super::WeightGeometry> {
-    let g = model.prompt().weights().geometry();
-    if (g.n, g.hc) != (2560, 4) {
-        return Err(gpu::Error::Unsupported);
-    }
-    Ok(g)
-}
 impl<'image> Model<'image> {
     pub(super) fn native_embedding_calls(
         &self,
@@ -87,18 +57,11 @@ impl<'image> Model<'image> {
             .embeddings
             .sub(0, product(&[u64::from(rows), u64::from(g.n), 4])?);
 
-        let mut a = Args::new();
-        a.word(w.kind);
-        for n in [
-            table.address(),
-            row_bytes,
-            tokens.address(),
-            u64::from(g.n),
-            embeddings.address(),
-        ] {
-            a.wide(n);
-        }
-        sink(a.call_with(role, [g.n / 256, rows, 1], [32, 1, 1], 0))
+        let a = Recipe::arguments::<256>([
+            (4, (w.kind) as u64), (8, table.address()), (8, row_bytes), (8, tokens.address()),
+            (8, u64::from(g.n)), (8, embeddings.address()),
+        ]);
+        sink(Call::with(&a, role, [g.n / 256, rows, 1], [32, 1, 1], 0))
     }
     pub(super) fn broadcast_calls(
         &self,
@@ -116,162 +79,9 @@ impl<'image> Model<'image> {
             .residual
             .sub(0, product(&[u64::from(rows), u64::from(wide), 4])?);
 
-        let mut a = Args::new();
-        a.wide(embeddings.address());
-        a.wide(residual.address());
-        a.wide(u64::from(g.n));
-        a.word(g.hc);
-        sink(a.call_with(role, [wide.div_ceil(256), rows, 1], [256, 1, 1], 0))
-    }
-    pub(super) fn ple_calls(
-        &self,
-        registry: crate::flash::program::Registry<'_>,
-        p: &Ple<'_>,
-        operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = geometry(self)?;
-        let n = u64::from(g.n);
-        let d = n * u64::from(g.hc);
-        let weights = self.prompt().weights();
-        let mut norms = [p.input; 3];
-        for (i, norm) in norms.iter_mut().enumerate() {
-            let w = weights
-                .tensor(1, 34 + i as u32)
-                .map_err(|_| gpu::Error::Invalid)?;
-            *norm = modelos_core::image::retained_range(operands, w.data, d * 4)?;
-        }
-        let state = weights.state().map_err(|_| gpu::Error::Invalid)?;
-        let conv = modelos_core::image::retained_range(operands, state.ple_conv, d * 4 * 2)?;
-        let (canonical, bytes) = self.state().map_err(|_| gpu::Error::Invalid)?.ple_history();
-        let history = p.bank.range(canonical, bytes).map_err(|_| gpu::Error::Invalid)?;
-        let rows = u64::from(p.rows);
-        let nb = rows.min(128);
-        let input = p.input.sub(0, rows * n * 4);
-        let residual = p.residual.sub(0, rows * d * 4);
-        let b = &p.buffers;
-        let bf = b.bf16.sub(0, nb * n * 2);
-        let low = b.low.map(|r| r.sub(0, nb * n * 2));
-        let key = b.key.sub(0, nb * d * 4);
-        let query = b.query.sub(0, nb * d * 4);
-        let value = b.value.sub(0, nb * n * 4);
-        let gate = b.gate.sub(0, nb * u64::from(g.hc) * 4);
-        let gated = b.gated.sub(0, nb * d * 4);
-
-        for first in (0..p.rows).step_by(128) {
-            let count = (p.rows - first).min(128);
-            let t = u64::from(count);
-            let emb = input.sub(u64::from(first) * n * 4, t * n * 4);
-            let hidden = residual.sub(u64::from(first) * d * 4, t * d * 4);
-            let mut a = Args::new();
-            for v in [
-                emb.address(),
-                bf.address(),
-                low.map_or(0, |r| r.address()),
-                t * n,
-            ] {
-                a.wide(v);
-            }
-            sink(
-                a.call(
-                    self.entry(registry, 18)?,
-                    [
-                        (t * n)
-                            .div_ceil(256)
-                            .try_into()
-                            .map_err(|_| gpu::Error::Bounds)?,
-                        1,
-                        1,
-                    ],
-                ),
-            )?;
-            for (role, cols, out) in [(32, g.n * g.hc, key), (33, g.n, value)] {
-                self.projection_calls(registry,
-                    &Projection {
-                        weight: WeightId::Layer { layer: 1, role },
-                        rows: count,
-                        input_stride: g.n,
-                        output_stride: cols,
-                        input: Input::Bf16 { high: bf, low },
-                        output: out,
-                    },
-                    sink,
-                )?;
-            }
-            for (source, norm, out) in [(key, norms[0], key), (hidden, norms[1], query)] {
-                let mut a = Args::new();
-                for v in [source.address(), norm.address(), out.address()] {
-                    a.wide(v);
-                }
-                sink(a.call_with(self.entry(registry, 26)?, [count * g.hc, 1, 1], [1024, 1, 1], 0))?;
-            }
-            let mut a = Args::new();
-            for v in [key.address(), query.address(), gate.address()] {
-                a.wide(v);
-            }
-            a.word(g.ple_scale);
-            sink(a.call_with(self.entry(registry, 27)?, [count * g.hc, 1, 1], [512, 1, 1], 0))?;
-            let mut a = Args::new();
-            for v in [value.address(), gate.address(), gated.address()] {
-                a.wide(v);
-            }
-            a.word(count);
-            sink(
-                a.call(
-                    self.entry(registry, 28)?,
-                    [
-                        (t * d)
-                            .div_ceil(256)
-                            .try_into()
-                            .map_err(|_| gpu::Error::Bounds)?,
-                        1,
-                        1,
-                    ],
-                ),
-            )?;
-            let mut a = Args::new();
-            for v in [gated.address(), norms[2].address(), query.address()] {
-                a.wide(v);
-            }
-            sink(a.call_with(self.entry(registry, 26)?, [count * g.hc, 1, 1], [1024, 1, 1], 0))?;
-            let mut a = Args::new();
-            for v in [
-                history.address(),
-                query.address(),
-                conv.address(),
-                hidden.address(),
-                gated.address(),
-            ] {
-                a.wide(v);
-            }
-            a.word(count);
-            sink(
-                a.call(
-                    self.entry(registry, 29)?,
-                    [
-                        (t * d)
-                            .div_ceil(256)
-                            .try_into()
-                            .map_err(|_| gpu::Error::Bounds)?,
-                        1,
-                        1,
-                    ],
-                ).state(p.bank, &[0]),
-            )?;
-            let mut a = Args::new();
-            for v in [history.address(), query.address()] {
-                a.wide(v);
-            }
-            a.word(count);
-            sink(a.call(
-                self.entry(registry, 30)?,
-                [
-                    u32::try_from(d.div_ceil(256)).map_err(|_| gpu::Error::Bounds)?,
-                    1,
-                    1,
-                ],
-            ).state(p.bank, &[0]))?;
-        }
-        Ok(())
+        let a = Recipe::arguments::<256>([
+            (8, embeddings.address()), (8, residual.address()), (8, u64::from(g.n)), (4, (g.hc) as u64),
+        ]);
+        sink(Call::with(&a, role, [wide.div_ceil(256), rows, 1], [256, 1, 1], 0))
     }
 }

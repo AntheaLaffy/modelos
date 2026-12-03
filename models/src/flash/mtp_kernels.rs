@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Unchanged E-9 kernel ABIs; the architecture graph supplies their order.
+use modelos_core::gpu::program::Recipe;
 use super::super::{
     linear::{Matrix, Precision},
     mmq::{self, Dense, ProductBuffers},
-    program::{Arguments as Args, Call},
+    program::Call,
     qsa, Model,
 };
 use modelos_core::{
@@ -68,14 +69,11 @@ impl Model<'_> {
             if p.columns < 1024 {
                 return Err(gpu::Error::Unsupported);
             }
-            let mut a = Args::new();
-            for x in [input.address(), weight.address(), input.address()] {
-                a.wide(x);
-            }
-            for x in [p.columns, p.groups, g.eps.to_bits()] {
-                a.word(x);
-            }
-            sink(a.call_with(role, [p.rows, 1, 1], [1024, 1, 1], 0))
+            let a = Recipe::arguments::<256>([
+                (8, input.address()), (8, weight.address()), (8, input.address()), (4, (p.columns) as u64),
+                (4, (p.groups) as u64), (4, (g.eps.to_bits()) as u64),
+            ]);
+            sink(Call::with(&a, role, [p.rows, 1, 1], [1024, 1, 1], 0))
         } else {
             if p.groups != 1 {
                 return Err(gpu::Error::Invalid);
@@ -102,10 +100,8 @@ impl Model<'_> {
         }
         let output = output.head(u64::from(rows) * 4);
 
-        let mut a = Args::new();
-        a.wide(output.address());
-        a.wide(u64::from(rows));
-        sink(a.call(role, [rows.div_ceil(256), 1, 1]))
+        let a = Recipe::arguments::<256>([(8, output.address()), (8, u64::from(rows))]);
+        sink(Call::new(&a, role, [rows.div_ceil(256), 1, 1]))
     }
     pub(in crate::flash) fn mtp_add_calls(
         &self,
@@ -126,17 +122,11 @@ impl Model<'_> {
         let residual = residual.head(bytes);
         let embedded = embedded.head(size(&[u64::from(rows), u64::from(g.n), 4])?);
 
-        let mut a = Args::new();
-        for x in [
-            hidden.address(),
-            embedded.address(),
-            residual.address(),
-            u64::from(g.n),
-        ] {
-            a.wide(x);
-        }
-        a.word(g.hc);
-        sink(a.call(role, [wide.div_ceil(256), rows, 1]))
+        let a = Recipe::arguments::<256>([
+            (8, hidden.address()), (8, embedded.address()), (8, residual.address()), (8, u64::from(g.n)),
+            (4, (g.hc) as u64),
+        ]);
+        sink(Call::new(&a, role, [wide.div_ceil(256), rows, 1]))
     }
     pub(in crate::flash) fn mtp_projection_calls(
         &self,
@@ -170,23 +160,12 @@ impl Model<'_> {
         // Original quantize(x, nullptr, ..., Q8_0, N, N, rows), including
         // channels=1. ggml's host wrapper passes n_expert_used=0 for the
         // non-scatter device entry, independently of the host ne3=1.
-        let mut a = Args::new();
-        for x in [
-            input.address(),
-            0,
-            quantized.address(),
-            u64::from(g.n),
-            u64::from(g.n),
-            u64::from(p.rows) * u64::from(g.n),
-            u64::from(p.rows) * u64::from(g.n),
-            u64::from(g.n).next_multiple_of(512),
-        ] {
-            a.wide(x);
-        }
-        for x in [p.rows, 1, 0] {
-            a.word(x);
-        }
-        sink(a.call_with(self.entry(registry, quantizer)?, [p.rows, g.n.div_ceil(512), 1], [128, 1, 1], 0))?;
+        let a = Recipe::arguments::<256>([
+            (8, input.address()), (8, 0), (8, quantized.address()), (8, u64::from(g.n)), (8, u64::from(g.n)),
+            (8, u64::from(p.rows) * u64::from(g.n)), (8, u64::from(p.rows) * u64::from(g.n)),
+            (8, u64::from(g.n).next_multiple_of(512)), (4, (p.rows) as u64), (4, (1) as u64), (4, (0) as u64),
+        ]);
+        sink(Call::with(&a, self.entry(registry, quantizer)?, [p.rows, g.n.div_ceil(512), 1], [128, 1, 1], 0))?;
         self.dense_calls(registry,
             &Dense {
                 kind: 8,
@@ -226,15 +205,11 @@ impl Model<'_> {
         let mixed = p.mixed.head(rows * n * 4);
         let mixed_h = p.mixed_f16.head(rows * n * 2);
 
-        let mut a = Args::new();
-        a.wide(r.address());
-        a.wide(norm.address());
-        a.word(g.eps.to_bits());
-        for x in [scales.address(), xn.address(), 0, d] {
-            a.wide(x);
-        }
-        a.word(0);
-        sink(a.call(
+        let a = Recipe::arguments::<256>([
+            (8, r.address()), (8, norm.address()), (4, (g.eps.to_bits()) as u64), (8, scales.address()),
+            (8, xn.address()), (8, 0), (8, d), (4, (0) as u64),
+        ]);
+        sink(Call::new(&a,
             self.entry(registry, 1)?,
             [p.rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?, 1, 1],
         ))?;
@@ -255,11 +230,8 @@ impl Model<'_> {
         };
         let call = matrix(xn.address(), down.address(), lo.address(), g.lr, g.n * g.hc);
         sink(call.call(self, registry)?)?;
-        let mut a = Args::new();
-        for x in [lo.address(), lo16.address(), 0, rows * lr] {
-            a.wide(x);
-        }
-        sink(a.call(
+        let a = Recipe::arguments::<256>([(8, lo.address()), (8, lo16.address()), (8, 0), (8, rows * lr)]);
+        sink(Call::new(&a,
             self.entry(registry, 2)?,
             [
                 u32::try_from((rows * lr).div_ceil(256)).map_err(|_| gpu::Error::Bounds)?,
@@ -275,21 +247,11 @@ impl Model<'_> {
             g.lr,
         );
         sink(call.call(self, registry)?)?;
-        let mut a = Args::new();
-        for x in [
-            r.address(),
-            scales.address(),
-            norm.address(),
-            gated.address(),
-            mixed.address(),
-            0,
-            rows,
-            mixed_h.address(),
-            0,
-        ] {
-            a.wide(x);
-        }
-        sink(a.call(
+        let a = Recipe::arguments::<256>([
+            (8, r.address()), (8, scales.address()), (8, norm.address()), (8, gated.address()),
+            (8, mixed.address()), (8, 0), (8, rows), (8, mixed_h.address()), (8, 0),
+        ]);
+        sink(Call::new(&a,
             self.entry(registry, 3)?,
             [
                 u32::try_from((rows * n).div_ceil(256)).map_err(|_| gpu::Error::Bounds)?,

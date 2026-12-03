@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original native MoE routing ABI. The graph supplies dataflow; Join and the
 //! common engine retain Expert transfers, CPU work and publication ownership.
-use super::program::ArgumentBytes;
+use crate::flash::program::Call;
+use modelos_core::gpu::program::{Launch, Recipe};
 use modelos_core::{
     gpu::{Error, Result},
     memory::state::transfer::MappedRange,
@@ -25,15 +26,9 @@ pub(crate) struct Route {
     pub rows: u32,
 }
 impl Route {
-    pub(crate) fn parameters(&self) -> ArgumentBytes {
-        let mut a = ArgumentBytes::new();
-        for v in [self.logits, self.ids, self.weights] {
-            a.wide(v);
-        }
-        if self.rows > 1 {
-            a.word(self.rows);
-        }
-        a
+    pub(crate) fn parameters(&self) -> Launch<256> {
+        Recipe::arguments([(8, self.logits), (8, self.ids), (8, self.weights)].into_iter()
+            .chain((self.rows > 1).then_some((4, u64::from(self.rows)))))
     }
 }
 /// Strata's verify window plan (`resident_plan`, `verify_kernels.cu`): when
@@ -59,23 +54,12 @@ pub(crate) struct ResidentPlan {
     pub plan_err: u64,
 }
 impl ResidentPlan {
-    pub(crate) fn parameters(&self) -> ArgumentBytes<96> {
-        let mut a = super::program::ArgumentBytes::new();
-        a.wide(self.ids);
-        a.word(self.entries);
-        a.word(self.top_k);
-        a.wide(self.residency);
-        a.word(self.experts);
-        a.wide(self.cache_base);
-        a.wide(self.offsets);
-        a.wide(self.blob);
-        a.wide(self.plan);
-        a.wide(self.capacity);
-        // No skip word and no ring: the host decides from `plan_err`.
-        a.wide(0);
-        a.word(0);
-        a.wide(self.plan_err);
-        a
+    pub(crate) fn parameters(&self) -> Launch<96> {
+        Recipe::arguments::<96>([
+            (8, self.ids), (4, (self.entries) as u64), (4, (self.top_k) as u64), (8, self.residency),
+            (4, (self.experts) as u64), (8, self.cache_base), (8, self.offsets), (8, self.blob),
+            (8, self.plan), (8, self.capacity), (8, 0), (4, (0) as u64), (8, self.plan_err),
+        ])
     }
 }
 pub(in crate::flash) struct PlanInput<'a> {
@@ -106,8 +90,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            args
-                .call_with(role, [p.rows.div_ceil(8), 1, 1], [32, 8, 1], 0),
+            Call::with(&args, role, [p.rows.div_ceil(8), 1, 1], [32, 8, 1], 0),
         )
     }
 }
@@ -137,7 +120,7 @@ impl super::Model<'_> {
             plan_err: live.roles.plan_err.va,
         }
         .parameters();
-        sink(args.call_with(role, [1, 1, 1], [128, 1, 1], 0))
+        sink(Call::with(&args, role, [1, 1, 1], [128, 1, 1], 0))
     }
 }
 #[cfg(test)]
@@ -155,13 +138,8 @@ pub(crate) struct SwigluQuantize {
     pub elements: u32,
 }
 impl SwigluQuantize {
-    pub(crate) fn parameters(&self) -> ArgumentBytes {
-        let mut a = ArgumentBytes::new();
-        a.wide(self.gate);
-        a.wide(self.up);
-        a.wide(self.output);
-        a.word(self.elements);
-        a
+    pub(crate) fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([(8, self.gate), (8, self.up), (8, self.output), (4, (self.elements) as u64)])
     }
 }
 #[repr(C)]
@@ -172,12 +150,8 @@ pub(crate) struct SigmoidScale {
     pub vectors: u32,
 }
 impl SigmoidScale {
-    pub(crate) fn parameters(&self) -> ArgumentBytes {
-        let mut a = ArgumentBytes::new();
-        a.wide(self.output);
-        a.wide(self.scalar);
-        a.word(self.vectors);
-        a
+    pub(crate) fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([(8, self.output), (8, self.scalar), (4, (self.vectors) as u64)])
     }
 }
 pub(in crate::flash) struct SwigluInput<'a> {
@@ -210,8 +184,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            args
-                .call_with(role, [elements.div_ceil(256), 1, 1], [256, 1, 1], 0),
+            Call::with(&args, role, [elements.div_ceil(256), 1, 1], [256, 1, 1], 0),
         )
     }
     pub(in crate::flash) fn native_shared_scale_calls(
@@ -230,8 +203,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            args
-                .call_with(role, [(g.n / 4).div_ceil(128), p.rows, 1], [128, 1, 1], 0),
+            Call::with(&args, role, [(g.n / 4).div_ceil(128), p.rows, 1], [128, 1, 1], 0),
         )
     }
 }
@@ -269,24 +241,7 @@ impl ExpertLayout {
             ..Self::default()
         }
     }
-    fn write(&self, a: &mut ArgumentBytes) {
-        a.word(self.gu_type);
-        a.word(self.down_type);
-        for v in [
-            self.hidden,
-            self.feed_forward,
-            self.gu_row,
-            self.down_row,
-            self.up_offset,
-            self.down_offset,
-            self.bytes,
-            self.tail_offset,
-        ] {
-            a.wide(v);
-        }
-        a.word(self.hadamard);
-        a.wide(self.signs);
-    }
+
 }
 /// `entries` names token ids for GU and destination ids for down. The input
 /// is respectively the mixed Q8_1 rows or the grouped hidden Q8_1 rows.
@@ -302,20 +257,15 @@ pub(crate) struct Grouped {
     pub output: u64,
 }
 impl Grouped {
-    pub(crate) fn parameters(&self) -> ArgumentBytes {
-        let mut a = ArgumentBytes::new();
-        for v in [
-            self.pointers,
-            self.starts,
-            self.counts,
-            self.entries,
-            self.input,
-        ] {
-            a.wide(v);
-        }
-        self.layout.write(&mut a);
-        a.wide(self.output);
-        a
+    pub(crate) fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([
+            (8, self.pointers), (8, self.starts), (8, self.counts),
+            (8, self.entries), (8, self.input), (4, (self.layout.gu_type) as u64),
+            (4, (self.layout.down_type) as u64), (8, self.layout.hidden), (8, self.layout.feed_forward),
+            (8, self.layout.gu_row), (8, self.layout.down_row), (8, self.layout.up_offset),
+            (8, self.layout.down_offset), (8, self.layout.bytes), (8, self.layout.tail_offset),
+            (4, (self.layout.hadamard) as u64), (8, self.layout.signs), (8, self.output),
+        ])
     }
 }
 /// These booleans are original entry specializations, supplied as declaration
@@ -359,12 +309,8 @@ pub(crate) struct ExpertQuantize {
     pub elements: u64,
 }
 impl ExpertQuantize {
-    pub(crate) fn parameters(&self) -> ArgumentBytes {
-        let mut a = ArgumentBytes::new();
-        for v in [self.input, self.output, self.elements] {
-            a.wide(v);
-        }
-        a
+    pub(crate) fn parameters(&self) -> Launch<256> {
+        Recipe::arguments::<256>([(8, self.input), (8, self.output), (8, self.elements)])
     }
 }
 impl super::Model<'_> {
@@ -386,7 +332,7 @@ impl super::Model<'_> {
             elements,
         }
         .parameters();
-        sink(args.call_with(
+        sink(Call::with(&args,
             role,
             [
                 u32::try_from(elements.div_ceil(256)).map_err(|_| Error::Bounds)?,

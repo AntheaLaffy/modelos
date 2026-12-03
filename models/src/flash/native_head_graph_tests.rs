@@ -99,7 +99,7 @@ impl Slice<'_, '_, '_> {
                 o[2].value as u32, rows,
             )
             .and_then(|i| {
-                sink(i.parameters().call(role(native_mmvq::INTERLEAVE_KEY),
+                sink(Call::new(&i.parameters(), role(native_mmvq::INTERLEAVE_KEY),
                     [i.elements.div_ceil(256), 1, 1],
                 ))
             }),

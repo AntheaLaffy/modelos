@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! The original one-row MTP query/dense-attention sequence over its own KV.
+use modelos_core::gpu::program::Launch;
 use super::{
     native_qsa::{self, Chunks, Fwht, Gate, HostPools, Merge, NormRope, Pools, RopeTable, Scaling},
     program::Call,
     Model,
 };
-use super::program::ArgumentBytes;
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     image::BankBinding,
@@ -41,7 +41,7 @@ impl<'image> Model<'image> {
     fn mtp_norm(
         &self, tensor: u32, input: MappedRange<'_>, output: MappedRange<'_>,
         input_stride: u32, positions: MappedRange<'_>, operands: &[&Mapping],
-    ) -> Result<ArgumentBytes> {
+    ) -> Result<Launch<256>> {
         let g = self.prompt().weights().geometry();
         let r = self.rotary().map_err(|_| Error::Invalid)?;
         let weight = self.prompt().weights().draft_tensor(tensor).map_err(|_| Error::Invalid)?;
@@ -76,13 +76,13 @@ impl<'image> Model<'image> {
         let fwht_role = if options.rotate_cache { Some(role(native_qsa::FWHT_KEY)?) } else { None };
         let append_role = role(native_qsa::kv_append_key(true))?;
         let norm = self.mtp_norm(super::mtp::tensor::KEY_NORM, key, key, g.head_dim, positions, operands)?;
-        sink(norm.call_with(norm_role, [p.rows * g.kv_heads, 1, 1], [256, 1, 1], 0))?;
+        sink(Call::with(&norm, norm_role, [p.rows * g.kv_heads, 1, 1], [256, 1, 1], 0))?;
         if let Some(role) = fwht_role {
             for range in [key, value] {
                 let fwht = Fwht {
                     input: range.address(), output: range.address(), rows: u64::from(p.rows) * u64::from(g.kv_heads), scale: 0x3d800000,
                 }.parameters();
-                sink(fwht.call_with(role, [(p.rows * g.kv_heads).div_ceil(4), 1, 1], [32, 4, 1], 0))?;
+                sink(Call::with(&fwht, role, [(p.rows * g.kv_heads).div_ceil(4), 1, 1], [32, 4, 1], 0))?;
             }
         }
         let append = native_qsa::KvAppend {
@@ -91,7 +91,7 @@ impl<'image> Model<'image> {
             heads: g.kv_heads, dimension: g.head_dim, page_size: pool.page_size, host: HostPools::default(),
             step_stride: 4, current_stride: width,
         }.parameters();
-        sink(append.call_with(append_role, [g.kv_heads, g.head_dim / 64, 2 * p.rows], [64, 1, 1], 0).state(p.bank, &[0, 8, 16, 24, 32]))
+        sink(Call::with(&append, append_role, [g.kv_heads, g.head_dim / 64, 2 * p.rows], [64, 1, 1], 0).state(p.bank, &[0, 8, 16, 24, 32]))
     }
 
     pub(in crate::flash) fn native_mtp_attention_calls(
@@ -144,7 +144,7 @@ impl<'image> Model<'image> {
         let norm = self.mtp_norm(
             super::mtp::tensor::QUERY_NORM, query_gate, query, 2 * g.head_dim, positions, operands,
         )?;
-        sink(norm.call_with(norm_role, [g.heads, 1, 1], [256, 1, 1], 0))?;
+        sink(Call::with(&norm, norm_role, [g.heads, 1, 1], [256, 1, 1], 0))?;
         if let Some(role) = fwht_role {
             let a = Fwht {
                 input: query.address(),
@@ -153,7 +153,7 @@ impl<'image> Model<'image> {
                 scale: 0x3d800000,
             }
             .parameters();
-            sink(a.call_with(role, [g.heads.div_ceil(4), 1, 1], [32, 4, 1], 0))?;
+            sink(Call::with(&a, role, [g.heads.div_ceil(4), 1, 1], [32, 4, 1], 0))?;
         }
         let accumulators = scratch.address();
         let maxima =
@@ -184,7 +184,7 @@ impl<'image> Model<'image> {
             scratch_stride: stride,
         }
         .parameters();
-        sink(a.call_with(chunk_role, [chunks, g.kv_heads, 1], [256, 1, 1], 0).state(p.bank, &[24, 32, 40, 48, 72]))?;
+        sink(Call::with(&a, chunk_role, [chunks, g.kv_heads, 1], [256, 1, 1], 0).state(p.bank, &[24, 32, 40, 48, 72]))?;
         let a = Merge {
             accumulators,
             maxima,
@@ -195,7 +195,7 @@ impl<'image> Model<'image> {
             scratch_stride: stride,
         }
         .parameters();
-        sink(a.call_with(merge_role, [g.heads, 1, 1], [256, 1, 1], 0))?;
+        sink(Call::with(&a, merge_role, [g.heads, 1, 1], [256, 1, 1], 0))?;
         if let Some(role) = fwht_role {
             let a = Fwht {
                 input: attention.address(),
@@ -204,7 +204,7 @@ impl<'image> Model<'image> {
                 scale: 0x3d800000,
             }
             .parameters();
-            sink(a.call_with(role, [g.heads.div_ceil(4), 1, 1], [32, 4, 1], 0))?;
+            sink(Call::with(&a, role, [g.heads.div_ceil(4), 1, 1], [32, 4, 1], 0))?;
         }
         let a = Gate {
             attention: attention.address(),
@@ -214,7 +214,7 @@ impl<'image> Model<'image> {
             dimension: g.head_dim,
         }
         .parameters();
-        sink(a.call_with(gate_role, [g.heads, 1, 1], [256, 1, 1], 0))
+        sink(Call::with(&a, gate_role, [g.heads, 1, 1], [256, 1, 1], 0))
     }
 }
 #[cfg(test)]

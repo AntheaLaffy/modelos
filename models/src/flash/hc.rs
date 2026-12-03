@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Original hyper-connection read/write and optional following normalization.
 //! Each segment uses the same retained Program; no device post or host wait.
+use crate::flash::program::Call;
+use modelos_core::gpu::program::Recipe;
 use super::{
     linear::{Matrix, Precision},
     product,
-    program::{self, Arguments as Args},
+    program,
     weights::Weight,
     Model,
 };
@@ -186,62 +188,27 @@ impl<'image> Model<'image> {
         } else {
             None
         };
-        let mut norm = Args::new();
-        norm.wide(residual.address());
-        norm.wide(wn.data);
-        norm.word(g.eps.to_bits());
-        norm.wide(scales.address());
-        norm.wide(normalized.address());
-        norm.wide(0);
-        norm.wide(u64::from(d));
-        norm.word(0);
-        let mut silu = Args::new();
-        for v in [
-            low_rank.address(),
-            low_bf.address(),
-            0,
-            row * u64::from(g.lr),
-        ] {
-            silu.wide(v);
-        }
-        let mut mix = Args::new();
-        if rows >= 33 {
-            for v in [
-                low_bf.address(),
-                wu.data,
-                residual.address(),
-                scales.address(),
-                wn.data,
-                mixed.address(),
-                bf.address(),
-                f16.address(),
-                low.address(),
-                row,
-            ] {
-                mix.wide(v);
-            }
+        let norm = Recipe::arguments::<256>([
+            (8, residual.address()), (8, wn.data), (4, (g.eps.to_bits()) as u64), (8, scales.address()),
+            (8, normalized.address()), (8, 0), (8, u64::from(d)), (4, (0) as u64),
+        ]);
+        let silu = Recipe::arguments::<256>([
+            (8, low_rank.address()), (8, low_bf.address()), (8, 0), (8, row * u64::from(g.lr)),
+        ]);
+        let mix = if rows >= 33 {
+            Recipe::arguments::<256>([low_bf.address(), wu.data, residual.address(), scales.address(), wn.data,
+                mixed.address(), bf.address(), f16.address(), low.address(), row].map(|v| (8, v)))
         } else {
-            for v in [
-                residual.address(),
-                scales.address(),
-                wn.data,
-                gated.unwrap().address(),
-                mixed.address(),
-                bf.address(),
-                row,
-                f16.address(),
-                low.address(),
-            ] {
-                mix.wide(v);
-            }
-        }
+            Recipe::arguments::<256>([residual.address(), scales.address(), wn.data, gated.unwrap().address(),
+                mixed.address(), bf.address(), row, f16.address(), low.address()].map(|v| (8, v)))
+        };
         {
             if !is_normalized {
-                sink(norm.call(self.entry(registry, 1)?, [rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?, 1, 1]))?;
+                sink(Call::new(&norm, self.entry(registry, 1)?, [rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?, 1, 1]))?;
             }
             sink(down.call(self, registry)?)?;
             sink(
-                silu.call(
+                Call::new(&silu,
                     self.entry(registry, 2)?,
                     [
                         u32::try_from((row * u64::from(g.lr)).div_ceil(256))
@@ -254,7 +221,7 @@ impl<'image> Model<'image> {
             if let Some(up) = up {
                 sink(up.call(self, registry)?)?;
                 sink(
-                    mix.call(
+                    Call::new(&mix,
                         self.entry(registry, 3)?,
                         [
                             u32::try_from((row * u64::from(g.n)).div_ceil(256))
@@ -265,7 +232,7 @@ impl<'image> Model<'image> {
                     ),
                 )?;
             } else {
-                sink(mix.call(self.entry(registry, 14)?, [g.n / 32, rows.div_ceil(128), 1]))?;
+                sink(Call::new(&mix, self.entry(registry, 14)?, [g.n / 32, rows.div_ceil(128), 1]))?;
             }
             if let Some(injection) = inject_gemm {
                 sink(injection.call(self, registry)?)?;
@@ -289,12 +256,9 @@ impl<'image> Model<'image> {
         let residual = p.residual.head(extent(d, 4)?);
         let value = p.value.head(extent(g.n, 4)?);
         let inject = p.injection.head(extent(8, 4)?);
-        let mut args = Args::new();
-        for v in [residual.address(), value.address(), inject.address(), 8] {
-            args.wide(v);
-        }
+        let base = [(8, residual.address()), (8, value.address()), (8, inject.address()), (8, 8)];
 
-        let (index, grid) = if let Some(next) = &p.next {
+        let (args, index, grid) = if let Some(next) = &p.next {
             let role = match next.half {
                 Half::Attention => 0,
                 Half::Ffn => 4,
@@ -308,23 +272,16 @@ impl<'image> Model<'image> {
             let scales = next.scales.head(extent(g.hc, 4)?);
             let normalized = next.normalized.head(extent(d, 2)?);
 
-            args.wide(norm.address());
-            args.word(g.eps.to_bits());
-            args.wide(scales.address());
-            args.wide(normalized.address());
-            args.wide(0);
-            args.wide(u64::from(d));
-            args.word(0);
-            (5, p.rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?)
+            let args = Recipe::arguments::<256>(base.into_iter().chain([
+                (8, norm.address()), (4, u64::from(g.eps.to_bits())), (8, scales.address()),
+                (8, normalized.address()), (8, 0), (8, u64::from(d)), (4, 0),
+            ]));
+            (args, 5, p.rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?)
         } else {
-            args.wide(u64::from(p.rows));
-            (
-                4,
+            (Recipe::arguments::<256>(base.into_iter().chain([(8, u64::from(p.rows))])), 4,
                 u32::try_from((u64::from(p.rows) * u64::from(d)).div_ceil(256))
-                    .map_err(|_| gpu::Error::Bounds)?,
-            )
+                    .map_err(|_| gpu::Error::Bounds)?)
         };
-
-        sink(args.call(self.entry(registry, index)?, [grid, 1, 1]))
+        sink(Call::new(&args, self.entry(registry, index)?, [grid, 1, 1]))
     }
 }

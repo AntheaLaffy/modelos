@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Original ggml Expert MMQ/quantize ABI, selected from this Image's table.
 //! No GPU implementation, placement policy, allocator, upload or host wait.
+use modelos_core::gpu::program::Recipe;
 use super::{
     product,
-    program::{Arguments as Args, Call},
+    program::Call,
     Model, PromptMmq,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -26,12 +27,6 @@ pub fn fast_divisor(d: u32) -> Result<[u32; 3]> {
     let l = 32 - (d - 1).leading_zeros();
     let mp = ((1u128 << 32) * ((1u128 << l) - u128::from(d)) / u128::from(d)) + 1;
     Ok([u32::try_from(mp).map_err(|_| gpu::Error::Bounds)?, l, d])
-}
-fn fd(a: &mut Args, d: u32) -> Result<()> {
-    for n in fast_divisor(d)? {
-        a.word(n);
-    }
-    Ok(())
 }
 pub fn q8_bytes(rows: u32, cols: u32) -> Result<u64> {
     if rows == 0 { return Err(gpu::Error::Invalid); }
@@ -204,59 +199,27 @@ impl<'image> Model<'image> {
 
         let stride =
             u32::try_from(plan.expert_bytes / u64::from(bytes)).map_err(|_| gpu::Error::Bounds)?;
-        let mut a = Args::new();
-        for n in [
-            weights.address(),
-            xq.address(),
-            ids.address(),
-            bounds.address(),
-            out.address(),
-            fixup.map_or(0, |f| f.address()),
-            0,
-        ] {
-            a.wide(n);
-        }
-        fd(&mut a, w_cols / elements)?;
-        for n in [w_rows, total, w_cols / elements, total, w_rows] {
-            a.word(n);
-        }
-        fd(&mut a, 1)?;
-        fd(&mut a, experts)?;
-        for n in [stride, 0, 0] {
-            a.word(n);
-        }
-        fd(&mut a, 1)?;
-        fd(&mut a, 1)?;
-        for n in [0, 0, 0] {
-            a.word(n);
-        }
-        fd(&mut a, max_rows.div_ceil(best.j))?;
-        sink(a.call_with(
+        let words = fast_divisor(w_cols / elements)?.into_iter()
+            .chain([w_rows, total, w_cols / elements, total, w_rows])
+            .chain(fast_divisor(1)?).chain(fast_divisor(experts)?)
+            .chain([stride, 0, 0]).chain(fast_divisor(1)?).chain(fast_divisor(1)?)
+            .chain([0, 0, 0]).chain(fast_divisor(max_rows.div_ceil(best.j))?);
+        let a = Recipe::arguments::<256>([weights.address(), xq.address(), ids.address(), bounds.address(),
+            out.address(), fixup.map_or(0, |f| f.address()), 0].map(|v| (8, v)).into_iter()
+            .chain(words.map(|v| (4, u64::from(v)))));
+        sink(Call::with(&a,
             self.entry(registry, best.kernel)?,
             plan.grid,
             [32, best.threads / 32, 1],
             best.shared,
         ))?;
         if let Some(fixup) = fixup {
-            let mut a = Args::new();
-            for n in [
-                ids.address(),
-                bounds.address(),
-                out.address(),
-                fixup.address(),
-            ] {
-                a.wide(n);
-            }
-            fd(&mut a, w_cols / elements)?;
-            for n in [w_rows, total, w_rows] {
-                a.word(n);
-            }
-            fd(&mut a, experts)?;
-            a.word(0);
-            fd(&mut a, 1)?;
-            a.word(0);
-            fd(&mut a, max_rows.div_ceil(best.j))?;
-            sink(a.call_with(
+            let words = fast_divisor(w_cols / elements)?.into_iter().chain([w_rows, total, w_rows])
+                .chain(fast_divisor(experts)?).chain([0]).chain(fast_divisor(1)?)
+                .chain([0]).chain(fast_divisor(max_rows.div_ceil(best.j))?);
+            let a = Recipe::arguments::<256>([ids.address(), bounds.address(), out.address(), fixup.address()]
+                .map(|v| (8, v)).into_iter().chain(words.map(|v| (4, u64::from(v)))));
+            sink(Call::with(&a,
                 self.entry(registry, best.fixup)?,
                 [plan.grid[0], best.i / 32, 1],
                 [32, best.threads / 64, 1],

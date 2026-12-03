@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original verifier GDN argument data. Admission, bank ownership and launch
 //! ordering belong to the graph recorder; these types implement no arithmetic.
-use super::program::ArgumentBytes;
+use crate::flash::program::Call;
+use modelos_core::gpu::program::{Launch, Recipe};
 use modelos_core::gpu::{Error, Result};
 
 pub const MAX_ROWS: usize = 8;
@@ -27,18 +28,12 @@ pub struct Conv {
     pub commit: bool,
 }
 impl Conv {
-    pub fn parameters(&self) -> ArgumentBytes<CONV_BYTES> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.history);
-        bytes.wide(self.qkv);
-        bytes.wide(self.weight);
-        bytes.wide(self.output);
-        bytes.word(self.channels);
-        bytes.word(self.qk_heads);
-        bytes.word(self.eps);
-        bytes.word(self.first);
-        bytes.byte(u8::from(self.commit));
-        bytes
+    pub fn parameters(&self) -> Launch<CONV_BYTES> {
+        Recipe::arguments::<CONV_BYTES>([
+            (8, self.history), (8, self.qkv), (8, self.weight), (8, self.output), (4, (self.channels) as u64),
+            (4, (self.qk_heads) as u64), (4, (self.eps) as u64), (4, (self.first) as u64),
+            (1, (u8::from(self.commit)) as u64),
+        ])
     }
 }
 
@@ -59,19 +54,12 @@ pub struct Ab {
     pub rows: u32,
 }
 impl Ab {
-    pub fn parameters(&self) -> ArgumentBytes<AB_BYTES> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.mixed);
-        bytes.wide(self.alpha_weight);
-        bytes.wide(self.beta_weight);
-        bytes.wide(self.dt);
-        bytes.wide(self.ssm_a);
-        bytes.wide(self.gate);
-        bytes.wide(self.beta);
-        bytes.word(self.hidden);
-        bytes.word(self.heads);
-        bytes.word(self.rows);
-        bytes
+    pub fn parameters(&self) -> Launch<AB_BYTES> {
+        Recipe::arguments::<AB_BYTES>([
+            (8, self.mixed), (8, self.alpha_weight), (8, self.beta_weight), (8, self.dt), (8, self.ssm_a),
+            (8, self.gate), (8, self.beta), (4, (self.hidden) as u64), (4, (self.heads) as u64),
+            (4, (self.rows) as u64),
+        ])
     }
 }
 
@@ -108,38 +96,17 @@ pub struct Step {
     pub groups: Groups,
 }
 impl Step {
-    pub fn parameters(&self) -> ArgumentBytes<STEP_BYTES> {
-        let mut a = ArgumentBytes::new();
-        a.wide(self.state);
-        a.wide(self.convolved);
-        a.word(self.channels);
-        for v in [self.gate, self.beta, self.z, self.gamma] {
-            a.wide(v);
-        }
-        a.word(self.eps);
-        a.wide(self.output);
-        for v in [self.key_heads, self.value_heads, self.rows] {
-            a.word(v);
-        }
-        a.wide(self.keep);
-        a.word(self.first_output);
-        a.wide(self.q8_output);
-        for v in self.groups.state {
-            a.wide(v);
-        }
-        for v in self.groups.keep {
-            a.wide(v);
-        }
-        for v in self.groups.first {
-            a.word(v as u32);
-        }
-        for v in self.groups.rows {
-            a.word(v as u32);
-        }
-        a.word(self.groups.count as u32);
-        // GdnGroups is aligned to eight bytes, including its final padding.
-        a.word(0);
-        a
+    pub fn parameters(&self) -> Launch<STEP_BYTES> {
+        Recipe::arguments([
+            (8, self.state), (8, self.convolved), (4, (self.channels) as u64),
+            (8, self.gate), (8, self.beta), (8, self.z),
+            (8, self.gamma), (4, (self.eps) as u64), (8, self.output),
+            (4, (self.key_heads) as u64), (4, (self.value_heads) as u64), (4, (self.rows) as u64),
+            (8, self.keep), (4, (self.first_output) as u64), (8, self.q8_output),
+        ].into_iter()
+            .chain(self.groups.state.into_iter().chain(self.groups.keep).map(|v| (8, v)))
+            .chain(self.groups.first.into_iter().chain(self.groups.rows).map(|v| (4, u64::from(v as u32))))
+            .chain([(4, u64::from(self.groups.count as u32)), (4, 0)]))
     }
 }
 
@@ -237,7 +204,7 @@ impl super::Model<'_> {
         }
         .parameters();
         if phase == Phase::Gates {
-            sink(ab.call_with(roles[0], [g.hv, 1, 1], [64, 1, 1], 0))?;
+            sink(Call::with(&ab, roles[0], [g.hv, 1, 1], [64, 1, 1], 0))?;
         }
         use super::program::{RowPatch, RowValue::*};
         if phase == Phase::Convolution {
@@ -259,7 +226,7 @@ impl super::Model<'_> {
                     channels, qk_heads: 2 * g.hk, eps: g.eps.to_bits(),
                     first: row - group.first, commit: p.keep.is_some(),
                 }.parameters();
-                sink(conv.call_with(roles[1], [channels / 128, 1, 1], [128, 1, 1], 0)
+                sink(Call::with(&conv, roles[1], [channels / 128, 1, 1], [128, 1, 1], 0)
                     .state(group.bank, &[0]).row(row).patch(&patches))?;
             }
         }
@@ -286,7 +253,7 @@ impl super::Model<'_> {
                 key_heads: g.hk, value_heads: g.hv, rows: p.rows,
                 keep: p.keep.map_or(0, |r| r.address()), groups: table, ..Step::default()
             }.parameters();
-            sink(step.call_with(roles[2], [g.hv, p.rows, 1], [128, 4, 1], 0)
+            sink(Call::with(&step, roles[2], [g.hv, p.rows, 1], [128, 4, 1], 0)
                 .state(p.bank, &[0]).patch(&patches[..(p.rows + p.rows.div_ceil(2)) as usize]))?;
         }
         Ok(())

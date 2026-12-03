@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Original BF16-weight, FP32-input projection ABI at Flash's compiled N2560.
 //! Kernel bodies and their row specializations are unchanged original entries.
-use super::{linear::WeightId, program::ArgumentBytes};
+use crate::flash::program::Call;
+use modelos_core::gpu::program::{Launch, Recipe};
+use super::{linear::WeightId};
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
@@ -33,28 +35,20 @@ pub struct Projection {
     pub rows: u32,
 }
 impl Projection {
-    pub fn parameters(&self) -> Result<ArgumentBytes> {
+    pub fn parameters(&self) -> Result<Launch<256>> {
         key(self.rows)?;
-        let mut p = ArgumentBytes::new();
-        if self.rows == 1 {
-            p.wide(self.input);
-            p.wide(self.weight);
-            p.wide(self.output);
-            p.word(self.inputs);
+        Ok(if self.rows == 1 {
+            Recipe::arguments([
+            (8, self.input), (8, self.weight), (8, self.output),
+            (4, (self.inputs) as u64),
+        ])
         } else {
-            for v in [
-                self.input,
-                self.input_stride,
-                self.weight,
-                self.output,
-                self.output_stride,
-            ] {
-                p.wide(v);
-            }
-            p.word(self.inputs);
-            p.word(self.rows);
-        }
-        Ok(p)
+            Recipe::arguments([
+            (8, self.input), (8, self.input_stride), (8, self.weight),
+            (8, self.output), (8, self.output_stride), (4, (self.inputs) as u64),
+            (4, (self.rows) as u64),
+        ])
+        })
     }
 }
 pub(in crate::flash) struct Read<'a> {
@@ -95,7 +89,7 @@ impl super::Model<'_> {
             rows: p.rows,
         }
         .parameters()?;
-        sink(args.call_with(role, [outputs, 1, 1], [256, 1, 1], 0))
+        sink(Call::with(&args, role, [outputs, 1, 1], [256, 1, 1], 0))
     }
 }
 #[cfg(test)]

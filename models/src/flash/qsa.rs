@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash QSA projection, append, index selection and attention recipe.
 //! Same recorder/Step; live page maps stay on the device in the selected bank.
+use modelos_core::gpu::program::Recipe;
 use super::{
     linear::{Input, Projection, WeightId},
     product,
-    program::{Arguments as Args, Call},
+    program::Call,
     state, native_qsa, Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -83,20 +84,14 @@ pub(super) fn rms(model: &Model<'_>, registry: crate::flash::program::Registry<'
     cols: u32,
     eps: u32,
 ) -> Result<()> {
-    let mut a = Args::new();
-    for n in [input, weight, u64::from(cols), u64::from(cols)] {
-        a.wide(n);
-    }
-    a.word(eps);
-    sink(a.call(model.entry(registry, 33)?, [rows, 1, 1]))
+    let a = Recipe::arguments::<256>([
+        (8, input), (8, weight), (8, u64::from(cols)), (8, u64::from(cols)), (4, (eps) as u64),
+    ]);
+    sink(Call::new(&a, model.entry(registry, 33)?, [rows, 1, 1]))
 }
 pub(super) fn fwht(model: &Model<'_>, registry: crate::flash::program::Registry<'_>, sink: &mut dyn FnMut(Call<'_>) -> Result<()>, x: u64, rows: u32) -> Result<()> {
-    let mut a = Args::new();
-    a.wide(x);
-    a.wide(x);
-    a.wide(u64::from(rows));
-    a.word(0x3d800000);
-    sink(a.call_with(model.entry(registry, 31)?, [rows.div_ceil(4), 1, 1], [32, 4, 1], 0))
+    let a = Recipe::arguments::<256>([(8, x), (8, x), (8, u64::from(rows)), (4, (0x3d800000) as u64)]);
+    sink(Call::with(&a, model.entry(registry, 31)?, [rows.div_ceil(4), 1, 1], [32, 4, 1], 0))
 }
 impl<'image> Model<'image> {
     pub(super) fn qsa_calls(
@@ -220,83 +215,40 @@ impl<'image> Model<'image> {
             let ids = ids.address() + u64::from(t0) * u64::from(cap) * 4;
             let reach = index.pooled_rows;
             let shared = (16 * (iq + 4) + 32 * (g.idx_dim + 4)) * 4;
-            let mut a = Args::new();
-            for n in [
-                pool[6].address(),
-                query,
-                table,
-                u64::from(nq),
-                u64::from(index.pooled_rows),
-                u64::from(reach),
-                scores.address(),
-            ] {
-                a.wide(n);
-            }
-            sink(a.call_with(
+            let a = Recipe::arguments::<256>([
+                (8, pool[6].address()), (8, query), (8, table), (8, u64::from(nq)),
+                (8, u64::from(index.pooled_rows)), (8, u64::from(reach)), (8, scores.address()),
+            ]);
+            sink(Call::with(&a,
                 self.entry(registry, 40)?,
                 [reach.div_ceil(128), nq.div_ceil(16), 1],
                 [128, 1, 1],
                 shared,
             ).state(p.bank, &[0]))?;
-            let mut a = Args::new();
-            for n in [
-                pool[5].address(),
-                query,
-                table,
-                u64::from(index.pooled_rows),
-                scores.address(),
-            ] {
-                a.wide(n);
-            }
-            sink(a.call_with(self.entry(registry, 41)?, [nq, 1, 1], [32, 1, 1], 0).state(p.bank, &[0]))?;
-            let mut a = Args::new();
-            for n in [
-                scores.address(),
-                table,
-                u64::from(index.pooled_rows),
-                u64::from(cap),
-                ids,
-            ] {
-                a.wide(n);
-            }
-            sink(a.call_with(self.entry(registry, 42)?, [nq, 1, 1], [1024, 1, 1], 0))?;
+            let a = Recipe::arguments::<256>([
+                (8, pool[5].address()), (8, query), (8, table), (8, u64::from(index.pooled_rows)),
+                (8, scores.address()),
+            ]);
+            sink(Call::with(&a, self.entry(registry, 41)?, [nq, 1, 1], [32, 1, 1], 0).state(p.bank, &[0]))?;
+            let a = Recipe::arguments::<256>([
+                (8, scores.address()), (8, table), (8, u64::from(index.pooled_rows)), (8, u64::from(cap)),
+                (8, ids),
+            ]);
+            sink(Call::with(&a, self.entry(registry, 42)?, [nq, 1, 1], [1024, 1, 1], 0))?;
         }
-        let mut a = Args::new();
-        a.wide(q.address());
-        for n in [
-            0,
-            0,
-            pool[0].address(),
-            pool[1].address(),
-            pool[2].address(),
-            pool[3].address(),
-            0,
-            0,
-            pages.address(),
-        ] {
-            a.wide(n);
-        }
-        a.wide(ids.address());
-        a.wide(steps.address());
-        a.word(g.kv_heads);
-        a.word(kv.page_size);
-        a.word(g.attn_scale);
-        a.wide(attn.address());
-        a.word(cap);
-        sink(a.call_with(self.entry(registry, 43)?, [p.rows, g.kv_heads, 1], [128, 1, 1], 25520).state(p.bank, &[24, 32, 40, 48, 72]))?;
+        let a = Recipe::arguments::<256>([
+            (8, q.address()), (8, 0), (8, 0), (8, pool[0].address()), (8, pool[1].address()),
+            (8, pool[2].address()), (8, pool[3].address()), (8, 0), (8, 0), (8, pages.address()),
+            (8, ids.address()), (8, steps.address()), (4, (g.kv_heads) as u64), (4, (kv.page_size) as u64),
+            (4, (g.attn_scale) as u64), (8, attn.address()), (4, (cap) as u64),
+        ]);
+        sink(Call::with(&a, self.entry(registry, 43)?, [p.rows, g.kv_heads, 1], [128, 1, 1], 25520).state(p.bank, &[24, 32, 40, 48, 72]))?;
         fwht(self, registry, sink, attn.address(), p.rows * g.heads)?;
-        let mut a = Args::new();
-        for n in [
-            attn.address(),
-            qf.address(),
-            ah.address(),
-            row,
-            u64::from(qz),
-        ] {
-            a.wide(n);
-        }
+        let a = Recipe::arguments::<256>([
+            (8, attn.address()), (8, qf.address()), (8, ah.address()), (8, row), (8, u64::from(qz)),
+        ]);
         sink(
-            a.call(
+            Call::new(&a,
                 self.entry(registry, 35)?,
                 [
                     (row * u64::from(qz))

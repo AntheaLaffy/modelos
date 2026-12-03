@@ -104,8 +104,7 @@ impl DeclaredGroups<'_, '_> {
             output: hidden.address(),
         };
         sink(
-            args.parameters()
-                .call_with(gu_role, [f.ff / 32, grid_y, 1], [512, 1, 1], 0),
+            Call::with(&args.parameters(), gu_role, [f.ff / 32, grid_y, 1], [512, 1, 1], 0),
         )?;
         let args = Grouped {
             entries: t.destinations.address(),
@@ -122,7 +121,7 @@ impl DeclaredGroups<'_, '_> {
         } else {
             8
         };
-        sink(args.parameters().call_with(
+        sink(Call::with(&args.parameters(),
             down_role,
             [f.n.div_ceil(down_rows), grid_y, 1],
             [256, 1, 1],

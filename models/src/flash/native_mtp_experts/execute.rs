@@ -113,7 +113,7 @@ impl<'image> Model<'image> {
             tokens: t.tokens.address(),
         }
         .parameters();
-        sink(a.call_with(roles[0], [1, 1, 1], [128, 1, 1], 0))?;
+        sink(Call::with(&a, roles[0], [1, 1, 1], [128, 1, 1], 0))?;
         let a = QuantizeScaled {
             input: mixed.address(),
             blocks_out: input.address(),
@@ -121,7 +121,7 @@ impl<'image> Model<'image> {
             blocks,
         }
         .parameters();
-        sink(a.call_with(roles[1], [blocks.div_ceil(4) as u32, 1, 1], [128, 1, 1], 0))?;
+        sink(Call::with(&a, roles[1], [blocks.div_ceil(4) as u32, 1, 1], [128, 1, 1], 0))?;
         let a = GateUp {
             pointers: t.pointers.address(),
             starts: t.starts.address(),
@@ -133,7 +133,7 @@ impl<'image> Model<'image> {
             capacity: layout.hits,
         }
         .parameters();
-        sink(a.call_with(roles[2], [2 * FF / 32, layout.hits, 1], [256, 1, 1], 0))?;
+        sink(Call::with(&a, roles[2], [2 * FF / 32, layout.hits, 1], [256, 1, 1], 0))?;
         let hidden = scratch.address() + layout.hidden_offset;
         let hidden_scales = scratch.address() + layout.scales_offset;
         let a = SwiGluScaled {
@@ -143,7 +143,7 @@ impl<'image> Model<'image> {
             scales: hidden_scales,
         }
         .parameters();
-        sink(a.call_with(
+        sink(Call::with(&a,
             roles[3],
             [(hits * u64::from(FF / 32)).div_ceil(8) as u32, 1, 1],
             [256, 1, 1],
@@ -159,7 +159,7 @@ impl<'image> Model<'image> {
             output: parts.address(),
         }
         .parameters();
-        sink(a.call_with(roles[4], [EMBEDDING / 64, layout.hits, 1], [256, 1, 1], 0))?;
+        sink(Call::with(&a, roles[4], [EMBEDDING / 64, layout.hits, 1], [256, 1, 1], 0))?;
         Ok(())
     }
 }

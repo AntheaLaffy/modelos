@@ -2,8 +2,8 @@
 //! MTP's original resident CPU-planar S2 expert ABI. Activations have
 //! Q8_0 blocks AND a separate FP32 scale plane. No native GGUF/Q8_1 Expert
 //! entry can substitute for these original kernels.
-use super::program::ArgumentBytes;
 mod execute;
+use modelos_core::gpu::program::{Launch, Recipe};
 pub use execute::{Buffers, ScratchLayout};
 
 pub const RESIDENT_KEY: &str = "21group_resident_kernelEPKiiiPKhxPyPiS7_S7_S7_";
@@ -34,19 +34,12 @@ pub struct Resident {
     pub tokens: u64,
 }
 impl Resident {
-    pub fn parameters(&self) -> ArgumentBytes<72> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.ids);
-        bytes.word(self.hits);
-        bytes.word(self.top_k);
-        bytes.wide(self.pool);
-        bytes.wide(self.blob_bytes);
-        bytes.wide(self.pointers);
-        bytes.wide(self.starts);
-        bytes.wide(self.counts);
-        bytes.wide(self.destinations);
-        bytes.wide(self.tokens);
-        bytes
+    pub fn parameters(&self) -> Launch<72> {
+        Recipe::arguments::<72>([
+            (8, self.ids), (4, (self.hits) as u64), (4, (self.top_k) as u64), (8, self.pool),
+            (8, self.blob_bytes), (8, self.pointers), (8, self.starts), (8, self.counts),
+            (8, self.destinations), (8, self.tokens),
+        ])
     }
 }
 
@@ -60,13 +53,8 @@ pub struct QuantizeScaled {
     pub blocks: u64,
 }
 impl QuantizeScaled {
-    pub fn parameters(&self) -> ArgumentBytes<32> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.input);
-        bytes.wide(self.blocks_out);
-        bytes.wide(self.scales);
-        bytes.wide(self.blocks);
-        bytes
+    pub fn parameters(&self) -> Launch<32> {
+        Recipe::arguments::<32>([(8, self.input), (8, self.blocks_out), (8, self.scales), (8, self.blocks)])
     }
 }
 
@@ -84,17 +72,11 @@ pub struct GateUp {
     pub capacity: u32,
 }
 impl GateUp {
-    pub fn parameters(&self) -> ArgumentBytes<60> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.pointers);
-        bytes.wide(self.starts);
-        bytes.wide(self.counts);
-        bytes.wide(self.tokens);
-        bytes.wide(self.input);
-        bytes.wide(self.scales);
-        bytes.wide(self.output);
-        bytes.word(self.capacity);
-        bytes
+    pub fn parameters(&self) -> Launch<60> {
+        Recipe::arguments::<60>([
+            (8, self.pointers), (8, self.starts), (8, self.counts), (8, self.tokens), (8, self.input),
+            (8, self.scales), (8, self.output), (4, (self.capacity) as u64),
+        ])
     }
 }
 
@@ -108,13 +90,8 @@ pub struct SwiGluScaled {
     pub scales: u64,
 }
 impl SwiGluScaled {
-    pub fn parameters(&self) -> ArgumentBytes<32> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.gate_up);
-        bytes.wide(self.pairs);
-        bytes.wide(self.blocks_out);
-        bytes.wide(self.scales);
-        bytes
+    pub fn parameters(&self) -> Launch<32> {
+        Recipe::arguments::<32>([(8, self.gate_up), (8, self.pairs), (8, self.blocks_out), (8, self.scales)])
     }
 }
 
@@ -131,16 +108,11 @@ pub struct Down {
     pub output: u64,
 }
 impl Down {
-    pub fn parameters(&self) -> ArgumentBytes<56> {
-        let mut bytes = ArgumentBytes::new();
-        bytes.wide(self.pointers);
-        bytes.wide(self.starts);
-        bytes.wide(self.counts);
-        bytes.wide(self.destinations);
-        bytes.wide(self.input);
-        bytes.wide(self.scales);
-        bytes.wide(self.output);
-        bytes
+    pub fn parameters(&self) -> Launch<56> {
+        Recipe::arguments::<56>([
+            (8, self.pointers), (8, self.starts), (8, self.counts), (8, self.destinations), (8, self.input),
+            (8, self.scales), (8, self.output),
+        ])
     }
 }
 
