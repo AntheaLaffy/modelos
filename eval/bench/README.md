@@ -175,3 +175,17 @@ selected `capture.so`. The input provisioner transfers this sole published
 observer directory through the read-only `modelos-assets/timeline-observer/` xfer entry.
 M2/M3 use the retained CPU trace-analysis receipts in `evidence/`, with their
 original commit and paths, so lab does not need another copy of the input traces.
+
+At batch completion, `figure_numbers` in `suite.json` (and the copied
+`results/bench/*.json`) records one row per measured point/window: RQ, model,
+commit, job, corpus, timing boundary and metric sources. Raw stage samples use
+seconds and nearest-rank P50/P99 with an arithmetic median and sample count.
+Replay TTFT/TPOT retain the receipt's milliseconds and offered denominator;
+medians are calculated only when all request observations exist. Scalar SLO,
+capacity, jobs/hour and counter values have null distribution fields. Capacity
+requires every intended model at 90% attainment; partial windows retain their
+original receipts. Each metric cites the strongest existing matching baseline
+and selection statistic (P99 for RQ3 TTFT, P50 for other latencies, the scalar
+value otherwise). Model, point family, corpus basename and SLO scale match;
+original boundaries and commits remain attached. No baseline is rerun, and an
+absent measured match stays empty.

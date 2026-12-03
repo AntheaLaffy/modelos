@@ -554,5 +554,274 @@
   "end": 1796311976.8751895,
   "total_hard_bound_s": 900,
   "elapsed_s": 161.294,
-  "batch_complete": false
+  "batch_complete": false,
+  "figure_numbers": [
+    {
+      "part": "RQ2",
+      "point": "cold-start-27b-modelos-sample20",
+      "scene": "cold-start-27b-modelos-sample20",
+      "model": "27b",
+      "commit": "26a4e50e3ba6efc21befd0e3ebcea7e2560588b5",
+      "job": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796311815608912769",
+      "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796311815608912769/perf-done.json",
+      "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+      "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+      "replay": null,
+      "metrics": {
+        "qemu_to_first_s": {
+          "median": 23.107922573,
+          "p50": 23.107922573,
+          "p99": 23.107922573,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796311815608912769/cold-start.json"
+        },
+        "guest_resume_to_first_s": {
+          "median": 15.568165309,
+          "p50": 15.568165309,
+          "p99": 15.568165309,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796311815608912769/cold-start.json"
+        },
+        "qemu_initialization_s": {
+          "median": 7.539757264,
+          "p50": 7.539757264,
+          "p99": 7.539757264,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796311815608912769/cold-start.json"
+        },
+        "qemu_to_complete_s": {
+          "median": 23.111334534,
+          "p50": 23.111334534,
+          "p99": 23.111334534,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796311815608912769/cold-start.json"
+        }
+      },
+      "requests": {
+        "offered": null,
+        "complete": null
+      },
+      "weight_load_components_s": [],
+      "exitcode": 0,
+      "censored": false,
+      "missing_outputs": [],
+      "strongest_baseline": {
+        "qemu_to_first_s": {
+          "point": "cold-start-27b-llamacpp-sample20",
+          "model": "27b",
+          "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+          "job": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/perf-done.json",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+          "measurement": {
+            "median": 36.241377345,
+            "p50": 36.241377345,
+            "p99": 36.241377345,
+            "n": 1,
+            "unit": "s",
+            "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+            "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/cold-start.json"
+          },
+          "selection_statistic": "p50"
+        },
+        "guest_resume_to_first_s": {
+          "point": "cold-start-27b-llamacpp-sample20",
+          "model": "27b",
+          "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+          "job": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/perf-done.json",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+          "measurement": {
+            "median": 31.44545597,
+            "p50": 31.44545597,
+            "p99": 31.44545597,
+            "n": 1,
+            "unit": "s",
+            "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+            "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/cold-start.json"
+          },
+          "selection_statistic": "p50"
+        },
+        "qemu_initialization_s": {
+          "point": "cold-start-27b-llamacpp-sample20",
+          "model": "27b",
+          "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+          "job": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/perf-done.json",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+          "measurement": {
+            "median": 4.795921375,
+            "p50": 4.795921375,
+            "p99": 4.795921375,
+            "n": 1,
+            "unit": "s",
+            "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+            "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/cold-start.json"
+          },
+          "selection_statistic": "p50"
+        },
+        "qemu_to_complete_s": {
+          "point": "cold-start-27b-llamacpp-sample20",
+          "model": "27b",
+          "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+          "job": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/perf-done.json",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+          "measurement": {
+            "median": 36.241763765,
+            "p50": 36.241763765,
+            "p99": 36.241763765,
+            "n": 1,
+            "unit": "s",
+            "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+            "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/cold-start.json"
+          },
+          "selection_statistic": "p50"
+        }
+      },
+      "baseline_selection": "Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; model, RQ, point family, corpus basename and SLO scale matched; original timing boundaries retained. Empty means no measured matching baseline."
+    },
+    {
+      "part": "RQ2",
+      "point": "activation-modelos-27b",
+      "scene": "activation-modelos-27b",
+      "model": "27b",
+      "commit": "26a4e50e3ba6efc21befd0e3ebcea7e2560588b5",
+      "job": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791",
+      "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791/perf-done.json",
+      "boundary": "Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed",
+      "corpus": "bench/corpora/agentx-wake-27b.jsonl",
+      "replay": "/workspaces/modelos/evidence/ci-device/47139275984-1-modelos-lab/suite/RQ2/activation-modelos-27b.jsonl",
+      "metrics": {
+        "activate_to_ready_s": {
+          "median": 0.81352705,
+          "p50": 0.81352705,
+          "p99": 0.81352705,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Control POST to ready and to first observed HTTP token; includes client launch and fresh prefill. No other Model serves between activations. Object bytes are global owner snapshots, not a capacity maximum.",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791/perf-done.json"
+        },
+        "activate_to_first_token_s": {
+          "median": 1.31123355,
+          "p50": 1.31123355,
+          "p99": 1.31123355,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Control POST to ready and to first observed HTTP token; includes client launch and fresh prefill. No other Model serves between activations. Object bytes are global owner snapshots, not a capacity maximum.",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791/perf-done.json"
+        },
+        "deactivate_to_inactive_s": {
+          "median": 0.05926512,
+          "p50": 0.05926512,
+          "p99": 0.05926512,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Control POST to ready and to first observed HTTP token; includes client launch and fresh prefill. No other Model serves between activations. Object bytes are global owner snapshots, not a capacity maximum.",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791/perf-done.json"
+        },
+        "ttft_ms": {
+          "median": 273.21654,
+          "p50": 273.21654,
+          "p99": 273.21654,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791/window-0.json"
+        },
+        "tpot_ms": {
+          "median": 13.891417866666666,
+          "p50": 13.891417866666666,
+          "p99": 13.891417866666666,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791/window-0.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 481.694534,
+          "p99": 481.694534,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791/window-0.json"
+        },
+        "jobs_per_hour_per_user": {
+          "value": 7473.616048962681,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "jobs/hour",
+          "boundary": "one job is all planned turns of a recorded session; first turn due to last answer, recorded tools included; unfinished or failed sessions are misses",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791/window-0.json"
+        },
+        "jobs_per_hour_per_gpu": {
+          "value": 7473.616048962681,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "jobs/hour",
+          "boundary": "one job is all planned turns of a recorded session; first turn due to last answer, recorded tools included; unfinished or failed sessions are misses",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791/window-0.json"
+        },
+        "threads": {
+          "value": 20,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "threads",
+          "boundary": "Acknowledged online permanent execution contexts, including parked APs; observed at the two HTTP snapshots, not configured vCPUs or scheduler tasks",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791/perf-done.json"
+        },
+        "interrupts": {
+          "value": 0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "interrupts",
+          "boundary": "All cores: delivered wake/timer and spurious external interrupt entries between HTTP snapshots; exceptions excluded",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796311914999507791/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "jobs": {
+        "offered": 1,
+        "complete": 1,
+        "misses": 0,
+        "measured_span_s": 0.481694534
+      },
+      "weight_load_components_s": [],
+      "exitcode": 0,
+      "censored": false,
+      "missing_outputs": [],
+      "strongest_baseline": {},
+      "baseline_selection": "Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; model, RQ, point family, corpus basename and SLO scale matched; original timing boundaries retained. Empty means no measured matching baseline."
+    }
+  ],
+  "figure_numbers_receipt": {
+    "run_url": "https://github.com/yunwei37/modelos/actions/runs/47139275984",
+    "artifact": "device-bench-modelos-lab-47139275984-1",
+    "local_evidence": "/workspaces/modelos/evidence/t-1540-suite-figure-numbers/raw",
+    "boundary": "Extracted from retained job receipts; no jobs rerun. Aggregate-only receipts retain null median/P50/P99 where not recorded."
+  }
 }

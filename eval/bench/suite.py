@@ -551,6 +551,196 @@ def figure_inputs(report):
         report['missing_outputs'].append('RQ5: serving counters and same-Image Linux comparison')
 
 
+def figure_numbers(report, history=()):
+    """Keep figure values with their original timing boundary and receipt, without running jobs."""
+    indexed = receipts()
+
+    def read(path):
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def summarize(part, name, job, commit, fallback=None, provenance=None):
+        folder = Path(job)
+        linux = read(folder/'source-control/data/done.json')
+        perf = read(folder/'perf-done.json') or linux or fallback or {}
+        cfg = scene(name)
+        mode = cfg.get('scene') or cfg.get('lifecycle') or cfg
+        model = ('27b' if '27b' in name else 'flash' if 'flash' in name else
+                 '0.6b' if name.startswith('cold-start-') else 'mixed')
+        windows = perf.get('windows') or perf.get('measurements') or {}
+        while isinstance(windows, dict) and isinstance(windows.get('measurements'), dict):
+            windows = windows['measurements']
+        windows = windows.get('windows', []) if isinstance(windows, dict) else []
+        # A batched job owns many point labels; never attribute another window to this point.
+        selected = [w for w in windows if w.get('label') == name]
+        if name.startswith('agentx-'):
+            selected = windows
+        if not selected and len(windows) == 1 and not name.startswith('rq1-'):
+            selected = windows
+        if not windows:
+            selected = [dict(label=name, measurements=perf.get('measurements') or perf)]
+        rows = []
+        for window in selected:
+            label = window.get('label', name)
+            measured = read(folder/'requests.json') if not windows else {}
+            measured = measured or window.get('measurements') or {}
+            while isinstance(measured.get('measurements'), dict):
+                measured = measured['measurements']
+            row = dict(part=part, point=label, scene=name, model=model, commit=commit, job=job,
+                       source=str(folder/'perf-done.json') if (folder/'perf-done.json').is_file() else str(folder/'source-control/data/done.json') if linux else provenance,
+                       boundary=perf.get('boundary'),
+                       corpus=mode.get('corpus', cfg.get('corpus')),
+                       replay=(measured.get('config') or {}).get('replay'), metrics={})
+            if label.startswith('w2-'):
+                row['corpus'] = f"bench/corpora/sharegpt-{label.split('-')[2]}-{model}.jsonl"
+            metrics = row['metrics']
+
+            def samples(key, values, unit, boundary, source):
+                values = sorted(v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool))
+                if values:
+                    # Same nearest-rank convention as the replay receipts; median is the usual midpoint.
+                    n = len(values)
+                    metrics[key] = dict(median=(values[(n-1)//2]+values[n//2])/2,
+                        p50=values[max(0, (50*n+99)//100-1)], p99=values[max(0, (99*n+99)//100-1)],
+                        n=n, unit=unit, boundary=boundary, source=source)
+
+            def scalar(key, value, unit, n, boundary, source):
+                if value is not None:
+                    metrics[key] = dict(value=value, median=None, p50=None, p99=None,
+                                        n=n, unit=unit, boundary=boundary, source=source)
+
+            for filename, data in (
+                ('cold-start.json', dict(samples=perf.get('cold_start'))),
+                ('activation-cost.json', perf.get('activation') or {}),
+                ('parking.json', perf.get('parking') or {}),
+                ('lifecycle/activation.json', perf.get('activation') or {})):
+                data = read(folder/filename) or data
+                observations = [s for s in data.get('samples') or [] if s.get('completed') is not False]
+                boundary = data.get('boundary', perf.get('boundary'))
+                source = str(folder/filename) if (folder/filename).is_file() else row['source']
+                for key in ('qemu_to_first_ns', 'guest_resume_to_first_ns', 'qemu_initialization_ns',
+                            'qemu_to_complete_ns', 'activate_to_ready_ns', 'activate_to_first_token_ns',
+                            'deactivate_to_inactive_ns', 'activation_to_first_ns', 'control_to_ready_ns'):
+                    canonical = dict(activation_to_first_ns='activate_to_first_token_ns',
+                                     control_to_ready_ns='activate_to_ready_ns').get(key, key)
+                    samples(canonical.removesuffix('_ns')+'_s',
+                        [s[key]/1e9 for s in observations if s.get(key) is not None], 's', boundary, source)
+                for action in ('park', 'wake'):
+                    for key in ('ns', 'submit_ns', 'copy_ns', 'map_ns', 'fence_ns', 'ready_ns'):
+                        field = action+'_'+key
+                        samples(field.removesuffix('_ns')+'_s',
+                            [s[action+'_profile'][field]/1e9 for s in observations
+                             if (s.get(action+'_profile') or {}).get(field) is not None], 's', boundary, source)
+            source = str(folder/f"window-{windows.index(window)}.json") if windows and (folder/f"window-{windows.index(window)}.json").is_file() else row['source']
+            n = measured.get('requests')
+            if isinstance(n, list):
+                n = len(n)
+            raw = folder/(f"window-{windows.index(window)}-observed.jsonl" if windows else 'requests-observed.jsonl')
+            if not raw.exists() and not windows:
+                raw = folder/'observed.jsonl'
+            observed = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()] if raw.is_file() else measured.get('request_timings') or []
+            row['requests'] = dict(offered=n, complete=measured.get('complete'))
+            if measured.get('partial') or (linux and not linux.get('complete')):
+                continue
+            if linux:
+                for key in ('ttft', 'tpot'):
+                    samples(key+'_ms', [r[key+'_ns']/1e6 for r in linux.get('requests') or []
+                        if r.get(key+'_ns') is not None], 'ms', linux.get('boundary'), row['source'])
+                row['same_image_linux'] = linux.get('same_image_linux')
+            for metric in ('ttft', 'tpot', 'complete_latency'):
+                p50, p99 = (measured.get(metric+suffix) for suffix in ('_p50_ms', '_p99_ms'))
+                if p50 is not None or p99 is not None:
+                    values = sorted(r[metric+'_ms'] for r in observed if r.get(metric+'_ms') is not None)
+                    median = (values[(len(values)-1)//2]+values[len(values)//2])/2 if values and len(values) == n else None
+                    metrics[metric+'_ms'] = dict(median=median, p50=p50, p99=p99, n=n, unit='ms',
+                        boundary=measured.get('dispatch_boundary', measured.get('boundary')), source=source)
+            case_ids = {r.get('case_id') for r in observed}
+            for key in ('queue_ns', 'activation_ns', 'prefill_ns', 'decode_ns'):
+                samples(key.removesuffix('_ns')+'_s', [r[key]/1e9 for r in perf.get('request_breakdown') or []
+                    if r.get('case_id') in case_ids and r.get(key) is not None], 's',
+                    'Per-request owner stage duration', row['source'])
+            slo = measured.get('scaled_slo') or {}
+            for key in ('attainment', 'models', 'models_at_90pct'):
+                scalar('slo_'+key, slo.get(key), 'fraction' if key == 'attainment' else 'models',
+                       slo.get('requests'), slo.get('boundary'), source)
+            if slo:
+                targets = (measured.get('config') or {}).get('slo') or {}
+                row['slo'] = dict(scale=slo.get('scale', targets.get('scale')), targets=targets)
+                count = re.match(r'rq1-(?:large-)?count-(\d+)', label)
+                intended = int(count[1]) if count else len(mode.get('model_names') or mode.get('models') or []) or slo.get('models')
+                if intended and slo.get('models') == slo.get('models_at_90pct') == intended:
+                    scalar('capacity_at_90pct', slo.get('models'), 'models', slo.get('requests'),
+                           'Observed count with every intended model represented and at >=90% per-model SLO attainment; no extrapolation', source)
+            jobs = measured.get('jobs') or {}
+            for key in ('jobs_per_hour_per_user', 'jobs_per_hour_per_gpu'):
+                scalar(key, jobs.get(key), 'jobs/hour', jobs.get('offered'), jobs.get('boundary'), source)
+            if jobs:
+                row['jobs'] = {k: jobs.get(k) for k in ('offered', 'complete', 'misses', 'measured_span_s')}
+            for key, unit in (('cpu_cycles', 'cycles'), ('threads', 'threads'), ('interrupts', 'interrupts'),
+                              ('kernel_text_bytes', 'bytes'), ('kernel_modules_text_bytes', 'bytes')):
+                scalar(key, perf.get(key), unit, 1, perf.get(dict(cpu_cycles='cycle_boundary',
+                    threads='thread_boundary', interrupts='interrupt_boundary').get(key, 'boundary')), row['source'])
+            engine = (perf.get('counters') or {}).get('engine') or {}
+            scalar('reused_input_bytes', engine.get('reused_input_bytes'), 'bytes', 1,
+                   'Engine counter over serving snapshots', row['source'])
+            stages = perf.get('stages') or {}
+            row['weight_load_components_s'] = stages.get('weight_load_components_s') or []
+            for key in STAGE_FIELDS:
+                if key != 'weight_load_components_s':
+                    scalar(key, stages.get(key), 's' if key.endswith('_s') else 'bytes' if key.endswith('_bytes') else 'graphs',
+                           1, stages.get('boundary'), row['source'])
+            if metrics:
+                rows.append(row)
+        return rows
+
+    numbers = []
+    for part, result in report['parts'].items():
+        for job in result['jobs']:
+            if not job.get('job') or job.get('error'):
+                continue
+            for name in job['points']:
+                rows = summarize(part, name, job['job'], report['commit'])
+                for row in rows:
+                    row.update(exitcode=job.get('exitcode'), censored=job.get('censored'),
+                               missing_outputs=job.get('missing_outputs'))
+                numbers.extend(rows)
+    baselines = []
+    for reused in report.get('reused', []):
+        name = reused.get('scene')
+        if not name or 'modelos' in name:
+            continue
+        for receipt in indexed.get(name, []):
+            baselines.extend(summarize(reused['part'], name, str(paths['jobs']/receipt['id']),
+                receipt.get('commit'), (receipt.get('values') or {}).get('measurements'),
+                'results/index.jsonl#'+receipt['id']))
+        for prior in history:
+            baselines.extend(row for row in prior.get('figure_numbers', []) if row['scene'] == name)
+    def comparison(row):
+        point = row['point']
+        rq1 = re.match(r'rq1-(?:large-)?(?:count|rate|slo)-[\d_]+', point)
+        return (rq1[0] if rq1 else point.split('-')[0], Path(row.get('corpus') or '').name,
+                (row.get('slo') or {}).get('scale'))
+
+    for row in numbers:
+        row['strongest_baseline'] = {}
+        for key, metric in row['metrics'].items():
+            field = 'value' if 'value' in metric else 'p99' if row['part'] == 'RQ3' and key == 'ttft_ms' else 'p50'
+            candidates = [b for b in baselines if b['part'] == row['part'] and b['model'] == row['model']
+                and b['metrics'].get(key, {}).get(field) is not None
+                and comparison(b) == comparison(row)]
+            if candidates:
+                best = sorted(candidates, key=lambda b: b['metrics'][key][field],
+                    reverse=key.startswith(('jobs_per_hour', 'slo_', 'capacity_', 'reused_input')))[0]
+                row['strongest_baseline'][key] = {k: best.get(k) for k in
+                    ('point', 'model', 'commit', 'job', 'source', 'boundary', 'corpus')}
+                row['strongest_baseline'][key].update(measurement=best['metrics'][key], selection_statistic=field)
+        row['baseline_selection'] = ('Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; '
+            'model, RQ, point family, corpus basename and SLO scale matched; original timing boundaries retained. Empty means no measured matching baseline.')
+    report['figure_numbers'] = numbers
+
+
 def run_job(item, cfg, out, deadline, build):
     """run20: TERM perf first, then exact-job processes; cleanup stays inside cap."""
     name = item["names"][0]
@@ -817,6 +1007,7 @@ def main():
     if args.dry_run:
         report['missing_outputs'].append('Dry run resolves configurations; no new measurements produced')
     figure_inputs(report)
+    figure_numbers(report, history)
     report["elapsed_s"] = round(time.monotonic()-(started if args.part else start), 3)
     code = finish(report)
     if args.part:
