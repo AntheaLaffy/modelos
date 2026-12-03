@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-03T00:51:13.816414+00:00",
+  "check": 53,
+  "observed_commit": "095e1e7eb",
+  "host_baseline": "119821d5c",
+  "job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796256011167795099",
+  "observations": {
+    "loaded_images": 2,
+    "walk_progress": 0,
+    "walk_error_code": 3,
+    "walk_error_occurrences": 2,
+    "ram_tier_map_error_code": 3,
+    "completed_request_metrics": null
+  },
+  "source_site": "models/src/flash/walk.rs: prompt_round/walk_round before the first layer, through prefetch_ple",
+  "confirmed_defect": "The AP worker advanced the shared WeightReader, allocated PLE RAM and grew Step Vecs through allocators documented for the serialized owner only. The owner continues memory and mapping operations at the same time.",
+  "change": "Keep PLE and Expert reads in the existing CpuRings owner poll. Workers read only the original source completion atomics. Remove the worker reader path and its Filler pointer.",
+  "host_reproduction": {
+    "case": "ple_reads_only_selected_rows_and_keeps_out_of_order_destinations",
+    "before": "The worker attempts to borrow the hardware reader instead of waiting for owner service: Ready(Err(State)) rather than Pending.",
+    "after": "Pending before owner service; selected rows decode into their own outputs; Ready(Ok(())) only after owner source completion.",
+    "scope": "This reproduces the ownership defect. The existing device log does not record the underlying allocation or I/O refusal that was converted to Engine; the exact device error is not reproduced on the host."
+  },
+  "validation": {
+    "os_models_default_kernel_no_run": "passed",
+    "role_x86_64_unknown_none": "passed",
+    "walk_default": {
+      "passed": 15,
+      "existing_failed": 1
+    },
+    "walk_kernel": {
+      "passed": 11,
+      "existing_failed": 1
+    },
+    "runtime_default": {
+      "passed": 17,
+      "failed": 0
+    },
+    "existing_failure": "flash::walk::round_tests::the_runtime_swap_records_use_the_current_residency_and_keep_their_rounds",
+    "new_failures": []
+  },
+  "source_line_delta": {
+    "production_rust": -23,
+    "test_rust": 0
+  },
+  "device_followup": "Flash, original scenario and settings; confirm the first PLE input fence, first layer, completion counts and output, and record any ROLE_GRAPH_SOURCE_ERROR refusal. No device was started by this task.",
+  "device_result": null,
+  "image_change": false,
+  "evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/t-0037-flash-check53/evidence"
+}

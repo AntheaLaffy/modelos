@@ -226,10 +226,7 @@ fn resident_replacement_publishes_only_after_the_swap_fence() {
 #[test]
 fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
     use modelos_core::memory::tier::resident::SlotReads;
-    struct Reader {
-        pending: std::vec::Vec<u32>,
-        offsets: std::vec::Vec<u64>,
-    }
+    struct Reader { pending: std::vec::Vec<u32>, offsets: std::vec::Vec<u64> }
     impl SlotReads for Reader {
         unsafe fn landed(&mut self) -> Result<Option<u32>> { Ok(self.pending.pop()) }
         fn free(&self) -> bool { self.pending.len() < 2 }
@@ -258,6 +255,8 @@ fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
         assert!(!filler.serve_ple(&mut reader).unwrap());
         assert!(reader.offsets.is_empty());
         filler.start_ple(rows.as_ptr(), rows.len(), out.as_mut_ptr()).unwrap();
+        assert_eq!(filler.fills.poll_ple(), core::task::Poll::Pending);
+        assert!((*filler.ple_raw.get()).is_none(), "the worker never allocates or posts reads");
         assert!(filler.serve_ple(&mut reader).unwrap());
         assert_eq!(reader.offsets.len(), 2);
         assert!(out.iter().all(|&value| value == 99.));
@@ -265,12 +264,13 @@ fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
         assert!(filler.serve_ple(&mut reader).unwrap());
         filler.land(&mut reader).unwrap();
         assert!(!filler.serve_ple(&mut reader).unwrap());
+        filler.finish_source_pass(Ok(()), reader.busy());
+        assert_eq!(filler.fills.poll_ple(), core::task::Poll::Ready(Ok(())));
     }
     assert_eq!(reader.offsets, rows.map(|row| 4096 + u64::from(row) * super::super::ple::ROW_BYTES));
     for (row, expected) in out.chunks_exact(super::super::ple::HEAD_DIM).zip([-10., 69., 1.]) {
         assert!(row.iter().all(|&value| value == expected));
     }
-    assert!(!reader.busy());
-    assert_eq!(filler.inflight.get(), 0);
+    assert!(!reader.busy() && filler.inflight.get() == 0);
     unsafe { filler.release_reader().unwrap(); }
 }

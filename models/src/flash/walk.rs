@@ -197,6 +197,16 @@ pub(crate) struct PromptFill {
     count: u32,
 }
 impl Fills {
+    /// Workers observe the owner's source fence without accessing its reader,
+    /// allocator or device rings, which stay on the serialized owner core.
+    fn poll_ple(&self) -> core::task::Poll<Result<()>> {
+        use core::task::Poll;
+        if self.ple_quiet.load(Ordering::Acquire) != self.ple_round.load(Ordering::Acquire) {
+            return Poll::Pending;
+        }
+        Poll::Ready(if self.failed.load(Ordering::Acquire) == 0 { Ok(()) } else { Err(Error::Engine) })
+    }
+
     fn begin(&self, layer: u32, experts: &[u32]) -> Result<PromptFill> {
         if experts.len() > MAX_MISSES {
             return Err(Error::Capacity);
@@ -967,36 +977,11 @@ impl Filler {
             self.ple_next.set(at + 1);
             self.inflight.set(1);
         }
-        Ok(self.ple_cursor.get() < self.ple_count.get())
-    }
-    /// The walk owns the PLE reader until its rows and every accepted read
-    /// drain. The owner resumes Expert service after the quiet publication.
-    unsafe fn prefetch_ple(&self) -> core::task::Poll<Result<()>> {
-        use core::task::Poll;
-        let fills = &self.fills;
-        let round = fills.ple_round.load(Ordering::Acquire);
-        if fills.ple_quiet.load(Ordering::Acquire) != round {
-            let Some(reader) = (*self.reader.get()).as_mut() else {
-                return Poll::Ready(Err(Error::State));
-            };
-            let result = (|| {
-                self.land(reader)?;
-                if fills.failed.load(Ordering::Acquire) == 0 && !self.serve_ple(reader)? {
-                    fence(Ordering::SeqCst);
-                    fills.ple_ready.store(round, Ordering::Release);
-                }
-                Ok(())
-            })();
-            self.finish_source_pass(result, reader.busy());
-            if fills.ple_quiet.load(Ordering::Acquire) != round {
-                return Poll::Pending;
-            }
+        let pending = self.ple_cursor.get() < self.ple_count.get();
+        if !pending {
+            self.fills.ple_ready.store(self.fills.ple_round.load(Ordering::Acquire), Ordering::Release);
         }
-        Poll::Ready(if fills.failed.load(Ordering::Acquire) == 0 {
-            Ok(())
-        } else {
-            Err(Error::Engine)
-        })
+        Ok(pending)
     }
     /// The Expert request's half of the owner's pass, the one path every
     /// missed blob is read by (the walk's step and a prompt worker
@@ -1071,12 +1056,6 @@ impl Filler {
     /// # Safety
     /// Owner core.
     pub(crate) unsafe fn serve(&self, model: &super::Model<'_>) {
-        // The worker has exclusive use of the reader while it fetches PLE.
-        if self.fills.ple_quiet.load(Ordering::Acquire)
-            != self.fills.ple_round.load(Ordering::Acquire)
-        {
-            return;
-        }
         let Some(reader) = (*self.reader.get()).as_mut() else {
             return;
         };
@@ -1193,7 +1172,6 @@ pub(crate) struct Walk<'a> {
     #[cfg(all(feature = "kernel", target_os = "none"))]
     formats: [Option<(modelos_core::engine::cpu::Format, modelos_core::engine::cpu::Layout)>; MAX_LAYERS],
     fills: *const Fills,
-    filler: *const Filler,
     /// The RAM tier, read for the blobs it already holds (`slot_of`).
     tier: *const modelos_core::memory::tier::RamTier,
     scratch: *mut Scratch,
@@ -1344,7 +1322,6 @@ impl<'a> Walk<'a> {
             #[cfg(all(feature = "kernel", target_os = "none"))]
             formats,
             fills: &filler.fills,
-            filler,
             tier: &filler.tier,
             scratch,
             helpers: 0,
@@ -1589,7 +1566,7 @@ impl Walk<'_> {
     /// Pending keeps the AP available to its other registered queues.
     fn walk_round(&mut self, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         use core::task::Poll;
-        match unsafe { (*self.filler).prefetch_ple() } {
+        match unsafe { &*self.fills }.poll_ple() {
             Poll::Ready(Ok(())) => {}
             other => return other,
         }
@@ -1628,7 +1605,7 @@ impl Walk<'_> {
         use core::task::Poll;
         // Safety: the owner keeps the body in its charged scratch, unchanged
         // but for the worker's own cells, until this Op's completion drains.
-        match unsafe { (*self.filler).prefetch_ple() } {
+        match unsafe { &*self.fills }.poll_ple() {
             Poll::Ready(Ok(())) => {}
             other => return other,
         }
