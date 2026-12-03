@@ -587,7 +587,6 @@ pub(super) fn exercise(
                 ) }.unwrap();
                 assert!(preparation.slots().reserve().is_none());
                 assert!(unsafe { bound.submission(&maps) }.requires_compute());
-                let original_id = bound.program();
                 drop(bound);
                 for _ in 0..32 {
                     let slot = preparation.slots().reserve().unwrap();
@@ -610,7 +609,7 @@ pub(super) fn exercise(
                 let (places, swapped) = unsafe { next.prepare_banked_commit(swapped, &[2, 1], &Base) }.unwrap();
                 let installed = unsafe { preparation.cached(&key) }.unwrap();
                 let slot = preparation.slots().reserve().unwrap();
-                slot.begin_recording();
+                unsafe { slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program, _)| program)) };
                 let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
@@ -629,7 +628,6 @@ pub(super) fn exercise(
                 replay.initialize_context = template.initialize_context;
                 let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay,
                     (&[], &arguments(swapped)), &[]) }.unwrap();
-                assert_eq!(bound.program(), original_id);
                 drop(bound);
                 let slot = preparation.slots().reserve().unwrap();
                 let (replay, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
@@ -663,14 +661,12 @@ pub(super) fn exercise(
                 short_key.dimensions[0] = 2;
                 let installed = unsafe { preparation.retain_and_install(&short, &[], short_key, Default::default()) }.unwrap();
                 let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &arguments(short_groups)), &[]) }.unwrap();
-                let short_id = bound.program();
-                assert_ne!(short_id, original_id);
                 drop(bound);
                 // Independently record the original kernels at the selected
                 // arena window, then compare every descriptor and push word.
                 let short_commands = installed.commands.clone();
                 let slot = preparation.slots().reserve().unwrap();
-                slot.begin_recording();
+                unsafe { slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program, _)| program)) };
                 let (mut fresh, sites) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
                 fresh.value = template.value;
                 fresh.initialize_context = template.initialize_context;
@@ -690,9 +686,9 @@ pub(super) fn exercise(
                 let short_push = reference.push_words.to_vec();
                 drop(slot);
                 for step in 0..32 {
-                    let (key, id, descriptors, push) = if step % 2 == 0 {
-                        (key, original_id, &descriptors, &push)
-                    } else { (short_key, short_id, &short_descriptors, &short_push) };
+                    let (key, descriptors, push) = if step % 2 == 0 {
+                        (key, &descriptors, &push)
+                    } else { (short_key, &short_descriptors, &short_push) };
                     let installed = unsafe { preparation.cached(&key) }.unwrap();
                     let slot = preparation.slots().reserve().unwrap();
                     let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) }.unwrap();
@@ -700,7 +696,6 @@ pub(super) fn exercise(
                     commands.initialize_context = template.initialize_context;
                     let ports = arguments(if step % 2 == 0 { groups } else { short_groups });
                     let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &ports), &[]) }.unwrap();
-                    assert_eq!(bound.program(), id);
                     assert!(unsafe { bound.submission(&maps) }.requires_compute());
                     drop(bound);
                     let slot = preparation.slots().reserve().unwrap();

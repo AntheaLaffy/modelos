@@ -35,7 +35,7 @@ impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         step.seal();
         StepTicket {
             step,
-            image: Some((&self.slot.slot.bound, self.record.program)),
+            image: Some(&self.record.images[self.slot.index()]),
             resources: ManuallyDrop::new(Some(self)),
             output,
         }
@@ -45,7 +45,7 @@ impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
 /// One bound compute Program and its declared worker or copy peers.
 pub type ProgramStep<'a> = StepTicket<'a, Option<BoundProgram<'a, 'a, 'a>>>;
 
-/// Reserve a unique Program or Step serial after the owner's last serial.
+/// Reserve a unique Step serial after the owner's last serial.
 pub fn next_id(floor: u64) -> Result<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let minimum = floor.checked_add(1).ok_or(Error::Capacity)?;
@@ -62,7 +62,7 @@ pub fn next_id(floor: u64) -> Result<u64> {
 pub struct StepTicket<'a, R> {
     pub(crate) step: Step<'a>,
     /// The slot's device image record, set after the whole Step succeeds.
-    image: Option<(&'a Cell<u64>, u64)>,
+    image: Option<&'a Cell<u8>>,
     resources: ManuallyDrop<R>,
     output: Option<&'a [UnsafeCell<i64>]>,
 }
@@ -150,7 +150,7 @@ impl<'a, R> StepTicket<'a, R> {
     pub unsafe fn retirement(&self) -> Option<CompletedStep<'_>> {
         let mut proof = unsafe { self.step.retirement() };
         if let Some(done) = proof.as_mut().filter(|done| done.succeeded()) {
-            if let Some((slot, program)) = self.image { slot.set(program); }
+            if let Some(image) = self.image { image.set(3); }
             done.output = self.output;
         }
         proof
@@ -274,14 +274,14 @@ mod tests {
             let mut cpu = Queue { accepts: true, result: Ok(()), ticket: None };
             let mut devices: [&mut dyn Device; 2] = [&mut gpu, &mut cpu];
             let mut step = StepTicket::new(Step::new(next_id(0).unwrap(), &nodes, &[]).unwrap(), (), None);
-            step.image = Some((&image, 42));
+            step.image = Some(&image);
             assert_eq!(unsafe { step.post(&mut devices) }, Ok(1 + usize::from(gpu_accepts)));
             assert_eq!(image.get(), 0, "a peer acceptance does not complete the Program upload");
             if cancel { step.cancel(); }
             unsafe { step.poll(&mut devices) }.unwrap();
             let done = unsafe { step.retirement() }.unwrap();
             assert_eq!(done.succeeded(), !cancel && !fails);
-            assert_eq!(image.get(), if done.succeeded() { 42 } else { 0 });
+            assert_eq!(image.get(), if done.succeeded() { 3 } else { 0 });
         }
     }
 }

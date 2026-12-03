@@ -226,9 +226,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
         let bound = step.retire().ok().unwrap().unwrap();
         if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == target_rows) {
-            assert_eq!(*program,bound.program(),"MTP shape {target_rows} was re-recorded");
+            assert_eq!(*program,installed.commands.clone(),"MTP shape {target_rows} was re-recorded");
         } else {
-            programs.push((target_rows,bound.program()));
+            programs.push((target_rows,installed.commands.clone()));
         }
         previous_readback = Some(areas.readback.address());
         drop(bound);
@@ -289,7 +289,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
         let bound = step.retire().ok().unwrap().unwrap();
-        assert_eq!(*program_id.get_or_insert(bound.program()), bound.program(),
+        assert_eq!(*program_id.get_or_insert(unsafe { &*preparation.cache.get() }.len()), unsafe { &*preparation.cache.get() }.len(),
             "adjacent and separated fresh Request slots share the original shape");
         drop(bound);
         drop(held);
@@ -464,7 +464,7 @@ fn verification_row_distributions_share_the_original_recording() {
         }
     }
 }
-fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> Vec<(u64, Vec<u8>, Vec<u32>)> {
+fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> Vec<(usize, Vec<u8>, Vec<u32>)> {
     let image = paths::root("model_disks").join("qwen3.8-27b-nvfp4-recipe-r3/image.bin");
     let (header, directory, payload_bytes) = support::current(image.to_str().unwrap());
     let directory = header.bind(&directory).unwrap();
@@ -576,7 +576,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
         let bound = step.retire().ok().unwrap().unwrap();
-        result.push((bound.program(), descriptors, push));
+        result.push((unsafe { &*preparation.cache.get() }.len(), descriptors, push));
         drop(bound);
         drop(held);
     }

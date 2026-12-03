@@ -384,7 +384,7 @@ impl<'a> FlashSlot<'a> {
         let installed = if let Some(installed) = cached {
             installed
         } else {
-            slot.begin_recording();
+            unsafe { slot.begin_recording((&*preparation.cache.get()).iter().map(|(_, program, _)| program)) };
             let c = self.composition;
             let registry = self.registry;
             // Group operands are recording metadata; replay only supplies table data.

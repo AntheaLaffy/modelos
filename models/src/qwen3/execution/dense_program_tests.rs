@@ -73,8 +73,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let (handoff,_,_,_) = unsafe { charged::handoff(layout,&map,&mut cpu) };
     let preparation = Preparation::new(weights.object(), handoff).unwrap();
     let mut programs = Vec::new();
-    let mut original = None;
-    let mut last_program = 0;
+    let mut peak = 0;
     let retained = [([2,4,2],0),([4,8,4],1),([4,3,1],0),([8,6,2],0),([2,4,2],1)]
         .into_iter().map(|(rows,slot)| (rows,slot,true));
     // Fill the original charged arena with distinct shapes, then return to an
@@ -103,13 +102,12 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
             let (storage, _) = preparation.slot_recording_storage(&slot,windows,local).unwrap();
             modelos_core::model::program::bind(program,slot,storage,(&copies, &[]),&[])
         }.unwrap();
-        original.get_or_insert(bound.program());
-        last_program = bound.program();
+        peak = peak.max(unsafe { &*preparation.cache.get() }.len());
         let shape = forward.config.rows;
-        if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == shape) {
-            assert_eq!(*program,bound.program(),"shape {shape} was re-recorded");
+        if let Some((_, cached)) = programs.iter().find(|(rows, _)| *rows == shape) {
+            assert_eq!(*cached,program.commands.clone(),"shape {shape} was re-recorded");
         } else {
-            programs.push((shape,bound.program()));
+            programs.push((shape,program.commands.clone()));
         }
         let words=unsafe { core::slice::from_raw_parts((base+(areas.push.address()-map.virtual_address()) as usize) as *const u32,areas.push.bytes() as usize/4) };
         for copy in copies {
@@ -119,5 +117,5 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         drop(bound);
         drop(held);
     }
-    assert_ne!(original.unwrap(),last_program,"arena pressure must reclaim old shapes");
+    assert!(unsafe { &*preparation.cache.get() }.len() < peak, "arena pressure reclaims shapes");
 }

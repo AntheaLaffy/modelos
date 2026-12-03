@@ -10,7 +10,8 @@ the actual device completions and retires that same ticket.
 The public interface is the root `Factory`/`Model`, followed by
 `Binding`/`Runtime` and the shared Step ports. Layouts describe exact storage, not readiness.
 A binding refusal returns its original Channel or already constructed Binding.
-Program and Step serials come directly from `program::next_id`.
+Step serials come directly from `program::next_id`; retained Programs use their
+disjoint command ranges without another serial.
 Recorders use the model's architecture and the shared composer directly.
 
 Dependencies are the shared Image, Memory, Work, Version, Step and GPU ports.
@@ -59,6 +60,8 @@ The owner reserves the actual charged slot and the Runtime preparation port
 stages its retained immutable commands there. The owner keeps the lease while
 the preceding Step runs and gives it to seal after Commit. Template offsets share the original
 slot capacity; selecting a different retained shape does not recopy commands.
-Recorders clear the slot before overwriting commands; installing a shape clears
-both preparation snapshots. Separate device descriptor uploads become current
-only at the matching Step fence.
+Recorders discard CPU relocations before overwriting commands. Arena reclamation
+drops the retained ranges and clears both CPU preparation prefixes. Every range
+tracks its two slots separately, so returning to another fenced shape only
+uploads dynamic patches. Successful Step retirement publishes the selected
+range; CPU preparation and device post do not.

@@ -39,11 +39,12 @@ Dependent-QMD run state and invocation encoding are private parts of that
 recorder, not a second `List`/`Append` construction interface. Existing entry,
 root, acquire and CAB5 encoders remain the hardware mechanisms it uses.
 
-A replay into the same successfully fenced slot submits past the initial
-descriptor COPY/acquire when no descriptor port changed. Its input copies,
+Each retained command range records CPU relocation and successful device
+upload separately for each charged slot. Switching A→B→A keeps both fenced
+ranges: only declared argument and worker patches are uploaded again. With no
+descriptor patches, replay submits past the initial COPY/acquire; input copies,
 worker dependencies, timing and final release remain in the submitted suffix.
-First use, a different Program or slot, and changed descriptor ports retain
-the upload; ordinary input COPY operands can change without uploading QMDs.
+First use of a range or slot uploads the complete selected descriptor range.
 
 Immutable template copying runs while the predecessor executes. Fixed slot
 relocation follows shape selection, before dynamic port binding.
@@ -71,6 +72,9 @@ CPU fixtures separately exercise missing/regressing reports and exact fences.
 
 The binding may receive a pre-copied immutable command arena. Shape selection
 then relocates only that template's window and fills its dynamic ports; it does
-not recopy the selected template. An unchanged bound Program retains its static
-relocations. The preparation owner invalidates snapshots when recording changes
-the arena and excludes all accepted readers from that slot.
+not recopy the selected template. Each materialized range retains its static
+relocations. Recording and suffix staging discard affected CPU relocations;
+separate device storage keeps its fenced immutable ranges. Dynamic descriptor
+ports are written and uploaded even after CPU staging was restored. Binding,
+preparation and post publish no fence; successful Step retirement publishes
+only that range in its slot. Cancellation or failure requires a fresh upload.

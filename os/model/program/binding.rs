@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 //! Template installation and materialization in an exclusively leased slot.
-use super::flight::next_id;
 use crate::{
     gpu::{
         execution::Submission,
@@ -30,12 +29,9 @@ pub struct SlotStorage<'a> {
     pub extra: Option<MappedRange<'a>>,
 }
 
-pub(super) struct SlotCell<'a> {
+struct SlotCell<'a> {
     storage: SlotStorage<'a>,
     held: Cell<bool>,
-    /// The installed bytes in CPU memory and on device. Coherent storage is
-    /// current at binding; a separate upload becomes current at its Step fence.
-    pub(super) bound: Cell<u64>,
     /// Prefixes of the retained arena copied into this CPU slot.
     prepared: Cell<(usize, usize)>,
 }
@@ -45,7 +41,6 @@ impl<'a> SlotCell<'a> {
         Self {
             storage,
             held: Cell::new(false),
-            bound: Cell::new(0),
             prepared: Cell::new((0, 0)),
         }
     }
@@ -92,7 +87,7 @@ impl<'a> BindingSlots<'a> {
 /// this value with their other owners for every accepted reader and writer.
 #[must_use]
 pub struct SlotLease<'s, 'a> {
-    pub(super) slot: &'s SlotCell<'a>,
+    slot: &'s SlotCell<'a>,
     index: usize,
 }
 
@@ -108,19 +103,25 @@ impl<'a> SlotLease<'_, 'a> {
     /// Copy the new arena suffix while the predecessor uses another slot.
     /// # Safety
     /// These are this lease's exclusive CPU aliases and retained immutable bytes.
-    pub unsafe fn prepare_commands(&self, storage: &mut Storage<'_>, descriptors: &[u8], push: &[u32]) {
+    /// `programs` includes every retained range in the supplied arena.
+    pub unsafe fn prepare_commands<'p>(&self, storage: &mut Storage<'_>, descriptors: &[u8], push: &[u32],
+        programs: impl IntoIterator<Item = &'p InstalledProgram<'a>>) where 'a: 'p {
         let (bytes, words) = self.slot.prepared.get();
         if (bytes, words) != (descriptors.len(), push.len()) {
             storage.descriptor_bytes[bytes..descriptors.len()].copy_from_slice(&descriptors[bytes..]);
             storage.push_words[words..push.len()].copy_from_slice(&push[words..]);
-            self.slot.bound.set(0);
+            self.begin_recording(programs.into_iter().filter(|program|
+                program.commands.0.end > bytes || program.commands.1.end > words));
             self.slot.prepared.set((descriptors.len(), push.len()));
         }
     }
 
-    /// Discard prior command bytes before the recorder can overwrite them.
-    pub fn begin_recording(&self) {
-        self.slot.bound.set(0);
+    /// Discard CPU relocation for every range the recorder can overwrite.
+    /// Separate device storage retains its fenced immutable bytes.
+    pub fn begin_recording<'p>(&self, programs: impl IntoIterator<Item = &'p InstalledProgram<'a>>)
+    where 'a: 'p {
+        let keep = if self.slot.storage.descriptor_source.is_some() { 2 } else { 0 };
+        for program in programs { program.images[self.index].set(program.images[self.index].get() & keep); }
         self.slot.prepared.set((0, 0));
     }
 }
@@ -132,7 +133,8 @@ impl Drop for SlotLease<'_, '_> {
 }
 
 pub struct InstalledProgram<'a> {
-    pub(super) program: u64,
+    /// Per-slot bits for this range: CPU relocation (1), successful device fence (2).
+    pub(super) images: [Cell<u8>; 2],
     template: ProgramTemplate<'a>,
     /// Descriptor bytes and push words within each charged binding slot.
     pub commands: (core::ops::Range<usize>, core::ops::Range<usize>),
@@ -144,17 +146,13 @@ pub fn install<'a>(
     copies: &[CopySlot],
     storage: TemplateStorage<'a>,
     offsets: (usize, usize),
-) -> core::result::Result<InstalledProgram<'a>, (crate::gpu::Error, TemplateStorage<'a>)> {
-    let program = match next_id(0) {
-        Ok(program) => program,
-        Err(_) => return Err((crate::gpu::Error::Bounds, storage)),
-    };
-    Ok(InstalledProgram {
-        program,
+) -> InstalledProgram<'a> {
+    InstalledProgram {
+        images: [Cell::new(0), Cell::new(0)],
         template: ProgramTemplate::retain(recorded, copies, storage),
         commands: (offsets.0..offsets.0 + recorded.descriptors.len(),
             offsets.1..offsets.1 + recorded.push_words.len()),
-    })
+    }
 }
 
 /// Materialize the template in its original slot or in an independently
@@ -191,21 +189,22 @@ pub unsafe fn bind<'s, 'a, 'd>(
     storage.push = window(storage.push, push.start * 4, push.len() * 4);
     storage.push_words = &mut storage.push_words[push.clone()];
     let areas = slot.storage();
-    let current = slot.slot.bound.replace(0) == record.program;
+    let image = record.images[slot.index()].replace(0);
     let (bytes, words) = slot.slot.prepared.get();
-    let prepared = (bytes >= descriptors.end && words >= push.end) || current;
+    let prepared = (bytes >= descriptors.end && words >= push.end) || image & 1 != 0;
     let recording = record
         .template
         .prepare(
             &mut storage,
             patches,
-            current,
+            image & 2 != 0,
+            image & 1 != 0,
             prepared,
             workers,
             Some(areas.readback),
         )
         .map_err(|_| Error::Invalid)?;
-    if storage.descriptor_source.is_none() { slot.slot.bound.set(record.program); }
+    record.images[slot.index()].set(1);
     Ok(BoundProgram {
         record,
         slot,
@@ -227,11 +226,6 @@ pub struct BoundProgram<'s, 'a, 'd> {
 }
 
 impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
-    /// The installed Program's cache identity, independent of its binding slot.
-    pub fn program(&self) -> u64 {
-        self.record.program
-    }
-
     /// # Safety
     /// The original GPU/CPU aliases and dependency ordering meet
     /// `Submission::new` for this binding. Keep the whole BoundProgram

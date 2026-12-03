@@ -274,7 +274,7 @@ pub(super) fn apply(
     relocations: &[RelocationSlot],
     workers: &[&CoherentFlag<'_>],
     relocated: bool,
-    current: bool,
+    uploaded: bool,
     readback: Option<u64>,
 ) -> Result<Recording> {
     let old = source.addresses;
@@ -297,11 +297,9 @@ pub(super) fn apply(
             RelocationSite::Argument { parameter, port, offset } => {
                 let address = if port == 0 { readback.unwrap() } else { arguments[port as usize - 1] } + offset;
                 let bytes = &mut target.descriptor_bytes[parameter..parameter + 8];
-                if bytes != address.to_le_bytes() {
-                    bytes.copy_from_slice(&address.to_le_bytes());
-                    first = first.min(parameter);
-                    end = end.max(parameter + 8);
-                }
+                bytes.copy_from_slice(&address.to_le_bytes());
+                first = first.min(parameter);
+                end = end.max(parameter + 8);
             }
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes),
             RelocationSite::Captured { qmd, next } => {
@@ -309,8 +307,8 @@ pub(super) fn apply(
             }
             RelocationSite::DescriptorUpload(slot) => {
                 let mut copy = new.descriptor_upload(source.recording.bytes);
-                if current {
-                    // The preceding Step fenced this slot's unchanged device image.
+                if uploaded {
+                    // A successful Step fenced this retained descriptor range.
                     if first >= end {
                         recording.start = CopySlot::WORDS;
                         recording.copies -= 1;

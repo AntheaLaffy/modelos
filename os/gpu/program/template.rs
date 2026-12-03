@@ -51,14 +51,14 @@ impl<'a> ProgramTemplate<'a> {
 
     /// Bind the prepared recording's declared COPY and argument ports.
     /// The slot counts as relocated when its addresses differ from the recorded ones.
-    /// `current` says the slot, in CPU memory and on the device, already holds
-    /// this recording as an earlier accepted Step left it: only the per-Step
-    /// sites are written again and only their descriptor bytes are uploaded.
+    /// Fenced ranges need only dynamic uploads; materialized CPU ranges keep
+    /// their slot relocation even when the preceding Step did not complete.
     pub(crate) fn prepare(
         &self,
         storage: &mut Storage<'_>,
         patches: (&[CopyOperands], &[u64]),
-        current: bool,
+        uploaded: bool,
+        materialized: bool,
         prepared: bool,
         workers: &[&CoherentFlag<'_>],
         readback: Option<MappedRange<'_>>,
@@ -69,7 +69,7 @@ impl<'a> ProgramTemplate<'a> {
             storage.push_words[..self.original.push_words.len()].copy_from_slice(self.original.push_words);
         }
         let addresses = relocation::SlotAddresses::for_storage(storage);
-        if !current {
+        if !materialized {
             relocation::apply(
                 &self.original, storage, addresses, (&[], &[]),
                 &self.original.relocations[self.patch_end..], &[],
@@ -86,7 +86,7 @@ impl<'a> ProgramTemplate<'a> {
             &self.original.relocations[..self.patch_end],
             workers,
             relocated,
-            current,
+            uploaded,
             readback,
         )
     }

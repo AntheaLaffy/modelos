@@ -379,9 +379,8 @@ fn bound_e9_matches_fresh(
         let installed = install(&recorded, &ports, TemplateStorage {
                 descriptors: &mut template_descriptors, push_words: &mut template_push,
                 relocations: RelocationSlot::initialize(&mut template_sites),
-            }, (0, 0)).ok().unwrap();
+            }, (0, 0));
         let first = unsafe { bind(&installed, slot, commands, (before_copies, &[]), &[]) }.unwrap();
-        let id = first.program();
         drop(first);
         for (batch, copies) in [(after, after_copies), (before, before_copies), (after, after_copies)] {
             let mut direct_descriptors = vec![0; 4 << 20];
@@ -393,7 +392,6 @@ fn bound_e9_matches_fresh(
             assert_eq!(direct.0, recording);
             let bound = unsafe { bind(&installed, slots.reserve().unwrap(),
                 storage(areas, &mut descriptors, &mut push, &signal, windows, local), (copies, &[]), &[]) }.unwrap();
-            assert_eq!(bound.program(), id);
             assert!(unsafe { bound.submission(mappings) }.requires_compute());
             drop(bound);
             assert_eq!(&descriptors[..recording.bytes], &direct.1.descriptor_bytes[..recording.bytes]);

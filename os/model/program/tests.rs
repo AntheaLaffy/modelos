@@ -41,14 +41,6 @@ impl Device for Queue<'_> {
     }
 }
 
-fn prepare<R>(id: u64, resources: R) -> StepTicket<'static, R> {
-    let node = Node {
-        device: 0,
-        op: Op::Gpu,
-        after: 0,
-    };
-    StepTicket::new(crate::step::Step::new(id, &[node], &[]).unwrap(), resources, None)
-}
 
 #[test]
 fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
@@ -75,22 +67,17 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
         Err(Error::Capacity)
     ));
     let slot_id = slot.index();
-    let mut flight = prepare(id, (slot, Rc::clone(&held)));
+    let mut flight = StepTicket::new(crate::step::Step::new(id, &[Node { device: 0, op: Op::Gpu, after: 0 }], &[]).unwrap(),
+        (slot, Rc::clone(&held)), None);
     assert_eq!(unsafe { flight.post(&mut devices) }, Ok(0));
     assert!(slots.reserve().is_none());
     assert_eq!(unsafe { flight.post(&mut devices) }, Ok(1));
     unsafe { flight.poll(&mut devices) }.unwrap();
-    assert!(matches!(
-        unsafe { flight.retirement() },
-        None
-    ));
+    assert!(unsafe { flight.retirement() }.is_none());
     assert_eq!(flight.busy().total(), 0);
     flight.cancel();
     unsafe { flight.poll(&mut devices) }.unwrap();
-    assert!(matches!(
-        unsafe { flight.retirement() },
-        None
-    ));
+    assert!(unsafe { flight.retirement() }.is_none());
     assert_eq!(Rc::strong_count(&held), 2);
     ready.set(true);
     let mut devices: [&mut dyn Device; 1] = [&mut queue];
@@ -134,7 +121,7 @@ fn areas(map: &Mapping) -> SlotStorage<'_> {
 }
 
 #[test]
-fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it() {
+fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence() {
     use crate::{
         gpu::{
             channel::{Aliases, Channel, Pending, Table}, entry::{DriverWindows, Prepared},
@@ -168,18 +155,19 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
         registers: 32, barriers: 1, shared_section_bytes: 16384, local_bytes: 0,
         parameter_base: 0x380, parameter_bytes: 16, constants,
     };
-    recorder.kernel(&kernel, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0, None).unwrap();
+    let mut parameters = [0; 16];
+    parameters[..8].copy_from_slice(&areas.rows.address().to_le_bytes());
+    recorder.kernel(&kernel, &[0; 0x390], &parameters, [1; 3], [256, 1, 1], 0, None).unwrap();
+    recorder.argument(0, 1, areas.rows.address()).unwrap();
     let recorded = recorder.finish_template().unwrap();
     let original_words = recorded.push_words.to_vec();
-    let mut retained_descriptors = [0; 8192];
-    let mut retained_push = [0; 256];
-    let mut retained_sites = [MaybeUninit::uninit(); 17];
-    let program = install(
-        &recorded, &[input], TemplateStorage {
-            descriptors: &mut retained_descriptors, push_words: &mut retained_push,
-            relocations: RelocationSlot::initialize(&mut retained_sites),
-        }, (0, 0),
-    ).ok().unwrap();
+    let mut retained_descriptors = [[0; 2048]; 2];
+    let mut retained_push = [[0; 128]; 2];
+    let mut retained_sites = [[MaybeUninit::uninit(); 17]; 2];
+    let programs: alloc::vec::Vec<_> = retained_descriptors.iter_mut().zip(&mut retained_push).zip(&mut retained_sites)
+        .enumerate().map(|(i, ((descriptors, push_words), sites))| install(&recorded, &[input],
+            TemplateStorage { descriptors, push_words, relocations: RelocationSlot::initialize(sites) },
+            (i * 2048, i * 128))).collect();
     let mut fifo = [0u64; 2];
     let mut userd = [0u32; 0x90 / 4];
     let mut doorbell = [0u32; 0x94 / 4];
@@ -193,7 +181,10 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
     ) }.unwrap();
     let mut gpu = GpuDevice::new(channel);
     let mut descriptors = [0; 8192];
-    let mut push = [0; 256];
+    let mut push = [0; 512];
+    let descriptor_cpu = descriptors.as_mut_ptr();
+    let push_cpu = push.as_mut_ptr();
+    let mut device = [0; 8192];
     let signal = UnsafeCell::new(0);
     let mappings = [&mapping];
     let operands = crate::gpu::program::CopyOperands {
@@ -204,10 +195,26 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
         descriptor_bytes: &mut descriptors, push: areas.push, push_words: &mut push,
         signal: areas.signal, signal_cpu: &signal, value: 91, windows, local, initialize_context: false,
     };
-    for (round, (skip, cancel)) in [(0, false), (23, false), (23, true), (0, false), (23, false)].into_iter().enumerate() {
-        let bound = unsafe { bind(&program, slots.reserve().unwrap(), storage, (&[operands], &[]), &[]) }.unwrap();
+    for (round, (selected, skip, cancel, patch)) in [
+        (0, 0, false, 0), (1, 0, false, 0), (0, 0, false, 0),
+        (0, 0, false, 64), (1, 0, false, 0), (0, 0, true, 64),
+        (1, 0, false, 0), (0, 0, false, 64), (0, 0, false, 64),
+    ].into_iter().enumerate() {
+        let program = &programs[selected];
+        let slot = slots.reserve().unwrap();
+        if round == 2 { slot.begin_recording(&programs); storage.descriptor_bytes.fill(0xa5); }
+        let bound = unsafe { bind(program, slot, storage,
+            (&[operands], &[areas.rows.address() + patch]), &[]) }.unwrap();
         assert_eq!(bound.recording.start, skip);
-        assert_eq!(&bound.storage.push_words[skip..bound.recording.words], &original_words[skip..]);
+        if skip == 0 {
+            let words = &bound.storage.push_words;
+            let at = ((u64::from(words[5]) << 32 | u64::from(words[6])) - bound.storage.descriptors.address()) as usize;
+            let bytes = words[8] as usize;
+            assert_eq!((at, bytes), if [0, 1, 7].contains(&round) { (0, bound.recording.bytes) } else { (0x380, 8) });
+            let start = program.commands.0.start + at;
+            device[start..start + bytes].copy_from_slice(&bound.storage.descriptor_bytes[at..at + bytes]);
+        }
+        assert_eq!(&device[program.commands.0.clone()], bound.storage.descriptor_bytes);
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node { device: 0, op: Op::Gpu, after: 0 }];
         let serial = next_id(0).unwrap();
@@ -215,8 +222,9 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
         open.append(nodes[0]).unwrap();
         let mut step = unsafe { bound.prepare_step(open, None) };
         assert_eq!(unsafe { step.post(&mut [&mut gpu]) }, Ok(1));
-        assert_eq!(fifo[round % 2], areas.push.address() + (skip * 4) as u64
+        assert_eq!(fifo[round % 2], areas.push.address() + ((program.commands.1.start + skip) * 4) as u64
             | (((original_words.len() - skip) as u64) << 42) | (1 << 41));
+        assert_eq!(program.images[0].get(), 1, "post does not publish a device range");
         if cancel { step.cancel(); }
         unsafe { step.poll(&mut [&mut gpu]) }.unwrap();
         assert!(unsafe { step.retirement() }.is_none());
@@ -224,10 +232,13 @@ fn fenced_replay_posts_after_the_descriptor_upload_and_cancellation_restores_it(
         unsafe { signal.get().write_volatile(91) };
         unsafe { step.poll(&mut [&mut gpu]) }.unwrap();
         assert_eq!(unsafe { step.retirement() }.unwrap().succeeded(), !cancel);
+        assert_eq!(program.images[0].get(), if cancel { 1 } else { 3 });
         gpu.clear_prepared().unwrap();
         let BoundProgram { slot, storage: returned, .. } = step.retire().ok().unwrap().unwrap();
         drop(slot);
-        storage = returned;
+        storage = Storage { descriptors: areas.descriptors, descriptor_source: areas.descriptor_source, push: areas.push,
+            descriptor_bytes: unsafe { core::slice::from_raw_parts_mut(descriptor_cpu, 8192) },
+            push_words: unsafe { core::slice::from_raw_parts_mut(push_cpu, 512) }, ..returned };
     }
 }
 
@@ -301,9 +312,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             push_words: &mut retained_push,
             relocations: RelocationSlot::initialize(&mut retained_sites),
         }, offsets,
-    )
-    .ok()
-    .unwrap();
+    );
 
     let mut arena = Descriptors([0; 8192]);
     arena.0[offsets.0..offsets.0 + recording.descriptors.len()].copy_from_slice(recording.descriptors);
@@ -364,7 +373,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             // A recorder can overwrite a prefix and fail before installing.
             // Returning that lease must force the previous Program to restore.
             let BoundProgram { slot, storage, .. } = rebound;
-            slot.begin_recording();
+            slot.begin_recording([&program]);
             storage.descriptor_bytes[..recording.descriptors.len()].fill(0xa5);
             drop(slot);
             let slot = slots.reserve().unwrap();
@@ -415,14 +424,14 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             let next_storage = successor_storage.as_mut().unwrap();
             unsafe { next.prepare_commands(next_storage,
                 &arena.0[..offsets.0 + recording.descriptors.len()],
-                &arena_push[..offsets.1 + recording.push_words.len()]) };
+                &arena_push[..offsets.1 + recording.push_words.len()], [&program]) };
             assert_eq!(&next_storage.descriptor_bytes[offsets.0 + 0x380..offsets.0 + 0x388],
                 &original.readback.address().to_le_bytes(), "slot relocation waits for the selected shape");
             assert_eq!(&next_storage.descriptor_bytes[offsets.0 + 0x388..offsets.0 + 0x390],
                 &(original.rows.address() + 16).to_le_bytes(),
                 "the next row's dynamic argument waits for sealing");
             next_storage.descriptor_bytes[offsets.0 + 0x3f0] = 0x73;
-            unsafe { next.prepare_commands(next_storage, &arena.0, &arena_push) };
+            unsafe { next.prepare_commands(next_storage, &arena.0, &arena_push, [&program]) };
             assert_eq!(next_storage.descriptor_bytes[offsets.0 + 0x3f0], 0x73,
                 "appending a template copies only the new arena suffix");
             assert_eq!(next_storage.descriptor_bytes[8191], arena.0[8191]);

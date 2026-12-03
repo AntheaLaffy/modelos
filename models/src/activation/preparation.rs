@@ -150,7 +150,8 @@ impl<'a> Preparation<'a> {
         let (mut storage, _) = self.slot_recording_storage(slot, windows, local)?;
         slot.prepare_commands(&mut storage,
             &(&*descriptors)[..descriptors.len() - free.descriptors.len()],
-            &(&*push)[..push.len() - free.push_words.len()]);
+            &(&*push)[..push.len() - free.push_words.len()],
+            (&*self.cache.get()).iter().map(|(_, program, _)| program));
         Ok(())
     }
 
@@ -264,8 +265,7 @@ impl<'a> Preparation<'a> {
             descriptors: free_descriptors, push_words: free_push, relocations: free_relocations,
         });
         let installed = install(recorded, copy_slots,
-            TemplateStorage { descriptors, push_words, relocations }, offsets)
-            .map_err(|(error, _)| retention_error(error))?;
+            TemplateStorage { descriptors, push_words, relocations }, offsets);
         cache.push((key, installed, layouts));
         Ok(&cache.last().unwrap().1)
     }
