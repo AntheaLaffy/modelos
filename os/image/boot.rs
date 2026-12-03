@@ -74,6 +74,7 @@ impl<'a> BootCatalogue<'a> {
         // Each internal record lies inside the disk.
         for i in 0..segments {
             let s = view.segment(i)?;
+            if s.bytes == 0 && s.kind != 7 { return Err(Error::Invalid); }
             if s.device == 0
                 && s.sector
                     .checked_mul(512)
@@ -183,10 +184,7 @@ impl<'a> BootCatalogue<'a> {
         let segments = u32at(prefix, 16) as u64;
         let arenas = u32at(prefix, 20) as u64;
         let extent = u32at(prefix, 24) as u64;
-        let end = 32u64
-            .checked_add(segments * 40)
-            .and_then(|v| v.checked_add(arenas * 24))
-            .ok_or(Error::Invalid)?;
+        let end = 32 + segments * 40 + arenas * 24;
         if extent < end || extent & 511 != 0 || extent > disk_bytes || extent > isize::MAX as u64 {
             return Err(Error::Invalid);
         }
@@ -198,9 +196,7 @@ impl<'a> BootCatalogue<'a> {
         let segments = (0..self.segments)
             .filter(|&i| self.segment(i).unwrap().device == 0)
             .count();
-        (self.arenas as usize)
-            .checked_add(segments)
-            .ok_or(Error::Invalid)
+        usize::try_from(u64::from(self.arenas) + segments as u64).map_err(|_| Error::Invalid)
     }
     /// One original extent. Sector padding is retained for DMA, while Segment
     /// bytes still name only logical payload/CRC input bytes.

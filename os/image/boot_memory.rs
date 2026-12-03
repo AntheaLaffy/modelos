@@ -21,14 +21,8 @@ impl Slot {
     };
 }
 fn kind(value: u32) -> Result<Kind> {
-    match value {
-        0 => Ok(Kind::Tensor),
-        1 => Ok(Kind::KvBlock),
-        2 => Ok(Kind::Expert),
-        3 => Ok(Kind::Gradient),
-        4 => Ok(Kind::Program),
-        _ => Err(Error::Invalid),
-    }
+    [Kind::Tensor, Kind::KvBlock, Kind::Expert, Kind::Gradient, Kind::Program]
+        .get(value as usize).copied().ok_or(Error::Invalid)
 }
 /// Retained original RAM imports, including any partial admission failure.
 /// Leases borrow this owner before consumers form CPU aliases/submit DMA. Scope
@@ -59,6 +53,7 @@ impl<'image, 'storage> Scope<'image, 'storage> {
             if count == 0 {
                 return Err(Error::Invalid);
             }
+            for i in 0..count { kind(scope.catalogue.ram(i).map_err(|_| Error::Invalid)?.kind)?; }
             for i in 0..count {
                 let descriptor = scope.catalogue.ram(i).map_err(|_| Error::Invalid)?;
                 let object = memory.import(kind(descriptor.kind)?, Tier::Ram, descriptor.range)?;

@@ -67,3 +67,7 @@ Completed native Images also lend the same Space and original live Mapping
 set to the Engine's prefix service once per owner pass. Prefix RAM frames use
 Image Allocation/Retirement capabilities; a prefix transfer does not create
 a second activation path or free old mappings before its Request drains.
+
+Source catalogues admit their declared table offsets before projection; extent
+output buffers match the admitted count. Boot metadata permits an empty external
+Program record and rejects empty initializers. RAM kind admission precedes imports.

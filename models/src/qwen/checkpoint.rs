@@ -46,10 +46,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         copy: StateCopy,
         prompt: &[u32],
     ) -> Result<Self> {
-        let row_bytes = u64::from(kv_heads)
-            .checked_mul(u64::from(head_dim))
-            .and_then(|n| n.checked_mul(2))
-            .ok_or(Error::Capacity)?;
+        let row_bytes = (u64::from(kv_heads) * u64::from(head_dim)).checked_mul(2).ok_or(Error::Capacity)?;
         Self::new(
             range,
             reservation,
@@ -89,6 +86,10 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         source: Source<'a, 'image>,
     ) -> Result<Self> {
         let current = reservation.version();
+        if reservation.writer().is_some() || range.mapping().object() != reservation.object()
+            || matches!(copy, StateCopy::Restore(_)) && current.position != 0 {
+            return Err(Error::Invalid);
+        }
         let version = match copy {
             StateCopy::Restore(saved) => {
                 saved.checkpoint().map_err(|_| Error::Invalid)?;

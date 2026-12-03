@@ -66,3 +66,11 @@ Retained CPU source ranges identify templates independently of the binding slots
 Each slot stages just its candidate at offset zero and resolves ports after
 Commit; changing its source replaces that slot's materialization and fence
 record. A repeated source keeps its CPU relocation and successful device fence.
+
+The first dense binding materializes its retained template in each cold binding
+slot. Subsequent bindings refresh COPY and readback operands through the same
+relocation manifest. Checkpoint projection requires the reservation's own mapped
+KV backing and an idle writer; restore targets hold an empty committed prefix.
+
+A checkpoint layout query for the current Version reports its existing shape.
+Actual RESTORE projection still requires a fresh reservation without a writer.

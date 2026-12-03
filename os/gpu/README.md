@@ -163,3 +163,6 @@ each list stays with its original owner through the Move's fence.
 The Step retains the producer, independent channel lease, command storage and
 release alias until drainage; an empty list still produces exactly one completion.
 Stage Programs retain their existing Submission and device timing.
+
+Bootstrap context admission rejects repeated native channel identities after
+checking each operation payload boundary.

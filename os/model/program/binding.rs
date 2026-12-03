@@ -96,6 +96,11 @@ impl<'a> SlotLease<'_, 'a> {
         self.slot.storage
     }
 
+    /// Whether this slot already names a retained CPU command source.
+    pub fn has_source(&self) -> bool {
+        self.slot.source.get().is_some()
+    }
+
     /// Discard CPU relocation before the recorder overwrites this slot.
     /// Separate device storage retains its fenced immutable bytes.
     pub fn begin_recording(&self) {

@@ -310,21 +310,16 @@ pub struct Contexts {
     entries: Vec<Context>,
 }
 fn record(bytes: &[u8], offset: usize) -> Result<(u32, u64, u64, &[u8], usize)> {
-    let head = bytes
-        .get(offset..offset.checked_add(24).ok_or(Error::Bounds)?)
-        .ok_or(Error::Bounds)?;
-    let (kind, n) = (gsp::word(head, 0), gsp::word(head, 4) as usize);
-    let (address, value) = (gsp::wide(head, 8), gsp::wide(head, 16));
-    let next = offset
-        .checked_add(24)
-        .and_then(|n0| n0.checked_add(n))
-        .ok_or(Error::Bounds)?;
+    let rest = bytes.get(offset..).ok_or(Error::Bounds)?;
+    let head = rest.get(..24).ok_or(Error::Bounds)?;
+    let n = gsp::word(head, 4) as usize;
+    let payload = rest[24..].get(..n).ok_or(Error::Bounds)?;
     Ok((
-        kind,
-        address,
-        value,
-        bytes.get(offset + 24..next).ok_or(Error::Bounds)?,
-        next,
+        gsp::word(head, 0),
+        gsp::wide(head, 8),
+        gsp::wide(head, 16),
+        payload,
+        offset + 24 + n,
     ))
 }
 impl Contexts {
@@ -337,6 +332,7 @@ impl Contexts {
             let (kind, _, _, payload, next) = record(tape, offset)?;
             if kind == 30 {
                 let context = Context::parse(payload)?;
+                if entries.iter().any(|old: &Context| old.channel() == context.channel()) { return Err(Error::Invalid); }
                 entries.try_reserve(1).map_err(|_| Error::Bounds)?;
                 entries.push(context);
             }

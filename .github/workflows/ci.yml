@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: unit-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   unit:
@@ -39,19 +39,22 @@ jobs:
           set -eu
           mkdir -p "$UNIT_OUTPUT"
           cd "$WORKTREE"
-          image=/local-nvme/assets/qwen3-0.6b-native-image-recipe-r3
-          for record in graph recipe; do
-            cargo run --release --manifest-path tools/arch/Cargo.toml -- "dense-$record" "$image/image.bin" "$UNIT_OUTPUT/dense-$record.bin"
+          for model in 0.6b 8b; do
+            image=/local-nvme/assets/qwen3-$model-native-image-recipe-r3
+            for record in graph recipe; do
+              cargo run --release --manifest-path tools/arch/Cargo.toml -- "dense-$record" "$image/image.bin" "$UNIT_OUTPUT/$model-$record.bin"
+            done
           done
           python3 - <<'PYTHON'
           import os
           from pathlib import Path
           from tools.arch.publish import publish
           from tools.paths import build_locks, paths
-          image = paths['local_nvme'] / 'assets/qwen3-0.6b-native-image-recipe-r3'
           out = Path(os.environ['UNIT_OUTPUT'])
           with build_locks(paths['build'], exclusive=True):
-              publish(image, image, {('modelos.arch' if name == 'graph' else 'modelos.recipe'): (out / f'dense-{name}.bin').read_bytes() for name in ('graph', 'recipe')})
+              for model in ('0.6b', '8b'):
+                  image = paths['local_nvme'] / f'assets/qwen3-{model}-native-image-recipe-r3'
+                  publish(image, image, {('modelos.arch' if name == 'graph' else 'modelos.recipe'): (out / f'{model}-{name}.bin').read_bytes() for name in ('graph', 'recipe')})
           PYTHON
       - name: Run unit tests with retained inputs
         run: |

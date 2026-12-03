@@ -39,22 +39,18 @@ pub struct Sources<'a> {
 impl<'a> Sources<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let h: Header = unsafe { record(data, 0) }?;
-        let object_at = 128u64
-            .checked_add(u64::from(h.extents) * 24)
-            .ok_or(Error::Invalid)?;
-        let end = object_at
-            .checked_add(u64::from(h.objects) * 80)
-            .ok_or(Error::Invalid)?;
+        let object_at = 128 + u64::from(h.extents) * 24;
+        let end = object_at + u64::from(h.objects) * 80;
         if &h.magic != b"MOSCAT02"
             || h.version != 2
             || h.header != 128
+            || h.extent_at != 128 || h.object_at != object_at
             || h.bytes != data.len() as u64
             || end != h.bytes
         {
             return Err(Error::Invalid);
         }
-        let view = Self { data, header: h };
-        Ok(view)
+        Ok(Self { data, header: h })
     }
     pub fn capacity(&self) -> u64 {
         self.header.capacity
@@ -94,6 +90,7 @@ impl<'a> Sources<'a> {
     /// Disk::ExtentQueue borrows it through its actual read/Move drainage.
     /// Validation precedes writing, and no transport/polling occurs here.
     pub fn copy_extents(&self, out: &mut [SourceExtent]) -> Result<()> {
+        if out.len() != self.extent_count() as usize { return Err(Error::Invalid); }
         for (i, e) in out.iter_mut().enumerate() {
             *e = self.extent(i as u32)?;
         }
