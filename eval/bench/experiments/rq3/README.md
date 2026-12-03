@@ -88,42 +88,33 @@ or configuration layer is needed.
 Dry-run and focused adapter checks are setup evidence only. Frozen experiment
 claims, paper prose and the coordinator runner remain untouched.
 
-The remaining Flash pairs need independent state ownership before a scene can engage them:
+The `rq3-counters-{27b,flash}-{off,on}-sample20` pairs keep their original
+single-model source requests, context lengths, order, repeats and timeouts.
+Both arms use sparse demand backing; only `--disable-counter-placement`
+differs. The common owner ranks independent tail Objects by C365 heat within
+the Instance VRAM share, drains old work, then completes COPY, same-VA remap and
+temporary-alias retirement before publishing a new tier. Pool heads and Request
+pins remain live. Original counter samples and `ROLE_KV_BLOCK moved` records
+(Object, tiers, bytes and heat) show engagement; zero moves record zero. These
+corpora have independent requests and no tool gaps, so the points do not measure
+complete agent sessions. With independent copy engines disabled, the same
+Move/Step borrows the drained compute device.
 
-- **Flash counter-driven KV blocks.** The 27B's demand tail now supplies
-  independent block Objects to a heat-ranked placement table. Its owner uses
-  COPY plus original-VA remap while retaining live Requests and the pool heads.
-  Flash's fixed bank layout below still supplies no independent tail blocks,
-  so it has no counter pair yet.
-- **Flash first touch.** `models/src/activation/implementation.rs::state_layout`
-  exposes the composed allocation with `kv_stride: 1` and the model uses the
-  default `state_layout_for_tokens`. Its actual
-  `models/src/flash/state/allocation.rs::StateLayout` has repeated fixed banks,
-  each containing GDN, PLE, main Q8/scales/pooling state and optional draft state.
-  `StateFrame::reset` also writes every byte of a selected bank before use.
-  A demand-range declaration alone would therefore touch the full bank at reset.
-  The missing geometry is the original kernel's sparse state regions within
-  those fixed banks, together with initialization of fixed/used state rather
-  than the whole bank. Original Q8/scales/page tables, recurrent initialization,
-  draft state and reset/Commit/snapshot behavior must follow that same view.
-
-The `rq3-counters-27b-{off,on}-sample20` pair keeps the 27B fault-on scene's
-traffic and demand backing. Only `--disable-counter-placement` differs. Original
-counter samples and `ROLE_KV_BLOCK moved` records (Object, tiers, bytes and heat)
-show whether a point engaged placement; a point with zero moves records zero.
-The corpus has independent requests and no tool gaps. Full-session tool-call
-behavior is not measured by these points. The Flash counter and fault pairs
-have no scene yet. The page and 27B-fault
-scenes are ready for coordinator execution; hardware TLB misses require the
-device observer.
+Flash declares fixed recurrent/history/index heads around append-owned state
+inside its original bank layout. Its fault-on arm maps those heads and places
+append blocks on GPU first touch. The PLE n-gram input uses the producer's
+retained coherent source and faults at its original read dependency. Snapshot
+restore backs the declared destination regions before its ordinary COPY. The
+`rq3-faults-flash-{off,on}-sample20` pair changes only demand paging. Hardware
+TLB miss collection still requires the device observer described above.
 
 The hourly RQ3 batch uses a five-second source-arrival prefix and a five-second
 client observation timer, with one repeat and unchanged input/output lengths.
 All five AgentX sample rows arrive at zero, so an arrival prefix alone does not
 bound the closed-client replay. The timer retains interrupted snapshots; these
 remain partial and do not pass the full-run completion checks. Each of the
-eighteen hardware points has a 46-second build/queue/boot/traffic/cleanup cap:
-828 seconds under the original 900-second batch bound. The suite divides the
+twenty-two hardware points has a 38-second build/queue/boot/traffic/cleanup cap:
+836 seconds under the original 900-second batch bound. The suite divides the
 840-second point budget by the scheduled point count. XSched's existing
 `xsched-function-r3.json` and job are cited as a function-failure receipt,
 without retrying that baseline or supplying a performance number. The point

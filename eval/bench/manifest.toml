@@ -2420,3 +2420,19 @@ case = "rq3-faults-flash-on-sample20"
 runtime = "up to 20 min including boot; coordinator enforces whole-run cap"
 tolerance = "report completion, timing, placement and replay receipts"
 backs = "docs/osdi/experiments.md RQ3"
+
+[experiment.rq3-counters-flash-off-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-counters-flash-off-sample20"
+runtime = "RQ3 shared 900 second budget; suite divides point caps within it"
+tolerance = "report completion, timing, counter samples and block COPY/remap receipts"
+backs = "docs/osdi/experiments.md RQ3"
+
+[experiment.rq3-counters-flash-on-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-counters-flash-on-sample20"
+runtime = "RQ3 shared 900 second budget; suite divides point caps within it"
+tolerance = "report completion, timing, counter samples and block COPY/remap receipts"
+backs = "docs/osdi/experiments.md RQ3"

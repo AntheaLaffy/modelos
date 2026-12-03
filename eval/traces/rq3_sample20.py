@@ -14,9 +14,9 @@ LIMITS = ('Every run is capped by the coordinator at 1200 s including boot and t
           'per-request/readiness limits are not an end-to-end watchdog. Incomplete or refused '
           'requests stay in the receipt. Five conditional AgentX requests are independent, '
           'not full sessions or an estimate of the complete output distribution. '
-          'The 27B counter and fault pairs are direct committed scenes under experiments/rq3. '
-          'Flash still has a fixed bank layout (kv_stride=1), so its counter/fault pairs '
-          'need independent state blocks. Page-size pairs use rq3-pages-*. See README.md.')
+          'Counter, fault and page-size pairs are direct committed scenes under experiments/rq3. '
+          'Counter pairs preserve independent requests and do not measure complete tool-call sessions. '
+          'See README.md for their retained state and COPY/remap boundaries.')
 
 
 def rows(name):
