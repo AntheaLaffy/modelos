@@ -47,7 +47,8 @@ invalidates saved prefixes before installing a fresh Image; the Store does
 not rebuild or compare a separate model identity.
 
 Cancellation drains accepted work; invalidation hides a key while old readers
-keep their lease. Budget is charged before another Request is admitted.
+keep their lease. The owner updates the existing prefix and host charges when
+storage changes; a compute-fence wait does not recount the Store.
 Unposted allocation refusal skips caching; uncertain accepted ownership stays
 retained. RAM transfer and the bound Store's disk round trip are wired.
 `movement::Migration` joins the existing radix MoveOp to ObjectMove. A frame
