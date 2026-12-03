@@ -71,6 +71,7 @@ def collect(job):
             # vLLM writes a space before its duration.
             values += re.findall(r'Loading weights took ([\d.]+)', line)
             if 'strata' in str(path):
+                values += re.findall(r'token embedding .*?, ([\d.]+) s\)', line)
                 values += re.findall(r'(?:weights loaded.*? in |native projection matrices.*? in |draft layer loaded.*?files read in |native Q5_K head.*? in |pre-filled .*? in )([\d.]+) s', line)
             staging = re.search(r'mapped pinned cache complement ready:.*? in ([\d.]+) s', line)
             if staging:

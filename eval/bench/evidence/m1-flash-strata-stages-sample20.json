@@ -22,6 +22,13 @@
     "driver_init_s": null,
     "weight_load_components_s": [
       {
+        "seconds": 0.2,
+        "source": {
+          "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+          "line": 6
+        }
+      },
+      {
         "seconds": 0.9,
         "source": {
           "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
@@ -139,6 +146,13 @@
       "stages": {
         "first_token_s": 1.647833957,
         "weight_load_components_s": [
+          {
+            "seconds": 0.2,
+            "source": {
+              "file": "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1795872335198779068/strata/engine.log",
+              "line": 6
+            }
+          },
           {
             "seconds": 0.9,
             "source": {

@@ -10,7 +10,7 @@ unchanged.
 | Original M1 target/draft loading log components, seconds | 34.78; 2.38 | 33.06; 1.55 | No completed message in that attempt |
 | Original M1 model-loading log interval, seconds | 51.821990 | Not logged as one interval | Not logged as one interval |
 | Existing AgentX first original request HTTP TTFT, seconds | No request receipt in the retained attempt | 0.925369572 | 1.647833957 |
-| Existing Strata loading log components, seconds | — | — | 0.9; 1.1; 0.53; 0.3; 21.4 |
+| Existing Strata loading log components, seconds | — | — | 0.2; 0.9; 1.1; 0.53; 0.3; 21.4 |
 | Existing Strata mapped pinned cache complement phase, seconds | — | — | 10 |
 
 The SGLang first-request source is
@@ -38,8 +38,8 @@ stay on their original receipts.
 `eval/bench/observer/stages.rs` forwards the existing CUDA 13 runtime entry points
 used by the retained Strata executable and PyTorch `libtorch_cuda.so`:
 initialization, pinned allocation/registration, stream capture and the three graph
-instantiation variants. It does not change arguments, return values, capture
-mode, graph contents or synchronization. Device-free-memory queries bracket the
+instantiation variants. It forwards arguments and return values, preserves capture
+mode and graph contents, and adds no explicit stream/device synchronization calls. Device-free-memory queries bracket the
 capture/instantiation interval outside capture and CUPTI callbacks. Per-graph
 records retain both samples and their signed difference. Aggregate reservation
 uses the first capture's free-before and last instantiation's free-after; it does
