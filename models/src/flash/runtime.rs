@@ -275,7 +275,7 @@ impl<'a> FlashSlot<'a> {
         resident: ResidentSources<'a>,
         state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     ) -> Self {
-        unsafe { PromptBody::bind(model, composition, resident) };
+        unsafe { PromptBody::bind(model, composition, resident, filler) };
         Self {
             composition,
             native_execution,

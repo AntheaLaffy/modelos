@@ -25,11 +25,10 @@ impl<'a> FlashSlot<'a> {
         seq: &'a core::sync::atomic::AtomicU32,
         flag: &'a core::sync::atomic::AtomicU32,
     ) -> Result<()> {
-        use crate::flash::walk::{ASSIST, ROUND};
+        use crate::flash::walk::ROUND;
         use modelos_core::{
             resources::{Producer, Release, Rows},
         };
-        let helpers = if r.device_plan { 0 } else { self.cpu.as_ref().map_or(0, CpuRings::helpers) };
         // The walk's Op waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let rows = Rows { first: 0, count: r.rows };
@@ -46,11 +45,17 @@ impl<'a> FlashSlot<'a> {
             op: Op::Cpu { kernel: ROUND, args, rows, producer, release },
             after: 0,
         })?;
-        for j in 0..helpers {
+        if !r.device_plan { self.assist(step, args)?; }
+        Ok(())
+    }
+    /// Prompt and window rounds use the same retained helper queues and fence.
+    pub(super) fn assist(&self, step: &mut Step<'a>, args: u64) -> Result<()> {
+        use modelos_core::resources::{Producer, Release, Rows};
+        for j in 0..self.cpu.as_ref().map_or(0, CpuRings::helpers) {
             step.append(Node {
                 device: 1,
                 op: Op::Cpu {
-                    kernel: ASSIST,
+                    kernel: crate::flash::walk::ASSIST,
                     args: (j as u64) << 48 | args,
                     rows: Rows { first: 0, count: 1 },
                     producer: Producer::NONE,

@@ -174,7 +174,6 @@ impl<'a> FlashContext<'a> {
             }
         }
         let mut devices = [const { None }; flash::walk::MAX_HELPERS];
-        let mut started = 0usize;
         if let Some(buffer) = (*self.helper_scratch.get()).as_ref() {
             for h in 0..helpers {
                 let scratch = buffer
@@ -200,10 +199,8 @@ impl<'a> FlashContext<'a> {
                     break;
                 }
                 devices[h] = Some(device);
-                started += 1;
             }
         }
-        walk.set_helpers(started as u32);
         let (device, assignment) = modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
             &mut *self.queues[0].get(),
             walk,

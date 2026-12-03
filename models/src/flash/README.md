@@ -82,6 +82,9 @@ device-side row composer of its own.
 Grouping admits GPU route IDs once and retains source, offset and count rows.
 GPU rows are counted while writing offsets, in each producer's existing order.
 Adaptive Probe reads these counts to keep routed outgoing slots untouched.
+Prompt and window CPU Experts share the same work board and per-AP scratch;
+its entries name the filled CPU tail, leaving PCIe sources to the GPU. The
+walk waits for every claimed Expert before source or row tables are reused.
 CPU Experts consume those grouped intervals directly, preserving the complete
 Expert's singleton choice across scratch batches. Quantization reads the routed
 input rows and the down kernel writes `ymiss` directly; only quantized rows and

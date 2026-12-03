@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! A prompt chunk's every layer as one Program beside one CPU worker
+//! A prompt chunk's every layer as one Program beside the CPU walk and helpers
 //! (docs/design.md §5 B, "Flash expert dependencies"). Each layer's part
 //! publishes its routing readback and expert input on `seq`. The worker, one
 //! Op on the walk's AP, reads the layer's Join and groups, asks for its
 //! missed blobs, writes the PCIe share's operands for the layer's declared
 //! COPY Move and waits for its release, writes the routed groups' table (blob
-//! address, entry range) and raises `flag_a`, then computes the CPU share; its
+//! address, entry range) and raises `flag_a`, then shares CPU Experts; its
 //! `flag` releases the combine. The Program holds one quantize and one grouped
 //! GU and down launch a layer, recorded once, which read only that table.
 use super::*;
@@ -41,7 +41,7 @@ pub(crate) struct PromptBody<'a> {
     rows: Cell<u32>,
     layers: u32,
     pcie: Cell<bool>,
-    walked: AtomicU32,
+    walked: &'a core::sync::atomic::AtomicU64,
     /// The PCIe share's COPY operands: the worker writes them and raises
     /// `asked` to the layer; the layer's declared Move reads them, copies,
     /// and its release raises `copied`. Unused when the policy sends no
@@ -54,7 +54,7 @@ pub(crate) struct PromptBody<'a> {
 
 impl<'a> PromptBody<'a> {
     /// Bind once in the pinned frame, before any Step can read its worker.
-    pub(in crate::flash::runtime) unsafe fn bind(model: &'a Model<'a>, c: &'a Composition<'a>, resident: ResidentSources<'a>) {
+    pub(in crate::flash::runtime) unsafe fn bind(model: &'a Model<'a>, c: &'a Composition<'a>, resident: ResidentSources<'a>, filler: &'a crate::flash::walk::Filler) {
         let pointer = c.host_pointer(HostBuffer::MtpBatch).cast::<Self>();
         core::ptr::addr_of_mut!((*pointer).composition).write(c);
         core::ptr::addr_of_mut!((*pointer).model).write(model);
@@ -62,7 +62,7 @@ impl<'a> PromptBody<'a> {
         core::ptr::addr_of_mut!((*pointer).rows).write(Cell::new(0));
         core::ptr::addr_of_mut!((*pointer).layers).write(model.experts().layers());
         core::ptr::addr_of_mut!((*pointer).pcie).write(Cell::new(false));
-        core::ptr::addr_of_mut!((*pointer).walked).write(AtomicU32::new(0));
+        core::ptr::addr_of_mut!((*pointer).walked).write(&filler.fills.walked);
         core::ptr::addr_of_mut!((*pointer).list).write(UnsafeCell::new(
             [CopyOperands { source: 0, destination: 0, bytes: 0 }; RING]));
         core::ptr::addr_of_mut!((*pointer).asked).write(AtomicU32::new(0));
@@ -75,10 +75,10 @@ impl<'a> PromptBody<'a> {
         }));
     }
     pub(crate) fn progress(&self) -> (u32, u32) {
-        (self.walked.load(Ordering::Acquire), self.layers)
+        ((self.walked.load(Ordering::Acquire) & 0xffff) as u32, self.layers)
     }
     pub(crate) fn advance(&self, walked: u32) {
-        self.walked.store(walked, Ordering::Release);
+        self.walked.store((self.walked.load(Ordering::Relaxed) & !0xffff) | u64::from(walked), Ordering::Release);
     }
     /// One layer on the walk's AP, after its doorbell.
     ///
@@ -147,9 +147,7 @@ impl<'a> PromptBody<'a> {
             x: c.host_pointer(HostBuffer::Input).cast(),
             ymiss: c.host_pointer(HostBuffer::Routed).cast(),
         };
-        for k in gpu..first {
-            walk.prompt_compute(layer, k, share)?;
-        }
+        walk.share(layer, gpu..first, share)?;
         let mut at = first;
         while at < count {
             let n = walk.claimable(layer, &sources[at..count])?;
@@ -157,9 +155,7 @@ impl<'a> PromptBody<'a> {
                 return Err(Error::Capacity);
             }
             walk.fill(layer, &sources[at..at + n])?;
-            for k in 0..n {
-                walk.prompt_compute(layer, k, share)?;
-            }
+            walk.share(layer, 0..n, share)?;
             at += n;
         }
         Ok(())
@@ -263,7 +259,10 @@ impl<'a> FlashSlot<'a> {
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
         body.rows.set(r.rows);
         body.pcie.set(pcie);
-        for word in [&body.walked, &body.asked, &body.copied] {
+        self.walk_round = self.walk_round.wrapping_add(1);
+        let args = u64::from(self.walk_round) << 16 | layers as u64;
+        body.walked.store(args & !0xffff, Ordering::Release);
+        for word in [&body.asked, &body.copied] {
             word.store(0, Ordering::Release);
         }
         // The worker waits for layer 0's doorbell and its release is the
@@ -281,6 +280,7 @@ impl<'a> FlashSlot<'a> {
             },
             after: 0,
         })?;
+        self.assist(step, args)?;
         if pcie {
             for l in 0..layers {
                 // Safety: `moves` stays in the binding frame through Step drainage.

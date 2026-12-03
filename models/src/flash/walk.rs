@@ -120,18 +120,19 @@ const POOL_CHUNKS: usize = modelos_core::memory::tier::POOL_CHUNKS;
 /// The walk's request for missed Experts' blobs, and the owner's answer.
 pub(crate) struct Fills {
     pub(crate) source: modelos_core::model::experts::source::Source,
-    /// The CPU share's board: the fence (bits 32 up), its entry count
+    /// The CPU share's board: the fence (bits 32 up), its exclusive end
     /// (bits 16 to 31) and the next entry to take (bits 0 to 15), the step,
     /// entries of that fence, how many are computed,
     /// and whether one failed. The walk sets it per step; it and its helpers
     /// take entries from it.
     board: AtomicU64,
     board_step: AtomicU32,
+    board_rows: UnsafeCell<core::mem::MaybeUninit<Share>>,
     board_done: AtomicU32,
     board_error: AtomicU32,
     /// The last step the walk ran, as `(round << 16) | (step + 1)`, and
     /// nonzero once a walk failed: the helpers' signals to stop.
-    walked: AtomicU64,
+    pub(crate) walked: AtomicU64,
     abort: AtomicU32,
     /// The owner's placement table and the Image's captured PCIe share.
     placement: Cell<modelos_core::engine::policy::abi::Placement>,
@@ -220,6 +221,7 @@ impl Filler {
                 source: modelos_core::model::experts::source::Source::new(),
                 board: AtomicU64::new(0),
                 board_step: AtomicU32::new(0),
+                board_rows: UnsafeCell::new(core::mem::MaybeUninit::uninit()),
                 board_done: AtomicU32::new(0),
                 board_error: AtomicU32::new(0),
                 walked: AtomicU64::new(0),
@@ -553,9 +555,6 @@ pub(crate) struct Walk<'a> {
     /// The RAM tier, read for the blobs it already holds (`slot_of`).
     tier: *const modelos_core::memory::tier::RamTier,
     scratch: *mut Scratch,
-    /// Helpers that compute the CPU share beside this walk (0: it computes
-    /// every missed Expert itself).
-    helpers: u32,
     /// Whether the route tail skip may apply: some Expert is not in VRAM
     /// and fewer than 90% are (Strata's `STRATA_TAIL_SKIP_MAX_CACHED`
     /// line: with nearly every Expert cached the skip costs more draft
@@ -695,7 +694,6 @@ impl<'a> Walk<'a> {
             fills: &filler.fills,
             tier: &filler.fills.source.tier,
             scratch,
-            helpers: 0,
             tail_eligible: false,
             staging_cap: plan.staging_cap as usize,
         };
@@ -763,18 +761,16 @@ impl<'a> Walk<'a> {
     }
     /// A helper's walk: the same views, its own scratch.
     pub(crate) fn helper(&self, scratch: *mut Scratch) -> Self {
-        Self { scratch, helpers: 0, ..*self }
-    }
-    /// How many helpers take the CPU share with this walk.
-    pub(crate) fn set_helpers(&mut self, helpers: u32) {
-        self.helpers = helpers;
+        Self { scratch, ..*self }
     }
     /// Put a step's missed Experts on the board, take entries with the
     /// helpers until none are left, and wait until every one is computed.
-    fn share(&self, step: u32, count: usize) -> Result<()> {
+    pub(crate) fn share(&self, step: u32, entries: core::ops::Range<usize>, rows: Share) -> Result<()> {
         let fills = unsafe { &*self.fills };
+        let count = entries.end;
         fills.board_step.store(step, Ordering::Relaxed);
-        fills.board_done.store(0, Ordering::Relaxed);
+        unsafe { (*fills.board_rows.get()).write(rows); }
+        fills.board_done.store(entries.start as u32, Ordering::Relaxed);
         fills.board_error.store(0, Ordering::Relaxed);
         // The count is in the board word with the fence, so an entry is
         // taken only while its own fence is open. With the count in a
@@ -788,7 +784,7 @@ impl<'a> Walk<'a> {
         let fence = (fills.board.load(Ordering::Relaxed) >> 32) + 1;
         fills
             .board
-            .store(fence << 32 | (count as u64) << 16, Ordering::Release);
+            .store(fence << 32 | (count as u64) << 16 | entries.start as u64, Ordering::Release);
         self.take(fence);
         while fills.board_done.load(Ordering::Acquire) < count as u32 {
             core::hint::spin_loop();
@@ -824,7 +820,10 @@ impl<'a> Walk<'a> {
             let expert = fills.source.entries[entry as usize].load(Ordering::Relaxed) as i32;
             let slot = fills.source.slots[entry as usize].load(Ordering::Relaxed) as usize;
             self.mark(step, 4, entry as usize);
-            if self.compute(step, slot, expert, self.window()).is_err() {
+            // Claim first: this fence cannot replace its row view until
+            // every claimed entry has published board_done.
+            let rows = unsafe { (*fills.board_rows.get()).assume_init() };
+            if self.compute(step, slot, expert, rows).is_err() {
                 fills.board_error.store(1, Ordering::Release);
             }
             fills.board_done.fetch_add(1, Ordering::AcqRel);
@@ -1004,15 +1003,6 @@ impl Walk<'_> {
         let expert = fills.source.entries[k].load(Ordering::Relaxed);
         self.pool_gpu(layer, expert).ok_or(Error::State)
     }
-    /// The k-th Expert of the last request for every prompt pair that
-    /// routes to it.
-    pub(crate) fn prompt_compute(&self, layer: u32, k: usize, rows: Share) -> Result<()> {
-        let fills = unsafe { &*self.fills };
-        let expert = fills.source.entries[k].load(Ordering::Relaxed);
-        let slot = fills.source.slots[k].load(Ordering::Acquire) as usize;
-        self.mark(layer, 4, k);
-        self.compute(layer, slot, expert as i32, rows)
-    }
     fn walk_step(&mut self, args: u64, rows: Rows) -> Result<()> {
         // `args` is `(round << 16) | step`.
         let step = (args & 0xffff) as u32;
@@ -1146,15 +1136,7 @@ impl Walk<'_> {
         }
         if cpu != 0 {
             let filled = super::runtime::now_ns();
-            if self.helpers > 0 && cpu > 1 {
-                self.share(step, cpu)?;
-            } else {
-                for (k, &expert) in misses[..cpu].iter().enumerate() {
-                    self.mark(step, 4, k);
-                    let slot = fills.source.slots[k].load(Ordering::Acquire) as usize;
-                    self.compute(step, slot, expert as i32, self.window())?;
-                }
-            }
+            self.share(step, 0..cpu, self.window())?;
             let spent = super::runtime::now_ns().saturating_sub(filled);
             fills.pool_ns.fetch_add(spent, Ordering::Relaxed);
             fills.pool_jobs.fetch_add(cpu as u64, Ordering::Relaxed);

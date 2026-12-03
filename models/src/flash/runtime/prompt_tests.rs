@@ -270,20 +270,22 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         body.asked.store(layers as u32, core::sync::atomic::Ordering::Release);
         assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 0);
         let nodes = completed_nodes(&mut step);
-        let count = nodes.len();
+        let helpers = slot.cpu.as_ref().unwrap().helpers();
         assert!(matches!(nodes[0].op, Op::Gpu));
         assert!(matches!(nodes[1], Node { device: 2, op: Op::Move { plan }, .. }
             if core::ptr::eq(plan, &prelude.declared)), "the first prompt retains its reset Move");
         assert!(matches!(nodes[2], Node { device: 1,
             op: Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }, .. }));
-        assert_eq!(count, 3 + layers);
-        assert!(nodes[3..count].iter().all(|node| matches!(node,
+        assert_eq!(nodes.len(), 3 + helpers + layers);
+        assert!(nodes[3..3 + helpers].iter().enumerate().all(|(j, node)| matches!(node,
+            Node { device: 1, op: Op::Cpu { kernel: crate::flash::walk::ASSIST, args, .. }, .. }
+                if *args == (j as u64) << 48 | u64::from(slot.walk_round) << 16 | layers as u64)));
+        assert!(nodes[3 + helpers..].iter().all(|node| matches!(node,
             Node { device: 2, op: Op::Move { plan }, .. }
                 if !core::ptr::eq(*plan, &prelude.declared))));
 
         assert_eq!(prelude.done.load(core::sync::atomic::Ordering::Acquire), 1);
-        assert!(step.is_drained());
-        let Op::Move { plan } = nodes[3].op else { unreachable!() };
+        let Op::Move { plan } = nodes[3 + helpers].op else { unreachable!() };
         plan.set_list_len(1);
         body.advance(layers as u32);
         let mut round = slot.native.take().unwrap();
@@ -295,10 +297,8 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         unsafe { &*native.flags.get()[0] }.store(1, core::sync::atomic::Ordering::Release);
         body.asked.store(layers as u32, core::sync::atomic::Ordering::Release);
         let nodes = completed_nodes(&mut step);
-        assert_eq!(nodes.len(), 2 + layers);
-        assert!(matches!(nodes[1], Node { device: 1,
-            op: Op::Cpu { kernel: crate::flash::walk::PROMPT, .. }, .. }));
-        assert!(nodes[2..2 + layers].iter().all(|node|
+        assert_eq!(nodes.len(), 2 + helpers + layers);
+        assert!(nodes[2 + helpers..].iter().all(|node|
             matches!(node, Node { device: 2, op: Op::Move { .. }, .. })));
         slot.device.as_mut().unwrap().clear_prepared().unwrap();
         drop(bound);
