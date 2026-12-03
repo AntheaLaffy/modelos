@@ -60,7 +60,7 @@ fn observe(c: Call<'_>) -> Observed {
     }
 }
 fn pointer(c: &Observed, at: u64) -> u64 {
-    crate::flash::record::<u64>(&c.bytes, at).unwrap()
+    unsafe { modelos_core::image::record::<u64>(&c.bytes, at) }.unwrap()
 }
 fn shifted<'a>(r: MappedRange<'a>, extra: u64, bytes: u64) -> MappedRange<'a> {
     MappedRange::new(
@@ -105,7 +105,7 @@ fn mapped_s2_calls_keep_original_dataflow_and_refuse_unbound_operands() {
                 assert_eq!(pointer(&calls[0], 16), asset.data);
                 assert_eq!(pointer(&calls[0], 24), BLOB_BYTES);
                 assert_eq!(
-                    crate::flash::record::<u32>(&calls[0].bytes, 8).unwrap(),
+                    unsafe { modelos_core::image::record::<u32>(&calls[0].bytes, 8) }.unwrap(),
                     rows * 10
                 );
                 assert_eq!(pointer(&calls[1], 24), u64::from(rows) * 80);

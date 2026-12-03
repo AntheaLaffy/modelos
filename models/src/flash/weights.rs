@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Flash weight roles and GGUF facts admitted from the selected Image.
-use super::record as read;
+use modelos_core::image::record as read;
 use core::{cell::Cell, mem::size_of};
 use modelos_core::{Error, Result};
 #[repr(C)]
@@ -124,7 +124,7 @@ pub struct Weights<'a> {
     mapping_count: Cell<usize>,
 }
 pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
-    let h: Header = read(data, 0)?;
+    let h: Header = unsafe { read(data, 0) }?;
     if h.magic != *b"MOSWGT01"
         || h.version != 6
         || h.header as usize != size_of::<Header>()
@@ -132,7 +132,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     {
         return Err(Error::Invalid);
     }
-    let g: Geometry = read(data, u64::from(h.geometry))?;
+    let g: Geometry = unsafe { read(data, u64::from(h.geometry)) }?;
     if g.attention_interval == 0 || g.hk == 0 || g.layers == 0 {
         return Err(Error::Invalid);
     }
@@ -268,7 +268,7 @@ impl Weights<'_> {
         Ok(w)
     }
     pub fn geometry(&self) -> Result<Geometry> {
-        read(self.data, u64::from(self.header.geometry))
+        unsafe { read(self.data, u64::from(self.header.geometry)) }.map_err(Into::into)
     }
     pub fn tensor(&self, layer: u32, role: u32) -> Result<Weight> {
         if layer >= self.header.layers || role >= self.header.roles {
@@ -299,10 +299,10 @@ impl Weights<'_> {
         if index >= self.sources() {
             return Err(Error::Invalid);
         }
-        read(
+        unsafe { read(
             self.data,
             u64::from(self.header.source_at) + u64::from(index) * size_of::<WeightSource>() as u64,
-        )
+        ) }.map_err(Into::into)
     }
     pub fn blocks(&self) -> u32 {
         self.header.blocks
@@ -311,10 +311,10 @@ impl Weights<'_> {
         if index >= self.blocks() {
             return Err(Error::Invalid);
         }
-        read(
+        unsafe { read(
             self.data,
             u64::from(self.header.block_at) + u64::from(index) * size_of::<Block>() as u64,
-        )
+        ) }.map_err(Into::into)
     }
     /// Native Image-owned cos then sin F32 tables; no nominal device addresses.
     pub fn rotary_table(&self) -> Option<&[u8]> {
@@ -323,8 +323,8 @@ impl Weights<'_> {
         })
     }
     pub fn state(&self) -> Result<StateOperands> {
-        let mut s: StateOperands = read(&self.data[..self.data.len() - 8], u64::from(self.header.state))?;
-        let tags: [u16; 4] = read(self.data, self.data.len() as u64 - 8)?;
+        let mut s: StateOperands = unsafe { read(&self.data[..self.data.len() - 8], u64::from(self.header.state)) }?;
+        let tags: [u16; 4] = unsafe { read(self.data, self.data.len() as u64 - 8) }?;
         s.rotary.mrope = self.address(tags[0], s.rotary.mrope)?;
         s.rotary.cos = self.address(tags[1], s.rotary.cos)?;
         s.rotary.sin = self.address(tags[2], s.rotary.sin)?;
@@ -332,7 +332,7 @@ impl Weights<'_> {
         Ok(s)
     }
     fn weight(&self, at: u64) -> Result<Weight> {
-        let mut w: Weight = read(self.data, at)?;
+        let mut w: Weight = unsafe { read(self.data, at) }?;
         w.data = self.address(w.reserved as u16, w.data)?;
         w.native = self.address((w.reserved >> 16) as u16, w.native)?;
         Ok(w)

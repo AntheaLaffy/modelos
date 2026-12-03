@@ -21,14 +21,9 @@ pub mod buffer {
     pub const RESIDUAL: u32 = 0;
     pub const SCALES: u32 = 1;
     pub const NORMALIZED: u32 = 2;
-    pub const LOW_RANK: u32 = 3;
-    pub const LOW_RANK_BF16: u32 = 4;
     pub const GATED: u32 = 5;
     pub const MIXED: u32 = 6;
-    pub const MIXED_BF16: u32 = 7;
     pub const MIXED_F16: u32 = 8;
-    pub const MIXED_LOW: u32 = 9;
-    pub const INJECTION: u32 = 10;
     pub const QKV: u32 = 11;
     pub const Z: u32 = 12;
     pub const AB: u32 = 13;
@@ -36,11 +31,9 @@ pub mod buffer {
     pub const BETA: u32 = 15;
     pub const CONVOLVED: u32 = 16;
     pub const VALUE: u32 = 17;
-    pub const VALUE_F16: u32 = 18;
     /// The attention half's output, GDN's or QSA's, which the write adds.
     pub const OUTPUT: u32 = 19;
     pub const SCRATCH: u32 = 20;
-    pub const CHUNKS: u32 = 21;
     pub const KEYS: u32 = 22;
     pub const VALUES: u32 = 23;
     pub const QUERY_GATE: u32 = 24;
@@ -50,25 +43,15 @@ pub mod buffer {
     pub const SCORES: u32 = 28;
     pub const IDS: u32 = 29;
     pub const ATTENTION: u32 = 30;
-    pub const ATTENTION_F16: u32 = 31;
     /// The router's logits, and the Experts and weights each row takes.
     pub const LOGITS: u32 = 32;
-    pub const ROUTE_IDS: u32 = 33;
-    pub const ROUTE_WEIGHTS: u32 = 34;
     pub const SHARED_GATE: u32 = 35;
     pub const SHARED_UP: u32 = 36;
-    pub const SHARED_HIDDEN: u32 = 37;
-    pub const SHARED_OUTPUT: u32 = 38;
     pub const SHARED_SCALAR: u32 = 39;
     pub const EMBEDDINGS: u32 = 40;
-    pub const PLE_KEY: u32 = 41;
-    pub const PLE_QUERY: u32 = 42;
     /// The Experts' input, quantized to Q8_1 rows for the grouped kernels.
     pub const EXPERT_Q81: u32 = 43;
 }
-
-/// The routed Expert group, with its layer supplied by the stage instance.
-pub const EXPERT_GROUP: u32 = 0;
 
 pub(super) const fn b(index: u32) -> Operand {
     Operand {
@@ -105,8 +88,6 @@ pub mod segment {
     pub const INPUT: u32 = 8;
     /// Host-readable Join declaration after route readback, before groups.
     pub const JOIN: u32 = 9;
-    /// Captured windows use their actual Live routing-key port.
-    pub const WINDOW_JOIN: u32 = 11;
     /// E-9's capacity-sized identity rows, once before its first batch.
     pub const MTP_SETUP: u32 = 12;
     /// Accepted-prefix state writes, before CPU Version publication.
@@ -145,8 +126,6 @@ pub mod decode_gdn_buffer {
     pub const GATE: u32 = 5;
     pub const BETA: u32 = 6;
     pub const VALUE: u32 = 7;
-    pub const VALUE_QUANTIZED: u32 = 8;
-    pub const VALUE_INTERLEAVED: u32 = 9;
     pub const OUTPUT: u32 = 10;
 }
 
@@ -155,14 +134,11 @@ pub mod decode_gdn_buffer {
 pub mod draft_buffer {
     pub const TOKENS: u32 = 0;
     pub const EMBEDDINGS: u32 = 1;
-    pub const EMBEDDED: u32 = 2;
     pub const HIDDEN: u32 = 3;
-    pub const PROJECTED: u32 = 4;
     pub const RESIDUAL: u32 = 5;
     pub const GATED: u32 = 6;
     pub const NORMALIZED: u32 = 7;
     pub const LOW: u32 = 8;
-    pub const LOW_BF16: u32 = 9;
     pub const SCALES: u32 = 10;
     pub const MIXED: u32 = 11;
     pub const MIXED_F16: u32 = 12;
@@ -170,7 +146,6 @@ pub mod draft_buffer {
     pub const VALUE: u32 = 14;
     pub const QUANTIZED: u32 = 15;
     pub const IDENTITY: u32 = 16;
-    pub const BOUNDS: u32 = 17;
 }
 
 /// Facts for the Image's E-9 declaration; only capacity and compute units
@@ -206,14 +181,11 @@ pub mod decode_qsa_buffer {
     pub const VALUE: u32 = 5;
     pub const QUERY_GATE: u32 = 6;
     pub const QUERY: u32 = 7;
-    pub const SNAPSHOT: u32 = 8;
     pub const SCORES: u32 = 9;
     pub const IDS: u32 = 10;
     pub const SCRATCH: u32 = 11;
     pub const ATTENTION: u32 = 12;
     pub const GATED: u32 = 13;
-    pub const GATED_QUANTIZED: u32 = 14;
-    pub const GATED_INTERLEAVED: u32 = 15;
     pub const OUTPUT: u32 = 16;
 }
 /// A native head's frame, separate from the retained final residuals.
@@ -223,7 +195,6 @@ pub mod decode_head_buffer {
     pub const MIXED: u32 = 2;
     pub const SCRATCH: u32 = 3;
     pub const QUANTIZED: u32 = 4;
-    pub const INTERLEAVED: u32 = 5;
     pub const LOGITS: u32 = 6;
     pub const IDS: u32 = 7;
 }

@@ -105,7 +105,7 @@ fn head_views_validate_original_shapes_only_when_selected() {
     let original = crate::flash::weights::parse(&data).unwrap();
     let at = |role| {
         let index = original.head_global(role).unwrap();
-        let start = crate::flash::record::<u32>(&data, 56).unwrap();
+        let start = unsafe { modelos_core::image::record::<u32>(&data, 56) }.unwrap();
         start as usize + index as usize * 32
     };
     let full = at(Tensor::Full);

@@ -61,7 +61,7 @@ pub struct Tensors<'a> {
 }
 impl<'a> Tensors<'a> {
     pub fn parse(data: &'a [u8], at: u32) -> Result<Self> {
-        let w: Wire = record(data, at as usize)?;
+        let w: Wire = unsafe { record(data, at as u64) }?;
         let banks = u64::from(at) + size_of::<Wire>() as u64;
         let spans = banks + u64::from(w.count) * size_of::<Bank>() as u64;
         let aliases = spans + u64::from(w.parts) * size_of::<Span>() as u64;
@@ -87,22 +87,22 @@ impl<'a> Tensors<'a> {
         self.wire.pack_bytes
     }
     pub fn bank(&self, index: u32) -> Result<Bank> {
-        record(
+        unsafe { record(
             self.data,
-            self.wire.banks as usize + index as usize * size_of::<Bank>(),
-        )
+            self.wire.banks as u64 + index as u64 * size_of::<Bank>() as u64,
+        ) }
     }
     pub fn span(&self, index: u32) -> Result<Span> {
-        record(
+        unsafe { record(
             self.data,
-            self.wire.spans as usize + index as usize * size_of::<Span>(),
-        )
+            self.wire.spans as u64 + index as u64 * size_of::<Span>() as u64,
+        ) }
     }
     pub fn alias(&self, index: u32) -> Result<Alias> {
-        record(
+        unsafe { record(
             self.data,
-            self.wire.aliases as usize + index as usize * size_of::<Alias>(),
-        )
+            self.wire.aliases as u64 + index as u64 * size_of::<Alias>() as u64,
+        ) }
     }
     /// An unplaced alias names a view; its address comes from the MMU owner.
     pub fn banks(&self) -> u32 {

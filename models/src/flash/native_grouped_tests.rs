@@ -97,7 +97,7 @@ fn original_grouped_argument_data_retains_layout_and_both_entry_maps() {
             .iter()
             .map(|v| v.as_u64().unwrap() as u8)
             .collect();
-        let args = crate::flash::record::<Grouped>(&raw, 0).unwrap();
+        let args = unsafe { modelos_core::image::record::<Grouped>(&raw, 0) }.unwrap();
         let layout = layouts
             .iter()
             .find(|l| (l.gu_type, l.down_type) == (args.layout.gu_type, args.layout.down_type))

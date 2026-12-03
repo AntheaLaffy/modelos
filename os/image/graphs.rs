@@ -126,8 +126,8 @@ fn extent(data: &[u8], at: u64, count: u64, stride: u64) -> Result<u64> {
 }
 impl<'a> Graphs<'a> {
     pub fn parse(data: &'a [u8], at: u32) -> Result<Self> {
-        let h: Header = record(data, at as usize)?;
-        record::<Context>(data, h.context as usize)?;
+        let h: Header = unsafe { record(data, at as u64) }?;
+        unsafe { record::<Context>(data, h.context as u64) }?;
         if h.producer > 1 { return Err(Error::Invalid); }
         let mut g = Self {
             data,
@@ -158,7 +158,7 @@ impl<'a> Graphs<'a> {
             table(w.ranks, w.qmd_count, 4)?;
             table(w.inputs, w.input_count, 24)?;
             for index in 0..w.input_count {
-                let input: [u32; 6] = record(data, w.inputs as usize + index as usize * 24)?;
+                let input: [u32; 6] = unsafe { record(data, w.inputs as u64 + index as u64 * 24) }?;
                 table(input[3], input[4], 1)?;
                 if input[2] < 0x380 || input[4] < 0x380
                     || input[2] as u64 + 8 > u64::from(input[4])
@@ -181,16 +181,16 @@ impl<'a> Graphs<'a> {
         Ok(g)
     }
     fn template(&self, i: u32) -> Result<Wire> {
-        record(
+        unsafe { record(
             self.data,
-            self.header.templates as usize + i as usize * size_of::<Wire>(),
-        )
+            self.header.templates as u64 + i as u64 * size_of::<Wire>() as u64,
+        ) }
     }
     fn push(&self, w: Wire, i: u32) -> Result<WirePush> {
-        record(
+        unsafe { record(
             self.data,
-            w.pushes as usize + i as usize * size_of::<WirePush>(),
-        )
+            w.pushes as u64 + i as u64 * size_of::<WirePush>() as u64,
+        ) }
     }
     /// Image configuration: composition by default, captured windows when selected.
     pub fn captured(&self) -> bool { self.header.producer == 1 }
@@ -199,7 +199,7 @@ impl<'a> Graphs<'a> {
     }
     /// Original replay Context, or Missing when the activation leases windows.
     pub fn context(&self) -> Result<Context> {
-        let context = record(self.data, self.header.context as usize)?;
+        let context = unsafe { record(self.data, self.header.context as u64) }?;
         if context == Context::default() {
             return Err(Error::Missing);
         }
@@ -241,16 +241,16 @@ impl<'a> Template<'a> {
         self.wire.wait_count
     }
     pub fn qmd(&self, index: u32) -> Result<Qmd> {
-        record(
+        unsafe { record(
             self.data,
-            self.wire.qmds as usize + index as usize * size_of::<Qmd>(),
-        )
+            self.wire.qmds as u64 + index as u64 * size_of::<Qmd>() as u64,
+        ) }
     }
     pub fn push(&self, index: u32) -> Result<Push<'a>> {
-        let p: WirePush = record(
+        let p: WirePush = unsafe { record(
             self.data,
-            self.wire.pushes as usize + index as usize * size_of::<WirePush>(),
-        )?;
+            self.wire.pushes as u64 + index as u64 * size_of::<WirePush>() as u64,
+        ) }?;
         let bytes = self
             .data
             .get(p.bytes as usize..p.bytes as usize + p.length as usize)
@@ -262,20 +262,20 @@ impl<'a> Template<'a> {
         })
     }
     pub fn wait(&self, index: u32) -> Result<Wait> {
-        record(
+        unsafe { record(
             self.data,
-            self.wire.waits as usize + index as usize * size_of::<Wait>(),
-        )
+            self.wire.waits as u64 + index as u64 * size_of::<Wait>() as u64,
+        ) }
     }
     pub fn inputs(&self) -> u32 { self.wire.input_count }
     /// Declared QMD, Live role, pointer offset and original CB0 bytes.
     pub fn input(&self, index: u32) -> Result<(u32, u32, usize, &'a [u8], usize)> {
         let [qmd, role, parameter, at, bytes, parameters]: [u32; 6] =
-            record(self.data, self.wire.inputs as usize + index as usize * 24)?;
+            unsafe { record(self.data, self.wire.inputs as u64 + index as u64 * 24) }?;
         Ok((qmd, role, parameter as usize, &self.data[at as usize..][..bytes as usize], parameters as usize))
     }
     pub fn rank(&self, index: u32) -> Result<u32> {
-        record(self.data, self.wire.ranks as usize + index as usize * 4)
+        unsafe { record(self.data, self.wire.ranks as u64 + index as u64 * 4) }
     }
 }
 #[cfg(test)]
@@ -309,7 +309,7 @@ mod tests {
         data[at..at + bytes.len()].copy_from_slice(bytes);
     }
     fn get<T: Copy>(data: &[u8], at: usize) -> T {
-        record(data, at).unwrap()
+        unsafe { record(data, at as u64) }.unwrap()
     }
     /// One template of every table at one entry, with canonical addresses.
     fn image() -> std::vec::Vec<u8> {

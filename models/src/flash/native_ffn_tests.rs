@@ -24,7 +24,7 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
             .iter()
             .map(|v| v.as_u64().unwrap() as u8)
             .collect();
-        let args = crate::flash::record::<ExpertQuantize>(&raw, 0).unwrap();
+        let args = unsafe { modelos_core::image::record::<ExpertQuantize>(&raw, 0) }.unwrap();
         assert_eq!(args.parameters().bytes(), raw);
         assert_eq!(args.elements, call["rows"].as_u64().unwrap() * 2560);
         assert!(call["name"]
@@ -56,7 +56,7 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
                 let mut count = 0;
                 model
                     .native_expert_quantize_calls(&p, &mut |c| {
-                        let args = crate::flash::record::<ExpertQuantize>(c.parameters, 0).unwrap();
+                        let args = unsafe { modelos_core::image::record::<ExpertQuantize>(c.parameters, 0) }.unwrap();
                         assert_eq!(args.input, input.virtual_address());
                         assert_eq!(args.output, output.virtual_address());
                         assert_eq!(args.elements, u64::from(rows) * 2560);

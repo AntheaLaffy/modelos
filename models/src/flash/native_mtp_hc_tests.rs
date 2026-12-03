@@ -118,12 +118,12 @@ fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
             for c in source().as_array().unwrap() {
                 let mut raw: Vec<u8> = serde_json::from_value(c["parameters"].clone()).unwrap();
                 assert_eq!(raw.len(), PARAMETERS);
-                let norm = flash::record::<u64>(&raw, 40).unwrap();
+                let norm = unsafe { modelos_core::image::record::<u64>(&raw, 40) }.unwrap();
                 let index = phases
                     .iter()
                     .position(|(_, r)| w.draft_tensor(*r).unwrap().data == norm)
                     .unwrap();
-                let rows = flash::record::<u32>(&raw, (MAX_ROWS * ROW_BYTES + 8) as u64).unwrap();
+                let rows = unsafe { modelos_core::image::record::<u32>(&raw, (MAX_ROWS * ROW_BYTES + 8) as u64) }.unwrap();
                 let p = buffers(phases[index].0, rows, raw[16] != 0, &arena);
                 let actual = calls(&model, &p, &maps);
                 let at = if c["name"].as_str().unwrap().contains("gr_down_v4_kernel") {
@@ -171,7 +171,7 @@ fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
                         assert_eq!((a[0].shared, a[1].shared), (rows * 2560 * 4, 0));
                         for i in 0..rows as usize {
                             let r =
-                                flash::record::<Row>(&a[0].bytes, (i * ROW_BYTES) as u64).unwrap();
+                                unsafe { modelos_core::image::record::<Row>(&a[0].bytes, (i * ROW_BYTES) as u64) }.unwrap();
                             assert_eq!(r.apply, previous);
                             assert_eq!(r.residual_out, r.residual);
                             assert_eq!(
@@ -200,7 +200,7 @@ fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
                                 ..p
                             };
                             let a = calls(&model, &dummy, &maps);
-                            assert_eq!(flash::record::<Row>(&a[0].bytes, 0).unwrap().inject, 0);
+                            assert_eq!(unsafe { modelos_core::image::record::<Row>(&a[0].bytes, 0) }.unwrap().inject, 0);
                         }
                         for operands in [&maps[..], &maps[..1], &maps[1..]] {
                             let accepted = operands.iter().any(|m| core::ptr::eq(*m, &pool));

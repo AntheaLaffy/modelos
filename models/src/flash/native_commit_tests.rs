@@ -104,21 +104,21 @@ fn native_commit_arguments_match_original_layers_snapshots_and_keep_pointers() {
                 .collect();
             let name = call["name"].as_str().unwrap();
             let actual = if name.ends_with(CONV_KEY) {
-                let p = crate::flash::record::<ConvLayers>(&raw, 0).unwrap();
+                let p = unsafe { modelos_core::image::record::<ConvLayers>(&raw, 0) }.unwrap();
                 assert_eq!(p.channels, 10240);
                 assert_eq!(call["grid"], serde_json::json!([40, 36, 1]));
                 assert_eq!(call["block"], serde_json::json!([256, 1, 1]));
                 keep = Some(p.keep);
                 p.parameters().bytes().to_vec()
             } else if name.ends_with(STEP_KEY) {
-                let p = crate::flash::record::<StepLayers>(&raw, 0).unwrap();
+                let p = unsafe { modelos_core::image::record::<StepLayers>(&raw, 0) }.unwrap();
                 assert_eq!((p.channels, p.key_heads, p.value_heads), (10240, 16, 48));
                 assert_eq!(Some(p.keep), keep);
                 assert_eq!(call["grid"], serde_json::json!([48, 4, 36]));
                 assert_eq!(call["block"], serde_json::json!([32, 4, 1]));
                 p.parameters().bytes().to_vec()
             } else if name.ends_with(index_key(true)) {
-                let p = crate::flash::record::<IndexAppendLayers>(&raw, 0).unwrap();
+                let p = unsafe { modelos_core::image::record::<IndexAppendLayers>(&raw, 0) }.unwrap();
                 assert_eq!(Some(p.positions - 8), keep);
                 assert_eq!((p.position_stride, p.steps, p.first), (1, 8, 0));
                 for table in [
@@ -137,7 +137,7 @@ fn native_commit_arguments_match_original_layers_snapshots_and_keep_pointers() {
                 p.parameters().bytes().to_vec()
             } else {
                 assert!(name.ends_with(COPY_KEY));
-                let p = crate::flash::record::<CopyIndexed>(&raw, 0).unwrap();
+                let p = unsafe { modelos_core::image::record::<CopyIndexed>(&raw, 0) }.unwrap();
                 assert_eq!(Some(p.index - 4), keep);
                 assert_eq!(p.elements, p.stride);
                 assert_eq!(call["grid"], serde_json::json!([64, 1, 1]));

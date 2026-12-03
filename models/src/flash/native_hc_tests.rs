@@ -95,15 +95,15 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
         let mut rows = Vec::new();
         for i in 0..t.rows() as usize {
             assert!(raw[i * ROW_BYTES + 16] <= 1);
-            rows.push(flash::record::<Row>(raw, (i * ROW_BYTES) as u64).unwrap());
+            rows.push(unsafe { modelos_core::image::record::<Row>(raw, (i * ROW_BYTES) as u64) }.unwrap());
         }
-        let normalized = flash::record::<u64>(raw, (MAX_ROWS * ROW_BYTES) as u64).unwrap();
+        let normalized = unsafe { modelos_core::image::record::<u64>(raw, (MAX_ROWS * ROW_BYTES) as u64) }.unwrap();
         assert_eq!(
-            flash::record::<u32>(raw, (MAX_ROWS * ROW_BYTES + 8) as u64).unwrap(),
+            unsafe { modelos_core::image::record::<u32>(raw, (MAX_ROWS * ROW_BYTES + 8) as u64) }.unwrap(),
             t.rows()
         );
-        let part = flash::record::<u64>(raw, MULTI_BYTES as u64).unwrap();
-        let squares = flash::record::<u64>(raw, (MULTI_BYTES + 8) as u64).unwrap();
+        let part = unsafe { modelos_core::image::record::<u64>(raw, MULTI_BYTES as u64) }.unwrap();
+        let squares = unsafe { modelos_core::image::record::<u64>(raw, (MULTI_BYTES + 8) as u64) }.unwrap();
         let args = Parameters::new(&rows, normalized, part, squares).unwrap();
         assert_eq!(args.bytes().len(), PARAMETERS);
         for i in 0..rows.len() {

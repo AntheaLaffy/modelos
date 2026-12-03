@@ -48,7 +48,7 @@ fn native_router_keeps_original_single_and_multi_arguments() {
             .collect();
         let mut padded = raw.clone();
         padded.resize(32, 0);
-        let mut args = crate::flash::record::<Route>(&padded, 0).unwrap();
+        let mut args = unsafe { modelos_core::image::record::<Route>(&padded, 0) }.unwrap();
         args.rows = rows;
         assert_eq!(args.parameters().bytes(), raw);
         assert!(c["name"]

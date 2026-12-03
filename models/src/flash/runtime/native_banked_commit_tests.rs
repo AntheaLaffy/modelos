@@ -27,7 +27,7 @@ impl Places for Base {
 fn args<T: Copy>(raw: &[u8]) -> T {
     let mut padded = [0; 1024];
     padded[..raw.len()].copy_from_slice(raw);
-    crate::flash::record(&padded, 0).unwrap()
+    unsafe { modelos_core::image::record(&padded, 0) }.unwrap()
 }
 
 pub(super) fn exercise(

@@ -15,8 +15,6 @@ use super::channel::Engine;
 use alloc::vec::Vec;
 use core::{cell::UnsafeCell, mem::size_of, ptr};
 const PAGE: u64 = 4096;
-/// Original wire geometry, not a model or Request capacity.
-pub const CONTEXT_BYTES: usize = 36 * 8;
 /// Checked immutable producer metadata. Copying it retains no RAM/BAR owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Context {

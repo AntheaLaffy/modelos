@@ -31,7 +31,7 @@ print(json.dumps(out))
             .iter()
             .map(|v| v.as_u64().unwrap() as u8)
             .collect();
-        let args = crate::flash::record::<Greedy>(&raw, 0).unwrap();
+        let args = unsafe { modelos_core::image::record::<Greedy>(&raw, 0) }.unwrap();
         let actual = args.parameters();
         // CUDA's four padding bytes between the int and pointer are unnamed.
         assert_eq!(&actual.bytes()[..12], &raw[..12]);

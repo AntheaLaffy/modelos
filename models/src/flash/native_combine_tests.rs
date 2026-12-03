@@ -34,7 +34,7 @@ fn native_combine_argument_data_keeps_the_original_vector_sum() {
             .collect();
         let original = raw.len();
         raw.resize(40, 0);
-        let args = crate::flash::record::<Combine>(&raw, 0).unwrap();
+        let args = unsafe { modelos_core::image::record::<Combine>(&raw, 0) }.unwrap();
         assert_eq!(args.parameters().bytes(), &raw[..original]);
         assert_eq!(args.vectors, 640);
         assert!(call["name"].as_str().unwrap().ends_with(COMBINE_KEY));

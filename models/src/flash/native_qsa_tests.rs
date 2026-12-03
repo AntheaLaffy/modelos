@@ -177,13 +177,13 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
         let (key, encoded) = match kind {
             "norm" => (
                 norm_rope_key(true),
-                crate::flash::record::<NormRope>(&padded, 0)
+                unsafe { modelos_core::image::record::<NormRope>(&padded, 0) }
                     .unwrap()
                     .parameters(),
             ),
             "index" => (
                 index_append_key(true),
-                crate::flash::record::<IndexAppend>(&padded, 0)
+                unsafe { modelos_core::image::record::<IndexAppend>(&padded, 0) }
                     .unwrap()
                     .parameters(),
             ),
@@ -191,44 +191,44 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
                 assert!(raw[56] <= 1);
                 (
                     SCORES_KEY,
-                    crate::flash::record::<Scores>(&padded, 0)
+                    unsafe { modelos_core::image::record::<Scores>(&padded, 0) }
                         .unwrap()
                         .parameters(),
                 )
             }
             "topk" => (
                 TOPK_KEY,
-                crate::flash::record::<TopK>(&padded, 0)
+                unsafe { modelos_core::image::record::<TopK>(&padded, 0) }
                     .unwrap()
                     .parameters(),
             ),
             "fwht" => (
                 FWHT_KEY,
-                crate::flash::record::<Fwht>(&padded, 0)
+                unsafe { modelos_core::image::record::<Fwht>(&padded, 0) }
                     .unwrap()
                     .parameters(),
             ),
             "kv" => (
                 kv_append_key(true),
-                crate::flash::record::<KvAppend>(&padded, 0)
+                unsafe { modelos_core::image::record::<KvAppend>(&padded, 0) }
                     .unwrap()
                     .parameters(),
             ),
             "chunks" => (
                 chunks_key(1).unwrap(),
-                crate::flash::record::<Chunks>(&padded, 0)
+                unsafe { modelos_core::image::record::<Chunks>(&padded, 0) }
                     .unwrap()
                     .parameters(),
             ),
             "merge" => (
                 MERGE_KEY,
-                crate::flash::record::<Merge>(&padded, 0)
+                unsafe { modelos_core::image::record::<Merge>(&padded, 0) }
                     .unwrap()
                     .parameters(),
             ),
             "gate" => (
                 GATE_KEY,
-                crate::flash::record::<Gate>(&padded, 0)
+                unsafe { modelos_core::image::record::<Gate>(&padded, 0) }
                     .unwrap()
                     .parameters(),
             ),

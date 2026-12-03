@@ -384,7 +384,7 @@ fn the_shipped_modules_are_elf_bodies_at_the_prompt_origin() {
     let mut end = 0;
     for index in 0..modules {
         let [offset, bytes]: [u64; 2] =
-            crate::image::record(prompt, module_at as usize + index as usize * 16)
+            unsafe { crate::image::record(prompt, module_at as u64 + index as u64 * 16) }
                 .unwrap();
         if index != 0 {
             assert_eq!(offset, end, "module {index} follows the preceding body");

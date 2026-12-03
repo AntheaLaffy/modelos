@@ -49,7 +49,7 @@ fn final_mixer_source_has_global_weights_and_no_injection_or_write() {
         let raw = source_bytes(rows);
         for i in 0..rows {
             let p =
-                flash::record::<native_hc::Row>(&raw, u64::from(i) * native_hc::ROW_BYTES as u64)
+                unsafe { modelos_core::image::record::<native_hc::Row>(&raw, u64::from(i) * native_hc::ROW_BYTES as u64) }
                     .unwrap();
             assert!(!p.apply);
             assert_eq!(
@@ -79,10 +79,10 @@ fn final_mixer_source_has_global_weights_and_no_injection_or_write() {
             );
         }
         assert_eq!(
-            flash::record::<u32>(
+            unsafe { modelos_core::image::record::<u32>(
                 &raw,
                 (native_hc::MAX_ROWS * native_hc::ROW_BYTES + 8) as u64
-            )
+            ) }
             .unwrap(),
             rows
         );

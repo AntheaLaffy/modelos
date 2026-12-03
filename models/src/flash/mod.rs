@@ -49,15 +49,6 @@ pub use weights::{
     Weights,
 };
 
-fn record<T: Copy>(data: &[u8], at: u64) -> Result<T> {
-    let at = usize::try_from(at).map_err(|_| Error::Invalid)?;
-    let end = at
-        .checked_add(core::mem::size_of::<T>())
-        .ok_or(Error::Invalid)?;
-    let bytes = data.get(at..end).ok_or(Error::Invalid)?;
-    Ok(unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast()) })
-}
-
 /// The byte size of a buffer: the product of its terms, refused on overflow.
 fn product(parts: &[u64]) -> modelos_core::gpu::Result<u64> {
     parts

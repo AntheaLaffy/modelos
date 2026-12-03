@@ -7,7 +7,7 @@ mod catalogue;
 fn decode<T: core::marker::Copy>(raw: &[u8]) -> T {
     let mut padded = raw.to_vec();
     padded.resize(core::mem::size_of::<T>(), 0);
-    crate::flash::record(&padded, 0).unwrap()
+    unsafe { modelos_core::image::record(&padded, 0) }.unwrap()
 }
 #[test]
 fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundary() {

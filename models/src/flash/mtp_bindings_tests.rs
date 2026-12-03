@@ -105,7 +105,7 @@ fn optional_mtp_views_validate_on_selection() {
     let rows = encoded();
     let data = &rows[2];
     let w = crate::flash::weights::parse(data).unwrap();
-    let start = crate::flash::record::<u32>(data, 56).unwrap() as usize;
+    let start = unsafe { modelos_core::image::record::<u32>(data, 56) }.unwrap() as usize;
     for (role, field, value) in [
         (ATTENTION_INJECT, 20, 1u32),
         (SHARED_DOWN, 16, 32),

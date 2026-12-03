@@ -78,7 +78,7 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
         padded.resize(48, 0);
         let rows = call["rows"].as_u64().unwrap() as u32;
         let (parameters, grid, block) = if name.contains(QUANTIZE_KEY) {
-            let q = crate::flash::record::<Quantize>(&padded, 0).unwrap();
+            let q = unsafe { modelos_core::image::record::<Quantize>(&padded, 0) }.unwrap();
             assert_eq!(q.elements % rows, 0);
             assert_eq!(
                 q8_bytes(q.elements / rows, rows).unwrap(),
@@ -90,7 +90,7 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
                 [256, 1, 1],
             )
         } else if name.contains(INTERLEAVE_KEY) {
-            let i = crate::flash::record::<Interleave>(&padded, 0).unwrap();
+            let i = unsafe { modelos_core::image::record::<Interleave>(&padded, 0) }.unwrap();
             let original = Interleave::new(i.input, i.block_major, i.blocks * 32, rows).unwrap();
             assert_eq!(
                 (i.position_major, i.scales, i.columns_padded),

@@ -169,9 +169,9 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                     ]) {
                         assert!(v.name.ends_with(key));
                     }
-                    let norm0 = crate::flash::record::<Norm>(&c[0].bytes, 0).unwrap();
-                    let norm1 = crate::flash::record::<Norm>(&c[1].bytes, 0).unwrap();
-                    let norm2 = crate::flash::record::<Norm>(&c[4].bytes, 0).unwrap();
+                    let norm0 = unsafe { modelos_core::image::record::<Norm>(&c[0].bytes, 0) }.unwrap();
+                    let norm1 = unsafe { modelos_core::image::record::<Norm>(&c[1].bytes, 0) }.unwrap();
+                    let norm2 = unsafe { modelos_core::image::record::<Norm>(&c[4].bytes, 0) }.unwrap();
                     assert_eq!(norm0.input, p.key.address() + row as u64 * 4 * 2560 * 4);
                     assert_eq!(
                         norm1.input,
@@ -179,10 +179,10 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                     );
                     assert_eq!(norm1.output, norm2.output);
                     assert_eq!(norm2.input, p.gated.address());
-                    let conv = crate::flash::record::<ConvResidual>(&c[5].bytes, 0).unwrap();
-                    let advance = crate::flash::record::<Advance>(&c[6].bytes, 0).unwrap();
+                    let conv = unsafe { modelos_core::image::record::<ConvResidual>(&c[5].bytes, 0) }.unwrap();
+                    let advance = unsafe { modelos_core::image::record::<Advance>(&c[6].bytes, 0) }.unwrap();
                     let copy =
-                        crate::flash::record::<crate::flash::native_qsa::Snapshot>(&c[7].bytes, 0)
+                        unsafe { modelos_core::image::record::<crate::flash::native_qsa::Snapshot>(&c[7].bytes, 0) }
                             .unwrap();
                     assert_eq!(conv.history, history);
                     assert_eq!(conv.hidden, conv.result);

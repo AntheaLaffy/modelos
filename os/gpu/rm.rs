@@ -39,7 +39,6 @@ pub const RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED: u32 = 0x1;
 pub const CMD_SET_INTERLEAVE_LEVEL: u32 = 0xa06c_0107;
 /// The interleave levels, as the header states them.
 pub const INTERLEAVE_LEVEL_LOW: u32 = 0x0;
-pub const INTERLEAVE_LEVEL_MEDIUM: u32 = 0x1;
 pub const INTERLEAVE_LEVEL_HIGH: u32 = 0x2;
 
 /// `NV2080_CTRL_CMD_GR_SET_CTXSW_PREEMPTION_MODE`.

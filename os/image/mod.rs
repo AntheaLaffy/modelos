@@ -210,17 +210,21 @@ impl<'a> Programs<'a> {
         (0..self.count()).map(move |i| self.program(i))
     }
 }
-fn record<T: Copy>(bytes: &[u8], at: usize) -> Result<T> {
+/// Read one bounded Image record.
+///
+/// # Safety
+/// The selected bytes must be a valid initialized representation of `T`.
+pub unsafe fn record<T: Copy>(bytes: &[u8], at: u64) -> Result<T> {
+    let at = usize::try_from(at).map_err(|_| INVALID)?;
     let end = at.checked_add(size_of::<T>()).ok_or(INVALID)?;
     let data = bytes.get(at..end).ok_or(INVALID)?;
-    // T is a disk record consisting solely of integers and byte arrays.
     Ok(unsafe { ptr::read_unaligned(data.as_ptr().cast::<T>()) })
 }
 fn extent(at: u64, bytes: u64, file_bytes: u64) -> bool {
     bytes != 0 && at <= file_bytes && bytes <= file_bytes - at
 }
 fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
-    let h: ModelHeader = record(page, 0)?;
+    let h: ModelHeader = unsafe { record(page, 0) }?;
     if h.magic != *b"MOSNAT01" {
         return Err(INVALID);
     }
@@ -240,7 +244,7 @@ fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
     {
         return Err(INVALID);
     }
-    let d: Locator = record(page, size_of::<ModelHeader>())?;
+    let d: Locator = unsafe { record(page, size_of::<ModelHeader>() as u64) }?;
     if d.magic != *b"MOSDESC1"
         || d.version != 1
         || d.reserved != 0
@@ -280,19 +284,19 @@ impl<'a> NativeDirectory<'a> {
         if index >= self.header.tensor_count {
             return Err(INVALID);
         }
-        record(
+        unsafe { record(
             self.data,
-            self.header.tensors as usize + index as usize * size_of::<TensorRecord>(),
-        )
+            self.header.tensors as u64 + index as u64 * size_of::<TensorRecord>() as u64,
+        ) }
     }
     fn program_record(&self, index: u32) -> Result<ProgramRecord> {
         if index >= self.header.program_count {
             return Err(INVALID);
         }
-        record(
+        unsafe { record(
             self.data,
-            self.header.programs as usize + index as usize * size_of::<ProgramRecord>(),
-        )
+            self.header.programs as u64 + index as u64 * size_of::<ProgramRecord>() as u64,
+        ) }
     }
     pub fn tensor(&self, index: u32) -> Result<Tensor<'a>> {
         let t = self.tensor_record(index)?;
@@ -329,7 +333,7 @@ impl<'a> NativeDirectory<'a> {
     /// A native directory, standalone or carried as a graph Image's
     /// `Part::Live`, with tensor and program offsets bounded by the Image file.
     pub fn embedded(data: &'a [u8], disk_bytes: u64) -> Result<Self> {
-        let h: Header = record(data, 0)?;
+        let h: Header = unsafe { record(data, 0) }?;
         let mut d = Self {
             header: h,
             data,
@@ -458,7 +462,7 @@ impl NativeHeader {
             return Err(INVALID);
         }
         Ok(Self {
-            raw: record(page, 0)?,
+            raw: unsafe { record(page, 0) }?,
             directory: locate(page, disk_bytes)?,
         })
     }
@@ -620,8 +624,8 @@ mod tests {
     fn mutate(edit: impl FnOnce(&mut ModelHeader, &mut Locator)) -> Result<NativeHeader> {
         let (mut page, disk) = page();
         let at = size_of::<ModelHeader>();
-        let mut h: ModelHeader = record(&page, 0).unwrap();
-        let mut d: Locator = record(&page, at).unwrap();
+        let mut h: ModelHeader = unsafe { record(&page, 0) }.unwrap();
+        let mut d: Locator = unsafe { record(&page, at as u64) }.unwrap();
         edit(&mut h, &mut d);
         unsafe {
             ptr::write_unaligned(page.as_mut_ptr().cast::<ModelHeader>(), h);

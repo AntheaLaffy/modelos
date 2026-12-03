@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Checked immutable live ports. Workspace is charged to the same Model owner.
-use super::record;
+use modelos_core::image::record;
 use core::mem::size_of;
 use modelos_core::{Error, Result};
 
@@ -32,7 +32,7 @@ impl<'a> Iterator for DraftAppends<'a> {
         }
         self.left -= 1;
         let parsed = (|| {
-            let [template, qmd, parameters, bytes]: [u32; 4] = record(self.data, 0)?;
+            let [template, qmd, parameters, bytes]: [u32; 4] = unsafe { record(self.data, 0) }?;
             let end = 16usize.checked_add(bytes as usize).ok_or(Error::Invalid)?;
             let constants = self.data.get(16..end).ok_or(Error::Invalid)?;
             if parameters.checked_add(40).is_none_or(|n| n > bytes) {
@@ -173,12 +173,12 @@ impl Live {
         if data.len() as u64 != self.bytes {
             return Err(Error::Invalid);
         }
-        record(data, size_of::<Live>() as u64)
+        unsafe { record(data, size_of::<Live>() as u64) }.map_err(Into::into)
     }
     /// Parse the live header and bound its slot table, draft input and
     /// every append site inside the part once, so readers find them in range.
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let l: Live = record(data, 0)?;
+        let l: Live = unsafe { record(data, 0) }?;
         if l.magic != *b"MOSLIV01"
             || !matches!(l.version, 6 | 7)
             || l.header != 32
@@ -214,7 +214,7 @@ impl Live {
             return Err(Error::Invalid);
         }
         let at = self.slot_end()?;
-        let role: Role = record(data, at as u64)?;
+        let role: Role = unsafe { record(data, at as u64) }?;
         Ok((role.bytes != 0).then_some(role))
     }
     pub fn draft_appends<'a>(&self, data: &'a [u8]) -> Result<DraftAppends<'a>> {
@@ -228,7 +228,7 @@ impl Live {
             .slot_end()?
             .checked_add(size_of::<Role>())
             .ok_or(Error::Invalid)?;
-        let [count, _]: [u32; 2] = record(data, at as u64)?;
+        let [count, _]: [u32; 2] = unsafe { record(data, at as u64) }?;
         Ok(DraftAppends {
             data: data.get(at + 8..).ok_or(Error::Invalid)?,
             left: count,

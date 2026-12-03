@@ -72,7 +72,7 @@ print(json.dumps(dict(calls=out,names=names)))
         let name = c["name"].as_str().unwrap();
         let actual = match c["kind"].as_str().unwrap() {
             "gdn_ab_multi" => {
-                let p = crate::flash::record::<Ab>(&padded, 0).unwrap();
+                let p = unsafe { modelos_core::image::record::<Ab>(&padded, 0) }.unwrap();
                 assert_eq!((p.hidden, p.heads, p.rows), (2560, 48, rows));
                 assert!(name.ends_with(ab_key(rows).unwrap()));
                 assert_eq!(c["grid"], serde_json::json!([48, 1, 1]));
@@ -80,7 +80,7 @@ print(json.dumps(dict(calls=out,names=names)))
                 p.parameters().bytes().to_vec()
             }
             "gdn_conv_l2_multi" => {
-                let p = crate::flash::record::<Conv>(&padded, 0).unwrap();
+                let p = unsafe { modelos_core::image::record::<Conv>(&padded, 0) }.unwrap();
                 assert_eq!((p.channels, p.qk_heads, p.first), (10240, 32, 0));
                 assert_eq!(p.commit, rows == 1);
                 assert!(name.ends_with(CONV_KEY));
@@ -89,7 +89,7 @@ print(json.dumps(dict(calls=out,names=names)))
                 p.parameters().bytes().to_vec()
             }
             "gdn_step_norm_multi" => {
-                let p = crate::flash::record::<Step>(&padded, 0).unwrap();
+                let p = unsafe { modelos_core::image::record::<Step>(&padded, 0) }.unwrap();
                 assert_eq!(
                     (
                         p.channels,

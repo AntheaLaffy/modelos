@@ -1,4 +1,4 @@
-use super::record as read;
+use modelos_core::image::record as read;
 use modelos_core::{Error, Result};
 // SPDX-License-Identifier: MIT
 use core::mem::size_of;
@@ -83,7 +83,7 @@ pub struct Prompt<'a> {
 }
 impl<'a> Prompt<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        let h: Header = read(data, 0)?;
+        let h: Header = unsafe { read(data, 0) }?;
         if h.magic != *b"MOSPRM01"
             || (h.version, h.header) != (6, 112)
             || h.bytes != data.len() as u64
@@ -92,7 +92,7 @@ impl<'a> Prompt<'a> {
         {
             return Err(Error::Invalid);
         }
-        let native: NativeHeader = read(data, size_of::<Header>() as u64)?;
+        let native: NativeHeader = unsafe { read(data, size_of::<Header>() as u64) }?;
         let p = Prompt {
             data,
             header: h,
@@ -127,10 +127,10 @@ impl<'a> Prompt<'a> {
         self.header.mmq
     }
     pub fn native_mmvq(&self, index: u32) -> Result<PromptNativeMmvq> {
-        read(
+        unsafe { read(
             self.data,
             u64::from(self.native.offset) + u64::from(index) * 16,
-        )
+        ) }.map_err(Into::into)
     }
     pub fn native_mmvq_for(&self, kind: u32, columns: u32, outputs: u32) -> Result<Option<u32>> {
         for index in 0..self.native.count {
@@ -154,10 +154,10 @@ impl<'a> Prompt<'a> {
         &self.weights
     }
     pub fn module_source(&self, index: u32) -> Result<PromptModule> {
-        read(
+        unsafe { read(
             self.data,
             u64::from(self.header.module_at) + u64::from(index) * 16,
-        )
+        ) }.map_err(Into::into)
     }
     pub fn module(&self, index: u32) -> Result<&'a [u8]> {
         let m = self.module_source(index)?;
@@ -170,10 +170,10 @@ impl<'a> Prompt<'a> {
             .ok_or(Error::Invalid)
     }
     pub fn kernel(&self, index: u32) -> Result<Option<PromptEntry<'a>>> {
-        let e: Entry = read(
+        let e: Entry = unsafe { read(
             self.data,
             u64::from(self.header.entry_at) + u64::from(index) * 8,
-        )?;
+        ) }?;
         if e.module == u32::MAX {
             return Ok(None);
         }
@@ -203,16 +203,16 @@ impl<'a> Prompt<'a> {
         Ok(None)
     }
     pub fn mmq(&self, index: u32) -> Result<PromptMmq> {
-        read(
+        unsafe { read(
             self.data,
             u64::from(self.header.mmq_at) + u64::from(index) * 40,
-        )
+        ) }.map_err(Into::into)
     }
     pub fn quantize(&self, index: u32) -> Result<[Option<u32>; 2]> {
-        let row: [u32; 2] = read(
+        let row: [u32; 2] = unsafe { read(
             self.data,
             u64::from(self.header.quantize_at) + u64::from(index) * 8,
-        )?;
+        ) }?;
         Ok(row.map(|k| if k == self.kernels() { None } else { Some(k) }))
     }
 }

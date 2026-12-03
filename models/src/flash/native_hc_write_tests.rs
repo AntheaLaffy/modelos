@@ -36,7 +36,7 @@ fn native_boundary_write_matches_original_post_at_both_boundaries() {
         let bytes = raw.len();
         assert_eq!(bytes, 44);
         raw.resize(48, 0);
-        let args = crate::flash::record::<Post>(&raw, 0).unwrap();
+        let args = unsafe { modelos_core::image::record::<Post>(&raw, 0) }.unwrap();
         assert_eq!(args.parameters().bytes(), &raw[..bytes]);
         assert_eq!(args.residual, args.output);
         assert_eq!(

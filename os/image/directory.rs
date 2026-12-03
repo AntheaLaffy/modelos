@@ -94,7 +94,7 @@ impl<'a> Directory<'a> {
     }
     /// Locate the directory from the Image's final sector before reading payload.
     pub fn directory_range(tail: &[u8], bytes: u64) -> Result<FileRange> {
-        let loc: Locator = record(tail, tail.len().checked_sub(LOCATOR_BYTES).ok_or(Error::Invalid)?)?;
+        let loc: Locator = unsafe { record(tail, (tail.len().checked_sub(LOCATOR_BYTES).ok_or(Error::Invalid)?) as u64) }?;
         let locator_at = bytes.checked_sub(LOCATOR_BYTES as u64).ok_or(Error::Invalid)?;
         if loc.magic != *b"MOSFLEND"
             || loc.version != 1
@@ -113,10 +113,10 @@ impl<'a> Directory<'a> {
     pub fn from_suffix(input: &'a [u8], bytes: u64) -> Result<Self> {
         let input_offset = bytes.checked_sub(input.len() as u64).ok_or(Error::Invalid)?;
         let range = Self::directory_range(input, bytes)?;
-        let loc: Locator = record(input, input.len() - LOCATOR_BYTES)?;
+        let loc: Locator = unsafe { record(input, (input.len() - LOCATOR_BYTES) as u64) }?;
         let at = range.offset.checked_sub(input_offset).ok_or(Error::Invalid)? as usize;
         let directory = input.get(at..at + loc.bytes as usize).ok_or(Error::Invalid)?;
-        let r: Root = record(directory, 0)?;
+        let r: Root = unsafe { record(directory, 0) }?;
         if r.magic != *b"MOSFLS01" || r.version != 11 {
             return Err(Error::Invalid);
         }
@@ -129,7 +129,7 @@ impl<'a> Directory<'a> {
             if at == 0 {
                 return Ok(FileRange::default());
             }
-            let part: FileRange = record(directory, at as usize)?;
+            let part: FileRange = unsafe { record(directory, at as u64) }?;
             if part.bytes == 0
                 || aligned && part.offset & 7 != 0
                 || part.offset > r.payload_bytes
@@ -174,16 +174,16 @@ impl<'a> Directory<'a> {
         })
     }
     pub fn bank(&self, index: u32) -> Result<ProgramBank> {
-        record(
+        unsafe { record(
             self.directory,
-            self.root.banks as usize + index as usize * size_of::<ProgramBank>(),
-        )
+            self.root.banks as u64 + index as u64 * size_of::<ProgramBank>() as u64,
+        ) }
     }
     pub fn alias(&self, index: u32) -> Result<Alias> {
-        record(
+        unsafe { record(
             self.directory,
-            self.root.maps as usize + index as usize * size_of::<Alias>(),
-        )
+            self.root.maps as u64 + index as u64 * size_of::<Alias>() as u64,
+        ) }
     }
     pub fn description(&self) -> Description<'a> {
         Description {
@@ -243,11 +243,11 @@ impl<'a> Directory<'a> {
     }
     /// A declaration graph retained in the Image directory, not GPU commands.
     pub fn architecture(&self, index: u32) -> Result<&'a [u8]> {
-        let at = self.root.architectures as usize;
-        if at == 0 || index >= record::<u32>(self.directory, at)? {
+        let at = u64::from(self.root.architectures);
+        if at == 0 || index >= unsafe { record::<u32>(self.directory, at) }? {
             return Err(Error::Invalid);
         }
-        let [offset, bytes]: [u32; 2] = record(self.directory, at + 4 + index as usize * 8)?;
+        let [offset, bytes]: [u32; 2] = unsafe { record(self.directory, at + 4 + index as u64 * 8) }?;
         if bytes == 0 {
             return Err(Error::Invalid);
         }

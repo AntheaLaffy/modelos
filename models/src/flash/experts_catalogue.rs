@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Immutable Expert catalogue borrowed from the activated Image.
-use super::record;
+use modelos_core::image::record;
 use core::mem::size_of;
 use modelos_core::{model::CachePart, Error, Result};
 #[repr(C)]
@@ -62,7 +62,7 @@ pub struct Experts<'a> {
 }
 impl<'a> Experts<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        let h: Header = record(data, 0)?;
+        let h: Header = unsafe { record(data, 0) }?;
         if h.magic != *b"MOSEXPR1"
             || h.version != 2
             || h.header as usize != size_of::<Header>()
@@ -155,30 +155,30 @@ impl<'a> Experts<'a> {
         self.header.ple
     }
     pub fn format(&self, layer: u32) -> Result<Format> {
-        record(
+        unsafe { record(
             self.data,
             u64::from(self.header.formats) + u64::from(layer) * size_of::<Format>() as u64,
-        )
+        ) }.map_err(Into::into)
     }
     pub fn pcie(&self, layer: u32) -> Result<u32> {
-        record(
+        unsafe { record(
             self.data,
             u64::from(self.header.pcie) + u64::from(layer) * 4,
-        )
+        ) }.map_err(Into::into)
     }
     pub fn initial(&self, layer: u32, expert: u32) -> Result<Initial> {
-        record(
+        unsafe { record(
             self.data,
             u64::from(self.header.initial)
                 + (u64::from(layer) * u64::from(self.experts()) + u64::from(expert))
                     * size_of::<Initial>() as u64,
-        )
+        ) }.map_err(Into::into)
     }
     pub fn keys(&self, layer: u32) -> Result<[[u8; 16]; 3]> {
-        record(
+        unsafe { record(
             self.data,
             u64::from(self.header.keys) + u64::from(layer) * 48,
-        )
+        ) }.map_err(Into::into)
     }
 }
 

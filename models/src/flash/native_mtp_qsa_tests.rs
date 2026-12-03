@@ -203,8 +203,8 @@ fn mtp_attention_keeps_original_dense_source_operands() {
                             _ => (&[0, 8, 16], &[]),
                         };
                     for &at in pointers {
-                        let old = flash::record::<u64>(&raw, at as u64).unwrap();
-                        let new = flash::record::<u64>(&a.bytes, at as u64).unwrap();
+                        let old = unsafe { modelos_core::image::record::<u64>(&raw, at as u64) }.unwrap();
+                        let new = unsafe { modelos_core::image::record::<u64>(&a.bytes, at as u64) }.unwrap();
                         if old == 0 {
                             assert_eq!(new, 0)
                         } else {
@@ -241,7 +241,7 @@ fn mtp_attention_keeps_original_dense_source_operands() {
             assert!(groups > 0);
             std::println!("Original dense MTP attention sequences: {groups}");
             let s = crate::flash::state::Shape::parse(model.image().part(Part::State).unwrap().unwrap()).unwrap().draft_pool();
-            let chunk = flash::record::<Chunks>(&calls[2].bytes, 0).unwrap();
+            let chunk = unsafe { modelos_core::image::record::<Chunks>(&calls[2].bytes, 0) }.unwrap();
             assert_eq!(
                 (chunk.capacity, chunk.chunks, chunk.scratch_stride),
                 (8192, 128, 792640)

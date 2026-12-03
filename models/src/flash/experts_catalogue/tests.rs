@@ -18,7 +18,7 @@ fn factory_cache(full: bool) {
             let source = super::super::Model::parse(&input).unwrap();
             let data = source.image().part(image::Part::Experts).unwrap().unwrap();
             let at = data.as_ptr() as usize - input.as_ptr() as usize;
-            let mut header: Header = record(data, 0).unwrap();
+            let mut header: Header = unsafe { record(data, 0) }.unwrap();
             let mut ranked = std::vec![header.layers * header.experts - 1, 1, header.experts];
             if full {
                 let first = ranked.clone();
@@ -41,7 +41,7 @@ fn factory_cache(full: bool) {
             }
             for entry in 0..header.layers * header.experts {
                 let offset = at + header.initial as usize + entry as usize * size_of::<Initial>();
-                let original: Initial = record(&input, offset as u64).unwrap();
+                let original: Initial = unsafe { record(&input, offset as u64) }.unwrap();
                 let mut initial: Initial = unsafe { core::mem::zeroed() };
                 initial.bytes = original.bytes;
                 initial.slot = -1;
@@ -269,7 +269,7 @@ fn format_fields_do_not_restrict_catalogue_record_parsing() {
     assert!(Experts::parse(&catalogue(12)).is_ok());
     assert!(Experts::parse(&catalogue(8)).is_ok());
     let mut data = catalogue(12);
-    let mut h: Header = record(&data, 0).unwrap();
+    let mut h: Header = unsafe { record(&data, 0) }.unwrap();
     h.pcie = 0;
     h.keys = 0;
     unsafe { data.as_mut_ptr().cast::<Header>().write_unaligned(h); }
@@ -297,7 +297,7 @@ fn ram_complement_includes_ranks_past_the_gpu_candidate_table() {
 fn every_catalogue_record_array_stays_within_the_input() {
     for section in 0..4 {
         let mut data = catalogue(12);
-        let mut h: Header = record(&data, 0).unwrap();
+        let mut h: Header = unsafe { record(&data, 0) }.unwrap();
         let offset = data.len() as u32 - 1;
         match section {
             0 => h.formats = offset,
@@ -309,7 +309,7 @@ fn every_catalogue_record_array_stays_within_the_input() {
         assert!(matches!(Experts::parse(&data), Err(Error::Invalid)));
     }
     let mut data = catalogue(12);
-    let mut h: Header = record(&data, 0).unwrap();
+    let mut h: Header = unsafe { record(&data, 0) }.unwrap();
     h.layers = u32::MAX;
     h.experts = u32::MAX;
     unsafe { data.as_mut_ptr().cast::<Header>().write_unaligned(h); }

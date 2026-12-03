@@ -44,8 +44,6 @@ pub mod common {
     pub const QUEUE_SELECT: usize = 22;
     /// Entries in the selected queue.
     pub const QUEUE_SIZE: usize = 24;
-    /// The MSI-X vector for the selected queue; unused.
-    pub const QUEUE_MSIX_VECTOR: usize = 26;
     /// Whether the selected queue is live.
     pub const QUEUE_ENABLE: usize = 28;
     /// The queue's notification offset within the notify window.

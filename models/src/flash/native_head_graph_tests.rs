@@ -227,10 +227,10 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
                 let calls = slice.calls.borrow();
                 assert_eq!(calls.len(), if rows == 1 { 5 } else { 6 });
                 for i in 0..rows as usize {
-                    let r = flash::record::<native_hc::Row>(
+                    let r = unsafe { modelos_core::image::record::<native_hc::Row>(
                         &calls[0].parameters,
                         (i * native_hc::ROW_BYTES) as u64,
-                    )
+                    ) }
                     .unwrap();
                     assert!(!r.apply);
                     assert_eq!(
@@ -242,7 +242,7 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
                         arena.virtual_address() + offsets[B::MIXED as usize] + i as u64 * 2560 * 4
                     );
                 }
-                let pick = flash::record::<Greedy>(&calls.last().unwrap().parameters, 0).unwrap();
+                let pick = unsafe { modelos_core::image::record::<Greedy>(&calls.last().unwrap().parameters, 0) }.unwrap();
                 assert_eq!(
                     (pick.vocabulary, pick.logits, pick.ids),
                     (

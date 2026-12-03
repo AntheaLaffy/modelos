@@ -4,8 +4,6 @@
 use crate::{Error, Result};
 use core::cell::UnsafeCell;
 
-pub const OPERATION: &str = "join";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Strategy {
