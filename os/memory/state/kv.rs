@@ -491,7 +491,6 @@ impl<const R: usize> KvPool<R> {
 struct Writer {
     step: u64,
     position: u32,
-    rows: u32,
 }
 /// Non-Copy Memory reservation, exact extent pins, append progress and
 /// Version. Dropping it is NOT a release: Memory deliberately retains the
@@ -598,8 +597,8 @@ impl KvReservation {
         initialize(self.version.get());
     }
     /// The serialized owner claims its constructed append before posting.
-    pub fn begin_write(&self, step: u64, position: u32, rows: u32) {
-        self.writer.set(Some(Writer { step, position, rows }));
+    pub fn begin_write(&self, step: u64, position: u32) {
+        self.writer.set(Some(Writer { step, position }));
     }
     /// Form a Commit after the owner approves the writer's successful Step.
     /// The caller retains the admitted token view through commit_batch.

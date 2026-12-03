@@ -910,7 +910,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     let mut slots = vec![0; reservation.capacity() as usize];
     reservation.write_slots(&mut slots).unwrap();
     let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map))];
-    reservation.begin_write(77, 0, 3);
+    reservation.begin_write(77, 0);
     let destination = owner.map(0x800000000, layout.bytes());
     let dest = MappedRange::new(&destination, 0, layout.bytes());
     let mut out = vec![0xa5; layout.bytes() as usize];
@@ -1136,7 +1136,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     assert_eq!((ordinary.summary.rows, ordinary.physical_rows), (1, 1));
     assert!(ordinary.summary.partial_rows > 64);
     assert!(ordinary.summary.partial_rows <= f.attention_maximum);
-    reservation.begin_write(78, 262141, 3);
+    reservation.begin_write(78, 262141);
     unsafe { reservation.release_writer_after_fence() };
     drop(assignments);
     pool.release(&mut owner.memory, reservation).ok().unwrap();

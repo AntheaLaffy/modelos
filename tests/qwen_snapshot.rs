@@ -185,7 +185,7 @@ fn pending_writer_foreign_mapping_and_short_buffers_cannot_project_state() {
     let mapped = owner.map_object(pool.object(), 0x100000000);
     let range = MappedRange::new(&mapped, 0, mapped.bytes());
     let mut layers = layers(range.address(), 2304);
-    source.begin_write(42, 128, 1);
+    source.begin_write(42, 128);
     assert!(Checkpoint::dense(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).is_err());
     unsafe {
         source.release_writer_after_fence();

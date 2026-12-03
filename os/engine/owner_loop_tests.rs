@@ -327,6 +327,14 @@ fn ranked_order(all: &mut [Candidate], cursor: &mut u64) -> (std::vec::Vec<u64>,
 
 #[test]
 fn ranked_posting_rotates_from_the_last_poster_and_puts_the_higher_priority_first() {
+    for (low, high, expected) in [(true, false, std::vec![1]), (true, true, std::vec![2, 1]), (false, false, std::vec![])] {
+        let mut ready = [candidate(1, 1, 0), candidate(2, 0, 0)];
+        ready[0].state = if low { InstanceState::Ready } else { InstanceState::Retained } as u8;
+        ready[1].state = if high { InstanceState::Ready } else { InstanceState::Retained } as u8;
+        let (order, posted) = ranked_order(&mut ready, &mut 0);
+        assert_eq!(posted, expected.len());
+        assert_eq!(order, expected);
+    }
     // Distinct channels never block each other, so every ready one posts.
     // High beats Low; different Low runlists keep their rotation.
     let mut all = [candidate(1, 2, 0), candidate(2, 0, 0), candidate(3, 1, 0)];

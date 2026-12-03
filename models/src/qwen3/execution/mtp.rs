@@ -409,8 +409,7 @@ impl<'a> Binding<'a> {
             if mtp {
                 // Claim all target writers before preparing any declared draft data.
                 for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
-                    a.reservation()
-                        .begin_write(step.id(), w.position, w.count);
+                    a.reservation().begin_write(step.id(), w.position);
                 }
             }
             let ports = core::slice::from_raw_parts_mut(copy_cpu.add(capacity).cast::<MaybeUninit<CopySlot>>(), capacity);
@@ -684,7 +683,7 @@ impl<'a> Binding<'a> {
                     self.retained = Some(RetainedRound::Mtp(&mut *frame));
                 } else {
                     for (w, a) in batch.iter().zip(assignments) {
-                        a.reservation().begin_write(serial, w.position, w.count);
+                        a.reservation().begin_write(serial, w.position);
                     }
                     self.retained = Some(RetainedRound::Target { sampled });
                 }

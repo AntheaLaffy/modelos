@@ -118,30 +118,6 @@ impl Runlists {
     pub fn get(&self, at: usize) -> Option<Runlist> {
         self.lists.get(at).copied().flatten()
     }
-    /// The runlist that should take the next Step: the highest priority with
-    /// work ready, on the engine that has it. A tie keeps the earliest added,
-    /// so a fixed set of runlists dispatches deterministically.
-    ///
-    /// `ready` answers whether a runlist has work; it is a caller's question
-    /// because only the owner knows what is queued.
-    pub fn next(&self, mut ready: impl FnMut(&Runlist) -> bool) -> Option<usize> {
-        let mut best: Option<(usize, Runlist)> = None;
-        for at in 0..Self::MAX {
-            let Some(list) = self.get(at) else { continue };
-            if !ready(&list) {
-                continue;
-            }
-            // A tie keeps the earliest added, so the answer is stable.
-            if best
-                .map(|(_, held)| held.priority >= list.priority)
-                .unwrap_or(false)
-            {
-                continue;
-            }
-            best = Some((at, list));
-        }
-        best.map(|(at, _)| at)
-    }
     /// The runlists for the channels a boot inherited, in the order the owner
     /// names them: the compute channels in order are `Low` then `High`, and
     /// each copy channel is its own `Copy` list at `Low`.
@@ -284,17 +260,6 @@ mod tests {
             assert!(!high.preempts(&fenced));
             assert!(high.preempts(&preemptible));
         }
-    }
-
-    #[test]
-    fn next_takes_the_highest_ready_list() {
-        let lists = set();
-        // Only the low list has work.
-        assert_eq!(lists.next(|l| l.priority == Priority::Low), Some(0));
-        // Both do.
-        assert_eq!(lists.next(|_| true), Some(1), "the high list wins");
-        // Neither does.
-        assert_eq!(lists.next(|_| false), None);
     }
 
     #[test]

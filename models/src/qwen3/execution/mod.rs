@@ -185,9 +185,7 @@ impl<'a> Binding<'a> {
             after: 0,
         };
         for (work, assignment) in batch.iter().zip(assignments) {
-            assignment
-                .reservation()
-                .begin_write(serial, work.position, work.count);
+            assignment.reservation().begin_write(serial, work.position);
         }
         if let Err(error) = self.device.as_mut().unwrap().prepare(submission) {
             for assignment in assignments {

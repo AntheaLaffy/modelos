@@ -224,7 +224,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         .is_err());
     assert!(short_header.iter().all(|&b| b == 0xa5));
     assert!(unchanged.iter().all(|r| *r == sentinel));
-    source.begin_write(42, 3, 1);
+    source.begin_write(42, 3);
     assert_eq!(
         view.encode(&mut short_header, &mut unchanged),
         Err(modelos_core::Error::State)

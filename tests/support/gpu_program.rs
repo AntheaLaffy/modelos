@@ -241,7 +241,7 @@ pub fn publish_kv(
         token: 0,
     }];
     let id = next_id(0).unwrap();
-    lease.begin_write(id, position, batch[0].count);
+    lease.begin_write(id, position);
     let (step, _) = complete_step(id, &batch);
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
