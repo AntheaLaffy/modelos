@@ -32,7 +32,7 @@ use crate::{
     image::modules::{upload::Uploaded, Entry, Function, Registry},
     memory::{
         self,
-        state::kv::{KvBacking, KvPool, PoolSource, KV_EXTENTS},
+        state::kv::{KvBacking, KvPool, KV_EXTENTS},
         Ask, Kind, Tier,
     },
     model::activation::Model,
@@ -80,7 +80,7 @@ const fn local_slot(k: usize) -> usize {
 const SLOTS: usize = MAPS + KV_EXTENTS + LOCAL_EXTENTS - 1;
 /// The same packed metadata layout for the room query and the allocation.
 struct Metadata {
-    offsets: [usize; 8],
+    offsets: [usize; 7],
     ask: Ask,
     copies: usize,
     experts: bool,
@@ -95,10 +95,9 @@ impl Metadata {
             (functions, size_of::<Function>(), align_of::<Function>()),
             (copies, size_of::<CopyOperands>(), align_of::<CopyOperands>()),
             (1, size_of::<Option<Pool>>(), align_of::<Option<Pool>>()),
-            (1, size_of::<Option<PoolSource>>(), align_of::<Option<PoolSource>>()),
             (usize::from(experts), size_of::<HeldExperts>(), align_of::<HeldExperts>()),
         ];
-        let mut offsets = [0; 8];
+        let mut offsets = [0; 7];
         let mut end = 0;
         let mut alignment = 1;
         for (offset, (count, size, align)) in offsets.iter_mut().zip(regions) {
@@ -818,7 +817,6 @@ pub(crate) struct Resources<'c> {
     input_arena: Option<MemoryRegion<CoherentRam>>,
     native_arena: Option<MemoryRegion<CoherentRam>>,
     pool: *mut Option<Pool>,
-    source: *mut Option<PoolSource>,
     held_experts: *mut HeldExperts,
     reserved: Option<ReservedState>,
     kv_tokens: u32,
@@ -1103,7 +1101,6 @@ impl<'c> Resources<'c> {
             input_arena: None,
             native_arena: None,
             pool: ptr::null_mut(),
-            source: ptr::null_mut(),
             held_experts: ptr::null_mut(),
             reserved: reserved.take(),
             kv_tokens,
@@ -1173,7 +1170,7 @@ impl<'c> Resources<'c> {
         }
     }
     unsafe fn prepare(&mut self, space: &mut Space<'_>, metadata: Metadata) -> Result<()> {
-        let [slots, refs, entries, functions, copies, pool, source, held_experts] = metadata.offsets;
+        let [slots, refs, entries, functions, copies, pool, held_experts] = metadata.offsets;
         let asks = self.requirements.ram;
         self.metadata = Some(MemoryRegion::allocate(4, asks[0].bytes, asks[0].alignment)
             .map_err(|_| Error::Capacity)?);
@@ -1185,8 +1182,6 @@ impl<'c> Resources<'c> {
         self.copies = base.add(copies).cast();
         self.pool = base.add(pool).cast();
         self.pool.write(None);
-        self.source = base.add(source).cast();
-        self.source.write(None);
         if metadata.experts {
             self.held_experts = base.add(held_experts).cast();
         }
@@ -1668,10 +1663,7 @@ impl<'c> Resources<'c> {
         // Only this actual whole initialization Step may expose the original
         // KV source and initialize fresh logical Versions on later reserve.
         let memory = objects::with_memory(|m| m as *mut _);
-        let pool: &'static mut Pool = (&mut *self.pool).as_mut().ok_or(Error::State)?;
-        let source = PoolSource::after_pool_init(memory, pool);
-        self.source.write(Some(source));
-        let broker: &'static mut PoolSource = (&mut *self.source).as_mut().unwrap();
+        let pool = (&mut *self.pool).as_mut().ok_or(Error::State)?;
         if let Some(arena) = self.input_arena.as_ref() {
             self.model.initialize_inputs(
                 MappedRange::new(self.mapping(5)?, 0, self.input_bytes as u64),
@@ -1679,7 +1671,7 @@ impl<'c> Resources<'c> {
                     arena.pointer().cast::<u64>(),
                     self.input_bytes.div_ceil(8),
                 ),
-                broker,
+                pool, memory,
             )?;
         }
         if self.native_bytes != 0 {
@@ -2409,7 +2401,6 @@ impl<'c> Resources<'c> {
         }
         self.step = None;
         self.activation = None;
-        self.source.write(None);
         self.pool.write(None);
         for window in &mut self.windows {
             if let Some(r) = window.take() {

@@ -63,7 +63,7 @@ KV, inputs, final Instance Binding and model execution remain unqualified.
 
 The same GPU mode now requires `native_kv_inputs_initialized`. The retained
 resource Step initializes both local and private KV storage through the
-original CE, then constructs the canonical PoolSource/Inputs, native metadata
+original CE, then constructs the canonical Inputs borrowing that pool and Memory, native metadata
 publisher and coherent readback. Serial reports exact pool bytes and slots.
 No Request has been reserved or executed by that activation. Final Binding,
 context-window setup and the first model Program still follow.

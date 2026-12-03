@@ -22,9 +22,9 @@ extent order. They do not rescan Object aliases or revalidate that internal layo
 `MappedRange::sub` and `head` project constructed ranges directly, locating
 boundary extents by virtual address without walking prefixes or summing coverage.
 
-`PoolSource` adapts admission/release to that same pool and ObjectMemory table;
-it has no execution or polling callback. Initializing a fresh logical Version
-requires a provider proof that the physical pool initialization already fenced.
+Inputs admits and releases directly through that same pool and ObjectMemory
+table. It initializes each fresh logical Version at reserve, after the owner
+has fenced the physical pool initialization.
 Model adapters use the same whole-batch Commit port; no
 architecture-specific state publisher lives in Memory. Native stores these pins in its charged Inputs arena and publishes its original
 canonical batch only after the matching Step drains.

@@ -12,7 +12,8 @@ use crate::{
         page_tables::Mapping,
     },
     image::{modules::Registry, Header, NativeBinding, NativeDirectory},
-    memory::PoolSource,
+    memory::{KvPool, ObjectMemory},
+    platform::objects,
     Error, Result,
 };
 use core::{alloc::Layout, cell::UnsafeCell};
@@ -242,13 +243,15 @@ pub trait Model<'a> {
     }
     /// # Safety
     /// `words` is the exact exclusive coherent alias of the fenced `range`;
-    /// retain it and the original reservation source through every reader.
+    /// retain it and the initialized pool through every reader. Memory stays
+    /// at its original address; only the serialized owner accesses it.
     /// A model without host inputs (Flash) refuses.
     unsafe fn initialize_inputs(
         &self,
         _range: MappedRange<'a>,
         _words: &'a mut [u64],
-        _source: &'a mut PoolSource,
+        _pool: *mut KvPool<{ objects::RANGES }>,
+        _memory: *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>,
     ) -> Result<()> {
         Err(Error::Invalid)
     }

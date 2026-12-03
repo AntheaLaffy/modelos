@@ -61,13 +61,6 @@ impl<'a> NativeBinding<'a> {
             address: part.mapping.virtual_address() + (source.offset - part.source.offset),
         })
     }
-    pub fn mapped_named(
-        &self,
-        name: &[u8],
-    ) -> Result<crate::memory::state::transfer::MappedRange<'a>> {
-        let tensor = self.directory.tensor_named(name)?;
-        self.mapped(tensor)
-    }
     pub fn mapped(&self, tensor: Tensor<'a>) -> Result<crate::memory::state::transfer::MappedRange<'a>> {
         let part = self.part(tensor)?;
         Ok(crate::memory::state::transfer::MappedRange::over(
@@ -225,9 +218,8 @@ mod tests {
         assert_eq!(binding.tensor_named(b"weights").unwrap().address, BASE);
         assert_eq!(binding.tensor_named(b"rope").unwrap().address, BASE + (1 << 20));
         assert!(binding.tensor_named(b"absent").is_err());
-        let range = binding.mapped_named(b"rope").unwrap();
+        let range = binding.mapped(binding.directory().tensor_named(b"rope").unwrap()).unwrap();
         assert_eq!((range.address(), range.bytes()), (BASE + (1 << 20), 512));
-        assert!(binding.mapped_named(b"absent").is_err());
 
         // A tensor whose extent no part holds is not bound.
         let only_weights = [MappedPart {
@@ -238,6 +230,6 @@ mod tests {
         let partial = NativeBinding::new(directory, &only_weights);
         assert!(partial.tensor_named(b"weights").is_ok());
         assert!(partial.tensor_named(b"rope").is_err());
-        assert!(partial.mapped_named(b"rope").is_err());
+        assert!(partial.mapped(partial.directory().tensor_named(b"rope").unwrap()).is_err());
     }
 }

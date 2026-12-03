@@ -279,7 +279,6 @@ impl<'c> Resources<'c> {
             *channel = Some(self.take_channel()?);
             // No Request survives park. End the old broker/pool and every
             // current Program reference BEFORE retiring their physical VRAM.
-            self.source.write(None);
             if self.kv_tier != Tier::Ram {
                 self.pool.write(None);
             }

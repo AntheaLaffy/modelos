@@ -17,7 +17,8 @@ use modelos_core::{
         page_tables::Mapping,
     },
     image::{modules::Registry, Header, MappedPart, NativeBinding, NativeDirectory, Program, TensorBinding},
-    memory::PoolSource,
+    memory::{KvPool, ObjectMemory},
+    platform::objects,
     model::{
         graph::ShapeClassId,
         HistoryWrites, StateContract,
@@ -903,14 +904,15 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         &self,
         range: MappedRange<'a>,
         words: &'a mut [u64],
-        source: &'a mut PoolSource,
+        pool: *mut KvPool<{ objects::RANGES }>,
+        memory: *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>,
     ) -> Result<()> {
         *self.inputs.get() = Some(qwen::Inputs::after_mapping(
             range,
             words,
             self.facts.sequence,
             self.facts.batch as usize,
-            source,
+            pool, memory,
         )?);
         Ok(())
     }

@@ -608,15 +608,13 @@ fn actual_image_projection(
     retained.push(&prompt_map);
     // Actual ObjectMemory allocation/pins and PTE mapping, but physical pool
     // initialization, its CPU alias and device/MMU visibility are EMULATED.
-    let mut kv_source =
-        unsafe { memory::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) };
     let inputs = if bridge {
         unsafe {
             modelos_core::model::activation::Model::initialize_inputs(
                 os_model,
                 MappedRange::new(&prompt_map, 0, prompt_bytes as u64),
                 &mut prompt_cells,
-                &mut kv_source,
+                &mut kv_pool, &mut owner.memory,
             )
         }
         .unwrap();
@@ -629,7 +627,7 @@ fn actual_image_projection(
                     &mut prompt_cells,
                     facts.sequence,
                     facts.batch as usize,
-                    &mut kv_source,
+                    &mut kv_pool, &mut owner.memory,
                 )
             }
             .unwrap(),
@@ -896,7 +894,6 @@ fn actual_image_projection(
         root[..setup.len()] == setup && root[setup.len()..] == windows[..8]
     }), "the retained compute must program the Activation's local and shared windows");
     if !automatic {
-        drop(kv_source);
         owner.unmap(kv_map);
         kv_pool.retire(&mut owner.memory).ok().unwrap();
         owner.retire(metadata_map);

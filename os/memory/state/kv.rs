@@ -648,48 +648,6 @@ impl KvReservation {
     }
 }
 
-/// Borrow bridge to one EXISTING ObjectMemory and one exclusive pool broker.
-/// No reference to the global Memory is held between these short methods.
-pub struct PoolSource {
-    memory: *mut ObjectMemory<{ crate::platform::objects::OBJECTS }, { crate::platform::objects::RANGES }>,
-    pool: *mut KvPool<{ crate::platform::objects::RANGES }>,
-}
-impl PoolSource {
-    /// # Safety
-    /// memory and pool are the original stable owner storage and remain live
-    /// through this source and every accepted user. Only that owner invokes
-    /// these methods; exclude
-    /// reentrant/concurrent table access during each method. The pool's actual
-    /// initialization/MMU/visibility fences completed. A fresh private context
-    /// has zero consumed rows; old tail bytes are never read as committed KV.
-    pub unsafe fn after_pool_init(
-        memory: *mut ObjectMemory<{ crate::platform::objects::OBJECTS }, { crate::platform::objects::RANGES }>,
-        pool: *mut KvPool<{ crate::platform::objects::RANGES }>,
-    ) -> Self {
-        Self { memory, pool }
-    }
-    pub fn object(&self) -> ObjectId {
-        unsafe { &*self.pool }.object()
-    }
-    pub fn reserve(
-        &mut self,
-        handle: Handle,
-        demand: KvDemand,
-    ) -> Result<KvReservation> {
-        let reservation = unsafe { &mut *self.pool }.reserve(unsafe { &mut *self.memory }, handle, demand)?;
-        // Fresh, exclusive Version only: no device Op or external callback can
-        // intervene. The provider retains the actual initialized-pool proof.
-        unsafe { reservation.initialize_after_fence() };
-        Ok(reservation)
-    }
-    pub fn release(
-        &mut self,
-        reservation: KvReservation,
-    ) -> core::result::Result<(), (Error, KvReservation)> {
-        unsafe { &mut *self.pool }.release(unsafe { &mut *self.memory }, reservation)
-    }
-}
-
 #[cfg(test)]
 mod extent_tests {
     use super::*;

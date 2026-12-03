@@ -114,9 +114,8 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize).unwrap();
     let input_map = owner.map_in(Tier::Ram, 0xc000000000, input_layout.bytes as u64);
     let mut input_cpu = vec![0u64; input_layout.bytes.div_ceil(8)];
-    let mut source = unsafe { memory::PoolSource::after_pool_init(&mut owner.memory, &mut pool) };
     let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&input_map), &mut input_cpu,
-        model.schema().facts().sequence, model.schema().facts().batch as usize, &mut source) }.unwrap();
+        model.schema().facts().sequence, model.schema().facts().batch as usize, &mut pool, &mut owner.memory) }.unwrap();
     let work = Work { handle: modelos_core::Handle { slot: 0 }, request: 1, position: 2, count: 1, token: 100 };
     inputs.reserve(Work { position: 0, count: 2, ..work }, &[1, 2], 16).unwrap();
     let sibling = Work { handle: modelos_core::Handle { slot: 1 }, request: 2, ..work };
@@ -498,9 +497,8 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
     let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize).unwrap();
     let input_map = owner.map_in(Tier::Ram, 0xc000000000, input_layout.bytes as u64);
     let mut input_cpu = vec![0u64; input_layout.bytes.div_ceil(8)];
-    let mut source = unsafe { memory::PoolSource::after_pool_init(&mut owner.memory, &mut pool) };
     let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&input_map), &mut input_cpu,
-        model.schema().facts().sequence, model.schema().facts().batch as usize, &mut source) }.unwrap();
+        model.schema().facts().sequence, model.schema().facts().batch as usize, &mut pool, &mut owner.memory) }.unwrap();
     let work = Work { handle: modelos_core::Handle { slot: 0 }, request: 1, position: 2, count: 1, token: 100 };
     let words = (1..=prompt).collect::<Vec<_>>();
     inputs.reserve(Work { position: 0, count: prompt, ..work }, &words, 64).unwrap();

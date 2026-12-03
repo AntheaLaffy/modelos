@@ -8,8 +8,8 @@ Partial or unknown resources remain owned on failure; no Drop frees or resets.
 
 The native causal input port admits family 0. Its Image supplies dimensions,
 row/batch/context limits and KV geometry. No Request is reserved at activation.
-Only after the complete initialization fence may PoolSource, owned Inputs,
-NativeInputs and coherent Readback (-1 initially) pass to the Binding factory.
+Only after the complete initialization fence may owned Inputs borrow the pool
+and Memory, and NativeInputs and coherent Readback (-1 initially) pass to the Binding factory.
 Metadata sizing and serialization share one ABI layout implementation. The room
 query and allocation use one packed metadata layout with the actual channel
 depth and KV tail references. Construction carries those exact offsets and copy

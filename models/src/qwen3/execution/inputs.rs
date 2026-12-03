@@ -12,9 +12,11 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     memory::state::{
         commit_batch,
-        kv::{KvReservation, PoolSource},
+        kv::{KvPool, KvReservation},
         Commit, KvDemand, Version,
     },
+    memory::ObjectMemory,
+    platform::objects,
     Error, Result, Work,
 };
 use qwen3::native::metadata::KvAssignment;
@@ -76,7 +78,9 @@ pub struct Inputs<'a> {
     _range: MappedRange<'a>,
     cpu: *mut u8,
     layout: InputsLayout,
-    source: &'a mut PoolSource,
+    // Reborrow original owner storage only during serialized pool operations.
+    pool: *mut KvPool<{ objects::RANGES }>,
+    memory: *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>,
     assigned: usize,
     _exclusive: core::marker::PhantomData<&'a mut [u64]>,
 }
@@ -85,14 +89,18 @@ impl<'a> Inputs<'a> {
     /// backing is the EXACT exclusive coherent CPU alias of range after its
     /// MMU fence, retained through Instance/Request/accepted-Step retirement.
     /// It is initially private untyped storage, with no live old reservations.
-    /// source is the same initialized actual KV pool; no other arena writer or
-    /// move may race its readers, including a reset.
+    /// pool is the original stable KV pool after initialization/MMU/visibility
+    /// fences. Both pool and memory stay live at those addresses through all
+    /// Instance/Request/accepted-Step readers.
+    /// Only the serialized owner accesses them; no concurrent/reentrant table
+    /// access, arena writer, move or reset may race these readers.
     pub unsafe fn after_mapping(
         range: MappedRange<'a>,
         backing: &'a mut [u64],
         sequence: u32,
         count: usize,
-        source: &'a mut PoolSource,
+        pool: *mut KvPool<{ objects::RANGES }>,
+        memory: *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>,
     ) -> Result<Self> {
         let layout = InputsLayout::new(sequence, count)?;
 
@@ -107,7 +115,7 @@ impl<'a> Inputs<'a> {
             _range: range,
             cpu,
             layout,
-            source,
+            pool, memory,
             assigned: 0,
             _exclusive: core::marker::PhantomData,
         })
@@ -150,7 +158,9 @@ impl<'a> Inputs<'a> {
         let i = w.handle.slot as usize;
 
         let demand = KvDemand::new(w.request, w.count, budget)?;
-        let reservation = self.source.reserve(w.handle, demand)?;
+        let reservation = unsafe { &mut *self.pool }.reserve(unsafe { &mut *self.memory }, w.handle, demand)?;
+        // The pool initialization fenced before this exclusive fresh Version.
+        unsafe { reservation.initialize_after_fence() };
         let ids = unsafe {
             slice::from_raw_parts_mut(
                 self.cpu
@@ -221,7 +231,7 @@ impl<'a> Inputs<'a> {
             .reservation
             .take()
             .unwrap();
-        match self.source.release(r) {
+        match unsafe { &mut *self.pool }.release(unsafe { &mut *self.memory }, r) {
             Ok(()) => {
                 *self.slot_mut(w.handle.slot as usize) = InputSlot::EMPTY;
                 Ok(())
