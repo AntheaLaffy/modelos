@@ -511,6 +511,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         let published = upload(&layout, written, &out);
         let bound = unsafe { written.bind(&layout, &out, dest) };
         let (plan, tables) = bound.prompt.as_ref().unwrap();
+        assert_eq!(tables.indptr.address(), bound.inputs.tables.query_indptr.address());
         let tokens = work.iter().map(|w| w.count).sum::<u32>();
         assert_eq!(written.physical_rows, 2048);
         assert_eq!(
@@ -550,7 +551,6 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
             let at = (tables.has_initial.address() - dest.address()) as usize + i;
             assert_eq!(published[at], u8::from(w.position != 0));
             assert_eq!(word(tables.indptr, i), row);
-            assert_eq!(word(bound.inputs.tables.query_indptr, i), row);
             assert_eq!(wide(tables.chunk_offsets, i), chunks as u64);
             for j in 0..w.count.div_ceil(64) {
                 assert_eq!(word(tables.chunk_indices, chunks * 2), i as u32);
@@ -834,6 +834,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
         }
     }
     let verify = bound.inputs.verification.unwrap();
+    assert_eq!(verify.cu_seqlens.address(), bound.inputs.tables.query_indptr.address());
     assert_eq!((bound.inputs.requests[0].slot, bound.inputs.requests[1].slot), (3, 1));
     assert_eq!(
         (bound.inputs.requests[0].previous, bound.inputs.requests[1].previous),
@@ -848,12 +849,6 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     assert_eq!(
         (read32(verify.accepted, 0), read32(verify.accepted, 1)),
         (2, 1)
-    );
-    assert_eq!(
-        (0..3)
-            .map(|i| read32(bound.inputs.tables.query_indptr, i))
-            .collect::<Vec<_>>(),
-        [0, 3, 5]
     );
     assert_eq!(
         (0..3)

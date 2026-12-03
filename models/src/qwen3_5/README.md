@@ -336,9 +336,10 @@ CUBIN relocation before publication. The valid header is written last, with
 read-after-write byte differences recorded as numbers. No second Image or
 program-bank output is created.
 
-`prompt_tables::Plan` stages cumulative token offsets, exclusive state-row
-indices, initial-state flags, per-sequence chunk pairs and 64-bit chunk offsets
-from retained Requests. It validates all output capacities before writing.
+Prompt and verification GDN operands share attention's `QueryIndptr` token
+prefix sums. `prompt_tables::Plan` stages exclusive state-row indices,
+initial-state flags, per-sequence chunk pairs and 64-bit chunk offsets from
+retained Requests.
 These bytes grant no row lease, state visibility or Version publication.
 
 `workspace::Layout::for_shape` separates physical matrix rows (128/2,048),

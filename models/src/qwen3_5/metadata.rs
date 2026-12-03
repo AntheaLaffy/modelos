@@ -28,7 +28,6 @@ enum Field {
     Chunk,
     Total,
     HasInitial,
-    GdnIndptr,
     ChunkIndices,
     ChunkOffsets,
     SpecIndices,
@@ -114,7 +113,6 @@ impl Layout {
             (Field::Chunk, 1, 4),
             (Field::Total, 1, 4),
             (Field::HasInitial, f.batch as u64, 1),
-            (Field::GdnIndptr, f.batch as u64 + 1, 4),
             (Field::ChunkIndices, chunks as u64 * 2, 4),
             (Field::ChunkOffsets, f.batch as u64 + 1, 8),
             (
@@ -299,8 +297,6 @@ impl Round<'_> {
         let mut row = 0;
         for (i, (w, a)) in b.work.iter().zip(b.assignments).enumerate() {
             if let Some(v) = &verification {
-                put(out, span(Field::GdnIndptr), i, row as u32);
-                put(out, span(Field::GdnIndptr), i + 1, row as u32 + w.count);
                 put(out, span(Field::Accepted), i, v.previous[i].unwrap_or(1));
                 for column in 0..l.state.mtp_columns() {
                     put(
@@ -365,10 +361,6 @@ impl Round<'_> {
                     has_initial: slice::from_raw_parts_mut(
                         ptr.add(span(Field::HasInitial).offset as usize),
                         live,
-                    ),
-                    indptr: slice::from_raw_parts_mut(
-                        ptr.add(span(Field::GdnIndptr).offset as usize).cast(),
-                        live + 1,
                     ),
                     chunk_indices: slice::from_raw_parts_mut(
                         ptr.add(span(Field::ChunkIndices).offset as usize).cast(),
@@ -449,7 +441,7 @@ impl Written {
             verification: if self.verification {
                 Some(forward::Verification {
                     state_indices: view(Field::SpecIndices),
-                    cu_seqlens: view(Field::GdnIndptr),
+                    cu_seqlens: view(Field::QueryIndptr),
                     accepted: view(Field::Accepted),
                 })
             } else {
@@ -478,7 +470,7 @@ impl Written {
         let prompt = self.prompt.map(|plan| (plan, prompt::Tables {
             indices: view(Field::Gdn),
             has_initial: view(Field::HasInitial),
-            indptr: view(Field::GdnIndptr),
+            indptr: view(Field::QueryIndptr),
             chunk_indices: view(Field::ChunkIndices),
             chunk_offsets: view(Field::ChunkOffsets),
         }));

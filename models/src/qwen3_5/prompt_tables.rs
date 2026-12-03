@@ -11,7 +11,6 @@ pub struct Request {
 pub struct Tables<'a> {
     pub indices: &'a mut [i32],
     pub has_initial: &'a mut [u8],
-    pub indptr: &'a mut [i32],
     pub chunk_indices: &'a mut [i32],
     pub chunk_offsets: &'a mut [i64],
 }
@@ -58,9 +57,8 @@ impl Plan {
     /// CPU tables stay unpublished until their owner's metadata copy and consuming Step fence.
     pub fn write(&self, t: Tables<'_>) {
         let b = self.shape.sequences as usize;
-        t.indptr[0] = 0;
         t.chunk_offsets[0] = 0;
-        let (mut tokens, mut chunk) = (0usize, 0usize);
+        let mut chunk = 0usize;
         for (i, r) in self.requests[..b].iter().enumerate() {
             t.indices[i] = r.slot as i32;
             t.has_initial[i] = u8::from(r.has_initial);
@@ -69,8 +67,6 @@ impl Plan {
                 t.chunk_indices[chunk * 2 + 1] = j as i32;
                 chunk += 1;
             }
-            tokens += r.tokens as usize;
-            t.indptr[i + 1] = tokens as i32;
             t.chunk_offsets[i + 1] = chunk as i64;
         }
     }
@@ -101,18 +97,16 @@ mod tests {
     fn tables_hold_slots_prefix_sums_and_per_chunk_pairs() {
         let plan = Plan::new(&requests(), 64);
         let (mut indices, mut has_initial) = ([0i32; 3], [0u8; 3]);
-        let (mut indptr, mut chunk_indices) = ([0i32; 4], [0i32; 8]);
+        let mut chunk_indices = [0i32; 8];
         let mut chunk_offsets = [0i64; 4];
         plan.write(Tables {
             indices: &mut indices,
             has_initial: &mut has_initial,
-            indptr: &mut indptr,
             chunk_indices: &mut chunk_indices,
             chunk_offsets: &mut chunk_offsets,
         });
         assert_eq!(indices, [5, 2, 9]);
         assert_eq!(has_initial, [1, 0, 1]);
-        assert_eq!(indptr, [0, 70, 134, 135]);
         assert_eq!(chunk_indices, [0, 0, 0, 1, 1, 0, 2, 0]);
         assert_eq!(chunk_offsets, [0, 2, 3, 4]);
     }

@@ -106,18 +106,16 @@ fn ragged_chunk_tables_follow_each_live_sequence() {
         (shape.tokens, shape.sequences, shape.chunks, shape.maximum),
         (193, 3, 5, 127)
     );
-    let (mut indices, mut initial, mut indptr, mut chunks, mut offsets) =
-        ([0; 3], [0; 3], [0; 4], [0; 10], [0; 4]);
+    let (mut indices, mut initial, mut chunks, mut offsets) =
+        ([0; 3], [0; 3], [0; 10], [0; 4]);
     plan.write(Tables {
         indices: &mut indices,
         has_initial: &mut initial,
-        indptr: &mut indptr,
         chunk_indices: &mut chunks,
         chunk_offsets: &mut offsets,
     });
     assert_eq!(indices, [2, 15, 3]);
     assert_eq!(initial, [1, 0, 1]);
-    assert_eq!(indptr, [0, 65, 66, 193]);
     assert_eq!(offsets, [0, 2, 3, 5]);
     assert_eq!(chunks, [0, 0, 0, 1, 1, 0, 2, 0, 2, 1]);
     assert_eq!(
@@ -290,17 +288,15 @@ fn exercise(record: bool, whole: bool) {
             .collect();
         let plan = Plan::new(&req, 64);
         let shape = plan.shape();
-        let (mut ids, mut initial, mut indptr, mut chunk_indices, mut offsets) = (
+        let (mut ids, mut initial, mut chunk_indices, mut offsets) = (
             vec![0; requests as usize],
             vec![0; requests as usize],
-            vec![0; requests as usize + 1],
             vec![0; shape.chunks as usize * 2],
             vec![0; requests as usize + 1],
         );
         plan.write(Tables {
             indices: &mut ids,
             has_initial: &mut initial,
-            indptr: &mut indptr,
             chunk_indices: &mut chunk_indices,
             chunk_offsets: &mut offsets,
         });
@@ -324,7 +320,7 @@ fn exercise(record: bool, whole: bool) {
         let tables = prompt::Tables {
             indices: at(0, requests as u64 * 4),
             has_initial: at(64, requests as u64),
-            indptr: at(128, (requests as u64 + 1) * 4),
+            indptr: at(131072, 256),
             chunk_indices: at(256, shape.chunks as u64 * 8),
             chunk_offsets: at(1024, (requests as u64 + 1) * 8),
         };
