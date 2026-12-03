@@ -150,6 +150,11 @@ fn the_models_counter_inputs_cross_the_abi_boundary() {
         "unbinding clears the previous model's counter inputs");
 }
 
+fn sizing(policy: &Policy, queue: &abi::Queue, request: &abi::Request, budget: u64) -> abi::Plan {
+    let mut context = abi::Context { queue: *queue, request: *request, budget, ..Default::default() };
+    if policy.plan(&mut context) { context.plan } else { Default::default() }
+}
+
 #[test]
 fn the_plan_hook_publishes_the_loaded_policys_sizing() {
     let policy = Policy::new(sample()).expect("a built object loads");
@@ -157,12 +162,12 @@ fn the_plan_hook_publishes_the_loaded_policys_sizing() {
     let request = abi::Request { request: 1, instance: 1, deadline: 0, work: 4 };
     let default = Policy::new(DEFAULT).expect("the default object loads");
     assert!(default.object.serves(abi::HOOK_PLAN));
-    assert_eq!(default.plan(&queue, &request, 16), abi::Plan { rows: 2, chunk: 4, tokens: 0 });
-    assert_eq!(policy.plan(&queue, &request, 16), abi::Plan { rows: 1, chunk: 4, tokens: 0 });
-    assert_eq!(default.plan(&queue, &request, 2), abi::Plan { rows: 2, chunk: 2, tokens: 0 });
-    assert_eq!(policy.plan(&queue, &request, 2), abi::Plan { rows: 1, chunk: 2, tokens: 0 });
+    assert_eq!(sizing(&default, &queue, &request, 16), abi::Plan { rows: 2, chunk: 4, tokens: 0 });
+    assert_eq!(sizing(&policy, &queue, &request, 16), abi::Plan { rows: 1, chunk: 4, tokens: 0 });
+    assert_eq!(sizing(&default, &queue, &request, 2), abi::Plan { rows: 2, chunk: 2, tokens: 0 });
+    assert_eq!(sizing(&policy, &queue, &request, 2), abi::Plan { rows: 1, chunk: 2, tokens: 0 });
     for policy in [&default, &policy] {
-        assert_eq!(policy.plan(&abi::Queue::default(), &request, 16), abi::Plan::default());
+        assert_eq!(sizing(&policy, &abi::Queue::default(), &request, 16), abi::Plan::default());
     }
 }
 
@@ -173,41 +178,41 @@ fn an_absent_refused_or_empty_plan_has_no_builtin_replacement() {
         abi::INVALID
     }
     extern "C" fn empty(_: *mut abi::Context) -> i32 { abi::OK }
-    let mut policy = Policy::new(DEFAULT).unwrap();
+    let mut policy = Policy::new(sample()).unwrap();
     let queue = abi::Queue { waiting: 3, rows: 12, capacity: 8 };
     let request = abi::Request { work: 4, ..Default::default() };
+    let mut ready = [0, 1].map(|slot| abi::ReadyRequest { key: abi::Handle { slot }, ready_tokens: 1, ..Default::default() });
+    let order = abi::RowPolicy { cursor: 0, policy: 0, last_phase: 2, mixed: true, max_batch: 2,
+        budget: abi::StepBudget { prefill_tokens: 2, prefill_batch: 2, decode_batch: 2 } };
+    let info = |key| (crate::Work { handle: key, request: 0, position: 0, count: 1, token: 0 }, 0);
+    let mut work = ready.map(|r| info(r.key).0);
+    assert_eq!(policy.order(&mut ready, &mut work, order, info).unwrap().unwrap().first, 1);
+    assert_eq!(ready.map(|r| r.key.slot), [1, 0]);
     policy.object.hooks &= !abi::HOOK_PLAN;
-    assert_eq!(policy.plan(&queue, &request, 16), abi::Plan::default());
+    assert_eq!(sizing(&policy, &queue, &request, 16), abi::Plan::default());
+    assert!(policy.order(&mut ready, &mut work, order, info).unwrap().is_none());
     policy.object.hooks |= abi::HOOK_PLAN;
     policy.object.entry = refused;
-    assert_eq!(policy.plan(&queue, &request, 16), abi::Plan::default());
+    assert_eq!(sizing(&policy, &queue, &request, 16), abi::Plan::default());
+    assert!(policy.order(&mut ready, &mut work, order, info).unwrap().is_none());
     policy.object.entry = empty;
-    assert_eq!(policy.plan(&queue, &request, 16), abi::Plan::default());
+    assert_eq!(sizing(&policy, &queue, &request, 16), abi::Plan::default());
+    assert!(policy.order(&mut ready, &mut work, order, info).unwrap().is_none());
 }
 
 #[test]
 fn the_default_plan_fills_only_what_fits_and_keeps_one_request_progressing() {
     let policy = Policy::new(DEFAULT).unwrap();
     let request = abi::Request::default();
-    for (waiting, rows, capacity, take, chunk) in [
-        (4, 12, 6, 2, 6), (2, 4, 16, 2, 4), (0, 0, 16, 0, 0),
-        (1, 9, 8, 1, 9), (3, 3, 0, 1, 1), (3, 0, 8, 0, 0), (3, 5, 4, 2, 4),
+    for (waiting, rows, capacity, work, budget, take, chunk) in [
+        (4, 12, 6, 0, 512, 2, 6), (2, 4, 16, 0, 512, 2, 4), (0, 0, 16, 0, 512, 0, 0),
+        (1, 9, 8, 0, 512, 1, 9), (3, 3, 0, 0, 512, 1, 1), (3, 0, 8, 0, 512, 0, 0), (3, 5, 4, 0, 512, 2, 4),
+        (4, 8, 8, 8, 2, 2, 2), (4, 8, 8, 8, 512, 4, 8), (4, 8, 8, 100, 16, 4, 16),
+        (4, 8, 8, 100, 8, 4, 8), (4, 8, 8, 100, 64, 4, 64), (4, 8, 8, 100, 512, 4, 100),
+        (4, 8, 8, 100, 0, 1, 1), (4, 8, 8, 1000, 32, 4, 32),
     ] {
-        assert_eq!(policy.plan(&abi::Queue { waiting, rows, capacity }, &request, 512),
+        assert_eq!(sizing(&policy, &abi::Queue { waiting, rows, capacity }, &abi::Request { work, ..request }, budget),
             abi::Plan { rows: take, chunk, tokens: 0 });
-    }
-}
-
-#[test]
-fn the_default_plan_bounds_work_by_the_request_and_budget() {
-    let policy = Policy::new(DEFAULT).unwrap();
-    let queue = abi::Queue { waiting: 4, rows: 8, capacity: 8 };
-    for (work, budget, rows, chunk) in [
-        (8, 2, 2, 2), (8, 512, 4, 8), (100, 16, 4, 16), (100, 8, 4, 8),
-        (100, 64, 4, 64), (100, 512, 4, 100), (100, 0, 1, 1), (1000, 32, 4, 32),
-    ] {
-        assert_eq!(policy.plan(&queue, &abi::Request { work, ..Default::default() }, budget),
-            abi::Plan { rows, chunk, tokens: 0 });
     }
 }
 

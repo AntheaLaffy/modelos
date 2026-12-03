@@ -341,31 +341,44 @@ impl Policy {
         }
         Ok(())
     }
-    /// The `plan` hook: how much of the queue one Step takes, and how far a
-    /// newly admitted Request may run.
-    ///
-    /// Queue, request and budget are inputs; only the loaded object sizes
-    /// the plan. An absent or refused hook publishes no plan.
-    pub(crate) fn plan(
-        &self,
-        queue: &crate::engine::policy::Queue,
-        request: &crate::engine::policy::Request,
-        budget: u64,
-    ) -> crate::engine::policy::Plan {
-        if !self.object.serves(abi::HOOK_PLAN) {
-            return abi::Plan::default();
+    /// One plan hook publishes admission sizing or the ready batch table.
+    pub(crate) fn plan(&self, context: &mut abi::Context) -> bool {
+        context.hooks = abi::HOOK_PLAN;
+        self.object.serves(abi::HOOK_PLAN) && (self.object.entry)(context) == abi::OK
+    }
+    /// Publish the candidate order through the same plan hook as admission.
+    pub(crate) fn order(
+        &self, ready: &mut [super::batch::ReadyRequest], work: &mut [crate::Work],
+        order: super::batch::RowPolicy, info: impl Fn(crate::Handle) -> (crate::Work, u64),
+    ) -> crate::Result<Option<abi::Batch>> {
+        for (r, w) in ready.iter_mut().zip(work.iter_mut()) {
+            let (candidate, deadline) = info(r.key);
+            *w = candidate;
+            r.deadline = deadline;
+            r.phase = u32::from(candidate.position >= candidate.count);
         }
-        let mut context = abi::Context {
-            hooks: abi::HOOK_PLAN,
-            queue: *queue,
-            request: *request,
-            budget,
-            ..abi::Context::default()
+        let mut batch = abi::Batch {
+            ready: ready.as_mut_ptr(), len: 0,
+            order,
+            first: 0,
         };
-        if (self.object.entry)(&mut context) != abi::OK {
-            return abi::Plan::default();
+        let mut context = abi::Context { hooks: abi::HOOK_PLAN, batch: &mut batch,
+            queue: abi::Queue { waiting: ready.len() as u32, rows: ready.iter().map(|r| u64::from(r.ready_tokens)).sum(), capacity: order.max_batch as u64 },
+            ..Default::default() };
+        if !self.plan(&mut context) || batch.len == 0 {
+            return Ok(None);
         }
-        context.plan
+        // The loaded object's output crosses the boundary once, before any indexing.
+        let count = batch.len as usize;
+        if count > ready.len()
+            || !ready[..count].iter().enumerate().all(|(i, r)| r.ready_tokens != 0
+                && work.iter().any(|w| w.handle == r.key && r.phase == u32::from(w.position >= w.count)
+                    && r.ready_tokens <= w.count.saturating_sub(w.position).max(1))
+                && !ready[..i].iter().any(|prior| prior.key == r.key))
+            || !ready[..count].iter().any(|r| r.key.slot == batch.first) {
+            return Err(crate::Error::Invalid);
+        }
+        Ok(Some(batch))
     }
     /// The route hook: the tier costs the mechanism measured, and the
     /// variant this object picks for them.

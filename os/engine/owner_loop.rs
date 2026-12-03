@@ -330,7 +330,10 @@ pub fn admit(
         deadline: now,
         work: budget as u64,
     };
-    let plan = instance.loaded.plan(queue, &shaped, u64::from(budget));
+    let mut context = crate::engine::policy::abi::Context {
+        queue: *queue, request: shaped, budget: u64::from(budget), ..Default::default()
+    };
+    let plan = if instance.loaded.plan(&mut context) { context.plan } else { Default::default() };
     let output = admitted_output(&plan, budget);
     instance.admit(
         Admission {

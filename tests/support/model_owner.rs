@@ -29,8 +29,7 @@ pub(crate) fn ready_batch(
                     work.count.saturating_sub(work.position).min(quantum)
                 } else {
                     1
-                },
-            }
+                }, ..Default::default() }
         })
         .collect()
 }
@@ -137,8 +136,8 @@ fn drive_observe<'a>(
         .collect();
     let candidates = scheduled.clone();
     let row_policy = modelos_core::engine::policy::batch::RowPolicy {
-        cursor: scheduled[0].handle.slot as usize, slots: image.bounds().max_batch,
-        policy: modelos_core::engine::objects::Policy::RoundRobin, last_phase: None,
+        cursor: scheduled[0].handle.slot as usize,
+        policy: modelos_core::engine::objects::Policy::RoundRobin as u32, last_phase: 2,
         mixed: gpu.model().unwrap().mixed(), max_batch: image.bounds().max_batch,
         budget: modelos_core::engine::objects::StepBudget {
             prefill_tokens: quantum, prefill_batch: image.bounds().max_batch, decode_batch: image.bounds().max_batch,
@@ -148,20 +147,12 @@ fn drive_observe<'a>(
     // Every rejected attempt retains the same consumed prefix until drain.
     for pass in 1..if sampled { 3 } else { 2 } {
         let mut ready = ready_batch(&scheduled, quantum);
-        assert_eq!(
-            gpu.submit_batch(
-                1,
-                row_policy,
-                &mut scheduled,
-                &mut ready,
-                |h| (*candidates.iter().find(|w| w.handle == h).unwrap(), 0),
-                &mut modelos_core::engine::policy::loaded::Policy::new(
-                    modelos_core::engine::policy::loaded::DEFAULT,
-                ).unwrap(),
-                &modelos_core::engine::policy::loaded::Inputs::default(),
-            ).map(|plan| plan.map(|(_, count, _)| count)),
-            Ok(Some(scheduled.len()))
-        );
+        let mut policy = modelos_core::engine::policy::loaded::Policy::new(modelos_core::engine::policy::loaded::DEFAULT).unwrap();
+        let inputs = modelos_core::engine::policy::loaded::Inputs::default();
+        gpu.prepare_step(row_policy, &mut scheduled, &mut ready,
+            |h| (*candidates.iter().find(|w| w.handle == h).unwrap(), 0), &mut policy, &inputs, false).unwrap();
+        assert_eq!(gpu.submit_batch(&mut scheduled, &mut policy, &inputs)
+            .map(|plan| plan.map(|(_, count, _)| count)), Ok(Some(scheduled.len())));
         if pass == 1 {
             // A transport can retire an unrelated finished Request while the
             // next batch is running. The retained Step keeps its own Request pins borrowed.
@@ -966,12 +957,12 @@ pub fn drive_prefill_replays<'a>(
         let before = gpu.model().unwrap().version(work).unwrap();
         let mut output = [u32::MAX];
         let mut ready = ready_batch(&[work], count);
-        assert_eq!(
-            gpu.submit_batch(
-                1,
+        let mut policy = modelos_core::engine::policy::loaded::Policy::new(modelos_core::engine::policy::loaded::DEFAULT).unwrap();
+        let inputs = modelos_core::engine::policy::loaded::Inputs::default();
+        gpu.prepare_step(
                 modelos_core::engine::policy::batch::RowPolicy {
-                    cursor: 0, slots: image.bounds().max_batch,
-                    policy: modelos_core::engine::objects::Policy::RoundRobin, last_phase: None,
+                    cursor: 0,
+                    policy: modelos_core::engine::objects::Policy::RoundRobin as u32, last_phase: 2,
                     mixed: true, max_batch: image.bounds().max_batch,
                     budget: modelos_core::engine::objects::StepBudget {
                         prefill_tokens: count, prefill_batch: 1, decode_batch: 1,
@@ -980,13 +971,9 @@ pub fn drive_prefill_replays<'a>(
                 &mut [work],
                 &mut ready,
                 |_| (work, 0),
-                &mut modelos_core::engine::policy::loaded::Policy::new(
-                    modelos_core::engine::policy::loaded::DEFAULT,
-                ).unwrap(),
-                &modelos_core::engine::policy::loaded::Inputs::default(),
-            ),
-            Ok(Some((modelos_core::Phase::Prefill, 1, 0)))
-        );
+                &mut policy, &inputs, false).unwrap();
+        assert_eq!(gpu.submit_batch(&mut [work], &mut policy, &inputs),
+            Ok(Some((modelos_core::Phase::Prefill, 1, 0))));
         assert_eq!(ready[0].ready_tokens, count);
         assert_eq!(gpu.poll_batch(&mut output), Ok(false));
         assert_eq!(output, [u32::MAX]);

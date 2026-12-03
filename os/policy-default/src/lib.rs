@@ -76,6 +76,33 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     // the owner core runs one round at a time.
     let (context, state) = unsafe { (&mut *context, &mut *STATE.0.get()) };
     if context.hooks & HOOK_PLAN != 0 {
+        if let Some(batch) = unsafe { context.batch.as_mut() } {
+            let ready = unsafe { core::slice::from_raw_parts_mut(batch.ready, context.queue.waiting as usize) };
+            let order = &mut batch.order;
+            for r in ready.iter_mut().filter(|r| r.phase == 0) {
+                r.ready_tokens = r.ready_tokens.min(order.budget.prefill_tokens);
+            }
+            let rank = |slot: u32| ((slot as usize) < order.cursor, slot);
+            let first = ready.iter().filter(|r| r.ready_tokens != 0).min_by_key(|r| {
+                let priority = if order.mixed { r.phase != 0 }
+                    else { order.max_batch > 1 && order.last_phase == r.phase };
+                let deadline = if order.policy == 1 && !(order.mixed && r.phase == 0) { r.deadline } else { 0 };
+                (priority, deadline, rank(r.key.slot))
+            }).copied();
+            batch.len = 0;
+            if let Some(first) = first {
+                batch.first = first.key.slot;
+                let mixing = order.mixed && first.phase == 0;
+                // Causal native rows consume the decode prefix before prompt rows.
+                ready.sort_unstable_by_key(|r| {
+                    (r.ready_tokens == 0 || !mixing && r.phase != first.phase,
+                     mixing && r.phase == 0,
+                     (r.key.slot < first.key.slot, r.key.slot))
+                });
+                batch.len = ready.iter().take_while(|r| r.ready_tokens != 0 && (mixing || r.phase == first.phase)).count() as u32;
+                order.budget.decode_batch = order.budget.decode_batch.min(if mixing { order.max_batch.saturating_sub(1) } else { order.max_batch });
+            }
+        }
         let queue = context.queue;
         context.plan = if queue.waiting == 0 || queue.rows == 0 {
             Plan::default()

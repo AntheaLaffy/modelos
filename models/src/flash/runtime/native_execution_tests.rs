@@ -143,8 +143,7 @@ with patch.object(flash_image,'directory',configured):
             let works = [work(1), work(2)];
             let mut ready = works.map(|work| ReadyRequest {
                 key: work.handle,
-                ready_tokens: 16, proposals: (MAX_WINDOW - 1) as u32,
-            });
+                ready_tokens: 16, proposals: (MAX_WINDOW - 1) as u32, ..Default::default() });
             let mut demands = [PassDemand::default(); 4];
             let mut limits = [PassLimit::default(); 2];
             let (count, budget) = slot.program_facts(modelos_core::Phase::Prefill,

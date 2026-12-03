@@ -46,8 +46,8 @@ One admitted slot runs serially. Admission, cancellation, policy changes and
 retirement drop
 the unsubmitted lease; accepted work retains its slot through the actual fence.
 
-Mixed Steps place decode Requests before prompt Requests within one Image
-batch bound, reserving a prompt slot when prefill is selected. Decode uses
+The default policy places decode Requests before prompt Requests within one
+Image batch bound, reserving a prompt slot when prefill is selected. Decode uses
 one row per Request; prompt Requests share the remaining Image row budget.
 
 The boot is the same kind of pass, but it is not the engine's: its stages
@@ -141,10 +141,13 @@ Parking retains the runtime while its CPU worker acknowledges stop. A pending
 detach returns no channel; the Image owner records its retirement operation only
 after detach returns the original channel, without resetting the Instance.
 
-The default policy publishes admission plans through the same loaded-object
-HOOK_PLAN entry as attached policies. The owner supplies queue, request and
-work budget; it reads the published Plan without calculating a second plan.
-An absent or refused plan leaves admission at the request's output budget.
+The loaded object's HOOK_PLAN publishes admission sizing and the ready batch
+order. The owner supplies queue, request, phase, deadline and budget facts;
+the object orders the same ReadyRequest table, and Planner allocates physical
+pass capacity in that order. The default object retains phase rotation,
+deadline selection and the mixed decode prefix. Selection freezes Work counts
+with useful progress in one pass. An absent or refused batch publishes no Step;
+admission retains the request's output budget when no scalar Plan is published.
 
 Training uses `POST /modelos/control/training/<instance>` on a Ready Instance
 holding no Request or Step. It admits one Job over one packed parameter group

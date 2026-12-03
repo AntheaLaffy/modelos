@@ -50,13 +50,7 @@ pub struct ObjectId {
     pub slot: u32,
 }
 
-/// Request identity local to its owning Instance/pool.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(C)]
-pub struct Handle {
-    /// Owner-assigned Request table index.
-    pub slot: u32,
-}
+pub use modelos_policy_abi::Handle;
 
 pub mod table;
 

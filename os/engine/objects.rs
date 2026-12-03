@@ -362,14 +362,7 @@ struct Flight {
     /// its prompt checkpoints landed.
     answered: bool,
 }
-/// Owner-selected limits for the NEXT round; changing them cannot mutate a
-/// posted Step or its progress. Image bounds limit capacity, not serving policy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StepBudget {
-    pub prefill_tokens: u32,
-    pub prefill_batch: usize,
-    pub decode_batch: usize,
-}
+pub use modelos_policy_abi::StepBudget;
 const EMPTY_WORK: Work = Work {
     handle: Handle {
         slot: 0,
@@ -1512,7 +1505,7 @@ impl<'a> Instance<'a> {
                     tokens = tokens.min(limit);
                 }
             }
-            self.ready[i] = crate::engine::policy::batch::ReadyRequest { key: r.handle, ready_tokens: tokens, proposals: 0 };
+            self.ready[i] = crate::engine::policy::batch::ReadyRequest { key: r.handle, ready_tokens: tokens, proposals: 0, ..Default::default() };
             n += 1;
         }
         let active = n != 0;
@@ -1527,8 +1520,8 @@ impl<'a> Instance<'a> {
         }
         let order = crate::engine::policy::batch::RowPolicy {
             cursor: self.flight.map_or(self.cursor, |f| (f.first + 1) % self.request_slots),
-            slots: self.request_slots, policy: self.policy,
-            last_phase: self.flight.map(|f| f.phase).or(self.last_phase), mixed: self.engine.mixed,
+            policy: self.policy as u32,
+            last_phase: self.flight.map(|f| f.phase).or(self.last_phase).map_or(2, |p| p as u32), mixed: self.engine.mixed,
             max_batch: self.image.bounds.max_batch, budget: self.budget,
         };
         self.engine.prepare_step(order, &mut self.batch[..n], &mut self.ready[..n], info,
@@ -1540,24 +1533,14 @@ impl<'a> Instance<'a> {
         if self.kv_placement { return Ok(false) }
         if self.step_in_flight() { return Err(Error::State); }
         if self.engine.training_active() {
-            return self.engine.post_gpu(Phase::Decode, &[], &mut self.loaded, &self.policy_inputs)
-                .map(|()| true).map_err(|error| self.reset(b"ROLE_TRAINING_RESET image=", error));
+            return self.engine.submit_batch(&[], &mut self.loaded, &self.policy_inputs)
+                .map(|_| true).map_err(|error| self.reset(b"ROLE_TRAINING_RESET image=", error));
         }
         if self.prepare_step()? { self.last_active_ns = now; }
         let Some((_, _, _)) = self.engine.planned_slot.as_ref() else { return Ok(false) };
         let n = self.engine.program_planner.as_ref().unwrap().intent().entries.len();
         for w in &mut self.batch[..n] { w.token = self.requests[w.handle.slot as usize].unwrap().token; }
-        let order = crate::engine::policy::batch::RowPolicy {
-            cursor: self.cursor, slots: self.request_slots, policy: self.policy,
-            last_phase: self.last_phase, mixed: self.engine.mixed,
-            max_batch: self.image.bounds.max_batch, budget: self.budget,
-        };
-        let requests = &self.requests;
-        let planned = self.engine.submit_batch(
-            self.instance, order, &mut self.batch[..n], &mut self.ready[..n],
-            |h| { let r = requests[h.slot as usize].unwrap(); (r.work(), r.deadline) },
-            &mut self.loaded, &self.policy_inputs,
-        );
+        let planned = self.engine.submit_batch(&mut self.batch[..n], &mut self.loaded, &self.policy_inputs);
         let (phase, count, first) = match planned {
             Ok(Some(plan)) => plan,
             Ok(None) => { self.engine.planned_slot = None; return Ok(false); }

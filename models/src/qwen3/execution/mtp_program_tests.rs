@@ -150,7 +150,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let mut native = unsafe { super::super::Binding::after_model_activation(channel, 37, super::super::Source::Hybrid(rounds),
         registry, windows, local, &mappings, inputs, &preparation) };
     let batches = [[work], [sibling]];
-    let ready = [ReadyRequest { key: work.handle, ready_tokens: 1, proposals: 0 }];
+    let ready = [ReadyRequest { key: work.handle, ready_tokens: 1, proposals: 0, ..Default::default() }];
     let limits = [0, 1, 2].map(|pass| PassLimit { pass, physical_rows: 128, query_work: u64::MAX, per_request_rows: 128 });
     let mut planner = Planner::new(16, 3).unwrap();
     let mut programs = Vec::new();
@@ -264,7 +264,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let batches = [[fresh[0], fresh[1]], [fresh[2], fresh[0]]]
         .map(|batch| batch.map(|w| Work { count: 4, ..w }));
     let ready = |batch: &[Work; 2]| batch.map(|w| ReadyRequest {
-        key: w.handle, ready_tokens: 4, proposals: 0 });
+        key: w.handle, ready_tokens: 4, proposals: 0, ..Default::default() });
     let demands = |ready: &[ReadyRequest; 2]| ready.iter().flat_map(|r| [0, 1].map(|pass|
         PassDemand { request: r.key, pass, target_rows: 4, target_query_work: 4 })).collect::<Vec<_>>();
     let mut planner = Planner::new(16, 6).unwrap();
@@ -344,7 +344,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     ] {
         assert_eq!(runtime.preferred_prefix_tokens(position, maximum), Ok(expected));
     }
-    let ready = [ReadyRequest { key: work.handle, ready_tokens: 1, proposals: 2 }];
+    let ready = [ReadyRequest { key: work.handle, ready_tokens: 1, proposals: 2, ..Default::default() }];
     let mut planner = Planner::new(16, 16 * runtime.program_capacity().1).unwrap();
     for (suggestion, target_budget, expected) in [(2, 3, 3), (2, 2, 2), (2, 1, 1), (1, 3, 2), (0, 3, 1)] {
         let state = Speculation { drafts_at: 2, draft_input: 100, drafts: [101, 102], draft_count: suggestion, ..Speculation::EMPTY };
@@ -423,12 +423,13 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     for (expected, answer, elapsed_ms) in [(3, 101, 40), (1, 123, 1)] {
         let mut ready = ready;
         unsafe { signal.write_volatile(0); }
-        assert_eq!(gpu.submit_batch(1, modelos_core::engine::policy::batch::RowPolicy {
-            cursor: 0, slots: 16, policy: modelos_core::engine::objects::Policy::RoundRobin,
-            last_phase: None, mixed: true, max_batch: 16,
+        gpu.prepare_step(modelos_core::engine::policy::batch::RowPolicy {
+            cursor: 0, policy: modelos_core::engine::objects::Policy::RoundRobin as u32,
+            last_phase: 2, mixed: true, max_batch: 16,
             budget: modelos_core::engine::objects::StepBudget { prefill_tokens: 128, prefill_batch: 16, decode_batch: 16 },
         }, &mut batch, &mut ready, |_| (work, 0), &mut policy,
-            &modelos_core::engine::policy::loaded::Inputs::default()), Ok(Some((Phase::Decode, 1, work.handle.slot as usize))));
+            &modelos_core::engine::policy::loaded::Inputs::default(), false).unwrap();
+        assert_eq!(gpu.submit_batch(&mut batch, &mut policy, &modelos_core::engine::policy::loaded::Inputs::default()), Ok(Some((Phase::Decode, 1, work.handle.slot as usize))));
         assert_eq!(ready[0].proposals, expected - 1);
         assert_eq!(ready[0].ready_tokens, 1, "logical progress excludes proposals");
         assert_eq!(unsafe { readback.add((1 + 2 * qwen::arch::MTP_TARGET_ROWS as usize) * qwen::arch::MTP_TARGET_ROWS as usize).read_volatile() }, i64::from(expected - 1));
@@ -537,7 +538,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
         position: if phase == Phase::Prefill { prompt - counts[i] } else { 2 }, ..original[i] })).collect::<Vec<_>>();
     for (&(requested_slot, counts), batch) in cases.iter().zip(&batches) {
         let ready = batch.map(|w| ReadyRequest { key: w.handle,
-            ready_tokens: 1, proposals: 2 });
+            ready_tokens: 1, proposals: 2, ..Default::default() });
         let demands = ready.iter().zip(counts).flat_map(|(r, count)| [0, 1, 2].map(|pass|
             PassDemand { request: r.key, pass, target_rows: if pass == 2 { 1 } else { count }, target_query_work: u64::from(count) })).collect::<Vec<_>>();
         let held = (requested_slot == 1).then(|| preparation.slots().reserve().unwrap());

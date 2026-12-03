@@ -43,6 +43,12 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     context.placement_out.pcie_auto = -1;
     // Publish one row for a nonempty queue, using the supplied work budget.
     if context.hooks & HOOK_PLAN != 0 {
+        if let Some(batch) = unsafe { context.batch.as_mut() } {
+            let ready = unsafe { core::slice::from_raw_parts_mut(batch.ready, context.queue.waiting as usize) };
+            ready.reverse();
+            batch.len = ready.len() as u32;
+            if let Some(first) = ready.first() { batch.first = first.key.slot; }
+        }
         context.plan = if context.queue.waiting == 0 || context.queue.rows == 0 {
             modelos_policy_abi::Plan::default()
         } else {

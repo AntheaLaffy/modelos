@@ -518,7 +518,10 @@ impl<'a> Gpu<'a> {
         unsafe { core::slice::from_raw_parts(self.batch, self.count) }
     }
     /// Compile and post the owner's current work, consuming its actual planned slot.
-    pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work], policy: &mut crate::engine::policy::loaded::Policy, inputs: &crate::engine::policy::loaded::Inputs) -> Result<()> {
+    pub fn submit_batch(&mut self, work: &[Work], policy: &mut crate::engine::policy::loaded::Policy, inputs: &crate::engine::policy::loaded::Inputs) -> Result<Option<(Phase, usize, usize)>> {
+        let reserved = self.planned_slot.take();
+        let (phase, first) = reserved.as_ref().map_or((Phase::Decode, 0), |(phase, first, _)| (*phase, *first));
+        if reserved.is_none() && self.training.is_none() { return Ok(None); }
         let native = self.native.as_mut().ok_or(Error::State)?;
         self.serial = next_id(self.serial)?;
         let task = if let Some(job) = self.training.as_mut() {
@@ -528,10 +531,10 @@ impl<'a> Gpu<'a> {
             self.count = 0;
             unsafe { job.bind_step(step, slot, native.device_mut(), mappings) }?
         } else {
-            let (_, _, reserved) = self.planned_slot.take().unwrap();
+            let (_, _, reserved) = reserved.unwrap();
             let plan = self.program_planner.as_ref().unwrap().intent();
-            let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
-            rows.copy_from_slice(work);
+            let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, plan.entries.len()) };
+            rows.copy_from_slice(&work[..plan.entries.len()]);
             let batch: &'a [Work] = rows;
             policy.join(&**native, batch, plan, self.table, inputs)?;
             let step = Step::open_in(self.serial, batch, core::mem::take(&mut self.spare));
@@ -546,7 +549,7 @@ impl<'a> Gpu<'a> {
         let task = self.task.insert(task);
         with_round_devices(&mut **native, |devices| {
             unsafe { task.post(devices) }
-        }).map(|_| ())
+        }).map(|_| Some((phase, self.count, first)))
     }
     /// Drain the current Step into `output`. Returns whether it completed; a
     /// device whose poll failed leaves the `Gpu` unusable until it is released.

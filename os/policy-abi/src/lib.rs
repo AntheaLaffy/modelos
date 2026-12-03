@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -141,6 +141,59 @@ pub struct Plan {
     pub rows: u32,
     pub chunk: u64,
     pub tokens: u32,
+}
+
+/// Request identity local to its owning Instance/pool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Handle {
+    /// Owner-assigned Request table index.
+    pub slot: u32,
+}
+
+/// Owner-ready candidates and useful progress for the current turn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct ReadyRequest {
+    pub key: Handle,
+    /// Useful progress of the exact next action whose pass costs are listed.
+    pub ready_tokens: u32,
+    /// Policy cap on extra verification rows; zero keeps only target progress.
+    pub proposals: u32,
+    pub deadline: u64,
+    /// Prefill = 0, decode = 1.
+    pub phase: u32,
+}
+
+/// Owner-selected limits for the NEXT round; changing them cannot mutate a
+/// posted Step or its progress. Image bounds limit capacity, not serving policy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct StepBudget {
+    pub prefill_tokens: u32,
+    pub prefill_batch: usize,
+    pub decode_batch: usize,
+}
+/// Owner policy inputs for the same turn as the physical pass budget.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct RowPolicy {
+    pub cursor: usize,
+    pub policy: u32, // Round robin = 0, deadline = 1, LRU = 2.
+    pub last_phase: u32, // Prefill = 0, decode = 1, no preceding Step = 2.
+    pub mixed: bool,
+    pub max_batch: usize,
+    pub budget: StepBudget,
+}
+
+/// HOOK_PLAN's ready queue, in place. The object publishes `len` candidates
+/// in dispatch order, their useful progress, phase, anchor and row limits.
+#[repr(C)]
+pub struct Batch {
+    pub ready: *mut ReadyRequest, // queue.waiting input rows; len output rows.
+    pub len: u32,
+    pub order: RowPolicy,
+    pub first: u32,
 }
 
 /// The placement table a mechanism reads. No `Option`, so a policy writes
@@ -369,6 +422,7 @@ pub struct Context {
     /// The mechanism's available work budget for `HOOK_PLAN`.
     pub budget: u64,
     pub plan: Plan,
+    pub batch: *mut Batch,
 }
 
 impl Default for Context {
@@ -394,6 +448,7 @@ impl Default for Context {
             request: Request::default(),
             budget: 0,
             plan: Plan::default(),
+            batch: core::ptr::null_mut(),
         }
     }
 }

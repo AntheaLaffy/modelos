@@ -247,7 +247,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
         let key = work.handle;
-        let ready = [ReadyRequest { key, ready_tokens: 157, proposals: 0 }];
+        let ready = [ReadyRequest { key, ready_tokens: 157, proposals: 0, ..Default::default() }];
         let costs = [PassDemand { request: key, pass: 0, target_rows: 157, target_query_work: 0 }];
         let limits = [PassLimit { pass: 0, physical_rows: 157, query_work: 0, per_request_rows: 157 }];
         slot.requests[0].as_mut().unwrap().bank = None;
@@ -312,7 +312,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         for (i, (position, rows, drafts)) in [(157, 1, 0), (158, 1, 2), (159, 5, 4)].into_iter().enumerate() {
             let batch = &batches[i];
             let key = batch[0].handle;
-            let ready = [ReadyRequest { key, ready_tokens: 1, proposals: 0 }];
+            let ready = [ReadyRequest { key, ready_tokens: 1, proposals: 0, ..Default::default() }];
             let costs = [PassDemand { request: key, pass: 0, target_rows: rows, target_query_work: 0 },
                 PassDemand { request: key, pass: 1, target_rows: rows + drafts, target_query_work: 0 }];
             let limits = [PassLimit { pass: 0, physical_rows: rows, query_work: 0, per_request_rows: rows },

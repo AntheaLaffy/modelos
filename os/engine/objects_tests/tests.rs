@@ -717,8 +717,10 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     );
     joined.attach_policy(object).unwrap();
     joined.admit(admission(1, 1), &[1]).unwrap();
+    joined.admit(admission(2, 1), &[2]).unwrap();
     assert!(joined.submit_step(0).unwrap());
-    assert_eq!(joined.poll_step(&mut [None; 4], 0), Ok(Some(1)));
+    assert_eq!(joined.engine.posted_rows().iter().map(|w| w.request).collect::<alloc::vec::Vec<_>>(), [2, 1]);
+    assert_eq!(joined.poll_step(&mut [None; 4], 0), Ok(Some(2)));
     // Safety: the Step drained; preparation consumed the loaded policy's table.
     unsafe {
         let bank = joined.engine.model().unwrap().join_policy().unwrap();
