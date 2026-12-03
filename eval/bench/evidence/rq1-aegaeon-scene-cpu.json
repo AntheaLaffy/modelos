@@ -36,7 +36,8 @@
     "source_requests": 600,
     "ten_second_prefix_requests": 27,
     "delayed_restore_step_cases": 6,
-    "owned_worker_cleanup_on_function_failure": true
+    "owned_worker_cleanup_on_function_failure": true,
+    "lifecycle_prepare_callers": 21
   },
   "dry_run": "RQ1-large configurations resolve, including Aegaeon; gpu_started=false. Overall dry exit 1 retains missing historical sleep1 outputs and the dry-run missing-measurement entry.",
   "raw_logs": "/workspaces/.agent-state/coordinator/pod-agents/t-0812-rq1-aegaeon/evidence/",

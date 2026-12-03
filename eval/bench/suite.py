@@ -159,8 +159,8 @@ def prepare(item, out, real_traffic=False):
     windows = []
     for name in names:
         point = scene(name)
-        mode=point.get('scene') or point.get('lifecycle')
-        if not mode:
+        mode=point.get('scene') or point.get('lifecycle', {})
+        if not point.get('scene') and not mode.get('recorded_replay'):
             continue
         source = Path(absolute(point["corpus"]))
         rows = [json.loads(line) for line in source.read_text().split('\n') if line.strip()]
