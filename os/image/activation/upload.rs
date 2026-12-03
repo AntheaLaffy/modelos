@@ -71,8 +71,8 @@ struct CacheStream {
     /// Whether the model wrote its first round's tables into the banks'
     /// RAM copies (`Model::initial_content`).
     initial: bool,
-    /// The next retained bank to copy up.
-    bank: usize,
+    /// Bank COPY lists bound at construction, submitted after initial content.
+    banks: alloc::vec::Vec<memory::Move>,
     read: usize,
     source: Option<super::residency::Residency>,
 }
@@ -81,26 +81,26 @@ pub(crate) const MAX_PROGRAM_BANKS: usize = 64;
 
 /// Retained program and bank content, copied with the same Object Moves as
 /// streamed reads. Only banks whose Image retains staging reach this path.
-unsafe fn bank_move(body: &Body, mappings: &[&Mapping], index: usize) -> Result<Option<(memory::Move, impl Iterator<Item = CopyOperands>)>> {
+unsafe fn bank_moves(body: &Body, mappings: &[&Mapping]) -> Result<alloc::vec::Vec<(memory::Move, impl Iterator<Item = CopyOperands>)>> {
     let directory = body.directory();
-    let mut seen = 0;
+    let mut moves = alloc::vec::Vec::new();
+    moves.try_reserve_exact(directory.program_banks() as usize
+        + directory.tensors.banks() as usize + directory.controls().banks() as usize)
+        .map_err(|_| Error::Capacity)?;
     let mut programs = [false; MAX_PROGRAM_BANKS];
     let mut copy = |source: Option<&Mapping>, offset: u64, target: &Mapping, bytes: u64| {
-        if !objects::with_memory(|m| m.get(target.object())).is_ok_and(|o| o.location.tier == Tier::Vram) { return None; }
-        let next = seen;
-        seen += 1;
-        if next != index { return None; }
+        if !objects::with_memory(|m| m.get(target.object())).is_ok_and(|o| o.location.tier == Tier::Vram) { return; }
         let source = MemoryRegion::mapped(source.unwrap(), offset, bytes);
         let mut target = MemoryRegion::mapped(target, 0, bytes);
-        Some((objects::with_memory(|m| m.copy_range(&source, &mut target)),
-            CopyOperands::chunks(source.address(), target.address(), bytes, u32::MAX as u64)))
+        moves.push((objects::with_memory(|m| m.copy_range(&source, &mut target)),
+            CopyOperands::chunks(source.address(), target.address(), bytes, u32::MAX as u64)));
     };
     for a in 0..directory.program_aliases() {
         let alias = directory.alias(a)?;
         let copied = programs.get_mut(alias.bank as usize).ok_or(Error::Capacity)?;
         if *copied { continue; }
         *copied = true;
-        if let Some(movement) = copy(mappings.get(directory.program_aliases() as usize).copied(), crate::image::program_base(&directory, alias.bank)?, mappings[a as usize], directory.bank(alias.bank)?.bytes) { return Ok(Some(movement)); }
+        copy(mappings.get(directory.program_aliases() as usize).copied(), crate::image::program_base(&directory, alias.bank)?, mappings[a as usize], directory.bank(alias.bank)?.bytes);
     }
     for (control, tensors) in [(false, &directory.tensors), (true, directory.controls())] {
         for b in 0..tensors.banks() {
@@ -108,10 +108,10 @@ unsafe fn bank_move(body: &Body, mappings: &[&Mapping], index: usize) -> Result<
             if bank.tier != 1 || bank.aliases == 0 || bank.keep_staging == 0 { continue; }
             let slot = body.bank_slot(control, b);
             let target = super::residency::bank_mapping(body, mappings, slot);
-            if let Some(movement) = copy(crate::image::staging(&directory, mappings, control, b), crate::image::BANK_ALIGN, target, bank.bytes) { return Ok(Some(movement)); }
+            copy(crate::image::staging(&directory, mappings, control, b), crate::image::BANK_ALIGN, target, bank.bytes);
         }
     }
-    Ok(None)
+    Ok(moves)
 }
 
 /// Retains all accepted work and every partial allocation/map on failure.
@@ -221,18 +221,19 @@ impl<'c> Upload<'c> {
         let mappings = body.banks.residency.as_ref()
             .and_then(|r| r.as_ref().ok()).and_then(|r| r.mappings().ok());
         let resident = body.banks.rebind;
+        let banks = match mappings {
+            Some(mappings) if !resident => match bank_moves(body, mappings) {
+                Ok(banks) => banks,
+                Err(error) => return Err((error, None, Some(taken))),
+            },
+            _ => alloc::vec::Vec::new(),
+        };
+        let bank_copies = banks.iter().map(|(movement, _)|
+            movement.object().bytes.div_ceil(u32::MAX as u64).saturating_sub(1) as usize).sum::<usize>();
         // Format projection supplies the same uploader with either bounded
         // source pieces or mapped banks and the optional streamed cache.
         let (ranges, source_count, weights_count, map_count, moves, cache) =
             if let Some(mappings) = mappings {
-                let mut banks = 0;
-                loop {
-                    match bank_move(body, mappings, banks) {
-                        Ok(Some(_)) => banks += 1,
-                        Ok(None) => break,
-                        Err(error) => return Err((error, None, Some(taken))),
-                    }
-                }
                 (
                     [crate::image::FileRange {
                         offset: 0,
@@ -244,7 +245,7 @@ impl<'c> Upload<'c> {
                     if resident {
                         0
                     } else {
-                        body.resident.vram() + banks + body.count
+                        body.resident.vram() + banks.len() + body.count
                     },
                     Some(CacheStream {
                         mappings,
@@ -253,7 +254,7 @@ impl<'c> Upload<'c> {
                         landed: 0,
                         node: None,
                         initial: resident,
-                        bank: if resident { banks } else { 0 },
+                        banks: alloc::vec::Vec::new(),
                         read: if resident { body.count } else { 0 },
                         source: None,
                     }),
@@ -321,7 +322,15 @@ impl<'c> Upload<'c> {
         let result = (|| {
             this.moves.try_reserve_exact(moves).map_err(|_| Error::Capacity)?;
             this.nodes.try_reserve_exact(moves).map_err(|_| Error::Capacity)?;
-            this.prepare(body, space)
+            this.prepare(body, space, bank_copies)?;
+            if let Some(cache) = this.cache.as_mut() {
+                cache.banks.try_reserve_exact(banks.len()).map_err(|_| Error::Capacity)?;
+            }
+            for movement in banks {
+                let movement = this.bind_copies(movement);
+                this.cache.as_mut().unwrap().banks.push(movement);
+            }
+            Ok(())
         })();
         match result {
             Ok(()) => Ok(this),
@@ -331,19 +340,14 @@ impl<'c> Upload<'c> {
             }
         }
     }
-    unsafe fn prepare(&mut self, body: &Body, space: &mut Space<'_>) -> Result<()> {
+    unsafe fn prepare(&mut self, body: &Body, space: &mut Space<'_>, bank_copies: usize) -> Result<()> {
         let external = self.cache.as_ref().map_or(&[][..], |cache| cache.mappings);
         let count = if self.cache.is_some() {
             let mut count = self.moves.capacity();
             for chunk in &body.resident.layout()[..body.resident.vram()] {
                 count += chunk.bytes.div_ceil(u32::MAX as u64).saturating_sub(1) as usize;
             }
-            let mut bank = 0;
-            while let Some(movement) = bank_move(body, external, bank)? {
-                count += movement.0.object().bytes.div_ceil(u32::MAX as u64).saturating_sub(1) as usize;
-                bank += 1;
-            }
-            count
+            count + bank_copies
         } else {
             let mut count = 0usize;
             for kind in [NativePart::Weights, NativePart::Rotary] {
@@ -462,6 +466,17 @@ impl<'c> Upload<'c> {
         );
         self.map_count = at + 1 + self.source_count;
         Ok(())
+    }
+    /// Bind each known COPY list once into this upload's charged storage.
+    unsafe fn bind_copies(&mut self, (movement, copies): (memory::Move, impl Iterator<Item = CopyOperands>)) -> memory::Move {
+        let mut count = 0;
+        for copy in copies {
+            self.copies.add(count).write(copy);
+            count += 1;
+        }
+        let movement = movement.listed(self.copies as u64, count as u32);
+        self.copies = self.copies.add(count);
+        movement
     }
     pub(crate) fn cache_mappings(&self) -> Result<&'static [&'static Mapping]> {
         let count = self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1;
@@ -583,10 +598,7 @@ impl Upload<'static> {
         };
         self.id = id;
         self.taken = Some(taken);
-        let live = match self.live() {
-            Ok(live) => live,
-            Err(error) => return Err((error, self.taken.take())),
-        };
+        let live = core::slice::from_raw_parts(self.refs, self.mapped);
         let mover = match self.mover(live, self.base_maps() - 1) {
             Ok(mover) => mover,
             Err(error) => return Err((error, self.taken.take())),
@@ -620,6 +632,7 @@ impl Upload<'static> {
                     &MemoryRegion::mapped(staging, source.offset(), source.payload.bytes()),
                     &mut [MemoryRegion::mapped(target, 0, target.bytes())], offset))
                     .map_err(|_| Error::Invalid)?.pop().unwrap();
+                let movement = self.bind_copies(movement);
                 let node = self.append_move(body, movement)?;
                 self.cache.as_mut().unwrap().node = Some(node);
                 body.step_pass()?;
@@ -653,6 +666,7 @@ impl Upload<'static> {
                         let movement = body.resident.movement(
                             chunk, body.model().cache().ok_or(Error::State)?.va, self.cache_mappings()?,
                         );
+                        let movement = self.bind_copies(movement);
                         let node = self.append_move(body, movement)?;
                         self.cache.as_mut().ok_or(Error::State)?.node = Some(node);
                         body.step_pass()?;
@@ -688,29 +702,17 @@ impl Upload<'static> {
             body.model().initial_content(cache.mappings)?;
             cache.initial = true;
         }
-        loop {
-            let cache = self.cache.as_ref().ok_or(Error::State)?;
-            let (bank, mappings) = (cache.bank, cache.mappings);
-            let Some(movement) = bank_move(body, mappings, bank)? else {
-                break;
-            };
+        for movement in core::mem::take(&mut self.cache.as_mut().unwrap().banks) {
             self.append_move(body, movement)?;
-            self.cache.as_mut().ok_or(Error::State)?.bank += 1;
         }
         Ok(true)
     }
-    /// One Move of this upload, a node of the body's Step on the copy engine.
-    unsafe fn append_move(&mut self, body: &mut Body, (movement, copies): (memory::Move, impl Iterator<Item = CopyOperands>)) -> Result<u16> {
+    /// One already bound Move, retained at its stable address for the Step.
+    unsafe fn append_move(&mut self, body: &mut Body, movement: memory::Move) -> Result<u16> {
         if self.moves.len() == self.moves.capacity() {
             return Err(Error::Capacity);
         }
-        let mut count = 0;
-        for copy in copies {
-            self.copies.add(count).write(copy);
-            count += 1;
-        }
-        self.moves.push(movement.listed(self.copies as u64, count as u32));
-        self.copies = self.copies.add(count);
+        self.moves.push(movement);
         let plan: &'static memory::Move = &*self.moves.as_ptr().add(self.moves.len() - 1);
         let node = body.append_gpu(plan)?;
         self.nodes.push(node);
@@ -764,7 +766,7 @@ impl Upload<'static> {
         let live = if self.cache.is_some() {
             self.cache_mappings()?
         } else {
-            self.live()?
+            core::slice::from_raw_parts(self.refs, self.mapped)
         };
         if body.gpu.is_none() {
             let mover = self.mover(live, push_at)?;
@@ -784,6 +786,7 @@ impl Upload<'static> {
         } else {
             while self.source_appended + self.base_maps() < self.mapped {
                 for movement in self.piece_moves(self.source_appended)? {
+                    let movement = self.bind_copies(movement);
                     self.append_move(body, movement)?;
                 }
                 self.source_appended += 1;
@@ -822,57 +825,40 @@ impl Upload<'static> {
         );
         Ok(true)
     }
-    /// One mapping action a pass: the targets and command as one batch
-    /// first, then each source once its own load fenced.
-    unsafe fn map_next(&mut self, body: &Body, space: &mut Space<'_>) -> Result<bool> {
-        if self.mapped < self.base_maps() {
-            let result = self.map.map(SlotBatch::new(self.slots, 0, self.base_maps()), space);
-            if super::resources::mapping_progress(&mut self.map_waiting, result)? {
-                self.mapped = self.base_maps();
-            }
-            return Ok(true);
-        }
-        {
-            let index = self.mapped - self.base_maps();
-            let slot = &mut *self.slots.add(self.mapped);
+    /// Map all currently fenced sources and targets in one MMU batch. The
+    /// fixed slot range also retains any partial batch across owner passes.
+    unsafe fn map_next(&mut self, body: &Body, space: &mut Space<'_>) -> Result<()> {
+        for index in self.mapped.saturating_sub(self.base_maps())..self.source_count {
+            let slot = &mut *self.slots.add(self.base_maps() + index);
             if slot.id.is_none() {
                 let (kind, piece) = if index < self.weights_count {
                     (NativePart::Weights, index)
                 } else {
                     (NativePart::Rotary, index - self.weights_count)
                 };
-                let Some(part) = body.fenced_part(kind, piece)? else {
-                    return Ok(false);
-                };
+                let Some(part) = body.fenced_part(kind, piece)? else { break };
                 slot.id = Some(part.object());
                 self.sources.add(index).write(part);
             }
-            // A refused reservation leaves the same source owner in place.
-            // Retry that reservation rather than treating id=Some as mapped.
             if slot.reservation.is_none() && slot.pending.is_none() && slot.mapped.is_none() {
-                match space.reserve_object(slot.id.ok_or(Error::State)?, 2 << 20) {
+                match space.reserve_object(slot.id.unwrap(), 2 << 20) {
                     Ok(reservation) => slot.reservation = Some(reservation),
-                    Err(error) => return super::resources::mapping_progress(&mut self.map_waiting, Err(error.into())),
+                    Err(error) => {
+                        super::resources::mapping_progress(&mut self.map_waiting, Err(error.into()))?;
+                        return Ok(());
+                    }
                 }
             }
         }
-        let result = self.map.map(SlotBatch::new(self.slots, self.mapped, self.mapped + 1), space);
+        let result = self.map.map(SlotBatch::new(self.slots, self.mapped, self.map_count), space);
         if super::resources::mapping_progress(&mut self.map_waiting, result)? {
-            self.mapped += 1;
+            while self.mapped < self.map_count {
+                let Some(mapped) = (*self.slots.add(self.mapped)).mapped.as_ref() else { break };
+                self.refs.add(self.mapped).write(mapped.mapping());
+                self.mapped += 1;
+            }
         }
-        Ok(true)
-    }
-    /// Every mapping so far, in slot order: targets, command, sources.
-    unsafe fn live(&self) -> Result<&'static [&'static Mapping]> {
-        for i in 0..self.mapped {
-            let mapping: &'static Mapping = (*self.slots.add(i))
-                .mapped
-                .as_ref()
-                .ok_or(Error::State)?
-                .mapping();
-            self.refs.add(i).write(mapping);
-        }
-        Ok(core::slice::from_raw_parts(self.refs, self.mapped))
+        Ok(())
     }
     /// The channel's copy engine over this upload's command buffer (mapped
     /// at `live[push_at]`).

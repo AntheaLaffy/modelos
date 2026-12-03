@@ -547,6 +547,7 @@ impl Owner {
             .or_else(|| {
                 self.native_code
                     .as_ref()
+                    .filter(|_| self.stages.has(Stage::Uploaded))
                     .and_then(|c| c.as_ref().err())
                     .map(|(e, _)| *e)
             });
@@ -674,6 +675,7 @@ impl Owner {
             .or_else(|| {
                 self.native_code
                     .as_ref()
+                    .filter(|_| self.stages.has(Stage::Uploaded))
                     .and_then(|r| r.as_ref().err())
                     .map(|(e, _)| *e)
             })
@@ -1131,10 +1133,7 @@ impl Owner {
     /// One Code handoff for either Image: new modules or the retained modules
     /// rebound to this wake's actual tensor mappings and activation Step.
     unsafe fn native_code_start(&mut self) {
-        if !self.stages.has(Stage::Body)
-            || !self.stages.has(Stage::Uploaded)
-            || self.stages.has(Stage::CodeStarted)
-        {
+        if self.stages.has(Stage::CodeStarted) {
             return;
         }
         let parked = self
@@ -1149,6 +1148,8 @@ impl Owner {
             return;
         };
         let instance = body.instance();
+        if (body.is_native() && !self.stages.has(Stage::Body))
+            || body.gpu.is_none() || (parked && !self.stages.has(Stage::Uploaded)) { return; }
         let result = if parked {
             let Some(Ok(mut code)) = self.native_code.take() else {
                 unreachable!()
@@ -1169,38 +1170,33 @@ impl Owner {
         self.native_code = Some(result.map(|code| code.unwrap()));
     }
 
-    /// Poll code to its fence, or its error.
+    /// Prepare code beside tensor DMA; bind, submit and report refusals only
+    /// after the tensor upload drains, including a failed cold constructor.
     unsafe fn native_code(&mut self) {
         // Retained modules still carry their old completion. The current
         // wake must rebind them after its new tensor upload before polling.
         if self.stages.has(Stage::CodeStarted) && !self.stages.has(Stage::Coded) {
-            if let (Some(code), Some(Ok(body)), Some(Ok(space))) =
-                (self.native_code.as_mut(), self.body.as_mut(), self.gpu_space.as_mut())
+            if let (Some(code), Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) =
+                (self.native_code.as_mut(), self.body.as_mut(), self.native_upload.as_ref(), self.gpu_space.as_mut())
             {
-                match code {
-                    Ok(code) => match code.poll(body, space) {
-                        Ok(true) => {
-                            self.stages.set(Stage::Coded);
-                            let layout = code.layout();
-                            crate::log::note(b"ROLE_NATIVE_CODE modules_fenced count=", &[
-                                (b"", layout.modules as u64), (b" entries=", layout.entries as u64), (b" functions=", layout.functions as u64), (b" staging_bytes=", layout.staging_bytes as u64),
-                            ]);
-                        }
-                        Ok(false) => {}
-                        Err(error) => {
-                            self.stages.set(Stage::Coded);
-                            self.boot.fail();
-                            crate::log::note(b"ROLE_NATIVE_CODE_ERROR code=", &[
-                                (b"", error as u64),
-                            ]);
-                        }
-                    },
-                    Err((error, _)) => {
+                let result = match code {
+                    Ok(code) => code.poll(body, tensors, space),
+                    Err((error, _)) => Err(*error),
+                };
+                if result.is_err() && !self.stages.has(Stage::Uploaded) { return; }
+                match result {
+                    Ok(true) => {
+                        self.stages.set(Stage::Coded);
+                        let layout = code.as_ref().ok().unwrap().layout();
+                        crate::log::note(b"ROLE_NATIVE_CODE modules_fenced count=", &[
+                            (b"", layout.modules as u64), (b" entries=", layout.entries as u64), (b" functions=", layout.functions as u64), (b" staging_bytes=", layout.staging_bytes as u64),
+                        ]);
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
                         self.stages.set(Stage::Coded);
                         self.boot.fail();
-                        crate::log::note(b"ROLE_NATIVE_CODE_ERROR prepare_code=", &[
-                            (b"", *error as u64),
-                        ]);
+                        crate::log::note(b"ROLE_NATIVE_CODE_ERROR code=", &[(b"", error as u64)]);
                     }
                 }
             }

@@ -194,23 +194,12 @@ fn two_entries_of_one_module_ask_for_one_original_cubin_sized_allocation() {
     first_program(|programs, payload, bytes| {
         let module = large(gpu::Cubin::parse(bytes).unwrap().image_bytes().unwrap() as u64).unwrap();
         let mut requests = [memory::Ask::from((0, 0)); 4];
-        let (count, _) = Code::device_requests(
-            crate::image::Programs { list: programs, key: 9 },
-            payload,
-            &mut requests,
-        )
-        .unwrap();
+        let programs = crate::image::Programs { list: programs, key: 9 };
+        let (count, _) = Code::device_requests(programs, payload, &mut requests).unwrap();
         assert_eq!(count, 1);
         assert_eq!(requests[0], memory::Ask::from((module, 2 << 20)));
         let mut none = [];
-        assert_eq!(
-            Code::device_requests(
-                crate::image::Programs { list: programs, key: 9 },
-                payload,
-                &mut none,
-            ),
-            Err(Error::Capacity)
-        );
+        assert_eq!(Code::device_requests(programs, payload, &mut none), Err(Error::Capacity));
     });
 }
 

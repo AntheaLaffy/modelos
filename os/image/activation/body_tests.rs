@@ -677,6 +677,16 @@ mod metadata_admission_tests {
             assert!((programs.list.as_ptr() as usize) >= start + body.count * size_of::<Read>());
             assert!((programs.list.as_ptr() as usize) + core::mem::size_of_val(programs.list) <= end);
             assert_eq!(body.retained_ram(), metadata.bytes());
+            let cached = core::mem::zeroed::<crate::image::modules::upload::Layout>();
+            let table = body.programs.as_mut().unwrap();
+            table.requests[0] = crate::memory::Ask::from((4096, 4096));
+            table.code = Some((1, cached)); // No module payload is loaded in this fixture.
+            let requests = table.requests.as_ptr();
+            for _ in 0..2 {
+                let (layout, asks) = body.code_requests().unwrap();
+                assert_eq!((layout, asks.as_ptr(), asks.len()), (cached, requests, 1));
+                assert_eq!(asks[0], crate::memory::Ask::from((4096, 4096)));
+            }
             assert!(objects::with_memory(|m| m.occupancy().0) == before.1.0,
                 "the Program table shares the original read-table record");
             assert!(body.failed().is_none());

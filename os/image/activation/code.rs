@@ -179,28 +179,6 @@ fn reserve_ram<T>(
 }
 
 impl<'c> Code<'c> {
-    /// One VRAM ask per module this Image uploads (modules sharing an owner
-    /// upload once), in module order.
-    fn module_asks<'a>(
-        programs: &'a crate::image::Programs<'a>,
-        payload: ProgramPayload<'a>,
-        modules: usize,
-    ) -> impl Iterator<Item = Result<memory::Ask>> + 'a {
-        (0..modules).filter_map(move |i| {
-            match crate::image::modules::upload::owner(programs, i) {
-                Ok(owner) if owner != i => return None,
-                Err(_) => return Some(Err(Error::Invalid)),
-                Ok(_) => {}
-            }
-            Some((|| {
-                let source = programs.program(i as u32).map_err(|_| Error::Invalid)?;
-                let cubin = gpu::Cubin::parse(payload.module(source).map_err(|_| Error::Invalid)?)
-                    .map_err(|_| Error::Invalid)?;
-                let bytes = large(cubin.image_bytes().map_err(|_| Error::Invalid)? as u64)?;
-                Ok(memory::Ask::from((bytes, 2 << 20)))
-            })())
-        })
-    }
     pub(crate) fn device_requests(
         programs: crate::image::Programs<'_>,
         payload: ProgramPayload<'_>,
@@ -208,14 +186,21 @@ impl<'c> Code<'c> {
     ) -> Result<(usize, Layout)> {
         let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
         let mut count = 0;
-        for ask in Self::module_asks(&programs, payload, layout.modules) {
-            *out.get_mut(count).ok_or(Error::Capacity)? = ask?;
+        for i in 0..layout.modules {
+            if crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)? != i {
+                continue;
+            }
+            let source = programs.program(i as u32).map_err(|_| Error::Invalid)?;
+            let cubin = gpu::Cubin::parse(payload.module(source).map_err(|_| Error::Invalid)?)
+                .map_err(|_| Error::Invalid)?;
+            let bytes = large(cubin.image_bytes().map_err(|_| Error::Invalid)? as u64)?;
+            *out.get_mut(count).ok_or(Error::Capacity)? = memory::Ask::from((bytes, 2 << 20));
             count += 1;
         }
         Ok((count, layout))
     }
-    /// Consume the exact tensor-initialized owner's channel only after its whole
-    /// Step, using the same retained Image bytes and tensor Mapping identities.
+    /// Prepare immutable module owners while tensor DMA is running. The same
+    /// activation Step binds tensors and submits code after their upload fences.
     /// # Safety
     /// Fresh private code/argument extents; no accepted model work or concurrent CPU
     /// writer. Retain Body, tensor owner, Space and this owner through all users.
@@ -230,7 +215,7 @@ impl<'c> Code<'c> {
         let programs = body.programs().map_err(|e| (e, None))?;
         let native = body.is_native().then(|| body.native_directory())
             .transpose().map_err(|e| (e, None))?;
-        let layout = Layout::for_image(&programs, payload).map_err(|_| (Error::Invalid, None))?;
+        let (layout, modules) = body.code_requests().map_err(|e| (e, None))?;
         let native = native.map(|directory| {
             factory.native_layout(&directory).map(|layout| (directory, layout))
         }).transpose().map_err(|e| (e, None))?;
@@ -239,9 +224,7 @@ impl<'c> Code<'c> {
         let mut asks = alloc::vec::Vec::new();
         asks.try_reserve_exact(layout.modules + 3).map_err(|_| (Error::Capacity, None))?;
         asks.extend(ram.asks.into_iter().map(|ask| (Tier::Ram, memory::Ask::from(ask))));
-        for ask in Self::module_asks(&programs, payload, layout.modules) {
-            asks.push((Tier::Vram, ask.map_err(|e| (e, None))?));
-        }
+        asks.extend(modules.iter().copied().map(|ask| (Tier::Vram, ask)));
         if !admit(&asks) {
             return Ok(None);
         }
@@ -280,7 +263,7 @@ impl<'c> Code<'c> {
             appended: false,
             fence: None,
         };
-        match code.prepare(body, tensors, space, ram, &asks[3..]) {
+        match code.prepare(space, ram, &asks[3..]) {
             Ok(()) => Ok(Some(code)),
             Err(e) => {
                 code.failed = Some(e);
@@ -290,8 +273,6 @@ impl<'c> Code<'c> {
     }
     unsafe fn prepare(
         &mut self,
-        body: &mut Body,
-        tensors: &mut Upload<'c>,
         space: &mut Space<'_>,
         ram: RamLayout,
         modules: &[(Tier, memory::Ask)],
@@ -329,8 +310,6 @@ impl<'c> Code<'c> {
         for i in 0..count {
             self.slots.add(i).write(Allocation::new());
         }
-        // First activation and wake bind the same fenced tensor views.
-        self.bind_model(body, tensors)?;
         let programs = self.programs;
         let mut modules = modules.iter();
         for i in 0..count {
@@ -616,6 +595,7 @@ impl<'c> Code<'c> {
     pub fn poll(
         &mut self,
         body: &mut Body,
+        tensors: &Upload<'c>,
         space: &mut Space<'_>,
     ) -> Result<bool> {
         if let Some(e) = self.failed {
@@ -624,7 +604,7 @@ impl<'c> Code<'c> {
         if self.done {
             return Ok(true);
         }
-        let result = unsafe { self.advance(body, space) };
+        let result = unsafe { self.advance(body, tensors, space) };
         if let Err(e) = result {
             self.failed = Some(e);
         }
@@ -633,6 +613,7 @@ impl<'c> Code<'c> {
     unsafe fn advance(
         &mut self,
         body: &mut Body,
+        tensors: &Upload<'c>,
         space: &mut Space<'_>,
     ) -> Result<bool> {
         // A shared module's slot holds nothing: it maps through its first
@@ -645,7 +626,16 @@ impl<'c> Code<'c> {
             self.mapped = count;
         }
         if !self.appended {
-            self.prepare_step(body)?;
+            if (&*self.prepared).is_none() {
+                self.prepare_step()?;
+            }
+            if tensors.completed_step().is_err() { return Ok(false); }
+            self.bind_model(body, tensors)?;
+            let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();
+            body.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(prepared.submission());
+            let device = body.gpu_device();
+            self.node = body.step.as_mut().ok_or(Error::State)?.append(prepared.node(device))?;
+            self.appended = true;
         }
         body.step_pass()?;
         if !body.gpu_node_done(self.node) {
@@ -661,7 +651,7 @@ impl<'c> Code<'c> {
         self.done = true;
         return Ok(true);
     }
-    unsafe fn prepare_step(&mut self, body: &mut Body) -> Result<()> {
+    unsafe fn prepare_step(&mut self) -> Result<()> {
         let count = self.layout.modules + STAGING_MAPS;
         let programs = self.programs;
         for i in 0..count {
@@ -714,12 +704,6 @@ impl<'c> Code<'c> {
         let prepared = Prepared::new(self.programs, self.payload, code, self.layout, storage, maps)
             .map_err(|_| Error::Invalid)?;
         self.prepared.write(Some(prepared));
-        let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();
-        let submission = prepared.submission();
-        body.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(submission);
-        let device = body.gpu_device();
-        self.node = body.step.as_mut().ok_or(Error::State)?.append(prepared.node(device))?;
-        self.appended = true;
         Ok(())
     }
 }

@@ -533,10 +533,24 @@ impl Body {
         self.programs = Some(ProgramTable {
             list: core::slice::from_raw_parts(target, count),
             requests: core::slice::from_raw_parts_mut(requests, layout.request_count),
+            code: None,
             remaining: None,
         });
         self.waiting_ram = None;
         Ok(())
+    }
+    /// Inspect immutable modules once; placement and Code admission retries
+    /// borrow the same layout and ordered module asks from this charged frame.
+    pub(crate) unsafe fn code_requests(&mut self) -> Result<(crate::image::modules::upload::Layout, &'static [crate::memory::Ask])> {
+        if self.programs.as_ref().ok_or(Error::State)?.code.is_none() {
+            let programs = self.programs()?;
+            let payload = self.program_payload()?;
+            let table = self.programs.as_mut().unwrap();
+            table.code = Some(super::code::Code::device_requests(programs, payload, table.requests)?);
+        }
+        let table = self.programs.as_ref().unwrap();
+        let (count, layout) = table.code.unwrap();
+        Ok((layout, core::slice::from_raw_parts(table.requests.as_ptr(), count)))
     }
     /// Cache the mandatory device demand once beside the same Program list.
     /// Placement retries reuse it while other Images release their allocations.
@@ -546,12 +560,11 @@ impl Body {
         compute_units: Option<u32>,
     ) -> Result<&'static [crate::memory::Ask]> {
         let model = self.model();
-        let programs = self.programs()?;
-        let payload = self.program_payload()?;
+        let (layout, modules) = self.code_requests()?;
+        let code = modules.len();
         let table = self.programs.as_mut().ok_or(Error::State)?;
         let out = &mut *table.requests;
         if table.remaining.is_none() {
-            let (code, layout) = super::code::Code::device_requests(programs, payload, out)?;
             let resources = super::resources::Resources::device_requests(model, layout, tokens)?;
             let end = code + resources.len();
             out[code..end].copy_from_slice(&resources);
@@ -682,6 +695,7 @@ impl MetadataLayout {
 struct ProgramTable {
     list: &'static [crate::image::Program<'static>],
     requests: &'static mut [crate::memory::Ask],
+    code: Option<(usize, crate::image::modules::upload::Layout)>,
     remaining: Option<usize>,
 }
 

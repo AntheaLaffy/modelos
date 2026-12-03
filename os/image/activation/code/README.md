@@ -1,10 +1,11 @@
 # Original module activation
 
-`Code::new` consumes the tensor owner's original drained Channel. `poll` maps
-every full Image module and charged staging/control storage through the same
-Space/MMU. It calls the existing Qwen Modules loader and upload builder, then
-executes its original one GPU Op in the exact whole Step. Only its finish
+`Code::new` reserves immutable module and staging storage while tensor DMA
+runs. `poll` maps and relocates modules once beside that upload. It binds the
+fenced tensor views and appends its one module-upload Op only after Upload
+finishes, on the same channel and activation Step. Only that Op's finish
 capability admits `uploaded`; allocation, parsing and PTE publication do not.
+Constructor refusals stay with this uploader until its accepted work drains.
 
 Model, mapping references, Prepared and Uploaded have stable disjoint charged
 storage. Failed and pending objects, map tickets, channel and work are retained.
@@ -29,5 +30,8 @@ park; pressure retires those mappings before the source arenas.
 Both Image formats use `Code::new` and retained modules use `Code::bind_model`.
 Only the format projection selects the Program list, payload and tensor views;
 module preparation, allocation and the joined activation Step are shared.
+Body caches the immutable module layout and ordered asks in its charged Program
+table; placement and Code admission reuse them instead of inspecting CUBINs on
+each room retry. Native model views are still bound after tensor DMA fences.
 A graph wake rebinds the original Body aliases and RAM-pool mappings here;
 a successful bind consumes that pending rebind before any Resources wait.

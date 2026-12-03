@@ -4,8 +4,10 @@
 CAB5 builder, GpuDevice and whole Step to initialize weights/rotary in VRAM.
 Native staging pieces already come from the header extent; their destination
 is the piece offset minus that extent offset.
-Source/destination PTE fences precede CE submission. Final SYS release and
-whole-Step identity precede `tensor_parts` or channel hand-back. Partial and
+Every currently fenced source joins the targets in one MMU slot batch;
+mapping references are published once when that batch fences. Source/destination
+PTE fences precede CE submission. Final SYS release and whole-Step identity
+precede `tensor_parts` or channel hand-back. Partial and
 unknown ownership is retained; no Drop frees or resets resources.
 
 Depends on Body, the original ObjectMemory/VA broker, original MMU and GPU
@@ -19,7 +21,10 @@ Both formats share preparation of their charged metadata, command buffer and
 command mapping. The native target allocations use the same ordered asks as
 the owner's room query; graph mappings remain borrowed after the command slot.
 Both formats use `poll`: it attaches one Mover, appends source Moves, and
-observes their fences through the body's Step.
+observes their fences through the body's Step. Graph construction traverses the
+retained banks once and binds their COPY lists together in charged storage.
+Those lists are submitted only after the model writes initial bank content;
+the upload no longer rescans the directory for each bank COPY.
 Dense and program allocations precede cache placement; actual VRAM free/largest
 extents minus the existing reserve determine its prefix. Body retains one RAM
 staging chunk and any RAM-resident suffix. The same WeightReader fills each
