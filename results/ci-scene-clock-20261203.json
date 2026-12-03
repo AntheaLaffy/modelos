@@ -85,8 +85,125 @@
         "elapsed_seconds": 2.01,
         "stderr": ""
       }
-    ]
+    ],
+    "worker_checks": [
+      {
+        "case": "perf-retains-receipt",
+        "bench_exit": "0",
+        "elapsed_seconds": 12.04,
+        "partial_receipt": true,
+        "stderr": "",
+        "worker_running": false
+      },
+      {
+        "case": "hard-deadline-kills-group",
+        "bench_exit": "137",
+        "elapsed_seconds": 22.04,
+        "partial_receipt": false,
+        "stderr": "environment: line 9: 3003350 Killed                  setsid ./modelos bench run \"$s\" --wait --build \"$BUILD\" >> \"$out.log\" 2>&1\nenvironment: line 33: kill: (3003350) - No such process\n",
+        "worker_running": false
+      }
+    ],
+    "workflow_checks": {
+      "yaml_parsed": true,
+      "shell_blocks_parsed": 4,
+      "g485_detached_checkout": true,
+      "lab_checkout_retained": true,
+      "cleanup_retains_raw_index": true,
+      "cleanup_retains_scenes": true,
+      "git_substituted": true
+    }
   },
   "rust_production_line_delta": 0,
-  "test_line_delta": 0
+  "test_line_delta": 0,
+  "ci_verification": {
+    "run_url": "https://github.com/yunwei37/modelos/actions/runs/47039332097",
+    "commit": "7e87b877c",
+    "dispatched_utc": "2026-12-03T05:00:01.558081+00:00",
+    "target_scenes": [
+      {
+        "scene": "short-requests-modelos",
+        "limit_seconds": 180,
+        "bench_exit": 0,
+        "job": "bench-short-requests-modelos-1796274159417742699",
+        "pass_": true,
+        "commit": "7e87b877cda783f6364a0229f62a37c718bec7cc",
+        "image_source_identity": {
+          "commit": "7e87b877cda783f6364a0229f62a37c718bec7cc",
+          "source": "git-checkout"
+        },
+        "groups": [
+          {
+            "batch": 1,
+            "input_tokens": 64,
+            "output_tokens": 1,
+            "samples": 5,
+            "latency_s_median": 0.002323992026504129,
+            "client_ttft_s_median": 0.0022902319906279445,
+            "output_tokens_per_second_median": 430.2940752788436
+          },
+          {
+            "batch": 1,
+            "input_tokens": 512,
+            "output_tokens": 1,
+            "samples": 5,
+            "latency_s_median": 0.006080596998799592,
+            "client_ttft_s_median": 0.006035361031536013,
+            "output_tokens_per_second_median": 164.4575360276986
+          },
+          {
+            "batch": 1,
+            "input_tokens": 1024,
+            "output_tokens": 1,
+            "samples": 5,
+            "latency_s_median": 0.012275788991246372,
+            "client_ttft_s_median": 0.012228076986502856,
+            "output_tokens_per_second_median": 81.46115909234679
+          }
+        ]
+      },
+      {
+        "scene": "qwen38-27b-nvfp4-modelos",
+        "limit_seconds": 300,
+        "bench_exit": 0,
+        "job": "bench-qwen38-27b-nvfp4-modelos-1796274306858873574",
+        "pass_": true,
+        "commit": "7e87b877cda783f6364a0229f62a37c718bec7cc",
+        "image_source_identity": {
+          "commit": "7e87b877cda783f6364a0229f62a37c718bec7cc",
+          "source": "git-checkout"
+        },
+        "groups": [
+          {
+            "batch": 1,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "samples": 5,
+            "latency_s_median": 1.7829043960082345,
+            "client_ttft_s_median": 0.05837507202522829,
+            "output_tokens_per_second_median": 71.79296898172481
+          },
+          {
+            "batch": 1,
+            "input_tokens": 2048,
+            "output_tokens": 128,
+            "samples": 5,
+            "latency_s_median": 1.9684254020103253,
+            "client_ttft_s_median": 0.1906269449973479,
+            "output_tokens_per_second_median": 65.02659428661883
+          },
+          {
+            "batch": 16,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "samples": 5,
+            "latency_s_median": 3.3293209049734287,
+            "client_ttft_s_median": 0.5652552359970286,
+            "output_tokens_per_second_median": 615.1404621106493
+          }
+        ]
+      }
+    ],
+    "condition": "The two target scenes completed while the unchanged default batch continued to activation and cold-start scenes. The workflow publishes its full summary automatically at batch completion."
+  }
 }
