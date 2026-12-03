@@ -602,7 +602,7 @@ def main():
                 else:
                     result["jobs"].append(dict(points=item["names"], status="part_budget_exhausted", censored=True))
             except (Exception, SystemExit) as error:
-                result["jobs"].append(dict(points=item["names"], error=f"{type(error).__name__}: {error}")))
+                result["jobs"].append(dict(points=item["names"], error=f"{type(error).__name__}: {error}"))
             save(args.out/"suite.json", report)
         result["sum_job_caps_s"] = sum(j["limit_s"] for j in jobs[part])
         result["hard_bound_s"] = seconds
