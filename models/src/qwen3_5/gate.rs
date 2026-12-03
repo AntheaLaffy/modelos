@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! BF16 projections through the Image's recipe frames of the original cuBLAS
 //! entries. A recipe entry is named for its program; callers pick the program.
-use modelos_core::gpu::program::{Step, MAX_PARAMETERS};
+use modelos_core::gpu::program::Step;
 use super::Op;
-use modelos_core::gpu::{program::{Launch, Recipe}, Error, Result};
-pub struct Projection {
-    pub columns: u32,
-    pub inner: u32,
-}
+use modelos_core::gpu::{program::Launch, Error, Result};
 pub(super) fn record(
     program: u32,
     op: Op,
@@ -21,13 +17,6 @@ pub(super) fn record(
         block: l.block,
         shared: l.shared,
     })
-}
-impl Projection {
-    /// The semaphore cells a serial call of `entry` needs for `rows`.
-    pub fn semaphore_bytes(&self, recipe: &Recipe<'_>, entry: &[u8], rows: u32) -> Result<u64> {
-        let args = [rows.into(), self.columns.into(), self.inner.into(), 2, 4];
-        Ok(recipe.launch_frame::<MAX_PARAMETERS>(recipe.entry(entry)?, &args, &[0; 4])?.semaphore_bytes)
-    }
 }
 /// The recipe entry of a specialization's WMMA or tensor variant.
 pub fn matrix_entry(spec: &super::specialization::Spec) -> Result<&'static [u8]> {

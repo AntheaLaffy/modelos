@@ -4,10 +4,9 @@
 use crate::qwen::binding::{Model, Hybrid};
 use super::{
     binding::Tensor,
-    gate,
     image::{wide, word, Schema},
 };
-use modelos_core::gpu::{program::Recipe, Error, Result};
+use modelos_core::gpu::{program::{Recipe, MAX_PARAMETERS}, Error, Result};
 const HEADER: usize = 88;
 const RECORD: usize = 44;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,9 +174,9 @@ impl Projection {
         if self.mode != 4 {
             return Ok(0);
         }
-        let p = gate::Projection { columns: self.columns, inner: self.inner };
         let entry: &[u8] = if self.variant == 0 { b"gemm_t128x64_k64" } else { b"gemm_t256x64_k32" };
-        p.semaphore_bytes(recipe, entry, rows)
+        let args = [rows.into(), self.columns.into(), self.inner.into(), 2, 4];
+        Ok(recipe.launch_frame::<MAX_PARAMETERS>(recipe.entry(entry)?, &args, &[0; 4])?.semaphore_bytes)
     }
 }
 pub struct Weights<'a> {
