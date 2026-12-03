@@ -146,7 +146,6 @@ impl WorkspaceLayout {
                 outputs: work.len() as u32,
                 down_splits: DOWN_SPLITS,
                 device_cores: compute_units,
-                max_sequences: f.rows,
                 metadata_shared: model
                     .binding.directory().program_named(b"metadata")
                     .map_err(|_| Error::Missing)?

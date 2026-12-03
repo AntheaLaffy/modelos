@@ -49,9 +49,8 @@ impl<'a> KvAssignment<'a> {
 pub struct Layout {
     /// Exact initialized bytes; no Image or context-sized fixed array.
     pub bytes: u64,
-    /// Packed query rows and decode-prefix rows.
+    /// Packed query rows.
     pub rows: u32,
-    pub decode_rows: u32,
     /// Number of prior-context indices and indptr entries consumed by kernels.
     pub index_count: u32,
     pub indptr_count: u32,
@@ -85,16 +84,15 @@ impl Layout {
         let requests = work.len() as u32;
         let extend = requests - decode_rows;
         let indptr_count = requests + 1 + u32::from(decode_rows != 0 && extend != 0);
-        Self::shape(rows, decode_rows, indices, indptr_count, extend)
+        Self::shape(rows, indices, indptr_count, extend)
     }
     /// Caller-charged upper footprint for this Image's row/Request limits and
     /// one actual private KV pool. It emits no Work, layout or token data.
     pub fn capacity(rows: u32, requests: u32, indices: u32) -> Result<u64> {
-        Ok(Self::shape(rows, 0, indices, requests + 2, requests)?.bytes)
+        Ok(Self::shape(rows, indices, requests + 2, requests)?.bytes)
     }
     fn shape(
         rows: u32,
-        decode_rows: u32,
         indices: u32,
         indptr_count: u32,
         extend: u32,
@@ -119,7 +117,6 @@ impl Layout {
         Ok(Self {
             bytes,
             rows,
-            decode_rows,
             index_count: indices,
             indptr_count,
             ids,
@@ -162,7 +159,7 @@ impl Metadata<'_> {
     pub fn write(&self, out: &mut [u8]) -> Result<Layout> {
         let l = Layout::for_work(self.work, self.decode_rows)?;
         let out = &mut out[..l.bytes as usize];
-        out.fill(0);
+        out[l.qo as usize..l.indices as usize].fill(0);
         let mut row = 0u64;
         let mut index = 0u32;
         let mut extend = 0u32;

@@ -43,9 +43,8 @@ impl<'a> NativeInputs<'a> {
         };
         // NativeInputs' unsafe admission and the retained Step exclude every other
         // writer; no shared reference to these bytes is live while this writes.
-        let bytes = self.range.bytes().min(cpu.len() as u64) as usize;
         let out =
-            unsafe { core::slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), bytes) };
+            unsafe { core::slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), cpu.len()) };
         let layout = metadata.write(out).map_err(|_| Error::Invalid)?;
         f.ids = self.range.address() + layout.ids;
         f.positions = self.range.address() + layout.positions;

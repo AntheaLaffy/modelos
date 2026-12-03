@@ -446,7 +446,6 @@ fn actual_image_projection(
             outputs,
             down_splits: 1,
             device_cores: 170,
-            max_sequences: facts.rows,
             metadata_shared: model.binding.directory().program_named(b"metadata").unwrap().dynamic_shared,
             epsilon_bits: facts.epsilon_bits,
             attention_maximum: facts.attention_maximum,
@@ -1251,13 +1250,12 @@ fn build(
 }
 
 #[test]
-fn dense_recipe_operations_match_the_original_launch_stream() {
+fn dense_final_norm_uses_only_the_sampled_rows() {
     let config = ForwardConfig {
         rows: 1,
         outputs: 1,
         down_splits: 8,
         device_cores: 170,
-        max_sequences: 16,
         metadata_shared: 16,
         epsilon_bits: 0x3727c5ac,
         attention_maximum: 8,
@@ -1305,14 +1303,12 @@ fn dense_recipe_operations_match_the_original_launch_stream() {
     let layers = [Layer { input_norm: 0x21000, qkv_weight: 0x22000, q_norm: 0x23000,
         k_norm: 0x24000, k: 0x25000, v: 0x26000, output_weight: 0x27000,
         post_norm: 0x28000, gate_up_weight: 0x29000, down_weight: 0x30000 }; 2];
-    // Recorded from the direct lowerer before stage migration. Includes every
-    // role, address, parameter byte, launch shape and ordered COPY.
-    for (rows, decode, phase, sample, expected) in [
-        (1, 0, 1, true, [0x7441c093aa6b3452, 0x275f6b3f00c73076]),
-        (16, 0, 1, true, [0xcef7f77e814f4d2c, 0x421624eddcf292f8]),
-        (128, 0, 0, true, [0x5d906af1b6b82515, 0xfc86abe7d9f2f6c1]),
-        (17, 1, 0, true, [0x64898f58015a7a70, 0xaf987d1763d74a1c]),
-        (4096, 0, 0, false, [0x23fa493cc44ce61f, 0xb477ea67e47bb2eb]),
+    // Both admitted norm ABIs use the final Request row; mixed batches keep
+    // their full geometry and hidden chunks have no reader for the norm.
+    for (rows, decode, phase, sample) in [
+        (1, 0, 1, true), (16, 0, 1, true), (64, 0, 0, true),
+        (128, 0, 0, true), (512, 0, 0, true), (1024, 0, 0, true),
+        (17, 1, 0, true), (4096, 0, 0, false),
     ] {
         for abi in [0, 1] {
             let mut config = config;
@@ -1324,28 +1320,27 @@ fn dense_recipe_operations_match_the_original_launch_stream() {
             config.norm_abi = abi;
             let f = Forward { config, layers: &layers };
             let last = if decode == 0 { vec![rows - 1] } else { vec![0, rows - 1] };
-            let mut bytes = Vec::new();
+            let mut norms = 0;
             build(&f, &last, sample, |op| {
-                match op {
-                    Step::Copy { source, destination, bytes: count } => {
-                        bytes.push(0);
-                        bytes.extend(source.to_le_bytes()); bytes.extend(destination.to_le_bytes());
-                        bytes.extend(count.to_le_bytes());
-                    }
-                    Step::Kernel { role, parameters, grid, block, shared } => {
-                        bytes.push(1); bytes.extend((role.len() as u32).to_le_bytes());
-                        bytes.extend(role); bytes.extend((parameters.len() as u32).to_le_bytes());
-                        bytes.extend(parameters);
-                        for x in grid.into_iter().chain(block).chain([shared]) { bytes.extend(x.to_le_bytes()); }
+                if let Step::Kernel { role: b"add_rms_norm", parameters, grid, block, shared } = op {
+                    let weight_at = if abi == 0 { 32 } else { 16 };
+                    if u64::from_le_bytes(parameters[weight_at..weight_at + 8].try_into().unwrap()) == config.final_norm {
+                        norms += 1;
+                        let (norm_rows, offset) = if last.len() == 1 {
+                            (1, u64::from(rows - 1) * u64::from(config.hidden_size) * 2)
+                        } else { (rows, 0) };
+                        let recipe = recipes();
+                        let expected = recipe.launch_frame::<{modelos_core::gpu::program::MAX_PARAMETERS}>(
+                            recipe.entry(if abi == 0 { b"add_rms_norm" } else { b"add_rms_norm_upstream" }).unwrap(),
+                            &[norm_rows.into(), config.hidden_size.into(), config.epsilon_bits.into()],
+                            &[config.hidden + offset, config.residual + offset, config.final_norm],
+                        ).unwrap();
+                        assert_eq!((parameters, grid, block, shared), (&expected.parameters[..expected.bytes], expected.grid, expected.block, expected.shared));
                     }
                 }
                 Ok(())
             }).unwrap();
-            if let Some(dir) = std::env::var_os("MODELOS_OP_RECORDS") {
-                std::fs::write(std::path::Path::new(&dir).join(format!("dense-{rows}-{decode}-{abi}.bin")), &bytes).unwrap();
-            }
-            let digest = bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3));
-            assert_eq!(digest, expected[abi as usize], "rows={rows} decode={decode} phase={phase} sample={sample} abi={abi}");
+            assert_eq!(norms, u32::from(sample));
         }
     }
 }

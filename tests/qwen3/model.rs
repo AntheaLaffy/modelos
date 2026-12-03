@@ -39,7 +39,6 @@ fn forward(rows: u32, outputs: u32, splits: u32) -> Forward<'static> {
             outputs,
             down_splits: splits,
             device_cores: 170,
-            max_sequences: 8192,
             metadata_shared: 16,
             epsilon_bits: 1e-6f32.to_bits(),
             attention_maximum: 2,

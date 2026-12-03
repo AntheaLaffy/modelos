@@ -227,9 +227,8 @@ impl<'a> Runtime<'a> for Binding<'a> {
             Source::Hybrid(rounds) => return self.prepare_hybrid_program(rounds, phase, step, (intent, slot)),
             Source::Qwen(rounds) => rounds,
         };
-        let output_range = slot.storage().readback;
         let (mut forward, last_rows, sampled) =
-            unsafe { rounds.prepare(&self.compiler, phase, batch, output_range) }.map_err(stage(1))?;
+            unsafe { rounds.prepare(&self.compiler, phase, batch, slot.storage().readback) }.map_err(stage(1))?;
         let assignments = unsafe {
             self.compiler
                 .inputs
@@ -241,7 +240,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             let upload = rounds.inputs.prepare_in(
                 &self.compiler, &mut forward, batch, assignments, aliases.storage.rows, &*aliases.rows,
             ).map_err(stage(4))?;
-            let output = &*preparation.slot_aliases(&slot).map_err(stage(5))?.readback;
+            let output = &*aliases.readback;
             let (_, cpu) = preparation.step_storage(&slot)?;
             let cpu = cpu.add(crate::activation::preparation::StepStorage::new::<()>(1).bytes);
             let count = 1 + if sampled && forward.config.phase == 0 && batch.len() > 1 { batch.len() } else { 0 };

@@ -35,9 +35,12 @@ NativeAcceptance charges VRAM descriptors and a separate coherent CPU source
 through Memory/Space. One CAB5 prefix and device acquire restore descriptors
 before the dependent compute root; GPU descriptor immutability is not assumed.
 Dedicated sampler preparation precedes compute. Contiguous final rows are
-head-input views; strided prefill retains its original gather. Causal inputs
-have a charged VRAM destination and coherent producer. The same Program copies
-only the current payload before compute; a reused encoding refreshes that
+head-input views; strided prefill retains its original gather. Dense single
+outputs normalize only their final hidden/residual row, and hidden-only chunks
+skip final normalization. KV writes still cover every input row. Causal inputs
+have a charged VRAM destination and coherent producer; serialization clears only
+query-prefix/counter storage before writing the current token and index tables.
+The same Program copies only the current payload before compute; a reused encoding refreshes that
 copy's operands/length while preserving its release/acquire dependency.
 Unchanged fenced descriptors reuse their device image; changed ports retain
 the required upload. CPU/emulated checks qualify this

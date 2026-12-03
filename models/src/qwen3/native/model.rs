@@ -29,7 +29,6 @@ pub struct ForwardConfig {
     pub outputs: u32,
     pub down_splits: u32,
     pub device_cores: u32,
-    pub max_sequences: u32,
     pub metadata_shared: u32,
     pub epsilon_bits: u32,
     pub attention_maximum: u32,
@@ -142,9 +141,9 @@ impl Places for Forward<'_> {
 
 impl Forward<'_> {
     /// Lower one stage the OS composer resolved from the Image's graph; `o`
-    /// holds the stage's operands in the graph's order. A sampled round visits
-    /// segments 0 and 1, a hidden chunk only segment 0 (no gather, LM-head,
-    /// sampler or generated token). `last_rows` is the owner-selected final
+    /// holds the stage's operands in the graph's order. Hidden chunks skip the
+    /// final norm, gather, LM-head and sampler. A single output normalizes only
+    /// its selected row. `last_rows` is the owner-selected final
     /// token row of each Request that finishes prefill, or each decode row.
     /// Errors may leave private staging Ops; callers MUST NOT post them.
     #[allow(clippy::too_many_arguments)]
@@ -162,7 +161,9 @@ impl Forward<'_> {
         let a = |i: usize| o.get(i).map(|r| r.value).ok_or(Error::Invalid);
         let outputs = last_rows.len() as u32;
         let hidden = f.hidden_size;
+        let tail = op == "final_norm" && outputs == 1;
         match op {
+            "final_norm" if !sample => Ok(()),
             "select" => {
                 let (rows, selected) = (a(0)?, a(1)?);
                 // An owner may bind selected to the exact contiguous hidden-row
@@ -184,7 +185,7 @@ impl Forward<'_> {
                     Ok(match name {
                         b"sample" => i64::from(sample),
                         b"outputs" => i64::from(outputs),
-                        b"rows" => f.rows.into(),
+                        b"rows" => if tail { 1 } else { f.rows.into() },
                         b"config_outputs" => f.outputs.into(),
                         b"max_extend" => f.max_extend.into(),
                         b"kv_slots" => f.kv_slots as i64,
@@ -214,6 +215,11 @@ impl Forward<'_> {
                 };
                 let mut addresses = [0; OPERANDS];
                 addresses.iter_mut().zip(o).for_each(|(a, r)| *a = r.value);
+                if tail {
+                    let offset = u64::from(last_rows[0]) * u64::from(hidden) * 2;
+                    addresses[0] += offset;
+                    addresses[1] += offset;
+                }
                 recipe.stage(op.as_bytes(), f.device_cores, input, &addresses[..o.len().min(OPERANDS)], sink)
             }
         }

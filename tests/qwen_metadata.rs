@@ -174,10 +174,7 @@ fn metadata_sizes_257_requests_without_a_fixed_table() {
     assert_eq!((l.rows, l.indptr_count, l.index_count), (257, 258, 257));
     assert_eq!(word(&out, l.indptr + 257 * 4), 257);
     assert_eq!(wide(&out, l.slots + 256 * 8), 513);
-    println!(
-        "257-request CPU metadata exact bytes{}; not an arbitrary-shape GPU claim",
-        l.bytes
-    );
+    assert!(out[l.lengths as usize + 257 * 4..l.indptr as usize].iter().all(|&b| b == 0xa5));
     drop(metadata);
     drop(assignments);
     for r in reservations {
