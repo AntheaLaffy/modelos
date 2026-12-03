@@ -42,6 +42,7 @@ pub struct Schema<'a> {
     compiled: super::specialization::Table<'a>,
     mtp: super::mtp::Descriptor<'a>,
     pub(super) workspace: u64,
+    pub recipe: modelos_core::gpu::program::Recipe<'a>,
 }
 impl<'a> Schema<'a> {
     pub fn parse(data: &'a [u8], directory: NativeDirectory<'a>) -> Result<Self> {
@@ -77,22 +78,16 @@ impl<'a> Schema<'a> {
         let last = end.checked_add(bytes).ok_or(Error::Bounds)?;
         let compiled = super::specialization::Table::parse(data.get(end..last).ok_or(Error::Bounds)?)?;
         let mtp = super::mtp::Descriptor::parse(data.get(last..).ok_or(Error::Bounds)?)?;
-        Ok(Self { data, directory, compiled, mtp, workspace })
+        let bytes = directory.tensor_inline_named(b"modelos.recipe")
+            .map_err(|_| Error::Invalid)?.ok_or(Error::Missing)?;
+        let recipe = modelos_core::gpu::program::Recipe::parse(bytes)?;
+        Ok(Self { data, directory, compiled, mtp, workspace, recipe })
     }
     fn field(&self, index: usize) -> Result<u32> {
         word(self.data, 24 + index * 4)
     }
     pub fn facts(&self) -> modelos_core::image::Header {
         self.directory.metadata()
-    }
-    /// The Image's BF16 matrix launch recipes.
-    pub fn recipe(&self) -> Result<modelos_core::gpu::program::Recipe<'a>> {
-        let bytes = self
-            .directory
-            .tensor_inline_named(b"modelos.recipe")
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
-        modelos_core::gpu::program::Recipe::parse(bytes)
     }
     pub fn count(&self) -> Result<u32> {
         self.field(0)

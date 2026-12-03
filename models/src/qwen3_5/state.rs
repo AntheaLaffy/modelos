@@ -250,7 +250,7 @@ impl Model<'_, Hybrid<'_>> {
         mut sink: impl FnMut(modelos_core::gpu::program::Step<'_, (u32, super::Op)>) -> Result<()>,
     ) -> Result<()> {
         let spec = self.compiled().unique(super::Op::Embedding)?;
-        let recipe = self.schema().recipe()?;
+        let recipe = self.schema().recipe;
         let mut select = |source: MappedRange<'_>, destination: MappedRange<'_>, rows, index| {
             let columns = (destination.bytes() / 2) as u32;
             super::tensor::embedding(&recipe, spec.program, 1, columns, rows,

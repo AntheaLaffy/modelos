@@ -496,7 +496,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             (zeros.address(), semaphores.address(), rows * 4)
         );
         assert!(sampling::build(
-            &wave.model.schema().recipe().unwrap(),
+            &wave.model.schema().recipe,
             0,
             rows,
             248320,

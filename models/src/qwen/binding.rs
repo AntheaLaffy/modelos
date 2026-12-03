@@ -15,7 +15,7 @@ pub(crate) fn layer_name(
 pub struct Hybrid<'a> {
     pub(crate) schema: Schema<'a>,
 }
-pub struct Model<'a, Family = ()> {
+pub struct Model<'a, Family = modelos_core::gpu::program::Recipe<'a>> {
     pub binding: NativeBinding<'a>,
     pub(crate) family: Family,
     graph: Graph<'a>,

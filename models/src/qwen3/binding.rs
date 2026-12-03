@@ -14,14 +14,13 @@ pub struct Layer<'a> {
     pub gate_up: BoundTensor<'a>,
 }
 impl<'a> Model<'a> {
-    /// The Image's kernel launch recipes for the BF16 matrix family.
-    pub fn recipe(&self) -> Result<modelos_core::gpu::program::Recipe<'a>> {
-        let bytes = self
-            .binding
+    pub fn bind_dense(binding: modelos_core::image::NativeBinding<'a>) -> Result<Self> {
+        let bytes = binding
             .directory()
             .tensor_inline_named(b"modelos.recipe")?
             .ok_or(INVALID)?;
-        modelos_core::gpu::program::Recipe::parse(bytes).map_err(|_| INVALID)
+        let recipe = modelos_core::gpu::program::Recipe::parse(bytes).map_err(|_| INVALID)?;
+        Self::new(binding, recipe)
     }
 
     pub fn layer(&self, index: u32) -> Result<Layer<'a>> {

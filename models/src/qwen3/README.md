@@ -6,6 +6,7 @@ Programs. The OS `compose_program` walks the Image's `modelos.arch` graph and
 recipe `Step`; the recorder consumes its launches and copies without a
 private command representation. Original matrix candidates are selected by
 operation and shape; original entries, parameter ABIs and reductions remain.
+`Model::bind_dense` parses and retains the Image's borrowed recipe once.
 The Image's `modelos.recipe` record turns M/N/K into each matrix entry's
 parameter frame; no fixed model-shape wrapper remains.
 

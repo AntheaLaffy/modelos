@@ -216,7 +216,7 @@ impl Wave<'_, '_> {
                 state_indices: v.state_indices, cu_seqlens: v.cu_seqlens, accepted: v.accepted,
                 state: recurrent, gate: s.get(B::Z), norm_weight: w.norm.range(), output: s.at(&o[5]),
             },
-        }.build(&m.schema().recipe()?, &mut |command: Step<'_, (u32, Op)>| {
+        }.build(&m.schema().recipe, &mut |command: Step<'_, (u32, Op)>| {
             let copy = if matches!(command, Step::Copy { .. }) { let index = port; port += 1; Some(index) } else { None };
             sink(command, copy)
         })?;
@@ -258,7 +258,7 @@ impl Wave<'_, '_> {
         };
         let mut addresses = [0; modelos_core::model::graph::OPERANDS];
         for (at, r) in addresses.iter_mut().zip(o) { *at = r.value; }
-        super::commands::stage(&self.model.schema().recipe()?, name, scratch.rows(), self.device.compute_units, input, &addresses[..o.len()], sink)
+        super::commands::stage(&self.model.schema().recipe, name, scratch.rows(), self.device.compute_units, input, &addresses[..o.len()], sink)
     }
 
 

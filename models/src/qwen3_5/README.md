@@ -1,5 +1,6 @@
 # Qwen3.5 native architecture
 
+`Schema::parse` retains the borrowed `Recipe` for lowering and workspace sizing.
 The Image's `modelos.recipe` carries the ordered launches and copies for
 embedding, norm, mixing, feed-forward, draft, head and prompt GDN stages. `tools/arch/hybrid.rs`
 lowers the specialization and exact matrix templates when the Image is

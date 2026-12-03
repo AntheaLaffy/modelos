@@ -816,7 +816,7 @@ unsafe fn bind_context<'a>(
                 common::arch::HYBRID_DECODE_CLASS,
             )
         } else {
-            let m = common::binding::Model::new(binding, ()).map_err(|_| Error::Invalid)?;
+            let m = common::binding::Model::bind_dense(binding).map_err(|_| Error::Invalid)?;
             let facts = m.binding.directory().metadata();
             (
                 Live::Dense { model: m, metadata: None, arguments: None },

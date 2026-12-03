@@ -70,9 +70,8 @@ impl<'a> Preparation<'a> {
             None,
         ).map_err(retention_error)?);
         let mut copy_count = 1;
-        let recipe = model.recipe().map_err(|_| modelos_core::Error::Invalid)?;
         sequence.append(|sequence| compose(&graph, plan, 0..config.layer_count + 1, key.mask, config.rows, 0, gpu::Error::from, |op, layer, _, o| {
-            plan.lower(&recipe, last_rows, sampled, op, layer, o, &mut |command| match command {
+            plan.lower(&model.family, last_rows, sampled, op, layer, o, &mut |command| match command {
                 Step::Kernel { role, parameters, grid, block, shared } => {
                     let entry = registry.find(|s| s.role == role)?;
                     // A model-shaped original kernel declares its launch

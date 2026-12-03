@@ -29,7 +29,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let rotary = owner.map(0x1000000000,header.rotary().bytes);
     let parts = [MappedPart { more:&[],source:header.weights(),mapping:&weights },
         MappedPart { more:&[],source:header.rotary(),mapping:&rotary }];
-    let model = Model::new(NativeBinding::new(directory,&parts), ()).unwrap();
+    let model = Model::bind_dense(NativeBinding::new(directory,&parts)).unwrap();
     let payload = ProgramPayload::new(header.programs(),&payload).unwrap();
     let sources: Vec<_> = directory.programs().map(core::result::Result::unwrap).filter(|p| !p.function_only).collect();
     let windows = DriverWindows { shared:0x5000000000,local:0x5800000000 };
