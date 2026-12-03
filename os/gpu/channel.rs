@@ -3,7 +3,6 @@
 use crate::{
     gpu::{Error, Result},
 };
-pub use crate::resources::table::Table;
 use crate::resources::Ticket;
 use core::{
     ptr::{read_volatile, write_volatile},
@@ -68,7 +67,7 @@ pub struct Channel<'a> {
     aliases: Aliases,
     engine: Engine,
     put: u32,
-    pending: Table<Pending>,
+    pending: &'a mut [Pending],
     pending_len: usize,
     /// The channel's share record, or null for a channel no view shares.
     share: *mut Share,
@@ -88,7 +87,7 @@ impl<'a> Channel<'a> {
     /// length, so `Aliases` does not repeat them.
     pub unsafe fn inherit_engine(
         a: Aliases,
-        pending: Table<Pending>,
+        pending: &'a mut [Pending],
         engine: Engine,
     ) -> Result<Self> {
         let put = unsafe { read_volatile(a.userd.add(0x8c / 4)) };
@@ -281,7 +280,7 @@ mod overlap_tests {
                     doorbell_bytes: 0x94,
                     token: 7,
                 },
-                Table::from_raw_parts(self.pending.as_mut_ptr(), self.pending.len()),
+                core::slice::from_raw_parts_mut(self.pending.as_mut_ptr(), self.pending.len()),
                 crate::gpu::channel::Engine::Compute,
             )
             .unwrap()
@@ -349,7 +348,7 @@ mod overlap_tests {
         let mut pending = [Pending::FREE; 7];
         let mut second = unsafe {
             Channel::inherit_engine(first.aliases(),
-                Table::from_raw_parts(pending.as_mut_ptr(), pending.len()), Engine::Compute)
+                core::slice::from_raw_parts_mut(pending.as_mut_ptr(), pending.len()), Engine::Compute)
         }.unwrap();
         share.views = 2;
         unsafe { second.attach(&mut share) };
@@ -385,7 +384,7 @@ mod overlap_tests {
         let mut second = unsafe {
             Channel::inherit_engine(
                 first.aliases(),
-                Table::from_raw_parts(other.as_mut_ptr(), 7),
+                core::slice::from_raw_parts_mut(other.as_mut_ptr(), 7),
                 Engine::Compute,
             )
         }
@@ -451,7 +450,7 @@ mod overlap_tests {
                 userd: userd.as_mut_ptr(), userd_bytes: 0x90,
                 doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 0x94, token: 7,
             },
-            Table::from_raw_parts(pending.as_mut_ptr(), DEPTH), Engine::Compute,
+            core::slice::from_raw_parts_mut(pending.as_mut_ptr(), DEPTH), Engine::Compute,
         ) }.unwrap();
         for cycle in 0..3 {
             for at in 0..DEPTH {

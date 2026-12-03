@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Allocation-free model ownership; the caller serializes core entry.
 pub use crate::memory::state::prefix::{PrefixPublish, PrefixReceipt, PrefixRestore};
-use crate::memory::table::Table;
 pub use crate::resources::{execution::{Error, Result}, Work};
 /// Instance lifecycle. Admission, Steps and placement are legal only in
 /// `Ready`; every transition below is published by the core, never by an owner.
@@ -444,16 +443,16 @@ impl InstanceWorkspaceLayout {
 }
 /// Tables live in an explicitly retained Object; the registry frees that Object
 /// only after Instance retirement/destruction and every accepted Task fence.
-pub struct InstanceWorkspace {
-    requests: Table<Option<Request>>,
-    batch: Table<Work>,
-    output: Table<u32>,
-    ready: Table<crate::engine::policy::batch::ReadyRequest>,
-    events: Table<Option<Event>>,
-    posted: Table<Work>,
+pub struct InstanceWorkspace<'a> {
+    requests: &'a mut [Option<Request>],
+    batch: &'a mut [Work],
+    output: &'a mut [u32],
+    ready: &'a mut [crate::engine::policy::batch::ReadyRequest],
+    events: &'a mut [Option<Event>],
+    posted: &'a mut [Work],
     slots: usize,
 }
-impl InstanceWorkspace {
+impl<'a> InstanceWorkspace<'a> {
     /// # Safety
     /// Exclusive charged storage, disjoint from Image/Instance and all operands.
     /// Keep it fixed and owned through destruction, including a reset.
@@ -466,17 +465,17 @@ impl InstanceWorkspace {
         {
             return Err(Error::Capacity);
         }
-        unsafe fn initialize<T: Copy>(
+        unsafe fn initialize<'b, T: Copy>(
             raw: *mut u8,
             offset: usize,
             count: usize,
             value: T,
-        ) -> Table<T> {
+        ) -> &'b mut [T] {
             let p = raw.add(offset).cast::<T>();
             for i in 0..count {
                 p.add(i).write(value);
             }
-            Table::from_raw_parts(p, count)
+            core::slice::from_raw_parts_mut(p, count)
         }
         Ok(Self {
             requests: initialize(raw, l.requests, l.slots, None),
@@ -512,7 +511,7 @@ pub struct Instance<'a> {
     /// runs on a token path.
     pub(crate) loaded: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
     policy_inputs: crate::engine::policy::loaded::Inputs,
-    requests: Table<Option<Request>>,
+    requests: &'a mut [Option<Request>],
     cursor: usize,
     last_phase: Option<Phase>,
     /// When this Instance last had ready work, for the VRAM budget's park
@@ -534,10 +533,10 @@ pub struct Instance<'a> {
     waiting_deadline: u64,
     flight: Option<Flight>,
     pub(crate) kv_placement: bool,
-    batch: Table<Work>,
-    output: Table<u32>,
-    ready: Table<crate::engine::policy::batch::ReadyRequest>,
-    events: Table<Option<Event>>,
+    batch: &'a mut [Work],
+    output: &'a mut [u32],
+    ready: &'a mut [crate::engine::policy::batch::ReadyRequest],
+    events: &'a mut [Option<Event>],
     admission_cursor: usize,
     request_slots: usize,
     accounting: Accounting,
@@ -614,7 +613,7 @@ impl<'a> Instance<'a> {
         mut engine: crate::engine::Gpu<'a>,
         policy: Policy,
         loaded: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
-        mut workspace: InstanceWorkspace,
+        workspace: InstanceWorkspace<'a>,
     ) {
         let accounting = Accounting {
             host: image.bounds.weights_host,

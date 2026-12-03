@@ -209,7 +209,7 @@ impl<'a> Channels<'a> {
         for slot in 0..entries {
             cpu.add(slot).write(Pending::FREE);
         }
-        let table = crate::gpu::channel::Table::from_raw_parts(cpu, entries);
+        let table = core::slice::from_raw_parts_mut(cpu, entries);
         let mut channel =
             Channel::inherit_engine(aliases, table, crate::gpu::channel::Engine::Compute)?;
         channel.attach(ptr::addr_of_mut!((*record).share));
@@ -267,7 +267,7 @@ mod tests {
                 pending.cast::<[Pending; 3]>().write([Pending::FREE; 3]);
                 let mut channel = Channel::inherit_engine(
                     aliases,
-                    crate::gpu::channel::Table::from_raw_parts(pending, 3),
+                    core::slice::from_raw_parts_mut(pending, 3),
                     engine,
                 )
                 .unwrap();

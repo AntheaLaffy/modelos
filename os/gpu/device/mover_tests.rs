@@ -115,7 +115,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
                 doorbell_bytes: 148,
                 token: 7,
             },
-            crate::memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+            core::slice::from_raw_parts_mut(pending.as_mut_ptr(), 3),
             crate::gpu::channel::Engine::Compute,
         )
         .unwrap();

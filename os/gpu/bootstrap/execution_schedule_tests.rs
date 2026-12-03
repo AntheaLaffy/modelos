@@ -211,7 +211,7 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
     }
     assert_eq!(b.hardware.posted.len(), 5);
     assert!(b.hardware.replies.is_empty());
-    use crate::{disk::{DmaAddress, PeerDma}, gpu::bootstrap::{ports::{Bar, Clock, Mapped, Pci}, Ram}, memory::{Kind, Location, ObjectMemory, Range, Tier}};
+    use crate::{disk::PeerDma, gpu::bootstrap::{ports::{Bar, Clock, Mapped, Pci}, Ram}, memory::{Kind, Location, ObjectMemory, Range, Tier}};
     use std::cell::{RefCell, UnsafeCell};
     let mut memory = ObjectMemory::<8, 16>::new(82);
     memory.add_range(Tier::Ram, Range { address: b.ring, bytes: crate::gpu::gsp::RING_BYTES as u64 }).unwrap();

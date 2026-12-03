@@ -17,7 +17,7 @@ pub use movement::{MoveStatus, ObjectMove};
 pub mod nvme;
 mod nvme_block;
 pub mod weights;
-pub use nvme_block::{DmaAddress, DmaTransfer, NvmeBlockQueue};
+pub use nvme_block::{DmaTransfer, NvmeBlockQueue};
 pub(crate) mod peer;
 pub use peer::PeerDma;
 

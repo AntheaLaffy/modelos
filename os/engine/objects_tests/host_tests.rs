@@ -10,7 +10,7 @@ use crate::memory::state::{SchemaWorkspace, Version};
 use crate::model::runtime::Runtime;
 use crate::model::{CheckpointLayout, StateCopy};
 use crate::resources::{
-    table::Table, Completion, Device, Op, Posted, Producer, Release, Rows, Ticket,
+    Completion, Device, Op, Posted, Producer, Release, Rows, Ticket,
 };
 use crate::step::Node;
 use crate::model::program::{self, BindingSlots, BoundProgram, SlotLease, SlotStorage};
@@ -106,7 +106,7 @@ pub(crate) fn channel_fifo(entries: usize) -> (crate::Channel<'static>, *const u
                 doorbell_bytes: 148,
                 token: 7,
             },
-            Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
+            core::slice::from_raw_parts_mut(pending.as_mut_ptr(), pending.len()),
             crate::gpu::channel::Engine::Compute,
         )
         .unwrap(), fifo.as_ptr())

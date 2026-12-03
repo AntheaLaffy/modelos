@@ -94,6 +94,8 @@ polling, replay execution or GPU Ready fallback is introduced. Scoped
 physical GPU bootstrap still needs the real platform execution/owner path.
 
 `PendingStorage` retains the same Memory pin as the charged queue bookkeeping.
+Channel borrows its initialized pending slice for that same lifetime; the
+unsafe binding constructs the slice once, retaining the original C layout.
 GpuDevice keeps Channel resources separate from per-Op metadata lifetimes and
 returns the original Channel on refusal/hand-back. `Op::Gpu` posts the owner-prepared
 Submission on that device; it carries no second binding identity. The owner

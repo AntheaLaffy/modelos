@@ -590,7 +590,7 @@ fn actual_image_projection(
                     doorbell_bytes: 148,
                     token: 9,
                 },
-                memory::table::Table::from_raw_parts(pending_for_owner.as_mut_ptr(), 3),
+                core::slice::from_raw_parts_mut(pending_for_owner.as_mut_ptr(), 3),
                 modelos_core::gpu::channel::Engine::Compute,
             )
         }

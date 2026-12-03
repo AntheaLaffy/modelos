@@ -1,6 +1,6 @@
 use super::*;
 use crate::{Error,
-    gpu::channel::{Aliases, Channel, Engine, Pending, Table},
+    gpu::channel::{Aliases, Channel, Engine, Pending},
     memory::{Error as MemoryError, Tier},
     model::program::{BindingSlots, SlotStorage, test_support as support},
 };
@@ -24,7 +24,7 @@ impl Registers {
             fifo: r.fifo.as_mut_ptr(), entries: 4,
             userd: r.userd.as_mut_ptr(), userd_bytes: 144,
             doorbell: r.doorbell.as_mut_ptr(), doorbell_bytes: 148, token: 7,
-        }, Table::from_raw_parts(r.pending.as_mut_ptr(), 3), Engine::Compute).unwrap()
+        }, core::slice::from_raw_parts_mut(r.pending.as_mut_ptr(), 3), Engine::Compute).unwrap()
     }
 }
 

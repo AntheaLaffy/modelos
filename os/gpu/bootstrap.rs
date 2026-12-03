@@ -151,7 +151,7 @@ impl Context {
         };
         match Channel::inherit_engine(
             aliases,
-            crate::resources::table::Table::from_raw_parts(
+            core::slice::from_raw_parts_mut(
                 pending.cpu.as_mut_ptr(),
                 pending.cpu.len(),
             ),

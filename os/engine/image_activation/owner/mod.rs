@@ -1578,7 +1578,7 @@ mod cold_tests {
         engine::image_activation::lifecycle::Resident,
         engine::objects::Image,
         gpu::{
-            channel::{Aliases, Channel, Pending, Table},
+            channel::{Aliases, Channel, Pending},
             device::channels::Taken,
         },
     };
@@ -1682,7 +1682,7 @@ mod cold_tests {
                 doorbell_bytes: 0x94,
                 token: source as u32,
             },
-            Table::from_raw_parts(pending.as_mut_ptr(), 7),
+            core::slice::from_raw_parts_mut(pending.as_mut_ptr(), 7),
             crate::gpu::channel::Engine::Compute,
         )
         .unwrap();

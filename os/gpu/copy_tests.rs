@@ -36,7 +36,7 @@ impl Registers {
                     doorbell_bytes: 148,
                     token: id + 1,
                 },
-                crate::resources::table::Table::from_raw_parts(r.pending.as_mut_ptr(), 3),
+                core::slice::from_raw_parts_mut(r.pending.as_mut_ptr(), 3),
                 engine,
             )
         }

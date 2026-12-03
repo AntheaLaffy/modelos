@@ -3,27 +3,13 @@
 //! Typed DMA mapping and GPU cache visibility precede Memory publication.
 use super::{
     nvme::{self, Controller, ControllerRegisters, Namespace, PrpLists, Submitted},
-    BlockQueue,
+    BlockQueue, PeerDma,
 };
 use crate::{
     memory::{Location, Tier},
     step::Posted,
     Error, Result,
 };
-/// Resolve an admitted pinned Object interval to the actual DMA bus domain.
-/// For peer VRAM, prepare/finish must use real GPU data/cache fences. An NVMe
-/// CQ alone does not guarantee GPU L2 visibility. Methods retain their own
-/// hardware leases across false/error; the caller retains the original Move.
-pub trait DmaAddress {
-    fn bus(&self, location: Location, bytes: u64, device_writes: bool) -> Result<u64>;
-    fn max_bytes(&self, _: Location, bytes: u32) -> u32 { bytes }
-    fn prepare(&mut self, _: Location, _: u32, _: bool) -> Result<bool> {
-        Ok(true)
-    }
-    fn finish(&mut self, _: Location, _: u32, _: bool) -> Result<bool> {
-        Ok(true)
-    }
-}
 #[derive(Clone, Copy)]
 struct Data {
     location: Location,
@@ -45,11 +31,11 @@ impl DmaTransfer {
         }
     }
 }
-pub struct NvmeBlockQueue<'a, R: ControllerRegisters, A: DmaAddress> {
+pub struct NvmeBlockQueue<'a, R: ControllerRegisters> {
     controller: Controller<'a, R>,
     namespace: Namespace,
     prps: PrpLists,
-    pub(crate) address: A,
+    pub(crate) address: PeerDma<'a>,
     commands: &'a mut [DmaTransfer],
     next: u64,
 }
@@ -62,12 +48,12 @@ impl From<nvme::Error> for Error {
         }
     }
 }
-impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
+impl<'a, R: ControllerRegisters> NvmeBlockQueue<'a, R> {
     pub fn new(
         controller: Controller<'a, R>,
         namespace: Namespace,
         prps: PrpLists,
-        address: A,
+        address: PeerDma<'a>,
         commands: &'a mut [DmaTransfer],
     ) -> Self {
         Self {
@@ -92,7 +78,7 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
         Ok(None)
     }
 }
-impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R, A> {
+impl<R: ControllerRegisters> BlockQueue for NvmeBlockQueue<'_, R> {
     // The SQ retains one empty entry to distinguish full from empty. The
     // corresponding PRP/command records were already admitted at construction.
     fn max_in_flight(&self) -> usize {
@@ -170,7 +156,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
 
 #[cfg(test)]
 mod conversion_tests {
-    use super::{nvme, DmaAddress, Error};
+    use super::{nvme, Error};
     #[test]
     fn controller_failures_cross_as_their_class_and_a_status_is_an_engine_failure() {
         assert_eq!(Error::from(nvme::Error::Invalid), Error::Invalid);

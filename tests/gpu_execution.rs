@@ -4,7 +4,7 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     engine::{Device, Node, Op, Status, Step, Ticket},
     gpu::{
-        channel::{Aliases, Channel, Pending, Table},
+        channel::{Aliases, Channel, Pending},
         execution::{GpuDevice, Submission},
         page_tables::{Hardware, Mapping, PageTables, Quiescent},
     },
@@ -149,7 +149,7 @@ impl Registers {
                 doorbell_bytes: 148,
                 token: 7,
             },
-            Table::from_raw_parts(r.pending.as_mut_ptr(), 3),
+            core::slice::from_raw_parts_mut(r.pending.as_mut_ptr(), 3),
             modelos_core::gpu::channel::Engine::Compute,
         )
         .unwrap()

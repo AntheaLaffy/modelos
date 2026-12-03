@@ -74,7 +74,8 @@ controller and its other owners so recovery remains reachable.
 Platform PCI takeover/drain wiring and actual NVMe/BAR first use remain unfinished. CPU queue fixtures cannot establish physical DMA or serving output.
 
 Memory-side addresses carry `Location` through DiskDevice, ExtentQueue and
-NvmeBlockQueue. The boot queue starts with the x86 identity RAM DMA mapping.
+NvmeBlockQueue, which holds PeerDma directly. The boot queue starts with the
+x86 identity RAM DMA mapping.
 For QEMU's emulated NVMe (1b36:0010) without a guest IOMMU, `pci_dma_*`
 uses the guest PCI address space. Space::new connects that same queue's mapper
 to the retained Restore's actual claimed PCI BAR1 bus address in that domain. Space binds `PeerDma`

@@ -79,7 +79,7 @@ unsafe fn slots<T>(region: &mut MemoryRegion<CoherentRam>) -> &'static mut [T] {
 
 /// The disk the boot reads its Image from: one controller, one queue.
 pub struct Disk {
-    pub(crate) queue: NvmeBlockQueue<'static, Bar, super::PeerDma<'static>>,
+    pub(crate) queue: NvmeBlockQueue<'static, Bar>,
     /// Original CPU-only queue/transfer metadata borrowed by the queue.
     _held: [MemoryRegion<CoherentRam>; 3],
     namespace_bytes: u64,

@@ -4,7 +4,7 @@
 use modelos_core::{
     gpu::{
         bootstrap::{Context, Doorbell, PendingStorage, Ram},
-        channel::{Aliases, Channel, Engine, Pending, Table},
+        channel::{Aliases, Channel, Engine, Pending},
         execution::{GpuDevice, Submission},
     },
     memory::{self, Kind, Tier},
@@ -289,7 +289,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
                 doorbell_bytes: 148,
                 token: 29,
             },
-            Table::from_raw_parts(compute_pending.as_mut_ptr(), 3),
+            core::slice::from_raw_parts_mut(compute_pending.as_mut_ptr(), 3),
             modelos_core::gpu::channel::Engine::Compute,
         )
     }

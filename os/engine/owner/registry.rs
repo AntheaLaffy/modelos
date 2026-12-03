@@ -157,7 +157,7 @@ pub unsafe fn write_policy_vram_share(id: u64, bytes: u64) -> Result<bool> {
     (*p).vram_share = bytes;
     Ok(true)
 }
-unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspace> {
+unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspace<'static>> {
     let layout = InstanceWorkspaceLayout::for_image(image)?;
     let id = crate::platform::objects::ram_alloc(crate::memory::Kind::Program, layout.bytes as u64, 8)
         .map_err(|_| Error::Engine)?;

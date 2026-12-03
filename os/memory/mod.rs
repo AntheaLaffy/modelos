@@ -11,7 +11,7 @@
 use core::mem::MaybeUninit;
 
 pub use crate::resources::{
-    table, Error, Kind, Location, Move, Object, ObjectId, Range, Result, Tier, TIERS,
+    Error, Kind, Location, Move, Object, ObjectId, Range, Result, Tier, TIERS,
 };
 
 pub mod access;

@@ -82,7 +82,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 fifo: fifo.as_mut_ptr(), entries: 4,
                 userd: userd.as_mut_ptr(), userd_bytes: 144,
                 doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 148, token: 1,
-            }, modelos_core::resources::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+            }, core::slice::from_raw_parts_mut(pending.as_mut_ptr(), 3),
                 if i == 0 { Engine::Compute } else { Engine::Copy }) }.unwrap());
         }
         let pool = Pool::new();
@@ -403,7 +403,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             fifo: fifo.as_mut_ptr(), entries: 4,
             userd: userd.as_mut_ptr(), userd_bytes: 144,
             doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 148, token: 1,
-        }, modelos_core::resources::table::Table::from_raw_parts(pending.as_mut_ptr(), 3), Engine::Copy) }.unwrap();
+        }, core::slice::from_raw_parts_mut(pending.as_mut_ptr(), 3), Engine::Copy) }.unwrap();
         let pool = Pool::new();
         unsafe { pool.install(Taken { id: 7, rm_handle: 71, compute: None, channel }) };
         let preparation_layout = NativeExecutionLayout::preparation_layout(layout.composition.staging).unwrap();

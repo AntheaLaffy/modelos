@@ -52,8 +52,6 @@ pub struct ObjectId {
 
 pub use modelos_policy_abi::Handle;
 
-pub mod table;
-
 /// Immutable logical bytes on one read-only source device. Shared by Image
 /// admission and the existing disk extent queue, not a second transport.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

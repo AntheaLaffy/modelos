@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! The NVMe mapper borrows the GPU's one verified BAR Window. RAM and peer
 //! VRAM use the x86 PCI DMA domain and explicit GPU coherence fences.
-use super::DmaAddress;
 use crate::{
     gpu::{
         bootstrap::{execution::Booted, ports::Mapped},
@@ -11,6 +10,10 @@ use crate::{
     Error, Result,
 };
 /// The boot queue and GPU owner share the optional qualified route directly.
+/// Resolve pinned Object intervals in the actual DMA bus domain. Peer VRAM
+/// prepare/finish retain GPU data/cache fences: an NVMe CQ alone does not
+/// guarantee GPU L2 visibility. Hardware leases survive false/error results;
+/// the caller retains the original Move.
 pub struct PeerDma<'a>(alloc::rc::Rc<core::cell::RefCell<Option<(
     &'a Window, u64, *mut Booted<'a, Mapped<'a>>,
 )>>>);
@@ -35,9 +38,7 @@ impl<'a> PeerDma<'a> {
             (Tier::Disk, _) => Err(Error::Invalid),
         }
     }
-}
-impl DmaAddress for PeerDma<'_> {
-    fn bus(&self, location: Location, bytes: u64, _device_writes: bool) -> Result<u64> {
+    pub fn bus(&self, location: Location, bytes: u64, _device_writes: bool) -> Result<u64> {
         match location.tier {
             Tier::Ram => Ok(location.address),
             Tier::Vram => {
@@ -48,7 +49,7 @@ impl DmaAddress for PeerDma<'_> {
             Tier::Disk => Err(Error::Invalid),
         }
     }
-    fn max_bytes(&self, location: Location, bytes: u32) -> u32 {
+    pub fn max_bytes(&self, location: Location, bytes: u32) -> u32 {
         match location.tier {
             Tier::Ram => bytes,
             Tier::Vram => self.0.borrow().as_ref().map_or(0,
@@ -56,10 +57,10 @@ impl DmaAddress for PeerDma<'_> {
             Tier::Disk => 0,
         }
     }
-    fn prepare(&mut self, location: Location, bytes: u32, device_writes: bool) -> Result<bool> {
+    pub fn prepare(&mut self, location: Location, bytes: u32, device_writes: bool) -> Result<bool> {
         self.visibility(location, bytes, device_writes, true)
     }
-    fn finish(&mut self, location: Location, bytes: u32, device_writes: bool) -> Result<bool> {
+    pub fn finish(&mut self, location: Location, bytes: u32, device_writes: bool) -> Result<bool> {
         self.visibility(location, bytes, device_writes, false)
     }
 }

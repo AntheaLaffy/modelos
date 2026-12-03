@@ -2,7 +2,7 @@
 //! Actual original Channel and map pins; CPU-emulated HOST commands/release.
 extern crate std;
 use super::*;
-use crate::gpu::channel::{Aliases, Channel, Engine, Pending, Table};
+use crate::gpu::channel::{Aliases, Channel, Engine, Pending};
 use std::boxed::Box;
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;
@@ -32,7 +32,7 @@ fn idle_clear_returns_its_original_context_only_after_collected_native_work() {
                 doorbell_bytes: 148,
                 token: 7,
             },
-            Table::from_raw_parts(r.pending.as_mut_ptr(), 3),
+            core::slice::from_raw_parts_mut(r.pending.as_mut_ptr(), 3),
             Engine::Copy,
         )
     }
