@@ -242,11 +242,8 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             (snapshot, frame_map, saved)
         };
         prefix.copy_from_slice(&saved[..l.schema_bytes]);
-        let transfer = unsafe {
-            snapshot.prepare_restore(&mut owner.memory)
-        }
-        .ok()
-        .unwrap();
+        let pin = owner.memory.pin(snapshot.object()).unwrap();
+        let transfer = (snapshot, pin);
         let mut restored = BTreeMap::new();
         for r in &target_regions {
             let at = (frame.payload + r.offset) as usize;

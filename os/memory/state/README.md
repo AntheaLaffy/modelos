@@ -41,6 +41,8 @@ consumes that exact Object without allocating again; failed handoff or retiremen
 returns the same owner. NoSpace changes neither the old pool nor other Objects.
 The Image's normal MMU/zero-copy Steps still precede a usable reservation source.
 
+The frame layout computes operand and command storage directly from the
+model's declared capacities, including RESTORE mirrors.
 Prefix Store writes live-state/payload `CopyOperands` directly into its charged
 frame in schema order, splitting at 1 GiB and including declared RESTORE mirrors.
 The GPU encoder attaches the owner's release word and value when encoding CAB5

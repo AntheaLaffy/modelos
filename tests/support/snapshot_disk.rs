@@ -146,9 +146,7 @@ pub fn roundtrip(
             &mut *entry,
             &key[..],
             version.position,
-            snapshot.payload_bytes(),
             radix::Backing {
-                handle: 1,
                 bytes: original.bytes,
                 tier: Tier::Ram as u32,
             },
@@ -179,7 +177,6 @@ pub fn roundtrip(
                     address: BASE,
                     bytes: original.bytes,
                 }),
-                2,
                 71,
                 &mut None,
             )
@@ -247,7 +244,6 @@ pub fn roundtrip(
                     address: destination,
                     bytes: original.bytes,
                 }),
-                3,
                 72,
                 &mut reader,
             )

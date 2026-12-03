@@ -12,12 +12,6 @@ pub(super) struct Moving {
     pub(super) slot: usize,
     pub(super) readback: bool,
 }
-// A radix placement label, not an allocation/pin or a reconstructed address.
-// Migration requires distinct source/destination labels while the original
-// Snapshot Object remains the physical authority.
-pub(super) fn backing(object: ObjectId, tier: Tier) -> u64 {
-    ((tier as u64) << 33) | (u64::from(object.slot) + 1)
-}
 
 impl Store {
     /// Slot of an unleased RAM Snapshot eligible for the owner's placement decision.
@@ -63,7 +57,6 @@ impl Store {
             source,
             Tier::Disk,
             Some(namespace),
-            backing(snapshot.object(), Tier::Disk),
             step,
             &mut None,
         );
@@ -108,7 +101,6 @@ impl Store {
             &mut None,
             Tier::Ram,
             within,
-            backing(snapshot.object(), Tier::Ram),
             step,
             &mut op.lease,
         );

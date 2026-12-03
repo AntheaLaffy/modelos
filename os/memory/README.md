@@ -3,6 +3,9 @@
 `ObjectMemory` owns physical model allocations and their version
 pins. `RangeAllocator` and `AddressReservations` are the same range/ticket
 mechanism for backing bytes, GPU VA domains and logical KV token domains.
+Logical reservations attach tickets to the allocator's sorted live ranges,
+without a second copy of each reserved range. Exclusions splice that same
+ordered geometry before the first lease.
 Devices own mapping, DMA and completion; Memory owns publication and reuse.
 Live mappings keep backing busy until their device fences drain.
 `copy_range` directly constructs a Move from the owner's retained regions;
@@ -21,6 +24,8 @@ owns one actual KV Object and private Request spans, using the existing broker
 and original Object pins. It tracks pending appends without early Version
 publication. It allocates no second page table, cache or transport. Metadata
 capacity is explicitly caller-charged; it is not a fixed model batch size.
+Writable projections retain an exclusive borrow directly; RAM pin handoffs
+consume and return the original lease without another recovery owner.
 Bank construction checks borrowed row geometry and initial selection without
 scanning declared addresses; slot/range projections read the owner's metadata directly.
 State transfers use `CopyOperands::chunks`, emitting each Restore mirror
@@ -47,7 +52,9 @@ ObjectMemory allocations on demand and retains each Object/pin in its own
 charged header. Adjacent distinct Objects never coalesce. Alignment is per
 allocation, not assumed from a model or chunk size. Run the `object_heap`
 integration target for interior free-block reuse and in-place growth that
-preserve live neighbours. These CPU checks exercise this same public heap;
+preserve live neighbours. Allocation and in-place growth use the same suffix
+split and boundary-tag writer; coalescing stays within the original Object.
+These CPU checks exercise this same public heap;
 they do not qualify the privileged allocator adapter or a guest boot.
 
 Placement and Move descriptions come from the shared resource interface;

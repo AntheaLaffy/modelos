@@ -135,10 +135,8 @@ fn model_schema_and_exact_step_completion_preserve_save_and_restore() {
         assert_eq!(m.free(id), Err(MemoryError::Busy));
         assert_eq!(prefix, raw(&schema));
         let snapshot = completed(&mut m, save, ticket, Ok(()));
-        let restore = snapshot
-            .prepare_restore(&mut m)
-            .ok()
-            .unwrap();
+        let pin = m.pin(snapshot.object()).unwrap();
+        let restore = (snapshot, pin);
         assert_eq!(m.free(id), Err(MemoryError::Busy));
         let snapshot = completed(&mut m, restore, ticket, Ok(()));
         assert_eq!(snapshot.version(), v);
@@ -153,10 +151,8 @@ fn device_failure_preserves_the_snapshot_through_disk_placement() {
         let save = Snapshot::prepare_save(&mut m, id, v, raw(&schema), frame(&schema, v.position), &mut prefix)
         .unwrap();
         let snapshot = completed(&mut m, save, ticket, Ok(()));
-        let restore = snapshot
-            .prepare_restore(&mut m)
-            .ok()
-            .unwrap();
+        let pin = m.pin(snapshot.object()).unwrap();
+        let restore = (snapshot, pin);
         let snapshot = completed(&mut m, restore, ticket, Err(modelos_core::Error::Engine));
         assert_eq!(snapshot.version(), v);
         assert_eq!(snapshot.payload_bytes(), frame(&schema, v.position).space.payload_bytes);

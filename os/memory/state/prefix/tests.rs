@@ -33,14 +33,13 @@ fn entry() -> Box<Entry> {
 
 fn ram(bytes: u64) -> Backing {
     Backing {
-        handle: 1,
         bytes,
         tier: Tier::Ram as u32,
     }
 }
 
 fn save(f: &mut Fixture, e: &mut Entry, key: &[u32], consumed: u64, b: Backing) -> Result<()> {
-    unsafe { begin_save(f.cache(), e, key, consumed, 0, b) }
+    unsafe { begin_save(f.cache(), e, key, consumed, b) }
 }
 
 fn publish(f: &mut Fixture, e: &mut Entry, key: &[u32], consumed: u64) {
@@ -104,7 +103,6 @@ fn begin_save_rejects_a_used_entry_a_duplicate_key_and_a_full_tier() {
         Err(Error::NoSpace)
     );
     let disk = Backing {
-        handle: 2,
         bytes: BIG[Tier::Disk as usize] + 1,
         tier: Tier::Disk as u32,
     };
@@ -279,7 +277,6 @@ fn a_move_charges_the_target_then_commits_or_restores_the_ledger() {
     let mut e = entry();
     save(&mut f, &mut e, &[1, 2, 3], 2, ram(50)).unwrap();
     let disk = |bytes| Backing {
-        handle: 9,
         bytes,
         tier: Tier::Disk as u32,
     };

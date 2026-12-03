@@ -16,7 +16,7 @@ pub use crate::resources::{
 
 pub mod access;
 mod region;
-pub use region::{CoherentRam, MemoryRegion, RegionWrite};
+pub use region::{CoherentRam, MemoryRegion};
 /// Coalescing byte allocations over retained original RAM Objects.
 pub mod heap;
 pub mod tier;
@@ -49,28 +49,21 @@ impl<const R: usize> RangeAllocator<R> {
             return Err(Error::Invalid);
         }
         let at = self.regions[..self.region_count].partition_point(|r| r.address < range.address);
-        let left =
-            at > 0 && self.regions[at - 1].address + self.regions[at - 1].bytes == range.address;
-        let right =
-            at < self.region_count && range.address + range.bytes == self.regions[at].address;
-        if left {
-            self.regions[at - 1].bytes += range.bytes;
-            if right {
-                self.regions[at - 1].bytes += self.regions[at].bytes;
-                self.regions.copy_within(at + 1..self.region_count, at);
-                self.region_count -= 1;
-            }
-        } else if right {
-            self.regions[at].address = range.address;
-            self.regions[at].bytes += range.bytes;
-        } else {
-            if self.region_count == R {
-                return Err(Error::Capacity);
-            }
-            self.regions.copy_within(at..self.region_count, at + 1);
-            self.regions[at] = range;
-            self.region_count += 1;
+        let left = usize::from(at > 0
+            && self.regions[at - 1].address + self.regions[at - 1].bytes == range.address);
+        let right = usize::from(at < self.region_count
+            && range.address + range.bytes == self.regions[at].address);
+        if self.region_count + 1 - left - right > R {
+            return Err(Error::Capacity);
         }
+        let merged = Range {
+            address: if left != 0 { self.regions[at - 1].address } else { range.address },
+            bytes: range.bytes + if left != 0 { self.regions[at - 1].bytes } else { 0 }
+                + if right != 0 { self.regions[at].bytes } else { 0 },
+        };
+        self.regions.copy_within(at + right..self.region_count, at + 1 - left);
+        self.regions[at - left] = merged;
+        self.region_count = self.region_count + 1 - left - right;
         Ok(())
     }
     fn reserve(&mut self, range: Range) -> Result<()> {
@@ -113,37 +106,23 @@ impl<const R: usize> RangeAllocator<R> {
             if cursor >= end {
                 continue;
             }
-            for occupied in &self.live[..self.live_count] {
-                if occupied.address >= end {
-                    break;
-                }
+            for occupied in self.live[..self.live_count].iter().copied()
+                .chain(core::iter::once(Range { address: end, bytes: 0 }))
+            {
                 if occupied.address + occupied.bytes <= cursor {
                     continue;
                 }
                 if let Some(start) = cursor.checked_next_multiple_of(alignment) {
-                    if start
-                        .checked_add(bytes)
-                        .is_some_and(|n| n <= occupied.address)
-                    {
-                        let range = Range {
-                            address: start,
-                            bytes,
-                        };
+                    if start.checked_add(bytes).is_some_and(|n| n <= occupied.address.min(end)) {
+                        let range = Range { address: start, bytes };
                         self.reserve(range)?;
                         return Ok(range);
                     }
                 }
-                cursor = cursor.max(occupied.address + occupied.bytes);
-            }
-            if let Some(start) = cursor.checked_next_multiple_of(alignment) {
-                if start.checked_add(bytes).is_some_and(|n| n <= end) {
-                    let range = Range {
-                        address: start,
-                        bytes,
-                    };
-                    self.reserve(range)?;
-                    return Ok(range);
+                if occupied.address >= end {
+                    break;
                 }
+                cursor = occupied.address + occupied.bytes;
             }
         }
         Err(Error::NoSpace)
@@ -207,7 +186,7 @@ pub struct AddressLease {
 }
 pub struct AddressReservations<const R: usize> {
     ranges: RangeAllocator<R>,
-    leases: [Option<AddressLease>; R],
+    tickets: [u64; R],
     next: u64,
 }
 impl<const R: usize> AddressReservations<R> {
@@ -216,7 +195,7 @@ impl<const R: usize> AddressReservations<R> {
         ranges.add_range(range)?;
         Ok(Self {
             ranges,
-            leases: [None; R],
+            tickets: [0; R],
             next: 0,
         })
     }
@@ -230,61 +209,28 @@ impl<const R: usize> AddressReservations<R> {
             return Err(Error::Busy);
         }
         let count = self.ranges.region_count;
-        let removed = self.ranges.regions[..count]
-            .iter()
-            .filter(|r| range.address <= r.address && r.address + r.bytes <= end)
-            .count();
-        let split = self.ranges.regions[..count]
-            .iter()
-            .filter(|r| r.address < range.address && end < r.address + r.bytes)
-            .count();
-        if count - removed + split > R {
+        let regions = &mut self.ranges.regions;
+        let first = regions[..count].partition_point(|r| r.address + r.bytes <= range.address);
+        let last = regions[..count].partition_point(|r| r.address < end);
+        if first == last {
+            return Ok(());
+        }
+        let head = regions[first];
+        let tail_end = regions[last - 1].address + regions[last - 1].bytes;
+        let left = usize::from(head.address < range.address);
+        let right = usize::from(end < tail_end);
+        let new_count = count - (last - first) + left + right;
+        if new_count > R {
             return Err(Error::Capacity);
         }
-        let mut i = 0;
-        while i < self.ranges.region_count {
-            let old = self.ranges.regions[i];
-            let old_end = old.address + old.bytes;
-            if end <= old.address || range.address >= old_end {
-                i += 1;
-                continue;
-            }
-            if range.address <= old.address && end >= old_end {
-                self.ranges
-                    .regions
-                    .copy_within(i + 1..self.ranges.region_count, i);
-                self.ranges.region_count -= 1;
-                continue;
-            }
-            if old.address < range.address && end < old_end {
-                self.ranges
-                    .regions
-                    .copy_within(i + 1..self.ranges.region_count, i + 2);
-                self.ranges.regions[i] = Range {
-                    address: old.address,
-                    bytes: range.address - old.address,
-                };
-                self.ranges.regions[i + 1] = Range {
-                    address: end,
-                    bytes: old_end - end,
-                };
-                self.ranges.region_count += 1;
-                i += 2;
-            } else {
-                self.ranges.regions[i] = if range.address <= old.address {
-                    Range {
-                        address: end,
-                        bytes: old_end - end,
-                    }
-                } else {
-                    Range {
-                        address: old.address,
-                        bytes: range.address - old.address,
-                    }
-                };
-                i += 1;
-            }
+        regions.copy_within(last..count, first + left + right);
+        if left != 0 {
+            regions[first] = Range { address: head.address, bytes: range.address - head.address };
         }
+        if right != 0 {
+            regions[first + left] = Range { address: end, bytes: tail_end - end };
+        }
+        self.ranges.region_count = new_count;
         Ok(())
     }
     pub fn reserve(&mut self, bytes: u64, alignment: u64) -> Result<AddressLease> {
@@ -317,17 +263,18 @@ impl<const R: usize> AddressReservations<R> {
         alignment: u64,
         within: Option<Range>,
     ) -> Result<AddressLease> {
-        let index = self
-            .leases
-            .iter()
-            .position(Option::is_none)
-            .ok_or(Error::Capacity)?;
         let ticket = self.next.checked_add(1).ok_or(Error::Capacity)?;
         let range = self.ranges.take(bytes, alignment, within)?;
-        let lease = AddressLease { ticket, range };
+        Ok(self.record(ticket, range))
+    }
+    /// Attach the ticket to the allocation's position in the one sorted ledger.
+    fn record(&mut self, ticket: u64, range: Range) -> AddressLease {
+        let at = self.ranges.live[..self.ranges.live_count]
+            .partition_point(|r| r.address < range.address);
+        self.tickets.copy_within(at..self.ranges.live_count - 1, at + 1);
+        self.tickets[at] = ticket;
         self.next = ticket;
-        self.leases[index] = Some(lease);
-        Ok(lease)
+        AddressLease { ticket, range }
     }
     /// Preserve a compiled Image address inside an explicitly admitted domain.
     /// Metadata only: the page-table writer must separately reject live PTEs.
@@ -335,17 +282,9 @@ impl<const R: usize> AddressReservations<R> {
         if !alignment.is_power_of_two() || range.address & (alignment - 1) != 0 {
             return Err(Error::Invalid);
         }
-        let index = self
-            .leases
-            .iter()
-            .position(Option::is_none)
-            .ok_or(Error::Capacity)?;
         let ticket = self.next.checked_add(1).ok_or(Error::Capacity)?;
         self.ranges.reserve(range)?;
-        let lease = AddressLease { ticket, range };
-        self.next = ticket;
-        self.leases[index] = Some(lease);
-        Ok(lease)
+        Ok(self.record(ticket, range))
     }
     /// Current allocation accounting in this domain's caller-defined units.
     pub fn stats(&self) -> Stats {
@@ -353,26 +292,15 @@ impl<const R: usize> AddressReservations<R> {
     }
     /// No logical lease remains live; physical mappings are a separate owner.
     pub fn is_empty(&self) -> bool {
-        self.leases.iter().all(Option::is_none)
-    }
-    pub fn get(&self, ticket: u64) -> Result<Range> {
-        self.leases
-            .iter()
-            .flatten()
-            .find(|l| l.ticket == ticket)
-            .map(|l| l.range)
-            .ok_or(Error::Missing)
+        self.ranges.live_count == 0
     }
     /// The device owner must first retire every mapping, alias and pending
     /// device operation touching this range. This is address metadata only.
     pub fn release(&mut self, ticket: u64) -> Result<()> {
-        let index = self
-            .leases
-            .iter()
-            .position(|l| l.is_some_and(|l| l.ticket == ticket))
-            .ok_or(Error::Missing)?;
-        self.ranges.release(self.leases[index].unwrap().range)?;
-        self.leases[index] = None;
+        let index = self.tickets[..self.ranges.live_count].iter()
+            .position(|&held| held == ticket).ok_or(Error::Missing)?;
+        self.ranges.release(self.ranges.live[index])?;
+        self.tickets.copy_within(index + 1..self.ranges.live_count + 1, index);
         Ok(())
     }
 }

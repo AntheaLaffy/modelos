@@ -395,9 +395,7 @@ impl Cached {
             &mut *entry,
             &key[..],
             3,
-            512,
             radix::Backing {
-                handle: 10,
                 bytes: frame.bytes,
                 tier: Tier::Ram as u32,
             },
@@ -449,7 +447,6 @@ fn disk_readback_returns_the_same_lookup_reader_after_its_data_fence() {
                 &mut source,
                 Tier::Disk,
                 None,
-                11,
                 91,
                 &mut None,
             )
@@ -466,7 +463,6 @@ fn disk_readback_returns_the_same_lookup_reader_after_its_data_fence() {
                 &mut None,
                 Tier::Ram,
                 None,
-                12,
                 92,
                 &mut reader,
             )

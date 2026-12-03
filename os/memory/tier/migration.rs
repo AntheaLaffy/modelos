@@ -64,7 +64,6 @@ impl<Q: BlockQueue> Migration<Q> {
         source: &mut Option<Lease>,
         tier: Tier,
         within: Option<Range>,
-        target_handle: u64,
         step_id: u64,
         reader: &mut Option<PrefixLease>,
     ) -> Result<()> {
@@ -77,7 +76,6 @@ impl<Q: BlockQueue> Migration<Q> {
         let metadata = MoveOp::begin(
             entry,
             Backing {
-                handle: target_handle,
                 bytes: object.bytes,
                 tier: tier as u32,
             },

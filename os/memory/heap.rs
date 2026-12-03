@@ -67,8 +67,9 @@ unsafe fn header_of(block: usize) -> &'static mut Header {
 }
 /// Write a whole header over `block`.
 #[inline]
-unsafe fn set_header(block: usize, header: Header) {
-    (block as *mut Header).write(header);
+unsafe fn set_header(block: usize, size: usize, start: usize, end: usize) {
+    (block as *mut Header).write(Header { size, start, end, previous: 0, next: 0 });
+    footer_write(block, size & !FREE);
 }
 #[inline]
 unsafe fn payload_at(block: usize) -> usize {
@@ -106,7 +107,7 @@ impl Heap {
     /// Minimum region extent that can serve this layout, including alignment
     /// and headers. A region provider may add more capacity for later reuse.
     pub fn region_bytes(layout: Layout) -> Option<usize> {
-        let payload = payload_for(layout.size().max(1).checked_next_multiple_of(ALIGN)?)?;
+        let payload = payload_for(layout.size())?;
         payload
             .checked_add(HEADER + FOOTER)?
             .checked_add(MIN_BLOCK)?
@@ -122,17 +123,7 @@ impl Heap {
         let bytes = region.len() & !(ALIGN - 1);
         self.total += bytes;
         let end = start + bytes;
-        set_header(
-            start,
-            Header {
-                size: (bytes - HEADER - FOOTER) | FREE,
-                start,
-                end,
-                previous: 0,
-                next: 0,
-            },
-        );
-        footer_write(start, bytes - HEADER - FOOTER);
+        set_header(start, (bytes - HEADER - FOOTER) | FREE, start, end);
         self.link(start);
     }
     unsafe fn link(&mut self, block: usize) {
@@ -160,10 +151,7 @@ impl Heap {
     /// Allocate within already admitted regions, or return null. Failure
     /// changes no metadata and never allocates another backing region.
     pub fn allocate(&mut self, layout: Layout) -> *mut u8 {
-        let Some(need) = layout.size().max(1).checked_next_multiple_of(ALIGN) else {
-            return ptr::null_mut();
-        };
-        let Some(payload) = payload_for(need) else {
+        let Some(payload) = payload_for(layout.size()) else {
             return ptr::null_mut();
         };
         let alignment = layout.align().max(ALIGN);
@@ -198,25 +186,9 @@ impl Heap {
             // the free block before it must hold a block of its own, so when
             // the nearest aligned payload leaves too little in front, the
             // next aligned payload is used instead.
-            let front_of = |header: usize| {
-                header
-                    .checked_sub(block)
-                    .and_then(|gap| gap.checked_sub(HEADER + FOOTER))
-            };
-            let mut wanted = at.checked_next_multiple_of(alignment)?;
-            let mut header = wanted.checked_sub(HEADER)?;
-            let mut front_payload = front_of(header);
-            // Too little room in front for a block: the nearest aligned
-            // payload that does leave one is used instead.
-            if front_payload.is_none_or(|payload| payload < MIN_PAYLOAD) {
-                wanted = (block + MIN_BLOCK + HEADER).checked_next_multiple_of(alignment)?;
-                header = wanted.checked_sub(HEADER)?;
-                front_payload = front_of(header);
-            }
-            match front_payload {
-                Some(payload) if payload >= MIN_PAYLOAD => (header, payload),
-                _ => return None,
-            }
+            let wanted = (block + MIN_BLOCK + HEADER).checked_next_multiple_of(alignment)?;
+            let header = wanted - HEADER;
+            (header, header - block - HEADER - FOOTER)
         };
         // The space this free BLOCK offers from `served`, not to the region
         // end: `served` begins `front` bytes into a block of `size` payload,
@@ -227,69 +199,31 @@ impl Heap {
         }
         self.unlink(block);
         if front != 0 {
-            set_header(
-                block,
-                Header {
-                    size: front | FREE,
-                    start,
-                    end,
-                    previous: 0,
-                    next: 0,
-                },
-            );
-            footer_write(block, front);
+            set_header(block, front | FREE, start, end);
             self.link(block);
         }
-        // A remainder worth a block of its own becomes one; anything less is
-        // part of what the caller got, and `usable_size` reports it.
-        let rest = available - payload;
-        if rest >= MIN_BLOCK {
-            let tail = served + HEADER + payload + FOOTER;
-            let tail_payload = rest - HEADER - FOOTER;
-            set_header(
-                tail,
-                Header {
-                    size: tail_payload | FREE,
-                    start,
-                    end,
-                    previous: 0,
-                    next: 0,
-                },
-            );
-            footer_write(tail, tail_payload);
-            self.link(tail);
-            set_header(
-                served,
-                Header {
-                    size: payload,
-                    start,
-                    end,
-                    previous: 0,
-                    next: 0,
-                },
-            );
-            footer_write(served, payload);
-        } else {
-            set_header(
-                served,
-                Header {
-                    size: available,
-                    start,
-                    end,
-                    previous: 0,
-                    next: 0,
-                },
-            );
-            footer_write(served, available);
-        }
+        set_header(served, available, start, end);
+        self.split(served, payload);
         Some((served + HEADER) as *mut u8)
+    }
+    /// Split an allocated block's reusable suffix, for allocation and growth.
+    unsafe fn split(&mut self, block: usize, payload: usize) {
+        let available = size_of_block(block);
+        if available - payload >= MIN_BLOCK {
+            let tail = block + HEADER + payload + FOOTER;
+            let header = header_of(block);
+            set_header(tail, (available - payload - HEADER - FOOTER) | FREE,
+                header.start, header.end);
+            self.link(tail);
+            header_of(block).size = payload;
+            footer_write(block, payload);
+        }
     }
     /// Actual payload capacity, for the original realloc adapter.
     /// # Safety
     /// `pointer` is one live allocation from this heap.
     pub unsafe fn usable_size(pointer: *mut u8) -> usize {
         let block = pointer as usize - HEADER;
-        debug_assert!(!is_free(block));
         size_of_block(block)
     }
     /// Grow a live block in place by absorbing a free neighbour, so a
@@ -307,9 +241,9 @@ impl Heap {
             return true;
         }
         let header = header_of(block);
-        let (start, end) = (header.start, header.end);
+        let end = header.end;
         let after = payload_at(block) + size + FOOTER;
-        if after + HEADER + FOOTER > end || !is_free(after) {
+        if after >= end || !is_free(after) {
             return false;
         }
         let tail = size_of_block(after);
@@ -317,28 +251,9 @@ impl Heap {
             return false;
         }
         self.unlink(after);
-        let rest = size + HEADER + FOOTER + tail - want;
-        if rest >= MIN_BLOCK {
-            let remainder = block + HEADER + want + FOOTER;
-            let remainder_payload = rest - HEADER - FOOTER;
-            set_header(
-                remainder,
-                Header {
-                    size: remainder_payload | FREE,
-                    start,
-                    end,
-                    previous: 0,
-                    next: 0,
-                },
-            );
-            footer_write(remainder, remainder_payload);
-            self.link(remainder);
-            header_of(block).size = want;
-            footer_write(block, want);
-        } else {
-            header_of(block).size = size + HEADER + FOOTER + tail;
-            footer_write(block, size + HEADER + FOOTER + tail);
-        }
+        header_of(block).size = size + HEADER + FOOTER + tail;
+        footer_write(block, size + HEADER + FOOTER + tail);
+        self.split(block, want);
         true
     }
     /// Release exactly one live allocation. Both neighbours come from the
@@ -350,15 +265,12 @@ impl Heap {
             return;
         }
         let block = pointer as usize - HEADER;
-        debug_assert!(!is_free(block));
         let header = header_of(block);
         let (start, end) = (header.start, header.end);
         let mut size = size_of_block(block);
-        // Forward: the next header is this block's footer plus one footer.
-        // Bounded before it is read, so a stale `end` cannot be followed
-        // past the region.
+        // Boundary tags stay inside the original Object's region.
         let after = payload_at(block) + size + FOOTER;
-        if after + MIN_BLOCK <= end && is_free(after) && header_of(after).end == end {
+        if after < end && is_free(after) {
             let tail = size_of_block(after);
             self.unlink(after);
             size += HEADER + FOOTER + tail;
@@ -370,12 +282,7 @@ impl Heap {
             let before = (block - FOOTER) as *const usize;
             let previous_size = before.read();
             let previous = before.add(1).read();
-            if previous_size & FREE != 0
-                && previous + HEADER <= block
-                && header_of(previous).start == start
-                && header_of(previous).end == end
-                && payload_at(previous) + (previous_size & !FREE) + FOOTER == block
-            {
+            if previous_size & FREE != 0 {
                 let previous_size = previous_size & !FREE;
                 self.unlink(previous);
                 size += HEADER + FOOTER + previous_size;

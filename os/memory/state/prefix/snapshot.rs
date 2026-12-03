@@ -31,19 +31,6 @@ impl Snapshot {
     pub fn object(&self) -> ObjectId { self.object }
     pub fn version(&self) -> Version { self.version }
     pub fn payload_bytes(&self) -> u64 { self.payload_bytes }
-    /// Pin the owner-selected RAM snapshot after any readback and mapping fence.
-    /// # Safety
-    /// The owner selected this schema for its Instance and retains its target
-    /// writer and Step through completion. The backing is already in RAM.
-    pub unsafe fn prepare_restore<const O: usize, const R: usize>(
-        self,
-        memory: &mut ObjectMemory<O, R>,
-    ) -> Result<(Self, Lease), (Error, Self)> {
-        match memory.pin(self.object) {
-            Ok(lease) => Ok((self, lease)),
-            Err(error) => Err((error, self)),
-        }
-    }
 }
 #[cfg(test)]
 mod tests {
@@ -122,7 +109,7 @@ mod tests {
                 let mut resources = save(&mut memory, object, &mut [0u8; 4]);
                 if restore {
                     memory.unpin(resources.1).unwrap();
-                    resources = unsafe { resources.0.prepare_restore(&mut memory) }.ok().unwrap();
+                    resources.1 = memory.pin(resources.0.object()).unwrap();
                 }
                 let step = Step::new(1, &[Node { device: 0, op: Op::Gpu, after: 0 }], &[]).unwrap();
                 let mut ticket = StepTicket::new(step, resources, None);
@@ -147,14 +134,12 @@ mod tests {
         }
     }
     #[test]
-    fn prepare_restore_on_a_freed_object_returns_the_snapshot_with_the_error() {
+    fn a_freed_snapshot_cannot_be_pinned_for_restore() {
         let (mut memory, object) = memory();
         let (snapshot, lease) = save(&mut memory, object, &mut [0u8; 4]);
         memory.unpin(lease).unwrap();
         memory.free(object).unwrap();
-        match unsafe { snapshot.prepare_restore(&mut memory) } {
-            Err((Error::Missing, snapshot)) => assert_eq!(snapshot.object(), object),
-            _ => panic!("restore should be refused"),
-        }
+        assert_eq!(memory.pin(snapshot.object()).err(), Some(Error::Missing));
+        assert_eq!(snapshot.object(), object);
     }
 }

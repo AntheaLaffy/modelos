@@ -231,7 +231,6 @@ unsafe fn remove_key(t: *mut Index, key: *const u32, length: u64) {
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Backing {
-    pub handle: u64,
     pub bytes: u64,
     pub tier: u32,
 }
@@ -243,7 +242,6 @@ pub struct Entry {
     pub length: u64,
     pub consumed: u64,
     pub metadata_bytes: u64,
-    pub payload_bytes: u64,
     pub last_used: u64,
     pub backing: Backing,
     pub readers: u32,
@@ -357,7 +355,6 @@ pub unsafe fn begin_save(
     e: *mut Entry,
     key: &[u32],
     consumed: u64,
-    payload: u64,
     b: Backing,
 ) -> Result<()> {
     let length = key.len() as u64;
@@ -388,7 +385,6 @@ pub unsafe fn begin_save(
             length,
             consumed,
             metadata_bytes: metadata,
-            payload_bytes: payload,
             last_used: (*c).clock,
             backing: b,
             readers: 0,

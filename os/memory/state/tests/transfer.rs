@@ -19,40 +19,11 @@ struct CopyFence<'a> {
 }
 #[test]
 fn command_only_frame_charges_operands_and_commands_without_another_payload() {
-    let mut world = World::new();
-    let sizes = [4096, 8192, 4096];
-    let live: Vec<_> = sizes
-        .into_iter()
-        .enumerate()
-        .map(|(i, bytes)| world.map(i as u64, bytes, Tier::Ram))
-        .collect();
-    let destination = world.map(3, 16384, Tier::Vram);
-    let mirror = world.map(5, 4096, Tier::Ram);
-    let regions = [
-        Region {
-            address: live[0].virtual_address(),
-            bytes: 4096,
-            mirror: mirror.virtual_address(),
-            ..Default::default()
-        },
-        Region {
-            address: live[1].virtual_address(),
-            bytes: 8192,
-            offset: 4096,
-            ..Default::default()
-        },
-        Region {
-            address: live[2].virtual_address(),
-            bytes: 4096,
-            offset: 12288,
-            ..Default::default()
-        },
-    ];
-    let layout = CommandLayout::for_regions(regions.len() as u32, 16384).unwrap();
-    assert!(
-        layout.bytes < destination.bytes(),
-        "no redundant payload is charged in the command frame"
-    );
+    let layout = frame_layout(crate::memory::SchemaWorkspace {
+        region_capacity: 3, payload_bytes: 16384, ..Default::default()
+    }).unwrap();
+    assert_eq!(layout.bytes - layout.payload, 16384);
+    assert!(layout.payload < 16384, "command storage is charged before the payload");
     assert_eq!(layout.copy_capacity, 6);
     assert_eq!(layout.command_capacity as usize, dma::batch_words(6).unwrap());
 }
@@ -287,7 +258,7 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
     let repeated = reservation.mapped_range(&twice).unwrap();
     assert_eq!((repeated.address(), repeated.bytes()), (kv.address(), kv.bytes()));
     let none = [&other];
-    assert!(matches!(reservation.mapped_range(&none), Err(Error::Missing)));
+    assert!(matches!(reservation.mapped_range(&none), Err(crate::gpu::Error::Missing)));
     pool.release(&mut world.memory, reservation).ok().unwrap();
     assert_eq!(kv.more().len(), 2);
 }

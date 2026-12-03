@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Contiguous device bytes tied to the owner of their address space.
 use super::{Error, Kind, Lease, Object, ObjectId, Range, Result};
+use core::marker::PhantomData;
 use crate::{gpu::page_tables::Mapping, platform::objects};
 
 /// An allocation or a borrowed view of it. Address and length cannot be
@@ -36,44 +37,34 @@ impl<B> MemoryRegion<B> {
     }
 }
 
-/// A writable projection keeps the exclusive borrow of the original charged
-/// owner. The owner constructs all byte ranges before posting DMA.
-pub struct RegionWrite<'a, B> {
-    backing: &'a B,
-    exclusive: core::marker::PhantomData<&'a mut B>,
-}
-
 impl<B> MemoryRegion<B> {
     /// Project the owner's constructed writable range with an exclusive borrow.
     pub fn slice_mut(
         &mut self,
         offset: u64,
         bytes: u64,
-    ) -> MemoryRegion<RegionWrite<'_, B>> {
+    ) -> MemoryRegion<PhantomData<&mut B>> {
         let address = self.address + offset;
         MemoryRegion {
             address,
             bytes,
             object: self.object,
             offset: self.offset + offset,
-            backing: RegionWrite {
-                backing: &self.backing,
-                exclusive: core::marker::PhantomData,
-            },
+            backing: PhantomData,
         }
     }
 }
 
 impl MemoryRegion<&CoherentRam> {
     pub(crate) fn cpu(&self) -> *const u8 {
-        self.backing.cpu_at(self.address)
+        (objects::map_base() + self.address) as *mut u8
     }
 }
 
-impl MemoryRegion<RegionWrite<'_, CoherentRam>> {
+impl MemoryRegion<PhantomData<&mut CoherentRam>> {
     /// The CPU alias of the exact writable projection.
     pub(crate) fn cpu_mut(&mut self) -> *mut u8 {
-        self.backing.backing.cpu_at(self.address)
+        (objects::map_base() + self.address) as *mut u8
     }
 }
 
@@ -120,9 +111,8 @@ impl MemoryRegion<CoherentRam> {
     /// # Safety
     /// As for allocate.
     pub unsafe fn allocate_ram(kind: Kind, bytes: u64, alignment: u64) -> Result<Self> {
-        let mut region = Self::allocate(kind, bytes, alignment)?;
+        let region = Self::allocate(kind, bytes, alignment)?;
         core::ptr::write_bytes(region.pointer(), 0, bytes as usize);
-        region.bytes = bytes;
         Ok(region)
     }
 
@@ -138,12 +128,10 @@ impl MemoryRegion<CoherentRam> {
 
     /// Restore a refused relocation's original pin, without repinning.
     /// # Safety
-    /// As for from_object.
-    pub unsafe fn from_lease(lease: Lease) -> core::result::Result<Self, (Error, Lease)> {
-        match objects::with_memory(|memory| memory.get(lease.object())) {
-            Ok(object) => Ok(Self::pinned(object, lease)),
-            Err(error) => Err((error, lease)),
-        }
+    /// As for from_object; the lease belongs to the canonical RAM table.
+    pub unsafe fn from_lease(lease: Lease) -> Self {
+        let object = objects::with_memory(|memory| memory.get(lease.object())).unwrap();
+        Self::pinned(object, lease)
     }
 
     fn pinned(object: Object, lease: Lease) -> Self {
@@ -159,9 +147,9 @@ impl MemoryRegion<CoherentRam> {
 
     /// Transfer the pin to the original relocation transaction.
     /// # Safety
-    /// All CPU, GPU and DMA users of the old region have drained.
-    pub unsafe fn into_lease(mut self) -> core::result::Result<Lease, (Error, Self)> {
-        self.backing.lease.take().ok_or((Error::Missing, self))
+    /// The region retains its pin; all CPU, GPU and DMA users have drained.
+    pub unsafe fn into_lease(self) -> Lease {
+        self.backing.lease.unwrap()
     }
 
     pub fn object(&self) -> ObjectId {
@@ -181,7 +169,7 @@ impl MemoryRegion<CoherentRam> {
     }
 
     pub fn pointer(&self) -> *mut u8 {
-        self.backing.cpu_at(self.address)
+        (objects::map_base() + self.address) as *mut u8
     }
 
     /// Return the original allocation after all accepted readers drain.
@@ -208,15 +196,6 @@ impl MemoryRegion<CoherentRam> {
             }
         }
         Ok(())
-    }
-}
-
-impl CoherentRam {
-    fn cpu_at(&self, at: u64) -> *mut u8 {
-        match self.lease {
-            Some(_) => (objects::map_base() + at) as *mut u8,
-            None => core::ptr::null_mut(),
-        }
     }
 }
 

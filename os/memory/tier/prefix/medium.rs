@@ -18,7 +18,6 @@ pub(crate) struct Medium<Q> {
     io: Pin<Box<Migration<Q>>>,
     active: Option<(ObjectId, u64)>,
     instance: u64,
-    returned: Option<Lease>,
 }
 impl<Q: BlockQueue> Medium<Q> {
     /// Validate transport geometry before adding its exclusive namespace to
@@ -42,7 +41,6 @@ impl<Q: BlockQueue> Medium<Q> {
             io,
             active: None,
             instance: 0,
-            returned: None,
         })
     }
     pub(crate) fn namespace_bytes(&self) -> u64 {
@@ -87,9 +85,6 @@ impl<Q: BlockQueue> Medium<Q> {
     /// Only idle transport moves between Stores. A selected MMU retirement,
     /// pending disk reader or uncertain pin still belongs to this Store.
     fn can_lend(&self, store: &Store) -> bool {
-        if self.returned.is_some() {
-            return false;
-        }
         self.active.is_none() && !store.disk_busy() && store.readback_slot().is_none()
     }
     /// The caller retired the original GPU mapping and detached its same RAM
@@ -480,7 +475,6 @@ impl Store {
         if !self.enabled()
             || self.cache.is_some()
             || medium.available().is_err()
-            || medium.returned.is_some()
         {
             return Err((Error::State, medium));
         }
@@ -552,9 +546,6 @@ impl Store {
         retired: bool,
     ) -> Result<Pass> {
         let mut pass = Pass::default();
-        if medium.returned.is_some() {
-            return Err(Error::Engine);
-        }
         if medium.active.is_some() {
             if retired || self.pending.as_ref().is_some_and(|p| p.cancelled) {
                 // Cancellation requests drainage; the binding stays with this
@@ -620,13 +611,7 @@ impl Store {
         }
         let step = serial.checked_add(1).ok_or(Error::Capacity)?;
         // Mapping retirement already joined the frame's device readers.
-        let mut pin = match frame.buffer.take().ok_or(Error::State)?.into_lease() {
-            Ok(pin) => Some(pin),
-            Err((_, buffer)) => {
-                frame.buffer = Some(buffer);
-                return Err(Error::State);
-            }
-        };
+        let mut pin = Some(frame.buffer.take().ok_or(Error::State)?.into_lease());
         frame.planned = true;
         *serial = step;
         let result = crate::platform::objects::with_memory(|m| {
@@ -634,15 +619,7 @@ impl Store {
         });
         if let Some(pin) = pin {
             let frame = &mut self.frames[slot];
-            match super::MemoryRegion::from_lease(pin) {
-                Ok(buffer) => frame.buffer = Some(buffer),
-                Err((_, pin)) => {
-                    // Retain the original pin even if recovery cannot build a
-                    // CPU owner; reset, never a guessed free, resolves it.
-                    medium.returned = Some(pin);
-                    return Err(Error::Engine);
-                }
-            }
+            frame.buffer = Some(super::MemoryRegion::from_lease(pin));
         }
         match result {
             Ok(()) => {

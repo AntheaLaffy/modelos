@@ -46,11 +46,11 @@ fn ram_owner_hands_off_its_exact_pin_without_freeing_and_recovers_without_repinn
         let physical = buffer.physical();
         let pointer = buffer.pointer();
         let before = free_bytes();
-        let lease = buffer.into_lease().ok().unwrap();
+        let lease = buffer.into_lease();
         assert_eq!(lease.object(), id);
         assert_eq!(object_free(id), Err(Error::Busy));
         assert!(with_memory(|m| m.begin_move(id, Tier::Ram, 4096)).is_err());
-        let buffer = MemoryRegion::from_lease(lease).ok().unwrap();
+        let buffer = MemoryRegion::from_lease(lease);
         assert_eq!(buffer.object(), id);
         assert_eq!(buffer.physical(), physical);
         assert_eq!(buffer.pointer(), pointer);

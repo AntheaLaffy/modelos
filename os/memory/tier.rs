@@ -63,26 +63,6 @@ fn pool_slots(sizing: &Sizing, room: u64) -> usize {
 const CLASS: u8 = 3;
 const KEPT: u8 = 4;
 
-/// How many leading chunks a live pool keeps: whole chunks in order while
-/// they fit `target` slots, at least those that hold the Image's `minimum`
-/// miss set (and chunk 0), and every chunk up to the last one a reader
-/// holds (`busy`: a slot the request being served pins, or a kept blob).
-fn kept_chunks(chunk_slots: &[usize], target: usize, minimum: usize, busy: usize) -> usize {
-    let mut kept = 0usize;
-    let mut slots = 0usize;
-    for &n in chunk_slots {
-        if n == 0 {
-            break;
-        }
-        if kept >= busy && slots >= minimum.max(1) && slots.saturating_add(n) > target {
-            break;
-        }
-        slots = slots.saturating_add(n);
-        kept += 1;
-    }
-    kept
-}
-
 /// One step of giving back a live pool's chunks past `keep`. The tier first
 /// stops naming them (`RamTier::detach`, between the Instance's Steps);
 /// then each chunk's GPU mapping is retired and fenced, newest first as
@@ -366,25 +346,22 @@ impl RamTier {
         let (_, _, clock) = self.tier()?;
         let chunks = unsafe { &*self.pool.get() };
         let attached = (self.pool_slots.get() as usize).div_ceil(POOL_CHUNK);
-        let mut slots = [0usize; POOL_CHUNKS];
-        let mut busy = 0usize;
-        for (index, chunk) in chunks.iter().enumerate().take(attached) {
-            let Some(_) = chunk else {
-                break;
-            };
-            let states = &clock[index * POOL_CHUNK..(index + 1) * POOL_CHUNK];
-            slots[index] = states.iter().filter(|&&state| state != 3).count();
-            if states
-                .iter()
-                .any(|&state| state & CLASS == 2 || state & KEPT != 0)
-            {
-                busy = index + 1;
-            }
-        }
-        let minimum = sizing.minimum_slots as usize;
         let target = sizing.slots_at(room) as usize;
-        let present = slots.iter().take_while(|&&n| n != 0).count();
-        let keep = kept_chunks(&slots[..present], target, minimum, busy);
+        let minimum = (sizing.minimum_slots as usize).max(1);
+        let (mut slots, mut keep, mut present) = (0, 0, 0);
+        for (index, chunk) in chunks.iter().enumerate().take(attached) {
+            if chunk.is_none() { break; }
+            let states = &clock[index * POOL_CHUNK..(index + 1) * POOL_CHUNK];
+            let count = states.iter().filter(|&&state| state != 3).count();
+            if count == 0 { break; }
+            present = index + 1;
+            if slots < minimum || slots + count <= target
+                || states.iter().any(|&state| state & CLASS == 2 || state & KEPT != 0)
+            {
+                keep = present;
+            }
+            slots += count;
+        }
         (keep < present).then_some(keep)
     }
     /// Stop naming chunks `keep..`: their keys leave the tables, their slots

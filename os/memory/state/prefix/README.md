@@ -8,7 +8,10 @@ Object. A frozen root survives its producing activation and follows the same
 RAM/disk Move; restoration populates the writer's own bank before appending.
 
 Snapshot preparation copies the immutable schema into the Object's prefix and
-pins that Object. SAVE publishes a ready descriptor only on the exact Engine
+pins that Object. RESTORE pins the retained Snapshot Object directly before
+moving the Snapshot into its Step ticket. Radix entries keep tier charges;
+ObjectMemory remains the physical identity, without a second backing label.
+SAVE publishes a ready descriptor only on the exact Engine
 Step ticket, successful device completion and unchanged frozen Commit. RESTORE
 requires the same logical Instance identity and exact retained schema. Neither
 operation posts or polls a device or publishes a model Version itself.

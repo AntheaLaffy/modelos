@@ -121,11 +121,8 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
     assert_eq!(layout.version, target_layout.version);
     assert_eq!(layout.space, target_layout.space);
     assert_ne!(target_regions[0].address, regions[0].address);
-    let restore = unsafe {
-        snapshot.prepare_restore(&mut owner.memory)
-    }
-    .ok()
-    .unwrap();
+    let pin = owner.memory.pin(snapshot.object()).unwrap();
+    let restore = (snapshot, pin);
     let mut restored = vec![0u8; mapped.bytes() as usize];
     for r in &target_regions {
         let at = (frame.payload + r.offset) as usize;

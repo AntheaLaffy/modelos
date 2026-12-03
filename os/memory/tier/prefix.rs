@@ -785,7 +785,6 @@ impl Store {
                         f.registered = true;
                     }
                     let backing = index::Backing {
-                        handle: movement::backing(object, Tier::Ram),
                         bytes: f.buffer.as_ref().unwrap().physical().bytes,
                         tier: Tier::Ram as u32,
                     };
@@ -794,7 +793,6 @@ impl Store {
                         f.entry(),
                         &f.key,
                         f.layout.version.position,
-                        f.frame.space.payload_bytes,
                         backing,
                     )?;
                     f.entry.slot = op.slot;
@@ -809,17 +807,10 @@ impl Store {
                     };
                     save
                 } else {
-                    let snapshot = f.snapshot.take().unwrap();
-                    let restore = match objects::with_memory(|m| {
-                        snapshot.prepare_restore(m)
-                    }) {
-                        Ok(r) => r,
-                        Err((_, s)) => {
-                            f.snapshot = Some(s);
-                            return Err(Error::State);
-                        }
-                    };
-                    restore
+                    let lease = objects::with_memory(|m| {
+                        m.pin(f.snapshot.as_ref().unwrap().object())
+                    }).map_err(|_| Error::State)?;
+                    (f.snapshot.take().unwrap(), lease)
                 };
                 Ok(StepTicket::new(step, transfer, None))
             })();
@@ -967,7 +958,7 @@ mod tests {
             let buffer = MemoryRegion::allocate(crate::memory::Kind::Program, frame.bytes, 4096);
             objects::with_memory(|m| m.act_for(previous));
             let buffer = buffer?;
-            let (object, bytes) = (buffer.object(), buffer.physical().bytes);
+            let bytes = buffer.physical().bytes;
             let mut f = Box::new(Frame {
                 scope,
                 key: alloc::vec![key, key + 1],
@@ -999,9 +990,7 @@ mod tests {
                 f.entry(),
                 &f.key,
                 2,
-                payload,
                 index::Backing {
-                    handle: movement::backing(object, Tier::Ram),
                     bytes,
                     tier: Tier::Ram as u32,
                 },
@@ -1191,9 +1180,7 @@ mod tests {
                 f.entry(),
                 &f.key,
                 version.position,
-                16,
                 index::Backing {
-                    handle: movement::backing(object, Tier::Ram),
                     bytes,
                     tier: Tier::Ram as u32,
                 },
@@ -1261,10 +1248,8 @@ mod tests {
             let ticket = Ticket { step: 21, op: 0 };
             let snapshot = frame.snapshot.take().unwrap();
             let object = snapshot.object();
-            let transfer = snapshot
-                .prepare_restore(&mut m)
-                .ok()
-                .unwrap();
+            let pin = m.pin(snapshot.object()).unwrap();
+            let transfer = (snapshot, pin);
             let mut step = Step::new(
                 ticket.step,
                 &[Node {
