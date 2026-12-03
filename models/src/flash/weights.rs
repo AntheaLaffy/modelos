@@ -121,8 +121,7 @@ pub struct Weights<'a> {
     geometry: Geometry,
     // Slice of the residency owner's retained Mapping references. Erasure
     // preserves the Image borrow's covariance; bind/retire orders all users.
-    mappings: Cell<*const ()>,
-    mapping_count: Cell<usize>,
+    mappings: Cell<(*const (), usize)>,
 }
 pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     let h: Header = unsafe { read(data, 0) }?;
@@ -141,28 +140,21 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
         data,
         header: h,
         geometry: g,
-        mappings: Cell::new(core::ptr::null()),
-        mapping_count: Cell::new(0),
+        mappings: Cell::new((core::ptr::null(), 0)),
     })
 }
 impl Weights<'_> {
     /// Preserve the four globals and, when present, ten E-9 roles.
     pub fn head_global(&self, tensor: super::native_head::Tensor) -> Result<u32> {
-        let first = if self.draft_options().is_some() {
-            14
-        } else {
-            4
-        };
-        if self.header.globals < first + 3 {
-            return Err(Error::Invalid);
-        }
-        Ok(first + tensor as u32)
+        let first = 4 + super::mtp::tensor::FRONT_COUNT * u32::from(self.draft_options().is_some());
+        (self.globals() >= first + 3).then_some(first + tensor as u32).ok_or(Error::Invalid)
     }
 
     /// The native full/subset matrices and original int32 subset-to-token
     /// map. Kernel support and actual mapping admission remain with callers.
     pub fn head_tensor(&self, tensor: super::native_head::Tensor) -> Result<Weight> {
-        self.global(self.head_global(tensor)?)
+        let w = self.global(self.head_global(tensor)?)?;
+        (w.ne0 != 0 && w.ne1 != 0).then_some(w).ok_or(Error::Invalid)
     }
 
     /// Deployment facts recorded in the Image.
@@ -177,31 +169,47 @@ impl Weights<'_> {
     /// drafter tensors follow them.
     pub fn draft_global(&self, role: u32) -> Result<u32> {
         use super::mtp::tensor::{COUNT, FRONT_COUNT};
-        if self.draft_options().is_none() || role >= COUNT {
-            return Err(Error::Invalid);
-        }
-        let index = 4 + role + if role < FRONT_COUNT { 0 } else { 3 };
-        if index >= self.globals() {
-            return Err(Error::Invalid);
-        }
-        Ok(index)
+        let index = role.wrapping_add(if role < FRONT_COUNT { 4 } else { 7 });
+        (self.draft_options().is_some() && role < COUNT && index < self.globals())
+            .then_some(index).ok_or(Error::Invalid)
     }
     /// MtpDrafter tensors, independent of main-layer role numbers.
     pub fn draft_tensor(&self, role: u32) -> Result<Weight> {
-        self.global(self.draft_global(role)?)
+        use super::mtp::tensor::*;
+        let w = self.global(self.draft_global(role)?)?;
+        let g = self.geometry();
+        let wide = g.n.checked_mul(g.hc).ok_or(Error::Invalid)?;
+        let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
+        let query = g.heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
+        let shape = match role {
+            EMBEDDING_NORM => (g.n, 1, 0),
+            EMBEDDING | HIDDEN => (g.n, g.n, 8),
+            HIDDEN_NORM | HC_NORM | MIXER_NORM | FFN_NORM => (wide, 1, 0),
+            HC_DOWN | MIXER_DOWN | FFN_DOWN => (wide, g.lr, 30),
+            HC_UP | MIXER_UP | FFN_UP => (g.lr, wide, 30),
+            KEY | VALUE => (g.n, kv, 8),
+            KEY_NORM | QUERY_NORM => (g.head_dim, 1, 0),
+            ATTENTION_INJECT | FFN_INJECT => (wide, g.hc, 30),
+            ROUTER => (g.n, g.experts, 30),
+            SHARED_DOWN => (g.ff, g.n, 8),
+            SHARED_GATE | SHARED_UP => (g.n, g.ff, 8),
+            SHARED_SCALAR => (g.n, 1, 30),
+            INDEX_QK => (g.n, g.idx_heads.checked_add(1).and_then(|n| n.checked_mul(g.idx_dim)).ok_or(Error::Invalid)?, 8),
+            INDEX_KEY_NORM | INDEX_QUERY_NORM => (g.idx_dim, 1, 0),
+            OUTPUT => (query, g.n, 8),
+            QUERY => (g.n, query.checked_mul(2).ok_or(Error::Invalid)?, 8),
+            _ => return Err(Error::Invalid),
+        };
+        ((w.ne0, w.ne1, w.kind) == shape && if w.kind == 8 { w.has_native() } else { w.has_data() })
+            .then_some(w).ok_or(Error::Invalid)
     }
     /// Opaque I8 byte view of MTP's resident CPU-planar expert blobs.
     /// Only the original moe_group_resident/moe_grouped_s2 ABI interprets
     /// this asset. It is not a GGUF matrix for the main expert lowerer.
     pub fn draft_experts(&self) -> Result<Weight> {
-        if self.draft_options().is_none() {
-            return Err(Error::Invalid);
-        }
         let w = self.global(4 + 3 + super::mtp::tensor::COUNT)?;
-        if !w.has_data() || w.ne0 == 0 || w.ne1 != 1 || w.kind != 24 || w.has_native() {
-            return Err(Error::Invalid);
-        }
-        Ok(w)
+        (self.draft_options().is_some() && w.has_data() && w.ne0 != 0 && w.ne1 == 1 && w.kind == 24 && !w.has_native())
+            .then_some(w).ok_or(Error::Invalid)
     }
     pub fn geometry(&self) -> Geometry {
         self.geometry
@@ -274,38 +282,31 @@ impl Weights<'_> {
         Ok(w)
     }
     fn address(&self, tag: u16, offset: u64) -> Result<u64> {
-        if tag == 0 || self.mappings.get().is_null() {
+        let (mappings, count) = self.mappings.get();
+        if tag == 0 || mappings.is_null() {
             return Ok(0);
         }
         let maps = unsafe {
-            core::slice::from_raw_parts(
-                self.mappings
-                    .get()
-                    .cast::<&modelos_core::gpu::page_tables::Mapping>(),
-                self.mapping_count.get(),
-            )
+            core::slice::from_raw_parts(mappings.cast::<&modelos_core::gpu::page_tables::Mapping>(), count)
         };
         let map = maps.get(tag as usize - 1).ok_or(Error::Invalid)?;
-        let view = modelos_core::memory::state::transfer::MappedRange::new(map, offset, 1);
-        Ok(view.address())
+        Ok(modelos_core::memory::state::transfer::MappedRange::new(map, offset, 1).address())
     }
     /// Bind declaration references to the original class's actual mappings.
     /// # Safety
     /// Retain the reference slice and mappings through every accepted reader;
     /// serialize binding, and release only after Steps drain before unmapping.
     pub unsafe fn bind(&self, mappings: &[&modelos_core::gpu::page_tables::Mapping]) -> Result<()> {
-        if !self.mappings.get().is_null() {
+        if !self.mappings.get().0.is_null() {
             return Err(Error::State);
         }
-        self.mapping_count.set(mappings.len());
-        self.mappings.set(mappings.as_ptr().cast());
+        self.mappings.set((mappings.as_ptr().cast(), mappings.len()));
         Ok(())
     }
     /// # Safety
     /// All users drained; clear before the source Mapping owners retire.
     pub unsafe fn release(&self) {
-        self.mappings.set(core::ptr::null());
-        self.mapping_count.set(0);
+        self.mappings.set((core::ptr::null(), 0));
     }
 }
 impl super::Model<'_> {

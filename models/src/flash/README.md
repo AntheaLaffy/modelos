@@ -4,7 +4,10 @@ Capture and composition both publish Live v8: slot ranges, a numeric window,
 a named draft input extent and append records. Empty records declare absent operands.
 
 The adapter reads the selected Image's prompt, tensor, Live, routing and state
-records. Weight parsing retains the admitted Geometry for direct reads.
+records. Weight parsing retains the admitted Geometry for direct reads. Optional MTP
+selection binds the selected record to its original kernel ABI; empty head slots
+remain absent without comparing other head tensors. Mapping references and their
+count are installed and cleared together.
 Program builders lower original embedding, PLE, HC, GDN, QSA, Rows
 and Expert operations into the shared GPU recorder. Builders resolve Image kernel
 ordinals to full Program sources, including the module extent and original symbol,
