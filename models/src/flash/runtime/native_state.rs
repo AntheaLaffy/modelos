@@ -47,7 +47,7 @@ impl FlashSlot<'_> {
             let vocab = self.model.image().description().vocab;
             for (i, draft) in drafts.iter_mut().take(tail.generated as usize).enumerate() {
                 *draft =
-                    unsafe { tail.parts[0].as_ref().ok_or(Error::State)?.output(i as u32) }?.0;
+                    unsafe { tail.parts[0].as_ref().ok_or(Error::State)?.output(i as u32) }.0;
                 if *draft >= vocab {
                     note(b"ROLE_FLASH_OUTPUT draft=", &[(b"", i as u64), (b" token=", u64::from(*draft)), (b" position=", u64::from(position))]);
                     return Err(Error::Invalid);

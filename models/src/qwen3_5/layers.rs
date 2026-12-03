@@ -2,7 +2,6 @@
 //! Native hybrid projection/GDN/MLP recipes over original entry serializers.
 //! Every mutable operand borrows caller-owned scratch/state through its fence.
 use super::workspace::{Buffer as B, Layout};
-use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 pub struct Scratch<'a> {
     layout: Layout,
@@ -22,9 +21,8 @@ impl<'a> Scratch<'a> {
         self.range.address()
     }
     /// A buffer operand the composer resolved inside this arena.
-    pub fn at(&self, r: &modelos_core::model::graph::Resolved) -> Result<MappedRange<'a>> {
-        let offset = r.value.checked_sub(self.range.address()).ok_or(Error::Bounds)?;
-        Ok(self.range.sub(offset, r.bytes))
+    pub fn at(&self, r: &modelos_core::model::graph::Resolved) -> MappedRange<'a> {
+        self.range.sub(r.value - self.range.address(), r.bytes)
     }
     pub fn get(&self, b: B) -> MappedRange<'a> {
         match b {

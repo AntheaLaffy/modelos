@@ -269,14 +269,13 @@ impl<'a> NativeWindowFrame<'a> {
     }
     /// # Safety
     /// The owner froze these draft records and their chain destinations before posting.
-    pub(in crate::flash) unsafe fn prepare_tail(&self, parts: &[Option<super::NativeMtpFrame<'a>>; super::MAX_WINDOW]) -> Result<()> {
-        let Some(first) = parts[0].as_ref() else { return Ok(()) };
+    pub(in crate::flash) unsafe fn prepare_tail(&self, parts: &[Option<super::NativeMtpFrame<'a>>; super::MAX_WINDOW]) {
+        let Some(first) = parts[0].as_ref() else { return };
         let mut records = [None; super::MAX_WINDOW];
         for (record, frame) in records.iter_mut().zip(parts) {
-            *record = frame.as_ref().map(super::NativeMtpFrame::records).transpose()?;
+            *record = frame.as_ref().map(super::NativeMtpFrame::records);
         }
-        (*self.acceptance.cast_mut()).tail = Some((first.tail_records(self.inputs.position())?, records, first.chain_input()?));
-        Ok(())
+        (*self.acceptance.cast_mut()).tail = Some((first.tail_records(self.inputs.position()), records, first.chain_input()));
     }
     pub(crate) fn record_acceptance(&self, model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
         sequence: &mut modelos_core::gpu::program::Sequence<'_>) -> modelos_core::gpu::Result<()> {

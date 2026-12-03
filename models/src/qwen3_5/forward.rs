@@ -205,16 +205,16 @@ impl Wave<'_, '_> {
         super::gdn::MtpVerification {
             requests: self.inputs.requests,
             conv: super::gdn::ConvolutionBuffers {
-                projected_qkvz: s.at(&o[1])?, projected_ba: s.at(&o[2])?,
+                projected_qkvz: s.at(&o[1]), projected_ba: s.at(&o[2]),
                 state: conv, weight: w.convolution.range(), indices: modelos_core::memory::state::transfer::MappedRange::new(self.inputs.gdn_indices.mapping(), o[8].value - self.inputs.gdn_indices.mapping().virtual_address(), o[8].bytes),
-                qkv: s.at(&o[3])?, z: s.get(B::Z), b: s.get(B::B), a: s.get(B::A),
+                qkv: s.at(&o[3]), z: s.get(B::Z), b: s.get(B::B), a: s.get(B::A),
             },
             copies: &ports.operands[start..start + count],
             gdn: super::gdn::MtpBuffers {
-                mixed_qkv: s.at(&o[3])?, a: s.get(B::A), b: s.get(B::B),
+                mixed_qkv: s.at(&o[3]), a: s.get(B::A), b: s.get(B::B),
                 a_log: w.a_log.range(), dt_bias: w.dt_bias.range(),
                 state_indices: v.state_indices, cu_seqlens: v.cu_seqlens, accepted: v.accepted,
-                state: recurrent, gate: s.get(B::Z), norm_weight: w.norm.range(), output: s.at(&o[5])?,
+                state: recurrent, gate: s.get(B::Z), norm_weight: w.norm.range(), output: s.at(&o[5]),
             },
         }.build(&m.schema().recipe()?, &mut |command: Step<'_, (u32, Op)>| {
             let copy = if matches!(command, Step::Copy { .. }) { let index = port; port += 1; Some(index) } else { None };

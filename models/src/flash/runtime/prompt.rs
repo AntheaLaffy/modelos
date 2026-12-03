@@ -223,7 +223,7 @@ impl<'a> FlashSlot<'a> {
                     }, row, 0) })? else { break };
                     // Unknown next tokens stay at the valid owner input until
                     // the GPU head publishes their IDs into the retained token bank.
-                    let input = frame.seed_input(input.residual)?;
+                    let input = frame.seed_input(input.residual);
                     fronts[row as usize] = Some((frame, input, self.state_bank(group.bank).unwrap(), known));
                 }
             }
@@ -305,7 +305,7 @@ impl<'a> FlashSlot<'a> {
     /// All reset COPY dependencies belong to the same initial Step.
     fn prepare_prompt_program(&mut self, round: &mut PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         let counter = round.native_tail.as_ref().and_then(|tail| tail.parts[0].as_ref())
-            .map(NativeMtpFrame::counter_copy).transpose()?;
+            .map(NativeMtpFrame::counter_copy);
         let c = self.composition;
         let (copied, _) = c.prelude_copies(|copies| {
             let mut count = self.native_bank_state(round, copies)?;
@@ -335,7 +335,7 @@ impl<'a> FlashSlot<'a> {
             let seeds = core::array::from_fn(|row| round.fronts[row].as_ref().map(|front| (front.1.token, front.3)));
             unsafe { window.prepare_acceptance(known, seeds) };
             if let Some(tail) = &round.native_tail {
-                unsafe { window.prepare_tail(&tail.parts) }?;
+                unsafe { window.prepare_tail(&tail.parts) };
             }
         }
         // Slots consume their full rows; solo GPU acceptance precedes the
@@ -455,7 +455,7 @@ impl<'a> FlashSlot<'a> {
                     [BankGroup { bank: *bank, first: group.first, rows: 1 }]))
             }).collect::<Result<Vec<_>>>()?;
             let tails = round.native_tail.iter().flat_map(|tail| tail.parts.iter().flatten())
-                .map(|frame| Ok((frame, frame.places(model, operands, frame.chain_input()?)?)))
+                .map(|frame| Ok((frame, frame.places(model, operands, frame.chain_input())?)))
                 .collect::<Result<Vec<_>>>()?;
             let draft_graph = round.draft.as_ref().map(|draft|
                 crate::flash::arch::draft_graph(model, draft.options, true, &draft.facts)).transpose()?;
@@ -486,12 +486,12 @@ impl<'a> FlashSlot<'a> {
                         "front" => {
                             let Some((frame, places, group)) = fronts.get(index) else { return Ok(None) };
                             selected_banks = BankGroups::new(group, 1);
-                            (Some(*frame.graph()), frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
+                            (Some(*frame.graph()), frame.arena().address(),
                                 1, PlanPlaces::new(places))
                         }
                         "tail" => {
                             let Some((frame, places)) = tails.get(index) else { return Ok(None) };
-                            (Some(*frame.graph()), frame.arena().map_err(|_| modelos_core::gpu::Error::Invalid)?.address(),
+                            (Some(*frame.graph()), frame.arena().address(),
                                 1, PlanPlaces::new(places))
                         }
                         _ => {

@@ -147,7 +147,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 let (position, input) = NativeMtpInput::from_target(&window, row).unwrap();
                 let frame = unsafe { native.mtp(Work { position, token: 17, count: 1,
                     handle: modelos_core::Handle { slot: 0 }, request: 1 }, row, 0) }.unwrap().unwrap();
-                let input = frame.seed_input(input.residual).unwrap();
+                let input = frame.seed_input(input.residual);
                 fronts[row as usize] = Some((frame, input, &bank, None));
             }
             let mut parts = [const { None }; MAX_WINDOW];

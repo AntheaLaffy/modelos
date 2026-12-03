@@ -47,15 +47,14 @@ impl<'a> NativeInputs<'a> {
         let out =
             unsafe { core::slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), bytes) };
         let layout = metadata.write(out).map_err(|_| Error::Invalid)?;
-        let address = |offset: u64| -> Result<u64> { Ok(self.range.address() + offset) };
-        f.ids = address(layout.ids)?;
-        f.positions = address(layout.positions)?;
-        f.slots = address(layout.slots)?;
-        f.lengths = address(layout.lengths)?;
-        f.indptr = address(layout.indptr)?;
-        f.indices = address(layout.indices)?;
-        f.qo = address(layout.qo)?;
-        f.counter_zero = address(layout.counter_zero)?;
+        f.ids = self.range.address() + layout.ids;
+        f.positions = self.range.address() + layout.positions;
+        f.slots = self.range.address() + layout.slots;
+        f.lengths = self.range.address() + layout.lengths;
+        f.indptr = self.range.address() + layout.indptr;
+        f.indices = self.range.address() + layout.indices;
+        f.qo = self.range.address() + layout.qo;
+        f.counter_zero = self.range.address() + layout.counter_zero;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         Ok(CopyOperands {
             source: source.address(),

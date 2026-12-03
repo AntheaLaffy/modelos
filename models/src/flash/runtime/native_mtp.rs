@@ -148,10 +148,7 @@ impl<'a> NativeMtpInput<'a> {
     /// Earlier accepted rows can use the same adapter for front-only catch-up.
     pub fn from_target(window: &NativeWindowFrame<'a>, row: u32) -> Result<(u32, Self)> {
         let rows = window.inputs().rows();
-        if row >= rows {
-            return Err(Error::Invalid);
-        }
-        let position = window.inputs().position_at(row)?;
+        let position = window.inputs().position_at(row);
         let residual = window.inputs().residual()?;
         let stride = residual.bytes() / u64::from(rows);
         let residual = residual.sub(u64::from(row) * stride, stride);
@@ -216,27 +213,27 @@ impl<'a> NativeMtpFrame<'a> {
     pub fn graph(&self) -> &Graph<'a> {
         &self.graph
     }
-    pub fn arena(&self) -> Result<MappedRange<'a>> {
-        Ok(self.device.sub(self.layout.arena.offset, self.layout.arena.bytes))
+    pub fn arena(&self) -> MappedRange<'a> {
+        self.device.sub(self.layout.arena.offset, self.layout.arena.bytes)
     }
-    pub fn counter_copy(&self) -> Result<[modelos_core::gpu::program::CopyOperands; 1]> {
-        Ok([modelos_core::gpu::program::CopyOperands {
+    pub fn counter_copy(&self) -> [modelos_core::gpu::program::CopyOperands; 1] {
+        [modelos_core::gpu::program::CopyOperands {
             source: self.host.sub(self.layout.zero.offset, self.layout.zero.bytes).address(),
             destination: self.device.sub(self.layout.counter.offset, self.layout.counter.bytes).address(),
             bytes: 4,
-        }])
+        }]
     }
-    pub fn chain_input(&self) -> Result<NativeMtpInput<'a>> {
-        Ok(NativeMtpInput {
+    pub fn chain_input(&self) -> NativeMtpInput<'a> {
+        NativeMtpInput {
             residual: self.device.sub(self.layout.next_residual.offset, self.layout.next_residual.bytes),
             token: self.device.sub(self.layout.next_token.offset, self.layout.next_token.bytes),
-        })
+        }
     }
     /// Stage all possible accepted-prefix positions, before the GPU chooses one.
     /// The same row-major table supplies each draft's step and rotary positions.
     /// # Safety
     /// Previous readers drained; retain these records through the whole Program.
-    pub(in crate::flash) unsafe fn tail_records(&self, position: u32) -> Result<MappedRange<'a>> {
+    pub(in crate::flash) unsafe fn tail_records(&self, position: u32) -> MappedRange<'a> {
         let span = self.layout.tail_records;
         let cells = core::slice::from_raw_parts_mut(
             self.cpu.as_ptr().cast::<u8>().cast_mut().add(span.offset as usize).cast::<i32>(),
@@ -245,18 +242,18 @@ impl<'a> NativeMtpFrame<'a> {
         for (row, record) in cells.chunks_exact_mut(self.layout.heads as usize + 5).enumerate() {
             V::write_mtp_records(record, &[0], position + row as u32, self.layout.heads);
         }
-        Ok(self.host.sub(span.offset, span.bytes))
+        self.host.sub(span.offset, span.bytes)
     }
-    pub(in crate::flash) fn records(&self) -> Result<MappedRange<'a>> {
-        Ok(self.host.sub(self.layout.records.offset, self.layout.records.bytes))
+    pub(in crate::flash) fn records(&self) -> MappedRange<'a> {
+        self.host.sub(self.layout.records.offset, self.layout.records.bytes)
     }
     /// Use the admitted CPU token for a known-input row; the raw hidden
     /// source is still the actual target/previous-draft residual.
-    pub fn seed_input(&self, residual: MappedRange<'a>) -> Result<NativeMtpInput<'a>> {
-        Ok(NativeMtpInput {
+    pub fn seed_input(&self, residual: MappedRange<'a>) -> NativeMtpInput<'a> {
+        NativeMtpInput {
             residual,
             token: self.host.sub(self.layout.records.offset, 4),
-        })
+        }
     }
     pub fn places<'p, 'image>(
         &'p self,
@@ -282,7 +279,7 @@ impl<'a> NativeMtpFrame<'a> {
     /// The exact producer Step wrote its logical proposal cells and completed;
     /// no writer or reset overlaps these reads. This accessor
     /// alone proves neither that a slot was produced nor that it was kept.
-    pub unsafe fn output(&self, index: u32) -> Result<(u32, f32)> {
+    pub unsafe fn output(&self, index: u32) -> (u32, f32) {
         let base = self.cpu.as_ptr().cast::<u8>();
         let token = base
             .add(self.layout.proposals.offset as usize)
@@ -294,7 +291,7 @@ impl<'a> NativeMtpFrame<'a> {
             .cast::<f32>()
             .add(index as usize)
             .read_volatile();
-        Ok((token, probability))
+        (token, probability)
     }
 }
 pub(crate) struct NativeMtpPlaces<'p, 'a> {
