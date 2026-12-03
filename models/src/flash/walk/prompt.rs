@@ -48,35 +48,34 @@ impl Tables<'_> {
                 for e in 0..experts { self.order[e] = e as u32; }
                 count = experts;
             }
-            for &e in &self.order[..count] {
-                self.offsets[e as usize] = row;
-                row += self.counts[e as usize];
-                if table.target(e) != Target::Cpu { gpu_rows += self.counts[e as usize]; }
-            }
         } else {
-            count = 0;
             let misses = (0..experts).filter(|&e| (scan || self.counts[e] != 0)
                 && table.target(e as u32) != Target::Resident).count();
             let skip = misses - (misses * table.pcie as usize >> 8);
-            // GPU block, then CPU block, exactly as prefill.cpp's m.off.
-            for cpu in [false, true] {
-                let (mut at, mut picked) = (0, 0);
-                for e in 0..experts {
-                    let target = table.target(e as u32);
-                    let gpu = target == Target::Resident || ((scan || self.counts[e] != 0)
-                        && at >= skip && target == Target::Probe && picked < table.room);
-                    if target != Target::Resident && (scan || self.counts[e] != 0) { at += 1; }
-                    if gpu && target == Target::Probe { picked += 1; }
-                    if gpu == cpu { continue; }
-                    self.offsets[e] = row;
-                    row += self.counts[e];
-                    if self.counts[e] != 0 || (scan && target != Target::Resident) {
-                        self.order[count] = e as u32;
-                        count += 1;
-                    }
+            let (mut at, mut picked, mut cpu_experts) = (0, 0, 0);
+            // Classify once, retaining ascending GPU and CPU lists in scratch.
+            for e in 0..experts {
+                let target = table.target(e as u32);
+                if self.counts[e] == 0 && !(scan && target != Target::Resident) { continue; }
+                let gpu = target == Target::Resident || (at >= skip && target == Target::Probe && picked < table.room);
+                if target != Target::Resident { at += 1; }
+                if gpu {
+                    self.order[gpu_experts] = e as u32;
+                    gpu_experts += 1;
+                    if target == Target::Probe { picked += 1; }
+                    gpu_rows += self.counts[e];
+                } else {
+                    self.offsets[cpu_experts] = e as u32;
+                    cpu_experts += 1;
                 }
-                if !cpu { gpu_rows = row; gpu_experts = count; }
             }
+            count = gpu_experts + cpu_experts;
+            self.order[gpu_experts..count].copy_from_slice(&self.offsets[..cpu_experts]);
+        }
+        for &e in &self.order[..count] {
+            self.offsets[e as usize] = row;
+            row += self.counts[e as usize];
+            if captured && table.target(e) != Target::Cpu { gpu_rows += self.counts[e as usize]; }
         }
         self.offsets[experts] = row;
         // Reuse counts as fill cursors within each Expert. They end with

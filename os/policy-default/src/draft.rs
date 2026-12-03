@@ -124,19 +124,20 @@ impl DraftPolicy {
             1.0 + 0.7 * (t as f64 - 1.0)
         }
     }
-    /// `t_mtp`: the MTP's window; `lookup_k`: the lookup proposal's length
-    /// (0: none); `matched`: its match length.
-    pub fn choose(&self, t_mtp: usize, lookup_k: usize, matched: usize) -> Pick {
+    /// Select and write back the MTP window; `lookup_k` is the proposal length
+    /// (0: none), `matched` its match length, `agrees` its first-token agreement.
+    pub fn choose(&self, t_mtp: &mut usize, lookup_k: usize, matched: usize, agrees: bool) -> Pick {
         let mut pick = Pick {
             lookup: false,
-            t: t_mtp.clamp(1, self.max_t),
+            t: (*t_mtp).clamp(1, self.max_t),
         };
         for t in 1..pick.t {
             if self.mtp_tokens(t) / self.cost_ms(t) > self.mtp_tokens(pick.t) / self.cost_ms(pick.t) {
                 pick.t = t;
             }
         }
-        if lookup_k == 0 {
+        *t_mtp = pick.t;
+        if lookup_k == 0 || (pick.t > 1 && !agrees) {
             return pick;
         }
         let base = self.mtp_tokens(pick.t) / self.cost_ms(pick.t);
@@ -279,13 +280,11 @@ mod tests {
         for _ in 0..50 {
             p.observe(false, 4, 2, 0, cost(4));
         }
-        assert_eq!(
-            p.choose(4, 0, 0),
-            Pick {
-                lookup: false,
-                t: 4
-            }
-        );
+        let mut mtp = 4;
+        assert_eq!(p.choose(&mut mtp, 0, 0, true), Pick { lookup: false, t: 4 });
+        assert_eq!(mtp, 4);
+        assert_eq!(p.choose(&mut 4, 5, 30, false), Pick { lookup: false, t: 4 });
+        assert!(p.choose(&mut 1, 5, 30, false).lookup);
     }
 
     #[test]
@@ -301,14 +300,14 @@ mod tests {
             p.observe(true, 6, 0, 4, cost(6));
         }
         assert!(p.lookup_rate(4) < 0.15);
-        assert!(!p.choose(4, 5, 4).lookup);
+        assert!(!p.choose(&mut 4, 5, 4, true).lookup);
         for _ in 0..40 {
             p.observe(true, 6, 5, 30, cost(6));
         }
         assert!(p.lookup_rate(30) > 0.9);
-        assert_eq!(p.choose(4, 5, 30), Pick { lookup: true, t: 6 });
-        assert!(!p.choose(4, 5, 4).lookup, "short matches still not taken");
-        assert!(p.choose(4, 20, 30).t <= 6, "never beyond the cap");
+        assert_eq!(p.choose(&mut 4, 5, 30, true), Pick { lookup: true, t: 6 });
+        assert!(!p.choose(&mut 4, 5, 4, true).lookup, "short matches still not taken");
+        assert!(p.choose(&mut 4, 20, 30, true).t <= 6, "never beyond the cap");
     }
 
     #[test]
@@ -323,7 +322,7 @@ mod tests {
         for _ in 0..40 {
             p.observe(true, 4, 2, 8, cost(4));
         }
-        assert!(!p.choose(3, 7, 8).lookup);
+        assert!(!p.choose(&mut 3, 7, 8, true).lookup);
     }
 
     #[test]
@@ -332,11 +331,11 @@ mod tests {
         for _ in 0..50 {
             p.observe(false, 4, 3, 0, cost(4));
         }
-        assert_eq!(p.choose(4, 5, 40), Pick { lookup: true, t: 6 });
+        assert_eq!(p.choose(&mut 4, 5, 40, true), Pick { lookup: true, t: 6 });
         for _ in 0..3 {
             p.observe(true, 6, 5, 40, 3.0 * cost(6));
         }
-        assert!(!p.choose(4, 5, 40).lookup);
+        assert!(!p.choose(&mut 4, 5, 40, true).lookup);
     }
 
     #[test]
@@ -358,7 +357,7 @@ mod tests {
         }
         let mut saw6 = false;
         for _ in 0..400 {
-            let k = p.choose(4, 5, 40);
+            let k = p.choose(&mut 4, 5, 40, true);
             if k.lookup && k.t == 6 {
                 saw6 = true;
                 p.observe(true, 6, 5, 40, cost(6));

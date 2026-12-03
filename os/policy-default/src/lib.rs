@@ -208,14 +208,10 @@ impl State {
                 o.ms,
             );
         }
-        drafts.mtp_len = (self.draft.choose(1 + drafts.mtp_len.min(drafts.widest) as usize, 0, 0).t - 1) as u32;
-        if drafts.history.is_null() {
-            return;
-        }
         // Safety: the loader hands the window's history for this call.
-        let history =
-            unsafe { core::slice::from_raw_parts(drafts.history, drafts.history_len as usize) };
-        let mtp = &drafts.mtp[..(drafts.mtp_len as usize).min(drafts.mtp.len())];
+        let history = if drafts.history.is_null() { &[][..] } else {
+            unsafe { core::slice::from_raw_parts(drafts.history, drafts.history_len as usize) }
+        };
         let mut proposal = [0u32; draft::MAX_T];
         let (k, matched) = draft::propose_with(
             history,
@@ -224,10 +220,9 @@ impl State {
             draft::MAX_MATCH,
             &mut proposal,
         );
-        if k == 0 || mtp.first().is_some_and(|&first| first != proposal[0]) {
-            return;
-        }
-        let pick = self.draft.choose(1 + mtp.len(), k, matched);
+        let mut t_mtp = 1 + drafts.mtp_len.min(drafts.widest) as usize;
+        let pick = self.draft.choose(&mut t_mtp, k, matched, drafts.mtp[0] == proposal[0]);
+        drafts.mtp_len = (t_mtp - 1) as u32;
         if pick.lookup {
             let len = pick.t - 1;
             drafts.lookup[..len].copy_from_slice(&proposal[..len]);
