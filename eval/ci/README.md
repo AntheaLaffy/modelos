@@ -9,6 +9,10 @@ records the actual batch name. Flash model disks are not transferred to lab.
 Other lab batches select their existing non-Flash scenes before provisioning;
 scenes declaring the Flash weight pack, including mixed chat scenes and a
 baseline with that declared disk, stay on g485 in the same six-part rotation.
+Pending M1 stage captures apply the same lab disk selection before choosing the next attempt,
+so an ineligible Flash capture cannot displace the existing 27B Linux Image point.
+Input transfers resolve their source roots through the runner's symlinks, including
+lab's `/workspaces/mirror` destinations for the original Qwen3Guard inputs.
 GitHub's schedule trigger is removed; the runner's cron is the sole automatic
 trigger. Workflow dispatch remains available for an immediate batch.
 

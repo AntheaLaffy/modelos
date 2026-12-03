@@ -57,8 +57,7 @@ def provision(root, configs, out, fetch=False):
                     path.chmod(path.stat().st_mode | 0o111)
 
     def require(value, owner, manifest=False):
-        path = Path(value)
-        path = (root/'eval'/path if value.startswith('bench/') else root/path).resolve()
+        path = (root/'eval'/value if value.startswith('bench/') else root/value).resolve()
         key = str(path)
         row = inventory.setdefault(key, dict(path=key, scenes=[], present=False))
         if owner not in row['scenes']:
@@ -66,7 +65,7 @@ def provision(root, configs, out, fetch=False):
         try:
             if fetch and not path.exists() and key not in attempted:
                 attempted.add(key)
-                for local, remote in roots.items():
+                for local, remote in ((Path(p).resolve(), r) for p, r in roots.items()):
                     if path.is_relative_to(local):
                         row['transfer_url'] = endpoint+'/'+remote+'/'+quote(str(path.relative_to(local)))
                         transfer(path, row['transfer_url'])

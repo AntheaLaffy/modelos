@@ -92,6 +92,11 @@ def timing(names, history):
     return dict(setup_s=None, traffic_and_teardown_s=None, boundary="no observed setup boundary")
 
 
+def runnable(name):
+    return os.environ.get('RUNNER_NAME') != 'modelos-lab' or ('flash' not in name
+        and bench.data()['strata_pack']['path'] not in [a['path'] for a in scene(name).get('artifacts', [])])
+
+
 def plan(history):
     jobs = {part: [] for part in PARTS}
     reused = []
@@ -170,7 +175,7 @@ def plan(history):
                    if not any(row.get(key) is not None and row[key] != [] for row in observations)]
         # Quotes 565: one scheduled attempt for stages never measured. A
         # censored attempt stays recorded and does not silently run again.
-        if missing and not any(r.get('stages_attempted') for r in rows):
+        if missing and not any(r.get('stages_attempted') for r in rows) and runnable(name):
             pending.append(dict(names=[name], limit_s=PARTS['RQ5-M1']-60, window_s=None,
                                 timing=timing([name], history), stage_fields=missing))
     def latest(names, stages=False):
@@ -867,9 +872,7 @@ def main():
                 items[0] = dict(items[0], names=[names[cycle % len(names)]], rotating_points=names,
                                 limit_s=seconds-60-sum(j['limit_s'] for j in items[1:]),
                                 timing=timing([names[cycle % len(names)]], receipts(history)))
-        if os.environ.get('RUNNER_NAME') == 'modelos-lab':
-            items = [j for j in items if 'flash' not in j['names'][0]
-                     and bench.data()['strata_pack']['path'] not in [a['path'] for a in scene(j['names'][0]).get('artifacts', [])]]
+        items = [j for j in items if runnable(j['names'][0])]
         scale = min(1, (seconds-60)/sum(j['limit_s'] for j in items)) if items else 1
         for item in items:
             item['limit_s'] = int(item['limit_s']*scale)
