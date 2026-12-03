@@ -248,11 +248,11 @@ impl Round<'_> {
         let sequences =
             unsafe { slice::from_raw_parts(seqs.as_ptr().cast::<plan::Sequence<'_>>(), sequences) };
         let span = |f: Field| l.spans[f as usize];
-        // Only physical input padding is read without a preceding table write.
-        for (field, bytes) in [(Field::Ids, rows * 8), (Field::DraftIds, rows * 4),
-            (Field::Store, rows * 8), (Field::Positions, rows * 24)] {
+        for (field, width, planes) in [(Field::Ids, 8, 1), (Field::DraftIds, 4, 1),
+            (Field::Store, 8, 1), (Field::Positions, 8, 3)] {
             let at = span(field).offset as usize;
-            out[at..at + bytes].fill(0);
+            out[at..at + rows * width * planes].chunks_exact_mut(rows * width)
+                .for_each(|plane| plane[logical as usize * width..].fill(0));
         }
         let ptr = out.as_mut_ptr();
         let indices = span(Field::Indices);
