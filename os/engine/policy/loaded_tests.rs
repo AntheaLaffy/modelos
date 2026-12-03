@@ -219,7 +219,7 @@ fn the_route_hook_reads_the_costs_and_writes_the_variant() {
     // alone when nothing is measured. The compiled-in rule it replaces
     // answers the same, so an attached object changes no scene.
     let policy = Policy::new(sample()).expect("a built object loads");
-    let mut costs = crate::engine::policy::Costs::default();
+    let mut costs = abi::Tier::default();
     assert_eq!(policy.route(&costs), None, "nothing measured, no choice");
     costs.latency_ns[crate::engine::policy::SELECT_GPU] = 900;
     costs.latency_ns[crate::engine::policy::SELECT_CPU] = 1200;

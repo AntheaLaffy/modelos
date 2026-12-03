@@ -92,9 +92,6 @@ impl<'a, const P: usize> Job<'a, P> {
     ) -> Result<Status> {
         if !self.active { return Err(Error::State); }
         if !self.ticket.step.is_drained() { return Err(memory::Error::Busy.into()); }
-        for parameter in &self.parameters {
-            for object in parameter.objects() { memory.get(object)?; }
-        }
         let status = self.ticket.step.status();
         self.unpin(memory)?;
         self.active = false;

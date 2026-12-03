@@ -513,7 +513,7 @@ pub struct Instance<'a> {
     policy: Policy,
     /// What the owner has measured of this Instance's Steps. Empty means
     /// nothing is measured yet, so no route is chosen.
-    pub(crate) costs: crate::engine::policy::Costs,
+    pub(crate) tier: crate::engine::policy::abi::Tier,
     /// Its policy object (`policy::loaded`): the default one from
     /// registration (`os/policy-default`) until the control port attaches
     /// another. It writes the placement, adaptive-tier and draft tables
@@ -650,7 +650,7 @@ impl<'a> Instance<'a> {
         // channel yet is exactly what `Activating` records.
         core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Activating);
         core::ptr::addr_of_mut!((*storage).policy).write(policy);
-        core::ptr::addr_of_mut!((*storage).costs).write(crate::engine::policy::Costs::default());
+        core::ptr::addr_of_mut!((*storage).tier).write(crate::engine::policy::abi::Tier::default());
         core::ptr::addr_of_mut!((*storage).loaded).write(loaded);
         core::ptr::addr_of_mut!((*storage).policy_inputs).write(Default::default());
         core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
@@ -1072,7 +1072,14 @@ impl<'a> Instance<'a> {
             }
         }
         self.step_ns = step_baseline(self.step_ns, seen.elapsed_ns);
-        self.costs.observe(seen, crate::engine::policy::SELECT_GPU);
+        let slot = crate::engine::policy::SELECT_GPU;
+        if seen.busy_ns != 0 {
+            self.tier.bytes_per_second[slot] = self.tier.bytes_per_second[slot].max(seen.busy_ns);
+        }
+        if seen.tokens != 0 {
+            // Route compares per-token latency; zero means unknown, never free.
+            self.tier.latency_ns[slot] = (seen.elapsed_ns / u64::from(seen.tokens)).max(1);
+        }
         self.policy_round();
     }
     /// A newly bound model counts from zero, so its policy object starts
@@ -1116,7 +1123,7 @@ impl<'a> Instance<'a> {
         // resident program instead. Nothing measured yet means the GPU, which
         // is what the resident program is for.
         let resident = !matches!(
-            self.loaded.route(&self.costs),
+            self.loaded.route(&self.tier),
             Some(crate::engine::policy::SELECT_CPU)
         );
         self.engine.post_placement(resident);

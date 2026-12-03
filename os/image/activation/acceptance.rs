@@ -113,13 +113,6 @@ impl Acceptance {
     pub(crate) fn device_bytes(execution: ExecutionLayout) -> Result<[(u64, u64); 1]> {
         Ok([(super::large(execution.workspace_bytes)?, 2 << 20)])
     }
-    pub(crate) fn room_requests(
-        execution: ExecutionLayout,
-    ) -> Result<impl Iterator<Item = (Tier, crate::memory::Ask)> + Clone> {
-        Ok(Self::device_bytes(execution)?
-            .into_iter()
-            .map(|a| (Tier::Vram, crate::memory::Ask::from(a))))
-    }
     /// # Safety
     /// Called by the serialized original entry after Resources' complete Step.
     /// Resources, Space, Code and all upstream Objects remain pinned; this owner

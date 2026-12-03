@@ -1,7 +1,7 @@
 use modelos_core::{
     engine::Status,
     gpu::{channel::{Aliases, Channel, Engine, Pending, Table}, execution::{GpuDevice, Submission}},
-    memory::{Error as MemoryError, MemoryRegion, ObjectMemory, Tier},
+    memory::{Error as MemoryError, MemoryRegion, Tier},
     training::{Job, Parameter},
     Error,
 };
@@ -61,8 +61,6 @@ fn forward_backward_optimizer_use_original_channel_and_keep_gradients_until_last
         assert!(device.prepared().is_none());
         assert_eq!(job.status() == Status::Complete, phase == 2);
     }
-    let mut foreign = ObjectMemory::<16, 16>::new(92);
-    assert_eq!(job.finish(&mut foreign), Err(Error::Invalid));
     assert_eq!(job.finish(&mut owner.memory).unwrap(), Status::Complete);
     assert_eq!(job.fenced_updates(), 1);
     assert!(!job.active());

@@ -38,18 +38,6 @@ pub use modelos_policy_abi as abi;
 /// decode window did.
 pub use abi::{Counters, DraftOutcome, Plan, Queue, Request};
 
-/// One tier's measured cost. `latency_ns` is indexed by
-/// `mos_select_variant`, one slot per variant, so a reader never has to learn
-/// a second order.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Costs {
-    pub bytes: u64,
-    pub latency_ns: [u64; 4],
-    pub bytes_per_second: [u64; 4],
-    pub variants: u32,
-}
-
 /// `mos_select_variant`: WAIT is not a tier a member can be routed to.
 pub const SELECT_GPU: usize = 1;
 /// The CPU tier's slot, the other tier a member may be routed to.
@@ -71,43 +59,22 @@ pub struct Observation {
     pub busy_ns: u64,
 }
 
-impl Costs {
-    /// Fold one Step's measurement into this tier's cost table. The latency is
-    /// per token, because that is what `route` compares across tiers; busy time
-    /// is what tells a policy apart from a tier that is merely slow to start.
-    ///
-    /// A Step that produced no token measured nothing about per-token latency,
-    /// so it updates busy time only. That is the one case the old C got wrong
-    /// by dividing by zero and storing the sentinel.
-    pub fn observe(&mut self, seen: &Observation, slot: usize) {
-        if seen.busy_ns != 0 {
-            self.bytes_per_second[slot] = self.bytes_per_second[slot].max(seen.busy_ns);
-        }
-        if seen.tokens == 0 {
-            return;
-        }
-        let per_token = seen.elapsed_ns / u64::from(seen.tokens);
-        // A zero is "unknown" to `route`, so a real measurement never stores
-        // one: a Step faster than a nanosecond per token is stored as one.
-        self.latency_ns[slot] = per_token.max(1);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn costs(latencies: [u64; 4]) -> Costs {
-        Costs {
+    fn costs(latencies: [u64; 4]) -> abi::Tier {
+        abi::Tier {
             bytes: 0,
             latency_ns: latencies,
             bytes_per_second: [0; 4],
             variants: 4,
+            choice: -1,
         }
     }
 
     /// The route the default policy object picks.
-    pub(super) fn route_cheapest(costs: Option<&Costs>) -> Option<usize> {
+    pub(super) fn route_cheapest(costs: Option<&abi::Tier>) -> Option<usize> {
         let policy = loaded::Policy::new(loaded::DEFAULT).unwrap();
         costs.and_then(|costs| policy.route(costs))
     }
@@ -150,55 +117,53 @@ mod tests {
 mod hook_tests {
     use super::*;
     use super::tests::route_cheapest;
+    use crate::engine::objects::tests::instance;
 
     #[test]
     fn observe_stores_the_latency_route_compares() {
-        let mut costs = Costs::default();
-        costs.observe(
+        let mut model = instance(crate::Policy::Deadline, 1);
+        model.observe(
             &Observation {
                 tokens: 4,
                 elapsed_ns: 1000,
                 busy_ns: 700,
             },
-            SELECT_GPU,
         );
-        assert_eq!(costs.latency_ns[SELECT_GPU], 250);
-        assert_eq!(route_cheapest(Some(&costs)), Some(SELECT_GPU));
+        assert_eq!(model.tier.latency_ns[SELECT_GPU], 250);
+        assert_eq!(route_cheapest(Some(&model.tier)), Some(SELECT_GPU));
     }
 
     #[test]
     fn a_step_with_no_token_never_stores_a_zero_latency() {
         // Zero means "unknown" to `route`; a division by zero must not look
         // like an unmeasured tier, and must not be stored as free.
-        let mut costs = Costs::default();
-        costs.observe(
+        let mut model = instance(crate::Policy::Deadline, 1);
+        model.observe(
             &Observation {
                 tokens: 0,
                 elapsed_ns: 5000,
                 busy_ns: 900,
             },
-            SELECT_GPU,
         );
-        assert_eq!(costs.latency_ns[SELECT_GPU], 0);
-        assert_eq!(route_cheapest(Some(&costs)), None, "still unmeasured");
+        assert_eq!(model.tier.latency_ns[SELECT_GPU], 0);
+        assert_eq!(route_cheapest(Some(&model.tier)), None, "still unmeasured");
         assert_eq!(
-            costs.bytes_per_second[SELECT_GPU], 900,
+            model.tier.bytes_per_second[SELECT_GPU], 900,
             "busy time was kept"
         );
     }
 
     #[test]
     fn a_measured_tier_is_never_free() {
-        let mut costs = Costs::default();
-        costs.observe(
+        let mut model = instance(crate::Policy::Deadline, 1);
+        model.observe(
             &Observation {
                 tokens: 1000,
                 elapsed_ns: 100,
                 busy_ns: 0,
             },
-            SELECT_CPU,
         );
-        assert_eq!(costs.latency_ns[SELECT_CPU], 1, "sub-nanosecond is one");
+        assert_eq!(model.tier.latency_ns[SELECT_GPU], 1, "sub-nanosecond is one");
     }
 }
 

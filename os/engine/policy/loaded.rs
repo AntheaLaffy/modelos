@@ -374,17 +374,11 @@ impl Policy {
     /// `None` (nothing measured, or an object without the hook) leaves the
     /// mechanism's own choice. The record is small, so it is built on this
     /// call's stack: a route runs on activation, not per token.
-    pub(crate) fn route(&self, costs: &crate::engine::policy::Costs) -> Option<usize> {
+    pub(crate) fn route(&self, tier: &abi::Tier) -> Option<usize> {
         if !self.object.serves(abi::HOOK_ROUTE) {
             return None;
         }
-        let mut tier = abi::Tier {
-            bytes: costs.bytes,
-            latency_ns: costs.latency_ns,
-            bytes_per_second: costs.bytes_per_second,
-            variants: costs.variants,
-            choice: -1,
-        };
+        let mut tier = abi::Tier { choice: -1, ..*tier };
         let mut context = abi::Context {
             hooks: abi::HOOK_ROUTE,
             tier: &mut tier as *mut abi::Tier,

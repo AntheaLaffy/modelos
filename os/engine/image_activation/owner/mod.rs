@@ -1326,7 +1326,9 @@ impl Owner {
                     })();
                     if wait_room(self.retained_activations.as_mut(), &mut self.pending_room,
                         Stage::AcceptanceStarted, if resources.preparation_mapping_count() == 0 { 3 } else { 1 },
-                        execution.and_then(image::activation::acceptance::Acceptance::room_requests), resources.instance()) {
+                        execution.and_then(image::activation::acceptance::Acceptance::device_bytes)
+                            .map(|requests| requests.into_iter().map(|a| (crate::memory::Tier::Vram, crate::memory::Ask::from(a)))),
+                        resources.instance()) {
                         return;
                     }
                     let image_object = match self.native_image.as_ref() {

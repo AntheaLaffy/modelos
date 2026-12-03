@@ -105,7 +105,7 @@ pub struct Counters {
 /// learns a second order; `choice` is the variant (`-1`: the mechanism's
 /// own choice stands). A zero latency is unknown, not free.
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Tier {
     pub bytes: u64,
     pub latency_ns: [u64; 4],
