@@ -421,13 +421,13 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let mut batch = [work];
     let mut out = [u32::MAX];
     for (expected, answer, elapsed_ms) in [(3, 101, 40), (1, 123, 1)] {
-        let mut ready = ready;
+        let mut ready = [ReadyRequest { phase: u32::from(work.position >= work.count), ..ready[0] }];
         unsafe { signal.write_volatile(0); }
         gpu.prepare_step(modelos_core::engine::policy::batch::RowPolicy {
             cursor: 0, policy: modelos_core::engine::objects::Policy::RoundRobin as u32,
             last_phase: 2, mixed: true, max_batch: 16,
             budget: modelos_core::engine::objects::StepBudget { prefill_tokens: 128, prefill_batch: 16, decode_batch: 16 },
-        }, &mut batch, &mut ready, |_| (work, 0), &mut policy,
+        }, &mut batch, &mut ready, &mut policy,
             &modelos_core::engine::policy::loaded::Inputs::default(), false).unwrap();
         assert_eq!(gpu.submit_batch(&mut batch, &mut policy, &modelos_core::engine::policy::loaded::Inputs::default()), Ok(Some((Phase::Decode, 1, work.handle.slot as usize))));
         assert_eq!(ready[0].proposals, expected - 1);

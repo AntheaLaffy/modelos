@@ -349,14 +349,8 @@ impl Policy {
     /// Publish the candidate order through the same plan hook as admission.
     pub(crate) fn order(
         &self, ready: &mut [super::batch::ReadyRequest], work: &mut [crate::Work],
-        order: super::batch::RowPolicy, info: impl Fn(crate::Handle) -> (crate::Work, u64),
+        order: super::batch::RowPolicy,
     ) -> crate::Result<Option<abi::Batch>> {
-        for (r, w) in ready.iter_mut().zip(work.iter_mut()) {
-            let (candidate, deadline) = info(r.key);
-            *w = candidate;
-            r.deadline = deadline;
-            r.phase = u32::from(candidate.position >= candidate.count);
-        }
         let mut batch = abi::Batch {
             ready: ready.as_mut_ptr(), len: 0,
             order,
@@ -370,13 +364,15 @@ impl Policy {
         }
         // The loaded object's output crosses the boundary once, before any indexing.
         let count = batch.len as usize;
-        if count > ready.len()
-            || !ready[..count].iter().enumerate().all(|(i, r)| r.ready_tokens != 0
-                && work.iter().any(|w| w.handle == r.key && r.phase == u32::from(w.position >= w.count)
-                    && r.ready_tokens <= w.count.saturating_sub(w.position).max(1))
-                && !ready[..i].iter().any(|prior| prior.key == r.key))
-            || !ready[..count].iter().any(|r| r.key.slot == batch.first) {
+        if count > ready.len() || !ready[..count].iter().any(|r| r.key.slot == batch.first) {
             return Err(crate::Error::Invalid);
+        }
+        for (i, r) in ready[..count].iter().enumerate() {
+            let at = work[i..].iter().position(|w| w.handle == r.key && r.ready_tokens != 0
+                && r.phase == u32::from(w.position >= w.count)
+                && r.ready_tokens <= w.count.saturating_sub(w.position).max(1))
+                .ok_or(crate::Error::Invalid)?;
+            work.swap(i, i + at);
         }
         Ok(Some(batch))
     }

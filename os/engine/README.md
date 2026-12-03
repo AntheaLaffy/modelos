@@ -27,15 +27,17 @@ Policy choice and ranked posting borrow the same Candidate slice, with its
 post-poll deadlines, Step timing and channel occupancy.
 Missing or overflowed owners forbid dispatch. Counters report accepted
 submissions; a refusal returns its error without a guessed-shape retry.
-Fenced publications remain available even if a later post refuses.
+Success and error results carry the same Pass and its published event prefix;
+the server reads that prefix even if a later poll, acknowledgement or post refuses.
 Each Instance's Flight retains its original Step ID and start time. Trace profile
 and request rows join on `(instance, step)`, even when prefix publications use
 later serials. Completion records
 post-to-answer time once, even when snapshot copies keep the Flight alive;
 registry insertion cannot move that timing to another Instance.
 While a Step runs, its accepted Work retains the exact useful row counts.
-The owner reuses the charged ready table for candidate Request identities and
-row capacity upper bounds. While the predecessor runs, the owner reserves the
+The owner projects accepted predecessor rows once into the existing Work table.
+Policy ordering and pass allocation reuse those candidates alongside the charged
+ready table's Request identities and row capacity upper bounds. While the predecessor runs, the owner reserves the
 other binding slot, preserving its command source until shape selection.
 The model binding initializes Planner and pass-fact capacity once from the
 immutable architecture and the Instance's declared Request capacity.

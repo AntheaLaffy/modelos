@@ -764,7 +764,7 @@ fn a_failed_serving_pass_returns_allocations_to_the_system_owner() {
         core::ptr::drop_in_place((*p).instance.as_mut_ptr());
         (*p).ready = false;
         (*p).failed = MaybeUninit::new(Gpu::new());
-        assert!(matches!(crate::engine::pass_once(&mut live, 100), Err(Error::Engine)));
+        assert!(matches!(crate::engine::pass_once(&mut live, 100), Err((Error::Engine, _))));
         let previous = crate::platform::objects::act_for(0);
         // Clean up the same Instance before checking the observed attribution.
         knobs.fail_prepare.set(None);

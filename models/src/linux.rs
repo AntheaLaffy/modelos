@@ -343,7 +343,7 @@ pub unsafe fn run(
         status((driver.event)(0, index as u32, 0, 0))?;
         while instance.accounting().live != 0 {
             modelos_core::engine::owner_loop::post(&mut instance, 0)?;
-            let count = modelos_core::engine::owner_loop::poll(&mut instance, &mut events, 0)?;
+            let count = modelos_core::engine::owner_loop::poll(&mut instance, &mut events, 0).map_err(|(error, _)| error)?;
             for event in events[..count].iter().flatten() {
                 status((driver.event)(1, index as u32, event.token, event.sequence))?;
                 if event.terminal { instance.acknowledge(event.session, event.handle, 0)?; }

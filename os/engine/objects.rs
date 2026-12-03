@@ -1461,22 +1461,24 @@ impl<'a> Instance<'a> {
         let requests = &self.requests;
         let flight = self.flight.filter(|f| !f.answered);
         // Planning cannot mutate N's separately retained posted rows.
-        let posted = unsafe { core::slice::from_raw_parts(self.engine.batch, self.flight.map_or(0, |f| f.count)) };
-        let info = |h: Handle| {
-            let r = requests[h.slot as usize].unwrap(); let mut w = r.work();
-            if flight.is_some() {
-                if let Some(previous) = posted.iter().find(|w| w.handle == h) {
-                    w.position = if w.position < w.count { (w.position + previous.count).min(w.count) } else { w.position + 1 };
-                }
+        let posted = unsafe { core::slice::from_raw_parts(self.engine.batch, flight.map_or(0, |f| f.count)) };
+        let mut restoring = false;
+        // Project N's accepted rows once into the existing candidate workspace.
+        for i in 0..self.request_slots {
+            if let Some(r) = requests[i] {
+                restoring |= r.restoring.is_some();
+                self.batch[i] = r.work();
             }
-            (w, r.deadline)
-        };
-        let (mut n, mut restoring) = (0, false);
+        }
+        for previous in posted {
+            let w = &mut self.batch[previous.handle.slot as usize];
+            w.position = if w.position < w.count { (w.position + previous.count).min(w.count) } else { w.position + 1 };
+        }
+        let mut n = 0;
         for i in 0..self.request_slots {
             let Some(r) = requests[i].as_ref() else { continue };
-            restoring |= r.restoring.is_some();
             if !r.ready() || !predecessor && !self.request_ready(r) { continue; }
-            let (w, _) = info(r.handle);
+            let w = self.batch[i];
             if w.position != r.position && w.position >= r.prompt && r.sequence + 1 == r.admission.output { continue; }
             let mut tokens = r.prompt.saturating_sub(w.position).max(1);
             if w.position < r.prompt && self.engine.prefix.enabled() && r.cacheable && tokens > 1 {
@@ -1484,11 +1486,14 @@ impl<'a> Instance<'a> {
                     tokens = tokens.min(limit);
                 }
             }
-            self.ready[n] = crate::engine::policy::batch::ReadyRequest { key: r.handle, ready_tokens: tokens, proposals: 0, ..Default::default() };
+            self.ready[n] = crate::engine::policy::batch::ReadyRequest {
+                key: r.handle, ready_tokens: tokens, deadline: r.deadline,
+                phase: u32::from(w.position >= w.count), proposals: 0,
+            };
+            self.batch[n] = w;
             n += 1;
         }
-        let active = n != 0;
-        if restoring { return Ok(active); }
+        if restoring { return Ok(n != 0); }
         let order = crate::engine::policy::batch::RowPolicy {
             cursor: self.flight.map_or(self.cursor, |f| (f.first + 1) % self.request_slots),
             policy: self.policy as u32,
@@ -1498,9 +1503,9 @@ impl<'a> Instance<'a> {
                 prefill_batch: self.image.bounds.max_batch, decode_batch: self.image.bounds.max_batch,
             },
         };
-        self.engine.prepare_step(order, &mut self.batch[..n], &mut self.ready[..n], info,
+        self.engine.prepare_step(order, &mut self.batch[..n], &mut self.ready[..n],
             &mut self.loaded, &self.policy_inputs, predecessor)?;
-        Ok(active)
+        Ok(n != 0)
     }
     /// Seal after predecessor Commit; only returned tokens and writer ownership remain.
     pub fn submit_step(&mut self, now: u64) -> Result<bool> {
@@ -1603,114 +1608,111 @@ impl<'a> Instance<'a> {
     }
     /// Poll once, returning None while compute or snapshot copies own this Step.
     /// Only the returned event prefix is written; the remaining slots are untouched.
-    pub fn poll_step(&mut self, events: &mut [Option<Event>], now: u64) -> Result<Option<usize>> {
-        if self.engine.training_active() {
-            return self.engine.poll_batch(&mut []).map(|done| done.then_some(0))
-                .map_err(|error| self.reset(b"ROLE_TRAINING_RESET image=", error));
-        }
-        if events.len()
-            < self
-                .flight
-                .map_or(usize::from(self.request_slots != 0), |f| f.count)
-        {
-            return Err(Error::Capacity);
-        }
-        self.refresh_prefix_charge()?;
-        self.poll_prefix_restores()?;
-        let Some(mut flight) = self.flight else {
-            for r in self.requests.iter_mut().flatten() {
-                if r.state == RequestState::Cancelling && r.restoring.is_none() {
-                    r.state = RequestState::Draining; // no outstanding device fence
-                    r.state = RequestState::Cancelled;
-                    events[0] = Some(Event {
-                        handle: r.handle,
-                        request: r.admission.request,
-                        session: r.admission.session,
-                        token: 0,
-                        sequence: r.sequence,
-                        terminal: true,
-                        cancelled: true,
-                    });
-                    return Ok(Some(1));
-                }
-            }
-            return self.answer(None, events, false, now).map(Some);
-        };
-        let n = flight.count;
-        if !flight.complete {
-            let completed = self.engine.poll_batch(&mut self.output[..n]);
-            self.engine.note_wait(now);
-            match completed {
-                Ok(false) => {
-                    return Ok(None);
-                }
-                Ok(true) => {}
-                Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_poll image_layout=", error)),
-            }
-            flight.complete = true;
-            self.flight = Some(flight);
-        }
-        // The Step answers at its compute fence. The prompt checkpoints it
-        // publishes (design.md: "prompt checkpoints ... use `Commit`") copy
-        // state that only this Instance's next Step writes, so the flight,
-        // not the answer, waits for them: 27B's first tokens at B16 waited
-        // for 16 serial checkpoints (`bench-qwen38-27b-nvfp4-modelos-fixed-r1`,
-        // 2,790 to 2,851 ms). A Step with a row being cancelled answers
-        // after them. Terminal answers can leave
-        // at this fence too: acknowledge records their transport release while
-        // the Flight retains every buffer read by the snapshot copy.
-        let answered_now = !flight.answered && self.answers_before_publishing(&flight);
+    pub fn poll_step(&mut self, events: &mut [Option<Event>], now: u64) -> core::result::Result<Option<usize>, (Error, usize)> {
         let mut emitted = 0;
-        if answered_now {
-            emitted = self.answer(Some(&flight), events, false, now)?;
-            flight.answered = true;
-            self.flight = Some(flight);
-            if events[..emitted]
-                .iter()
-                .flatten()
-                .any(|event| event.terminal)
-                && self.engine.posted_rows()[..n]
-                    .iter()
-                    .enumerate().any(|(row, _)| self.prefix_publication_due(&flight, row))
-            {
-                // Let the owner drain the already-fenced terminal event before
-                // starting a snapshot's CPU mapping/preparation. The next poll
-                // starts that same copy; this Flight still owns every source.
-                return Ok(Some(emitted));
+        let result = (|| {
+            if self.engine.training_active() {
+                return self.engine.poll_batch(&mut []).map(|done| done.then_some(0))
+                    .map_err(|error| self.reset(b"ROLE_TRAINING_RESET image=", error));
             }
-        }
-        match self.poll_prefix_publications() {
-            Ok(true) => {}
-            Ok(false) => {
+            if events.len()
+                < self
+                    .flight
+                    .map_or(usize::from(self.request_slots != 0), |f| f.count)
+            {
+                return Err(Error::Capacity);
+            }
+            self.refresh_prefix_charge()?;
+            self.poll_prefix_restores()?;
+            let Some(mut flight) = self.flight else {
+                for r in self.requests.iter_mut().flatten() {
+                    if r.state == RequestState::Cancelling && r.restoring.is_none() {
+                        r.state = RequestState::Draining; // no outstanding device fence
+                        r.state = RequestState::Cancelled;
+                        events[0] = Some(Event {
+                            handle: r.handle,
+                            request: r.admission.request,
+                            session: r.admission.session,
+                            token: 0,
+                            sequence: r.sequence,
+                            terminal: true,
+                            cancelled: true,
+                        });
+                        return Ok(Some(1));
+                    }
+                }
+                return self.answer(None, events, false, now).map(Some);
+            };
+            let n = flight.count;
+            if !flight.complete {
+                let completed = self.engine.poll_batch(&mut self.output[..n]);
+                self.engine.note_wait(now);
+                match completed {
+                    Ok(false) => {
+                        return Ok(None);
+                    }
+                    Ok(true) => {}
+                    Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_poll image_layout=", error)),
+                }
+                flight.complete = true;
+                self.flight = Some(flight);
+            }
+            // The Step answers at its compute fence. The prompt checkpoints it
+            // publishes (design.md: "prompt checkpoints ... use `Commit`") copy
+            // state that only this Instance's next Step writes, so the flight,
+            // not the answer, waits for them: 27B's first tokens at B16 waited
+            // for 16 serial checkpoints (`bench-qwen38-27b-nvfp4-modelos-fixed-r1`,
+            // 2,790 to 2,851 ms). A Step with a row being cancelled answers
+            // after them. Terminal answers can leave
+            // at this fence too: acknowledge records their transport release while
+            // the Flight retains every buffer read by the snapshot copy.
+            let answered_now = !flight.answered && self.answers_before_publishing(&flight);
+            if answered_now {
+                emitted = self.answer(Some(&flight), events, false, now)?;
+                flight.answered = true;
+                self.flight = Some(flight);
+                if events[..emitted]
+                    .iter()
+                    .flatten()
+                    .any(|event| event.terminal)
+                    && self.engine.posted_rows()[..n]
+                        .iter()
+                        .enumerate().any(|(row, _)| self.prefix_publication_due(&flight, row))
+                {
+                    // Let the owner drain the already-fenced terminal event before
+                    // starting a snapshot's CPU mapping/preparation. The next poll
+                    // starts that same copy; this Flight still owns every source.
+                    return Ok(Some(emitted));
+                }
+            }
+            if !self.poll_prefix_publications()? {
                 return Ok((answered_now && emitted != 0).then_some(emitted));
             }
-            Err(error) => {
-                return Err(error);
+            // All request buffers remain owned until compute AND snapshot fences.
+            self.flight = None;
+            // A Step that answered early still owes its rows cancelled since.
+            emitted += self.answer(Some(&flight), &mut events[emitted..], flight.answered, now)?;
+            // Both source/copy fences drained. A transport already acknowledged
+            // its terminal output owes no further callback to release this state.
+            for row in 0..n {
+                let slot = self.engine.posted_rows()[row].handle.slot as usize;
+                let release = self.requests[slot].as_mut().and_then(|request| {
+                    request
+                        .retire_after_publish
+                        .take()
+                        .map(|at| (request.admission.session, request.handle, at))
+                });
+                if let Some((session, handle, acknowledged)) = release {
+                    let now = crate::platform::envelope::now_ns().max(acknowledged);
+                    self.acknowledge(session, handle, now)?;
+                }
             }
-        }
-        // All request buffers remain owned until compute AND snapshot fences.
-        self.flight = None;
-        // A Step that answered early still owes its rows cancelled since.
-        emitted += self.answer(Some(&flight), &mut events[emitted..], flight.answered, now)?;
-        // Both source/copy fences drained. A transport already acknowledged
-        // its terminal output owes no further callback to release this state.
-        for row in 0..n {
-            let slot = self.engine.posted_rows()[row].handle.slot as usize;
-            let release = self.requests[slot].as_mut().and_then(|request| {
-                request
-                    .retire_after_publish
-                    .take()
-                    .map(|at| (request.admission.session, request.handle, at))
-            });
-            if let Some((session, handle, acknowledged)) = release {
-                let now = crate::platform::envelope::now_ns().max(acknowledged);
-                self.acknowledge(session, handle, now)?;
-            }
-        }
-        self.last_phase = Some(flight.phase);
-        self.cursor = (flight.first + 1) % self.request_slots;
-        self.accounting.steps += n as u64;
-        Ok(Some(emitted))
+            self.last_phase = Some(flight.phase);
+            self.cursor = (flight.first + 1) % self.request_slots;
+            self.accounting.steps += n as u64;
+            Ok(Some(emitted))
+        })();
+        result.map_err(|error| (error, emitted))
     }
     /// Answers may leave at the compute fence unless cancellation needs a
     /// drained snapshot. Transport release retains the same Flight's state.

@@ -241,12 +241,8 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     #[cfg(not(all(feature = "kernel", not(test))))]
     let served = false;
     let pass = crate::engine::pass_once(&mut live.engine, now);
-    // A failed pass clears the buffer before polling, so it holds only this
-    // pass's fenced publications, even when a later post refused.
-    let events = match &pass {
-        Ok(pass) => live.engine.published(pass),
-        Err(_) => &live.engine.events[..],
-    };
+    let done = match &pass { Ok(pass) | Err((_, pass)) => pass };
+    let events = live.engine.published(done);
     #[cfg(all(feature = "kernel", not(test)))]
     let drained = crate::server::serve::drain(
         now, &mut live.connections, events, &mut live.output,

@@ -185,20 +185,19 @@ fn an_absent_refused_or_empty_plan_has_no_builtin_replacement() {
     let mut ready = [0, 1].map(|slot| abi::ReadyRequest { key: abi::Handle { slot }, ready_tokens: 1, ..Default::default() });
     let order = abi::RowPolicy { cursor: 0, policy: 0, last_phase: 2, mixed: true, max_batch: 2,
         budget: abi::StepBudget { prefill_tokens: 2, prefill_batch: 2, decode_batch: 2 } };
-    let info = |key| (crate::Work { handle: key, request: 0, position: 0, count: 1, token: 0 }, 0);
-    let mut work = ready.map(|r| info(r.key).0);
-    assert_eq!(policy.order(&mut ready, &mut work, order, info).unwrap().unwrap().first, 1);
+    let mut work = ready.map(|r| crate::Work { handle: r.key, request: 0, position: 0, count: 1, token: 0 });
+    assert_eq!(policy.order(&mut ready, &mut work, order).unwrap().unwrap().first, 1);
     assert_eq!(ready.map(|r| r.key.slot), [1, 0]);
     policy.object.hooks &= !abi::HOOK_PLAN;
     assert_eq!(sizing(&policy, &queue, &request, 16), abi::Plan::default());
-    assert!(policy.order(&mut ready, &mut work, order, info).unwrap().is_none());
+    assert!(policy.order(&mut ready, &mut work, order).unwrap().is_none());
     policy.object.hooks |= abi::HOOK_PLAN;
     policy.object.entry = refused;
     assert_eq!(sizing(&policy, &queue, &request, 16), abi::Plan::default());
-    assert!(policy.order(&mut ready, &mut work, order, info).unwrap().is_none());
+    assert!(policy.order(&mut ready, &mut work, order).unwrap().is_none());
     policy.object.entry = empty;
     assert_eq!(sizing(&policy, &queue, &request, 16), abi::Plan::default());
-    assert!(policy.order(&mut ready, &mut work, order, info).unwrap().is_none());
+    assert!(policy.order(&mut ready, &mut work, order).unwrap().is_none());
 }
 
 #[test]

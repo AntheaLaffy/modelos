@@ -24,7 +24,7 @@ pub(crate) fn ready_batch(
             let prefill = work.position < work.count;
             modelos_core::engine::policy::batch::ReadyRequest {
                 key: work.handle,
-                proposals: 0,
+                proposals: 0, phase: u32::from(!prefill),
                 ready_tokens: if prefill {
                     work.count.saturating_sub(work.position).min(quantum)
                 } else {
@@ -134,7 +134,6 @@ fn drive_observe<'a>(
         .iter()
         .map(|w| gpu.model().unwrap().version(*w).unwrap())
         .collect();
-    let candidates = scheduled.clone();
     let row_policy = modelos_core::engine::policy::batch::RowPolicy {
         cursor: scheduled[0].handle.slot as usize,
         policy: modelos_core::engine::objects::Policy::RoundRobin as u32, last_phase: 2,
@@ -146,11 +145,11 @@ fn drive_observe<'a>(
     // A malformed final result followed by a successful retry.
     // Every rejected attempt retains the same consumed prefix until drain.
     for pass in 1..if sampled { 3 } else { 2 } {
+        for (w, &original) in scheduled.iter_mut().zip(round.work) { *w = Work { count: prompt_length(original, hidden), ..original }; }
         let mut ready = ready_batch(&scheduled, quantum);
         let mut policy = modelos_core::engine::policy::loaded::Policy::new(modelos_core::engine::policy::loaded::DEFAULT).unwrap();
         let inputs = modelos_core::engine::policy::loaded::Inputs::default();
-        gpu.prepare_step(row_policy, &mut scheduled, &mut ready,
-            |h| (*candidates.iter().find(|w| w.handle == h).unwrap(), 0), &mut policy, &inputs, false).unwrap();
+        gpu.prepare_step(row_policy, &mut scheduled, &mut ready, &mut policy, &inputs, false).unwrap();
         assert_eq!(gpu.submit_batch(&mut scheduled, &mut policy, &inputs)
             .map(|plan| plan.map(|(_, count, _)| count)), Ok(Some(scheduled.len())));
         if pass == 1 {
@@ -962,7 +961,6 @@ pub fn drive_prefill_replays<'a>(
                 },
                 &mut [work],
                 &mut ready,
-                |_| (work, 0),
                 &mut policy, &inputs, false).unwrap();
         assert_eq!(gpu.submit_batch(&mut [work], &mut policy, &inputs),
             Ok(Some((modelos_core::Phase::Prefill, 1, 0))));

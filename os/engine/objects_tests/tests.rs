@@ -76,7 +76,7 @@ pub(super) fn drive_step(
         return Err(Error::Capacity);
     }
     if !instance.step_in_flight() {
-        if let Some(emitted) = instance.poll_step(events, 0)? {
+        if let Some(emitted) = instance.poll_step(events, 0).map_err(|(error, _)| error)? {
             if emitted != 0 {
                 return Ok(emitted);
             }
@@ -86,7 +86,7 @@ pub(super) fn drive_step(
         }
     }
     loop {
-        if let Some(emitted) = instance.poll_step(events, 0)? {
+        if let Some(emitted) = instance.poll_step(events, 0).map_err(|(error, _)| error)? {
             return Ok(emitted);
         }
         core::hint::spin_loop();
@@ -366,6 +366,8 @@ fn a_posted_chunk_keeps_its_rows_while_the_owner_prepares_its_successor() {
     let second = c.admit(admission(2, 10), &[2; 12]).unwrap();
     assert_eq!(c.submit_step(0), Ok(true));
     assert!(c.engine.planned_slot.is_none(), "the host model has one binding slot");
+    assert_eq!(c.prepare_step(), Ok(true));
+    assert!(c.batch[..2].iter().all(|w| w.position == 3 && w.count == 12));
     for _ in 0..2 { assert_eq!(c.poll_step(&mut events, 0), Ok(None)); }
     assert_eq!(c.poll_step(&mut events, 0), Ok(Some(0)));
     assert_eq!(c.prepare_step(), Ok(true));
@@ -396,7 +398,7 @@ fn a_device_failure_resets_the_instance_and_drains_its_requests() {
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
     c.submit_step(0).unwrap();
     c.knobs.fail_poll.set(true);
-    assert_eq!(c.poll_step(&mut events, 0), Err(Error::Engine));
+    assert_eq!(c.poll_step(&mut events, 0), Err((Error::Engine, 0)));
     assert_eq!(c.state(), InstanceState::Quiescing);
     assert!(!c.step_in_flight());
     assert!(c.admit(admission(2, 10), &[3, 4]).is_err());
@@ -565,7 +567,7 @@ fn a_device_failure_resets_the_instance_and_its_wake_serves_a_new_request() {
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
     c.submit_step(0).unwrap();
     c.knobs.fail_poll.set(true);
-    assert_eq!(c.poll_step(&mut events, 0), Err(Error::Engine));
+    assert_eq!(c.poll_step(&mut events, 0), Err((Error::Engine, 0)));
     assert_eq!(c.poll_step(&mut events, 0), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     c.acknowledge(1, h, 1).unwrap();
@@ -675,7 +677,7 @@ fn image_capacity_above_128_keeps_every_request_and_event() {
     assert_eq!(c.admit(admission(999, 1), &[1]), Err(Error::Capacity));
     assert!(c.submit_step(0).unwrap());
     let mut short = self::std::vec![None;rows-1];
-    assert_eq!(c.poll_step(&mut short, 0), Err(Error::Capacity));
+    assert_eq!(c.poll_step(&mut short, 0), Err((Error::Capacity, 0)));
     assert_eq!(c.accounting().steps, 0);
     let mut events = self::std::vec![None;rows];
     assert_eq!(c.poll_step(&mut events, 0), Ok(Some(rows)));

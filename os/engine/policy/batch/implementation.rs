@@ -248,9 +248,8 @@ mod tests {
             cursor: 0, policy: Policy::Deadline as u32, last_phase: 2, mixed: false,
             max_batch: 2, budget: StepBudget { prefill_tokens: 5, prefill_batch: 2, decode_batch: 2 },
         };
-        let candidates = work;
-        let info = |h: Handle| (candidates[h.slot as usize], u64::from(h.slot));
-        let batch = loaded::Policy::new(loaded::DEFAULT).unwrap().order(&mut ready, &mut work, order, info).unwrap().unwrap();
+        for r in &mut ready { r.deadline = u64::from(r.key.slot); }
+        let batch = loaded::Policy::new(loaded::DEFAULT).unwrap().order(&mut ready, &mut work, order).unwrap().unwrap();
         assert_eq!((batch.len, batch.first), (3, 0));
         planner.row_limits = [batch.order.budget.decode_batch, batch.order.budget.prefill_batch, batch.order.max_batch];
         let demands = ready.map(|r| PassDemand {
@@ -272,18 +271,19 @@ mod tests {
             handle: r.key, request: r.key.slot + 10, position: if r.key.slot % 2 == 0 { 9 } else { 0 }, count: 9, token: 7,
         });
         let mut planner = Planner::new(5, 5).unwrap();
-        let candidates = work;
-        let info = |h: Handle| (candidates[h.slot as usize], 10 - u64::from(h.slot));
+        for (r, w) in ready.iter_mut().zip(&work) {
+            r.deadline = 10 - u64::from(r.key.slot); r.phase = u32::from(w.position >= w.count);
+        }
         let order = RowPolicy {
             cursor: 2, policy: Policy::Deadline as u32, last_phase: Phase::Decode as u32, mixed: true,
             max_batch: 3, budget: StepBudget { prefill_tokens: 2, prefill_batch: 1, decode_batch: 3 },
         };
         let policy = loaded::Policy::new(loaded::DEFAULT).unwrap();
-        let batch = policy.order(&mut ready, &mut work, order, info).unwrap().unwrap();
+        let batch = policy.order(&mut ready, &mut work, order).unwrap().unwrap();
         planner.row_limits = [batch.order.budget.decode_batch, batch.order.budget.prefill_batch, batch.order.max_batch];
         assert_eq!((batch.len, batch.first), (5, 3));
         assert_eq!(ready.map(|r| r.key.slot), [4, 0, 2, 3, 1]);
-        for (w, r) in work.iter_mut().zip(ready) { *w = info(r.key).0; }
+        assert_eq!(work.map(|w| w.handle), ready.map(|r| r.key));
         assert_eq!(ready.map(|r| r.ready_tokens), [1, 1, 1, 2, 2]);
         let demands = ready.map(|r| PassDemand {
             request: r.key, pass: 0, target_rows: r.ready_tokens, target_query_work: 0,
@@ -293,11 +293,11 @@ mod tests {
             TokenBudget { round: StepRound::Slots, useful_tokens: 4, passes: &limits, batch_slots: 5 }).unwrap();
         assert_eq!(intent.select(&mut work, &mut ready), 3);
         assert_eq!(work.map(|w| w.handle.slot)[..3], [4, 0, 3]);
-        let batch = policy.order(&mut ready[..3], &mut work[..3], RowPolicy { mixed: false, ..order }, info).unwrap().unwrap();
+        let batch = policy.order(&mut ready[..3], &mut work[..3], RowPolicy { mixed: false, ..order }).unwrap().unwrap();
         assert_eq!((batch.len, batch.first), (1, 3));
         assert!(policy.order(&mut ready[..1], &mut work[..1], RowPolicy {
             budget: StepBudget { prefill_tokens: 0, ..order.budget }, ..order
-        }, info).unwrap().is_none());
+        }).unwrap().is_none());
     }
 
     #[test]

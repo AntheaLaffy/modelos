@@ -42,63 +42,67 @@ pub fn pass<'a>(
     schedule: &crate::engine::policy::schedule::Table,
     cursor: &mut u64,
     now: u64,
-) -> Result<Pass> {
+) -> core::result::Result<Pass, (crate::Error, Pass)> {
     let mut pass = Pass::default();
-    events.fill(None);
-    let count = candidates.len().min(MAX_INSTANCES);
-    pass.overflow = candidates.len() > MAX_INSTANCES;
-    // Service compute and admission/restore receipts before choosing the
-    // next post. Compute-channel occupancy remains a separate observation.
-    for index in 0..count {
-        let candidate = &mut candidates[index];
-        // What the Instance's own work allocates is its own (the ledger).
-        crate::platform::objects::act_for(candidate.id);
-        let Some(instance) = instances[index].as_deref_mut() else {
-            continue;
-        };
-        if instance.needs_poll() {
-            let emitted = poll(instance, &mut events[pass.events..], now)?;
-            pass.polled += emitted;
-            pass.events += emitted;
+    let result = (|| {
+        let count = candidates.len().min(MAX_INSTANCES);
+        pass.overflow = candidates.len() > MAX_INSTANCES;
+        // Service compute and admission/restore receipts before choosing the
+        // next post. Compute-channel occupancy remains a separate observation.
+        for index in 0..count {
+            let candidate = &mut candidates[index];
+            // What the Instance's own work allocates is its own (the ledger).
+            crate::platform::objects::act_for(candidate.id);
+            let Some(instance) = instances[index].as_deref_mut() else {
+                continue;
+            };
+            if instance.needs_poll() {
+                let result = poll(instance, &mut events[pass.events..], now);
+                let emitted = match result { Ok(count) | Err((_, count)) => count };
+                pass.polled += emitted;
+                pass.events += emitted;
+                result.map_err(|(error, _)| error)?;
+            }
+            candidate.in_flight = u32::from(instance.step_in_flight());
+            if candidate.in_flight != 0 {
+                instance.prepare_step()?;
+            }
+            candidate.waiting_deadline = instance.waiting_deadline();
+            candidate.step_ns = instance.step_ns();
+            candidate.deadlines = instance.deadlines(now);
         }
-        candidate.in_flight = u32::from(instance.step_in_flight());
-        if candidate.in_flight != 0 {
-            instance.prepare_step()?;
+        if !pass.overflow {
+            let choice = schedule.choose(&candidates[..count], runlists, now);
+            pass.schedule = choice.runlists;
+            pass.posted = post_ranked(
+                &mut candidates[..count],
+                cursor,
+                |candidate| usize::try_from(candidate.channel).ok().filter(|&at| runlists.get(at).is_some()),
+                |list| runlists.get(list).unwrap().priority,
+                |mine, theirs| match (runlists.get(mine), runlists.get(theirs)) {
+                    (Some(mine), Some(theirs)) => mine.preempts(&theirs),
+                    _ => false,
+                },
+                |index, candidate| {
+                    if choice.dispatch & (1 << index) == 0 {
+                        return Ok(0);
+                    }
+                    crate::platform::objects::act_for(candidate.id);
+                    let Some(instance) = instances[index].as_deref_mut() else {
+                        return Ok(0);
+                    };
+                    let posted = post(instance, now)?;
+                    // A synchronous submit may already have retired its Step; a
+                    // post counter is not authoritative channel ownership.
+                    candidate.in_flight = u32::from(instance.step_in_flight());
+                    Ok(posted as u64)
+                },
+            )?;
         }
-        candidate.waiting_deadline = instance.waiting_deadline();
-        candidate.step_ns = instance.step_ns();
-        candidate.deadlines = instance.deadlines(now);
-    }
+        Ok(())
+    })();
     order_events(&mut events[..pass.events]);
-    if !pass.overflow {
-        let choice = schedule.choose(&candidates[..count], runlists, now);
-        pass.schedule = choice.runlists;
-        pass.posted = post_ranked(
-            &mut candidates[..count],
-            cursor,
-            |candidate| usize::try_from(candidate.channel).ok().filter(|&at| runlists.get(at).is_some()),
-            |list| runlists.get(list).unwrap().priority,
-            |mine, theirs| match (runlists.get(mine), runlists.get(theirs)) {
-                (Some(mine), Some(theirs)) => mine.preempts(&theirs),
-                _ => false,
-            },
-            |index, candidate| {
-                if choice.dispatch & (1 << index) == 0 {
-                    return Ok(0);
-                }
-                crate::platform::objects::act_for(candidate.id);
-                let Some(instance) = instances[index].as_deref_mut() else {
-                    return Ok(0);
-                };
-                let posted = post(instance, now)?;
-                // A synchronous submit may already have retired its Step; a
-                // post counter is not authoritative channel ownership.
-                candidate.in_flight = u32::from(instance.step_in_flight());
-                Ok(posted as u64)
-            },
-        )?;
-    }
-    Ok(pass)
+    result.map(|()| pass).map_err(|error| (error, pass))
 }
 
 /// What one pass did.
@@ -152,12 +156,12 @@ pub fn poll(
     instance: &mut Instance<'_>,
     events: &mut [Option<Event>],
     now: u64,
-) -> Result<usize> {
+) -> core::result::Result<usize, (crate::Error, usize)> {
     let Some(count) = instance.poll_step(events, now)? else {
         return Ok(0);
     };
     for event in events[..count].iter().flatten() {
-        instance.acknowledge(event.session, event.handle, now)?;
+        instance.acknowledge(event.session, event.handle, now).map_err(|error| (error, count))?;
     }
     Ok(count)
 }
@@ -428,7 +432,7 @@ impl Live {
 /// Called from the booting core only, after the registry is populated. Every
 /// Instance it visits is the same `'static` registry entry the C entry points
 /// hand out, so no borrow outlives the pass.
-pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
+pub unsafe fn pass_once(live: &mut Live, now: u64) -> core::result::Result<Pass, (crate::Error, Pass)> {
     // Startup and later Image activation share this turn with every Ready
     // Instance. Never interpret activation progress as a model event.
     let activation = match live.activation.as_mut() {
@@ -460,7 +464,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         count += 1;
     }
     if count == 0 {
-        live.events.fill(None);
         return Ok(Pass {
             activation,
             ..Pass::default()
@@ -476,7 +479,10 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         now,
     );
     crate::platform::objects::act_for(0);
-    let mut result = result?;
+    let mut result = result.map_err(|(error, mut pass)| {
+        pass.activation = activation;
+        (error, pass)
+    })?;
     result.activation = activation;
     live.schedule = result.schedule;
     Ok(result)

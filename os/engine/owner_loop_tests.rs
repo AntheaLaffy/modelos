@@ -100,7 +100,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
         190,
     ).unwrap();
     assert_eq!(fourth.events, 0);
-    assert!(events.iter().all(Option::is_none));
+    assert!(events[..fourth.events].is_empty() && events[0].is_some());
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     first.knobs.fail_prepare.set(Some(Error::Engine));
     let mut held = BTreeMap::from([(1, first)]);
     let mut candidates = [candidate(1, 0, 1)];
-    let mut events = [None; EVENTS];
+    let mut events = [event(99, 9); EVENTS];
     let result = pass(
         &mut candidates,
         &mut refs(&mut held),
@@ -197,13 +197,12 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
         &mut 0,
         1,
     );
-    assert_eq!(result.err(), Some(Error::Engine));
-    // The fenced event was published and acknowledged before the post failed.
+    let (error, failed) = result.unwrap_err();
+    assert_eq!((error, failed.events), (Error::Engine, 1));
+    assert!(events[failed.events..].iter().all(|e| e.unwrap().request == 99));
     assert_eq!(events[0].unwrap().sequence, 1);
     assert!(!held[&1].step_in_flight());
-    // The failure reset the Instance. A fresh invocation cannot redrain that
-    // previous publication: all it can publish is the cancellation.
-    pass(
+    let next = pass(
         &mut candidates,
         &mut refs(&mut held),
         &mut events,
@@ -213,7 +212,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
         2,
     )
     .unwrap();
-    assert!(events.iter().flatten().all(|event| event.cancelled));
+    assert!(events[..next.events].iter().flatten().all(|event| event.cancelled));
 }
 
 #[test]
