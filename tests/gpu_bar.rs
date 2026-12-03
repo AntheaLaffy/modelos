@@ -1,80 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Actual BAR page-table preparation/readback over a CPU hardware substitute.
 extern crate std;
-use modelos_core::disk::{DmaAddress, PeerDma, Visibility};
-use modelos_core::gpu::page_tables::{bar::*, Hardware, PageTables};
-use modelos_core::memory::{Error, Location, ObjectMemory, Range, Tier};
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
-#[derive(Default)]
-struct Mmu {
-    words: BTreeMap<u64, u64>,
-    ready: bool,
-    tamper: bool,
-    next: u64,
-}
-impl Hardware for Mmu {
-    type Fence = u64;
-    fn read(&mut self, at: Location) -> Result<u64, Error> {
-        let value = *self.words.get(&at.address).unwrap_or(&0);
-        Ok(if self.tamper && value & 1 != 0 {
-            value ^ 4096
-        } else {
-            value
-        })
-    }
-    fn write(&mut self, at: Location, value: u64) -> Result<(), Error> {
-        self.words.insert(at.address, value);
-        Ok(())
-    }
-    fn flush(&mut self) -> Result<(), Error> {
-        Ok(())
-    }
-    fn invalidate(&mut self, _: Location) -> Result<u64, Error> {
-        self.next += 1;
-        Ok(self.next)
-    }
-    fn completed(&mut self, ticket: &u64) -> Result<bool, Error> {
-        Ok(self.ready && *ticket != 0 && *ticket <= self.next)
-    }
-}
-fn memory() -> ObjectMemory<64, 64> {
-    let mut memory = ObjectMemory::new(81);
-    memory
-        .add_range(
-            Tier::Ram,
-            Range {
-                address: 0x100000,
-                bytes: 0x1000000,
-            },
-        )
-        .unwrap();
-    memory
-}
-fn tables(bytes: u64) -> PageTables<32> {
-    PageTables::new_in(
-        Location {
-            tier: Tier::Ram,
-            address: 0x1000,
-        },
-        Range { address: 0, bytes },
-        Tier::Ram,
-    )
-}
-fn finish(
-    mut pending: PendingWindow<u64>,
-    memory: &mut ObjectMemory<64, 64>,
-    tables: &mut PageTables<32>,
-    hw: &mut Mmu,
-) -> Window {
-    for _ in 0..64 {
-        match pending.finish(memory, tables, hw) {
-            Ok(window) => return window,
-            Err((Error::Busy, held)) => pending = held,
-            Err((e, _)) => panic!("{e:?}"),
-        }
-    }
-    panic!("bounded readback did not finish")
-}
+use modelos_core::memory::{Error, Range, Tier};
+#[path = "support/gpu_bar.rs"]
+mod support;
+use support::*;
 #[test]
 fn owner_vram_over_four_gib_skips_retained_large_and_small_mappings() {
     let mut memory = memory();
@@ -163,32 +93,8 @@ fn insufficient_bar_capacity_writes_nothing_and_changed_pte_never_finishes() {
         Err((Error::Uncertain, _))
     ));
 }
-#[derive(Default)]
-struct Coherence {
-    ready: bool,
-    before: usize,
-    after: usize,
-}
-struct Port(Rc<RefCell<Coherence>>);
-impl Visibility for Port {
-    fn before(&mut self, _: u64, _: u32, _: bool) -> modelos_core::Result<bool> {
-        let mut c = self.0.borrow_mut();
-        c.before += 1;
-        Ok(c.ready)
-    }
-    fn after(&mut self, _: u64, _: u32, _: bool) -> modelos_core::Result<bool> {
-        let mut c = self.0.borrow_mut();
-        c.after += 1;
-        Ok(c.ready)
-    }
-}
 #[test]
-fn peer_mapper_keeps_ram_bus_domain_and_requires_both_gpu_visibility_actions() {
-    let mut memory = memory();
-    let mut tables = tables(4 << 20);
-    let mut hw = Mmu { ready: true, ..Mmu::default() };
-    let pending = unsafe { tables.prepare_bar(&mut hw, Range { address: 0, bytes: 4 << 20 }) }.unwrap();
-    let window = finish(pending, &mut memory, &mut tables, &mut hw);
+fn peer_route_requires_the_same_requester_target_and_aperture() {
     let requester = (0x18, 0x5428_c0a9);
     let target = (0x20, 0x2b85_10de);
     let bar = Range { address: 0x380000000000, bytes: 4 << 20 };
@@ -197,7 +103,7 @@ fn peer_mapper_keeps_ram_bus_domain_and_requires_both_gpu_visibility_actions() {
         .chain([bar.address, bar.bytes, 0xc000000000, 1 << 42].into_iter().flat_map(u64::to_le_bytes))
         .collect();
     let route = |bytes: &[u8]| modelos_core::platform::acpi::nvme_bar(bytes, requester, target, bar);
-    let bus = route(&payload).unwrap();
+    assert_eq!(route(&payload), Some(0xc000000000));
     assert_eq!(route(&payload[..55]), None);
     for at in [0, 4, 8, 12, 16, 20, 24, 32, 40] {
         payload[at] ^= 1;
@@ -209,18 +115,4 @@ fn peer_mapper_keeps_ram_bus_domain_and_requires_both_gpu_visibility_actions() {
     payload[48..56].copy_from_slice(&(1u64 << 42).to_le_bytes());
     payload[40..48].copy_from_slice(&0xffff_ffff_ffff_f000u64.to_le_bytes());
     assert_eq!(route(&payload), None);
-    let coherence = Rc::new(RefCell::new(Coherence::default()));
-    let mut peer = unsafe { PeerDma::bind(&window, bus, Port(coherence.clone())) };
-    let vram = Location { tier: Tier::Vram, address: 0x3000 };
-    let ram = Location { tier: Tier::Ram, address: 0x3000 };
-    assert_eq!(peer.bus(ram, 4096, true), Ok(0x3000));
-    assert_eq!(peer.bus(vram, 4096, true), Ok(0xc000003000));
-    assert_eq!(peer.prepare(vram, 4096, true), Ok(false));
-    assert_eq!(peer.finish(vram, 4096, true), Ok(false));
-    coherence.borrow_mut().ready = true;
-    assert_eq!(peer.prepare(vram, 4096, true), Ok(true));
-    assert_eq!(peer.finish(vram, 4096, true), Ok(true));
-    assert_eq!((coherence.borrow().before, coherence.borrow().after), (2, 2));
-    assert_eq!(peer.prepare(ram, 4096, true), Ok(true));
-    assert_eq!((coherence.borrow().before, coherence.borrow().after), (2, 2));
 }

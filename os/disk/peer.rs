@@ -3,35 +3,40 @@
 //! VRAM use the x86 PCI DMA domain and explicit GPU coherence fences.
 use super::DmaAddress;
 use crate::{
-    gpu::page_tables::bar::Window,
+    gpu::{
+        bootstrap::{execution::Booted, ports::Mapped},
+        page_tables::bar::Window,
+    },
     memory::{Location, Tier},
     Error, Result,
 };
-/// Implementation uses the existing GPU owner to flush prior GPU
-/// writes before peer reads, and make peer writes visible before GPU users.
-/// It retains command/data leases on Busy/error and is idempotent for retry.
-pub trait Visibility {
-    fn before(&mut self, physical: u64, bytes: u32, device_writes: bool) -> Result<bool>;
-    fn after(&mut self, physical: u64, bytes: u32, device_writes: bool) -> Result<bool>;
-}
-pub struct PeerDma<'a, C> {
+pub struct PeerDma<'a> {
     window: &'a Window,
     bar_bus: u64,
-    coherence: C,
+    coherence: *mut Booted<'a, Mapped<'a>>,
 }
-impl<'a, C: Visibility> PeerDma<'a, C> {
+impl<'a> PeerDma<'a> {
     /// # Safety
     /// `bar_bus` is this GPU BAR1 in the NVMe device's qualified DMA domain.
-    /// Retain the peer route/IOMMU mapping through every transfer.
-    pub unsafe fn bind(window: &'a Window, bar_bus: u64, coherence: C) -> Self {
+    /// Retain the peer route/IOMMU mapping and the original boxed GPU owner
+    /// through every transfer. Only its serialized owner may advance fences.
+    pub unsafe fn bind(window: &'a Window, bar_bus: u64, coherence: *mut Booted<'a, Mapped<'a>>) -> Self {
         Self {
             window,
             bar_bus,
             coherence,
         }
     }
+    fn visibility(&mut self, location: Location, bytes: u32, writes: bool, before: bool) -> Result<bool> {
+        match location.tier {
+            Tier::Ram => Ok(true),
+            Tier::Vram => unsafe { (*self.coherence).peer_fence((location.address, bytes, writes, before)) }
+                .map_err(|_| Error::Engine),
+            Tier::Disk => Err(Error::Invalid),
+        }
+    }
 }
-impl<C: Visibility> DmaAddress for PeerDma<'_, C> {
+impl DmaAddress for PeerDma<'_> {
     fn bus(&self, location: Location, bytes: u64, _device_writes: bool) -> Result<u64> {
         match location.tier {
             Tier::Ram => Ok(location.address),
@@ -50,28 +55,16 @@ impl<C: Visibility> DmaAddress for PeerDma<'_, C> {
         }
     }
     fn prepare(&mut self, location: Location, bytes: u32, device_writes: bool) -> Result<bool> {
-        match location.tier {
-            Tier::Ram => Ok(true),
-            Tier::Vram => self
-                .coherence
-                .before(location.address, bytes, device_writes),
-            Tier::Disk => Err(Error::Invalid),
-        }
+        self.visibility(location, bytes, device_writes, true)
     }
     fn finish(&mut self, location: Location, bytes: u32, device_writes: bool) -> Result<bool> {
-        match location.tier {
-            Tier::Ram => Ok(true),
-            Tier::Vram => self.coherence.after(location.address, bytes, device_writes),
-            Tier::Disk => Err(Error::Invalid),
-        }
+        self.visibility(location, bytes, device_writes, false)
     }
 }
 
 /// The one x86 NVMe DMA mapper, shared only to connect its GPU after bootstrap.
 /// RAM keeps the platform's identity DMA domain before the BAR window is ready.
-pub(crate) type Binding = alloc::rc::Rc<core::cell::RefCell<Option<
-    PeerDma<'static, crate::gpu::device::PeerVisibility<'static>>,
->>>;
+pub(crate) type Binding = alloc::rc::Rc<core::cell::RefCell<Option<PeerDma<'static>>>>;
 impl DmaAddress for Binding {
     fn bus(&self, location: Location, bytes: u64, writes: bool) -> Result<u64> {
         match self.borrow().as_ref() {

@@ -177,15 +177,3 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             .map_err(|_| Error::Engine)
     }
 }
-
-/// The original GSP owner is boxed and retained through reset. Only the same
-/// serialized boot/serving owner may advance either schedule or peer fences.
-pub(crate) struct PeerVisibility<'a>(pub(super) *mut Booted<'a, Mapped<'a>>);
-impl crate::disk::Visibility for PeerVisibility<'_> {
-    fn before(&mut self, physical: u64, bytes: u32, writes: bool) -> Result<bool> {
-        unsafe { (*self.0).peer_fence((physical, bytes, writes, true)) }.map_err(|_| Error::Engine)
-    }
-    fn after(&mut self, physical: u64, bytes: u32, writes: bool) -> Result<bool> {
-        unsafe { (*self.0).peer_fence((physical, bytes, writes, false)) }.map_err(|_| Error::Engine)
-    }
-}

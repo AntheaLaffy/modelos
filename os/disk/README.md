@@ -83,7 +83,7 @@ segment boundaries, so PRP construction never spans an inherited BAR gap.
 The Ram-only wrapper is removed; the queue, PRPs and Move completion path stay
 shared. The physical queue's admitted depth reaches DiskDevice too.
 
-`PeerVisibility` uses the original retained GSP owner and acknowledged client
+`PeerDma` directly uses the original retained GSP owner and acknowledged client
 and subdevice handles. Before NVMe publication and after CQ, it issues
 `NV2080_CTRL_CMD_FB_FLUSH_GPU_CACHE`: VIDEO_MEMORY, full-cache writeback and
 invalidation, then FB flush. The successful matching firmware reply is the

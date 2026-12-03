@@ -13,9 +13,6 @@ mod paths {
 struct Recorder {
     posted: Vec<Vec<u8>>,
     replies: VecDeque<(u8, Vec<u8>)>,
-    busy_at: Option<usize>,
-    post_error: Option<Error>,
-    receive_error: Option<Error>,
 }
 // Host-only emulation: all accepted frames and supplied replies stay owned by
 // this fixture. No method maps, publishes to, or releases a physical device.
@@ -43,20 +40,10 @@ unsafe impl Hardware for Recorder {
         Ok(1)
     }
     fn gsp_post(&mut self, _: u64, frame: Frame<'_>) -> Result<()> {
-        if self.busy_at == Some(self.posted.len()) {
-            self.busy_at = None;
-            return Err(Error::Busy);
-        }
-        if let Some(e) = self.post_error {
-            return Err(e);
-        }
         self.posted.push(frame.bytes().to_vec());
         Ok(())
     }
     fn gsp_receive(&mut self, _: u64, out: &mut [u8]) -> Result<Option<Received>> {
-        if let Some(e) = self.receive_error {
-            return Err(e);
-        }
         let Some((kind, p)) = self.replies.pop_front() else {
             return Ok(None);
         };
@@ -117,6 +104,10 @@ fn booted() -> Booted<'static, Recorder> {
         copy,
         next_sequence: 700,
     }
+}
+mod bar {
+    use crate as modelos_core;
+    include!("../../../tests/support/gpu_bar.rs");
 }
 fn put(p: &mut [u8], at: usize, value: u32) {
     p[at..at + 4].copy_from_slice(&value.to_le_bytes());
@@ -220,29 +211,70 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
     }
     assert_eq!(b.hardware.posted.len(), 5);
     assert!(b.hardware.replies.is_empty());
-    let key = (0x200000, 4096, true, true);
-    b.hardware.busy_at = Some(b.hardware.posted.len());
-    assert!(!b.peer_fence(key).unwrap());
-    assert!(!b.peer_fence(key).unwrap());
-    let frame = Frame::parse(b.hardware.posted.last().unwrap()).unwrap();
-    let payload = frame.payload();
-    assert_eq!((word(payload, 40), word(payload, 48), word(payload, 4088)), (0x2080130e, 4024, 0x78));
+    use crate::{disk::{DmaAddress, PeerDma}, gpu::bootstrap::{ports::{Bar, Clock, Mapped, Pci}, Ram}, memory::{Kind, Location, ObjectMemory, Range, Tier}};
+    use std::cell::{RefCell, UnsafeCell};
+    let mut memory = ObjectMemory::<8, 16>::new(82);
+    memory.add_range(Tier::Ram, Range { address: b.ring, bytes: crate::gpu::gsp::RING_BYTES as u64 }).unwrap();
+    let id = memory.allocate(Kind::Program, Tier::Ram, crate::gpu::gsp::RING_BYTES as u64, 4096).unwrap();
+    let lease = memory.pin(id).unwrap();
+    let cells = |n| (0..n / 8).map(|_| UnsafeCell::new(0u64)).collect::<Vec<_>>();
+    let (ring, registers) = (cells(crate::gpu::gsp::RING_BYTES), cells(0x111000));
+    let bytes = |w: &Vec<UnsafeCell<u64>>| unsafe { std::slice::from_raw_parts(w.as_ptr().cast::<UnsafeCell<u8>>(), w.len() * 8) };
+    let rams = [unsafe { Ram::after_mapping(&memory, &lease, bytes(&ring)) }.unwrap()];
+    let bars = [unsafe { Bar::after_mapping(0x80000000, bytes(&registers)) }];
+    let mmio = RefCell::new(bars[0].mmio().unwrap());
+    struct Port;
+    unsafe impl Clock for Port { fn realtime_ns(&mut self) -> Result<u64> { Ok(1) } }
+    unsafe impl Pci for Port {
+        fn admit(&self, _: u64, _: u64, _: u64) -> Result<()> { Ok(()) }
+        fn write(&mut self, _: u64, _: u64, _: u64, _: u64) -> Result<()> { Ok(()) }
+    }
+    let (mut clock, mut pci) = (Port, Port);
+    let hardware = unsafe { Mapped::after_resources(&mmio, &bars, &rams, &mut clock, &mut pci) }.unwrap();
+    let mut b = Booted { hardware, program: b.program, preemption: b.preemption, identities: b.identities,
+        scheduling: b.scheduling, posting: b.posting, cache: b.cache, compute: b.compute,
+        tx: b.tx, rx: b.rx, copy: b.copy, ring: b.ring, next_sequence: b.next_sequence };
+    let mut memory = bar::memory();
+    let mut tables = bar::tables(4 << 20);
+    let mut hw = bar::Mmu { ready: true, ..bar::Mmu::default() };
+    let pending = unsafe { tables.prepare_bar(&mut hw, Range { address: 0, bytes: 4 << 20 }) }.unwrap();
+    let window = bar::finish(pending, &mut memory, &mut tables, &mut hw);
+    let mut peer = unsafe { PeerDma::bind(&window, 0xc000000000, &mut b) };
+    let vram = Location { tier: Tier::Vram, address: 0x3000 };
+    let ram = Location { tier: Tier::Ram, address: 0x3000 };
+    assert_eq!(peer.bus(ram, 4096, true), Ok(0x3000));
+    assert_eq!(peer.bus(vram, 4096, true), Ok(0xc000003000));
+    unsafe { std::ptr::write_volatile(registers.as_ptr().cast::<u32>().cast_mut().add(0x110c04 / 4), 0u32.wrapping_sub(63)) };
+    assert_eq!(peer.prepare(vram, 4096, true), Ok(false));
+    assert_eq!(b.next_sequence(), 705);
+    unsafe { std::ptr::write_volatile(registers.as_ptr().cast::<u32>().cast_mut().add(0x110c04 / 4), 0) };
+    assert_eq!(peer.prepare(vram, 4096, true), Ok(false));
+    assert_eq!(peer.finish(vram, 4096, true), Ok(false));
     assert!(!b.replace_schedule(&lists).unwrap());
-    let mut reply = success(&b);
-    put(&mut reply, 24, 99);
-    b.hardware.replies.push_back((0x25, reply));
-    assert!(!b.peer_fence(key).unwrap());
-    acknowledge(&mut b);
-    assert!(!b.peer_fence((key.0, key.1, true, false)).unwrap());
-    assert!(b.peer_fence(key).unwrap());
+    let reply = |b: &Booted<'_, Mapped<'_>>, index: usize, failed: bool| {
+        let mut payload = b.copy[..rm::CONTROL_HEAD + rm::CACHE_FLUSH_BYTES].to_vec();
+        assert_eq!((word(&payload, 40), word(&payload, 48), word(&payload, 4088)), (0x2080130e, 4024, 0x78));
+        for (at, value) in [(16, 0), (20, 0), (44, u32::from(failed))] { put(&mut payload, at, value); }
+        let mut storage = [0; 8192];
+        let frame = Frame::encode(0x25, &payload, &mut storage).unwrap();
+        for (cell, value) in bytes(&ring)[0x42000 + index * 8192..].iter().zip(frame.bytes()) {
+            unsafe { std::ptr::write_volatile(cell.get(), *value) };
+        }
+        unsafe { std::ptr::write_volatile(registers.as_ptr().cast::<u32>().cast_mut().add(0x110c80 / 4), (index as u32 + 1) * 2) };
+    };
+    reply(&b, 0, false);
+    assert_eq!(peer.prepare(vram, 4096, true), Ok(true));
+    assert_eq!(peer.finish(vram, 4096, true), Ok(false));
+    assert_eq!(peer.finish(vram, 4096, true), Ok(false));
+    reply(&b, 1, false);
+    assert_eq!(peer.finish(vram, 4096, true), Ok(true));
+    assert_eq!(peer.prepare(ram, 4096, true), Ok(true));
+    assert_eq!(peer.finish(ram, 4096, true), Ok(true));
     assert!(b.replace_schedule(&lists).unwrap());
-    let after = (key.0, key.1, true, false);
-    assert!(!b.peer_fence(after).unwrap());
-    let mut reply = success(&b);
-    put(&mut reply, 44, 1);
-    b.hardware.replies.push_back((0x25, reply));
-    assert!(b.peer_fence(after).is_err());
-    assert!(b.peer_fence(after).is_err());
+    assert_eq!(peer.prepare(vram, 4096, false), Ok(false));
+    reply(&b, 2, true);
+    assert_eq!(peer.prepare(vram, 4096, false), Err(crate::Error::Engine));
+    assert_eq!(peer.prepare(vram, 4096, false), Err(crate::Error::Engine));
     assert!(b.cache.is_some());
 }
 #[test]

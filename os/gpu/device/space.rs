@@ -8,8 +8,8 @@ use crate::{
     gpu::{
         bootstrap::{
             domain::Domain,
-            execution::Owner,
-            ports::{ArenaRam, Shared},
+            execution::{Booted, Owner},
+            ports::{self, ArenaRam, Shared},
         },
         page_tables::{mmu::Mmu, Mapping, PageTables, PendingMap, Quiescent},
     },
@@ -148,7 +148,7 @@ struct State<'a> {
     bar_tables: Option<PageTables<{ objects::OBJECTS }>>,
     bar_pending: Option<crate::gpu::page_tables::bar::PendingWindow<u64>>,
     bar_window: Option<&'static crate::gpu::page_tables::bar::Window>,
-    peer: Option<(crate::disk::peer::Binding, u64, super::PeerVisibility<'static>)>,
+    peer: Option<(crate::disk::peer::Binding, u64, *mut Booted<'static, ports::Mapped<'static>>)>,
     bar_cpu: Option<crate::platform::mmio::Mapping>,
     channels:
         [Option<crate::gpu::bootstrap::identity::Allocation>; crate::gpu::runlist::Runlists::MAX],
@@ -737,7 +737,7 @@ impl Space<'static> {
                 } else { None };
                 if let Some(bus) = route {
                     (*state).peer = Some((disk.queue.address.clone(), bus,
-                        super::PeerVisibility(&mut **restore.booted.as_mut().unwrap())));
+                        &mut **restore.booted.as_mut().unwrap()));
                 } else {
                     crate::log::note(b"ROLE_NVME_PEER_UNAVAILABLE requester_domain", &[]);
                 }
