@@ -98,7 +98,7 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     }
     if context.hooks & HOOK_JOIN != 0 {
         if let Some(table) = unsafe { context.join.as_mut() } {
-            join::publish(table, unsafe { &*context.resident }, unsafe { &*context.at_hand });
+            join::publish(table, unsafe { &*context.resident }, unsafe { &*context.at_hand }, context.placement, context.counters.pcie_image);
         }
     }
     if context.hooks & HOOK_DRAFT != 0 {

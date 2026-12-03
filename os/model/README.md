@@ -55,15 +55,18 @@ Join tables hold owner-published available sources for each Expert dictionary.
 Prompt grouping admits GPU keys once while building the retained source,
 offset and count rows; CPU consumers reuse those intervals.
 
-`Runtime::join_policy/read_join` expose the retained Join bank and sizing.
+`Runtime::join_policy/read_join` expose the retained Join bank, sizing and
+the planned Step's one-Request window and PCIe group capability facts.
 `Runtime::policy_sources` borrows the owner's current source bitmaps through the
 policy Context; tier and Join hooks read those same facts without copying them.
 After batch planning and before Step preparation, the loaded policy publishes
 available sources, the PCIe fraction and staging quota. The coherent strategy
 storage holds one cell per layer followed by the shared fraction and quota.
 Workers apply them to their current grouped misses; retained policy swaps keep
-adaptive priority. The policy ABI is version 12. Workers borrow the validated
-Target cells directly; there is no compiled fallback publisher.
+adaptive priority. The Join hook selects the PCIe fraction from placement and
+the Image default within the Program's capability. The policy ABI is version 13.
+Workers borrow the validated Target cells directly; there is no compiled
+fallback publisher.
 
 The owner reserves the charged successor slot while the preceding Step runs
 and gives that lease to seal after Commit. Candidate identities and capacities

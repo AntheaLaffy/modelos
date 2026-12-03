@@ -1,27 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! A round's PCIe share, the placement table and the adaptive tier's swaps.
+//! The placement table and the adaptive tier's swaps.
 extern crate std;
 use super::*;
 use modelos_core::engine::policy::abi::Placement;
-
-#[test]
-fn the_round_share_is_the_tables_then_the_auto_one_alone_then_the_images() {
-    let filler = Filler::new();
-    filler.fills.pcie_image.store(100, Ordering::Relaxed);
-    // No table share: a one-Request window takes the refined one, a mixed
-    // window the Image's.
-    filler.set_placement(Placement { pcie_auto: 64, ..Placement::NONE });
-    assert_eq!(filler.pcie_share(true, true), 64);
-    assert_eq!(filler.pcie_share(false, true), 100);
-    // A native body has no second group list: no share at all.
-    assert_eq!(filler.pcie_share(true, false), 0);
-    // A fixed share wins in both, capped at the whole (256).
-    filler.set_placement(Placement { pcie_num: 32, pcie_auto: 64, ..Placement::NONE });
-    assert_eq!(filler.pcie_share(true, true), 32);
-    assert_eq!(filler.pcie_share(false, true), 32);
-    filler.set_placement(Placement { pcie_num: 1000, ..Placement::NONE });
-    assert_eq!(filler.pcie_share(false, true), 256);
-}
 
 #[test]
 fn the_route_tail_skip_applies_only_to_a_decode_window_of_one_request() {

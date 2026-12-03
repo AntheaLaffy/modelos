@@ -136,7 +136,7 @@ pub(crate) struct Fills {
     abort: AtomicU32,
     /// The owner's placement table and the Image's captured PCIe share.
     placement: Cell<modelos_core::engine::policy::abi::Placement>,
-    pcie_image: AtomicU32,
+    pub(crate) pcie_image: AtomicU32,
     /// The CPU pool's wall time and the missed Experts it computed, since
     /// the Instance started (Strata's `ms_run` and `multi_misses`).
     pool_ns: AtomicU64,
@@ -355,24 +355,10 @@ impl Filler {
         };
         self.fills.round_tail.store(rank, Ordering::Relaxed);
     }
-    /// The selected Program's PCIe share, read without changing worker state.
-    pub(crate) fn pcie_share(&self, alone: bool, pcie: bool) -> u32 {
-        let table = self.fills.placement.get();
-        if !pcie { return 0; }
-        table.share().or_else(|| if alone { table.automatic() } else { None })
-            .map_or_else(|| self.pcie_image(), u32::from).min(256)
-    }
-    /// Read the Instance's placement table: the RAM tier's eviction order
-    /// and the `probe` Join's share over PCIe (the table's fixed one, and
-    /// the placement policy's for one-Request windows). The GPU reads a blob in
-    /// place at about 19 GB/s against the CPU workers' 53 (4 of 8 made the
-    /// GPU window 110 to 123 ms a round, `graph-native-route-co19`; 1 of 8 a
-    /// warm first token 2.32 s against 2.09, `co22`). The published policy
-    /// now chooses the share from the measured link and CPU pool costs.
+    /// Record placement for RAM eviction and the route tail.
     pub(crate) fn set_placement(&self, table: modelos_core::engine::policy::abi::Placement) {
         self.fills.source.tier.set_lru(table.lru != 0);
         self.fills.placement.set(table);
-
     }
     /// After a round fenced: the swaps it fetched take their slots, since a
     /// later round must not read an outgoing Expert from a slot its fetch
@@ -409,10 +395,6 @@ impl Filler {
             self.fills.pool_ns.load(Ordering::Relaxed),
             self.fills.pool_jobs.load(Ordering::Relaxed),
         )
-    }
-    /// The Image's captured PCIe share, as `pcie_num`.
-    pub(crate) fn pcie_image(&self) -> u32 {
-        self.fills.pcie_image.load(Ordering::Relaxed)
     }
     /// Decode windows since the Instance started.
     pub(crate) fn decode_windows(&self) -> u64 {

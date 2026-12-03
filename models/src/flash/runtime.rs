@@ -485,17 +485,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work], plan: modelos_core::engine::policy::batch::BatchIntent<'_>) -> Result<()> {
         use modelos_core::engine::policy::StepRound;
-        let filler = self.filler;
         let prompt = plan.round == StepRound::Prefill;
-        let alone = plan.round == StepRound::Window;
+        join.window = u32::from(plan.round == StepRound::Window);
         let work = batch[0];
-        let rows = if (work.position as usize) < self.requests[work.handle.slot as usize].as_ref().unwrap().count {
+        let request = self.requests[work.handle.slot as usize].as_ref().unwrap();
+        let rows = if (work.position as usize) < request.count {
             work.count
         } else { plan.request_passes().next().unwrap()[0].target_rows };
-        let bank = self.requests[work.handle.slot as usize].as_ref().unwrap().bank.unwrap_or(0);
-        let captured = alone && bank == 0 && unsafe { &*self.native_execution.captured.get() }
-            .get(rows.saturating_sub(1) as usize).is_some_and(Option::is_some);
-        join.pcie = filler.pcie_share(alone, prompt || captured);
+        join.pcie_supported = u32::from(prompt || (join.window != 0 && request.bank.unwrap_or(0) == 0
+            && unsafe { &*self.native_execution.captured.get() }.get(rows.saturating_sub(1) as usize).is_some_and(Option::is_some)));
         join.room = self.model.live().plan.staging_cap.min(if prompt { 2 * super::walk::prompt::GROUP as u32 } else { 64 });
         Ok(())
     }
@@ -508,7 +506,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             pool_ns,
             pool_jobs,
             blob_bytes: filler.fills.source.tier.slot_bytes(0),
-            pcie_image: filler.pcie_image(),
+            pcie_image: filler.fills.pcie_image.load(core::sync::atomic::Ordering::Relaxed),
         })
     }
     fn fill(&self) -> (u64, u64) {

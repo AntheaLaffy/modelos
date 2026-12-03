@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -288,6 +288,9 @@ pub const JOIN_BITS: usize = JOIN_LAYERS * JOIN_ENTRIES / 8;
 pub struct Join {
     pub layers: u32,
     pub entries: u32,
+    /// Input facts: one-Request window and PCIe group support for this Step.
+    pub window: u32,
+    pub pcie_supported: u32,
     /// Per layer: the strategy its dispatch follows (a `Strategy` value).
     pub strategy: [u32; JOIN_LAYERS],
     /// Layer-major available sources, one `Target` value per (layer, key).

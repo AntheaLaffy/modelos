@@ -319,6 +319,8 @@ impl Policy {
         let join = &mut *self.join;
         join.layers = layers as u32;
         join.entries = entries as u32;
+        join.window = 0;
+        join.pcie_supported = 0;
         join.pcie = 0;
         join.room = 0;
         join.publish = 0;
