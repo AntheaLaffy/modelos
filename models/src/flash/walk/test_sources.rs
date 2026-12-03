@@ -3,8 +3,7 @@
 extern crate std;
 use super::*;
 use modelos_core::{memory::{tier::seed::{budget, return_surplus}, ObjectMemory, Range}, platform::objects};
-use std::{alloc::{alloc_zeroed, dealloc, Layout}, sync::{Mutex, MutexGuard}};
-static SERIAL: Mutex<()> = Mutex::new(());
+use std::{alloc::{alloc_zeroed, dealloc, Layout}, sync::MutexGuard};
 
 type Memory = ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>;
 pub(crate) struct Pool<'a> {
@@ -33,7 +32,7 @@ impl Filler {
     /// A charged pool of one chunk for `layers` x `experts` blobs of
     /// `stride` bytes.
     pub(crate) unsafe fn test_source_pool(&self, stride: u64, layers: u32, experts: u32) -> Pool<'_> {
-        let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let allocation =
             Layout::from_size_align(((stride + 4096) * 16 + (4 << 20)) as usize, 2 << 20).unwrap();
         let pointer = alloc_zeroed(allocation);
