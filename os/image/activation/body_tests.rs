@@ -478,15 +478,16 @@ mod staging_reservation_tests {
                 objects::with_memory(|m| m.largest_free_aligned(Tier::Ram, 2 * M)).unwrap()
                     < 24 * M
             );
-            let mut held = alloc::vec::Vec::new();
+            let mut reads = [const { MaybeUninit::<Read>::uninit() }; 2];
+            let reads = reads.as_mut_ptr().cast::<Read>();
+            let mut prepared = 0;
             let mut waiting = None;
+            let sources = [16 * M, 24 * M].map(|bytes| Ok(FileRange { offset: 0, bytes }));
             assert!(!Body::reserve_pieces(
-                &mut held,
-                &mut waiting,
-                [Ok((16 * M, 2 * M)), Ok((24 * M, 2 * M))]
+                reads, &mut prepared, &mut waiting, sources
             )
             .unwrap());
-            assert!(held.is_empty());
+            assert_eq!(prepared, 0);
             assert_eq!(waiting.unwrap().size(), (24 * M) as usize);
             assert_eq!(
                 objects::with_memory(|m| m.stats(Tier::Ram)),
@@ -495,20 +496,14 @@ mod staging_reservation_tests {
             );
             MemoryRegion::retire_slot(&mut b).unwrap();
             assert!(Body::reserve_pieces(
-                &mut held,
-                &mut waiting,
-                [Ok((16 * M, 2 * M)), Ok((24 * M, 2 * M))]
+                reads, &mut prepared, &mut waiting, sources
             )
             .unwrap());
             assert!(waiting.is_none());
-            let ids: alloc::vec::Vec<_> =
-                held.iter().map(|b| b.as_ref().unwrap().object()).collect();
-            assert_eq!(
-                held.iter()
-                    .map(|b| b.as_ref().unwrap().bytes())
-                    .sum::<u64>(),
-                40 * M
-            );
+            assert_eq!(prepared, 2);
+            let held = core::slice::from_raw_parts_mut(reads, prepared);
+            assert_eq!(held.iter().map(|r| r.buffer.as_ref().unwrap().bytes()).sum::<u64>(), 40 * M);
+            assert!(held.iter().all(|r| !r.finished && r.logical as u64 == r.transfer));
             assert!(matches!(
                 objects::with_memory(|m| m.allocate(
                     crate::memory::Kind::KvBlock,
@@ -518,16 +513,11 @@ mod staging_reservation_tests {
                 )),
                 Err(crate::memory::Error::NoSpace)
             ));
-            for id in ids {
-                assert!(objects::with_memory(|m| m.get(id)).is_ok());
-            }
-            // The same capabilities supply the original ordered read targets.
-            let mut first = held[0].take();
-            assert_eq!(first.as_ref().unwrap().bytes(), 16 * M);
-            MemoryRegion::retire_slot(&mut first).unwrap();
-            for b in held.iter_mut() {
-                MemoryRegion::retire_slot(b).unwrap();
-            }
+            assert!(held.iter().all(|r| objects::with_memory(|m| m.get(r.buffer.as_ref().unwrap().object())).is_ok()));
+            // Admission already built the exact ordered transfer targets.
+            assert_eq!(held[0].source.bytes, 16 * M);
+            assert_eq!(held[1].source.bytes, 24 * M);
+            for read in held { MemoryRegion::retire_slot(&mut read.buffer).unwrap(); }
             MemoryRegion::retire_slot(&mut d).unwrap();
         }
     }

@@ -150,10 +150,7 @@ impl Body {
             }
             return Ok(self.waiting_ram.is_none());
         }
-        if self.prepared != 0
-            || self.step.is_some()
-            || !self.reserved_ram.is_empty()
-        {
+        if self.prepared != 0 || self.step.is_some() {
             return Ok(true);
         }
         if self.metadata.is_none() {
@@ -163,12 +160,12 @@ impl Body {
                 Err(error) => return Err(error),
             }
         }
-        let asks = Self::native_staging_asks(self.bag_header.unwrap());
-        Self::reserve_pieces(
-            &mut self.reserved_ram,
-            &mut self.waiting_ram,
-            asks,
-        )
+        let admitted = Self::reserve_pieces(
+            self.reads, &mut self.prepared, &mut self.waiting_ram,
+            Self::native_pieces(self.bag_header.unwrap()).map(|piece| Ok(piece?.1)),
+        )?;
+        if admitted { self.next += self.prepared as u64; }
+        Ok(admitted)
     }
     /// The same ordered source pieces size admission and select each read.
     fn native_pieces(header: NativeHeader) -> impl Iterator<Item = Result<(NativePart, FileRange)>> {
@@ -191,13 +188,6 @@ impl Body {
             })
         })
     }
-    /// Each staging piece needs one aligned extent, unlike a split KV.
-    fn native_staging_asks(header: NativeHeader) -> impl Iterator<Item = Result<(u64, u64)>> {
-        Self::native_pieces(header).map(|piece| {
-            let (_, _, bytes, alignment) = Self::staging(piece?.1);
-            Ok((bytes, alignment))
-        })
-    }
     pub(crate) fn staging_room_asks(&self) -> Result<alloc::vec::Vec<(Tier, crate::memory::Ask)>> {
         if !self.is_native() {
             let requests = graph_ram_requests(self.arenas.iter().enumerate().map(|(i, a)| if self.keeps_arena(i) { a.bytes } else { 0 }), self.metadata_layout()?.layout)?;
@@ -215,33 +205,41 @@ impl Body {
             let layout = self.metadata_layout()?.layout;
             asks.push((Tier::Ram, (layout.size() as u64, layout.align() as u64).into()));
         }
-        for ask in Self::native_staging_asks(self.bag_header.unwrap()) {
-            asks.push((Tier::Ram, ask?.into()));
+        for piece in Self::native_pieces(self.bag_header.unwrap()) {
+            let (_, _, bytes, alignment) = Self::staging(piece?.1);
+            asks.push((Tier::Ram, (bytes, alignment).into()));
         }
         Ok(asks)
     }
+    /// Build the original read table during atomic staging admission. No
+    /// second owner list or per-piece preparation remains in the I/O loop.
     unsafe fn reserve_pieces(
-        held: &mut alloc::vec::Vec<Option<MemoryRegion<CoherentRam>>>,
+        reads: *mut Read,
+        prepared: &mut usize,
         waiting: &mut Option<core::alloc::Layout>,
-        asks: impl IntoIterator<Item = Result<(u64, u64)>>,
+        sources: impl IntoIterator<Item = Result<FileRange>>,
     ) -> Result<bool> {
-        for ask in asks {
-            let (bytes, alignment) = ask?;
+        for source in sources {
+            let source = source?;
+            let (leading, transfer, bytes, alignment) = Self::staging(source);
             let layout = core::alloc::Layout::from_size_align(bytes as usize, alignment as usize)
                 .map_err(|_| Error::Capacity)?;
-            let allocation = if held.try_reserve(1).is_err() {
-                Err(crate::memory::Error::Capacity)
-            } else {
-                MemoryRegion::allocate(crate::memory::Kind::Program, bytes, alignment)
-            };
-            match allocation {
-                Ok(buffer) => held.push(Some(buffer)),
+            match MemoryRegion::allocate(crate::memory::Kind::Program, bytes, alignment) {
+                Ok(buffer) => {
+                    reads.add(*prepared).write(Read {
+                        source, buffer: Some(buffer), leading, logical: source.bytes as usize,
+                        transfer, bytes: transfer, arena: 0, destination: 0,
+                        zero: false, weight: false, finished: false,
+                    });
+                    *prepared += 1;
+                }
                 Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
                     *waiting = Some(layout);
-                    for buffer in held.iter_mut() {
-                        MemoryRegion::retire_slot(buffer).map_err(|_| Error::Engine)?;
+                    while *prepared != 0 {
+                        MemoryRegion::retire_slot(&mut (*reads.add(*prepared - 1)).buffer)
+                            .map_err(|_| Error::Engine)?;
+                        *prepared -= 1;
                     }
-                    held.clear();
                     return Ok(false);
                 }
                 Err(_) => return Err(Error::Engine),
@@ -254,53 +252,7 @@ impl Body {
     /// count its deadline from that boundary, after the RAM wait.
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
     pub(crate) fn admitted(&mut self, now: u64) {
-        if self.prepared == 0 && self.step.is_none() {
-            self.started = now;
-        }
-    }
-    /// Prepare one original immutable target, ahead of the current DMA.
-    /// The descriptor frame is already charged and stationary; preparing a
-    /// different record cannot mutate the Move borrowed by the current Step.
-    unsafe fn prepare_native_read_impl(&mut self) -> Result<bool> {
-        let index = self.prepared;
-        let (_, source) = Self::native_pieces(self.bag_header.unwrap()).nth(index).ok_or(Error::State)??;
-        let logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
-        let (leading, transfer, backing, alignment) = Self::staging(source);
-        let demand = core::alloc::Layout::from_size_align(backing as usize, alignment as usize)
-            .map_err(|_| Error::Capacity)?;
-        let reserved = self.reserved_ram.get_mut(index).and_then(Option::take);
-        let buffer = match reserved
-            .map(Ok)
-            .unwrap_or_else(|| MemoryRegion::allocate(crate::memory::Kind::Program, backing, alignment))
-        {
-            Ok(buffer) => buffer,
-            Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
-                // This attempt accepted no I/O and initialized no descriptor.
-                // The Engine may shed a drained parked body's RAM and retry;
-                // any current read must still be polled in the meantime.
-                self.waiting_ram = Some(demand);
-                return Ok(false);
-            }
-            Err(_) => return Err(Error::Engine),
-        };
-        self.waiting_ram = None;
-        self.reads.add(index).write(Read {
-            source,
-            buffer: Some(buffer),
-            leading,
-            logical,
-            transfer,
-            // A native read owns its backing, so nothing else describes it.
-            bytes: transfer,
-            arena: 0,
-            destination: 0,
-            zero: false,
-            weight: false,
-            finished: false,
-        });
-        self.prepared += 1;
-        self.next += 1;
-        Ok(true)
+        if self.step.is_none() { self.started = now; }
     }
     /// Charged RAM retained by the original staging pieces or graph arenas.
     pub(crate) fn retained_ram(&self) -> u64 {
@@ -595,11 +547,6 @@ impl Body {
             }
             self.weight_disk = None;
         }
-        if let Some(buffer) = self.reserved_ram.iter_mut().find(|buffer| buffer.is_some()) {
-            MemoryRegion::retire_slot(buffer).map_err(|_| Error::Engine)?;
-            return Ok(false);
-        }
-        self.reserved_ram.clear();
         if self.prepared != 0 {
             MemoryRegion::retire_slot(&mut (*self.reads.add(self.prepared - 1)).buffer)
                 .map_err(|_| Error::Engine)?;
@@ -711,16 +658,11 @@ pub struct Body {
     /// Step (device `1 + weight lanes`): a native Image's loads and its
     /// copies into VRAM are one Step of disk and DMA Ops.
     pub(crate) gpu: Option<crate::gpu::device::mover::Mover<'static, 'static>>,
-    /// Reads whose backing is allocated. A
-    /// graph body prepares every one in `prepare`; a native body prepares
-    /// them one ahead so a 1.5 GiB payload never holds RAM all at once.
+    /// Initialized read records, with their original admitted backing.
     prepared: usize,
     /// The backing admission a native read is waiting on, so the Engine can
     /// shed a drained parked body's RAM and retry.
     pub(crate) waiting_ram: Option<core::alloc::Layout>,
-    /// Original native staging backings, reserved before the first read and
-    /// consumed by the existing one-ahead read cursor in source order.
-    reserved_ram: alloc::vec::Vec<Option<MemoryRegion<CoherentRam>>>,
     pub(crate) failed: Option<Error>,
     /// Loads the plan names from the weight source.
     weight: u32,
@@ -893,7 +835,6 @@ impl Body {
             gpu: None,
             prepared: 0,
             waiting_ram: None,
-            reserved_ram: alloc::vec::Vec::new(),
             failed: None,
             weight: 0,
             done: false,
@@ -1088,16 +1029,6 @@ impl Body {
 
     /// Post the Step's ready nodes to its one disk.
     unsafe fn advance(&mut self, now: u64) -> Result<bool> {
-        // Bounded extent records are admitted one ahead, including while an
-        // earlier Step is outstanding. Arena records already came from the
-        // same declared load plan. Retry accepted I/O even if the next target
-        // cannot fit; never treat a RAM query as a completion.
-        if self.native_directory.is_some()
-            && self.prepared < self.count
-            && self.prepared <= self.current.saturating_add(1)
-        {
-            self.prepare_native_read_impl()?;
-        }
         if self.waiting_ram.is_some() && self.directory.is_some() {
             return Ok(false);
         }
