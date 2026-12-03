@@ -251,7 +251,9 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         let mut step = Step::open(99, &prefill);
         let bound = slot.prepare_round(&mut step, intent,
             native.preparation().slots().reserve().unwrap(), &mut || unsafe { pool.take(false) }).unwrap();
-        let prompt_inputs = slot.native.as_ref().unwrap().inputs;
+        let round = slot.native.as_ref().unwrap();
+        assert!(round.window.is_none() && round.native_tail.is_none() && round.class == crate::flash::arch::PREFILL_CLASS);
+        let prompt_inputs = round.inputs;
         assert_eq!(prompt_inputs.tokens(), &std::vec![17; 157]);
         let shared_tokens = prompt_inputs.live(crate::flash::vocabulary::PROMPT_TOKENS).unwrap().unwrap();
         let shared_positions = prompt_inputs.live(crate::flash::vocabulary::PROMPT_POSITIONS).unwrap().unwrap();
@@ -313,7 +315,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 (intent, lease),
                 &mut || { assert_ne!(drafts, 0, "compute-only windows do not borrow COPY"); unsafe { pool.take(false) } }).unwrap();
             let round = slot.native.as_ref().unwrap();
-            assert!(round.window.is_some() && round.inputs.rows() == rows && !round.groups[0].unwrap().reset);
+            assert!(round.window.is_some() && round.class == crate::flash::arch::EXECUTION_CLASS && round.inputs.rows() == rows && !round.groups[0].unwrap().reset);
             assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_TOKENS).unwrap().unwrap().address(), shared_tokens.address());
             assert_eq!(round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_POSITIONS).unwrap().unwrap().address(), shared_positions.address());
             assert_eq!(round.inputs.tokens(), round.window.unwrap().inputs().tokens());

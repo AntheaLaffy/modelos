@@ -92,32 +92,6 @@ impl<'a> Composition<'a> {
     }
 }
 impl<'a> FlashSlot<'a> {
-    /// Compose initial or resumed prompt prefixes with known next tokens.
-    /// A window supplies the final input's sampling.
-    pub(super) fn composed_for(
-        &self,
-        batch: &[Work],
-        round: modelos_core::engine::policy::StepRound,
-    ) -> Result<Option<usize>> {
-        if round != modelos_core::engine::policy::StepRound::Prefill {
-            return Ok(None);
-        }
-        let work = batch[0];
-        let r = self.requests[work.handle.slot as usize]
-            .as_ref()
-            .ok_or(Error::State)?;
-        let Some(bank) = r.select_bank(self.native_execution.layout().banks as usize, |bank|
-            self.requests.iter().flatten().any(|r| r.bank == Some(bank))) else {
-            return Ok(None);
-        };
-        let Some(binding) = self.state_bank(bank) else {
-            return Ok(None);
-        };
-        Ok((self.model.prompt_bank_supported(binding)?
-            && work.count != 0
-            && work.count <= self.composition.layout().rows
-            && work.position as usize + (work.count as usize) < r.count).then_some(bank))
-    }
     /// Prepare row data for the Instance's retained Programs. Prompt, window
     /// and slots share one charged input table and round ownership.
     pub(super) fn prepare_round(
@@ -127,11 +101,11 @@ impl<'a> FlashSlot<'a> {
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
+        use modelos_core::engine::policy::StepRound;
         let batch = step.batch();
         let serial = step.id();
-        let prompt_bank = self.composed_for(batch, plan.round)?;
-        let prompt = prompt_bank.is_some();
-        let solo = self.single_request(batch) && plan.round != modelos_core::engine::policy::StepRound::Slots;
+        let prompt = plan.round == StepRound::Prefill;
+        let solo = plan.round == StepRound::Window;
         let plan = if prompt {
             None
         } else {
@@ -145,9 +119,11 @@ impl<'a> FlashSlot<'a> {
         let request = work.handle.slot as usize;
         let retained = self.requests[request].as_ref().ok_or(Error::State)?;
         let reset = retained.bank.is_none();
-        let bank = plan
-            .as_ref()
-            .map_or_else(|| prompt_bank.unwrap(), |p| p.groups[0].unwrap().bank);
+        let bank = match plan.as_ref() {
+            Some(p) => p.groups[0].unwrap().bank,
+            None => retained.select_bank(self.native_execution.layout().banks as usize, |bank|
+                self.requests.iter().flatten().any(|r| r.bank == Some(bank))).ok_or(Error::Capacity)?,
+        };
         let frame = self.native_execution;
         let c = self.composition;
         let operands = c.operand_mappings();
@@ -169,7 +145,7 @@ impl<'a> FlashSlot<'a> {
                     .map_or(-1, |p| retained.prompt[p as usize] as i32))
             }, |plan| plan.previous[row as usize])
         })) };
-        let mut native_tail = if solo && !prompt {
+        let mut native_tail = if solo {
             Some(window::NativeTail {
                 parts: [const { None }; MAX_WINDOW],
                 keep: rows,
@@ -258,7 +234,7 @@ impl<'a> FlashSlot<'a> {
             draft,
             fronts,
         };
-        filler.open_round(solo && !prompt, decode);
+        filler.open_round(solo, decode);
         // The worker drives PLE reads; layer 0 waits before it releases layer 1.
         let ple_output = if captured.is_some() {
             unsafe { core::slice::from_raw_parts_mut(self.native_execution.readbacks.get()[0].cast(),

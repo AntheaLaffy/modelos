@@ -295,9 +295,6 @@ impl<'a> FlashSlot<'a> {
         }
         Ok(bank)
     }
-    fn single_request(&self, batch: &[Work]) -> bool {
-        batch.len() == 1 && self.requests.iter().flatten().count() == 1
-    }
     fn request_version(&self, request: &Request<'_>) -> Version {
         request.bank
             .and_then(|bank| self.native_execution.version(bank as u32))
@@ -487,10 +484,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Some(self.composition.state_counts())
     }
     fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work], plan: modelos_core::engine::policy::batch::BatchIntent<'_>) -> Result<()> {
+        use modelos_core::engine::policy::StepRound;
         let filler = self.filler;
-        let single = self.single_request(batch);
-        let prompt = plan.round == modelos_core::engine::policy::StepRound::Prefill;
-        let alone = single && plan.round != modelos_core::engine::policy::StepRound::Slots && !prompt;
+        let prompt = plan.round == StepRound::Prefill;
+        let alone = plan.round == StepRound::Window;
         let work = batch[0];
         let rows = if (work.position as usize) < self.requests[work.handle.slot as usize].as_ref().unwrap().count {
             work.count
@@ -536,7 +533,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         limits: &'p mut [modelos_core::engine::policy::batch::PassLimit],
     ) -> Result<(usize, modelos_core::engine::policy::batch::TokenBudget<'p>)> {
         use modelos_core::engine::policy::{batch::*, StepRound};
-        let single = self.single_request(work);
+        let single = work.len() == 1 && self.requests.iter().flatten().count() == 1;
         let window_shape = self.model.graph.shape_class(if single { super::arch::EXECUTION_CLASS }
             else { super::arch::SLOTS_CLASS }).ok_or(Error::Invalid)?;
         let window = window_shape.passes().next().unwrap().rows;
@@ -544,12 +541,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let mut capacity = window;
         if work.len() == 1 && self.prefill {
             let request = self.request(work[0])?;
-            let candidate = Work { count: 1, ..work[0] };
-            if (request.count as u32).saturating_sub(self.request_version(request).position as u32) > window
-                && self.composed_for(&[candidate], StepRound::Prefill)?.is_some()
-            {
-                round = StepRound::Prefill;
-                capacity = self.model.graph.shape_class(super::arch::PREFILL_CLASS).unwrap().passes().next().unwrap().rows;
+            if (request.count as u32).saturating_sub(self.request_version(request).position as u32) > window {
+                if let Some(binding) = request.select_bank(self.native_execution.layout().banks as usize, |bank|
+                    self.requests.iter().flatten().any(|r| r.bank == Some(bank))).and_then(|bank| self.state_bank(bank))
+                {
+                    if self.model.prompt_bank_supported(binding)? {
+                        round = StepRound::Prefill;
+                        capacity = self.model.graph.shape_class(super::arch::PREFILL_CLASS).unwrap().passes().next().unwrap().rows;
+                    }
+                }
             }
         }
         let each = if round == StepRound::Slots { 1 } else { capacity };

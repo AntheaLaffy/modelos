@@ -82,8 +82,6 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(reordered.groups[0].unwrap().bank, 1);
     assert_eq!(reordered.groups[1].unwrap().bank, 0);
     assert_eq!(slot.snapshot_bank(works[1], StateCopy::Restore(Version::default())), Ok(0));
-    assert_eq!(slot.composed_for(&works[1..], modelos_core::engine::policy::StepRound::Prefill),
-        Ok(model.prompt_bank_supported(&banks[0]).unwrap().then_some(0)));
     slot.requests[0].as_mut().unwrap().bank = None;
     // Solo windows and slots write the same token/position/history records.
     let solo = slot.native_row_plan(&works[..1], true, 1, 0).unwrap().unwrap();
@@ -269,7 +267,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         (r.bank, r.count) = (None, 10);
         saved
     };
-    assert_eq!(slot.composed_for(&works[1..], modelos_core::engine::policy::StepRound::Prefill).unwrap(), Some(1));
+    assert_eq!(slot.snapshot_bank(works[1], StateCopy::Restore(Version::default())), Ok(1));
     slot.prefill = true;
     ready[1].ready_tokens = 10;
     let (n, budget) = slot.program_facts(modelos_core::Phase::Prefill,
