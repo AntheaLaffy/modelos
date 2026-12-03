@@ -872,7 +872,7 @@ impl Upload<'static> {
         let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
         Ok(crate::gpu::device::mover::Mover::over_command(
             command,
-            channel,
+            GpuDevice::new(channel),
             mapping,
         ))
     }

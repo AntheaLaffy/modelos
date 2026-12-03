@@ -17,7 +17,7 @@ struct CopyFence<'a> {
     ticket: Option<Ticket>,
 }
 #[test]
-fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
+fn command_only_frame_plans_real_mappings_into_an_existing_destination() {
     let mut world = World::new();
     let sizes = [4096, 8192, 4096];
     let live: Vec<_> = sizes
@@ -52,13 +52,6 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
         layout.bytes < destination.bytes(),
         "no redundant payload is charged in the command frame"
     );
-    let frame = world.map(4, layout.bytes.next_multiple_of(4096), Tier::Ram);
-    let push = MappedRange::new(
-        &frame,
-        layout.commands,
-        u64::from(layout.command_capacity) * 4,
-    );
-    let signal = MappedRange::new(&frame, layout.release, 4);
     for direction in [Direction::Save, Direction::Restore] {
         let plan = CopyPlan::new(
             &regions,
@@ -73,16 +66,7 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
                 bytes: 0,
             })
             .collect::<Vec<_>>();
-        let mut commands = vec![0; layout.command_capacity as usize];
-        let words = plan.encode(&mut copies, &mut commands, signal, 7).unwrap();
-        assert_eq!(words, crate::gpu::dma::batch_words(plan.copy_count()).unwrap());
-        assert_eq!(commands[10] & 3, 2);
-        assert_eq!(&commands[words - 5..words - 2], &[
-            (signal.address() >> 32) as u32, signal.address() as u32, 7,
-        ]);
-        assert!(commands[11..words - 6]
-            .chunks_exact(11)
-            .all(|copy| copy[10] & 3 == 1));
+        assert_eq!(plan.descriptors(&mut copies), plan.copy_count());
         if direction == Direction::Save {
             assert_eq!(plan.copy_count(), 3);
             for (copy, region) in copies.iter().zip(&regions) {
@@ -250,7 +234,6 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
     let a = world.map_at(4 << 30, bytes, Tier::Vram);
     let b = world.map_at(6 << 30, 2 << 20, Tier::Vram);
     let snapshot = world.map_at(8 << 30, bytes + (2 << 20), Tier::Ram);
-    let signal = world.map_at(10 << 30, 4096, Tier::Ram);
     let regions = [
         Region {
             address: a.virtual_address(),
@@ -266,7 +249,6 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
         },
     ];
     let payload = MappedRange::new(&snapshot, 0, bytes + (2 << 20));
-    let release = MappedRange::new(&signal, 0, 4);
     let plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
     assert_eq!(plan.copy_count(), 3);
     let mut copies = (0..3)
@@ -285,8 +267,6 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
         copies.iter().map(|c| c.bytes).collect::<Vec<_>>(),
         vec![COPY_CHUNK_BYTES as u32, 4096, 2 << 20]
     );
-    let mut commands = vec![0; crate::gpu::dma::batch_words(plan.copy_count()).unwrap()];
-    assert!(plan.encode(&mut copies, &mut commands, release, 1).is_ok());
 }
 #[test]
 fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {

@@ -23,10 +23,9 @@ use crate::{
         space::{Reservation, Space},
     },
     gpu::{
-        dma,
         program::CopyOperands,
         entry::DriverWindows,
-        execution::{GpuDevice, Submission},
+        execution::GpuDevice,
         launch::LocalStorage,
         page_tables::Mapping,
     },
@@ -1780,14 +1779,6 @@ impl<'c> Resources<'c> {
             }
         }
         self.local()?.layout().map_err(|_| Error::Invalid)?;
-        let command = self.command.as_ref().unwrap();
-        let signal_offset = command.physical().bytes - 4;
-        let signal = &*command
-            .pointer()
-            .add(signal_offset as usize)
-            .cast::<UnsafeCell<u32>>();
-        ptr::write_volatile(signal.get(), 0);
-        let release = maps[own + 3].virtual_address() + signal_offset;
         let mut next = 0;
         let copies = self.copies;
         let mut zero = |destination: u64, bytes: u64| {
@@ -1814,22 +1805,16 @@ impl<'c> Resources<'c> {
             }
             None => zero(maps[own + 4].virtual_address(), self.kv_bytes),
         }
-        let words = dma::encode_batch(
-            core::slice::from_raw_parts(self.copies, next)
-                .iter()
-                .map(|copy| copy.with_release(release, 1)),
-            false,
-            core::slice::from_raw_parts_mut(
-                command.pointer().cast::<u32>(),
-                signal_offset as usize / 4,
-            ),
-        )
-        .map_err(|_| Error::Invalid)?;
-        let push = crate::memory::MemoryRegion::mapped(maps[own + 3], 0, words as u64 * 4);
-        let submission = Submission::new(false, push, signal, 1, maps);
-        body.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(submission);
-        let device = body.gpu_device();
-        body.step.as_mut().ok_or(Error::State)?.append(Node { device, op: Op::Gpu, after: 0 })?;
+        // Resources' original command backing is sized for this zeroing list.
+        let device = body.gpu.take().ok_or(Error::State)?.into_device().map_err(|mover| {
+            body.gpu = Some(mover);
+            Error::State
+        })?;
+        body.gpu = Some(crate::gpu::device::mover::Mover::over_command(
+            self.command.as_ref().unwrap(), device, maps[own + 3],
+        ));
+        self.moves[0] = Some(crate::memory::Move::EMPTY.listed(self.copies as u64, next as u32));
+        body.append_gpu((*ptr::addr_of!(self.moves))[0].as_ref().unwrap())?;
         body.seal_gpu()?;
         self.appended = true;
         Ok(())

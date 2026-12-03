@@ -79,10 +79,12 @@ impl<'a> Submission<'a> {
 pub struct GpuDevice<'a, 'c> {
     pub(super) channel: Channel<'c>,
     prepared: Option<Submission<'a>>,
+    /// Accepted COPY timing survives temporary Mover borrows between owner passes.
+    pub(super) copying: Option<(u64, u64)>,
 }
 impl<'a, 'c> GpuDevice<'a, 'c> {
     pub fn new(channel: Channel<'c>) -> Self {
-        Self { channel, prepared: None }
+        Self { channel, prepared: None, copying: None }
     }
     fn require_drained(&self) -> Result<()> {
         if self.channel.in_flight() {

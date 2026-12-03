@@ -50,7 +50,7 @@ list is retained. Memory does not add a post/poll loop or a state publisher.
 Image Resources still owns its retained RAM and MMU lifecycle. Its local/KV/
 metadata geometry becomes opaque Regions, rather than a fourth raw-address copy
 encoder. Its original 2 MiB chunks and serial CAB5 batch remain unchanged;
-prefix copies keep the original 1 GiB bound and pipelined batch. Both use the
-same checked descriptor plan and the owner's original empty-batch Step proof.
+prefix copies keep the original 1 GiB bound. Both post operand lists through
+Move/Mover on their original channels and retain the Step's actual SYS fence.
 CPU tests use real ObjectMemory/PageTables mapping pins with emulated MMU and
 completion events; they do not establish physical GPU park/wake correctness.

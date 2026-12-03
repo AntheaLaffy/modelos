@@ -92,7 +92,6 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     }
     .unwrap();
     let payload = MappedRange::new(&frame_map, frame.payload, layout.space.payload_bytes);
-    let release = MappedRange::new(&frame_map, frame.release, 4);
     let plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
     let mut copies = (0..plan.copy_count())
         .map(|_| CopyOperands {
@@ -101,11 +100,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
             bytes: 0,
         })
         .collect::<Vec<_>>();
-    let mut commands = vec![0; modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()];
-    let words = plan
-        .encode(&mut copies, &mut commands, release, 99)
-        .unwrap();
-    assert_eq!(words, commands.len());
+    plan.descriptors(&mut copies);
     assert_eq!(
         (
             copies.iter().map(|copy| u64::from(copy.bytes)).sum::<u64>(),
@@ -166,9 +161,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
             bytes: 0,
         })
         .collect::<Vec<_>>();
-    let mut commands = vec![0; modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()];
-    plan.encode(&mut copies, &mut commands, release, 100)
-        .unwrap();
+    plan.descriptors(&mut copies);
     let mut restored = vec![0u8; mapped.bytes() as usize];
     for c in copies {
         let at = (c.source - frame_map.virtual_address()) as usize;

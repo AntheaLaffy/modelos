@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! One checked state-transfer plan over real retained Mapping owners.
-//! No channel/callback/phase loop: the Engine posts the encoded Program with
-//! gpu::execution::GpuDevice and routes its exact completion to Memory.
+//! State-transfer operands over real retained Mapping owners.
+//! The Engine posts them through Move/Mover and routes the exact Step fence
+//! to Memory.
 use super::abi::FrameLayout;
 use crate::gpu::{
     dma::{self, COPY_CHUNK_BYTES},
@@ -151,19 +151,6 @@ impl<'a> CopyPlan<'a> {
             }
         }
         next
-    }
-    /// Write unpublished CPU staging only. The owner supplies actual CPU aliases
-    /// for mapped command storage, then uses Submission's admission contract.
-    /// The command encoder handles the actual packet representation.
-    pub fn encode(
-        &self,
-        copies: &mut [CopyOperands],
-        commands: &mut [u32],
-        release: MappedRange<'_>,
-        value: u32,
-    ) -> Result<usize> {
-        let count = self.descriptors(copies);
-        dma::encode_batch(copies[..count].iter().map(|copy| copy.with_release(release.address(), value)), true, commands)
     }
 }
 

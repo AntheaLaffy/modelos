@@ -252,7 +252,7 @@ impl<'c> Resources<'c> {
             let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
             self.mover = Some(crate::gpu::device::mover::Mover::over_command(
                 command,
-                channel,
+                GpuDevice::new(channel),
                 mapping,
             ));
             let moves = ptr::addr_of!(self.moves);

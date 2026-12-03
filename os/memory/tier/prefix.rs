@@ -5,7 +5,7 @@
 use crate::{
     gpu::{
         program::CopyOperands,
-        execution::Submission,
+        device::mover::Mover,
         page_tables::Mapping,
     },
     memory::{
@@ -55,6 +55,7 @@ struct Frame {
     /// The Step mapping the buffer, with the MMU device's hold on its Op.
     map: SlotStep,
     regions: Vec<crate::memory::Region>,
+    copy: memory::Move,
     schema: Vec<u8>,
     refs: Vec<&'static Mapping>,
     snapshot: Option<Snapshot>,
@@ -543,6 +544,7 @@ impl Store {
                     mapping: Allocation::new(),
                     map: SlotStep::default(),
                     regions,
+                    copy: memory::Move::EMPTY,
                     schema,
                     refs: Vec::new(),
                     snapshot: None,
@@ -816,7 +818,6 @@ impl Store {
             if !Self::mapping_admission(f, op, encoded)? {
                 return Ok(op.done);
             }
-            let mut installed = false;
             let prepared = (|| {
                 let map: Option<&'static Mapping> = f
                     .mapping
@@ -826,10 +827,8 @@ impl Store {
                 let object = f.buffer.as_ref().unwrap().object();
                 let cpu = f.buffer.as_ref().unwrap().pointer();
                 let cmd_map = map.ok_or(Error::State)?;
-                let (cmd_cpu, commands_at, copies_at, release_at) =
-                    (cpu, f.frame.commands, f.frame.copies, f.frame.release);
+                let (cmd_cpu, copies_at) = (cpu, f.frame.copies);
                 let payload = MappedRange::new(cmd_map, f.frame.payload, f.layout.space.payload_bytes);
-                let release = MappedRange::new(cmd_map, release_at, 4);
                 let plan = CopyPlan::new(
                     &f.regions,
                     payload,
@@ -843,36 +842,21 @@ impl Store {
                     cmd_cpu.add(copies_at as usize).cast::<CopyOperands>(),
                     f.frame.copy_capacity as usize,
                 );
-                let commands = slice::from_raw_parts_mut(
-                    cmd_cpu.add(commands_at as usize).cast::<u32>(),
-                    f.frame.command_capacity as usize,
-                );
-                let words = plan
-                    .encode(copies, commands, release, 1)?;
-                let signal: &'static UnsafeCell<u32> = &*cmd_cpu.add(release_at as usize).cast();
-                ptr::write_volatile(signal.get(), 0);
+                let count = plan.descriptors(copies);
+                f.copy = memory::Move::EMPTY.listed(copies.as_ptr() as u64, count as u32);
                 f.refs.clear();
                 f.refs.extend_from_slice(live);
                 f.refs.push(cmd_map);
-                let refs: &'a [&'a Mapping] = slice::from_raw_parts(f.refs.as_ptr(), f.refs.len());
-                let submission = Submission::new(
-                    false,
-                    crate::memory::MemoryRegion::mapped(cmd_map, commands_at, (words as u64) * 4),
-                    signal,
-                    1,
-                    refs,
-                );
                 let step = Step::new(
                     op.ticket,
                     &[Node {
                         device: 0,
-                        op: Op::Gpu,
+                        op: Op::Move { plan: &*ptr::addr_of!(f.copy) },
                         after: 0,
                     }],
                     &[],
                 )?;
-                native.device_mut().prepare(submission)?;
-                installed = true;
+                native.device_mut().clear_prepared()?;
 
                 // The complete copy and its Step are ready to post. Only now
                 // register the SAVE key or take the Snapshot's transfer pin.
@@ -928,26 +912,30 @@ impl Store {
                     op.step = Some(step);
                 }
                 Err(error) => {
-                    if installed {
-                        native.device_mut().clear_prepared()?;
-                    }
                     f.refs.clear();
                     return Err(error);
                 }
             }
         }
         let step = op.step.as_mut().unwrap();
-        let device = native.device_mut();
+        let cmd_map = &*(f.mapping.mapped.as_ref().unwrap().mapping() as *const Mapping);
+        let cpu = f.buffer.as_ref().unwrap().pointer();
+        let mut device = Mover::with_device(
+            native.device_mut(),
+            (MappedRange::new(cmd_map, f.frame.commands, u64::from(f.frame.command_capacity) * 4),
+             slice::from_raw_parts_mut(cpu.add(f.frame.commands as usize).cast(), f.frame.command_capacity as usize)),
+            (MappedRange::new(cmd_map, f.frame.release, 4),
+             &*cpu.add(f.frame.release as usize).cast::<UnsafeCell<u32>>()),
+        );
         if let Some(completion) = device.poll()? {
             step.complete(0, completion)?;
             op.completion = Some(completion);
         }
         if !step.is_drained() {
-            step.post_ready(&mut [device])?;
+            step.post_ready(&mut [&mut device])?;
             return Ok(false);
         }
-        native.device_mut().clear_prepared()?;
-        // Drop stale compiler Mapping borrows BEFORE Image park/rebinding.
+        // Drop compiler Mapping borrows BEFORE Image park/rebinding.
         f.refs.clear();
         let Some(completion) = op.completion else {
             objects::with_memory(|m| op.cancel_copy(f, m))?;
@@ -1128,6 +1116,7 @@ mod tests {
                 mapping: Allocation::new(),
                 map: SlotStep::default(),
                 regions: Vec::new(),
+                copy: memory::Move::EMPTY,
                 schema: alloc::vec![5; 32],
                 refs: Vec::new(),
                 snapshot: None,
@@ -1343,6 +1332,7 @@ mod tests {
                 mapping: Allocation::new(),
                 map: SlotStep::default(),
                 regions: Vec::new(),
+                copy: memory::Move::EMPTY,
                 schema,
                 refs: Vec::new(),
                 snapshot: Some(snapshot),

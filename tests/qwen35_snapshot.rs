@@ -247,7 +247,6 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         }
         .unwrap();
         let payload = MappedRange::new(&frame_map, frame.payload, l.space.payload_bytes);
-        let release = MappedRange::new(&frame_map, frame.release, 4);
         let save_plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
         let mut copies = (0..save_plan.copy_count())
             .map(|_| CopyOperands {
@@ -256,11 +255,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                 bytes: 0,
             })
             .collect::<Vec<_>>();
-        let mut commands = vec![0; modelos_core::gpu::dma::batch_words(save_plan.copy_count()).unwrap()];
-        let words = save_plan
-            .encode(&mut copies, &mut commands, release, 99)
-            .unwrap();
-        assert_eq!(words, commands.len());
+        save_plan.descriptors(&mut copies);
         assert_eq!(
             (
                 save_plan.copy_count(),
@@ -304,7 +299,6 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         };
         prefix.copy_from_slice(&saved[..l.schema_bytes]);
         let payload = MappedRange::new(&frame_map, frame.payload, l.space.payload_bytes);
-        let release = MappedRange::new(&frame_map, frame.release, 4);
         let transfer = unsafe {
             snapshot.prepare_restore(&mut owner.memory)
         }
@@ -318,9 +312,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                 bytes: 0,
             })
             .collect::<Vec<_>>();
-        let mut commands = vec![0; modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()];
-        plan.encode(&mut copies, &mut commands, release, 100)
-            .unwrap();
+        plan.descriptors(&mut copies);
         let mut restored = BTreeMap::new();
         for c in &copies {
             let at = (c.source - frame_map.virtual_address()) as usize;

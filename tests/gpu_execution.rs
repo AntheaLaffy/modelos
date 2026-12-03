@@ -255,7 +255,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     drop(channel);
     owner.retire(mapping);
 }
-use modelos_core::gpu::program::CopyOperands;
+use modelos_core::gpu::{device::mover::Mover, program::CopyOperands};
 fn region(address: u64, bytes: u64, mirror: u64) -> memory::Region {
     memory::Region {
         address,
@@ -294,14 +294,8 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         bytes: 0,
     });
     let mut commands = [0; 28];
-    let words = plan
-        .encode(
-            &mut copies,
-            &mut commands,
-            MappedRange::new(&signal, 0, 4),
-            9,
-        )
-        .unwrap();
+    plan.descriptors(&mut copies);
+    let movement = memory::Move::EMPTY.listed(copies.as_ptr() as u64, copies.len() as u32);
     assert_eq!(
         (
             copies[0].source,
@@ -312,31 +306,19 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         (0x30000, 0x10000, 0x30000, 0x20000)
     );
     assert_eq!((copies[0].bytes, copies[1].bytes), (4096, 4096));
-    assert_eq!(commands[10] & 3, 2);
-    assert_eq!(commands[21] & 3, 1);
-    assert_eq!(&commands[24..26], &[0x40000, 9]);
     let operands = [&main, &mirror, &snapshot, &signal, &push];
     let release_word = UnsafeCell::new(0);
-    // Host aliases are emulated here: this does not execute these CE words or
-    // copy payload. The actual GPU program end supplies this release in use.
-    let submission = unsafe {
-        Submission::new(
-            true,
-            MemoryRegion::mapped(&push, 0, (words as u64) * 4),
-            &release_word,
-            9,
-            &operands,
-        )
-    };
     let registers = Registers::new();
     let channel = unsafe { registers.inherit() };
-    let mut device = GpuDevice::new(channel);
-    device.prepare(submission).unwrap();
+    // CPU-emulated aliases retain the same COPY ticket until its SYS release.
+    let mut device = unsafe { Mover::bind(channel,
+        (MappedRange::new(&push, 0, 112), &mut commands),
+        (MappedRange::new(&signal, 0, 4), &release_word)) };
     let mut step = Step::new(
         61,
         &[Node {
             device: 0,
-            op: Op::Gpu,
+            op: Op::Move { plan: &movement },
             after: 0,
         }],
         &[],
@@ -350,10 +332,10 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     for m in &operands {
         assert_eq!(owner.memory.free(m.object()), Err(memory::Error::Busy));
     }
-    unsafe { release(&release_word, 9) };
+    unsafe { release(&release_word, 1) };
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Cancelled);
-    assert!(device.into_channel().is_ok());
+    assert!(device.into_device().ok().unwrap().into_channel().is_ok());
     drop(plan);
     owner.retire(main);
     owner.retire(mirror);
@@ -367,7 +349,6 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets() {
     let bytes = (4u64 << 30) + 4096;
     let main = owner.map_at(0x200000, bytes);
     let snapshot = owner.map_at(0x1000000000, bytes);
-    let signal = owner.map_at(0x10000, 4096);
     let regions = [region(main.virtual_address(), bytes, 0)];
     let plan = CopyPlan::new(
         &regions,
@@ -383,14 +364,7 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets() {
             bytes: 0,
         })
         .collect();
-    let mut commands = [0; 61];
-    plan.encode(
-        &mut copies,
-        &mut commands,
-        MappedRange::new(&signal, 0, 4),
-        1,
-    )
-    .unwrap();
+    plan.descriptors(&mut copies);
     assert_eq!(copies.iter().map(|copy| u64::from(copy.bytes)).sum::<u64>(), bytes);
     assert_eq!(copies[4].source, main.virtual_address() + (4u64 << 30));
     assert_eq!(

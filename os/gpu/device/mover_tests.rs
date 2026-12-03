@@ -217,9 +217,35 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         assert!(mover.poll().unwrap().is_none());
         signal.get().write_volatile(1);
         let done = mover.poll().unwrap().unwrap();
-        let channel = mover.into_device().ok().unwrap().into_channel().ok().unwrap();
-        assert_eq!(channel.link(), 4096 * 1_000_000_000 / done.busy_ns);
-        drop(channel);
+        assert_eq!(mover.device.channel().link(), 4096 * 1_000_000_000 / done.busy_ns);
+        let mut device = mover.into_device().ok().unwrap();
+        let mut borrowed = Mover::with_device(
+            &mut device,
+            (MappedRange::new(&maps[2], 0, 512), core::slice::from_raw_parts_mut(command.pointer().cast(), 128)),
+            (MappedRange::new(&maps[2], 1024, 4), signal),
+        );
+        let ticket = Ticket { step: 10, op: 0 };
+        assert_eq!(borrowed.post(ticket, &Op::Move { plan: &upload }, &[]), Ok(Posted::Accepted));
+        assert!(borrowed.poll().unwrap().is_none());
+        drop(borrowed); // The original device retains the accepted ticket between owner passes.
+        let mut borrowed = Mover::with_device(
+            &mut device,
+            (MappedRange::new(&maps[2], 0, 512), core::slice::from_raw_parts_mut(command.pointer().cast(), 128)),
+            (MappedRange::new(&maps[2], 1024, 4), signal),
+        );
+        assert_eq!(borrowed.post(ticket, &Op::Move { plan: &upload }, &[]), Ok(Posted::Busy));
+        signal.get().write_volatile(1);
+        let done = borrowed.poll().unwrap().unwrap();
+        assert_eq!(done.ticket, ticket);
+        assert!(done.busy_ns > 0);
+        drop(borrowed);
+        let mut rebound = Mover::over_command(&command, device, &maps[2]);
+        assert_eq!(rebound.post(ticket, &Op::Move { plan: &upload }, &[]), Ok(Posted::Accepted));
+        assert!(rebound.poll().unwrap().is_none());
+        assert_eq!(rebound.push.bytes(), command.physical().bytes - 4);
+        command.pointer().add(4092).cast::<u32>().write_volatile(1);
+        assert_eq!(rebound.poll().unwrap().unwrap().ticket, ticket);
+        drop(rebound.into_device().ok().unwrap().into_channel().ok().unwrap());
         for map in maps {
             objects::with_memory(|memory| {
                 let pending = tables.unmap(memory, &mut mmu, map, &quiet).ok().unwrap();

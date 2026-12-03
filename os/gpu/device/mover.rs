@@ -19,19 +19,18 @@ use crate::{
         Completion, Device, Op, Posted, Ticket, Work,
     },
 };
-use core::cell::UnsafeCell;
+use core::{borrow::BorrowMut, cell::UnsafeCell, marker::PhantomData};
 
 #[must_use = "Retain the COPY device through the Step's drainage"]
-pub struct Mover<'a, 'c> {
-    device: GpuDevice<'a, 'c>,
+pub struct Mover<'a, 'c, D = GpuDevice<'a, 'c>> {
+    device: D,
+    _channel: PhantomData<&'c ()>,
     commands: &'a mut [u32],
     push: MemoryRegion<&'a Mapping>,
     signal: &'a UnsafeCell<u32>,
     release: u64,
     /// A Move with no transfers still owes the Step one completion.
     empty: Option<Ticket>,
-    /// Accepted COPY start and RAM-to-VRAM bytes, read only at its SYS fence.
-    copying: Option<(u64, u64)>,
     /// A stage's own prepared Program (Code's module upload), installed on
     /// the channel's device when its `Op::Gpu` node posts.
     gpu: Option<Submission<'a>>,
@@ -48,14 +47,25 @@ impl<'a, 'c> Mover<'a, 'c> {
         (commands, words): (MappedRange<'a>, &'a mut [u32]),
         (release, signal): (MappedRange<'a>, &'a UnsafeCell<u32>),
     ) -> Self {
-        Self {
-            device: GpuDevice::new(channel),
+        Self::with_device(GpuDevice::new(channel), (commands, words), (release, signal))
+    }
+    /// Bind COPY staging to the owner's existing device or its leased channel.
+    ///
+    /// # Safety
+    /// The same mapping, alias and retention contract as `bind` applies.
+    pub unsafe fn with_device<D: BorrowMut<GpuDevice<'a, 'c>>>(
+        device: D,
+        (commands, words): (MappedRange<'a>, &'a mut [u32]),
+        (release, signal): (MappedRange<'a>, &'a UnsafeCell<u32>),
+    ) -> Mover<'a, 'c, D> {
+        Mover {
+            device,
+            _channel: PhantomData,
             push: commands.commands(0, words.len()),
             commands: words,
             signal,
             release: release.address(),
             empty: None,
-            copying: None,
             gpu: None,
         }
     }
@@ -64,17 +74,17 @@ impl<'a, 'c> Mover<'a, 'c> {
     /// # Safety
     /// The command mapping and CPU alias name this same retained RAM Object.
     /// Keep it and every operand's backing through Step drainage, as for `bind`.
-    pub unsafe fn over_command(
+    pub unsafe fn over_command<D: BorrowMut<GpuDevice<'a, 'c>>>(
         command: &MemoryRegion<CoherentRam>,
-        channel: Channel<'c>,
+        device: D,
         mapping: &'a Mapping,
-    ) -> Self {
+    ) -> Mover<'a, 'c, D> {
         let offset = command.physical().bytes - 4;
         let signal = &*command.pointer().add(offset as usize).cast::<UnsafeCell<u32>>();
         let commands =
             core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), offset as usize / 4);
-        Self::bind(
-            channel,
+        Self::with_device(
+            device,
             (MappedRange::new(mapping, 0, offset), commands),
             (MappedRange::new(mapping, offset, 4), signal),
         )
@@ -83,20 +93,18 @@ impl<'a, 'c> Mover<'a, 'c> {
     pub fn prepare_gpu(&mut self, submission: Submission<'a>) {
         self.gpu = Some(submission);
     }
-    /// Whether a Move is in flight.
-    pub fn in_flight(&self) -> bool {
-        self.empty.is_some() || self.device.in_flight() != 0
-    }
     /// The channel's device back, once no Move is in flight.
     pub fn into_device(self) -> core::result::Result<GpuDevice<'a, 'c>, Self> {
-        if self.in_flight() {
-            Err(self)
-        } else {
-            Ok(self.device)
-        }
+        if self.in_flight() { Err(self) } else { Ok(self.device) }
     }
 }
-impl Device for Mover<'_, '_> {
+impl<'a, 'c, D: BorrowMut<GpuDevice<'a, 'c>>> Mover<'a, 'c, D> {
+    /// Whether a Move is in flight.
+    pub fn in_flight(&self) -> bool {
+        self.empty.is_some() || self.device.borrow().in_flight() != 0
+    }
+}
+impl<'a, 'c, D: BorrowMut<GpuDevice<'a, 'c>>> Device for Mover<'a, 'c, D> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _batch: &[Work]) -> Result<Posted> {
         if self.in_flight() {
             return Ok(Posted::Busy);
@@ -107,9 +115,9 @@ impl Device for Mover<'_, '_> {
                 // A stage's own Program on the same channel: installed
                 // once, then posted like any Program Op.
                 if let Some(submission) = self.gpu.take() {
-                    self.device.prepare(submission)?;
+                    self.device.borrow_mut().prepare(submission)?;
                 }
-                return self.device.post(ticket, op, &[]);
+                return self.device.borrow_mut().post(ticket, op, &[]);
             }
             _ => return Err(Error::Invalid),
         };
@@ -129,14 +137,14 @@ impl Device for Mover<'_, '_> {
         let words = dma::encode_batch(copies, false, self.commands).map_err(|_| Error::Capacity)?;
         // Channel resets the coherent release before publishing accepted commands.
         let started = unsafe { crate::platform::envelope::role_now_ns() };
-        match unsafe { self.device.channel.post(
+        match unsafe { self.device.borrow_mut().channel.post(
             ticket, self.push.address(), words as u32, self.signal.get(), 1,
         ) } {
             Ok(()) => {
                 let bytes = if plan.object().location.tier == Tier::Ram && plan.destination().tier == Tier::Vram {
                     list[..count].iter().map(|copy| u64::from(copy.bytes)).sum()
                 } else { 0 };
-                self.copying = Some((started, bytes));
+                self.device.borrow_mut().copying = Some((started, bytes));
                 Ok(Posted::Accepted)
             },
             Err(crate::gpu::Error::Busy) => Ok(Posted::Busy),
@@ -147,17 +155,18 @@ impl Device for Mover<'_, '_> {
     fn poll(&mut self) -> Result<Option<Completion>> {
         let mut completion = match self.empty.take() {
             Some(ticket) => Some(Completion { ticket, result: Ok(()), busy_ns: 0 }),
-            None => self.device.poll()?,
+            None => self.device.borrow_mut().poll()?,
         };
         if let Some(done) = &mut completion {
-            if let Some((started, bytes)) = self.copying.take() {
+            if let Some((started, bytes)) = self.device.borrow_mut().copying.take() {
                 done.busy_ns = unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started);
                 if started != 0 && done.busy_ns != 0 && bytes != 0 {
                     let rate = (u128::from(bytes) * 1_000_000_000 / u128::from(done.busy_ns)) as u64;
-                    self.device.channel.link = self.device.channel.link.max(rate);
+                    let channel = &mut self.device.borrow_mut().channel;
+                    channel.link = channel.link.max(rate);
                 }
             }
-            self.device.clear_prepared()?;
+            self.device.borrow_mut().clear_prepared()?;
         }
         Ok(completion)
     }
