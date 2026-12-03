@@ -237,17 +237,12 @@ impl Model<'_> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
-        let bytes = u64::from(p.rows) * u64::from(g.n) * 4;
-        let residual = p.residual.head(bytes * u64::from(g.hc));
-        let value = p.value.head(bytes);
-        let injection = p.injection.head(u64::from(p.rows) * u64::from(g.hc) * 4);
-
         let role = self.entry_role(registry, POST_KEY)?;
         let args = Post {
-            residual: residual.address(),
-            value: value.address(),
-            injection: injection.address(),
-            output: residual.address(),
+            residual: p.residual.address(),
+            value: p.value.address(),
+            injection: p.injection.address(),
+            output: p.residual.address(),
             width: g.n,
             streams: g.hc,
             scale: 0.25f32.to_bits(),
