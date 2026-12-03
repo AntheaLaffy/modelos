@@ -106,7 +106,8 @@ impl<'a> Model<'a, Hybrid<'a>> {
     }
     pub fn tensor(&self, name: &[u8]) -> Result<Tensor<'a>> {
         let view = self.family.schema.named(name)?;
-        let range = self.family.schema.mapped(view.ordinal, &self.binding)?;
+        let range = self.binding.directory().tensor(view.ordinal)
+            .and_then(|tensor| self.binding.mapped(tensor)).map_err(|_| Error::Invalid)?;
         Ok(Tensor { view, range })
     }
     fn fp4_with(

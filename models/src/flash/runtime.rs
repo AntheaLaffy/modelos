@@ -123,7 +123,7 @@ pub(crate) struct FlashSlot<'a> {
     /// helper Ops name it.
     walk_round: u32,
     /// The context's reader of missed Expert blobs, served once a pass.
-    filler: Option<&'a super::walk::Filler>,
+    filler: &'a super::walk::Filler,
     native: Option<prompt::PromptRound<'a>>,
     /// The draft table (draft policy): the last one-Request
     /// window's outcome for the draft policy, and the lookup drafts it
@@ -270,7 +270,7 @@ impl<'a> FlashSlot<'a> {
         mappings: &'a [&'a Mapping],
         cpu: Option<CpuRings<'a>>,
         workers: &'a crate::activation::FlashContext<'a>,
-        filler: Option<&'a super::walk::Filler>,
+        filler: &'a super::walk::Filler,
         composition: &'a Composition<'a>,
         native_execution: &'a NativeExecutionFrame<'a>,
         resident: ResidentSources<'a>,
@@ -306,7 +306,7 @@ impl<'a> FlashSlot<'a> {
             workers,
             // Rounds go on from the walk's last one: its helpers stop at a
             // round's last step by that count, which a park does not reset.
-            walk_round: filler.map_or(0, |f| f.last_round()),
+            walk_round: filler.last_round(),
             filler,
         }
     }
@@ -462,17 +462,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn set_placement(&mut self, table: modelos_core::engine::policy::abi::Placement) {
         self.prefill = table.prefill != 0;
-        if let Some(filler) = self.filler {
-            filler.set_placement(table);
-            // The Instance writes a table between Steps on the owner core,
-            // where a smaller keep share gives its surplus back.
-            unsafe { filler.fills.source.hold_keep_share(table.keep(), |key| {
-                let experts = self.model.experts();
-                let per = experts.experts();
-                experts.initial(key as u32 / per, key as u32 % per).ok()
-                    .and_then(|initial| initial.preferred.checked_sub(1)).unwrap_or(u32::MAX)
-            }) };
-        }
+        self.filler.set_placement(table);
+        // The Instance writes a table between Steps on the owner core,
+        // where a smaller keep share gives its surplus back.
+        unsafe { self.filler.fills.source.hold_keep_share(table.keep(), |key| {
+            let experts = self.model.experts();
+            let per = experts.experts();
+            experts.initial(key as u32 / per, key as u32 % per).ok()
+                .and_then(|initial| initial.preferred.checked_sub(1)).unwrap_or(u32::MAX)
+        }) };
     }
     fn join_policy(&self) -> Option<modelos_core::model::join::Bank<'_>> {
         Some(self.composition.join_bank())
@@ -528,7 +526,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Some(self.composition.state_counts())
     }
     fn read_join(&self, join: &mut modelos_core::engine::policy::abi::Join, batch: &[Work], plan: modelos_core::engine::policy::batch::BatchIntent<'_>) -> Result<()> {
-        let filler = self.filler.ok_or(Error::State)?;
+        let filler = self.filler;
         let single = self.single_request(batch);
         let prompt = self.composed_for(batch, plan.round)?.is_some();
         let alone = single && plan.round != modelos_core::engine::policy::StepRound::Slots && !prompt;
@@ -545,7 +543,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(())
     }
     fn placement_counters(&self) -> Option<modelos_core::engine::policy::Counters> {
-        let filler = self.filler?;
+        let filler = self.filler;
         let (pool_ns, pool_jobs) = filler.pool_counters();
         Some(modelos_core::engine::policy::Counters {
             alone_windows: self.alone_windows,
@@ -557,16 +555,16 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         })
     }
     fn fill(&self) -> (u64, u64) {
-        self.filler.map_or((0, 0), |filler| filler.fills.source.fill())
+        self.filler.fills.source.fill()
     }
     fn policy_sources(&self) -> (&[u8; modelos_core::engine::policy::abi::JOIN_BITS], &[u8; modelos_core::engine::policy::abi::JOIN_BITS]) {
-        self.filler.unwrap().sources()
+        self.filler.sources()
     }
     fn read_swaps(&self, swaps: &mut modelos_core::engine::policy::abi::Swaps) -> bool {
-        self.filler.is_some_and(|filler| filler.read_swaps(swaps))
+        self.filler.read_swaps(swaps)
     }
     fn write_swaps(&self, swaps: &modelos_core::engine::policy::abi::Swaps) {
-        if let Some(filler) = self.filler { filler.write_swaps(swaps); }
+        self.filler.write_swaps(swaps);
     }
     fn program_capacity(&self) -> (usize, usize) { (2 * MAX_WINDOW, 2) }
     fn program_facts<'p>(
@@ -670,7 +668,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 error
             }
         };
-        if self.native.is_some() || self.cpu.is_none() || self.filler.is_none() {
+        if self.native.is_some() || self.cpu.is_none() {
             return Err(Error::State);
         }
         self.borrow_copy(checkout).map_err(site(0))?;

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Model-owned dtype/strides/aliases, layer kinds and original shape templates.
 //! The common Image owns byte ranges and the one owner retains every Mapping.
-use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{Error, Result},
-    image::{NativeBinding, NativeDirectory},
+    image::NativeDirectory,
 };
 const HEADER: usize = 88;
 const VIEW: usize = 96;
@@ -175,11 +174,5 @@ impl<'a> Schema<'a> {
             .get(offset..offset.checked_add(bytes).ok_or(Error::Bounds)?)
             .ok_or(Error::Bounds)?;
         Ok((program, word(self.data, at)?, frame))
-    }
-    /// Exact Image tensor over the existing non-Copy Mapping owner. Nothing
-    /// allocates, changes placement, reads device memory or publishes a Version.
-    pub fn mapped(&self, index: u32, binding: &NativeBinding<'a>) -> Result<MappedRange<'a>> {
-        let t = self.directory.tensor(index).map_err(|_| Error::Invalid)?;
-        binding.mapped(t).map_err(|_| Error::Bounds)
     }
 }

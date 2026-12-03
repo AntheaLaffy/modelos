@@ -123,7 +123,8 @@ with patch.object(flash_image,'directory',configured):
             }
         }
         assert!(frame.version(0).is_none() && frame.version(1).is_none());
-        let mut slot=super::super::FlashSlot::device_less(&model, &composition, frame);
+        let filler = crate::flash::walk::Filler::new();
+        let mut slot=super::super::FlashSlot::device_less(&model, &composition, frame, &filler);
         assert_eq!(slot.request_capacity, layout.banks as usize);
         let work=|id| Work { handle:modelos_core::resources::Handle {slot:(id-1)%2 },request:id,position:0,token:17,count:1 };
         let mut first:Vec<_>=(0..32767).map(|i|17+i%97).collect();
@@ -237,7 +238,7 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(native.version(0),Some(first));
         assert!(native.version(1).is_none(), "an empty initialized bank publishes no prefix");
         banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);
-        crate::flash::runtime::prompt::native_batch::tests::exercise(&model,&native,&banks,&maps,&composition,cpu,full(&host));
+        crate::flash::runtime::prompt::native_batch::tests::exercise(&model,&native,&banks,&maps,&composition,cpu,full(&host),&filler);
         unsafe { drop(std::boxed::Box::from_raw(frame_owner)) };
         drop(banks);unsafe { model.release_native_state(); }
         owner.retire(state_kv);owner.retire(state_device);owner.retire(state_host);

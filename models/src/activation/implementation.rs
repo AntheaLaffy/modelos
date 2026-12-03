@@ -667,7 +667,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             mappings,
             cpu,
             self,
-            Some(&self.filler),
+            &self.filler,
             composition,
             native,
             resident,

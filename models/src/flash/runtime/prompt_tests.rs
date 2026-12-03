@@ -129,7 +129,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
         }
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
-        let mut slot = FlashSlot::device_less(&model, &composition, native);
+        let mut slot = FlashSlot::device_less(&model, &composition, native, &filler);
         slot.state_banks[0] = Some(&bank);
         slot.registry = crate::flash::program::Registry { entries: &entries, functions: &functions };
         slot.windows = windows;
@@ -234,7 +234,6 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             *ring = Some(queue.split().unwrap().0);
         }
         slot.cpu = Some(CpuRings { rings, poll: 0, filler: &filler, model: &model });
-        slot.filler = Some(&filler);
         slot.mappings = &maps;
         slot.device = Some(GpuDevice::new(channels.pop().unwrap()));
         let mut planner = Planner::new(1, 2).unwrap();
@@ -432,7 +431,8 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
             let (composition, native) = frame.finish(graph, MappedRange::new(&workspace, 0, layout.workspace.size() as u64), &preparation).unwrap();
             let native_owner = std::boxed::Box::into_raw(std::boxed::Box::new(native));
             let native = unsafe { &*native_owner };
-            let mut slot = FlashSlot::device_less(&model, &composition, native);
+            let filler = crate::flash::walk::Filler::new();
+            let mut slot = FlashSlot::device_less(&model, &composition, native, &filler);
             slot.borrow_copy(&mut || unsafe { pool.take(false) }).unwrap();
             assert!(unsafe { pool.take(false) }.is_none());
             let (_, plan) = composition.prelude_copies(|_| Ok(0)).unwrap();
@@ -579,7 +579,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 }
             }
             drop(slot);
-            let mut next = FlashSlot::device_less(&model, &composition, native);
+            let mut next = FlashSlot::device_less(&model, &composition, native, &filler);
             next.borrow_copy(&mut || unsafe { pool.take(false) }).unwrap();
             next.release_copy().unwrap();
             let lease = unsafe { pool.take(false) }.unwrap();

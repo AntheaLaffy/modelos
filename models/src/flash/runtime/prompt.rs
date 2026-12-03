@@ -196,7 +196,7 @@ impl<'a> FlashSlot<'a> {
             );
             unsafe { modelos_core::log::trace::step_objects(serial, operands) };
         }
-        let filler = self.filler.ok_or(Error::State)?;
+        let filler = self.filler;
         let decode = plan
             .as_ref()
             .is_some_and(|p| p.groups[..p.count].iter().flatten().any(|g| !g.known));
@@ -247,8 +247,8 @@ impl<'a> FlashSlot<'a> {
             groups,
             answers: plan.as_ref().map_or([0; MAX_REQUESTS], |plan| plan.answers),
             captured,
-            device_plan: captured.is_none() && !prompt && self.filler.is_some_and(|filler|
-                filler.resident.get() == self.model.experts().layers() * self.model.experts().experts())
+            device_plan: captured.is_none() && !prompt
+                && filler.resident.get() == self.model.experts().layers() * self.model.experts().experts()
                 && (0..self.model.experts().layers()).all(|layer| unsafe {
                     c.join_bank().layer(layer).strategy == modelos_core::model::join::Strategy::Resident
                 }),
@@ -590,7 +590,7 @@ impl<'a> FlashSlot<'a> {
                 tail.keep = window.accepted_keep()?;
             }
         }
-        unsafe { self.filler.ok_or(Error::State)?.finish_prompt_inputs() }?;
+        unsafe { self.filler.finish_prompt_inputs() }?;
         if r.device_plan {
             let model = self.model;
             let error = host_view(model, self.mappings, model.live().roles.plan_err.va, 4)?;
@@ -615,10 +615,8 @@ impl<'a> FlashSlot<'a> {
         let r = self.native.as_ref().ok_or(Error::State)?;
         let decode = r.groups.iter().flatten().any(|g| !g.known);
         self.native = None;
-        if let Some(filler) = self.filler {
-            unsafe { filler.fills.source.tier.grow() };
-            filler.land_swaps(decode);
-        }
+        unsafe { self.filler.fills.source.tier.grow() };
+        self.filler.land_swaps(decode);
         Ok(())
     }
 }

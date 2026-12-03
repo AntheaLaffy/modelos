@@ -25,8 +25,6 @@ a=OriginalPrograms(recipe['prefill_executable'],r/'capture-linked',r/'family/pro
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-
-
 fn work(handle: u32, request: u32) -> Work {
     Work {
         handle: Handle {
@@ -45,6 +43,7 @@ impl<'a> FlashSlot<'a> {
         model: &'a Model<'a>,
         composition: &'a Composition<'a>,
         native_execution: &'a NativeExecutionFrame<'a>,
+        filler: &'a crate::flash::walk::Filler,
     ) -> Self {
         use core::cell::UnsafeCell;
         use modelos_core::model::Factory;
@@ -88,8 +87,8 @@ impl<'a> FlashSlot<'a> {
             copy: None,
             copy_lease: None,
             workers,
-            walk_round: 0,
-            filler: None,
+            walk_round: filler.last_round(),
+            filler,
         }
     }
 }
@@ -131,10 +130,6 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
 
     }).unwrap().join().unwrap();
 }
-
-
-
-
 
 /// The parts of the build's `MOSFLC01` container: the directory bytes the
 /// graph Image parses. `None` when this host has no model disk.
@@ -179,10 +174,6 @@ mod architecture;
 
 /// The G2 probe build, when this host has it: the one Image family with
 /// `prefill` templates (505 and 512 rows) and no window wider than 8.
-
-
-
-
 
 /// Several Requests run one slot round: each gets a state slot of its own,
 /// its own row of the window, and - for a Request that has not run yet - a
@@ -271,7 +262,8 @@ fn with_committed_slot(model: &Model<'_>, position: u64, test: impl FnOnce(&mut 
             },
         )
     };
-    let mut slot = FlashSlot::device_less(model, &composition, frame);
+    let filler = crate::flash::walk::Filler::new();
+    let mut slot = FlashSlot::device_less(model, &composition, frame, &filler);
     test(&mut slot);
     drop(slot);
     unsafe { drop(std::boxed::Box::from_raw(frame_owner)) };

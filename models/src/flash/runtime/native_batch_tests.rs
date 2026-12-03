@@ -35,6 +35,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     composition: &'a Composition<'a>,
     cpu: *mut u8,
     host: MappedRange<'a>,
+    filler: &'a crate::flash::walk::Filler,
 ) {
     let host_va = host.address();
     let works = [
@@ -67,7 +68,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let publication_batches: [[Work; 1]; 4] = core::array::from_fn(|mode| [Work {
         request: 10 + mode as u32, position: u32::from(mode >= 2), count: 2, ..works[0]
     }]);
-    let mut slot = FlashSlot::device_less(model, composition, native);
+    let mut slot = FlashSlot::device_less(model, composition, native, filler);
     let mut bindings = [None; MAX_REQUESTS];
     bindings[0] = Some(&banks[0]);
     bindings[1] = Some(&banks[1]);
