@@ -141,7 +141,7 @@ impl Frame {
             // Readback relocates the same Snapshot Object. A fresh allocation
             // would not contain the bytes the disk actually restored.
             let b = match self.snapshot.as_ref() {
-                Some(snapshot) => MemoryRegion::from_object(snapshot.object(), bytes),
+                Some(snapshot) => MemoryRegion::from_object(snapshot.object()),
                 None => {
                     // Keep the exact charged frame size, but let the existing
                     // MMU use large leaves for its body and4KiB for its tail.

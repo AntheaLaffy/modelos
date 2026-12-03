@@ -165,17 +165,6 @@ pub(crate) const fn map_base() -> u64 {
     0
 }
 
-pub(crate) fn ram_extent_valid(address: u64, bytes: u64) -> bool {
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    {
-        address < 64 << 40 && bytes <= (64 << 40) - address
-    }
-    #[cfg(any(not(feature = "kernel"), not(target_os = "none"), test))]
-    {
-        address.checked_add(bytes).is_some()
-    }
-}
-
 /// Release one object's extent.
 ///
 /// # Safety

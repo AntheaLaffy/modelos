@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Contiguous device bytes tied to the owner of their address space.
-use super::{Error, Lease, Object, ObjectId, Range, Result, Tier};
+use super::{Error, Lease, Object, ObjectId, Range, Result};
 use crate::{gpu::page_tables::Mapping, platform::objects};
 
 /// An allocation or a borrowed view of it. Address and length cannot be
@@ -107,7 +107,7 @@ impl MemoryRegion<CoherentRam> {
     /// bytes to readers until initialized, or retire while a device owns them.
     pub unsafe fn allocate(kind: u32, bytes: u64, alignment: u64) -> Result<Self> {
         let id = objects::ram_alloc(kind, bytes, alignment)?;
-        match Self::from_object(id, bytes) {
+        match Self::from_object(id) {
             Ok(region) => Ok(region),
             Err(error) => {
                 objects::object_free(id)?;
@@ -129,12 +129,9 @@ impl MemoryRegion<CoherentRam> {
     /// Pin an existing RAM allocation and retain its real CPU mapping.
     /// # Safety
     /// As for allocate. The original owner has handed off CPU/DMA access.
-    pub unsafe fn from_object(id: ObjectId, need: u64) -> Result<Self> {
+    pub unsafe fn from_object(id: ObjectId) -> Result<Self> {
         objects::with_memory(|memory| {
             let object = memory.get(id)?;
-            if need == 0 || need > object.bytes || !Self::ram(object) {
-                return Err(Error::Invalid);
-            }
             Ok(Self::pinned(object, memory.pin(id)?))
         })
     }
@@ -144,15 +141,9 @@ impl MemoryRegion<CoherentRam> {
     /// As for from_object.
     pub unsafe fn from_lease(lease: Lease) -> core::result::Result<Self, (Error, Lease)> {
         match objects::with_memory(|memory| memory.get(lease.object())) {
-            Ok(object) if Self::ram(object) => Ok(Self::pinned(object, lease)),
-            Ok(_) => Err((Error::Invalid, lease)),
+            Ok(object) => Ok(Self::pinned(object, lease)),
             Err(error) => Err((error, lease)),
         }
-    }
-
-    fn ram(object: Object) -> bool {
-        object.location.tier == Tier::Ram
-            && objects::ram_extent_valid(object.location.address, object.bytes)
     }
 
     fn pinned(object: Object, lease: Lease) -> Self {

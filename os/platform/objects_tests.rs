@@ -28,7 +28,7 @@ fn dma_buffer_keeps_original_pin_and_separates_physical_from_direct_alias() {
         with_memory(|m| m.unpin(extra)).unwrap();
         buffer.retire().ok().unwrap();
         assert!(ram_address(id, 1).is_null());
-        assert!(MemoryRegion::from_object(id, 4096).is_err());
+        assert!(MemoryRegion::from_object(id).is_err());
     }
 }
 
