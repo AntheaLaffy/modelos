@@ -334,10 +334,8 @@ fn declared_pass_selects_the_expected_stage_and_resolves_its_operands() {
             segments: 1 << 1,
         }],
     }];
-    let graph = Graph::parse(&bytes)
-        .unwrap()
-        .with_shape_classes(&declarations);
-    let pass = graph.shape_class(class).unwrap().passes[0];
+    let graph = Graph::parse(&bytes).unwrap();
+    let pass = declarations[0].passes[0];
     let record = Record(RefCell::new(Vec::new()));
     assert_eq!(
         compose(

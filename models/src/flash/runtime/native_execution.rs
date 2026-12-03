@@ -113,11 +113,18 @@ impl NativeExecutionLayout {
             append(&mut frame, array::<&gpu::program::CoherentFlag<'_>>(worker_count as u64)?)?];
         let versions = append(&mut frame, array::<Version>(u64::from(banks))?)?;
         let ports = if model.image().graphs.count() == 0 {
-            Some(
-                model
-                    .live()
-                    .window_ports_layout(model.prompt().weights().geometry()?)?,
-            )
+            let live = model.live();
+            Some(crate::flash::live::WindowPortsLayout::new(
+                model.prompt().weights().geometry()?,
+                live.max_tokens,
+                live.plan.staging_cap,
+                (if live.is_declaration() {
+                    live.slots.flags & 1 != 0
+                } else {
+                    live.roles.commit_b.bytes != 0
+                })
+                .then_some(live.slots.count),
+            )?)
         } else {
             None
         };

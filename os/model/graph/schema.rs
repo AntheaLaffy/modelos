@@ -368,7 +368,6 @@ pub struct Graph<'a> {
     buffers: &'a [[u8; size_of::<BufferSpec>()]],
     stages: &'a [[u8; size_of::<StageSpec>()]],
     names: &'a [u8],
-    shapes: &'a [ShapeClass<'a>],
 }
 
 fn read<T: Copy, const WIDTH: usize>(record: &[u8; WIDTH]) -> T {
@@ -404,7 +403,6 @@ impl<'a> Graph<'a> {
             buffers,
             stages,
             names,
-            shapes: &[],
         };
         // Check each record's format and its name bytes at the parse boundary.
         for b in buffers.iter().map(read::<BufferSpec, _>) {
@@ -432,25 +430,11 @@ impl<'a> Graph<'a> {
         }
         Ok(graph)
     }
-    /// Attach the model's declared shape and pass geometry to this Image.
-    pub fn with_shape_classes(mut self, shapes: &'a [ShapeClass<'a>]) -> Self {
-        self.shapes = shapes;
-        self
-    }
-
     /// Replace the Image's fact values with the round's own; the graph's
     /// structure stays the Image's.
     pub fn with_facts(mut self, facts: &'a [[u8; size_of::<u32>()]]) -> Self {
         self.facts = facts;
         self
-    }
-
-    pub fn shape_class(&self, id: ShapeClassId) -> Result<ShapeClass<'a>> {
-        self.shapes
-            .iter()
-            .copied()
-            .find(|shape| shape.id == id)
-            .ok_or(Error::Invalid)
     }
 
     pub fn facts(&self) -> u32 {

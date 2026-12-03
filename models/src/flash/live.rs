@@ -175,24 +175,6 @@ impl Live {
         }
         record(data, size_of::<Live>() as u64)
     }
-    /// Charge the verifier's coherent ports from its declared capacities.
-    /// Their actual addresses come only from the activation's mapped Object.
-    pub fn window_ports_layout(
-        &self,
-        geometry: super::WeightGeometry,
-    ) -> Result<WindowPortsLayout> {
-        WindowPortsLayout::new(
-            geometry,
-            self.max_tokens,
-            self.plan.staging_cap,
-            (if self.is_declaration() {
-                self.slots.flags & 1 != 0
-            } else {
-                self.roles.commit_b.bytes != 0
-            })
-            .then_some(self.slots.count),
-        )
-    }
     /// Parse the live header and bound its slot table, draft input and
     /// every append site inside the part once, so readers find them in range.
     pub fn parse(data: &[u8]) -> Result<Self> {
