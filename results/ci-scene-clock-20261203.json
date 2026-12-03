@@ -1,0 +1,92 @@
+{
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47031902107",
+  "run_commit": "735c31710",
+  "result_commit": "5fe6dcaa0",
+  "failure_phase": [
+    {
+      "scene": "short-requests-modelos",
+      "bench_exit": 143,
+      "job": null,
+      "measurement_samples": 0,
+      "phase": "build before job submission",
+      "scene_created_utc": "2026-12-03T04:03:27.097230+00:00",
+      "build_log_last_write_utc": "2026-12-03T04:07:18.287725+00:00",
+      "build_log_last_write_seconds_after_scene_creation": 231.19,
+      "submission_command_present": false
+    },
+    {
+      "scene": "qwen38-27b-nvfp4-modelos",
+      "bench_exit": 143,
+      "job": null,
+      "measurement_samples": 0,
+      "phase": "build before job submission",
+      "scene_created_utc": "2026-12-03T04:06:17.159437+00:00",
+      "build_log_last_write_utc": "2026-12-03T04:11:32.353926+00:00",
+      "build_log_last_write_seconds_after_scene_creation": 315.194,
+      "submission_command_present": false
+    }
+  ],
+  "cause": "The CI scene clock started before build and build-lock acquisition. Both bench clients received SIGTERM before job submission; build children continued after their clients exited.",
+  "prior_fix": "95e986788 placed build children in the bench process group and retained the canonical Cargo target; its scene clock still started before build.",
+  "change": "Start the unchanged scene deadline when bench prints its test submission command after build. The workflow deadline continues to bound preparation.",
+  "scene_limits_seconds": {
+    "short_requests": 180,
+    "qwen38_27b": 300
+  },
+  "scenario_configuration_changed": false,
+  "host_validation": {
+    "base_commit": "c86d1c45c",
+    "compile_checks": [
+      "os plain --no-run --lib --tests",
+      "os kernel --no-run --lib --tests",
+      "models plain --no-run --lib --tests",
+      "models kernel --no-run --lib --tests",
+      "kernel role x86_64-unknown-none release"
+    ],
+    "focused_python_tests": 24,
+    "dry_runs": [
+      "short-requests-modelos",
+      "qwen38-27b-nvfp4-modelos"
+    ],
+    "clock_comparison": [
+      {
+        "case": "baseline-build-timeout",
+        "build_seconds": 18,
+        "scene_seconds": 2,
+        "limit_seconds": 16,
+        "bench_exit": "143",
+        "elapsed_seconds": 10.03,
+        "stderr": "environment: line 20: kill: (2947888) - No such process\n"
+      },
+      {
+        "case": "long-build-completes",
+        "build_seconds": 18,
+        "scene_seconds": 2,
+        "limit_seconds": 16,
+        "bench_exit": "0",
+        "elapsed_seconds": 23.05,
+        "stderr": ""
+      },
+      {
+        "case": "submitted-timeout",
+        "build_seconds": 2,
+        "scene_seconds": 40,
+        "limit_seconds": 16,
+        "bench_exit": "143",
+        "elapsed_seconds": 12.03,
+        "stderr": "environment: line 28: kill: (2957333) - No such process\n"
+      },
+      {
+        "case": "build-failure",
+        "build_seconds": 1,
+        "scene_seconds": 0,
+        "limit_seconds": 16,
+        "bench_exit": "7",
+        "elapsed_seconds": 2.01,
+        "stderr": ""
+      }
+    ]
+  },
+  "rust_production_line_delta": 0,
+  "test_line_delta": 0
+}

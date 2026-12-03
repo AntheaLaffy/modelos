@@ -42,9 +42,10 @@ and commits this run's summary through the contents API to `results/bench/`.
 The lab runner holds the existing lab check lock, inherits CPU 0–7,20–23,
 and reads `lab-avoid` before each scene. It accepts only the installed short,
 27B and mixed scenes. Every scene dry-runs first.
-Each scene receives SIGTERM
-at its existing limit minus 15 seconds. The bench process group includes builds
-that have not submitted a named job yet. `ci/device-summary.py` reads completed
+Each scene receives SIGTERM at its existing limit minus 15 seconds, starting at
+job submission after the scene build and build-lock wait. The workflow deadline
+still bounds preparation; the bench process group includes build children during
+cleanup. `ci/device-summary.py` reads completed
 measurements or incremental client/cold receipts, retaining job status,
 configuration, sample counts and medians. Logs and the summary remain under
 `/workspaces/modelos/evidence/ci-device/`; the appended index, resolved scenes

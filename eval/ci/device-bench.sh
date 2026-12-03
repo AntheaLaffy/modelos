@@ -23,12 +23,12 @@ if [ -z "${REPLAY:-}" ]; then
   trap 'mv "$COORD/device-quiet" "$COORD/device-quiet.off" 2>/dev/null || true' EXIT
 fi
 
-# One scene, SIGTERM at LIMIT-15 s to the job's perf.py (or to the whole job before perf.py),
+# Time the submitted scene, excluding its build and build-lock wait. SIGTERM at
+# LIMIT-15 s to the job's perf.py (or to the whole job before perf.py),
 # SIGKILL of what is left at LIMIT s. Prints the bench exit.
 run_scene() {
-  local s=$1 LIMIT=$2 out=$3 b q p start el termed= due late now rc
+  local s=$1 LIMIT=$2 out=$3 b q p start= el termed= due late now rc
   cd "$REPO" || return 1
-  start=$(date +%s)
   setsid ./modelos bench run "$s" --wait --build "$BUILD" >> "$out.log" 2>&1 &
   b=$!
   tree() { pgrep -r D,I,R,S,T,t -g "$b"; pgrep -f "bench-$s-[0-9]"; }
@@ -36,6 +36,15 @@ run_scene() {
     for q in $(tree); do echo "$(date -u +%H:%M:%S) SIG$1 $q" >> "$out.log"; kill -"$1" "$q" 2>/dev/null; done
   }
   while kill -0 $b 2>/dev/null; do
+    # bench prints this command after the scene build, immediately before submission.
+    if [ -z "$start" ]; then
+      if awk -v command="$REPO/modelos" '$1 == command && $2 == "test" { found=1 } END { exit !found }' "$out.log"; then
+        start=$(date +%s)
+        echo "$(date -u +%H:%M:%S) scene submitted; $LIMIT s limit starts after build" >> "$out.log"
+      else
+        sleep 1; continue
+      fi
+    fi
     el=$(( $(date +%s) - start ))
     if [ $el -ge $((LIMIT - 15)) ] && [ -z "$termed" ]; then
       termed=1
@@ -59,7 +68,7 @@ run_scene() {
   due=$(( $(date +%s) + 60 )); late=
   while [ -n "$(tree)" ]; do
     now=$(date +%s)
-    if [ $now -ge $due ] || [ $(( now - start )) -ge "$LIMIT" ]; then
+    if [ $now -ge $due ] || { [ -n "$start" ] && [ $(( now - start )) -ge "$LIMIT" ]; }; then
       if [ -z "$late" ]; then
         late=1; due=$(( now + 15 )); echo "$(date -u +%H:%M:%S) job alive after its bench client, SIGTERM job tree" >> "$out.log"; stop_tree TERM
       else
