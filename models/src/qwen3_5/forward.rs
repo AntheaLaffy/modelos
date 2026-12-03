@@ -5,9 +5,10 @@
 //! Runtime order comes from `arch` through the OS composer.
 use modelos_core::gpu::program::{CopyOperands, Step};
 use core::{mem::MaybeUninit, ops::Range};
-use crate::qwen::binding::{Model, Hybrid};
+use crate::qwen::binding::Model;
 use super::{
     binding::{Layer, Mixing},
+    image::Schema,
     layers::Scratch,
     plan, prompt, prompt_tables, sampling, state,
     workspace::Buffer as B,
@@ -70,7 +71,7 @@ pub enum Round<'a> {
     Draft { ids: MappedRange<'a>, hidden: MappedRange<'a> },
 }
 pub struct Wave<'m, 'a> {
-    pub model: &'m Model<'a, Hybrid<'a>>,
+    pub model: &'m Model<'a, Schema<'a>>,
     pub layers: &'m [Layer<'a>],
     pub scratch: Scratch<'a>,
     pub state_layout: state::Layout,

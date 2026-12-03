@@ -36,7 +36,7 @@ enum Live<'a> {
         arguments: Option<qwen::activation::Arguments<'a>>,
     },
     Hybrid {
-        model: common::binding::Model<'a, common::binding::Hybrid<'a>>,
+        model: common::binding::Model<'a, qwen3_5::image::Schema<'a>>,
         views: Option<(MappedRange<'a>, MappedRange<'a>, MappedRange<'a>)>,
         metadata: Option<qwen3_5::metadata::Port<'a>>,
         arguments: Option<qwen3_5::activation::Arguments<'a>>,

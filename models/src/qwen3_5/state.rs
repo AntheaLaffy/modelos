@@ -2,7 +2,7 @@
 //! Hybrid state geometry over the one Memory KV Object and Request Version.
 //! No allocation, row-slot assignment, transfer, publication or runtime loop.
 use modelos_core::gpu::program::{zero_copies, Step};
-use crate::qwen::binding::{Model, Hybrid};
+use crate::qwen::binding::Model;
 use super::image::{Layer, Schema};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::{Error, Result};
@@ -235,7 +235,7 @@ impl Layout {
         Ok(state.sub(self.hidden_offset + index * self.hidden_row, self.hidden_row))
     }
 }
-impl Model<'_, Hybrid<'_>> {
+impl Model<'_, Schema<'_>> {
     /// The Program selects the accepted convolution, recurrent and true-hidden
     /// columns with the original PyTorch BF16 index-select. Recurrent state
     /// is copied as raw pairs of 16-bit storage words, preserving its FP32 bits.

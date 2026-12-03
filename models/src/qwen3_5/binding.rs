@@ -2,7 +2,7 @@
 //! Hybrid tensor semantics over the one Image and its retained mappings.
 //! No allocation, upload, state ownership or device submission lives here.
 use super::image::{Layer as Kind, Schema, View};
-use crate::qwen::binding::{layer_name, Hybrid, Model};
+use crate::qwen::binding::{layer_name, Model};
 use core::fmt::Write;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
@@ -74,19 +74,19 @@ fn part<'a>(
         .map_err(|_| Error::Bounds)?;
     get(n.as_str())
 }
-impl<'a> Model<'a, Hybrid<'a>> {
+impl<'a> Model<'a, Schema<'a>> {
     pub fn bind_hybrid(binding: NativeBinding<'a>, metadata: &'a [u8]) -> Result<Self> {
         let schema = Schema::parse(metadata, *binding.directory())?;
-        Self::new(binding, Hybrid { schema }).map_err(|e| match e {
+        Self::new(binding, schema).map_err(|e| match e {
             modelos_core::image::Error::Missing => Error::Missing,
             _ => Error::Invalid,
         })
     }
     pub fn schema(&self) -> &Schema<'a> {
-        &self.family.schema
+        &self.family
     }
     pub fn tensor(&self, name: &[u8]) -> Result<Tensor<'a>> {
-        let view = self.family.schema.named(name)?;
+        let view = self.family.named(name)?;
         let range = self.binding.directory().tensor(view.ordinal)
             .and_then(|tensor| self.binding.mapped(tensor)).map_err(|_| Error::Invalid)?;
         Ok(Tensor { view, range })
@@ -123,7 +123,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
     pub fn layers(&self) -> impl Iterator<Item = Result<Layer<'a>>> + '_ {
         let mut ranks = [0, 0];
         (0..self.schema().facts().layers).map(move |index| {
-            let kind = self.family.schema.layer(index)?;
+            let kind = self.family.layer(index)?;
             let rank = &mut ranks[usize::from(kind == Kind::Attention)];
             let state_rank = *rank;
             *rank += 1;

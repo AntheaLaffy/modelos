@@ -2,8 +2,9 @@
 //! Prompt tables and ordered head gathers for the common native recorder.
 //! No allocation, scheduling, state ownership, upload or execution loop.
 use modelos_core::gpu::program::{zero_copies, Step};
-use crate::qwen::binding::{Model, Hybrid};
+use crate::qwen::binding::Model;
 use super::{
+    image::Schema,
     Op,
     layers::Scratch,
     workspace::Buffer as B,
@@ -23,7 +24,7 @@ pub struct Tables<'a> {
 /// kernel or Request. The owner keeps source/target/zero views through that
 /// same Step; argument construction alone grants no data visibility.
 pub fn gather_head(
-    model: &Model<'_, Hybrid<'_>>,
+    model: &Model<'_, Schema<'_>>,
     scratch: &Scratch<'_>,
     [source, target]: [MappedRange<'_>; 2],
     tails: impl ExactSizeIterator<Item = u32>,

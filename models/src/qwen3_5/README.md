@@ -168,7 +168,7 @@ The caller retains the existing row lease and excludes writers until the
 common copy completion. The projector allocates nothing and grants no read
 lease, snapshot publication or GPU readiness.
 
-`qwen::binding::Model<Hybrid>` owns architecture semantics over the existing NativeBinding.
+`qwen::binding::Model<Schema>` owns architecture semantics over the existing NativeBinding.
 It selects Gemma weights
 according to the original norm entry's convention, and returns borrowed
 MappedRanges and exact original B1/B16 matrix templates. It does not allocate,
@@ -301,8 +301,8 @@ The recurrent state supports only its current consumed position. An earlier
 SavePrefix has no corresponding old GDN row and returns no runtime projection;
 the generic prefix service skips it. Current-position SAVE/SAVE_PREFIX and
 fresh-target RESTORE include all convolution, recurrence and full-attention
-KV regions. Known prompt history must match the saved Version, and pending
-writers or stale/short encodings cannot change the caller's output. Current
+KV regions. The owner supplies the saved Version and excludes writers through
+completion; short encodings leave the caller's output untouched. Current
 single-token prefill waves can expose interior prompt checkpoints before the
 next wave mutates the state. Parallel prefill must preserve that boundary or
 supply original captured state-tracking support.

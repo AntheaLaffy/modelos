@@ -358,10 +358,6 @@ impl<'a> Runtime<'a> for Binding<'a> {
         copy: os_model::StateCopy,
     ) -> Result<Option<os_model::CheckpointLayout>> {
         let (reservation, prompt) = self.checkpoint_inputs(w, copy)?;
-        let copy = match copy {
-            os_model::StateCopy::Restore(saved) if saved == reservation.version() => os_model::StateCopy::Save,
-            _ => copy,
-        };
         Ok(match &self.compiler.model {
             Source::Hybrid(rounds) => rounds.checkpoint(reservation, copy, prompt)?,
             Source::Qwen(rounds) => Some(rounds.checkpoint(reservation, copy, prompt)?),

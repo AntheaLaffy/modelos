@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 //! Shared Qwen Image binding; family data contains only tensor semantics.
-use crate::qwen3_5::image::Schema;
 use modelos_core::image::{Error, NativeBinding, Result};
 use modelos_core::model::graph::Graph;
 /// Build the common layer prefix in a bounded UTF-8 tensor name.
@@ -11,9 +10,6 @@ pub(crate) fn layer_name(
     let mut name = heapless::String::new();
     write!(&mut name, "model.layers.{layer}.")?;
     Ok(name)
-}
-pub struct Hybrid<'a> {
-    pub(crate) schema: Schema<'a>,
 }
 pub struct Model<'a, Family = modelos_core::gpu::program::Recipe<'a>> {
     pub binding: NativeBinding<'a>,

@@ -171,15 +171,6 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         roles,
         [48, 48, 16, 16, mtp_regions, mtp_regions, mtp_regions]
     );
-    assert!(Checkpoint::hybrid(
-        &schema,
-        geometry,
-        range,
-        &source,
-        StateCopy::SavePrefix(2),
-        &[10, 11, 12]
-    )
-    .is_err());
     let exact = Checkpoint::hybrid(
         &schema,
         geometry,
@@ -190,24 +181,12 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
     )
     .unwrap();
     assert_eq!(encode(&exact).0, header);
-    assert!(Checkpoint::hybrid(
-        &schema,
-        geometry,
-        range,
-        &source,
-        StateCopy::Restore(version),
-        &[10, 11, 12]
-    )
-    .is_err());
-    assert!(Checkpoint::hybrid(
-        &schema,
-        grown,
-        target_range,
-        &target,
-        StateCopy::Restore(version),
-        &[10, 11, 99, 13, 14]
-    )
-    .is_err());
+    assert_eq!(Checkpoint::hybrid(
+        &schema, geometry, range, &source, StateCopy::Restore(version), &[],
+    ).unwrap().layout(), l);
+    assert_eq!(Checkpoint::hybrid(
+        &schema, grown, target_range, &target, StateCopy::Restore(version), &[10, 11, 99, 13, 14],
+    ).unwrap().layout(), restore.layout());
     let sentinel = Region {
         address: 77,
         ..Default::default()
@@ -224,14 +203,6 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         .is_err());
     assert!(short_header.iter().all(|&b| b == 0xa5));
     assert!(unchanged.iter().all(|r| *r == sentinel));
-    source.begin_write(42, 3);
-    assert_eq!(
-        view.encode(&mut short_header, &mut unchanged),
-        Err(modelos_core::Error::State)
-    );
-    assert!(short_header.iter().all(|&b| b == 0xa5));
-    assert!(unchanged.iter().all(|r| *r == sentinel));
-    unsafe { source.release_writer_after_fence() };
     if roundtrip {
         let frame = modelos_core::memory::state::transfer::frame_layout(l.space).unwrap();
         let frame_map = owner.map_in(Tier::Ram, 0x2400000000, frame.bytes);
@@ -608,7 +579,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
 
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW; committed generated inputs, EMULATED fences"]
-fn finished_request_checkpoint_validates_the_consumed_sequence() {
+fn finished_request_checkpoint_projects_the_committed_version() {
     let (p, d, s) = input();
     let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
@@ -638,24 +609,6 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
     freeze(&r);
     support::publish_kv(&r, 3, &[13, 14], 2);
     let consumed = [10, 11, 12, 13, 14];
-    assert!(Checkpoint::hybrid(
-        &schema,
-        geometry,
-        range,
-        &r,
-        StateCopy::Save,
-        &consumed[..3]
-    )
-    .is_err());
-    assert!(Checkpoint::hybrid(
-        &schema,
-        geometry,
-        range,
-        &r,
-        StateCopy::Save,
-        &[10, 11, 12, 13, 99]
-    )
-    .is_err());
     let saved = Checkpoint::hybrid(
         &schema,
         geometry,
@@ -671,13 +624,4 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
         .iter()
         .filter(|r| r.role == 2 || r.role == 3)
         .all(|r| r.bytes == 5 * 1024));
-    assert!(Checkpoint::hybrid(
-        &schema,
-        geometry,
-        range,
-        &r,
-        StateCopy::SavePrefix(4),
-        &consumed
-    )
-    .is_err());
 }

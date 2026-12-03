@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original MTP weight/program bindings in the same model-owned Image schema.
 //! No allocation, state lease, queue, execution loop or Version publication.
-use crate::qwen::binding::{Model, Hybrid};
+use crate::qwen::binding::Model;
 use super::{
     binding::Tensor,
     image::{wide, word, Schema},
@@ -196,7 +196,7 @@ pub struct Weights<'a> {
     pub key_scale: Tensor<'a>,
     pub value_scale: Tensor<'a>,
 }
-impl Model<'_, Hybrid<'_>> {
+impl Model<'_, Schema<'_>> {
     pub fn mtp(&self) -> Result<Weights<'_>> {
         let descriptor = self.schema().mtp();
         let get = |n: &[u8]| self.tensor(n);

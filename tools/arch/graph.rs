@@ -5,9 +5,9 @@
 //! final norm, select, head and sample. The runtime supplies each round's rows,
 //! requests and outputs as the graph's facts.
 use modelos_core::{gpu::{program::{zero_copies, StagingLayout}, Result}, model::graph::{Operand, PassShape, ShapeClassId, Term, Writer}};
-use modelos_models::qwen::{arch::segment as seg, binding::{Model, Hybrid}};
+use modelos_models::qwen::{arch::segment as seg, binding::Model};
 use modelos_models::qwen3_5::{
-    workspace::{Buffer, Layout, COUNT},
+    image::Schema, workspace::{Buffer, Layout, COUNT},
 };
 
 /// Dense stages in order. The live ports are IDS 0 through VALUE 25 and the
@@ -94,7 +94,7 @@ pub fn dense(
 /// The hybrid graph holds every stage variant; a round's mask (`arch::mask`)
 /// selects the segments it visits. Buffer extents are facts: the owner-charged
 /// workspace of `layout`, which a round replaces with its own.
-pub fn hybrid(model: &Model<'_, Hybrid<'_>>, layout: &Layout) -> Vec<u8> {
+pub fn hybrid(model: &Model<'_, Schema<'_>>, layout: &Layout) -> Vec<u8> {
     use modelos_models::qwen3_5::{binding::{Layer, Mixing}, mtp};
     let mut facts = [0; COUNT + 1];
     for b in Buffer::ALL { facts[b as usize] = layout.buffer_bytes(b) as u32; }
@@ -226,7 +226,7 @@ pub fn hybrid_program(batch: u32) -> Vec<u8> {
 }
 
 // Command envelopes are published with the recipes, never inferred at runtime.
-fn hybrid_staging(model: &Model<'_, Hybrid<'_>>) -> Result<StagingLayout> {
+fn hybrid_staging(model: &Model<'_, Schema<'_>>) -> Result<StagingLayout> {
     let bank = 0;
     let target = {
         let f = model.schema().facts();

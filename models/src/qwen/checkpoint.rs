@@ -86,17 +86,10 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         source: Source<'a, 'image>,
     ) -> Result<Self> {
         let current = reservation.version();
-        if reservation.writer().is_some() || range.mapping().object() != reservation.object()
-            || matches!(copy, StateCopy::Restore(_)) && current.position != 0 {
-            return Err(Error::Invalid);
-        }
         let version = match copy {
             StateCopy::Restore(saved) => saved,
             StateCopy::SavePrefix(tokens) if matches!(source, Source::Dense { .. }) => {
                 let n = tokens as usize;
-                if tokens == 0 || u64::from(tokens) > current.position || n > prompt.len() {
-                    return Err(Error::Invalid);
-                }
                 Version {
                     position: u64::from(tokens),
                     history: [
@@ -108,20 +101,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             }
             _ => current,
         };
-        let limit = match source {
-            Source::Dense { .. } => reservation.capacity(),
-            Source::Hybrid { geometry, .. } => reservation.capacity().min(geometry.kv_tokens()),
-        };
         let tokens = u32::try_from(version.position).map_err(|_| Error::Capacity)?;
-        let n = tokens as usize;
-        if tokens == 0
-            || tokens > limit
-            || n > prompt.len()
-            || version.history[1] != prompt[n - 1] as i32
-            || version.history[0] != (if n < 2 { -1 } else { prompt[n - 2] as i32 })
-        {
-            return Err(Error::Invalid);
-        }
 
         let (schema_bytes, regions, payload) = match source {
             Source::Dense { layers, row_bytes } => {
