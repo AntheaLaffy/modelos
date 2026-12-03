@@ -14,7 +14,8 @@ The public interface is `Forward::lower`: the OS `compose_program` walks the
 Image's graph with `Forward` as its placement table and evaluates the stage
 records in `modelos.recipe`. Stages declare arguments, address expressions,
 selectors, launches and counter resets; only the variable-length selected-row
-gather and singleton final-layer row selection remain in Rust. After the final
+gather and singleton final-layer row selection remain in Rust. Recording and
+replay binding use the same COPY operands emitted by that select lowering. After the final
 KV write, hidden-only chunks omit the unused output projection, FFN and norm. Metadata overwrites each live token/index
 entry directly, leaving only query-prefix/counter storage to clear. The composer
 records each evaluated stage into the GPU's sole `Sequence`. These recipes allocate, upload and publish

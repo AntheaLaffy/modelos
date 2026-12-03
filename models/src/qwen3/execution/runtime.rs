@@ -247,24 +247,11 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 source: aliases.storage.rows.address(), destination: rounds.inputs.range.address(), bytes: layout.bytes as u32,
             };
             let output = &*aliases.readback;
-            let (_, cpu) = preparation.step_storage(&slot)?;
-            let cpu = cpu.add(crate::activation::preparation::StepStorage::new::<()>(1).bytes);
-            let count = 1 + if sampled && forward.config.phase == 0 && batch.len() > 1 { batch.len() } else { 0 };
-            let ports = core::slice::from_raw_parts_mut(cpu.cast(), count);
-            let program = preparation.record_dense(
+            let (program, copies) = preparation.record_dense(
                 rounds.model, &forward, last_rows, self.compiler.registry,
-                &slot, &upload, self.compiler.windows, self.compiler.local, sampled, ports,
+                &slot, &upload, self.compiler.windows, self.compiler.local, sampled,
             ).map_err(stage(6))?;
-            let copies = core::slice::from_raw_parts_mut(cpu.cast::<modelos_core::gpu::program::CopyOperands>(), count);
-            copies[0] = upload;
-            let bytes = u64::from(forward.config.hidden_size) * 2;
-            for i in 1..count {
-                copies[i] = modelos_core::gpu::program::CopyOperands {
-                    source: forward.config.hidden + u64::from(last_rows[i-1]) * bytes,
-                    destination: forward.config.selected + (i-1) as u64 * bytes, bytes: bytes as u32,
-                };
-            }
-            Ok((program, &*copies, output))
+            Ok((program, copies, output))
         })();
         let step = prepared.and_then(|(program, copies, output)| {
             self.bind_target_step(program, slot, copies, step, output, sampled)

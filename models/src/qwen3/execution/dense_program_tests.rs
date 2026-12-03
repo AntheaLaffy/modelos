@@ -2,7 +2,7 @@
 //! Original dense recording and COPY relocation; device arithmetic is emulated.
 extern crate std;
 use super::*;
-use self::std::{mem::MaybeUninit, vec, vec::Vec};
+use self::std::{vec, vec::Vec};
 use modelos_core::{
     gpu::{self, entry::DriverWindows, launch::LocalStorage, program::{CopyOperands, CopySlot}},
     image::{MappedPart, NativeBinding, ProgramPayload, modules::Entry},
@@ -67,7 +67,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let staging = model.architecture().shape_classes().next().unwrap().staging_layout(registry.largest_constant_bank().unwrap());
     let mut layout = crate::activation::preparation::preparation_layout(
         staging,4096,3,
-        (step_bytes+4*core::mem::size_of::<CopyOperands>()) as u64).unwrap();
+        (step_bytes+4*(core::mem::size_of::<CopyOperands>()+core::mem::size_of::<CopySlot>())) as u64).unwrap();
     for region in [&mut layout.template_descriptors, &mut layout.template_push, &mut layout.template_relocations] {
         *region = core::alloc::Layout::from_size_align(region.size()*4, region.align()).unwrap();
     }
@@ -80,7 +80,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let preparation = Preparation::new(weights.object(), handoff).unwrap();
     let config = workspace_layout.bind(&model,workspace.virtual_address(),64,11,1).unwrap();
     let mut programs = Vec::new();
-    let retained = [([2,4,2],0),([4,8,4],1),([3,3,2],0),([8,6,2],0),([2,4,2],1)]
+    let retained = [([2,4,2],0),([4,8,4],1),([3,3,2],0),([8,6,2],0),([2,4,2],1),([1,1,1],0),([1,1,1],1),([3,3,3],0),([3,3,3],1)]
         .into_iter();
     let pressure = (3..=18).map(|rows| ([1,1,rows-2],0));
     for (counts,requested_slot) in retained.chain(pressure).chain([([2,4,2],0),([3,3,2],1)]) {
@@ -90,31 +90,31 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         let areas=slot.storage();
         let work:Vec<_> = counts.iter().enumerate().map(|(i,&count)| Work { handle:Handle { slot:i as u32 },request:i as u32+1,position:0,count,token:7 }).collect();
         let mut last=[0;3];
+        let sampled=counts!=[3,3,3];
         let mut forward=model::Forward { layers:&layers, config };
         let f=&mut forward.config;
         for (i,w) in work.iter().enumerate() { f.rows+=w.count; last[i]=f.rows-1; }
-        (f.outputs,f.max_extend,f.tokens)=(work.len() as u32,*counts.iter().max().unwrap(),areas.readback.address());
+        (f.outputs,f.max_extend,f.tokens,f.phase)=(work.len() as u32,*counts.iter().max().unwrap(),areas.readback.address(),u32::from(counts==[1,1,1]));
+        if f.phase==1 { f.selected=f.hidden+u64::from(last[0])*u64::from(f.hidden_size)*2; }
         for address in [&mut forward.config.ids,&mut forward.config.positions,&mut forward.config.slots,&mut forward.config.lengths,
             &mut forward.config.indptr,&mut forward.config.indices,&mut forward.config.qo,&mut forward.config.counter_zero] { *address=metadata.virtual_address(); }
         let upload=CopyOperands { source:areas.rows.address(),destination:whole(&metadata).address(),bytes:512 };
-        let mut ports=[MaybeUninit::<CopySlot>::uninit();4];
-        let program=unsafe { preparation.record_dense(&model,&forward,&last,registry,&slot,&upload,windows,local,true,&mut ports) }.unwrap();
-        let mut copies=[upload;4];
-        let width=u64::from(facts.hidden)*2;
-        for i in 0..3 { copies[i+1]=CopyOperands { source:forward.config.hidden+u64::from(last[i])*width,destination:forward.config.selected+i as u64*width,bytes:width as u32 }; }
+        let (program,copies)=unsafe { preparation.record_dense(&model,&forward,&last,registry,&slot,&upload,windows,local,sampled) }.unwrap();
+        assert_eq!(copies.len(),if forward.config.phase==1 || !sampled { 1 } else { 4 });
         let bound=unsafe {
             let (storage, _) = preparation.slot_recording_storage(&slot,windows,local);
-            modelos_core::model::program::bind(program,slot,storage,(&copies, &|port| [][port]),&[])
+            modelos_core::model::program::bind(program,slot,storage,(copies, &|port| [][port]),&[])
         }.unwrap();
         let f = &forward.config;
-        let shape = (f.rows, f.outputs, f.phase, f.decode_rows, f.max_extend.div_ceil(64));
+        let shape = (f.rows, f.outputs, f.phase, f.decode_rows, f.max_extend.div_ceil(64), sampled);
         if let Some((_, cached)) = programs.iter().find(|(rows, _)| *rows == shape) {
             assert_eq!(*cached,program.commands.clone(),"shape {shape:?} was re-recorded");
         } else {
             programs.push((shape,program.commands.clone()));
         }
         let words=unsafe { core::slice::from_raw_parts((base+(areas.push.address()-map.virtual_address()) as usize) as *const u32,areas.push.bytes() as usize/4) };
-        for copy in copies {
+        for (i,copy) in copies.iter().enumerate() {
+            if i>0 { assert_eq!(copy.source,f.hidden+u64::from(last[i-1])*u64::from(f.hidden_size)*2); }
             let expected=[(copy.source>>32) as u32,copy.source as u32,(copy.destination>>32) as u32,copy.destination as u32,copy.bytes];
             assert!(words.windows(6).any(|words| words[..4]==expected[..4] && words[5]==copy.bytes),"slot {requested_slot}, row COPY {copy:?}");
         }
