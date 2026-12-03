@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use super::{
     expert::{Combine, CpuExchange, Shared},
     gdn::{Buffers as GdnBuffers, Gdn},
-    hc::{Buffers as HcBuffers, Half, Next, Output, Read, Write},
+    hc::{Buffers as HcBuffers, Half, Next, Read, ReadWeights, Write},
     linear::{Input, Projection, WeightId},
     mmq::{Dense, ProductBuffers},
     mtp,
@@ -1020,9 +1020,13 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     .ple_calls(self.registry, &p, self.operands, &mut sink)
             }
             "hc_output" => {
-                let p = Output {
+                let weights = self.model.prompt().weights();
+                let [norm, down, up] = [1, 2, 3].map(|role| weights.global(role));
+                self.model.read_calls(
+                    self.registry,
                     rows,
-                    buffers: HcBuffers {
+                    false,
+                    &HcBuffers {
                         residual: range(0)?,
                         scales: range(1)?,
                         normalized: range(2)?,
@@ -1035,9 +1039,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         mixed_low: range(9)?,
                         injection: range(10)?,
                     },
-                };
-                self.model
-                    .hc_output_calls(self.registry, &p, &mut sink)
+                    &ReadWeights {
+                        norm: norm.map_err(|_| gpu::Error::Invalid)?,
+                        down: down.map_err(|_| gpu::Error::Invalid)?,
+                        up: up.map_err(|_| gpu::Error::Invalid)?,
+                        injection: None,
+                    },
+                    &mut sink,
+                )
             }
             "hc_read" => {
                 let p = Read {

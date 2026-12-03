@@ -38,17 +38,11 @@ pub struct Read<'a> {
     pub normalized: bool,
     pub buffers: Buffers<'a>,
 }
-/// The output hyper-connection's mixed input for the decode head. It has
-/// no injection projection and leaves the multi-stream residual unchanged.
-pub struct Output<'a> {
-    pub rows: u32,
-    pub buffers: Buffers<'a>,
-}
-struct ReadWeights {
-    norm: Weight,
-    down: Weight,
-    up: Weight,
-    injection: Option<Weight>,
+pub(super) struct ReadWeights {
+    pub norm: Weight,
+    pub down: Weight,
+    pub up: Weight,
+    pub injection: Option<Weight>,
 }
 /// Optional fusion writes the following half's normalized input as well.
 pub struct Next<'a> {
@@ -106,25 +100,7 @@ impl<'image> Model<'image> {
             sink,
         )
     }
-    pub(super) fn hc_output_calls(
-        &self,
-        registry: crate::flash::program::Registry<'_>,
-        p: &Output<'_>,
-        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let weights = self.prompt().weights();
-        let [norm, down, up] = [1, 2, 3].map(|role| weights.global(role));
-        let w = ReadWeights {
-            norm: norm.map_err(|_| gpu::Error::Invalid)?,
-            down: down.map_err(|_| gpu::Error::Invalid)?,
-            up: up.map_err(|_| gpu::Error::Invalid)?,
-            injection: None,
-        };
-        // Strata's lm_head_mix reads these three engine forms, without an
-        // injection weight (src/core/layer.cpp).
-        self.read_calls(registry, p.rows, false, &p.buffers, &w, sink)
-    }
-    fn read_calls(
+    pub(super) fn read_calls(
         &self,
         registry: crate::flash::program::Registry<'_>,
         rows: u32,

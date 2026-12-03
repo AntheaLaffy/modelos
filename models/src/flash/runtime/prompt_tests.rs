@@ -197,7 +197,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let work = Work { position, count: rows, token: sequence[position as usize],
                 handle: modelos_core::Handle { slot: 0 }, request: 1 };
             let draft = unsafe { composition.draft_round(&model, work, u64::from(position + 1),
-                model.prompt().weights().draft_options().unwrap(), Some((65, 4))) }.unwrap().unwrap();
+                model.prompt().weights().draft_options().unwrap()) }.unwrap().unwrap();
             let expected: std::vec::Vec<_> = draft.batches.clone()
                 .flat_map(|batch| unsafe { draft.prepare(batch) }).collect();
             unsafe { core::slice::from_raw_parts_mut(

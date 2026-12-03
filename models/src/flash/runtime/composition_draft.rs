@@ -62,7 +62,7 @@ impl Places for DraftBatch<'_, '_> {
 }
 impl<'a> Composition<'a> {
     /// Prepare the source's E-9 batch geometry in already charged resources.
-    /// Options/ring/tensors come from the Image's typed deployment data.
+    /// Options/tensors come from the Image's typed deployment data.
     /// This starts no source copy or GPU operation. Capacity follows the
     /// source's small-region fallback; None means every cell is unreachable.
     ///
@@ -77,7 +77,6 @@ impl<'a> Composition<'a> {
         original: Work,
         first_needed: u64,
         options: mtp::Options,
-        ring: Option<(u32, u32)>,
     ) -> Result<Option<DraftRound<'a>>> {
         let g = model.prompt().weights().geometry();
         // E-9 retains its original scratch capacity. The second interval
@@ -89,7 +88,6 @@ impl<'a> Composition<'a> {
             original.position,
             first_needed,
             region.bytes(),
-            ring,
         )
         .map_err(|e| {
             if e == modelos_core::gpu::Error::Unsupported {

@@ -111,7 +111,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     rotate_cache: true,
                 };
                 let mut draft =
-                    unsafe { c.draft_round(&model, original, 18, options, Some((65, 4))) }
+                    unsafe { c.draft_round(&model, original, 18, options) }
                         .unwrap()
                         .unwrap();
                 assert_eq!(draft.capacity, 128);
@@ -242,7 +242,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 // exact E-9 shape. Only the two declared source operands move.
                 let shifted_work = Work { count: original.count + 1, ..original };
                 unsafe { c.prompt_inputs(&model, &sequence, shifted_work.position, shifted_work.count) }.unwrap();
-                let shifted = unsafe { c.draft_round(&model, shifted_work, 19, options, Some((65, 4))) }.unwrap().unwrap();
+                let shifted = unsafe { c.draft_round(&model, shifted_work, 19, options) }.unwrap().unwrap();
                 assert_eq!((shifted.capacity, shifted.rows), (draft.capacity, draft.rows));
                 assert_eq!(draft.facts, shifted.facts);
                 let front = arch::draft_graph(&model, options, false, &draft.facts).unwrap();
@@ -273,7 +273,6 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                             },
                             0,
                             options,
-                            None,
                         )
                     }
                     .unwrap()
@@ -284,14 +283,10 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     assert!(tail.batches.next().is_none());
                 }
                 assert!(
-                    unsafe { c.draft_round(&model, original, 277, options, None) }
+                    unsafe { c.draft_round(&model, original, 277, options) }
                         .unwrap()
                         .is_none()
                 );
-                assert!(matches!(
-                    unsafe { c.draft_round(&model, original, 18, options, Some((2, 4))) },
-                    Err(Error::Capacity)
-                ));
             }
             owner.retire(tensor_mapping);
             owner.retire(arena);

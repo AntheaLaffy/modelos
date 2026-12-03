@@ -114,9 +114,7 @@ impl Batches {
     pub fn capacity(&self) -> u32 {
         self.capacity
     }
-    /// `scratch_bytes` is the owner's reusable prompt region. For a ring,
-    /// `ring` supplies (physical slots, page size); reserve one page because
-    /// an unaligned batch can straddle an additional page. A small final
+    /// `scratch_bytes` is the owner's reusable prompt region. A small final
     /// batch is exact, using a 64-row arena for a short chunk. A region
     /// unable to hold 64 rows cannot run the drafter.
     pub(super) fn plan(
@@ -125,7 +123,6 @@ impl Batches {
         position: u32,
         first_needed: u64,
         scratch_bytes: u64,
-        ring: Option<(u32, u32)>,
     ) -> Result<Self> {
         position.checked_add(rows).ok_or(Error::Bounds)?;
         let first = first_needed
@@ -141,12 +138,6 @@ impl Batches {
         }
         let per_row = scratch_row(g)?;
         let mut capacity = (scratch_bytes / per_row) & !63;
-        if let Some((slots, page)) = ring {
-            let cells = u64::from(slots.checked_sub(1).ok_or(Error::Invalid)?)
-                .checked_mul(u64::from(page))
-                .ok_or(Error::Bounds)?;
-            capacity = capacity.min(cells & !63);
-        }
         if capacity < 64 {
             return Err(Error::Unsupported);
         }
@@ -186,7 +177,7 @@ mod tests {
         let data = super::super::runtime::tests::physical_parts().unwrap();
         let model = super::super::Model::parse(&data).unwrap();
         let g = model.prompt().weights().geometry();
-        let batches: std::vec::Vec<_> = Batches::plan(&g, 2949, 0, 0, u64::MAX, Some((65, 4)))
+        let batches: std::vec::Vec<_> = Batches::plan(&g, 2949, 0, 0, scratch_row(&g).unwrap() * 256)
             .unwrap()
             .collect();
         assert_eq!(batches.len(), 12);
@@ -205,7 +196,7 @@ mod tests {
         assert_eq!(cells, (0..2949).collect::<std::vec::Vec<_>>());
         // E-9 skips individual unreachable cells, unlike the fallback's
         // whole-group skip. A non-aligned first cell stays non-aligned.
-        let tail: std::vec::Vec<_> = Batches::plan(&g, 2949, 100, 2913, u64::MAX, None)
+        let tail: std::vec::Vec<_> = Batches::plan(&g, 2949, 100, 2913, u64::MAX)
             .unwrap()
             .collect();
         assert_eq!(
@@ -217,14 +208,14 @@ mod tests {
             }]
         );
         assert_eq!(
-            Batches::plan(&g, 2949, 100, 3050, 0, None).unwrap().count(),
+            Batches::plan(&g, 2949, 100, 3050, 0).unwrap().count(),
             0
         );
-        let short = Batches::plan(&g, 3, 0, 0, u64::MAX, None).unwrap();
+        let short = Batches::plan(&g, 3, 0, 0, u64::MAX).unwrap();
         assert_eq!(short.capacity(), 64);
         assert_eq!(short.collect::<std::vec::Vec<_>>(), [Batch { first: 0, rows: 3, position: 0 }]);
         assert!(matches!(
-            Batches::plan(&g, 2949, 0, 0, 0, None),
+            Batches::plan(&g, 2949, 0, 0, 0),
             Err(Error::Unsupported)
         ));
     }

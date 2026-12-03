@@ -178,7 +178,7 @@ impl<'a> FlashSlot<'a> {
         let draft = if prompt && self.model.composed_draft_declared()? {
             let window = self.model.live().window_cells(self.model.slot_data)?;
             let first_needed = if window > 0 { (retained.count as u64).saturating_sub(window.saturating_add(64)) } else { 0 };
-            unsafe { c.draft_round(self.model, work, first_needed, self.model.prompt().weights().draft_options().unwrap(), None) }?
+            unsafe { c.draft_round(self.model, work, first_needed, self.model.prompt().weights().draft_options().unwrap()) }?
         } else { None };
         let mut fronts = [const { None }; MAX_WINDOW];
         if let (Some(plan), Some(window)) = (plan.as_ref(), window) {

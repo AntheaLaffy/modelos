@@ -116,8 +116,8 @@ it at the existing Step boundary after prior readers drain; rounds borrow the
 list directly. Its charged capacity counts kernel entries and the three callable
 imports: entries sharing an ELF module still retain separate references. Internal
 frame views use their allocated geometry, and prompt recording resolves the
-shared mixed-buffer layout once for all layers. E-9's
-residual is buffer zero and needs only its declared byte count. Cache hits write
+shared mixed-buffer layout once for all layers. E-9 batch capacity follows the
+reusable scratch and remaining needed rows. Its residual is buffer zero and needs only its declared byte count. Cache hits write
 only E-9 row records, bounds and COPY inputs; batch operand views are built
 only when recording a new Program. Graph facts are shared across its batches.
 Runtime, state and live layouts share `state::allocation::Span` (`offset`/`bytes`)
