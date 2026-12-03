@@ -7,7 +7,7 @@ Commit publishes the owner's approved successful append without rechecking posit
 never generated output. The owner validates device-returned counts and tokens
 at readback; Commit directly publishes its constructed records. `Region`, `SchemaWorkspace` and
 `Bank` describe model-declared extents without interpreting them. The model
-owns schema decoding; the GPU CopyPlan accepts the resulting Regions and
+owns schema decoding; the prefix Store writes COPY operands from those Regions and
 the prefix snapshot retains the declared frame and its exact Object pin.
 
 `kv::KvPool` owns one ObjectMemory KV allocation. Its private Request spans
@@ -40,16 +40,14 @@ consumes that exact Object without allocating again; failed handoff or retiremen
 returns the same owner. NoSpace changes neither the old pool nor other Objects.
 The Image's normal MMU/zero-copy Steps still precede a usable reservation source.
 
-`transfer::CopyPlan` is the live-state/payload copy planner. Prefix Snapshot
-transfers and Image park/wake pass canonical Regions and actual fenced Mapping
-owners to it. It writes `CopyOperands` in schema order, shared with Program
-Moves and Flash reset/recovery lists. The GPU encoder attaches the owner's
-release word and value when encoding CAB5 packets; no separate DMA descriptor
-list is retained. Memory does not add a post/poll loop or a state publisher.
+Prefix Store writes live-state/payload `CopyOperands` directly into its charged
+frame in schema order, splitting at 1 GiB and including declared RESTORE mirrors.
+The GPU encoder attaches the owner's release word and value when encoding CAB5
+packets. Memory adds no post/poll loop or separate state publisher.
 
-Image Resources still owns its retained RAM and MMU lifecycle. Its local/KV/
-metadata geometry becomes opaque Regions, rather than a fourth raw-address copy
-encoder. Its original 2 MiB chunks and serial CAB5 batch remain unchanged;
+Image Resources owns its retained RAM and MMU lifecycle. Its local/KV/metadata
+ranges become `CopyOperands` in its existing charged buffer. Its original
+2 MiB chunks and serial CAB5 batch remain unchanged;
 prefix copies keep the original 1 GiB bound. Both post operand lists through
 Move/Mover on their original channels and retain the Step's actual SYS fence.
 CPU tests use real ObjectMemory/PageTables mapping pins with emulated MMU and

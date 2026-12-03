@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! Actual hybrid schema/reservations/MMU and common Snapshot/CopyPlan metadata.
+//! Actual hybrid schema/reservations/MMU and common Snapshot/Region metadata.
 //! Payload copies, physical aliases, visibility and completions are EMULATED.
 use modelos_core::memory::state::KvDemand;
-use modelos_core::memory::state::transfer::{CopyPlan, Direction, MappedRange};
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::program::CopyOperands,
     image::NativeHeader,
     memory::{
         self,
@@ -246,23 +245,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             Snapshot::prepare_save(&mut owner.memory, frame_map.object(), version, &header, frame, &mut prefix)
         }
         .unwrap();
-        let payload = MappedRange::new(&frame_map, frame.payload, l.space.payload_bytes);
-        let save_plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
-        let mut copies = (0..save_plan.copy_count())
-            .map(|_| CopyOperands {
-                source: 0,
-                destination: 0,
-                bytes: 0,
-            })
-            .collect::<Vec<_>>();
-        save_plan.descriptors(&mut copies);
-        assert_eq!(
-            (
-                save_plan.copy_count(),
-                copies.iter().map(|copy| u64::from(copy.bytes)).sum::<u64>()
-            ),
-            (copy_count as usize, payload_bytes)
-        );
+        assert_eq!((regions.len(), regions.iter().map(|r| r.bytes).sum::<u64>()), (copy_count as usize, payload_bytes));
         let pattern: Vec<u8> = (0..4096).map(|n| ((n * 13 + 7) % 251) as u8).collect();
         let mut source_bytes = BTreeMap::new();
         for r in &regions {
@@ -275,10 +258,9 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             source_bytes.insert(r.address, bytes);
         }
         let mut saved = vec![0; frame.bytes as usize];
-        for c in &copies {
-            let src = &source_bytes[&c.source];
-            let at = (c.destination - frame_map.virtual_address()) as usize;
-            saved[at..at + c.bytes as usize].copy_from_slice(&src[..c.bytes as usize]);
+        for r in &regions {
+            let at = (frame.payload + r.offset) as usize;
+            saved[at..at + r.bytes as usize].copy_from_slice(&source_bytes[&r.address]);
         }
         let RetiredTransfer::Copied(snapshot) = save
             .finish(&mut owner.memory, Completion {
@@ -298,25 +280,17 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             (snapshot, frame_map, saved)
         };
         prefix.copy_from_slice(&saved[..l.schema_bytes]);
-        let payload = MappedRange::new(&frame_map, frame.payload, l.space.payload_bytes);
         let transfer = unsafe {
             snapshot.prepare_restore(&mut owner.memory)
         }
         .ok()
         .unwrap();
-        let plan = CopyPlan::new(&target_regions, payload, Direction::Restore).unwrap();
-        let mut copies = (0..plan.copy_count())
-            .map(|_| CopyOperands {
-                source: 0,
-                destination: 0,
-                bytes: 0,
-            })
-            .collect::<Vec<_>>();
-        plan.descriptors(&mut copies);
         let mut restored = BTreeMap::new();
-        for c in &copies {
-            let at = (c.source - frame_map.virtual_address()) as usize;
-            restored.insert(c.destination, saved[at..at + c.bytes as usize].to_vec());
+        for r in &target_regions {
+            let at = (frame.payload + r.offset) as usize;
+            for address in [r.address, r.mirror].into_iter().filter(|&address| address != 0) {
+                restored.insert(address, saved[at..at + r.bytes as usize].to_vec());
+            }
         }
         let mut mismatches = 0usize;
         for (a, b) in regions.iter().zip(&target_regions) {
@@ -326,7 +300,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                 .filter(|(a, b)| a != b)
                 .count();
         }
-        println!("snapshot_payload_bytes={} CPU_EMULATED_byte_mismatches={mismatches}; actual original Snapshot/CopyPlan, no GPU transfer",l.space.payload_bytes);
+        println!("snapshot_payload_bytes={} CPU_EMULATED_byte_mismatches={mismatches}; actual original Snapshot/Region, no GPU transfer",l.space.payload_bytes);
         assert_eq!(target.version().position, 0);
         let (step, completion) = support::snapshot_copy_step(ticket);
         let RetiredTransfer::Copied(snapshot) = transfer
@@ -376,7 +350,7 @@ fn hybrid_snapshot_retains_its_version_through_disk_flush_and_fresh_ram_readback
 }
 
 #[test]
-#[ignore = "set MODELOS_HYBRID_PREVIEW to MTP; Snapshot/CopyPlan metadata with emulated data fences"]
+#[ignore = "set MODELOS_HYBRID_PREVIEW to MTP; Snapshot/Region metadata with emulated data fences"]
 fn mtp_checkpoint_saves_canonical_state_and_excludes_the_next_token_dependent_tail() {
     mtp_checkpoint_with_tiers(false)
 }
@@ -389,7 +363,7 @@ fn mtp_checkpoint_with_tiers(split_kv: bool) {
     mtp_checkpoint_case(split_kv, false)
 }
 #[test]
-#[ignore = "current Image; full-size growth codec/CopyPlan metadata, EMULATED data/fences"]
+#[ignore = "current Image; full-size growth codec/Region metadata, EMULATED data/fences"]
 fn full_size_growth_mtp_checkpoint_rebinds_a_mixed_tier_pool() {
     mtp_checkpoint_case(true, true)
 }
@@ -593,28 +567,11 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                 }));
             }
         }
-        let save = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
-        let load = CopyPlan::new(&target_regions, payload, Direction::Restore).unwrap();
-        let release_map = owner.map_in(Tier::Ram, 0x3400000000, 4096);
-        let release = MappedRange::new(&release_map, 0, 4);
-        let mirrors: u64 = target_regions.iter().filter(|r| r.mirror != 0).map(|r| r.bytes).sum();
-        for (plan, extra) in [(&save, 0), (&load, mirrors)] {
-            let mut copies: Vec<CopyOperands> = (0..plan.copy_count())
-                .map(|_| CopyOperands {
-                    source: 0,
-                    destination: 0,
-                    bytes: 0,
-                })
-                .collect();
-            assert_eq!(
-                plan.descriptors(&mut copies),
-                plan.copy_count()
-            );
-            assert_eq!(
-                copies.iter().map(|copy| u64::from(copy.bytes)).sum::<u64>(),
-                l.space.payload_bytes + extra
-            );
+        for r in regions.iter().chain(&target_regions) {
+            assert!(r.offset + r.bytes <= payload.bytes());
         }
+        assert_eq!(regions.iter().map(|r| r.bytes).sum::<u64>(), l.space.payload_bytes);
+        assert_eq!(target_regions.iter().map(|r| r.bytes).sum::<u64>(), l.space.payload_bytes);
         let mut unchanged = vec![
             Region {
                 address: 77,
@@ -626,9 +583,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         assert!(view.encode(&mut scratch, &mut unchanged).is_err());
         assert!(scratch.iter().all(|&b| b == 0xa5));
         assert!(unchanged.iter().all(|r| r.address == 77));
-        println!("MTP checkpoint prefix={tokens} regions={} payload={} same_codec_across_row/KV_growth=true omitted_last_MTP_KV=true; Snapshot/CopyPlan metadata, EMULATED data/no GPU",regions.len(),l.space.payload_bytes);
-        drop(load);
-        drop(save);
+        println!("MTP checkpoint prefix={tokens} regions={} payload={} same_codec_across_row/KV_growth=true omitted_last_MTP_KV=true; Snapshot/Region metadata, EMULATED data/no GPU",regions.len(),l.space.payload_bytes);
         drop(restore);
         drop(view);
         if let Some(tail) = tail {
@@ -647,7 +602,6 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
             .unwrap();
         source_pool.retire(&mut owner.memory).ok().unwrap();
         target_pool.retire(&mut owner.memory).ok().unwrap();
-        owner.retire(release_map);
         owner.retire(mirror);
     }
 }

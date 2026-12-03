@@ -33,17 +33,12 @@ Submission borrows the actual Mapping owners; its unsafe preparation contract
 also retains every initialized operand and coherent release CPU alias through
 fencing or actual reset recovery. Returning an occupied Channel is refused.
 
-`dma` is the one CAB5 encoder. Memory's `state::transfer::CopyPlan` consumes canonical
-Memory Regions and actual retained Mapping references, validates Object-offset
-aliases, chunks at the existing copy bound, and encodes one copy Program with
-one final release. Model/program bindings import these types directly from
-Memory. The plan neither
-submits nor polls. Readback and payload are
-ordinary dependencies of the same Engine Step. `frame_layout` sizes the same
-charged snapshot frame. Old C callback ports, ImageCopy/StateCopy phase loops
-and the checkpoint state-owner loop are removed; no alternate transport or
-codec replaces them. Memory publishes a snapshot only after its frozen Commit
-and exact completion checks; the Engine must suppress cancelled publication.
+`dma` is the one CAB5 encoder. Prefix Store writes canonical Memory Regions
+as `CopyOperands` into its existing charged frame in one pass. The encoder
+handles batch capacity and attaches one final release; the same Engine Step
+retains the payload and Mapping owners through that fence. `frame_layout`
+sizes the charged snapshot frame. Model bindings use Memory's Mapping types
+directly, with no alternate transport or codec.
 
 `device::mover` times each accepted COPY through its actual SYS completion.
 Only RAM-to-VRAM Moves contribute their operand bytes to the Channel's fastest

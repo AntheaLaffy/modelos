@@ -24,7 +24,7 @@ loop, kernel, allocator namespace, cache index or runtime test export.
 Qwen selects an immutable append prefix from known inputs and available host
 headroom. Memory retains the sole radix, counted reader leases and Snapshot pins.
 Frames use original RamBuffer Objects, Image Mapping/retirement capabilities
-and CopyPlan operands posted through Move/Mover on the original model channel. Only the exact drained Step may publish
+and COPY operands posted through Move/Mover on the original model channel. Only the exact drained Step may publish
 a radix entry or a private consumed Version. Cached frames survive park;
 old compiler Mapping references are removed before rebinding. Once an invalid
 entry, readers and mapping drain, backing retirement clears its key and workspaces.

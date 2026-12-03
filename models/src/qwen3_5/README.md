@@ -284,7 +284,7 @@ The default activation requests all KV tokens declared by the Image for B16;
 it uses the same one Memory owner and fixed GDN prefix.
 
 `qwen::checkpoint::Checkpoint::hybrid` binds the exact current GDN row and contiguous
-Memory-reserved FP8 KV prefix to the common Snapshot/CopyPlan interface. It reuses
+Memory-reserved FP8 KV prefix to the common Snapshot/COPY interface. It reuses
 the runtime's retained state mapping, rebound at activation and growth. Its
 opaque schema contains model geometry and layer kinds, without physical
 addresses, GDN row numbers or pool capacity. A fresh target can use its own

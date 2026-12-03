@@ -61,12 +61,11 @@ state_copy records require actual Step completion; their wall includes owner
 polling/backpressure, not only device time. Host fixtures emulate copies/fences;
 physical wake still needs its own served output and stage receipt.
 
-State copy planning now uses Memory's canonical `state::transfer::CopyPlan`,
-shared with prefix snapshots. Resources supplies its original local/KV/metadata
-regions and fenced mappings; its former raw-address descriptor encoder is gone.
-Its retained RAM, map retirement, original 2 MiB serial CAB5 copies and exact
-Step publication stay owned here. The import-only GPU checkpoint facade keeps
-existing model bindings on the same Mapping types; it is no second state mover.
+Resources writes retained local/KV/metadata `CopyOperands` directly into its
+charged storage, using the original 2 MiB serial CAB5 copies. Prefix Store
+writes its own schema Regions directly into its charged snapshot frame.
+Both use Move/Mover and the same CAB5 encoder; retained RAM, map retirement
+and exact Step publication remain with their existing owners.
 
 Preparation Mapping records occupy the same fixed metadata allocation array as
 the other Resources records. Moving Resources into Retained keeps those records

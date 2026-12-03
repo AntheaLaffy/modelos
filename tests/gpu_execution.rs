@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Real Step/Channel/ObjectMemory/PTE adapters, CPU-emulated GPU releases only.
 use modelos_core::memory::MemoryRegion;
-use modelos_core::memory::state::transfer::{CopyPlan, Direction, MappedRange};
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     engine::{Device, Node, Op, Status, Step, Ticket},
     gpu::{
@@ -275,26 +275,10 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     let signal = owner.map_at(0x40000, 4096);
     let push = owner.map_at(0x50000, 4096);
     let regions = [region(0x10000, 4096, 0x20000)];
-    let plan = CopyPlan::new(
-        &regions,
-        MappedRange::new(&snapshot, 0, 4096),
-        Direction::Restore,
-    )
-    .unwrap();
-    assert_eq!(
-        (
-            plan.copy_count(),
-            modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()
-        ),
-        (2, 28)
-    );
-    let mut copies: [CopyOperands; 2] = std::array::from_fn(|_| CopyOperands {
-        source: 0,
-        destination: 0,
-        bytes: 0,
+    let copies = [regions[0].address, regions[0].mirror].map(|destination| CopyOperands {
+        source: snapshot.virtual_address(), destination, bytes: regions[0].bytes as u32,
     });
     let mut commands = [0; 28];
-    plan.descriptors(&mut copies);
     let movement = memory::Move::EMPTY.listed(copies.as_ptr() as u64, copies.len() as u32);
     assert_eq!(
         (
@@ -336,7 +320,6 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Cancelled);
     assert!(device.into_device().ok().unwrap().into_channel().is_ok());
-    drop(plan);
     owner.retire(main);
     owner.retire(mirror);
     owner.retire(snapshot);
@@ -349,30 +332,21 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets() {
     let bytes = (4u64 << 30) + 4096;
     let main = owner.map_at(0x200000, bytes);
     let snapshot = owner.map_at(0x1000000000, bytes);
-    let regions = [region(main.virtual_address(), bytes, 0)];
-    let plan = CopyPlan::new(
-        &regions,
-        MappedRange::new(&snapshot, 0, bytes),
-        Direction::Save,
-    )
-    .unwrap();
-    assert_eq!((plan.copy_count(), modelos_core::gpu::dma::batch_words(plan.copy_count()).unwrap()), (5, 61));
-    let mut copies: Vec<_> = (0..5)
-        .map(|_| CopyOperands {
-            source: 0,
-            destination: 0,
-            bytes: 0,
-        })
-        .collect();
-    plan.descriptors(&mut copies);
-    assert_eq!(copies.iter().map(|copy| u64::from(copy.bytes)).sum::<u64>(), bytes);
-    assert_eq!(copies[4].source, main.virtual_address() + (4u64 << 30));
-    assert_eq!(
-        copies[4].destination,
-        snapshot.virtual_address() + (4u64 << 30)
-    );
-    assert_eq!(copies[4].bytes, 4096);
-    assert_eq!(copies.iter().map(|c| c.bytes as u64).sum::<u64>(), bytes);
+    let copies: [_; 5] = core::array::from_fn(|i| CopyOperands {
+        source: main.virtual_address() + ((i as u64) << 30),
+        destination: snapshot.virtual_address() + ((i as u64) << 30),
+        bytes: if i == 4 { 4096 } else { 1 << 30 },
+    });
+    let mut commands = [0; 61];
+    assert_eq!(modelos_core::gpu::dma::encode_batch(copies.iter().map(|c|
+        modelos_core::gpu::dma::DmaCopy { source: c.source, destination: c.destination,
+            bytes: c.bytes, release: 0x60000, value: 1 }), false, &mut commands).unwrap(), 61);
+    for (copy, packet) in copies.iter().zip(commands.chunks(11)) {
+        assert_eq!((u64::from(packet[3]) << 32) | u64::from(packet[4]), copy.source);
+        assert_eq!((u64::from(packet[5]) << 32) | u64::from(packet[6]), copy.destination);
+        assert_eq!(packet[8], copy.bytes);
+    }
+    assert_eq!(copies.iter().map(|c| u64::from(c.bytes)).sum::<u64>(), bytes);
     // Only Object/PTE metadata and command buffers exist in this CPU test.
     // It does not allocate/copy a host payload or qualify a physical >4GiB DMA.
 }

@@ -5,7 +5,6 @@ use modelos_core::gpu::page_tables::Mapping;
 use crate::flash;
 use crate::flash::state;
 use modelos_core::image::{BankBinding, Part};
-use modelos_core::memory::state::transfer::{CopyPlan, Direction};
 use modelos_core::memory::{Kind, Range, Tier};
 use std::{
     alloc::{alloc, dealloc},
@@ -216,19 +215,8 @@ with patch.object(flash_image,'directory',configured):
                 + u64::from(bank) * payload.next_multiple_of(4096),payload.next_multiple_of(4096))).collect();
         let mut regions=vec![Region::default();count as usize];
         for (bank,snapshot) in banks.iter().zip(&snapshots) {
-            for direction in [Direction::Save,Direction::Restore] {
-                let used=model.bank_regions(3,bank,&mut regions).unwrap();
-                let count: usize=used.iter().filter(|r| r.bytes != 0)
-                    .map(|r| 1 + usize::from(direction==Direction::Restore && r.mirror!=0)).sum();
-                let plan=CopyPlan::new(used,full(snapshot),direction).unwrap();
-                assert_eq!(plan.copy_count(),count);
-                let mut copies:Vec<_>=(0..plan.copy_count()).map(|_|gpu::program::CopyOperands {source:0,destination:0,bytes:0,}).collect();
-                plan.descriptors(&mut copies);
-                for descriptor in copies {
-                    let address=if direction==Direction::Save {descriptor.destination}else{descriptor.source};
-                    assert!(snapshot.virtual_address()<=address && address+u64::from(descriptor.bytes)<=snapshot.virtual_address()+payload);
-                }
-            }
+            let used=model.bank_regions(3,bank,&mut regions).unwrap();
+            assert!(used.iter().all(|r| r.offset+r.bytes<=payload && r.offset+r.bytes<=snapshot.bytes()));
         }
         for snapshot in snapshots { owner.retire(snapshot); }
         let first=unsafe { native.version_record(0).read() };

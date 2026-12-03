@@ -6,7 +6,8 @@ use super::*;
 use crate::{
     engine::{Node, Step},
     gpu::{page_tables::Quiescent, simulated::World},
-    memory::{Kind, Location, Range, Tier},
+    memory::{state::Region, Kind, Location, Range, Tier},
+    gpu::program::CopyOperands,
     resources::{Completion, Device, Op, Posted, Status, Ticket},
 };
 use std::{cell::Cell, vec, vec::Vec};
@@ -17,7 +18,7 @@ struct CopyFence<'a> {
     ticket: Option<Ticket>,
 }
 #[test]
-fn command_only_frame_plans_real_mappings_into_an_existing_destination() {
+fn command_only_frame_charges_operands_and_commands_without_another_payload() {
     let mut world = World::new();
     let sizes = [4096, 8192, 4096];
     let live: Vec<_> = sizes
@@ -52,38 +53,8 @@ fn command_only_frame_plans_real_mappings_into_an_existing_destination() {
         layout.bytes < destination.bytes(),
         "no redundant payload is charged in the command frame"
     );
-    for direction in [Direction::Save, Direction::Restore] {
-        let plan = CopyPlan::new(
-            &regions,
-            MappedRange::new(&destination, 0, 16384),
-            direction,
-        )
-        .unwrap();
-        let mut copies = (0..layout.copy_capacity)
-            .map(|_| CopyOperands {
-                source: 0,
-                destination: 0,
-                bytes: 0,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(plan.descriptors(&mut copies), plan.copy_count());
-        if direction == Direction::Save {
-            assert_eq!(plan.copy_count(), 3);
-            for (copy, region) in copies.iter().zip(&regions) {
-                assert_eq!(copy.source, region.address);
-                assert_eq!(
-                    copy.destination,
-                    destination.virtual_address() + region.offset
-                );
-                assert_eq!(u64::from(copy.bytes), region.bytes);
-            }
-        } else {
-            assert_eq!(plan.copy_count(), 4, "restore includes the declared mirror");
-            assert_eq!(copies[0].source, destination.virtual_address());
-            assert_eq!(copies[0].destination, live[0].virtual_address());
-            assert_eq!(copies[1].destination, mirror.virtual_address());
-        }
-    }
+    assert_eq!(layout.copy_capacity, 6);
+    assert_eq!(layout.command_capacity as usize, dma::batch_words(6).unwrap());
 }
 impl Device for CopyFence<'_> {
     fn post(&mut self, ticket: Ticket, _: &Op<'_>, batch: &[crate::Work]) -> crate::Result<Posted> {
@@ -126,7 +97,7 @@ impl Device for CopyFence<'_> {
     }
 }
 #[test]
-fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fence() {
+fn state_save_and_restore_operands_require_the_original_step_fence() {
     let mut world = World::new();
     let sizes = [4096, 8192, 4096];
     let live: Vec<_> = sizes
@@ -157,25 +128,13 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
         (snapshot.virtual_address(), vec![0; 16384]),
     ];
     let expected: Vec<_> = memory[..3].iter().map(|(_, data)| data.clone()).collect();
-    for (direction, id) in [(Direction::Save, 19), (Direction::Restore, 31)] {
-        let plan = CopyPlan::new(
-            &regions,
-            MappedRange::new(&snapshot, 0, 16384),
-            direction,
-        )
-        .unwrap();
-        let mut copies = (0..plan.copy_count())
-            .map(|_| CopyOperands {
-                source: 0,
-                destination: 0,
-                bytes: 0,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            plan.descriptors(&mut copies),
-            3
-        );
-        let mut commands = vec![0; crate::gpu::dma::batch_words(plan.copy_count()).unwrap()];
+    for (restore, id) in [(false, 19), (true, 31)] {
+        let copies: Vec<_> = regions.iter().map(|r| {
+            let frame = snapshot.virtual_address() + r.offset;
+            let (source, destination) = if restore { (frame, r.address) } else { (r.address, frame) };
+            CopyOperands { source, destination, bytes: r.bytes as u32 }
+        }).collect();
+        let mut commands = vec![0; dma::batch_words(copies.len()).unwrap()];
         assert_eq!(dma::encode_batch(copies.iter().map(|copy| copy.with_release(signal.virtual_address(), 1)), false, &mut commands).unwrap(), 39);
         let ready = Cell::new(false);
         let mut device = CopyFence {
@@ -204,7 +163,7 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
         step.complete(0, device.poll().unwrap().unwrap()).unwrap();
         assert_eq!(step.status(), Status::Complete);
         drop(device);
-        if direction == Direction::Save {
+        if !restore {
             for (_, data) in &mut memory[..3] {
                 data.fill(0);
             }
@@ -249,16 +208,10 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
         },
     ];
     let payload = MappedRange::new(&snapshot, 0, bytes + (2 << 20));
-    let plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
-    assert_eq!(plan.copy_count(), 3);
-    let mut copies = (0..3)
-        .map(|_| CopyOperands {
-            source: 99,
-            destination: 99,
-            bytes: 99,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(plan.descriptors(&mut copies), 3);
+    let copies: Vec<_> = regions.iter().flat_map(|r|
+        CopyOperands::chunks(r.address, payload.address() + r.offset, r.bytes, COPY_CHUNK_BYTES)
+    ).collect();
+    assert_eq!(copies.len(), 3);
     assert_eq!(
         copies.iter().map(|c| u64::from(c.bytes)).sum::<u64>(),
         bytes + (2 << 20)
@@ -375,14 +328,8 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
         ..Default::default()
     }];
     let frame = MappedRange::new(&snapshot, 0, 2 << 20);
-    let plan = CopyPlan::new(&regions, frame, Direction::Save).unwrap();
-    let release_map = world.map(11, 4096, Tier::Ram);
-    let mut descriptors = [CopyOperands {
-        source: 0,
-        destination: 0,
-        bytes: 0,
-    }];
-    assert_eq!(plan.descriptors(&mut descriptors), 1);
+    let descriptors: Vec<_> = CopyOperands::chunks(regions[0].address, frame.address(), regions[0].bytes, COPY_CHUNK_BYTES).collect();
+    assert_eq!(descriptors.len(), 1);
     assert_eq!(descriptors[0].source, regions[0].address);
     assert_eq!(descriptors[0].destination, frame.address());
     assert_eq!(u64::from(descriptors[0].bytes), regions[0].bytes);

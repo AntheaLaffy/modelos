@@ -33,8 +33,8 @@ classes; it keeps no second integer-status alias for the same metadata errors.
 
 `qwen::checkpoint::Checkpoint::dense` projects original BF16 K/V banks from the exact
 Memory reservation, Mapping, layer arguments and committed Version. Its
-address-independent schema is model-owned; the original GPU CopyPlan and
-Memory Snapshot own transport and publication. `qwen_snapshot` checks the
+address-independent schema is model-owned; COPY operands and
+Memory Snapshot retain the original transport and publication owners. `qwen_snapshot` checks the
 byte/provenance contract with emulated copy/MMU completion.
 
 Hybrid MTP uses the common OS original greedy-chain acceptance recorder.

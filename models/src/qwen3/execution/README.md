@@ -8,8 +8,9 @@ initialized at construction. OS admission borrows that frame through
 Channel and restores it on refusal.
 
 `Source` carries either dense `NativeRounds` or hybrid `Rounds`, including
-its model reference; the compiler holds one backend choice. It builds the
-forward from original operator factories. Dense launches take shared storage
+its model reference; the compiler holds one backend choice. Dense activation
+binds the fixed ForwardConfig, weight addresses and metadata Program once. Each
+round fills its row counts, output and causal metadata from the same ownership. Dense launches take shared storage
 from the Image recipe; publication resolves model-shaped compiler resources
 before recording.
 Its last drained decode encoding stays beside the same storage; exact config

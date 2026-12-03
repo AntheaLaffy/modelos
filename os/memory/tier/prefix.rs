@@ -4,6 +4,7 @@
 //! has no independent owner loop, tokenizer, kernel or allocation namespace.
 use crate::{
     gpu::{
+        dma::COPY_CHUNK_BYTES,
         program::CopyOperands,
         device::mover::Mover,
         page_tables::Mapping,
@@ -17,7 +18,7 @@ use crate::{
                 snapshot::{Snapshot, Transfer},
                 PrefixPublish, PrefixReceipt, PrefixRestore,
             },
-            transfer::{CopyPlan, Direction, MappedRange},
+            transfer::MappedRange,
         },
         ObjectId, Tier, TIERS,
     },
@@ -809,20 +810,27 @@ impl Store {
                 let cmd_map = map.ok_or(Error::State)?;
                 let (cmd_cpu, copies_at) = (cpu, f.frame.copies);
                 let payload = MappedRange::new(cmd_map, f.frame.payload, f.layout.space.payload_bytes);
-                let plan = CopyPlan::new(
-                    &f.regions,
-                    payload,
-                    if op.kind == Kind::Save {
-                        Direction::Save
-                    } else {
-                        Direction::Restore
-                    },
-                )?;
                 let copies = slice::from_raw_parts_mut(
                     cmd_cpu.add(copies_at as usize).cast::<CopyOperands>(),
                     f.frame.copy_capacity as usize,
                 );
-                let count = plan.descriptors(copies);
+                let mut count = 0;
+                for r in &f.regions {
+                    let frame = payload.address() + r.offset;
+                    let (source, destination) = if op.kind == Kind::Save {
+                        (r.address, frame)
+                    } else { (frame, r.address) };
+                    for copy in CopyOperands::chunks(source, destination, r.bytes, COPY_CHUNK_BYTES) {
+                        copies[count] = copy;
+                        count += 1;
+                        if op.kind == Kind::Restore && r.mirror != 0 {
+                            copies[count] = CopyOperands {
+                                destination: r.mirror + (copy.destination - r.address), ..copy
+                            };
+                            count += 1;
+                        }
+                    }
+                }
                 f.copy = memory::Move::EMPTY.listed(copies.as_ptr() as u64, count as u32);
                 f.refs.clear();
                 f.refs.extend_from_slice(live);

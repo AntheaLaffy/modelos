@@ -2,7 +2,8 @@
 
 `model::Forward` composes the current round from the selected Image's model
 geometry, original entry table and live operands. `workspace::WorkspaceLayout`
-sizes the owner's scratch; `metadata` serializes its current reserved KV rows.
+sizes scratch and binds fixed forward arguments once at activation. Each round
+updates rows, output selection and causal metadata; `metadata` serializes its reserved KV rows.
 Its layout, capacity and write operations return the constructed values directly.
 `Forward` exposes the external configuration through `config` and borrows
 layer records separately.

@@ -78,6 +78,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let (handoff,_,_,_) = unsafe { charged::handoff(layout,&map,&mut cpu) };
     let sources = handoff.template.clone();
     let preparation = Preparation::new(weights.object(), handoff).unwrap();
+    let config = workspace_layout.bind(&model,workspace.virtual_address(),64,11,1).unwrap();
     let mut programs = Vec::new();
     let retained = [([2,4,2],0),([4,8,4],1),([3,3,2],0),([8,6,2],0),([2,4,2],1)]
         .into_iter();
@@ -89,7 +90,10 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         let areas=slot.storage();
         let work:Vec<_> = counts.iter().enumerate().map(|(i,&count)| Work { handle:Handle { slot:i as u32 },request:i as u32+1,position:0,count,token:7 }).collect();
         let mut last=[0;3];
-        let mut forward=workspace_layout.forward(&model,&layers,&work,workspace.virtual_address(),areas.readback.address(),0,0,64,11,1,&mut last).unwrap();
+        let mut forward=model::Forward { layers:&layers, config };
+        let f=&mut forward.config;
+        for (i,w) in work.iter().enumerate() { f.rows+=w.count; last[i]=f.rows-1; }
+        (f.outputs,f.max_extend,f.tokens)=(work.len() as u32,*counts.iter().max().unwrap(),areas.readback.address());
         for address in [&mut forward.config.ids,&mut forward.config.positions,&mut forward.config.slots,&mut forward.config.lengths,
             &mut forward.config.indptr,&mut forward.config.indices,&mut forward.config.qo,&mut forward.config.counter_zero] { *address=metadata.virtual_address(); }
         let upload=CopyOperands { source:areas.rows.address(),destination:whole(&metadata).address(),bytes:512 };

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Actual Objects/MMU/Bank/CopyPlan ownership; no emulated tensor arithmetic.
+//! Actual Objects/MMU/Bank/Region ownership; no emulated tensor arithmetic.
 extern crate std;
 use super::*;
 use core::mem::size_of;
@@ -7,7 +7,6 @@ use modelos_core::{
     gpu::page_tables::Mapping,
     image::{BankBinding, Directory, Graphs, Part, ProgramContext},
     memory::{
-        state::transfer::{CopyPlan, Direction},
         Kind, Range, Tier,
     },
     model::{Factory as _, Model as _},
@@ -185,8 +184,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                     .model
                     .bank_regions(13, &bank, &mut regions)
                     .unwrap();
-                let plan = modelos_core::memory::state::transfer::CopyPlan::new(used, full(&snapshot), Direction::Save).unwrap();
-                assert_eq!(plan.copy_count(), used.iter().filter(|r| r.bytes != 0).count());
+                assert!(used.iter().all(|r| r.offset + r.bytes <= snapshot.bytes()));
             }
             assert!(crossed > 0);
             unsafe { context.retire() };
@@ -345,9 +343,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         &mut regions)
                     .unwrap();
                     bank.project(&mut regions).unwrap();
-                    let plan =
-                        CopyPlan::new(&regions, full(&snapshot), Direction::Save).unwrap();
-                    assert_eq!(plan.copy_count(), regions.iter().filter(|r| r.bytes != 0).count());
+                    assert!(regions.iter().all(|r| r.offset + r.bytes <= snapshot.bytes()));
                     assert!(regions.iter().filter(|region| region.role != 10).all(|region| region.address
                         >= kv.virtual_address() + u64::from(selected) * layout.bank_bytes as u64));
                 }
@@ -392,27 +388,13 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         .model
                         .bank_regions(13, &bank, &mut regions)
                     .unwrap();
-                let plan = modelos_core::memory::state::transfer::CopyPlan::new(used, full(&snapshot), Direction::Save).unwrap();
-                    assert_eq!(plan.copy_count(), used.iter().filter(|r| r.bytes != 0).count());
-                    let mut descriptors: std::vec::Vec<_> = (0..plan.copy_count())
-                        .map(|_| modelos_core::gpu::program::CopyOperands {
-                            source: 0,
-                            destination: 0,
-                            bytes: 0,
-                        })
-                        .collect();
-                    let signal = owner.map_in(Tier::Ram, 0xe500000000, 4096);
-                    let release = MappedRange::new(&signal, 0, 4);
-                    plan.descriptors(&mut descriptors);
-                    assert!(descriptors
-                        .iter()
-                        .all(|copy| copy.source >= kv.virtual_address()
-                            || (copy.source >= destination.virtual_address()
-                                && copy.source < destination.virtual_address() + destination.bytes())));
+                    assert!(used.iter().all(|r| r.offset + r.bytes <= snapshot.bytes()));
+                    assert!(used.iter().all(|r| r.address >= kv.virtual_address()
+                        || (r.address >= destination.virtual_address()
+                            && r.address < destination.virtual_address() + destination.bytes())));
                     unsafe { context.retire() };
                     assert!(context.model.native_state().is_none());
                     drop(context);
-                    owner.retire(signal);
                 }
                 owner.retire(snapshot);
                 owner.retire(kv);

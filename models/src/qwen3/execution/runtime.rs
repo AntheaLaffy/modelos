@@ -212,7 +212,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             Source::Qwen(rounds) => rounds,
         };
         let (mut forward, last_rows, sampled) =
-            unsafe { rounds.prepare(&self.compiler, phase, batch, slot.storage().readback) }.map_err(stage(1))?;
+            unsafe { rounds.prepare(&self.compiler, phase, batch, slot.storage().readback) };
         let assignments = unsafe {
             self.compiler
                 .inputs

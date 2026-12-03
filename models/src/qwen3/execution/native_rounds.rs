@@ -4,7 +4,7 @@
 use crate::qwen;
 use super::*;
 use qwen3::native::{
-    model::{Forward, Layer},
+    model::{Forward, ForwardConfig, Layer},
     workspace::{self, WorkspaceLayout},
 };
 
@@ -13,14 +13,10 @@ use qwen3::native::{
 #[derive(Clone, Copy)]
 pub struct NativeRounds<'a> {
     pub(crate) model: &'a qwen::binding::Model<'a>,
-    pub(super) workspace: MappedRange<'a>,
-    layout: WorkspaceLayout,
+    config: ForwardConfig,
     layers: &'a [Layer],
     pub(super) inputs: &'a NativeInputs<'a>,
     last: *mut u32,
-    kv_slots: u32,
-    compute_units: u32,
-    norm_abi: u32,
 }
 impl<'a> NativeRounds<'a> {
     /// Bind actual model scratch and immovable private CPU argument records.
@@ -46,14 +42,12 @@ impl<'a> NativeRounds<'a> {
 
         Ok(Self {
             model,
-            workspace,
-            layout,
+            config: layout.bind(model, workspace.address(), kv_slots, compute_units,
+                workspace::norm_abi(registry).map_err(|_| Error::Invalid)?)
+                .map_err(|_| Error::Invalid)?,
             layers,
             inputs,
             last: last.as_mut_ptr(),
-            kv_slots,
-            compute_units,
-            norm_abi: workspace::norm_abi(registry).map_err(|_| Error::Invalid)?,
         })
     }
     pub(super) fn checkpoint<'r>(
@@ -81,11 +75,15 @@ impl<'a> NativeRounds<'a> {
         phase: Phase,
         work: &'a [Work],
         output: MappedRange<'a>,
-    ) -> Result<(Forward<'a>, &'a [u32], bool)> {
+    ) -> (Forward<'a>, &'a [u32], bool) {
         let mut leading = 0;
         let mut extend = false;
         let mut sample = false;
-        for w in work {
+        let last = core::slice::from_raw_parts_mut(self.last, work.len());
+        let mut config = self.config;
+        for (i, w) in work.iter().enumerate() {
+            config.rows += w.count;
+            last[i] = config.rows - 1;
             let prompt = c.inputs.prompt(*w).len();
             let decode = w.position as usize >= prompt;
             if decode {
@@ -96,27 +94,17 @@ impl<'a> NativeRounds<'a> {
             sample |= (w.position + w.count) as usize >= prompt;
         }
 
-        let last = core::slice::from_raw_parts_mut(self.last, work.len());
-        let forward = self
-            .layout
-            .forward(
-                self.model,
-                self.layers,
-                work,
-                self.workspace.address(),
-                output.address(),
-                u32::from(phase == Phase::Decode),
-                if extend { leading } else { 0 },
-                self.kv_slots,
-                self.compute_units,
-                self.norm_abi,
-                last,
-            )
-            .map_err(|_| Error::Invalid)?;
-        Ok((
-            forward,
-            core::slice::from_raw_parts(self.last, work.len()),
-            sample,
-        ))
+        config.outputs = work.len() as u32;
+        config.phase = u32::from(phase == Phase::Decode);
+        config.decode_rows = if extend { leading } else { 0 };
+        config.max_extend = if config.phase == 0 {
+            work[config.decode_rows as usize..].iter().map(|w| w.count).max().unwrap()
+        } else { 1 };
+        config.tokens = output.address();
+        // Decode and single-request tails use the retained hidden row directly.
+        if config.phase == 1 || work.len() == 1 {
+            config.selected = config.hidden + u64::from(last[0]) * u64::from(config.hidden_size) * 2;
+        }
+        (Forward { layers: self.layers, config }, last, sample)
     }
 }

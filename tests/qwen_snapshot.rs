@@ -2,9 +2,8 @@
 //! Real Memory reservations/Mapping owners and native copy command planning.
 //! Payload bytes, completion and MMU are CPU-emulated: no guest or GPU math.
 use modelos_core::memory::state::KvDemand;
-use modelos_core::memory::state::transfer::{CopyPlan, Direction, MappedRange};
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::program::CopyOperands,
     memory::{
         self,
         state::prefix::snapshot::{RetiredTransfer, Snapshot},
@@ -47,7 +46,7 @@ fn header(view: &Checkpoint<'_, '_>) -> (CheckpointLayout, [u8; 32], [Region; 4]
     (layout, schema, regions)
 }
 #[test]
-fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan() {
+fn committed_private_kv_round_trips_through_the_existing_snapshot_regions() {
     let mut owner = support::Owner::new();
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
@@ -91,32 +90,15 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         Snapshot::prepare_save(&mut owner.memory, frame_map.object(), version, &schema, frame, &mut prefix)
     }
     .unwrap();
-    let payload = MappedRange::new(&frame_map, frame.payload, layout.space.payload_bytes);
-    let plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
-    let mut copies = (0..plan.copy_count())
-        .map(|_| CopyOperands {
-            source: 0,
-            destination: 0,
-            bytes: 0,
-        })
-        .collect::<Vec<_>>();
-    plan.descriptors(&mut copies);
-    assert_eq!(
-        (
-            copies.iter().map(|copy| u64::from(copy.bytes)).sum::<u64>(),
-            plan.copy_count()
-        ),
-        (2048, 4)
-    );
+    assert_eq!((regions.iter().map(|r| r.bytes).sum::<u64>(), regions.len()), (2048, 4));
     let source_bytes: Vec<u8> = (0..mapped.bytes())
         .map(|i| (i.wrapping_mul(13) % 251) as u8)
         .collect();
     let mut frame_bytes = vec![0; frame.bytes as usize];
-    for c in copies {
-        let at = (c.source - range.address()) as usize;
-        let dest = (c.destination - frame_map.virtual_address()) as usize;
-        frame_bytes[dest..dest + c.bytes as usize]
-            .copy_from_slice(&source_bytes[at..at + c.bytes as usize]);
+    for r in &regions {
+        let at = (r.address - range.address()) as usize;
+        let dest = (frame.payload + r.offset) as usize;
+        frame_bytes[dest..dest + r.bytes as usize].copy_from_slice(&source_bytes[at..at + r.bytes as usize]);
     }
     assert_eq!(
         owner.memory.free(frame_map.object()),
@@ -153,21 +135,11 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     }
     .ok()
     .unwrap();
-    let plan = CopyPlan::new(&target_regions, payload, Direction::Restore).unwrap();
-    let mut copies = (0..plan.copy_count())
-        .map(|_| CopyOperands {
-            source: 0,
-            destination: 0,
-            bytes: 0,
-        })
-        .collect::<Vec<_>>();
-    plan.descriptors(&mut copies);
     let mut restored = vec![0u8; mapped.bytes() as usize];
-    for c in copies {
-        let at = (c.source - frame_map.virtual_address()) as usize;
-        let dest = (c.destination - range.address()) as usize;
-        restored[dest..dest + c.bytes as usize]
-            .copy_from_slice(&frame_bytes[at..at + c.bytes as usize]);
+    for r in &target_regions {
+        let at = (frame.payload + r.offset) as usize;
+        let dest = (r.address - range.address()) as usize;
+        restored[dest..dest + r.bytes as usize].copy_from_slice(&frame_bytes[at..at + r.bytes as usize]);
     }
     for (s, t) in regions.iter().zip(target_regions) {
         assert_eq!(

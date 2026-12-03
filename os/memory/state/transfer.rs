@@ -9,7 +9,6 @@ use crate::gpu::{
     page_tables::Mapping,
     Error, Result,
 };
-use crate::memory::state::Region;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -91,67 +90,6 @@ impl<'a> MappedRange<'a> {
 }
 fn contains(m: &Mapping, address: u64) -> bool {
     address >= m.virtual_address() && address - m.virtual_address() < m.bytes()
-}
-
-/// The canonical schema/page-map decoder supplies Regions. Before constructing
-/// this plan, the owner has fenced actual map readback, decoded it with the model's
-/// state codec, and projected the selected bank. Two dependent passes can extend
-/// the same open Step after readback completes; no second checkpoint loop.
-///
-/// Keep this plan and all mappings until the Engine's copy Op has fenced.
-pub struct CopyPlan<'a> {
-    regions: &'a [Region],
-    snapshot: MappedRange<'a>,
-    direction: Direction,
-    copies: usize,
-}
-impl<'a> CopyPlan<'a> {
-    /// The owner supplies regions projected from its live state schema and
-    /// keeps their operands and the snapshot through the transfer fence.
-    pub fn new(
-        regions: &'a [Region],
-        snapshot: MappedRange<'a>,
-        direction: Direction,
-    ) -> Result<Self> {
-        let mut copies = 0usize;
-        for r in regions {
-            let mult = 1 + u64::from(direction == Direction::Restore && r.mirror != 0);
-            let parts = r.bytes.div_ceil(COPY_CHUNK_BYTES);
-            copies += (parts * mult) as usize;
-        }
-        dma::batch_words(copies)?;
-        Ok(Self {
-            regions,
-            snapshot,
-            direction,
-            copies,
-        })
-    }
-    pub fn copy_count(&self) -> usize {
-        self.copies
-    }
-    /// Emit the descriptors in schema order into the owner's charged storage.
-    pub fn descriptors(&self, copies: &mut [CopyOperands]) -> usize {
-        let copies = &mut copies[..self.copies];
-        let mut next = 0;
-        for r in self.regions {
-            let mirror = self.direction == Direction::Restore && r.mirror != 0;
-            let frame = self.snapshot.address() + r.offset;
-            let (source, destination) = match self.direction {
-                Direction::Save => (r.address, frame),
-                Direction::Restore => (frame, r.address),
-            };
-            for copy in CopyOperands::chunks(source, destination, r.bytes, COPY_CHUNK_BYTES) {
-                copies[next] = copy;
-                next += 1;
-                if mirror {
-                    copies[next] = CopyOperands { destination: r.mirror + (copy.destination - r.address), ..copy };
-                    next += 1;
-                }
-            }
-        }
-        next
-    }
 }
 
 /// Command storage for the existing checked transfer encoder. The destination
