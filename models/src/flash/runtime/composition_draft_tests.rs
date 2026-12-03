@@ -386,7 +386,7 @@ fn bound_e9_matches_fresh(
             assert_eq!(direct.0, recording);
             let bound = unsafe { bind(&installed, slots.reserve().unwrap(),
                 storage(areas, &mut descriptors, &mut push, &signal, windows, local), (copies, &|port| [][port]), &[]) }.unwrap();
-            assert!(unsafe { bound.submission(mappings) }.requires_compute());
+            unsafe { bound.submission(mappings) };
             drop(bound);
             assert_eq!(&descriptors[..recording.bytes], &direct.1.descriptor_bytes[..recording.bytes]);
             assert_eq!(&push[..recording.words], &direct.1.push_words[..recording.words]);

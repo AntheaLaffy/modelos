@@ -391,7 +391,6 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             next.storage.descriptor_bytes[0x3f0] = 0x73;
             prepared_successor = Some(next);
             assert_eq!(gpu.in_flight(), 1);
-            assert!(gpu.prepared().unwrap().requires_compute());
             assert!(unsafe { flight.retirement() }.is_none());
         }
         unsafe { signal.get().write_volatile(91) };

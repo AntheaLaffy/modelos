@@ -43,7 +43,7 @@ fn forward_backward_optimizer_use_original_channel_and_keep_gradients_until_last
     let registers = Registers::new();
     let mut device = GpuDevice::new(unsafe { registers.channel() });
     let mut job = Job::bind(parameters);
-    let programs = || core::array::from_fn(|i| unsafe { Submission::new(true,
+    let programs = || core::array::from_fn(|i| unsafe { Submission::new(
         MemoryRegion::mapped(&maps[4], i as u64 * 16, 16), &signal, 9, &mappings) });
     job.begin(&mut owner.memory, 10, programs()).unwrap();
     for phase in 0..3 {
@@ -51,7 +51,6 @@ fn forward_backward_optimizer_use_original_channel_and_keep_gradients_until_last
         assert_eq!(unsafe { *signal.get() }, !9, "the original Channel resets a reused release");
         assert_eq!(device.in_flight(), 1);
         assert_eq!(registers.entry(phase), (0x14000 + phase as u64 * 16) | (4 << 42) | (1 << 41));
-        assert!(device.prepared().unwrap().requires_compute());
         assert_eq!(job.fenced_updates(), 0);
         assert_eq!(job.finish(&mut owner.memory), Err(Error::State));
         assert_eq!(owner.memory.free(parameters[0].gradient), Err(MemoryError::Busy));
@@ -90,7 +89,7 @@ fn cancellation_drains_the_accepted_program_without_posting_backward_or_optimize
     let registers = Registers::new();
     let mut device = GpuDevice::new(unsafe { registers.channel() });
     let mut job = Job::bind([p]);
-    job.begin(&mut owner.memory, 40, core::array::from_fn(|_| unsafe { Submission::new(true,
+    job.begin(&mut owner.memory, 40, core::array::from_fn(|_| unsafe { Submission::new(
         MemoryRegion::mapped(&maps[4], 0, 16), &signal, 7, &mappings) })).unwrap();
     assert!(!unsafe { job.poll(&mut device) }.unwrap());
     job.cancel();
@@ -122,7 +121,7 @@ fn failed_admission_releases_only_the_new_attempts_pins() {
     let mut job = Job::bind([invalid]);
     let signal = UnsafeCell::new(0u32);
     let mappings = maps.each_ref();
-    let programs = core::array::from_fn(|_| unsafe { Submission::new(true,
+    let programs = core::array::from_fn(|_| unsafe { Submission::new(
         MemoryRegion::mapped(&maps[0], 0, 16), &signal, 1, &mappings) });
     assert_eq!(job.begin(&mut owner.memory, 50, programs), Err(Error::Invalid));
     assert!(!job.active());

@@ -193,7 +193,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// until the matching Step is drained and its submission cleared.
     pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Submission<'d> {
         let mut submission = Submission::new(
-            true,
             self.storage.push.commands((self.recording.start * 4) as u64, self.recording.words - self.recording.start),
             self.storage.signal_cpu,
             self.storage.value,

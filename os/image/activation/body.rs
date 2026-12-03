@@ -1369,10 +1369,6 @@ impl Body {
         self.poll_lanes()?;
         self.post_lanes()
     }
-    /// The copy engine's device index in this Step.
-    pub(crate) fn gpu_device(&self) -> usize {
-        1 + self.weight_disk.as_ref().map_or(0, |d| d.lanes)
-    }
     /// Close this Step to further nodes: the joined stage's last node is in.
     pub(crate) fn seal_gpu(&mut self) -> Result<()> {
         if !self.sealed {

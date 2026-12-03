@@ -574,7 +574,7 @@ pub(super) fn exercise(
                     installed, slot, second.1, (&[], &|port| arguments(groups, port)), &[],
                 ) }.unwrap();
                 assert!(preparation.slots().reserve().is_none());
-                assert!(unsafe { bound.submission(&maps) }.requires_compute());
+                unsafe { bound.submission(&maps) };
                 drop(bound);
                 for _ in 0..32 {
                     let slot = preparation.slots().reserve().unwrap();
@@ -584,7 +584,7 @@ pub(super) fn exercise(
                     replay.value = template.value;
                     replay.initialize_context = template.initialize_context;
                     let bound = unsafe { modelos_core::model::program::bind(installed, slot, replay, (&[], &|port| arguments(groups, port)), &[]) }.unwrap();
-                    assert!(unsafe { bound.submission(&maps) }.requires_compute());
+                    unsafe { bound.submission(&maps) };
                     drop(bound);
                 }
                 // Rebind the same retained Commit to the opposite state banks.
@@ -682,7 +682,7 @@ pub(super) fn exercise(
                     commands.initialize_context = template.initialize_context;
                     let ports = |port| arguments(if step % 2 == 0 { groups } else { short_groups }, port);
                     let bound = unsafe { modelos_core::model::program::bind(installed, slot, commands, (&[], &ports), &[]) }.unwrap();
-                    assert!(unsafe { bound.submission(&maps) }.requires_compute());
+                    unsafe { bound.submission(&maps) };
                     drop(bound);
                     let slot = preparation.slots().reserve().unwrap();
                     let (commands, _) = unsafe { preparation.slot_recording_storage(&slot, template.windows, template.local) };

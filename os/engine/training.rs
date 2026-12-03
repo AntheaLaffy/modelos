@@ -223,7 +223,7 @@ pub(crate) unsafe fn submit(instance: u64, body: &[u8]) -> crate::Result<()> {
         }
         let physical = object.location.address + offset;
         let release = &*((crate::platform::objects::map_base() + physical) as *const core::cell::UnsafeCell<u32>);
-        *slot = Some(Submission::new(true, push, release, value, mappings));
+        *slot = Some(Submission::new(push, release, value, mappings));
     }
     instance.flush_prefix()?;
     let mut job = Job::bind([Parameter {

@@ -177,7 +177,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             MappedRange::new(&maps[2], 2048, 32), reports,
         );
         mover.device.prepare(crate::gpu::execution::Submission::new(
-            false, MemoryRegion::mapped(&maps[2], 0, 16), signal, 1, &live,
+            MemoryRegion::mapped(&maps[2], 0, 16), signal, 1, &live,
         ).with_timing(timing)).unwrap();
         let program = Op::Gpu;
         let ticket = Ticket { step: 8, op: 0 };
@@ -186,7 +186,6 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         let put = mover.device.channel().put();
         for _ in 0..2 {
             assert_eq!(mover.post(ticket, &program, &[]), Ok(Posted::Busy));
-            assert!(!mover.device.prepared().unwrap().requires_compute());
             assert!(mover.poll().unwrap().is_none());
             assert_eq!(mover.device.channel().put(), put);
         }

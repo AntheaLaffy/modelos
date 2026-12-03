@@ -225,7 +225,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     // Each Program is prepared only after the prior ticket's actual fence.
     for i in 0..4 {
         device.prepare(unsafe {
-            Submission::new(true, MemoryRegion::mapped(&mapping, i as u64 * 32, 32),
+            Submission::new(MemoryRegion::mapped(&mapping, i as u64 * 32, 32),
                 &words[i], 7, &mappings)
         }).unwrap();
         let mut step = Step::new(81 + i as u64, &nodes[i..i + 1], &[]).unwrap();
@@ -234,7 +234,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
         assert_eq!(registers.fifo(i), (mapping.virtual_address() + i as u64 * 32)
             | (8 << 42) | (1 << 41));
         assert_eq!(device.prepare(unsafe {
-            Submission::new(true, MemoryRegion::mapped(&mapping, 0, 32), &words[0], 7, &mappings)
+            Submission::new(MemoryRegion::mapped(&mapping, 0, 32), &words[0], 7, &mappings)
         }), Err(Error::State));
         assert_eq!(device.poll(), Ok(None));
         assert!(device.clear_prepared().is_err());

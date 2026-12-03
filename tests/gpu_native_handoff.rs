@@ -188,7 +188,6 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let mappings = [&arena_map];
     let submission = unsafe {
         Submission::new(
-            false,
             modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4),
             release,
             17,
@@ -239,7 +238,6 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         .prepare(
             unsafe {
                 Submission::new(
-                    false,
                     modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4),
                     release,
                     23,
@@ -297,17 +295,15 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     }
     .unwrap();
     let mut model = GpuDevice::new(compute);
-    let publish = |compute| unsafe {
+    let publish = || unsafe {
         Submission::new(
-            compute,
             modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4),
             release,
             23,
             &mappings,
         )
     };
-    model.prepare(publish(false)).unwrap();
-    assert!(!model.prepared().unwrap().requires_compute());
+    model.prepare(publish()).unwrap();
     let mut copy = copy;
     unsafe { std::ptr::write_volatile(release.get(), 0) };
     let prior = Ticket { step: 6, op: 0 };
@@ -321,20 +317,20 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         )
     }
     .unwrap();
-    let (refusal, mut copy) = unsafe { model.replace_channel(copy) }.err().unwrap();
-    assert_eq!(refusal, modelos_core::Error::State);
-    assert_eq!(copy.put(), 3);
-    assert_eq!(copy.poll(), None);
+    let mut copy_device = GpuDevice::new(copy).into_channel().err().unwrap();
+    assert_eq!(copy_device.channel().put(), 3);
+    assert_eq!(copy_device.poll(), Ok(None));
     assert_eq!(unsafe { release.get().read_volatile() }, !23u32);
     assert_eq!(model.channel().engine(), Engine::Compute);
     unsafe { std::ptr::write_volatile(release.get(), 23) };
-    assert_eq!(copy.poll(), Some(prior));
-    let compute = unsafe { model.replace_channel(copy) }.ok().unwrap();
+    assert_eq!(copy_device.poll().unwrap().unwrap().ticket, prior);
+    let copy = copy_device.into_channel().ok().unwrap();
+    let compute = model.into_channel().ok().unwrap();
+    let mut model = GpuDevice::new(copy);
     assert_eq!(compute.put(), 0);
     assert_eq!(model.channel().engine(), Engine::Copy);
     // With no owner-prepared submission, posting after the loan writes no
     // FIFO/USERD/doorbell entry.
-    model.clear_prepared().unwrap();
     let ticket = modelos_core::step::Ticket { step: 9, op: 0 };
     assert_eq!(
         model.post(
@@ -345,7 +341,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         Err(modelos_core::Error::Invalid)
     );
     assert_eq!(model.channel().put(), 3);
-    model.prepare(publish(false)).unwrap();
+    model.prepare(publish()).unwrap();
     unsafe { std::ptr::write_volatile(release.get(), 0) };
     let mut loan_step = Step::new(
         9,
@@ -360,8 +356,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     assert_eq!(loan_step.post_ready(&mut [&mut model]), Ok(1));
     assert_eq!(model.poll(), Ok(None));
     loan_step.cancel();
-    let (refusal, compute) = unsafe { model.replace_channel(compute) }.err().unwrap();
-    assert_eq!(refusal, modelos_core::Error::State);
+    model = model.into_channel().err().unwrap();
     assert_eq!(compute.put(), 0);
     assert_eq!(model.channel().engine(), Engine::Copy);
     assert!(!loan_step.is_drained());
@@ -372,7 +367,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         .unwrap();
     assert_eq!(loan_step.status(), modelos_core::step::Status::Cancelled);
     model.clear_prepared().unwrap();
-    let copy = unsafe { model.replace_channel(compute) }.ok().unwrap();
+    let copy = model.into_channel().ok().unwrap();
+    let model = GpuDevice::new(compute);
     assert_eq!(copy.engine(), Engine::Copy);
     assert_eq!(copy.put(), 4);
     assert_eq!(copy.count(), 0);

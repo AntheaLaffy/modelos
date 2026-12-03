@@ -4,7 +4,7 @@
 //! publish Versions, wait, allocate, or turn several host posts into one post.
 use super::program::Timing;
 use super::{
-    channel::{Channel, Engine},
+    channel::Channel,
     page_tables::Mapping,
 };
 use crate::resources::{
@@ -19,7 +19,6 @@ use core::cell::UnsafeCell;
 /// mappings, not nominal VA ranges or cached layout constants, stay borrowed.
 pub struct Submission<'a> {
     timing: Option<Timing<'a>>,
-    needs_compute: bool,
     push: MemoryRegion<&'a Mapping>,
     release: &'a UnsafeCell<u32>,
     value: u32,
@@ -40,10 +39,8 @@ impl<'a> Submission<'a> {
     /// producer, allocation, alias and mapping until all of that Step drains,
     /// including on cancellation or dropping the adapter. The owner constructs
     /// encodable commands and disjoint output/flag ranges.
-    /// A timeout is not a release fence. With `needs_compute` false, commands
-    /// contain no compute methods/QMDs and may run on either inherited engine role.
+    /// A timeout is not a release fence.
     pub unsafe fn new(
-        needs_compute: bool,
         push: MemoryRegion<&'a Mapping>,
         release: &'a UnsafeCell<u32>,
         value: u32,
@@ -51,7 +48,6 @@ impl<'a> Submission<'a> {
     ) -> Self {
         Self {
             timing: None,
-            needs_compute,
             push,
             release,
             value,
@@ -67,11 +63,6 @@ impl<'a> Submission<'a> {
     pub unsafe fn with_timing(mut self, timing: Timing<'a>) -> Self {
         self.timing = Some(timing);
         self
-    }
-    /// Whether the publisher's commands require the inherited compute role.
-    /// A copy-only submission can use either role; this grants no channel lease.
-    pub fn requires_compute(&self) -> bool {
-        self.needs_compute
     }
 }
 /// Operation metadata ('a) and the original Channel resources ('c) have
@@ -123,22 +114,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     /// The currently retained owner-built Program, before or after its post.
     pub fn prepared(&self) -> Option<&Submission<'a>> {
         self.prepared.as_ref()
-    }
-    /// Exchange drained channels; refusal returns the incoming channel unchanged.
-    ///
-    /// # Safety
-    /// Both channels address the SAME retained GPU space as every submission
-    /// and mapping. The caller retains the returned channel and all of its
-    /// resources until it can be handed back to its original owner. Neither
-    /// channel may be leased to another user while this Device owns it.
-    pub unsafe fn replace_channel(
-        &mut self,
-        channel: Channel<'c>,
-    ) -> core::result::Result<Channel<'c>, (Error, Channel<'c>)> {
-        if let Err(error) = self.require_drained() {
-            return Err((error, channel));
-        }
-        Ok(core::mem::replace(&mut self.channel, channel))
     }
     /// Only actual completion permits returning the Channel to another owner.
     /// An uncertain device still owns every operand; recovery is outside Step.
