@@ -271,8 +271,8 @@ pub(crate) struct ExpertLayout {
     pub signs: u64,
 }
 impl ExpertLayout {
-    pub(crate) fn from_format(f: &super::Format) -> Result<Self> {
-        Ok(Self {
+    pub(crate) fn from_format(f: &super::Format) -> Self {
+        Self {
             gu_type: f.gu_type,
             down_type: f.down_type,
             hidden: u64::from(f.n),
@@ -283,7 +283,7 @@ impl ExpertLayout {
             down_offset: f.down,
             bytes: f.bytes,
             ..Self::default()
-        })
+        }
     }
     fn write(&self, a: &mut ArgumentBytes) {
         a.word(self.gu_type);

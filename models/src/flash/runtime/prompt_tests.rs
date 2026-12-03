@@ -146,7 +146,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             for row in 0..rows - u32::from(generated != 0) {
                 let (position, input) = NativeMtpInput::from_target(&window, row).unwrap();
                 let frame = unsafe { native.mtp(Work { position, token: 17, count: 1,
-                    handle: modelos_core::Handle { slot: 0 }, request: 1 }, row, 0) }.unwrap().unwrap();
+                    handle: modelos_core::Handle { slot: 0 }, request: 1 }, row, 0) }.unwrap();
                 let input = frame.seed_input(input.residual);
                 fronts[row as usize] = Some((frame, input, &bank, None));
             }
@@ -154,7 +154,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             for draft in 0..generated {
                 parts[draft as usize] = unsafe { native.mtp(Work {
                     position: position + draft, token: 17, count: 1,
-                    handle: modelos_core::Handle { slot: 0 }, request: 1 }, rows + draft, draft) }.unwrap();
+                    handle: modelos_core::Handle { slot: 0 }, request: 1 }, rows + draft, draft) };
             }
             let mut round = PromptRound {
                 captured: None,

@@ -79,7 +79,7 @@ impl<'image> Model<'image> {
             .experts()
             .format(groups.layer)
             .map_err(|_| Error::Invalid)?;
-        let layout = ExpertLayout::from_format(&f)?;
+        let layout = ExpertLayout::from_format(&f);
         let grid_y = (groups.rows * 10).min(crate::flash::walk::prompt::GROUP as u32);
         let gu = grouped_gu_key(layout.gu_type, work.staged)?;
         let down = grouped_down_key(layout.down_type, work.sub16)?;

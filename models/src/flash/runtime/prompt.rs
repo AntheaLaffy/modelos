@@ -220,7 +220,7 @@ impl<'a> FlashSlot<'a> {
                     } else { group.answer };
                     let Some(frame) = (unsafe { frame.mtp(Work {
                         position, token: known.unwrap_or(group.work.token), count: 1, ..group.work
-                    }, row, 0) })? else { break };
+                    }, row, 0) }) else { break };
                     // Unknown next tokens stay at the valid owner input until
                     // the GPU head publishes their IDs into the retained token bank.
                     let input = frame.seed_input(input.residual);
@@ -232,7 +232,7 @@ impl<'a> FlashSlot<'a> {
             for draft in 0..plan.as_ref().unwrap().drafts {
                 let Some(part) = (unsafe { frame.mtp(Work {
                     position: work.position + draft, count: 1, ..work
-                }, rows + draft, draft) })? else { break };
+                }, rows + draft, draft) }) else { break };
                 tail.parts[draft as usize] = Some(part);
                 tail.generated += 1;
             }
@@ -368,7 +368,7 @@ impl<'a> FlashSlot<'a> {
             for batch in draft.batches.clone() {
                 copies[copy_count..copy_count + 2].copy_from_slice(&unsafe { draft.prepare(batch) });
                 copy_count += 2;
-                if cached.is_none() { batches.push(draft.record(batch, self.model, round.operands)?); }
+                if cached.is_none() { batches.push(draft.record(batch, self.model, round.operands)); }
             }
         }
         let copies = &copies[..copy_count];

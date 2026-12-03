@@ -2,7 +2,6 @@
 //! FlashInfer paged-attention tables from retained model sequences.
 //! Pure CPU staging into caller-provided aliases of the Step's mapped inputs.
 //! No KV allocation, Request scheduling, device queue or independent owner.
-use modelos_core::gpu::{Error, Result};
 
 pub struct Sequence<'a> {
     pub queries: u32,
@@ -70,7 +69,7 @@ pub fn decode_chunk_size(
 }
 impl Configuration {
     /// Encode the owner's retained sequences into its charged tables.
-    pub fn stage(&self, sequences: &[Sequence<'_>], mut t: Tables<'_>) -> Result<Summary> {
+    pub fn stage(&self, sequences: &[Sequence<'_>], mut t: Tables<'_>) -> Summary {
         let mut maximum = 0u64;
         let (mut row, mut index, mut block, mut partial) = (0usize, 0usize, 0usize, 0u32);
         t.query_indptr[0] = 0;
@@ -115,8 +114,8 @@ impl Configuration {
         // complete-context chunk rather than a zero chunk-size sentinel.
         *t.chunk_size = self.kv_chunk.unwrap_or(maximum as u32);
         *t.total_rows = row as u32;
-        Ok(Summary { rows: row as u32, indices: index as u32, blocks: block as u32,
-            partial_rows: partial, partition: self.kv_chunk.is_some() })
+        Summary { rows: row as u32, indices: index as u32, blocks: block as u32,
+            partial_rows: partial, partition: self.kv_chunk.is_some() }
     }
 }
 
@@ -194,7 +193,7 @@ mod tests {
     #[test]
     fn direct_staging_writes_one_chunk_per_tile() {
         let mut s = Storage::new();
-        let summary = configuration(None).stage(&SEQUENCES, s.tables()).unwrap();
+        let summary = configuration(None).stage(&SEQUENCES, s.tables());
         assert_eq!(
             summary,
             Summary { rows: 3, indices: 3, blocks: 6, partial_rows: 3, partition: false }
@@ -218,7 +217,7 @@ mod tests {
     #[test]
     fn split_staging_cuts_each_tile_into_kv_chunks() {
         let mut s = Storage::new();
-        let summary = configuration(Some(8)).stage(&SEQUENCES, s.tables()).unwrap();
+        let summary = configuration(Some(8)).stage(&SEQUENCES, s.tables());
         assert_eq!(
             summary,
             Summary { rows: 3, indices: 3, blocks: 14, partial_rows: 7, partition: true }

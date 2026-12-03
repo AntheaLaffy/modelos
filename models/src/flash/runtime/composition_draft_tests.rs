@@ -135,7 +135,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     // mappings; the fixture executes no tensor arithmetic.
                     // Rebinding row data needs no tensor discovery on replay.
                     let copies = unsafe { draft.prepare(batch) };
-                    let prepared = draft.record(batch, &model, &mappings).unwrap();
+                    let prepared = draft.record(batch, &model, &mappings);
                     assert_eq!(prepared.rows, rows);
                     let slot = layout.host(HostBuffer::MtpBatch);
                     let binding = ((first - 1) / draft.capacity) as usize;
@@ -248,7 +248,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 let front = arch::draft_graph(&model, options, false, &draft.facts).unwrap();
                 for ((before, before_copies), batch) in retained.iter().zip(shifted.batches.clone()) {
                     let after_copies = unsafe { shifted.prepare(batch) };
-                    let after = shifted.record(batch, &model, &mappings).unwrap();
+                    let after = shifted.record(batch, &model, &mappings);
                     assert_eq!(before.rows, after.rows);
                     if after.rows == 3 || batch.first == 2 {
                         bound_e9_matches_fresh(&mut owner, &model, &mappings, &front,

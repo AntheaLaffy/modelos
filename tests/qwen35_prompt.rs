@@ -383,8 +383,7 @@ fn exercise(record: bool, whole: bool) {
                 chunk_size: &mut chunk,
                 total_rows: &mut total,
             },
-        )
-        .unwrap();
+        );
         assert_eq!((summary.rows, total), (tokens, tokens));
         assert_eq!(q.last(), Some(&tokens));
         assert_eq!(summary.partial_rows, tokens);

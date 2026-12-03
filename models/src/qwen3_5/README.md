@@ -119,8 +119,8 @@ pages are held by the model's Memory reservations. The caller supplies CPU
 aliases of its mapped table buffers. The returned row/index/block/partial
 counts feed the Image's attention and merge stages. Direct attention
 uses one KV tile; split attention uses the selected chunk size and a merge
-indptr for each real query row. Destination capacity or a bad later page
-leaves all old words intact. No allocation, admission or queue is added.
+indptr for each real query row. Staging directly returns the summary from
+the retained sequences and charged tables. No allocation, admission or queue is added.
 Target verification keeps the original causal entry while using decode's
 chunk planner and split merge. Its query tables hold every candidate query;
 padded matrix rows add no Request or KV sink to that plan.

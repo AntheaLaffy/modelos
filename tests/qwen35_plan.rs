@@ -77,7 +77,7 @@ fn sequences<'a>(a: &'a [u32], b: &'a [u32]) -> [Sequence<'a>; 2] {
 fn uneven_requests_stage_exact_query_kv_tile_partial_and_merge_tables() {
     let s = sequences(&[2, 5, 7], &[11, 13]);
     let mut o = Owned::new();
-    let summary = config(Some(4)).stage(&s, o.tables()).unwrap();
+    let summary = config(Some(4)).stage(&s, o.tables());
     assert_eq!(
         summary,
         Summary {
@@ -104,7 +104,7 @@ fn uneven_requests_stage_exact_query_kv_tile_partial_and_merge_tables() {
 fn direct_path_keeps_one_partial_per_query_and_one_kv_tile() {
     let s = sequences(&[2, 5, 7], &[11, 13]);
     let mut o = Owned::new();
-    let summary = config(None).stage(&s, o.tables()).unwrap();
+    let summary = config(None).stage(&s, o.tables());
     assert_eq!(
         summary,
         Summary {
@@ -156,7 +156,7 @@ fn original_decode_129_tokens_publishes_two_partials_and_merge_indices() {
         kv_chunk: Some(chunk),
     };
     assert_eq!(
-        c.stage(&s, o.tables()).unwrap(),
+        c.stage(&s, o.tables()),
         Summary {
             rows: 1,
             indices: 129,

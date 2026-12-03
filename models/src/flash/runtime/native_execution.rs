@@ -494,11 +494,11 @@ impl<'a> NativeExecutionFrame<'a> {
     /// # Safety
     /// Previous Step readers drained; row selects distinct metadata within
     /// this Step. Keep the shared graph and all row views through drainage.
-    pub(crate) unsafe fn mtp(&self, work: Work, row: u32, output: u32) -> Result<Option<NativeMtpFrame<'a>>> {
+    pub(crate) unsafe fn mtp(&self, work: Work, row: u32, output: u32) -> Option<NativeMtpFrame<'a>> {
         self.layout
             .mtp
             .map(|layout| {
-                Ok(NativeMtpFrame::bind(
+                NativeMtpFrame::bind(
                     layout,
                     work,
                     row,
@@ -511,9 +511,8 @@ impl<'a> NativeExecutionFrame<'a> {
                     ),
                     self.host.sub(self.layout.mtp_host.offset, self.layout.mtp_host.bytes),
                     self.workspace.sub(self.layout.mtp_device.offset, self.layout.mtp_device.bytes),
-                ))
+                )
             })
-            .transpose()
     }
     /// The common preparation owner lives at its stable charged address.
     pub(super) fn preparation(&self) -> &'a Preparation<'a> {

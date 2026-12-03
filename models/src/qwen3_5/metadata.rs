@@ -288,7 +288,7 @@ impl Round<'_> {
                     total_rows: &mut *ptr.add(span(Field::Total).offset as usize).cast(),
                 },
             )
-        }?;
+        };
         // Decode dummy rows retain negative state indices and immutable KV0.
         for i in 0..if parallel || verifying || drafting {
             live

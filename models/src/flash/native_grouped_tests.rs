@@ -49,7 +49,7 @@ fn original_grouped_argument_data_retains_layout_and_both_entry_maps() {
     let data = crate::flash::runtime::tests::physical_parts().unwrap();
     let model = crate::flash::Model::parse(&data).unwrap();
     let layouts: Vec<_> = (0..model.experts().layers())
-        .map(|l| ExpertLayout::from_format(&model.experts().format(l).unwrap()).unwrap())
+        .map(|l| ExpertLayout::from_format(&model.experts().format(l).unwrap()))
         .collect();
     let source = source();
     let registered = source["registered"].as_array().unwrap();

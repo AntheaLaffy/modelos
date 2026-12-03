@@ -213,8 +213,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 chunk_size: &mut chunk,
                 total_rows: &mut total,
             },
-        )
-        .unwrap();
+        );
         // Vecs represent staged source values only; no alias/data upload or
         // hardware completion is implied by these MMU-mapped addresses.
         let tables = Tables {

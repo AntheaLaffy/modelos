@@ -166,11 +166,11 @@ impl<'a> DraftRound<'a> {
     /// Borrow recording ports; replay only updates row records and COPY inputs.
     pub(in crate::flash::runtime) fn record<'image>(
         &self, batch: mtp::Batch, model: &'a Model<'image>, operands: &'a [&'a Mapping],
-    ) -> Result<DraftBatch<'a, 'image>> {
+    ) -> DraftBatch<'a, 'image> {
         let record_offset = u64::from(batch.first - self.first) * (u64::from(self.heads) + 5) * 4;
         let records = self.records.sub(record_offset, u64::from(batch.rows) * (u64::from(self.heads) + 5) * 4);
         let index = u64::from((batch.first - self.first) / self.capacity);
-        Ok(DraftBatch {
+        DraftBatch {
             arena: self.arena,
             rows: batch.rows,
             model,
@@ -183,6 +183,6 @@ impl<'a> DraftRound<'a> {
                 records.sub(u64::from(batch.rows) * 20, u64::from(batch.rows) * u64::from(self.heads) * 4),
                 records.sub(u64::from(batch.rows) * 4, u64::from(batch.rows) * 16),
             ],
-        })
+        }
     }
 }
