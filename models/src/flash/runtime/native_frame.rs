@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Charged native layer views. Allocation, source publication and drainage
 //! remain with the activation, Walk and common Step.
-use super::composition::Span;
+use crate::flash::state::allocation::{array, Span};
 use crate::flash::{
     native_layer::NativeLayerBuffers,
     native_moe::GroupWork,
@@ -27,17 +27,7 @@ pub(crate) struct NativeLayerLayout<'a> {
     pub(super) keep: Span,
 }
 pub(super) fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
-    let part = part.align_to(256).map_err(|_| Error::Capacity)?;
-    let (next, offset) = layout.extend(part).map_err(|_| Error::Capacity)?;
-    *layout = next;
-    Ok(Span {
-        offset: offset as u64,
-        bytes: part.size() as u64,
-    })
-}
-pub(super) fn array<T>(n: u64) -> Result<Layout> {
-    Layout::array::<T>(usize::try_from(n).map_err(|_| Error::Capacity)?)
-        .map_err(|_| Error::Capacity)
+    crate::flash::state::allocation::append(layout, part.align_to(256).map_err(|_| Error::Capacity)?)
 }
 impl<'a> NativeLayerLayout<'a> {
     pub fn new(model: &Model<'a>, layer: u32, capacity: u32) -> Result<Self> {

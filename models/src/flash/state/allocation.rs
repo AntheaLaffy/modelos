@@ -7,10 +7,10 @@ use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{memory::state::transfer::MappedRange, Error, Result};
 
 pub(crate) const ZERO_BYTES: usize = 2 << 20;
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Span {
-    pub(crate) at: usize,
-    pub(crate) bytes: usize,
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub offset: u64,
+    pub bytes: u64,
 }
 pub(crate) fn array<T>(n: u64) -> Result<Layout> {
     Layout::array::<T>(usize::try_from(n).map_err(|_| Error::Capacity)?)
@@ -22,11 +22,11 @@ fn product(parts: &[u64]) -> Result<u64> {
         .try_fold(1u64, |n, v| n.checked_mul(*v).ok_or(Error::Capacity))
 }
 pub(crate) fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
-    let (next, at) = layout.extend(part).map_err(|_| Error::Capacity)?;
+    let (next, offset) = layout.extend(part).map_err(|_| Error::Capacity)?;
     *layout = next;
     Ok(Span {
-        at,
-        bytes: part.size(),
+        offset: offset as u64,
+        bytes: part.size() as u64,
     })
 }
 fn aligned(bytes: u64, align: usize) -> Result<Layout> {
@@ -110,15 +110,15 @@ impl StateLayout {
     // Append produces Q8/scales and pooled rows before their readers. Reset
     // initializes recurrence, history and index tail/dead/position only.
     fn zero_spans(&self) -> impl Iterator<Item = Span> + '_ {
-        core::iter::once(Span { at: 0, bytes: self.main.at }).chain((0..self.qsa).flat_map(|layer| {
-            let base = self.main.at + layer as usize * self.main_pool.layout.size();
+        core::iter::once(Span { offset: 0, bytes: self.main.offset }).chain((0..self.qsa).flat_map(|layer| {
+            let base = self.main.offset + u64::from(layer) * self.main_pool.layout.size() as u64;
             let f = &self.main_pool.fields;
-            [(f[4].at, f[6].at - f[4].at), (f[7].at, f[7].bytes)]
-                .map(move |(at, bytes)| Span { at: base + at, bytes })
+            [(f[4].offset, f[6].offset - f[4].offset), (f[7].offset, f[7].bytes)]
+                .map(move |(offset, bytes)| Span { offset: base + offset, bytes })
         }))
     }
     pub(crate) fn reset_count(&self) -> usize {
-        self.zero_spans().map(|span| span.bytes.div_ceil(ZERO_BYTES)).sum::<usize>()
+        self.zero_spans().map(|span| span.bytes.div_ceil(ZERO_BYTES as u64) as usize).sum::<usize>()
             + 1 + usize::from(self.rotary.bytes != 0)
     }
 
@@ -224,9 +224,9 @@ impl StateLayout {
         let map_bytes = array::<i32>(product(&[u64::from(pages), positional_count])?)?.size();
         let table_stride = aligned(map_bytes as u64, 4096)?.size();
         let mut schema_layout = Layout::from_size_align(0, 8).map_err(|_| Error::Capacity)?;
-        let qsa_at = append(&mut schema_layout, array::<Qsa>(u64::from(qsa))?)?.at;
-        let positional_at = append(&mut schema_layout, array::<WireQ8>(positional_count)?)?.at;
-        let maps_at = append(&mut schema_layout, array::<i32>((map_bytes / 4) as u64)?)?.at;
+        let qsa_at = append(&mut schema_layout, array::<Qsa>(u64::from(qsa))?)?.offset as usize;
+        let positional_at = append(&mut schema_layout, array::<WireQ8>(positional_count)?)?.offset as usize;
+        let maps_at = append(&mut schema_layout, array::<i32>((map_bytes / 4) as u64)?)?.offset as usize;
         let mut metadata = Layout::from_size_align(0, 4096).map_err(|_| Error::Capacity)?;
         let schema = append(&mut metadata, schema_layout.pad_to_align())?;
         let rows = append(
@@ -239,7 +239,7 @@ impl StateLayout {
             aligned(product(&[table_stride as u64, u64::from(banks)])?, 4096)?,
         )?;
         let zero = append(&mut metadata, aligned(ZERO_BYTES as u64, 4096)?)?;
-        if schema.bytes > u32::MAX as usize {
+        if schema.bytes > u64::from(u32::MAX) {
             return Err(Error::Capacity);
         }
         let mut state = Self {
@@ -301,23 +301,23 @@ impl StateLayout {
     ) -> Result<StateFrame<'a>> {
         let p = cpu.as_ptr().cast::<u8>().cast_mut();
         core::ptr::write_bytes(p, 0, cpu.len());
-        core::ptr::copy_nonoverlapping(rotary.as_ptr(), p.add(self.rotary.at), rotary.len());
-        let schema = p.add(self.schema.at);
+        core::ptr::copy_nonoverlapping(rotary.as_ptr(), p.add(self.rotary.offset as usize), rotary.len());
+        let schema = p.add(self.schema.offset as usize);
         let maps = schema.add(self.maps_at).cast::<i32>();
         for layer in 0..self.qsa + u32::from(self.draft_pool.is_some()) {
             let (pool, at) = if layer == self.qsa {
-                (self.draft_pool.ok_or(Error::State)?, self.draft.at)
+                (self.draft_pool.ok_or(Error::State)?, self.draft.offset)
             } else {
                 (
                     self.main_pool,
-                    self.main.at + layer as usize * self.main_pool.layout.size(),
+                    self.main.offset + u64::from(layer) * self.main_pool.layout.size() as u64,
                 )
             };
             let address = |field: usize| {
                 if pool.fields[field].bytes == 0 {
                     0
                 } else {
-                    kv.address() + (at + pool.fields[field].at) as u64
+                    kv.address() + at + pool.fields[field].offset
                 }
             };
             if layer < self.qsa {
@@ -363,7 +363,7 @@ impl StateLayout {
                     },
                     pooled_rows: if layer == self.qsa { 0 } else { self.pooled },
                     layer,
-                    page_table_va: destination.address() + (self.tables.at + map_offset) as u64,
+                    page_table_va: destination.address() + self.tables.offset + map_offset as u64,
                 });
             // Fresh fully resident pool: this is its declared initialization,
             // never an identity map inferred from an old capture.
@@ -372,12 +372,12 @@ impl StateLayout {
                     .write(page as i32);
             }
         }
-        let rows = p.add(self.rows.at).cast::<u64>();
+        let rows = p.add(self.rows.offset as usize).cast::<u64>();
         for (row, (bytes, base, stride)) in [
             (self.bank_bytes, kv.address(), self.bank_bytes),
             (
                 self.table_stride,
-                destination.address() + self.tables.at as u64,
+                destination.address() + self.tables.offset,
                 self.table_stride,
             ),
         ]
@@ -391,22 +391,22 @@ impl StateLayout {
                     .write(base + u64::from(bank) * stride as u64);
             }
         }
-        let resets = p.add(self.resets.at).cast::<CopyOperands>();
+        let resets = p.add(self.resets.offset as usize).cast::<CopyOperands>();
         for bank in 0..self.banks {
             let base = kv.address() + bank as u64 * self.bank_bytes as u64;
             let zeros = self.zero_spans().flat_map(|span| (0..span.bytes).step_by(ZERO_BYTES).map(move |at| CopyOperands {
-                source: source.address() + self.zero.at as u64,
-                destination: base + (span.at + at) as u64,
-                bytes: (span.bytes - at).min(ZERO_BYTES) as u32,
+                source: source.address() + self.zero.offset,
+                destination: base + span.offset + at,
+                bytes: (span.bytes - at).min(ZERO_BYTES as u64) as u32,
             }));
             let maps = CopyOperands {
-                source: source.address() + (self.schema.at + self.maps_at) as u64,
-                destination: destination.address() + (self.tables.at + bank as usize * self.table_stride) as u64,
+                source: source.address() + self.schema.offset + self.maps_at as u64,
+                destination: destination.address() + self.tables.offset + u64::from(bank) * self.table_stride as u64,
                 bytes: self.map_bytes as u32,
             };
             let rotary = (self.rotary.bytes != 0).then_some(CopyOperands {
-                source: source.address() + self.rotary.at as u64,
-                destination: destination.address() + self.rotary.at as u64,
+                source: source.address() + self.rotary.offset,
+                destination: destination.address() + self.rotary.offset,
                 bytes: u32::try_from(self.rotary.bytes).map_err(|_| Error::Capacity)?,
             });
             for (index, copy) in zeros.chain(core::iter::once(maps)).chain(rotary).enumerate() {
@@ -415,10 +415,10 @@ impl StateLayout {
         }
         let frame = StateFrame {
             shape: Shape {
-                gdn: kv.address() + self.gdn.at as u64,
+                gdn: kv.address() + self.gdn.offset,
                 gdn_layer_bytes: self.gdn_layer_bytes,
-                ple: kv.address() + self.ple.at as u64,
-                ple_bytes: self.ple.bytes as u64,
+                ple: kv.address() + self.ple.offset,
+                ple_bytes: self.ple.bytes,
                 gdn_layers: self.gdn_layers,
                 qsa_layers: self.qsa,
                 index_width: self.geometry.idx_dim,
@@ -431,21 +431,21 @@ impl StateLayout {
                     schema.add(self.positional_at).cast::<WireQ8>(),
                     self.qsa as usize + usize::from(self.draft_pool.is_some()),
                 ),
-                raw: core::slice::from_raw_parts(schema, self.schema.bytes),
+                raw: core::slice::from_raw_parts(schema, self.schema.bytes as usize),
             },
-            record: p.add(self.record.at).cast(),
+            record: p.add(self.record.offset as usize).cast(),
             rotary: self.rotary_config.map(|mut config| {
-                config.cos = destination.address() + self.rotary.at as u64;
-                config.sin = config.cos + (self.rotary.bytes / 2) as u64;
+                config.cos = destination.address() + self.rotary.offset;
+                config.sin = config.cos + self.rotary.bytes / 2;
                 config
             }),
-            resets: core::slice::from_raw_parts(p.add(self.resets.at).cast(), self.reset_count() * self.banks as usize),
+            resets: core::slice::from_raw_parts(p.add(self.resets.offset as usize).cast(), self.reset_count() * self.banks as usize),
             banks: self.banks,
             bank: modelos_core::memory::Bank::new(
-                core::slice::from_raw_parts(rows.cast::<u8>(), self.rows.bytes), self.banks, 0,
+                core::slice::from_raw_parts(rows.cast::<u8>(), self.rows.bytes as usize), self.banks, 0,
             ).map_err(|_| Error::Invalid)?,
         };
-        p.add(self.record.at).cast::<StateFrame<'a>>().write(frame);
+        p.add(self.record.offset as usize).cast::<StateFrame<'a>>().write(frame);
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         Ok(frame)
     }

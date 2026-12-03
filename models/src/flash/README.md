@@ -120,6 +120,9 @@ shared mixed-buffer layout once for all layers. E-9's
 residual is buffer zero and needs only its declared byte count. Cache hits write
 only E-9 row records, bounds and COPY inputs; batch operand views are built
 only when recording a new Program. Graph facts are shared across its batches.
+Runtime, state and live layouts share `state::allocation::Span` (`offset`/`bytes`)
+and `array`. Runtime appends align parts to 256 bytes; state and live appends
+retain each part's alignment.
 
 Round preparation consumes the Planner's frozen target and draft pass rows.
 Prompt and native windows share layer/flag initialization, GPU/prelude Step

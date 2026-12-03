@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Native window records in charged storage, independent of captured ports.
-use super::composition::Span;
-use super::native_frame::{append, array};
+use super::native_frame::append;
 use crate::flash::{arch, qsa::PositionRows, Model};
+use crate::flash::state::allocation::{array, Span};
 use core::{alloc::Layout, cell::{Cell, UnsafeCell}};
 use modelos_core::{
     memory::state::transfer::MappedRange,

@@ -2,12 +2,12 @@
 //! Native views in the activation's existing argument/workspace Objects.
 //! Layout and borrowing only; the Step owner orders initialization and publication.
 use super::{
-    composition::Span,
-    native_frame::{append, array},
+    native_frame::append,
     NativeInputFrame, Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
     NativeWindowFrame, NativeWindowLayout, MAX_WINDOW,
 };
 use crate::{activation::preparation::{retention_error, Preparation}, flash::Model};
+use crate::flash::state::allocation::{array, Span};
 use core::{
     alloc::Layout,
     cell::UnsafeCell,

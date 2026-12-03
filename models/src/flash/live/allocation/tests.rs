@@ -49,7 +49,7 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
             assert_eq!(layout.pairs, 80);
             // Verifier::init's padded packed i32/u64 ABI, not a new table format.
             assert_eq!(
-                layout.plan.map(|s| s.at),
+                layout.plan.map(|s| s.offset),
                 [0, 16, 340, 660, 984, 1624, 2264, 2592]
             );
             assert_eq!(
@@ -167,7 +167,7 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
             assert_eq!(live.slots.port_bytes, 176);
             assert_eq!(template.roles.tok.va, 0, "the input stays immutable");
             let at = live as *const Live as usize - cpu as usize;
-            assert_eq!(at, 512 + layout.record.at);
+            assert_eq!(at, 512 + layout.record.offset as usize);
             assert!(at + core::mem::size_of::<Live>() <= 512 + layout.storage.size());
             assert!(frame
                 .plan(

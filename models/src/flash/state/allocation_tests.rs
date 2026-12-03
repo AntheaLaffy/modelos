@@ -336,7 +336,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         assert_eq!(written, if (5..=9).contains(&region.role) { 0 } else { region.bytes });
                         Ok(())
                     }).unwrap();
-                    assert!(copies[..n - 1].iter().all(|c| c.source == source.virtual_address() + layout.zero.at as u64));
+                    assert!(copies[..n - 1].iter().all(|c| c.source == source.virtual_address() + layout.zero.offset));
                     assert_eq!(copies[n - 1].bytes as u64, layout.map_bytes as u64);
                     let mut regions = vec![super::super::Region::default(); space.0 as usize];
                     state.shape().checkpoint_regions(u64::from(context.min(13)),

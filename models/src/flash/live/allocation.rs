@@ -127,7 +127,7 @@ impl WindowPortsLayout {
         mapped: MappedRange<'a>,
         initial: &[i32],
     ) -> Result<WindowPorts<'a>> {
-        if initial.len() != self.residency.bytes / 4 {
+        if initial.len() != self.residency.bytes as usize / 4 {
             return Err(Error::Invalid);
         }
         self.initialize_with(cpu, mapped, |layer, expert| {
@@ -153,7 +153,7 @@ impl WindowPortsLayout {
         }
         let mapped = mapped.head(self.storage.size() as u64);
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
-        let table = cpu.as_mut_ptr().add(self.residency.at).cast::<i32>();
+        let table = cpu.as_mut_ptr().add(self.residency.offset as usize).cast::<i32>();
         for layer in 0..self.layers {
             for expert in 0..self.experts {
                 table
@@ -199,7 +199,7 @@ impl<'a> WindowPorts<'a> {
             .as_ptr()
             .cast::<u8>()
             .cast_mut()
-            .add(self.layout.record.at)
+            .add(self.layout.record.offset as usize)
             .cast::<Live>();
         record.write(live);
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
@@ -207,8 +207,8 @@ impl<'a> WindowPorts<'a> {
     }
     fn role(&self, span: Span) -> Role {
         Role {
-            va: self.mapped.address() + span.at as u64,
-            bytes: span.bytes as u64,
+            va: self.mapped.address() + span.offset,
+            bytes: span.bytes,
         }
     }
     pub fn mapped(&self) -> MappedRange<'a> {
@@ -270,8 +270,8 @@ impl<'a> WindowPorts<'a> {
         }
         let base = self.roles().plan.va;
         Ok(Plan {
-            arrays: self.layout.plan.map(|s| base + s.at as u64),
-            sizes: self.layout.plan.map(|s| s.bytes as u64),
+            arrays: self.layout.plan.map(|s| base + s.offset),
+            sizes: self.layout.plan.map(|s| s.bytes),
             staging: staging.address(),
             cache_base: cache.va,
             cache_blob: cache.blob,

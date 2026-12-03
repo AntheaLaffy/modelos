@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 //! Charged one-row MTP arguments over the common graph/Program/copy path.
 use super::{
-    composition::{CompositionLayout, DeviceBuffer, Span},
-    native_frame::{append, array},
+    composition::{CompositionLayout, DeviceBuffer},
+    native_frame::append,
     NativeWindowFrame,
 };
 use crate::flash::{
     native_qsa,
     vocabulary as V, Model,
 };
+use crate::flash::state::allocation::{array, Span};
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
     gpu::page_tables::Mapping,

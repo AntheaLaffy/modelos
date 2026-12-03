@@ -2,11 +2,11 @@
 //! One charged window retains the prelude, every layer's Commit inputs and
 //! the head. The owner supplies storage and orders the existing Step fences.
 use super::{
-    composition::Span,
-    native_frame::{append, array},
+    native_frame::append,
     NativeInputFrame, NativeLayerFrame, NativeLayerLayout,
 };
 use crate::flash::{native_commit, native_ple, Model};
+use crate::flash::state::allocation::{array, Span};
 use core::alloc::Layout;
 use modelos_core::{
     memory::state::transfer::MappedRange,

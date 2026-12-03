@@ -3,7 +3,8 @@
 //! this module only lays out and borrows their model buffers.
 use super::super::{arch, Model};
 use super::{NativeInputFrame, NativeInputLayout};
-use super::native_frame::{append, array};
+use super::native_frame::append;
+use crate::flash::state::allocation::{array, Span};
 use core::{
     alloc::Layout,
     cell::{Cell, UnsafeCell},
@@ -18,11 +19,6 @@ use modelos_core::{
 mod draft;
 pub use draft::{DraftBatch, DraftRound};
 
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct Span {
-    pub offset: u64,
-    pub bytes: u64,
-}
 #[derive(Clone, Copy)]
 #[repr(usize)]
 pub enum DeviceBuffer {
