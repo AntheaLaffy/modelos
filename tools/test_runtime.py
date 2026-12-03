@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def unit(args):
-    """Every crate's library tests, then every `test_*.py` beside the code."""
+    """Every Rust test target, then Python framework checks, with one outcome."""
     output = args.output
     if output is None:
         paths["results"].mkdir(parents=True, exist_ok=True)
@@ -29,21 +29,21 @@ def unit(args):
         configuration={"manifests": [crate["path"] for crate in crates],
                        "python_tests": modules},
     )
+    rust_passed = True
     for crate in crates:
         features = ["--features", ",".join(crate["features"])] if crate["features"] else []
-        subprocess.run(
-            ["cargo", "test", "--manifest-path",
+        rust_passed &= subprocess.run(
+            ["cargo", "test", "--no-fail-fast", "--manifest-path",
              str(ROOT / crate["path"] / "Cargo.toml"), *features],
-            check=True,
-        )
+        ).returncode == 0
     # One file, discovered by the same rule as the crates: a Python check sits
     # beside the code it checks.
     suite = python_suite(ROOT, [m for m in modules if m.endswith("test_framework.py")])
     outcome = unittest.TextTestRunner(verbosity=1).run(suite)
-    result["passed"] = outcome.wasSuccessful()
+    result["passed"] = rust_passed and outcome.wasSuccessful()
     result["tests"] = suite.countTestCases()
     save(output / "unit.json", result)
-    return 0 if outcome.wasSuccessful() else 1
+    return 0 if result["passed"] else 1
 
 
 def main(argv):

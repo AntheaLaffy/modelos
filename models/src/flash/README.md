@@ -28,7 +28,7 @@ QSA shares one graph. The head includes its output copy. Activation retains
 borrowed Image graph views and the existing OS composer lowers them directly.
 Execution sizing retains the native layer layouts and parsed graph views;
 argument initialization and subsequent windows borrow that same layout.
-MMQ bounds the output storage required by its original ABI.
+MMQ rejects zero row counts/divisors and bounds its original ABI output storage.
 PLE row preparation borrows the charged destination slice and rejects excess rows.
 Expert catalogue parsing bounds each Image record array. Source slicing uses
 the retained Format and source records directly, returning the shared CachePart
