@@ -117,8 +117,7 @@ fn full_vram_over_four_gib_uses_one_mmu_and_nonidentity_bar_offsets() {
         let window = finish(pending, &mut memory, &mut tables, &mut hw);
         assert_eq!(window.vram_bytes(), bytes);
         assert_eq!(window.gpu(), 0x100);
-        assert_eq!(window.bus(0x200, 0x100001000), Ok(0x380100801000)); // BAR mapping VA is 8 MiB, not VRAM PA identity
-        assert_eq!(window.bus(0x201, 0), Err(Error::Missing));
+        assert_eq!(window.bus(0x100001000), 0x380100801000); // BAR mapping VA is 8 MiB, not VRAM PA identity
     }
 }
 #[test]

@@ -556,9 +556,6 @@ impl<'a> FlashSlot<'a> {
         step: &mut Step<'a>,
     ) -> Result<(usize, &'a AtomicU32, &'a AtomicU32)> {
         let layers = self.model.experts().layers() as usize;
-        if layers == 0 || layers > MAX_LAYERS {
-            return Err(Error::Capacity);
-        }
         let [seq, flag, flag_a, flag_b] = self.native_execution.flags.get()
             .map(|pointer| unsafe { &*pointer });
         // Every reader of the last body fenced; both workers count from zero.

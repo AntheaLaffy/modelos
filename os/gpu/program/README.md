@@ -17,7 +17,8 @@ entry/frame constant counts or rejecting the selected shape through requires.
 Owners construct COPY operands alongside their Moves from the fenced source
 and destination Mappings, retaining both through the enclosing Step's drainage.
 Recorder construction and storage, relocation, timing and descriptor-upload
-setup return values directly. Encoding and sealing retain their real errors.
+setup return values directly. `Sequence::argument` records relocation directly;
+trace capacity errors remain reported when sealing. Encoding and sealing retain their real errors.
 `Timing::after_mapping` and `BoundProgram::submission` also return their values
 directly; device preparation and posting retain their errors.
 

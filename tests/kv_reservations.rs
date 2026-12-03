@@ -246,9 +246,9 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
         prompt_stride: 6,
         assignments: &assignments,
     };
-    let layout = Layout::for_work(&w, 0).unwrap();
+    let layout = Layout::for_work(&w, 0);
     let mut out = vec![0xa5; layout.bytes as usize];
-    metadata.write(&mut out).unwrap();
+    metadata.write(&mut out);
     assert_eq!(
         u64::from_le_bytes(
             out[layout.ids as usize..layout.ids as usize + 8]
@@ -459,7 +459,7 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         count: 4,
         token: 0,
     }];
-    let layout = Layout::for_work(&w, 0).unwrap();
+    let layout = Layout::for_work(&w, 0);
     let input = owner.map_in(Tier::Ram, 0x300000000, layout.bytes);
     // A Qwen3 KV declared with a tail is mapped as each plane's head, a
     // part of an extent at a nonzero Object offset (the 8B Image's first Step
@@ -496,7 +496,7 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
             assignments: &assignments,
         };
         let mut out = vec![0; layout.bytes as usize];
-        metadata.write(&mut out).unwrap();
+        metadata.write(&mut out);
         let at = layout.slots as usize;
         assert_eq!(
             u64::from_le_bytes(out[at..at + 8].try_into().unwrap()),

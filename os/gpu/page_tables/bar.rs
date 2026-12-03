@@ -64,11 +64,8 @@ impl Window {
     pub fn vram_bytes(&self) -> u64 {
         self.resource.vram
     }
-    pub fn bus(&self, nvme: u32, physical: u64) -> Result<u64, Error> {
-        if nvme != self.resource.nvme {
-            return Err(Error::Missing);
-        }
-        Ok(self.resource.bus + self.resource.offset + physical)
+    pub fn bus(&self, physical: u64) -> u64 {
+        self.resource.bus + self.resource.offset + physical
     }
 }
 impl<const T: usize> PageTables<T> {

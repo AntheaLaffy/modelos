@@ -639,12 +639,11 @@ fn actual_image_projection(
     } else {
         leading
     };
-    let input_layout = qwen3::native::metadata::Layout::for_work(&work, decode_rows).unwrap();
+    let input_layout = qwen3::native::metadata::Layout::for_work(&work, decode_rows);
     // Automatic successor shapes use the same Image/pool upper footprint as
     // activation, not just the first manual Work's serialized byte count.
     let input_bytes = if automatic {
         qwen3::native::metadata::Layout::capacity(facts.rows, facts.batch, (kv_slots - 1) as u32)
-            .unwrap()
     } else {
         input_layout.bytes
     };

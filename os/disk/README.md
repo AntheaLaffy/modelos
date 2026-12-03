@@ -86,7 +86,8 @@ these mechanisms do not establish physical BAR/NVMe first use.
 
 `PeerDma` now borrows `gpu::page_tables::bar::Window` directly. The Window uses
 the one PageTables implementation, fences and reads back all full-VRAM leaves,
-and binds a distinct BAR virtual offset plus NVMe DMA bus domain. GPU physical
+and binds a distinct BAR virtual offset plus NVMe DMA bus domain. Address
+translation uses that retained domain directly. GPU physical
 offsets never become bus addresses without that live Window. Platform route
 handoff and an actual GPU Visibility implementation remain required. The
 recorded VFIO guest rejects the GPU BAR DMA map (`-22`):

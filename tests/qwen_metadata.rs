@@ -89,9 +89,9 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
         prompt_stride: 8,
         assignments: &assignments,
     };
-    let l = Layout::for_work(&w, 1).unwrap();
+    let l = Layout::for_work(&w, 1);
     let mut out = vec![0xa5; l.bytes as usize + 8];
-    assert_eq!(m.write(&mut out), Ok(l));
+    assert_eq!(m.write(&mut out), l);
     assert_eq!((l.rows, l.index_count, l.indptr_count), (4, 4, 4));
     assert_eq!(
         (0..4)
@@ -168,9 +168,9 @@ fn metadata_sizes_257_requests_without_a_fixed_table() {
         prompt_stride: 8,
         assignments: &assignments,
     };
-    let l = Layout::for_work(&w, 257).unwrap();
+    let l = Layout::for_work(&w, 257);
     let mut out = vec![0xa5; l.bytes as usize];
-    assert_eq!(metadata.write(&mut out), Ok(l));
+    assert_eq!(metadata.write(&mut out), l);
     assert_eq!((l.rows, l.indptr_count, l.index_count), (257, 258, 257));
     assert_eq!(word(&out, l.indptr + 257 * 4), 257);
     assert_eq!(wide(&out, l.slots + 256 * 8), 513);
@@ -197,7 +197,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     let slots = ids(&reservation);
     let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&mapped))];
     let prompt: Vec<_> = (0..256).map(|i| i % 50).collect();
-    let bytes = Layout::capacity(128, 1, 1024).unwrap() as usize;
+    let bytes = Layout::capacity(128, 1, 1024) as usize;
     let mut output = vec![0xa5; bytes + 16];
     let metadata = Metadata {
         work: &prefill,
@@ -206,7 +206,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
         prompt_stride: 256,
         assignments: &assignments,
     };
-    let layout = metadata.write(&mut output[..bytes]).unwrap();
+    let layout = metadata.write(&mut output[..bytes]);
     assert_eq!((layout.rows, layout.index_count), (128, 0));
     assert_eq!(
         (
@@ -230,7 +230,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
         prompt_stride: 256,
         assignments: &assignments,
     };
-    let layout = metadata.write(&mut output[..bytes]).unwrap();
+    let layout = metadata.write(&mut output[..bytes]);
     assert_eq!((layout.rows, layout.index_count), (1, 129));
     assert_eq!(
         (wide(&output, layout.ids), wide(&output, layout.positions)),
@@ -247,10 +247,10 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
 
 #[test]
 fn decode_operand_addresses_stay_fixed_while_causal_indices_grow() {
-    let first = Layout::for_work(&[work(0, 7, 1, 1), work(1, 8, 6, 1)], 2).unwrap();
+    let first = Layout::for_work(&[work(0, 7, 1, 1), work(1, 8, 6, 1)], 2);
     for position in [2, 3, 32, 4095] {
         let next =
-            Layout::for_work(&[work(0, 7, position, 1), work(1, 8, position + 5, 1)], 2).unwrap();
+            Layout::for_work(&[work(0, 7, position, 1), work(1, 8, position + 5, 1)], 2);
         assert_eq!(
             (
                 next.ids,

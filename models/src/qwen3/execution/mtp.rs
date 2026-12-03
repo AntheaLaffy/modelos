@@ -493,14 +493,15 @@ impl<'a> Binding<'a> {
                 let identity = readback.sub((IDENTITY * 8) as u64, (ROWS * 8) as u64);
                 let record = |sequence: &mut gpu::program::Sequence<'_>, command: gpu::program::Step<'_, (u32, qwen3_5::Op)>, fixed: &[usize]| -> gpu::Result<()> {
                     qwen3_5::commands::record(&command, *rounds.model.binding.directory(), self.compiler.registry, sequence)?;
-                    for &argument in fixed { sequence.argument(argument, 0, readback.address())?; }
-                    sequence.argument(432, 0, readback.address())
+                    for &argument in fixed { sequence.argument(argument, 0, readback.address()); }
+                    sequence.argument(432, 0, readback.address());
+                    Ok(())
                 };
                 let gather = |sequence: &mut gpu::program::Sequence<'_>, shape: [u32; 5], index, source, destination, fixed: &[usize], patches: &[(usize, usize)]| -> gpu::Result<()> {
                     let [rows, width, count, threads, stride] = shape;
                     qwen3_5::tensor::embedding(&frames, spec.program, rows, width, count, threads, stride,
                         index, source, destination, &mut |c| record(sequence, c, fixed))?;
-                    for &(offset, port) in patches { sequence.argument(offset, (1 + port) as u16, arguments[port])?; }
+                    for &(offset, port) in patches { sequence.argument(offset, (1 + port) as u16, arguments[port]); }
                     Ok(())
                 };
                 let append = |sequence: &mut gpu::program::Sequence<'_>, wave: &Wave<'_, '_>, sample, start: usize, mut bound: qwen3_5::forward::CopyPorts<'_>, copies: &mut [MaybeUninit<CopySlot>]| -> gpu::Result<()> {
@@ -523,10 +524,10 @@ impl<'a> Binding<'a> {
                                 if wave.inputs.verification.is_some() && op == qwen3_5::Op::Convolution {
                                     let index = convolution % histories;
                                     let request = requests.iter().scan(0, |end, q| { *end += q.tokens as usize; Some(*end) }).position(|end| index < end).unwrap();
-                                    sequence.argument(64, (1 + ARGUMENTS*requests.len() + index) as u16, wave.inputs.gdn_indices.address() + request as u64*4)?;
+                                    sequence.argument(64, (1 + ARGUMENTS*requests.len() + index) as u16, wave.inputs.gdn_indices.address() + request as u64*4);
                                     convolution += 1;
                                 }
-                                if op == qwen3_5::Op::ArgMax { sequence.argument(crate::qwen3::native::model::ARGMAX_OUTPUT_OFFSET, 0, readback.address())?; }
+                                if op == qwen3_5::Op::ArgMax { sequence.argument(crate::qwen3::native::model::ARGMAX_OUTPUT_OFFSET, 0, readback.address()); }
                             }
                             Ok(())
                         })) )?;
@@ -569,7 +570,7 @@ impl<'a> Binding<'a> {
                                 GREEDY.record(self.compiler.registry, &mut sequence,
                                     readback.sub((ACCEPTANCE * 8) as u64, (GREEDY.cells()*8) as u64),
                                     bank(0), bank(COLUMN_BANK), batch.len()).map_err(invalid)?;
-                                for argument in (0..64).step_by(8) { sequence.argument(argument, 0, readback.address()).map_err(invalid)?; }
+                                for argument in (0..64).step_by(8) { sequence.argument(argument, 0, readback.address()); }
                                 Ok(())
                             }
                             "columns" => gather(&mut sequence, [1,4,3,1,4], index,
@@ -603,10 +604,10 @@ impl<'a> Binding<'a> {
                                             record(&mut sequence, c, &[])?;
                                             let hidden = selected == 2 * rounds.geometry().layer_counts()[0];
                                             let destination = ARGUMENTS*i + if hidden { 3 } else if selected % 2 == 0 { 0 } else { 2 };
-                                            sequence.argument(0, (1+destination) as u16, arguments[destination])?;
+                                            sequence.argument(0, (1+destination) as u16, arguments[destination]);
                                             if hidden || selected % 2 == 0 {
                                                 let source = ARGUMENTS*i + if hidden { 3 } else { 1 };
-                                                sequence.argument(216, (1+source) as u16, arguments[source])?;
+                                                sequence.argument(216, (1+source) as u16, arguments[source]);
                                             }
                                             selected += 1;
                                             Ok(())

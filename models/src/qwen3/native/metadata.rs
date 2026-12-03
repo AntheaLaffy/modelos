@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Original native Qwen token/causal metadata from known prompts and reserved
 //! KV token assignments. No allocator, slot policy, transfer or owner loop.
-use super::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::Work;
 
@@ -69,7 +68,7 @@ pub struct Layout {
 impl Layout {
     /// Size the original ABI from CURRENT normalized Work in compute order.
     /// Decode Requests precede prefill Requests; a decode row has count one.
-    pub fn for_work(work: &[Work], decode_rows: u32) -> Result<Self> {
+    pub fn for_work(work: &[Work], decode_rows: u32) -> Self {
         let mut rows = 0u32;
         let mut indices = 0u32;
         for (i, w) in work.iter().enumerate() {
@@ -88,33 +87,33 @@ impl Layout {
     }
     /// Caller-charged upper footprint for this Image's row/Request limits and
     /// one actual private KV pool. It emits no Work, layout or token data.
-    pub fn capacity(rows: u32, requests: u32, indices: u32) -> Result<u64> {
-        Ok(Self::shape(rows, indices, requests + 2, requests)?.bytes)
+    pub fn capacity(rows: u32, requests: u32, indices: u32) -> u64 {
+        Self::shape(rows, indices, requests + 2, requests).bytes
     }
     fn shape(
         rows: u32,
         indices: u32,
         indptr_count: u32,
         extend: u32,
-    ) -> Result<Self> {
+    ) -> Self {
         let mut bytes = 0u64;
-        let mut place = |count: u64, width: u64| -> Result<u64> {
+        let mut place = |count: u64, width: u64| {
             let at = (bytes + 15) & !15;
             bytes = at + (count * width);
-            Ok(at)
+            at
         };
-        let ids = place(rows as u64, 8)?;
-        let positions = place(rows as u64, 8)?;
-        let slots = place(rows as u64, 8)?;
-        let lengths = place(rows as u64, 4)?;
-        let indptr = place(indptr_count as u64, 4)?;
-        let qo = place(extend as u64 + 1, 8)?;
-        let counter_zero = place(4096, 1)?;
+        let ids = place(rows as u64, 8);
+        let positions = place(rows as u64, 8);
+        let slots = place(rows as u64, 8);
+        let lengths = place(rows as u64, 4);
+        let indptr = place(indptr_count as u64, 4);
+        let qo = place(extend as u64 + 1, 8);
+        let counter_zero = place(4096, 1);
         // Context grows every decode, while row/request geometry stays fixed.
         // Keep that variable payload last so every operand address, including
         // the counter source, remains stable for the same decode shape.
-        let indices_offset = place(indices as u64, 8)?;
-        Ok(Self {
+        let indices_offset = place(indices as u64, 8);
+        Self {
             bytes,
             rows,
             index_count: indices,
@@ -127,7 +126,7 @@ impl Layout {
             indptr,
             qo,
             counter_zero,
-        })
+        }
     }
 }
 /// Read-only known-input data. Prompt words are the reserve-owned flat bank,
@@ -156,8 +155,8 @@ impl Metadata<'_> {
     /// Encode the owner's frozen batch. No transfer or readiness publication
     /// occurs here. GPU split/uneven metadata stays the
     /// original kernel's output, never a CPU heuristic or replacement kernel.
-    pub fn write(&self, out: &mut [u8]) -> Result<Layout> {
-        let l = Layout::for_work(self.work, self.decode_rows)?;
+    pub fn write(&self, out: &mut [u8]) -> Layout {
+        let l = Layout::for_work(self.work, self.decode_rows);
         let out = &mut out[..l.bytes as usize];
         out[l.qo as usize..l.indices as usize].fill(0);
         let mut row = 0u64;
@@ -202,6 +201,6 @@ impl Metadata<'_> {
                 wide(out, l.qo + u64::from(extend) * 8, query);
             }
         }
-        Ok(l)
+        l
     }
 }

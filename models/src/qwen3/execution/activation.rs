@@ -31,8 +31,7 @@ impl Model<'_> {
         // Active index total is bounded by the same physical token pool,
         // rather than a fabricated batch*context reservation.
         let metadata_bytes =
-            crate::qwen3::native::metadata::Layout::capacity(f.rows, f.batch, kv_tokens)
-                .map_err(|_| Error::Capacity)?;
+            crate::qwen3::native::metadata::Layout::capacity(f.rows, f.batch, kv_tokens);
         Ok(port::StateLayout {
             kv_tokens,
             kv_stride,

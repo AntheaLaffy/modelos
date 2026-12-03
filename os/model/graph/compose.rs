@@ -52,9 +52,6 @@ pub fn compose<E>(
     graph_error: impl Fn(Error) -> E,
     mut emit: impl FnMut(&str, u32, u32, &[Resolved]) -> core::result::Result<(), E>,
 ) -> core::result::Result<usize, E> {
-    if rows == 0 || layers.is_empty() {
-        return Err(graph_error(Error::Invalid));
-    }
     let mut buffers = [(0, 0); MAX_BUFFERS];
     graph
         .visit_layout(rows, |index, span| {

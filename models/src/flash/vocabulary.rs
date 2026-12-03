@@ -362,7 +362,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         let (_, base, bytes) = schema.range(i);
                         (address >= base && address - base < bytes).then_some((i, base))
                     }).expect("declared state pointer belongs to its bank");
-                    sequence.argument(offset, (1 + first * schema.ranges() + i) as u16, base)?;
+                    sequence.argument(offset, (1 + first * schema.ranges() + i) as u16, base);
                 }
             }
             Ok(())

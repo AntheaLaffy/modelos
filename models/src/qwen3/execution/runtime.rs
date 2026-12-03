@@ -244,7 +244,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             // the Program publishes it to the original device metadata range.
             let layout = metadata.write(core::slice::from_raw_parts_mut(
                 aliases.rows.as_ptr().cast::<u8>().cast_mut(), aliases.rows.len(),
-            )).map_err(|_| stage(4)(Error::Invalid))?;
+            ));
             let f = &mut forward.config;
             for (address, offset) in [(&mut f.ids, layout.ids), (&mut f.positions, layout.positions),
                 (&mut f.slots, layout.slots), (&mut f.lengths, layout.lengths), (&mut f.indptr, layout.indptr),

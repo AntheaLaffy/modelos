@@ -83,7 +83,7 @@ impl<'a> Preparation<'a> {
                     };
                     entry.launch(sequence, parameters, grid, block, shared, None)?;
                     if role == b"argmax" {
-                        sequence.argument(model::ARGMAX_OUTPUT_OFFSET, 0, readback.address())?;
+                        sequence.argument(model::ARGMAX_OUTPUT_OFFSET, 0, readback.address());
                     }
                     Ok(())
                 }

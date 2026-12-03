@@ -395,15 +395,12 @@ impl<'a> Sequence<'a> {
     }
     /// Bind a pointer in the preceding native kernel. Port zero names the
     /// slot readback; later ports name the caller's Step address table.
-    pub fn argument(&mut self, parameter_offset: usize, port: u16, base: u64) -> Result<()> {
-        self.append(|sequence| {
-            if let Some(trace) = sequence.relocations.as_mut() {
-                let parameter = trace.parameter(parameter_offset);
-                let offset = crate::gpu::gsp::wide(&sequence.stage, parameter) - base;
-                trace.note(RelocationSite::Argument { parameter, port, offset });
-            }
-            Ok(())
-        })
+    pub fn argument(&mut self, parameter_offset: usize, port: u16, base: u64) {
+        if let Some(trace) = self.relocations.as_mut() {
+            let parameter = trace.parameter(parameter_offset);
+            let offset = crate::gpu::gsp::wide(&self.stage, parameter) - base;
+            trace.note(RelocationSite::Argument { parameter, port, offset });
+        }
     }
     /// Record an Image's QMD, retaining its original code and constant banks.
     fn captured(&mut self, words: &[u32; 96], input: Option<(usize, &[u8], u64, usize)>) -> Result<()> {
@@ -993,8 +990,8 @@ struct Invocation {
                 }
                 sequence.kernel(&prepared, &constant, &params, op.grid, op.block, 0, None)?;
                 if name == "tail" {
-                    sequence.argument(1008, 1, readback.address())?;
-                    sequence.argument(1016, 0, readback.address())?;
+                    sequence.argument(1008, 1, readback.address());
+                    sequence.argument(1016, 0, readback.address());
                 }
                 Ok(())
             };
