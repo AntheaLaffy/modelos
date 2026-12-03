@@ -312,7 +312,9 @@ its native table header, even when the table is empty.
 Expert and PLE reads lend retained RAM Objects and payload offsets to the common
 disk Move path. Packed Expert slots leave sector padding outside each payload;
 overlapping parts are submitted serially until their original node fences. PLE
-rows retain independent small RAM destinations until dequantization and drainage.
+rows retain independent small RAM destinations until dequantization and drainage. Activation
+reserves these destinations during source preparation, before optional pool
+mappings consume allocation records; serving reuses them without allocating.
 
 Native MTP borrows its complete connected graph from the Image architecture
 catalogue, including dense-ID setup, E-9 front/cache, attention, resident FFN

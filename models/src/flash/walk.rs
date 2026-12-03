@@ -304,7 +304,7 @@ pub struct Filler {
     ple_next: Cell<u32>,
     ple_pending: [Cell<Option<u32>>; PLE_LANES],
     ple_out: Cell<*mut f32>,
-    /// Independent row destinations until each original disk Move fences.
+    /// PLE row destinations reserved before optional mappings and retained through disk fences.
     ple_raw: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
     /// What the read in flight is for: 1 a round's PLE row, 2 an Expert part.
     inflight: Cell<u8>,
@@ -457,6 +457,9 @@ impl Filler {
         Ok(())
     }
     unsafe fn prepare_seed(&self, model: &super::Model<'_>, resident: &[u32]) -> Result<()> {
+        if self.ple_base.get() != 0 && (*self.ple_raw.get()).is_none() {
+            *self.ple_raw.get() = Some(MemoryRegion::allocate(0, (PLE_LANES * PLE_STRIDE) as u64, 512)?);
+        }
         let experts = model.experts();
         let keys = (experts.layers() as usize)
             .checked_mul(experts.experts() as usize)
@@ -911,9 +914,6 @@ impl Filler {
     ) -> Result<bool> {
         use super::ple;
         let table = self.ple_base.get();
-        if self.ple_next.get() < self.ple_count.get() && (*self.ple_raw.get()).is_none() {
-            *self.ple_raw.get() = Some(MemoryRegion::allocate(0, (PLE_LANES * PLE_STRIDE) as u64, 512)?);
-        }
         while self.ple_next.get() < self.ple_count.get() && reader.free() {
             let Some(lane) = self.ple_pending.iter().position(|p| p.get().is_none()) else {
                 break;

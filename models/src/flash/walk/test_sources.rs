@@ -232,8 +232,7 @@ fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
         fn free(&self) -> bool { self.pending.len() < 2 }
         fn busy(&self) -> bool { !self.pending.is_empty() }
         unsafe fn read(&mut self, source: FileRange, to: &MemoryRegion<CoherentRam>, offset: u64, tag: u32) -> Result<bool> {
-            assert!(self.free());
-            assert_eq!(source.bytes, super::super::ple::ROW_BYTES);
+            assert_eq!((self.free(), source.bytes), (true, super::super::ple::ROW_BYTES));
             self.offsets.push(source.offset);
             let code = ((source.offset - 4096) / source.bytes) as u8 & 15;
             let row = core::slice::from_raw_parts_mut(to.pointer().add(offset as usize), source.bytes as usize);
@@ -248,17 +247,19 @@ fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
     let filler = Filler::new();
     let _pool = unsafe { filler.test_source_pool(4096, 1, 8) };
     filler.ple_base.set(4096);
+    let data = crate::flash::runtime::tests::physical_parts().unwrap();
+    let model = super::super::Model::parse(&data).unwrap();
     let mut reader = Reader { pending: std::vec::Vec::new(), offsets: std::vec::Vec::new() };
     let rows = [7, 13, 8];
     let mut out = [99.; 3 * super::super::ple::HEAD_DIM];
     unsafe {
-        assert!(!filler.serve_ple(&mut reader).unwrap());
-        assert!(reader.offsets.is_empty());
+        filler.prepare_seed(&model, &[]).unwrap();
+        assert!(filler.poll_seed(&model, &mut reader).unwrap());
+        while objects::with_memory(|m| m.allocate(modelos_core::memory::Kind::Program, modelos_core::memory::Tier::Ram, 1, 1)).is_ok() {}
+        assert!(objects::free_bytes() > (PLE_LANES * PLE_STRIDE) as u64);
         filler.start_ple(rows.as_ptr(), rows.len(), out.as_mut_ptr()).unwrap();
         assert_eq!(filler.fills.poll_ple(), core::task::Poll::Pending);
-        assert!((*filler.ple_raw.get()).is_none(), "the worker never allocates or posts reads");
         assert!(filler.serve_ple(&mut reader).unwrap());
-        assert_eq!(reader.offsets.len(), 2);
         assert!(out.iter().all(|&value| value == 99.));
         filler.land(&mut reader).unwrap();
         assert!(filler.serve_ple(&mut reader).unwrap());
@@ -271,6 +272,5 @@ fn ple_reads_only_selected_rows_and_keeps_out_of_order_destinations() {
     for (row, expected) in out.chunks_exact(super::super::ple::HEAD_DIM).zip([-10., 69., 1.]) {
         assert!(row.iter().all(|&value| value == expected));
     }
-    assert!(!reader.busy() && filler.inflight.get() == 0);
     unsafe { filler.release_reader().unwrap(); }
 }

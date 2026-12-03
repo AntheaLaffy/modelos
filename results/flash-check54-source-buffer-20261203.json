@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-03T01:55:26.785231+00:00",
+  "check": 54,
+  "observed_commit": "71064735d",
+  "host_baseline": "3b048e80c",
+  "includes_source_owner_fix": true,
+  "job": "/workspaces/modelos/jobs/bench-flash-sharegpt-1client-function-1796259643591956293",
+  "observations": {
+    "source_error": 1,
+    "source_error_class": "Capacity",
+    "requested": 0,
+    "layer": 0,
+    "count": 0,
+    "slots": 9728,
+    "need": 0,
+    "cursor": 0,
+    "ram_tier_map_error": 3,
+    "walk_error": 3,
+    "walk_progress": 0
+  },
+  "source_site": "models/src/flash/walk.rs:serve_ple, required 4 x 1536-byte retained row arena",
+  "defect": "Required PLE RAM was first allocated while serving the first request, after optional RAM-tier GPU mappings had attempted their allocations. Allocation failure publishes the source failure that workers return as Engine. The earlier serialized-owner fix is present.",
+  "lineage": {
+    "last_successful_version": "db911a90f",
+    "last_successful_storage": "Row scratch already embedded in the model.",
+    "changed_storage_commit": "095e1e7eb",
+    "changed_storage": "Independent padded retained RAM arena, allocated lazily in serve_ple."
+  },
+  "host_reproduction": {
+    "case": "flash::walk::test_sources::ple_reads_only_selected_rows_and_keeps_out_of_order_destinations",
+    "condition": "Finish source preparation, exhaust the canonical allocation records with one-byte Objects, retain more than 6144 free RAM bytes, then serve selected PLE rows.",
+    "before": "First serve_ple returns Capacity before reader submission.",
+    "before_log": "/workspaces/.agent-state/coordinator/pod-agents/t-0137-flash-check54/evidence/baseline-reproduction.log",
+    "after": "Selected rows complete successfully with the same allocation-record exhaustion and free-RAM condition; no allocation occurs in service.",
+    "after_log": "/workspaces/.agent-state/coordinator/pod-agents/t-0137-flash-check54/evidence/changed-reproduction.log"
+  },
+  "guest_resource_counters": "The source error line has no free-RAM or allocation-record counts; it does not distinguish RAM-byte shortage from allocation-record exhaustion. The host fixture reproduces the latter using the canonical allocator.",
+  "change": "Reserve the same row arena in source preparation before optional pool mappings, keep the existing owner read path and retirement, and remove the service-time allocation.",
+  "validation": {
+    "os_models_default_kernel_no_run": "passed",
+    "role_x86_64_unknown_none": "passed",
+    "walk_default": {
+      "passed": 15,
+      "baseline_failed": 1
+    },
+    "walk_kernel": {
+      "passed": 11,
+      "baseline_failed": 1
+    },
+    "runtime_default": {
+      "passed": 17,
+      "failed": 0
+    },
+    "runtime_kernel": {
+      "passed": 17,
+      "failed": 0
+    },
+    "existing_failure": "flash::walk::round_tests::the_runtime_swap_records_use_the_current_residency_and_keep_their_rounds",
+    "new_failures": [],
+    "checks": "/workspaces/.agent-state/coordinator/pod-agents/t-0137-flash-check54/evidence/changed-checks.json",
+    "comparison": "/workspaces/.agent-state/coordinator/pod-agents/t-0137-flash-check54/evidence/comparison.json"
+  },
+  "source_line_delta": {
+    "production_rust": 0,
+    "test_rust": 0
+  },
+  "device_result": null,
+  "device_followup": "Flash, original flash-sharegpt-1client-function scenario and settings; confirm PLE source completion, first layer, output, completion count and actual disk/COPY/worker/GPU/Step drainage.",
+  "image_change": false,
+  "evidence_directory": "/workspaces/.agent-state/coordinator/pod-agents/t-0137-flash-check54/evidence"
+}
