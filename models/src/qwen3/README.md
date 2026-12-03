@@ -25,6 +25,7 @@ current Images use one dependent compute root and charged VRAM descriptors;
 physical receipts and reference agreement/spread are recorded separately in
 `docs/reports/native-request.md`. Per-round causal metadata keeps the growing
 context indices last, so fixed-shape decode operand addresses stay stable.
+The counter reset COPY uses the owner's immutable zero page outside that payload.
 The current serializer and command lifetime remain model-owned.
 
 Tensor/schema binding borrows the common `image::Result` and its named error

@@ -62,8 +62,6 @@ pub struct Layout {
     pub lengths: u64,
     pub indptr: u64,
     pub qo: u64,
-    /// Original sampler's reused multi-CTA counter reset source.
-    pub counter_zero: u64,
 }
 impl Layout {
     /// Size the original ABI from CURRENT normalized Work in compute order.
@@ -108,10 +106,9 @@ impl Layout {
         let lengths = place(rows as u64, 4);
         let indptr = place(indptr_count as u64, 4);
         let qo = place(extend as u64 + 1, 8);
-        let counter_zero = place(4096, 1);
         // Context grows every decode, while row/request geometry stays fixed.
-        // Keep that variable payload last so every operand address, including
-        // the counter source, remains stable for the same decode shape.
+        // Keep that variable payload last so every operand address remains
+        // stable for the same decode shape.
         let indices_offset = place(indices as u64, 8);
         Self {
             bytes,
@@ -125,7 +122,6 @@ impl Layout {
             lengths,
             indptr,
             qo,
-            counter_zero,
         }
     }
 }

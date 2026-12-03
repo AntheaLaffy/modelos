@@ -39,7 +39,8 @@ outputs run the final layer output projection, post-norm and FFN only for their
 last row; hidden-only chunks stop that layer after attention. KV writes still
 cover every input row. Causal inputs
 have a charged VRAM destination and coherent producer; serialization clears only
-query-prefix/counter storage before writing the current token and index tables.
+query-prefix storage before writing the current token and index tables.
+The sampler's counter reset COPY reads the activation owner's immutable zero page.
 The same Program copies only the current payload before compute; a reused encoding refreshes that
 copy's operands/length while preserving its release/acquire dependency.
 Unchanged fenced descriptors reuse their device image; changed ports retain

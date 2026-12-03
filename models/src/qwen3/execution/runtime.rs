@@ -157,7 +157,8 @@ impl<'a> Runtime<'a> for Binding<'a> {
         let shape = graph.shape_classes().next().ok_or(Error::Invalid)?;
         let pass = shape.passes().next().unwrap();
         let prompt = phase == Phase::Prefill;
-        for (item, request) in work.iter().zip(ready.iter_mut()) {
+        let mut rows = 0;
+        for ((item, request), demand) in work.iter().zip(ready.iter_mut()).zip(demands.iter_mut()) {
             let remaining =
                 (self.compiler.inputs.prompt(*item).len() as u32).saturating_sub(item.position);
             request.ready_tokens = if !prompt || remaining == 0 {
@@ -165,15 +166,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
             } else {
                 request.ready_tokens.min(remaining).min(pass.rows)
             };
-        }
-        let rows = ready
-            .iter()
-            .map(|request| request.ready_tokens).sum::<u32>();
-
-        let query_work = u64::from(rows);
-
-        let limit = limits.first_mut().ok_or(Error::Capacity)?;
-        for (request, demand) in ready.iter_mut().zip(demands.iter_mut()) {
+            rows += request.ready_tokens;
             *demand = PassDemand {
                 request: request.key,
                 pass: pass.id,
@@ -181,10 +174,11 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 target_query_work: u64::from(request.ready_tokens),
             };
         }
+        let limit = limits.first_mut().ok_or(Error::Capacity)?;
         *limit = PassLimit {
             pass: pass.id,
             physical_rows: pass.rows,
-            query_work,
+            query_work: u64::from(rows),
             per_request_rows: if prompt { pass.rows } else { 1 },
         };
         Ok((
@@ -239,9 +233,10 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 aliases.rows.as_ptr().cast::<u8>().cast_mut(), aliases.rows.len(),
             ));
             let f = &mut forward.config;
+            f.counter_zero = rounds.inputs.zeros.address();
             for (address, offset) in [(&mut f.ids, layout.ids), (&mut f.positions, layout.positions),
                 (&mut f.slots, layout.slots), (&mut f.lengths, layout.lengths), (&mut f.indptr, layout.indptr),
-                (&mut f.indices, layout.indices), (&mut f.qo, layout.qo), (&mut f.counter_zero, layout.counter_zero)] {
+                (&mut f.indices, layout.indices), (&mut f.qo, layout.qo)] {
                 *address = rounds.inputs.range.address() + offset;
             }
             core::sync::atomic::fence(core::sync::atomic::Ordering::Release);

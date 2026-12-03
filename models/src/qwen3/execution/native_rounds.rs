@@ -86,13 +86,14 @@ impl<'a> NativeRounds<'a> {
         let mut extend = false;
         let mut sample = false;
         for w in work {
-            let decode = w.position as usize >= c.inputs.prompt(*w).len();
+            let prompt = c.inputs.prompt(*w).len();
+            let decode = w.position as usize >= prompt;
             if decode {
                 leading += 1;
             } else {
                 extend = true;
             }
-            sample |= c.inputs.needs_sample(*w);
+            sample |= (w.position + w.count) as usize >= prompt;
         }
 
         let last = core::slice::from_raw_parts_mut(self.last, work.len());

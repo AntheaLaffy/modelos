@@ -124,9 +124,7 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
         [0, 3, 3, 4]
     );
     assert_eq!((wide(&out, l.qo), wide(&out, l.qo + 8)), (0, 3));
-    assert!(out[l.counter_zero as usize..l.counter_zero as usize + 4096]
-        .iter()
-        .all(|&v| v == 0));
+    assert_eq!(l.bytes, 176);
     assert_eq!(&out[l.bytes as usize..], &[0xa5; 8]);
     assert_eq!(
         owner.memory.free(pool.object()),
@@ -259,7 +257,6 @@ fn decode_operand_addresses_stay_fixed_while_causal_indices_grow() {
                 next.lengths,
                 next.indptr,
                 next.qo,
-                next.counter_zero,
                 next.indices
             ),
             (
@@ -269,13 +266,11 @@ fn decode_operand_addresses_stay_fixed_while_causal_indices_grow() {
                 first.lengths,
                 first.indptr,
                 first.qo,
-                first.counter_zero,
                 first.indices
             )
         );
         assert_eq!(next.index_count, 2 * position + 7);
         assert_eq!(next.bytes, next.indices + u64::from(next.index_count) * 8);
-        assert!(next.indices >= next.counter_zero + 4096);
         assert!(next.bytes > first.bytes);
     }
 }

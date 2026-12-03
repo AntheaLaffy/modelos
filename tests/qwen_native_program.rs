@@ -648,17 +648,21 @@ fn actual_image_projection(
         input_layout.bytes
     };
     let metadata_map = owner.map(0xe000000000, input_bytes);
+    let zero_map = owner.map_in(memory::Tier::Ram, 0xe100000000, 4096);
+    let zero_cpu = [const { UnsafeCell::new(0) }; 4096];
     let kv = MappedRange::new(&kv_map, 0, kv_map.bytes());
     let metadata = modelos_models::qwen3::execution::NativeInputs::new(
         MappedRange::new(&metadata_map, 0, input_bytes),
         kv,
+        MappedRange::new(&zero_map, 0, 4096),
     );
     retained.push(&metadata_map);
+    retained.push(&zero_map);
     if bridge {
         unsafe {
             modelos_core::model::activation::Model::initialize_metadata(
                 os_model,
-                None,
+                Some((MappedRange::new(&zero_map, 0, 4096), &zero_cpu)),
                 MappedRange::new(&metadata_map, 0, input_bytes),
                 MappedRange::new(&kv_map, 0, kv_map.bytes()),
             )
@@ -899,6 +903,7 @@ fn actual_image_projection(
         owner.retire(token_map);
     }
     owner.retire(prompt_map);
+    owner.retire(zero_map);
     drop(entries);
     drop(functions);
     drop(uploaded);
