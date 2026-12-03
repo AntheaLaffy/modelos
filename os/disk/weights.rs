@@ -268,7 +268,7 @@ impl WeightReader {
             ));
             self.next += 1;
         }
-        self.lanes.read(&mut self.step.as_mut().unwrap().step, &self.disk, source, to, offset, tag)
+        self.lanes.read(&mut self.step.as_mut().unwrap().step, self.disk._pin.as_ref().unwrap(), source, to, offset, tag)
     }
     /// Advance every read in flight; the tag of one that drained and whose
     /// payload is at its destination, if any.
@@ -334,7 +334,7 @@ impl Plan {
 }
 
 /// A direct sector read owns its saved neighbours until the same node fences.
-pub(crate) struct ReadCompletion {
+struct ReadCompletion {
     node: u16,
     geometry: Plan,
     to: *mut u8,
@@ -345,7 +345,7 @@ impl ReadCompletion {
     /// as payload, so no neighbouring bytes need saving.
     /// # Safety
     /// Owner core, before posting; the destination stays live until completion.
-    pub(crate) unsafe fn new(node: u16, geometry: Plan, to: *mut u8) -> Self {
+    unsafe fn new(node: u16, geometry: Plan, to: *mut u8) -> Self {
         let mut read = Self { node, geometry, to, padding: [0; 1024] };
         let end = geometry.leading + geometry.logical;
         ptr::copy_nonoverlapping(to, read.padding.as_mut_ptr(), geometry.leading);
@@ -355,7 +355,7 @@ impl ReadCompletion {
     }
     /// Finish only this read's fenced node. Its owner removes this completion
     /// before reusing either buffer or publishing its tag/payload.
-    pub(crate) unsafe fn landed(&self, step: &Step<'_>) -> bool {
+    unsafe fn landed(&self, step: &Step<'_>) -> bool {
         if step.completed_node(self.node).is_err() { return false; }
         let Plan { leading, logical, transfer } = self.geometry;
         let end = leading + logical;
@@ -371,9 +371,8 @@ struct ReaderLane {
     plan: Box<MaybeUninit<Move>>,
     pending: Option<(ReadCompletion, u32)>,
 }
-/// The lanes every read of the weight source goes through, whoever owns the
-/// Step that carries it: `WeightReader` or the activation's
-/// cache fill (`read` and `landed`, nodes of the activation's one Step, lane
+/// The lanes every Body, cache fill and runtime read goes through, whoever
+/// owns the Step (`read` and `landed`, nodes of that same Step, lane
 /// `i` its device `first + i`). A lane's plan cell is rewritten only after its
 /// node fenced and its payload landed.
 pub struct ReadLanes {
@@ -411,11 +410,12 @@ impl ReadLanes {
     /// `tag` comes back from `landed`. False when every lane holds a read.
     ///
     /// # Safety
-    /// As `WeightReader::read`; `step` is posted with the disk's devices.
+    /// As `WeightReader::read`; `from` stays pinned and `step` is posted
+    /// with its source disk's devices.
     pub unsafe fn read(
         &mut self,
         step: &mut Step<'static>,
-        disk: &SourceDisk,
+        from: &crate::memory::Lease,
         source: FileRange,
         to: &MemoryRegion<CoherentRam>,
         offset: u64,
@@ -433,7 +433,6 @@ impl ReadLanes {
                 && (read.to as usize) < start as usize + planned.transfer as usize
         }) { return Ok(false); }
         let slot = self.slots[lane].as_mut().unwrap();
-        let from = disk._pin.as_ref().unwrap();
         let mut target = to.slice(offset - planned.leading as u64, planned.transfer);
         slot.plan.write(objects::with_memory(|m| {
             m.copy_range(&m.region(from, source.offset & !511, planned.transfer), &mut target)

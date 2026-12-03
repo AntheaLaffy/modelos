@@ -197,8 +197,10 @@ wait while a whole-source command is accepted. An uncertain completion keeps
 all accepted destinations and the shared source owned until the Instance resets. No FIFO
 ordering across physical queues, reopen/reset, or write authority is inferred.
 
-WeightReader and activation append source reads through the same ReadLanes
-Step interface. Runtime lanes share one open StepTicket, so a completed lane
+WeightReader, Body loads and activation cache fills append source reads through
+the same ReadLanes Step interface, borrowing the source owner's existing pin.
+Body metadata uses device 0; its weight loads and cache fill share the lanes
+starting at device 1 in the original activation Step. Runtime lanes share one open StepTicket, so a completed lane
 can accept another read while its peers run. Callers lend the retained target
 Object and payload offset, and disk DMA writes it directly. The common completion
 record saves sector neighbours and restores only those edges after the original

@@ -10,7 +10,6 @@ mod paths {
     ));
     extern crate std;
 }
-use super::touches;
 use crate::disk::weights::FRONT;
 use crate::image::FileRange;
 
@@ -126,7 +125,7 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
         }
     }
     for (leading, logical) in [(0, 512), (0, 1), (21, 700), (511, 1), (511, 700)] {
-      for owned in [true, false] {
+      for (owned, weight) in [(true, false), (false, false), (true, true), (false, true)] {
         unsafe {
             let source = MemoryRegion::allocate(4, 4096, 512).unwrap();
             let target = MemoryRegion::allocate(4, 4096, 512).unwrap();
@@ -139,6 +138,13 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             let lease = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(
                 objects::with_memory(|m| m.pin(source.object())).unwrap()));
             let mut body = Body::empty(SourceDisk::without_io_fixture(4096), &*lease, 1, 1, 0);
+            read.weight = weight;
+            if weight {
+                let mut disk = SourceDisk::without_io_fixture(4096);
+                disk.lanes = 3;
+                disk._pin = Some(objects::with_memory(|m| m.pin(source.object())).unwrap());
+                body.weight_disk = Some(disk);
+            }
             body.arenas.push(Arena::default());
             if !owned {
                 body.arenas[0].buffer = read.buffer.take();
@@ -150,26 +156,32 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             body.prepared = 1;
             body.step = Some(Step::open(29, &[]));
             body.append_ready().unwrap();
-            let mut disk = Disk { ticket: None };
-            body.step.as_mut().unwrap().post_ready(&mut [&mut disk]).unwrap();
+            let mut disks: [Disk; 4] = core::array::from_fn(|_| Disk { ticket: None });
+            let mut ports = disks.each_mut().map(|disk| disk as &mut dyn Device);
+            body.step.as_mut().unwrap().post_ready(&mut ports).unwrap();
             assert_eq!(body.step.as_ref().unwrap().status(), Status::Running);
             body.finish_fenced(10).unwrap();
             assert_eq!(body.current, 0);
             assert!(!read.finished);
-            assert!(read.completion.is_some());
+            assert!(body.read_lanes[usize::from(weight)].as_ref().unwrap().busy());
             let target = read.buffer.as_ref().or(body.arenas[0].buffer.as_ref()).unwrap();
             if !owned && leading != 0 {
                 assert_ne!(*target.pointer().add(256), 0x5a,
                     "accepted data cannot restore alias neighbours before its fence");
             }
-            body.step.as_mut().unwrap().complete(0, disk.poll().unwrap().unwrap()).unwrap();
+            body.step.as_mut().unwrap().complete(usize::from(weight), ports[usize::from(weight)].poll().unwrap().unwrap()).unwrap();
             body.finish_fenced(20).unwrap();
             assert_eq!(body.current, 1);
             assert!(read.finished);
-            assert!(read.completion.is_none());
+            assert!(!body.read_lanes[usize::from(weight)].as_ref().unwrap().busy());
             assert_eq!(body.read_bytes, transfer);
             body.finish_fenced(30).unwrap();
             assert_eq!(body.read_bytes, transfer, "a completion is consumed exactly once");
+            assert_eq!(body.step.as_ref().unwrap().status(), Status::Ready);
+            assert!(body.take_gpu_step().unwrap().is_none());
+            body.seal_gpu().unwrap();
+            body.seal_gpu().unwrap();
+            assert_eq!(body.step.as_ref().unwrap().status(), Status::Complete);
             let target = read.buffer.as_ref().or(body.arenas[0].buffer.as_ref()).unwrap();
             let payload = if owned { leading } else { 256 + leading };
             assert_eq!(
@@ -192,6 +204,7 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             objects::with_memory(|m| m.unpin(extra)).unwrap();
             MemoryRegion::retire_slot(slot).unwrap();
             assert!(slot.is_none());
+            if let Some(disk) = body.weight_disk.as_mut() { disk.retire().unwrap(); }
             drop(body);
             objects::with_memory(|m| m.unpin(*alloc::boxed::Box::from_raw(lease))).unwrap();
             assert!(source.retire().is_ok());
@@ -201,39 +214,6 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
 }
 
 
-
-/// Two reads share a Step only when their rounded spans are disjoint.
-/// This is the rule that lets the body keep several reads in flight: a
-/// body that grouped overlapping reads would let one read's restore of
-/// the neighbour bytes it rounded over undo the other's payload, which is
-/// exactly `graph-native-route-r47`. A grouping that refused every pair
-/// would be correct but would never gain anything, so both halves are
-/// asserted.
-#[test]
-fn only_sector_disjoint_reads_share_a_step() {
-    // `span` is indexed by read; each entry is a rounded span.
-    let spans = [
-        (1, 0u64, 4096u64),
-        // Its byte 4095 is read 0's byte 4095: the two overlap, so the
-        // second cannot share a Step with the first.
-        (1, 2048, 6144),
-        // A different bank never touches: `BANK_GAP` keeps them apart.
-        (2, 0, 4096),
-        // Past the first, disjoint from it and from read 2's bank.
-        (1, 4096, 8192),
-    ];
-    // Read 1 starts inside read 0's span: it waits for read 0 to finish.
-    assert!(touches(spans[0], spans[1]), "an overlapping read waits");
-    // A different bank never touches, and read 3 starts past read 1's
-    // own arena neighbour.
-    assert!(
-        !touches(spans[1], spans[2]),
-        "another bank may run beside it"
-    );
-    assert!(!touches(spans[2], spans[3]));
-    // Read 3 starts at read 0's end, which does not overlap it.
-    assert!(!touches(spans[0], spans[3]), "adjacent spans run together");
-}
 
 #[test]
 fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
@@ -414,7 +394,6 @@ fn the_shipped_modules_are_elf_bodies_at_the_prompt_origin() {
 fn a_module_body_resolves_to_the_arena_offset_that_holds_it() {
     use super::Read;
     const TENSOR: usize = 1;
-    use core::mem::MaybeUninit;
     // One drained read: file [1000, 1000 + 4096) went to arena offset
     // 2 MiB + 512, class TENSOR - the shape the plan produces for a
     // tensor bank whose payload does not start at its own offset.
@@ -428,13 +407,11 @@ fn a_module_body_resolves_to_the_arena_offset_that_holds_it() {
             offset: 1000,
             bytes: 4096,
         },
-        plan: MaybeUninit::uninit(),
         leading: 24,
         logical: 4096,
         transfer: 4608,
         zero: false,
         weight: false,
-        completion: None,
         finished: false,
     }];
     let base = reads.as_mut_ptr();
@@ -475,13 +452,11 @@ unsafe fn one_read(
             offset: leading as u64,
             bytes: logical as u64,
         },
-        plan: MaybeUninit::uninit(),
         leading,
         logical,
         transfer,
         zero: false,
         weight: false,
-        completion: None,
         finished: false,
     }
 }
