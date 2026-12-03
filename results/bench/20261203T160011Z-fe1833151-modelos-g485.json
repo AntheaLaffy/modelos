@@ -1,0 +1,1139 @@
+{
+  "dry_run": false,
+  "gpu_started": true,
+  "reused": [
+    {
+      "part": "RQ3",
+      "baseline": "XSched",
+      "points": [
+        "rq3-xsched-chat-agent"
+      ],
+      "receipt": "/workspaces/modelos/jobs/base-xsched-function-r3",
+      "raw_data": [
+        "eval/bench/evidence/xsched-function-r3.json",
+        "/workspaces/modelos/jobs/base-xsched-function-r3"
+      ],
+      "kind": "recorded_native_function_failure",
+      "performance_measurement": false,
+      "pass_": false,
+      "boundary": "Failed released CUDA-alias GPU function configuration; not a performance/SLO result or universal hardware verdict"
+    },
+    {
+      "part": "RQ3",
+      "baseline": "LithOS",
+      "receipt": "eval/bench/evidence/libsmctrl-function-r2.json",
+      "commit": "fe18331511e992823cd0f997ffe8c11040bce21d",
+      "kind": "recorded_native_function_failure",
+      "performance_measurement": false,
+      "pass_": false,
+      "boundary": "Original author global/next/stream mask tests on RTX5090/sm_120; all three native tests refuse this exact runtime configuration. Not a LithOS or inference benchmark.",
+      "raw_data": [
+        "eval/bench/evidence/libsmctrl-function-r2.json",
+        "/workspaces/modelos/jobs/base-libsmctrl-function-r2/native-test-results.json",
+        "/workspaces/modelos/jobs/base-libsmctrl-function-r2/memory.json",
+        "/workspaces/.agent-state/lanes/ws/base/libsmctrl-function-r2-driver.exit",
+        "/workspaces/.agent-state/lanes/ws/base/libsmctrl-function-r2.exit",
+        "/workspaces/modelos/jobs/base-libsmctrl-function-r2/libsmctrl_test_global_mask.log",
+        "/workspaces/modelos/jobs/base-libsmctrl-function-r2/libsmctrl_test_next_mask.log",
+        "/workspaces/modelos/jobs/base-libsmctrl-function-r2/libsmctrl_test_stream_mask.log"
+      ]
+    }
+  ],
+  "parts": {
+    "RQ3": {
+      "budget_s": 900,
+      "jobs": [
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq3-chat-27b-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-chat-27b-on-sample20-1796313612159344641",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-chat-27b-on-sample20-1796313612159344641/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-27b-on-sample20-1796313612159344641/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-chat-27b-on-sample20-1796313612159344641/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-27b-on-sample20-1796313612159344641/window-0.json'",
+            "rq3-chat-27b-on-sample20.requests",
+            "rq3-chat-27b-on-sample20.complete",
+            "rq3-chat-27b-on-sample20.ttft_p50_ms",
+            "rq3-chat-27b-on-sample20.ttft_p99_ms",
+            "rq3-chat-27b-on-sample20.tpot_p50_ms",
+            "rq3-chat-27b-on-sample20.tpot_p99_ms",
+            "rq3-chat-27b-on-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-chat-27b-on-sample20-1796313612159344641/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-27b-on-sample20-1796313612159344641/window-0-observed.jsonl'",
+            "rq3-chat-27b-on-sample20: every planned request observation",
+            "rq3-chat-27b-on-sample20.scaled_slo.attainment",
+            "rq3-chat-27b-on-sample20.scaled_slo.requests"
+          ],
+          "elapsed_s": 28.177,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-chat-27b-on-sample20-1796313612159344641.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-runlist-priority"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-chat-27b-no-priority-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-chat-27b-no-priority-sample20-1796313640336951907",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-chat-27b-no-priority-sample20-1796313640336951907/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-27b-no-priority-sample20-1796313640336951907/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-chat-27b-no-priority-sample20-1796313640336951907/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-27b-no-priority-sample20-1796313640336951907/window-0.json'",
+            "rq3-chat-27b-no-priority-sample20.requests",
+            "rq3-chat-27b-no-priority-sample20.complete",
+            "rq3-chat-27b-no-priority-sample20.ttft_p50_ms",
+            "rq3-chat-27b-no-priority-sample20.ttft_p99_ms",
+            "rq3-chat-27b-no-priority-sample20.tpot_p50_ms",
+            "rq3-chat-27b-no-priority-sample20.tpot_p99_ms",
+            "rq3-chat-27b-no-priority-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-chat-27b-no-priority-sample20-1796313640336951907/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-27b-no-priority-sample20-1796313640336951907/window-0-observed.jsonl'",
+            "rq3-chat-27b-no-priority-sample20: every planned request observation",
+            "rq3-chat-27b-no-priority-sample20.scaled_slo.attainment",
+            "rq3-chat-27b-no-priority-sample20.scaled_slo.requests"
+          ],
+          "elapsed_s": 28.175,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-chat-27b-no-priority-sample20-1796313640336951907.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-compute-preemption"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-chat-27b-no-preemption-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-chat-27b-no-preemption-sample20-1796313668512378545",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-chat-27b-no-preemption-sample20-1796313668512378545/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-27b-no-preemption-sample20-1796313668512378545/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-chat-27b-no-preemption-sample20-1796313668512378545/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-27b-no-preemption-sample20-1796313668512378545/window-0.json'",
+            "rq3-chat-27b-no-preemption-sample20.requests",
+            "rq3-chat-27b-no-preemption-sample20.complete",
+            "rq3-chat-27b-no-preemption-sample20.ttft_p50_ms",
+            "rq3-chat-27b-no-preemption-sample20.ttft_p99_ms",
+            "rq3-chat-27b-no-preemption-sample20.tpot_p50_ms",
+            "rq3-chat-27b-no-preemption-sample20.tpot_p99_ms",
+            "rq3-chat-27b-no-preemption-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-chat-27b-no-preemption-sample20-1796313668512378545/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-27b-no-preemption-sample20-1796313668512378545/window-0-observed.jsonl'",
+            "rq3-chat-27b-no-preemption-sample20: every planned request observation",
+            "rq3-chat-27b-no-preemption-sample20.scaled_slo.attainment",
+            "rq3-chat-27b-no-preemption-sample20.scaled_slo.requests"
+          ],
+          "elapsed_s": 28.174,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-chat-27b-no-preemption-sample20-1796313668512378545.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-copy-engines"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-copy-27b-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-copy-27b-off-sample20-1796313696686670345",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-copy-27b-off-sample20-1796313696686670345/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-27b-off-sample20-1796313696686670345/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-copy-27b-off-sample20-1796313696686670345/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-27b-off-sample20-1796313696686670345/window-0.json'",
+            "rq3-copy-27b-off-sample20.requests",
+            "rq3-copy-27b-off-sample20.complete",
+            "rq3-copy-27b-off-sample20.ttft_p50_ms",
+            "rq3-copy-27b-off-sample20.ttft_p99_ms",
+            "rq3-copy-27b-off-sample20.tpot_p50_ms",
+            "rq3-copy-27b-off-sample20.tpot_p99_ms",
+            "rq3-copy-27b-off-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-copy-27b-off-sample20-1796313696686670345/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-27b-off-sample20-1796313696686670345/window-0-observed.jsonl'",
+            "rq3-copy-27b-off-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.175,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-copy-27b-off-sample20-1796313696686670345.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq3-copy-27b-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-copy-27b-on-sample20-1796313724861748296",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-copy-27b-on-sample20-1796313724861748296/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-27b-on-sample20-1796313724861748296/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-copy-27b-on-sample20-1796313724861748296/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-27b-on-sample20-1796313724861748296/window-0.json'",
+            "rq3-copy-27b-on-sample20.requests",
+            "rq3-copy-27b-on-sample20.complete",
+            "rq3-copy-27b-on-sample20.ttft_p50_ms",
+            "rq3-copy-27b-on-sample20.ttft_p99_ms",
+            "rq3-copy-27b-on-sample20.tpot_p50_ms",
+            "rq3-copy-27b-on-sample20.tpot_p99_ms",
+            "rq3-copy-27b-on-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-copy-27b-on-sample20-1796313724861748296/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-27b-on-sample20-1796313724861748296/window-0-observed.jsonl'",
+            "rq3-copy-27b-on-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.189,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-copy-27b-on-sample20-1796313724861748296.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-large-pages"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-pages-27b-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796313753050828780",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796313753050828780/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796313753050828780/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796313753050828780/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796313753050828780/window-0.json'",
+            "rq3-pages-27b-off-sample20.requests",
+            "rq3-pages-27b-off-sample20.complete",
+            "rq3-pages-27b-off-sample20.ttft_p50_ms",
+            "rq3-pages-27b-off-sample20.ttft_p99_ms",
+            "rq3-pages-27b-off-sample20.tpot_p50_ms",
+            "rq3-pages-27b-off-sample20.tpot_p99_ms",
+            "rq3-pages-27b-off-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796313753050828780/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796313753050828780/window-0-observed.jsonl'",
+            "rq3-pages-27b-off-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.194,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-pages-27b-off-sample20-1796313753050828780.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq3-pages-27b-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796313781245783455",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796313781245783455/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796313781245783455/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796313781245783455/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796313781245783455/window-0.json'",
+            "rq3-pages-27b-on-sample20.requests",
+            "rq3-pages-27b-on-sample20.complete",
+            "rq3-pages-27b-on-sample20.ttft_p50_ms",
+            "rq3-pages-27b-on-sample20.ttft_p99_ms",
+            "rq3-pages-27b-on-sample20.tpot_p50_ms",
+            "rq3-pages-27b-on-sample20.tpot_p99_ms",
+            "rq3-pages-27b-on-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796313781245783455/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796313781245783455/window-0-observed.jsonl'",
+            "rq3-pages-27b-on-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.179,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-pages-27b-on-sample20-1796313781245783455.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq3-chat-flash-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-chat-flash-on-sample20-1796313809425695578",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-chat-flash-on-sample20-1796313809425695578/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-flash-on-sample20-1796313809425695578/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-chat-flash-on-sample20-1796313809425695578/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-flash-on-sample20-1796313809425695578/window-0.json'",
+            "rq3-chat-flash-on-sample20.requests",
+            "rq3-chat-flash-on-sample20.complete",
+            "rq3-chat-flash-on-sample20.ttft_p50_ms",
+            "rq3-chat-flash-on-sample20.ttft_p99_ms",
+            "rq3-chat-flash-on-sample20.tpot_p50_ms",
+            "rq3-chat-flash-on-sample20.tpot_p99_ms",
+            "rq3-chat-flash-on-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-chat-flash-on-sample20-1796313809425695578/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-flash-on-sample20-1796313809425695578/window-0-observed.jsonl'",
+            "rq3-chat-flash-on-sample20: every planned request observation",
+            "rq3-chat-flash-on-sample20.scaled_slo.attainment",
+            "rq3-chat-flash-on-sample20.scaled_slo.requests"
+          ],
+          "elapsed_s": 28.191,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-chat-flash-on-sample20-1796313809425695578.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-runlist-priority"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-chat-flash-no-priority-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-chat-flash-no-priority-sample20-1796313837616993890",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-chat-flash-no-priority-sample20-1796313837616993890/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-flash-no-priority-sample20-1796313837616993890/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-chat-flash-no-priority-sample20-1796313837616993890/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-flash-no-priority-sample20-1796313837616993890/window-0.json'",
+            "rq3-chat-flash-no-priority-sample20.requests",
+            "rq3-chat-flash-no-priority-sample20.complete",
+            "rq3-chat-flash-no-priority-sample20.ttft_p50_ms",
+            "rq3-chat-flash-no-priority-sample20.ttft_p99_ms",
+            "rq3-chat-flash-no-priority-sample20.tpot_p50_ms",
+            "rq3-chat-flash-no-priority-sample20.tpot_p99_ms",
+            "rq3-chat-flash-no-priority-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-chat-flash-no-priority-sample20-1796313837616993890/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-flash-no-priority-sample20-1796313837616993890/window-0-observed.jsonl'",
+            "rq3-chat-flash-no-priority-sample20: every planned request observation",
+            "rq3-chat-flash-no-priority-sample20.scaled_slo.attainment",
+            "rq3-chat-flash-no-priority-sample20.scaled_slo.requests"
+          ],
+          "elapsed_s": 28.18,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-chat-flash-no-priority-sample20-1796313837616993890.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-compute-preemption"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-chat-flash-no-preemption-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-chat-flash-no-preemption-sample20-1796313865797804405",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-chat-flash-no-preemption-sample20-1796313865797804405/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-flash-no-preemption-sample20-1796313865797804405/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-chat-flash-no-preemption-sample20-1796313865797804405/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-flash-no-preemption-sample20-1796313865797804405/window-0.json'",
+            "rq3-chat-flash-no-preemption-sample20.requests",
+            "rq3-chat-flash-no-preemption-sample20.complete",
+            "rq3-chat-flash-no-preemption-sample20.ttft_p50_ms",
+            "rq3-chat-flash-no-preemption-sample20.ttft_p99_ms",
+            "rq3-chat-flash-no-preemption-sample20.tpot_p50_ms",
+            "rq3-chat-flash-no-preemption-sample20.tpot_p99_ms",
+            "rq3-chat-flash-no-preemption-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-chat-flash-no-preemption-sample20-1796313865797804405/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-chat-flash-no-preemption-sample20-1796313865797804405/window-0-observed.jsonl'",
+            "rq3-chat-flash-no-preemption-sample20: every planned request observation",
+            "rq3-chat-flash-no-preemption-sample20.scaled_slo.attainment",
+            "rq3-chat-flash-no-preemption-sample20.scaled_slo.requests"
+          ],
+          "elapsed_s": 28.186,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-chat-flash-no-preemption-sample20-1796313865797804405.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-copy-engines"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-copy-flash-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-copy-flash-off-sample20-1796313893984284079",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-copy-flash-off-sample20-1796313893984284079/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-flash-off-sample20-1796313893984284079/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-copy-flash-off-sample20-1796313893984284079/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-flash-off-sample20-1796313893984284079/window-0.json'",
+            "rq3-copy-flash-off-sample20.requests",
+            "rq3-copy-flash-off-sample20.complete",
+            "rq3-copy-flash-off-sample20.ttft_p50_ms",
+            "rq3-copy-flash-off-sample20.ttft_p99_ms",
+            "rq3-copy-flash-off-sample20.tpot_p50_ms",
+            "rq3-copy-flash-off-sample20.tpot_p99_ms",
+            "rq3-copy-flash-off-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-copy-flash-off-sample20-1796313893984284079/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-flash-off-sample20-1796313893984284079/window-0-observed.jsonl'",
+            "rq3-copy-flash-off-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.192,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-copy-flash-off-sample20-1796313893984284079.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq3-copy-flash-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-copy-flash-on-sample20-1796313922177147787",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-copy-flash-on-sample20-1796313922177147787/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-flash-on-sample20-1796313922177147787/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-copy-flash-on-sample20-1796313922177147787/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-flash-on-sample20-1796313922177147787/window-0.json'",
+            "rq3-copy-flash-on-sample20.requests",
+            "rq3-copy-flash-on-sample20.complete",
+            "rq3-copy-flash-on-sample20.ttft_p50_ms",
+            "rq3-copy-flash-on-sample20.ttft_p99_ms",
+            "rq3-copy-flash-on-sample20.tpot_p50_ms",
+            "rq3-copy-flash-on-sample20.tpot_p99_ms",
+            "rq3-copy-flash-on-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-copy-flash-on-sample20-1796313922177147787/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-copy-flash-on-sample20-1796313922177147787/window-0-observed.jsonl'",
+            "rq3-copy-flash-on-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.193,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-copy-flash-on-sample20-1796313922177147787.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-large-pages"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-pages-flash-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-pages-flash-off-sample20-1796313950370233346",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-pages-flash-off-sample20-1796313950370233346/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-flash-off-sample20-1796313950370233346/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-pages-flash-off-sample20-1796313950370233346/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-flash-off-sample20-1796313950370233346/window-0.json'",
+            "rq3-pages-flash-off-sample20.requests",
+            "rq3-pages-flash-off-sample20.complete",
+            "rq3-pages-flash-off-sample20.ttft_p50_ms",
+            "rq3-pages-flash-off-sample20.ttft_p99_ms",
+            "rq3-pages-flash-off-sample20.tpot_p50_ms",
+            "rq3-pages-flash-off-sample20.tpot_p99_ms",
+            "rq3-pages-flash-off-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-pages-flash-off-sample20-1796313950370233346/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-flash-off-sample20-1796313950370233346/window-0-observed.jsonl'",
+            "rq3-pages-flash-off-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.189,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-pages-flash-off-sample20-1796313950370233346.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq3-pages-flash-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-pages-flash-on-sample20-1796313978560371413",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-pages-flash-on-sample20-1796313978560371413/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-flash-on-sample20-1796313978560371413/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-pages-flash-on-sample20-1796313978560371413/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-flash-on-sample20-1796313978560371413/window-0.json'",
+            "rq3-pages-flash-on-sample20.requests",
+            "rq3-pages-flash-on-sample20.complete",
+            "rq3-pages-flash-on-sample20.ttft_p50_ms",
+            "rq3-pages-flash-on-sample20.ttft_p99_ms",
+            "rq3-pages-flash-on-sample20.tpot_p50_ms",
+            "rq3-pages-flash-on-sample20.tpot_p99_ms",
+            "rq3-pages-flash-on-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-pages-flash-on-sample20-1796313978560371413/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-pages-flash-on-sample20-1796313978560371413/window-0-observed.jsonl'",
+            "rq3-pages-flash-on-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.181,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-pages-flash-on-sample20-1796313978560371413.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-demand-paging"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-faults-27b-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-faults-27b-off-sample20-1796314006742493395",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-faults-27b-off-sample20-1796314006742493395/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-27b-off-sample20-1796314006742493395/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-faults-27b-off-sample20-1796314006742493395/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-27b-off-sample20-1796314006742493395/window-0.json'",
+            "rq3-faults-27b-off-sample20.requests",
+            "rq3-faults-27b-off-sample20.complete",
+            "rq3-faults-27b-off-sample20.ttft_p50_ms",
+            "rq3-faults-27b-off-sample20.ttft_p99_ms",
+            "rq3-faults-27b-off-sample20.tpot_p50_ms",
+            "rq3-faults-27b-off-sample20.tpot_p99_ms",
+            "rq3-faults-27b-off-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-faults-27b-off-sample20-1796314006742493395/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-27b-off-sample20-1796314006742493395/window-0-observed.jsonl'",
+            "rq3-faults-27b-off-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.186,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-faults-27b-off-sample20-1796314006742493395.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq3-faults-27b-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-faults-27b-on-sample20-1796314034928996548",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-faults-27b-on-sample20-1796314034928996548/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-27b-on-sample20-1796314034928996548/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-faults-27b-on-sample20-1796314034928996548/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-27b-on-sample20-1796314034928996548/window-0.json'",
+            "rq3-faults-27b-on-sample20.requests",
+            "rq3-faults-27b-on-sample20.complete",
+            "rq3-faults-27b-on-sample20.ttft_p50_ms",
+            "rq3-faults-27b-on-sample20.ttft_p99_ms",
+            "rq3-faults-27b-on-sample20.tpot_p50_ms",
+            "rq3-faults-27b-on-sample20.tpot_p99_ms",
+            "rq3-faults-27b-on-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-faults-27b-on-sample20-1796314034928996548/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-27b-on-sample20-1796314034928996548/window-0-observed.jsonl'",
+            "rq3-faults-27b-on-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.183,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-faults-27b-on-sample20-1796314034928996548.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-demand-paging"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-faults-flash-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-faults-flash-off-sample20-1796314063112489328",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-faults-flash-off-sample20-1796314063112489328/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-flash-off-sample20-1796314063112489328/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-faults-flash-off-sample20-1796314063112489328/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-flash-off-sample20-1796314063112489328/window-0.json'",
+            "rq3-faults-flash-off-sample20.requests",
+            "rq3-faults-flash-off-sample20.complete",
+            "rq3-faults-flash-off-sample20.ttft_p50_ms",
+            "rq3-faults-flash-off-sample20.ttft_p99_ms",
+            "rq3-faults-flash-off-sample20.tpot_p50_ms",
+            "rq3-faults-flash-off-sample20.tpot_p99_ms",
+            "rq3-faults-flash-off-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-faults-flash-off-sample20-1796314063112489328/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-flash-off-sample20-1796314063112489328/window-0-observed.jsonl'",
+            "rq3-faults-flash-off-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.19,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-faults-flash-off-sample20-1796314063112489328.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq3-faults-flash-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-faults-flash-on-sample20-1796314091303111885",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-faults-flash-on-sample20-1796314091303111885/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-flash-on-sample20-1796314091303111885/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-faults-flash-on-sample20-1796314091303111885/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-flash-on-sample20-1796314091303111885/window-0.json'",
+            "rq3-faults-flash-on-sample20.requests",
+            "rq3-faults-flash-on-sample20.complete",
+            "rq3-faults-flash-on-sample20.ttft_p50_ms",
+            "rq3-faults-flash-on-sample20.ttft_p99_ms",
+            "rq3-faults-flash-on-sample20.tpot_p50_ms",
+            "rq3-faults-flash-on-sample20.tpot_p99_ms",
+            "rq3-faults-flash-on-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-faults-flash-on-sample20-1796314091303111885/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-faults-flash-on-sample20-1796314091303111885/window-0-observed.jsonl'",
+            "rq3-faults-flash-on-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.182,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-faults-flash-on-sample20-1796314091303111885.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-counter-placement"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-counters-27b-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-counters-27b-off-sample20-1796314119485887844",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-counters-27b-off-sample20-1796314119485887844/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-27b-off-sample20-1796314119485887844/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-counters-27b-off-sample20-1796314119485887844/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-27b-off-sample20-1796314119485887844/window-0.json'",
+            "rq3-counters-27b-off-sample20.requests",
+            "rq3-counters-27b-off-sample20.complete",
+            "rq3-counters-27b-off-sample20.ttft_p50_ms",
+            "rq3-counters-27b-off-sample20.ttft_p99_ms",
+            "rq3-counters-27b-off-sample20.tpot_p50_ms",
+            "rq3-counters-27b-off-sample20.tpot_p99_ms",
+            "rq3-counters-27b-off-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-counters-27b-off-sample20-1796314119485887844/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-27b-off-sample20-1796314119485887844/window-0-observed.jsonl'",
+            "rq3-counters-27b-off-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.184,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-counters-27b-off-sample20-1796314119485887844.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq3-counters-27b-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-counters-27b-on-sample20-1796314147670560522",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-counters-27b-on-sample20-1796314147670560522/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-27b-on-sample20-1796314147670560522/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-counters-27b-on-sample20-1796314147670560522/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-27b-on-sample20-1796314147670560522/window-0.json'",
+            "rq3-counters-27b-on-sample20.requests",
+            "rq3-counters-27b-on-sample20.complete",
+            "rq3-counters-27b-on-sample20.ttft_p50_ms",
+            "rq3-counters-27b-on-sample20.ttft_p99_ms",
+            "rq3-counters-27b-on-sample20.tpot_p50_ms",
+            "rq3-counters-27b-on-sample20.tpot_p99_ms",
+            "rq3-counters-27b-on-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-counters-27b-on-sample20-1796314147670560522/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-27b-on-sample20-1796314147670560522/window-0-observed.jsonl'",
+            "rq3-counters-27b-on-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.18,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-counters-27b-on-sample20-1796314147670560522.log"
+          ]
+        },
+        {
+          "build_options": [
+            "--disable-counter-placement"
+          ],
+          "cargo_features": null,
+          "points": [
+            "rq3-counters-flash-off-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-counters-flash-off-sample20-1796314175851102079",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-counters-flash-off-sample20-1796314175851102079/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-flash-off-sample20-1796314175851102079/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-counters-flash-off-sample20-1796314175851102079/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-flash-off-sample20-1796314175851102079/window-0.json'",
+            "rq3-counters-flash-off-sample20.requests",
+            "rq3-counters-flash-off-sample20.complete",
+            "rq3-counters-flash-off-sample20.ttft_p50_ms",
+            "rq3-counters-flash-off-sample20.ttft_p99_ms",
+            "rq3-counters-flash-off-sample20.tpot_p50_ms",
+            "rq3-counters-flash-off-sample20.tpot_p99_ms",
+            "rq3-counters-flash-off-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-counters-flash-off-sample20-1796314175851102079/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-flash-off-sample20-1796314175851102079/window-0-observed.jsonl'",
+            "rq3-counters-flash-off-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.184,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-counters-flash-off-sample20-1796314175851102079.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": null,
+          "points": [
+            "rq3-counters-flash-on-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-rq3-counters-flash-on-sample20-1796314204037745015",
+          "censored": true,
+          "exitcode": -15,
+          "missing_outputs": [
+            "/workspaces/modelos/jobs/bench-rq3-counters-flash-on-sample20-1796314204037745015/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-flash-on-sample20-1796314204037745015/perf-done.json'",
+            "/workspaces/modelos/jobs/bench-rq3-counters-flash-on-sample20-1796314204037745015/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-flash-on-sample20-1796314204037745015/window-0.json'",
+            "rq3-counters-flash-on-sample20.requests",
+            "rq3-counters-flash-on-sample20.complete",
+            "rq3-counters-flash-on-sample20.ttft_p50_ms",
+            "rq3-counters-flash-on-sample20.ttft_p99_ms",
+            "rq3-counters-flash-on-sample20.tpot_p50_ms",
+            "rq3-counters-flash-on-sample20.tpot_p99_ms",
+            "rq3-counters-flash-on-sample20: full planned request accounting",
+            "/workspaces/modelos/jobs/bench-rq3-counters-flash-on-sample20-1796314204037745015/window-0-observed.jsonl: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq3-counters-flash-on-sample20-1796314204037745015/window-0-observed.jsonl'",
+            "rq3-counters-flash-on-sample20: every planned request observation"
+          ],
+          "elapsed_s": 28.199,
+          "raw_data": [
+            "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite/bench-rq3-counters-flash-on-sample20-1796314204037745015.log"
+          ]
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "rq3-chat-27b-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-rq3-chat-27b-on-sample20-1795963523609449057",
+            "setup_s": 122.401,
+            "before_job_start_s": 16.547,
+            "job_start_to_ready_s": 105.854,
+            "traffic_and_teardown_s": 646.271,
+            "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        },
+        {
+          "names": [
+            "rq3-chat-27b-no-priority-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-rq3-chat-27b-no-priority-sample20-1795962288975530965",
+            "setup_s": 130.73,
+            "before_job_start_s": 26.716,
+            "job_start_to_ready_s": 104.015,
+            "traffic_and_teardown_s": 645.502,
+            "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        },
+        {
+          "names": [
+            "rq3-chat-27b-no-preemption-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-copy-27b-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-copy-27b-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-pages-27b-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-pages-27b-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-chat-flash-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-chat-flash-no-priority-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-chat-flash-no-preemption-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-copy-flash-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-copy-flash-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-pages-flash-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-pages-flash-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-faults-27b-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-faults-27b-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-faults-flash-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-faults-flash-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-counters-27b-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-counters-27b-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-counters-flash-off-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        },
+        {
+          "names": [
+            "rq3-counters-flash-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "setup_s": null,
+            "traffic_and_teardown_s": null,
+            "boundary": "no observed setup boundary"
+          }
+        }
+      ],
+      "sum_job_caps_s": 836,
+      "hard_bound_s": 900,
+      "unverified_timing": [
+        [
+          "rq3-chat-27b-no-preemption-sample20"
+        ],
+        [
+          "rq3-copy-27b-off-sample20"
+        ],
+        [
+          "rq3-copy-27b-on-sample20"
+        ],
+        [
+          "rq3-pages-27b-off-sample20"
+        ],
+        [
+          "rq3-pages-27b-on-sample20"
+        ],
+        [
+          "rq3-chat-flash-on-sample20"
+        ],
+        [
+          "rq3-chat-flash-no-priority-sample20"
+        ],
+        [
+          "rq3-chat-flash-no-preemption-sample20"
+        ],
+        [
+          "rq3-copy-flash-off-sample20"
+        ],
+        [
+          "rq3-copy-flash-on-sample20"
+        ],
+        [
+          "rq3-pages-flash-off-sample20"
+        ],
+        [
+          "rq3-pages-flash-on-sample20"
+        ],
+        [
+          "rq3-faults-27b-off-sample20"
+        ],
+        [
+          "rq3-faults-27b-on-sample20"
+        ],
+        [
+          "rq3-faults-flash-off-sample20"
+        ],
+        [
+          "rq3-faults-flash-on-sample20"
+        ],
+        [
+          "rq3-counters-27b-off-sample20"
+        ],
+        [
+          "rq3-counters-27b-on-sample20"
+        ],
+        [
+          "rq3-counters-flash-off-sample20"
+        ],
+        [
+          "rq3-counters-flash-on-sample20"
+        ]
+      ],
+      "setup_exceeds_cap": [
+        {
+          "names": [
+            "rq3-chat-27b-on-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-rq3-chat-27b-on-sample20-1795963523609449057",
+            "setup_s": 122.401,
+            "before_job_start_s": 16.547,
+            "job_start_to_ready_s": 105.854,
+            "traffic_and_teardown_s": 646.271,
+            "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        },
+        {
+          "names": [
+            "rq3-chat-27b-no-priority-sample20"
+          ],
+          "limit_s": 38,
+          "window_s": 5,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-rq3-chat-27b-no-priority-sample20-1795962288975530965",
+            "setup_s": 130.73,
+            "before_job_start_s": 26.716,
+            "job_start_to_ready_s": 104.015,
+            "traffic_and_teardown_s": 645.502,
+            "boundary": "submission (build/queue included) to requests-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        }
+      ],
+      "page_observations": [
+        {
+          "scene": "rq3-pages-27b-off-sample20",
+          "source": "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796313753050828780/window-0.json",
+          "commit": "fe18331511e992823cd0f997ffe8c11040bce21d",
+          "censored": true,
+          "measurements": {
+            "partial": null,
+            "requests": null,
+            "complete": null,
+            "tpot_p50_ms": null,
+            "tpot_p99_ms": null
+          },
+          "request_source": "/workspaces/modelos/jobs/bench-rq3-pages-27b-off-sample20-1796313753050828780/window-0-observed.jsonl",
+          "request_timings": [],
+          "weight_tlb_misses": null,
+          "tlb_evidence": "eval/bench/evidence/rq3-tlb-public-sources.json"
+        },
+        {
+          "scene": "rq3-pages-27b-on-sample20",
+          "source": "/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796313781245783455/window-0.json",
+          "commit": "fe18331511e992823cd0f997ffe8c11040bce21d",
+          "censored": true,
+          "measurements": {
+            "partial": null,
+            "requests": null,
+            "complete": null,
+            "tpot_p50_ms": null,
+            "tpot_p99_ms": null
+          },
+          "request_source": "/workspaces/modelos/jobs/bench-rq3-pages-27b-on-sample20-1796313781245783455/window-0-observed.jsonl",
+          "request_timings": [],
+          "weight_tlb_misses": null,
+          "tlb_evidence": "eval/bench/evidence/rq3-tlb-public-sources.json"
+        },
+        {
+          "scene": "rq3-pages-flash-off-sample20",
+          "source": "/workspaces/modelos/jobs/bench-rq3-pages-flash-off-sample20-1796313950370233346/window-0.json",
+          "commit": "fe18331511e992823cd0f997ffe8c11040bce21d",
+          "censored": true,
+          "measurements": {
+            "partial": null,
+            "requests": null,
+            "complete": null,
+            "tpot_p50_ms": null,
+            "tpot_p99_ms": null
+          },
+          "request_source": "/workspaces/modelos/jobs/bench-rq3-pages-flash-off-sample20-1796313950370233346/window-0-observed.jsonl",
+          "request_timings": [],
+          "weight_tlb_misses": null,
+          "tlb_evidence": "eval/bench/evidence/rq3-tlb-public-sources.json"
+        },
+        {
+          "scene": "rq3-pages-flash-on-sample20",
+          "source": "/workspaces/modelos/jobs/bench-rq3-pages-flash-on-sample20-1796313978560371413/window-0.json",
+          "commit": "fe18331511e992823cd0f997ffe8c11040bce21d",
+          "censored": true,
+          "measurements": {
+            "partial": null,
+            "requests": null,
+            "complete": null,
+            "tpot_p50_ms": null,
+            "tpot_p99_ms": null
+          },
+          "request_source": "/workspaces/modelos/jobs/bench-rq3-pages-flash-on-sample20-1796313978560371413/window-0-observed.jsonl",
+          "request_timings": [],
+          "weight_tlb_misses": null,
+          "tlb_evidence": "eval/bench/evidence/rq3-tlb-public-sources.json"
+        }
+      ]
+    }
+  },
+  "missing_outputs": [],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ3",
+  "commit": "fe18331511e992823cd0f997ffe8c11040bce21d",
+  "runner": "modelos-g485",
+  "time": "2026-12-03T16:00:11.642434+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47145302438",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47145302438-1-modelos-g485/suite",
+  "unavailable": [
+    "RQ3 TLB miss collection: runtime backend incomplete"
+  ],
+  "cpu": [],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796314232.5906794,
+  "total_hard_bound_s": 900,
+  "figure_numbers": [],
+  "elapsed_s": 620.872,
+  "batch_complete": false
+}
