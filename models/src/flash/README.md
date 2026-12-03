@@ -35,8 +35,8 @@ until the activation owner completes their transfers. Captured backing still
 requires packed cache chunks to avoid the Image's original aliases and windows.
 
 The public interface is `Model::{parse, loads, bind_slot}`, the Program builders
-and CPU Expert gathering (`cpu_layer`). Bank binding requires retained Object leases and actual fenced
-Mappings; nominal addresses grant no copy or Commit proof. Operand and Live
+and routed CPU Expert execution (`cpu_layer`). Bank binding requires retained
+Object leases and actual fenced Mappings; nominal addresses grant no copy or Commit proof. Operand and Live
 flag addresses use the OS retained-range resolver, including contiguous Mapping
 extents. Full Flash GPU
 forward and activation/serving remain unfinished.
@@ -81,7 +81,9 @@ device-side row composer of its own.
 Grouping admits GPU route IDs once and retains source, offset and count rows.
 GPU rows are counted while writing offsets, in each producer's existing order.
 CPU Experts consume those grouped intervals directly, preserving the complete
-Expert's singleton choice across scratch batches. The walk derives CPU layouts
+Expert's singleton choice across scratch batches. Quantization reads the routed
+input rows and the down kernel writes `ymiss` directly; only quantized rows and
+hidden activations use scratch. The walk derives CPU layouts
 and checks capabilities at binding; each batch borrows the admitted layout.
 Residency coverage changes with the owner's slot replacements, so native
 windows read the maintained count rather than scanning the dictionary. Join

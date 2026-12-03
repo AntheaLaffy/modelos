@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Host control using the role's exact Rust backend and vendor object.
-use modelos_core::{
-    engine::{
-        cpu::{Expert, Format, Kernel},
-        worker::{CpuKernels, CpuQueue},
-    },
-    step::{Device, Op, Posted, Producer, Release, Rows, Ticket},
-};
+use modelos_core::engine::cpu::{Expert, Format};
 use std::{
     alloc::{alloc_zeroed, dealloc, Layout},
     fs,
@@ -70,35 +64,11 @@ fn main() {
     let mut hidden_q = Aligned::new(l.hidden_bytes * tokens, l.hidden_alignment);
     let mut hidden = vec![0.; format.hidden * tokens];
     let mut output = vec![0.; format.input * tokens];
-    let mut jobs = [unsafe { Expert::new(
-        format,
-        l,
-        blob.bytes(),
-        &input,
-        &mut output,
-        activation.bytes(),
-        hidden_q.bytes(),
-        &mut hidden,
-    ) }];
-    let mut queue = CpuQueue::<1>::new();
-    let (mut owner, mut worker) = queue.split().unwrap();
-    let op = Op::Cpu {
-        kernel: Kernel::Expert as u64,
-        args: 0,
-        rows: Rows {
-            first: 0,
-            count: tokens.try_into().unwrap(),
-        },
-        producer: Producer::NONE,
-        release: Release::NONE,
-    };
-    let ticket = Ticket { step: 1, op: 0 };
-    assert_eq!(owner.post(ticket, &op, &[]).unwrap(), Posted::Accepted);
-    assert!(worker.run_one(&mut jobs));
-    let done = owner.poll().unwrap().unwrap();
-    assert_eq!(done.ticket, ticket);
-    done.result.unwrap();
-    drop(jobs);
+    let rows: Vec<_> = (0..tokens).map(|token| (token, token)).collect();
+    unsafe { Expert::new(
+        format, l, blob.bytes(), input.as_ptr(), output.as_mut_ptr(), &rows, false,
+        activation.bytes(), hidden_q.bytes(), &mut hidden,
+    ) }.run();
     let observed = raw(&output);
     let out = PathBuf::from(&args[7]);
     fs::create_dir_all(&out).unwrap();
@@ -121,62 +91,20 @@ fn main() {
         mismatches, 0,
         "production Expert output differs from retained reference"
     );
-    // Token row partitions use the same complete Expert Op as production.
-    output.fill(f32::NAN);
-    hidden.fill(f32::NAN);
-    let mut jobs = [unsafe { Expert::new(
-        format,
-        l,
-        blob.bytes(),
-        &input,
-        &mut output,
-        activation.bytes(),
-        hidden_q.bytes(),
-        &mut hidden,
-    ) }];
-    let mut partitions = 0u16;
-    let mut submit = |rows: Rows| {
-        let ticket = Ticket {
-            step: 2,
-            op: partitions,
-        };
-        let op = Op::Cpu {
-            kernel: Kernel::Expert as u64,
-            args: 0,
-            rows,
-            producer: Producer::NONE,
-            release: Release::NONE,
-        };
-        assert_eq!(owner.post(ticket, &op, &[]).unwrap(), Posted::Accepted);
-        assert!(worker.run_one(&mut jobs));
-        let done = owner.poll().unwrap().unwrap();
-        assert_eq!(done.ticket, ticket);
-        done.result.unwrap();
-        assert!(owner.poll().unwrap().is_none());
-        partitions += 1;
-    };
-    let split = tokens as u32 / 2;
-    for (first, count) in [(0, split), (split, tokens as u32 - split)] {
-        submit(Rows { first, count });
+    // Reverse traversal and scatter into alternating rows, preserving gaps.
+    let mut scattered = vec![f32::NAN; format.input * tokens * 2];
+    let rows: Vec<_> = (0..tokens).rev().map(|token| (token, token * 2 + 1)).collect();
+    for partition in rows.chunks(tokens.div_ceil(2).max(1)) {
+        unsafe { Expert::new(
+            format, l, blob.bytes(), input.as_ptr(), scattered.as_mut_ptr(), partition, false,
+            activation.bytes(), hidden_q.bytes(), &mut hidden,
+        ) }.run();
     }
-    drop(submit);
-    assert_eq!(partitions, 2);
-    let refused = jobs.run(Kernel::Expert as u64, 1, Rows { first: 0, count: 1 });
-    assert!(matches!(refused, core::task::Poll::Ready(Err(_))));
-    let refused = jobs.run(
-        Kernel::Expert as u64,
-        0,
-        Rows {
-            first: tokens as u32,
-            count: 1,
-        },
-    );
-    assert!(matches!(refused, core::task::Poll::Ready(Err(_))));
-    for kernel in 1..=4 {
-        let refused = jobs.run(kernel, 0, Rows { first: 0, count: 1 });
-        assert!(matches!(refused, core::task::Poll::Ready(Err(_))));
+    for token in 0..tokens {
+        let first = token * 2 * format.input;
+        assert!(scattered[first..first + format.input].iter().all(|x| x.is_nan()));
+        assert_eq!(raw(&scattered[first + format.input..first + 2 * format.input]),
+            expected[token * format.input * 4..(token + 1) * format.input * 4]);
     }
-    drop(jobs);
-    assert_eq!(raw(&output), expected, "output token partition");
-    println!("CPU_EXPERT_PASS tokens={tokens} hidden={} output={} mismatched_floats={mismatches} queue=true row_partitions=true queued_partitions={partitions}",format.hidden,format.input);
+    println!("CPU_EXPERT_PASS tokens={tokens} hidden={} output={} mismatched_floats={mismatches} routed_partitions=true", format.hidden, format.input);
 }

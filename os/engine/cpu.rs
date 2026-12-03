@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Borrowed Expert storage and the unchanged production CPU kernels.
 //!
-//! The owner registers buffers before posting Ops and retains the table until
-//! every completion is consumed. `args` is a table index, never a raw pointer.
-//! Expert Ops interpret Rows as a range of tokens, so workers can partition
-//! token rows without changing their arithmetic.
+//! Workers retain the routed input/output rows and exclusive scratch through
+//! completion. Quantization and projection address the original tensor rows
+//! directly, preserving the production kernels and their token order.
 pub mod dispatch;
 mod ffi;
 mod support;
@@ -12,15 +11,8 @@ mod support;
 mod abi {
     include!(concat!(env!("OUT_DIR"), "/cpu_abi.rs"));
 }
-use crate::{engine::CpuKernels, step::Rows, Error, Result};
+use crate::{Error, Result};
 use core::{ffi::c_void, ptr};
-
-/// Operations in the registered production CPU backend.
-#[repr(u64)]
-#[derive(Clone, Copy)]
-pub enum Kernel {
-    Expert = 5,
-}
 
 /// GGUF block format and projection dimensions from an admitted Image.
 #[derive(Clone, Copy)]
@@ -122,36 +114,39 @@ fn row(n: usize, block: usize, bytes: usize) -> Result<usize> {
     (n / block).checked_mul(bytes).ok_or(Error::Invalid)
 }
 
-/// Exclusive per-Expert output and workspace; input and weight bytes are shared.
-/// Mutable slices prove that concurrently registered Experts cannot overlap.
+/// One routed Expert with shared input/weights and exclusive output/workspace.
 pub struct Expert<'a> {
     format: Format,
     layout: Layout,
     blob: &'a [u8],
-    input: &'a [f32],
+    input: *const f32,
     activation: &'a mut [u8],
     hidden_quantized: &'a mut [u8],
     hidden: &'a mut [f32],
-    output: &'a mut [f32],
-    tokens: usize,
-    routed_tokens: Option<usize>,
+    output: *mut f32,
+    rows: &'a [(usize, usize)],
+    singleton: bool,
 }
 impl<'a> Expert<'a> {
     /// # Safety
     /// CPU capability was checked at startup. `layout` is format's admitted
     /// geometry; blob and disjoint scratch slices have that layout's lengths
-    /// and alignments for every input token, with vendor capacities respected.
+    /// and alignments for every routed row, with vendor capacities respected.
+    /// Each (input, output) row is valid in the retained tensor ports for `'a`.
+    /// Output rows remain exclusive and disjoint from input, weights and scratch
+    /// for the Expert's lifetime. `singleton` describes the complete group.
     pub unsafe fn new(
         format: Format,
         layout: Layout,
         blob: &'a [u8],
-        input: &'a [f32],
-        output: &'a mut [f32],
+        input: *const f32,
+        output: *mut f32,
+        rows: &'a [(usize, usize)],
+        singleton: bool,
         activation: &'a mut [u8],
         hidden_quantized: &'a mut [u8],
         hidden: &'a mut [f32],
     ) -> Self {
-        let tokens = input.len() / format.input;
         Self {
             format,
             layout,
@@ -161,15 +156,17 @@ impl<'a> Expert<'a> {
             hidden_quantized,
             hidden,
             output,
-            tokens,
-            routed_tokens: None,
+            rows,
+            singleton,
         }
     }
-    pub fn set_routed_tokens(&mut self, tokens: usize) {
-        self.routed_tokens = Some(tokens);
-    }
-    pub fn output(&self) -> &[f32] {
-        &self.output[..self.tokens * self.format.input]
+    /// Run the admitted routed rows in their original order.
+    pub fn run(&mut self) {
+        let end = self.rows.len();
+        self.quantize(false, 0, end);
+        self.project(false, 0, end, 0, self.format.hidden as i32);
+        self.quantize(true, 0, end);
+        self.project(true, 0, end, 0, self.format.input as i32);
     }
 
     fn quantize(&mut self, hidden: bool, first: usize, end: usize) {
@@ -190,7 +187,7 @@ impl<'a> Expert<'a> {
                         ffi::quantize_q8_0(x, q, self.format.hidden as i64);
                     }
                 } else {
-                    let x = self.input.as_ptr().add(token * self.format.input);
+                    let x = self.input.add(self.rows[token].0 * self.format.input);
                     let q = self
                         .activation
                         .as_mut_ptr()
@@ -212,7 +209,7 @@ impl<'a> Expert<'a> {
             let count = (end_token - first).min(WIDTH);
             let mut input = [ptr::null::<c_void>(); WIDTH];
             let mut output = [ptr::null_mut::<f32>(); WIDTH];
-            // Safety: new checked byte spans; count <= vendor token width.
+            // Safety: new borrows admitted byte spans; count <= vendor token width.
             // Each output pointer names a distinct token's exclusive row.
             unsafe {
                 for t in 0..count {
@@ -223,7 +220,7 @@ impl<'a> Expert<'a> {
                             .as_ptr()
                             .add(token * self.layout.hidden_bytes)
                             .cast();
-                        output[t] = self.output.as_mut_ptr().add(token * self.format.input);
+                        output[t] = self.output.add(self.rows[token].1 * self.format.input);
                     } else {
                         input[t] = self
                             .activation
@@ -279,7 +276,7 @@ impl<'a> Expert<'a> {
                             r0,
                             r1,
                         );
-                    } else if self.routed_tokens == Some(1) {
+                    } else if self.singleton {
                         for t in 0..count {
                             for r in r0..r1 {
                                 ffi::iq_down_one(
@@ -337,27 +334,6 @@ impl<'a> Expert<'a> {
                 }
             }
         }
-    }
-}
-
-/// A worker borrows its Expert table through the last completion.
-impl<const N: usize> CpuKernels for [Expert<'_>; N] {
-    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
-        let job = self
-            .get_mut(usize::try_from(args).map_err(|_| Error::Invalid)?)
-            .ok_or(Error::Invalid)?;
-        let first = rows.first as usize;
-        let end = first
-            .checked_add(rows.count as usize)
-            .ok_or(Error::Invalid)?;
-        if kernel != Kernel::Expert as u64 || end > job.tokens {
-            return core::task::Poll::Ready(Err(Error::Invalid));
-        }
-        job.quantize(false, first, end);
-        job.project(false, first, end, 0, job.format.hidden as i32);
-        job.quantize(true, first, end);
-        job.project(true, first, end, 0, job.format.input as i32);
-        core::task::Poll::Ready(Ok(()))
     }
 }
 

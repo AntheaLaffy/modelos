@@ -1,30 +1,23 @@
 // SPDX-License-Identifier: MIT
 //! CPU half of a Flash MoE layer, after the original router's fence.
 //!
-//! The walk's CPU share runs each missed Expert through `gathered`: its
-//! routed tokens in consecutive rows, one kernel call for all of them.
+//! The walk's CPU share runs each missed Expert through `routed`, using
+//! its original tensor rows and the production kernel pointer tables.
 //!
 //! Original IDs and weights retain token/rank order; the owner registers
 //! exclusive per-Expert output/scratch and retains all
 //! original Object leases through exact completion. This module neither
 //! recomputes routing nor combines arithmetic.
-#[cfg(all(feature = "kernel", target_os = "none"))]
-use modelos_core::{engine::cpu::Kernel, step::Rows};
-#[cfg(all(feature = "kernel", target_os = "none"))]
-use modelos_core::Result;
-
 /// One Expert for every routed pair, into each
-/// pair's `ymiss` row, unweighted. The pairs' token inputs are gathered
-/// into consecutive rows so the production kernels read the blob once for
-/// all of them, as Strata's CPU worker gathers its routed tokens (one
-/// token a call read the 2.66 MB blob once a token).
+/// pair's `ymiss` row, unweighted. Quantization reads the routed input rows
+/// directly; the down projection writes the original destination rows.
 ///
 /// # Safety
 /// `rows` names this Expert's input/output rows in retained `x`/`ymiss`.
 /// The format/layout were admitted at startup, CPU kernels are available,
 /// and scratch holds MAX_ROWS of that layout. Inputs and outputs are disjoint.
 #[cfg(all(feature = "kernel", target_os = "none"))]
-pub(crate) unsafe fn gathered(
+pub(crate) unsafe fn routed(
     format: modelos_core::engine::cpu::Format,
     layout: modelos_core::engine::cpu::Layout,
     blob: &[u8],
@@ -32,48 +25,31 @@ pub(crate) unsafe fn gathered(
     x: *const f32,
     ymiss: *mut f32,
     scratch: &mut super::walk::Scratch,
-) -> Result<()> {
+) {
     use super::walk::MAX_ROWS;
-    use modelos_core::engine::{cpu::Expert, CpuKernels};
+    use modelos_core::engine::cpu::Expert;
     let singleton = rows.len() == 1;
-    let mut outputs = [0usize; MAX_ROWS];
+    let mut batch = [(0usize, 0usize); MAX_ROWS];
     loop {
         let mut k = 0;
         for (token, output) in rows.by_ref().take(MAX_ROWS) {
-            core::ptr::copy_nonoverlapping(
-                x.add(token * format.input),
-                scratch.input.as_mut_ptr().add(k * format.input),
-                format.input,
-            );
-            outputs[k] = output;
+            batch[k] = (token, output);
             k += 1;
         }
         if k == 0 { break; }
-        let mut job = Expert::new(
+        Expert::new(
             format,
             layout,
             blob,
-            &scratch.input[..k * format.input],
-            &mut scratch.output,
+            x,
+            ymiss,
+            &batch[..k],
+            singleton,
             &mut scratch.activation,
             &mut scratch.quantized,
             &mut scratch.hidden,
-        );
-        if singleton { job.set_routed_tokens(1); }
-        let mut jobs = [job];
-        let core::task::Poll::Ready(result) = jobs.run(
-            Kernel::Expert as u64, 0, Rows { first: 0, count: k as u32 },
-        ) else { return Err(modelos_core::Error::State); };
-        result?;
-        for (r, &output) in outputs[..k].iter().enumerate() {
-            core::ptr::copy_nonoverlapping(
-                jobs[0].output().as_ptr().add(r * format.input),
-                ymiss.add(output * format.input),
-                format.input,
-            );
-        }
+        ).run();
     }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -3,11 +3,11 @@
 ## What it is
 
 `cpu.rs` is the public interface. `Expert` borrows one packed weight blob,
-input rows, exclusive scratch and output. `Format::layout` derives byte spans
-and alignment from the admitted dimensions and the vendor ABI. The build
-extracts Q2 scratch capacity and layout from the unchanged production headers;
+routed input/output tensor ports and exclusive scratch. `Format::layout`
+derives byte spans and alignment from the admitted dimensions and vendor ABI.
+The build extracts Q2 scratch capacity and layout from the unchanged production headers;
 no vendor geometry is repeated in Rust.
-Callers borrow completed values through `Expert::output`; scratch stays in the backend.
+Completed values are already in the caller's routed output rows.
 
 `dispatch.rs` is the per-AP side: one `Assignment` per Instance ring on a core,
 holding its `CpuQueue<1>` worker and a borrowed `CpuKernels` body, plus
@@ -18,34 +18,33 @@ wait; a pending kernel stays runnable. The bound also keeps other rings,
 registration stops and cache/TLB rendezvous serviced. An AP with no registered
 ring waits on the rendezvous request word instead of halting.
 
-Expert arrays implement `CpuKernels` directly; every AP uses the same borrowed
-kernel body and registration path until its last completion. `Op::Cpu`
-uses `Kernel::Expert` as its kernel ID and the table index as `args`. Each Op
-runs the complete Expert over its token rows using the unchanged Strata or
-ggml production functions. Results are unweighted Expert outputs;
-the routing combine belongs to the caller.
+`Expert::run` executes the admitted row pairs directly using the unchanged
+Strata or ggml production functions. Input quantization reads each pair's
+source row, and the down projection writes its destination row through the
+vendor pointer table. Results are unweighted; routing combine belongs to the
+caller. There is no temporary Expert table or opcode/index dispatch.
 
-`set_routed_tokens` retains the original Expert group
-size when queue Ops split token rows. For an IQ4_NL singleton group this
-selects the unchanged ggml dot, matching Strata's default dispatch; a group
-of several routed tokens keeps its multi-token entry. The build links the
+The constructor retains whether the complete Expert group is a singleton.
+For an IQ4_NL singleton group this selects the unchanged ggml dot, matching
+Strata's default dispatch; a group of several routed tokens keeps its
+multi-token entry, including a one-row scratch tail. The build links the
 FP16 table initialized by the original ggml host library as immutable data.
-No table-conversion arithmetic or runtime constructor is added. Callers
-without group metadata retain the explicit entry they selected before.
+No table-conversion arithmetic or runtime constructor is added.
 
-The owner retains the Expert table, mappings and exclusive buffers through
+The owner retains the routed tensor ports, mappings and exclusive buffers through
 completion. Role-core initialization enables vector state once. The backend
 performs no allocation or task/FPU transition. It has no raw command decoder
 or diagnostic-only callable entry.
 
 Flash's walk derives formats and layouts from the admitted Image and checks
 CPU capability once when it binds. `models/src/flash/cpu_layer.rs` consumes the
-existing grouped source intervals or window routing and gathers bounded
-scratch batches over the same production kernels. `Expert::new` is an unsafe
+existing grouped source intervals or window routing in bounded batches,
+without intermediate f32 input/output copies. Quantized rows and hidden
+activations retain their original scratch and arithmetic. `Expert::new` is an unsafe
 borrow of that admitted layout and its aligned buffers; it does not repeat
 capability or internal geometry checks for each batch.
-The same three-window original final-layer cohort passes all 53,760 CPU
-output floats on all seven actual AP workers, bitwise against both the
+The retained three-window original final-layer receipt reports all 53,760 CPU
+output floats matching on all seven actual AP workers, bitwise against both the
 serial guest and Strata. The owner drains each exact ticket through
 its ring's `CpuDevice`, and each AP picks its own ring up in `ap_idle` by calling
 `dispatch::poll`; private scratch/output and the published table remain pinned
@@ -55,10 +54,9 @@ limits; every-layer and full-model execution remain unqualified.
 
 ## Public interface
 
-`Kernel::Expert` (the complete Expert Op), `Format`/`Layout` (byte spans and
-alignment from the admitted dimensions and the vendor ABI), `Expert` (one
-packed weight blob, input rows, exclusive scratch and output),
-the Expert array (the table `Op::Cpu` indexes through `args`), and
+`Format`/`Layout` (byte spans and alignment from admitted dimensions and the
+vendor ABI), `Expert` (one packed weight blob, routed tensor ports and exclusive
+scratch), and
 `available()`. `dispatch::{Assignment, online_workers, poll}` is the AP side.
 
 ## Depends on
@@ -76,8 +74,9 @@ vendor ABI. It knows no Step policy, Request or router.
 
 The host numerical control is the `cpu-expert-check` example in `tests/`.
 It checks a real packed Expert against retained reference bytes: the full
-Expert and its token row partitions use the same CPU queue.
-It verifies the exact completion Ticket and consumes each slot before reuse.
+Expert and reversed row partitions use the same execution entry. It checks
+routed destination rows and untouched gaps; AP ring completion is covered by
+the dispatch tests.
 The historical no-GPU Expert receipts are recorded in
 [the numerical report](../../../docs/reports/cpu-experts.md). The completed
 debugger-only runtime entry and helper were removed. A host pass does not

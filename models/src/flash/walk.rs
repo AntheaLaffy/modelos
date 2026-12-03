@@ -514,12 +514,9 @@ impl Filler {
 /// each quantized row has 8 KiB.
 #[repr(C, align(64))]
 pub(crate) struct Scratch {
-    /// The routed tokens' MoE inputs, gathered into consecutive rows.
-    pub(super) input: [f32; MAX_ROWS * 4096],
     pub(super) activation: [u8; MAX_ROWS * 4096],
     pub(super) quantized: [u8; MAX_ROWS * 8192],
     pub(super) hidden: [f32; MAX_ROWS * 1024],
-    pub(super) output: [f32; MAX_ROWS * 4096],
 }
 
 #[derive(Clone, Copy)]
@@ -844,7 +841,7 @@ impl<'a> Walk<'a> {
     }
 
     /// Expert `expert` (pool slot `slot`) for every pair that routes to it,
-    /// through the layer's CPU half (`cpu_layer::gathered`).
+    /// through the layer's CPU half (`cpu_layer::routed`).
     #[cfg(all(feature = "kernel", target_os = "none"))]
     fn compute(&self, step: u32, slot: usize, expert: i32, rows: Share) -> Result<()> {
         let (format, layout) = self.formats[step as usize].unwrap();
@@ -854,10 +851,11 @@ impl<'a> Walk<'a> {
                 .ok_or(Error::Invalid)?;
             core::slice::from_raw_parts(blob, layout.blob_bytes)
         };
-        unsafe { super::cpu_layer::gathered(
+        unsafe { super::cpu_layer::routed(
             format, layout, blob, rows.rows(expert as usize),
             rows.x, rows.ymiss, &mut *self.scratch,
-        ) }
+        ) };
+        Ok(())
     }
     /// The production CPU kernels link into the kernel image only.
     #[cfg(not(all(feature = "kernel", target_os = "none")))]

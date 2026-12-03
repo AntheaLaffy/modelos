@@ -21,7 +21,7 @@ const STOPPED: u32 = 3;
 
 /// Storage provisioned by the owner and exclusively consumed by one AP.
 /// Several Instances may register disjoint rings on that same AP.
-/// Queue, registered Experts and their buffers remain borrowed until the AP
+/// Queue, registered CPU bodies and their buffers remain borrowed until the AP
 /// acknowledges stop. The owner reads only atomic state/link fields.
 pub struct Assignment<'queue> {
     context: UnsafeCell<(Worker<'queue, 1>, &'queue mut dyn CpuKernels)>,
@@ -173,23 +173,24 @@ pub unsafe fn poll(core: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::{cpu::Expert, Device, Rows};
+    use crate::engine::{Device, Rows};
+    use core::task::Poll;
+
+    struct Kernel(bool);
+    impl CpuKernels for Kernel {
+        fn run(&mut self, _: u64, _: u64, _: Rows) -> Poll<Result<()>> {
+            if core::mem::take(&mut self.0) {
+                Poll::Pending
+            } else {
+                Poll::Ready(Ok(()))
+            }
+        }
+    }
 
     #[test]
     fn shared_ap_waits_once_only_when_every_ring_is_idle() {
         use crate::platform::wait::arch;
         use crate::step::{Op, Posted, Producer, Release, Ticket};
-        use core::task::Poll;
-        struct Kernel(bool);
-        impl CpuKernels for Kernel {
-            fn run(&mut self, _: u64, _: u64, _: Rows) -> Poll<Result<()>> {
-                if core::mem::take(&mut self.0) {
-                    Poll::Pending
-                } else {
-                    Poll::Ready(Ok(()))
-                }
-            }
-        }
         let core = 6;
         let mut qa = CpuQueue::<1>::new();
         let mut qb = CpuQueue::<1>::new();
@@ -250,7 +251,7 @@ mod tests {
         // poll is false again so the idle path resumes.
         let core = 1;
         let mut queue = CpuQueue::<1>::new();
-        let mut experts: [Expert<'_>; 0] = [];
+        let mut experts = Kernel(false);
         let (mut device, assignment) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
         assert!(!unsafe { poll(core) }, "no Assignment published yet");
         unsafe { assignment.publish(core).unwrap() };
@@ -272,7 +273,7 @@ mod tests {
     #[test]
     fn unpublished_registration_can_retire_and_the_same_queue_can_bind_again() {
         let mut queue = CpuQueue::<1>::new();
-        let mut experts: [Expert<'_>; 0] = [];
+        let mut experts = Kernel(false);
         for _ in 0..2 {
             let (_device, assignment) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
             assert_eq!(unsafe { assignment.stop() }, Ok(()));
@@ -369,9 +370,9 @@ mod tests {
         let mut qa = CpuQueue::<1>::new();
         let mut qb = CpuQueue::<1>::new();
         let mut qc = CpuQueue::<1>::new();
-        let mut ea: [Expert<'_>; 0] = [];
-        let mut eb: [Expert<'_>; 0] = [];
-        let mut ec: [Expert<'_>; 0] = [];
+        let mut ea = Kernel(false);
+        let mut eb = Kernel(false);
+        let mut ec = Kernel(false);
         let (_, a) = Assignment::with_kernels(&mut qa, &mut ea).unwrap();
         let (_, b) = Assignment::with_kernels(&mut qb, &mut eb).unwrap();
         let (_, c) = Assignment::with_kernels(&mut qc, &mut ec).unwrap();
@@ -408,7 +409,7 @@ mod tests {
         use core::sync::atomic::AtomicBool;
         let core = 4;
         let mut base_queue = CpuQueue::<1>::new();
-        let mut base_experts: [Expert<'_>; 0] = [];
+        let mut base_experts = Kernel(false);
         let (_, base) = Assignment::with_kernels(&mut base_queue, &mut base_experts).unwrap();
         unsafe {
             base.publish(core).unwrap();
@@ -425,7 +426,7 @@ mod tests {
             });
             for _ in 0..256 {
                 let mut queue = CpuQueue::<1>::new();
-                let mut experts: [Expert<'_>; 0] = [];
+                let mut experts = Kernel(false);
                 let (_, registration) = Assignment::with_kernels(&mut queue, &mut experts).unwrap();
                 if unsafe { registration.publish(core) }.is_err() {
                     break;
