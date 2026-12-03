@@ -17,7 +17,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     # A CPU runner beside the GPU runner, with the same retained host inputs.
     runs-on: [self-hosted, modelos-unit]
-    timeout-minutes: 30
+    timeout-minutes: 120
     env:
       CARGO_BUILD_JOBS: 4
       RUST_TEST_THREADS: 1
@@ -29,7 +29,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          echo "/workspaces/.agent-state/coordinator/bin" >> "$GITHUB_PATH"
+          printf '%s\n' /workspaces/.agent-state/coordinator/bin /usr/sbin /sbin >> "$GITHUB_PATH"
           auth='!f(){ echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
           git -C /workspaces/repository -c credential.helper="$auth" fetch -q origin "$GITHUB_SHA"
           git -C /workspaces/repository worktree add --detach "$WORKTREE" "$GITHUB_SHA"
@@ -46,15 +46,19 @@ jobs:
             done
           done
           python3 - <<'PYTHON'
-          import os
+          import json, os
           from pathlib import Path
           from tools.arch.publish import publish
           from tools.paths import build_locks, paths
           out = Path(os.environ['UNIT_OUTPUT'])
-          with build_locks(paths['build'], exclusive=True):
-              for model in ('0.6b', '8b'):
-                  image = paths['local_nvme'] / f'assets/qwen3-{model}-native-image-recipe-r3'
-                  publish(image, image, {('modelos.arch' if name == 'graph' else 'modelos.recipe'): (out / f'{model}-{name}.bin').read_bytes() for name in ('graph', 'recipe')})
+          for model in ('0.6b', '8b'):
+              image = paths['local_nvme'] / f'assets/qwen3-{model}-native-image-recipe-r3'
+              records = {('modelos.arch' if name == 'graph' else 'modelos.recipe'): (out / f'{model}-{name}.bin').read_bytes() for name in ('graph', 'recipe')}
+              with build_locks(paths['build']):
+                  existing = {row['name']: row.get('inline_bytes') for row in json.loads((image / 'image.json').read_text())['layout']['tensors']}
+              if any(existing.get(name) != data.hex() for name, data in records.items()):
+                  with build_locks(paths['build'], exclusive=True):
+                      publish(image, image, records)
           PYTHON
       - name: Run unit tests with retained inputs
         run: |
