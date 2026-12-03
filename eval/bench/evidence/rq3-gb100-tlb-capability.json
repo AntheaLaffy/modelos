@@ -1,0 +1,70 @@
+{
+  "recorded_at": "2026-12-03T12:11:46.213470+00:00",
+  "checked_revision": "4443c6c10029aa8713e0bac2e16bd9ca06c16d7e",
+  "mechanism": "GB100 GPU TLB misses for the 2 MiB-page RQ3 ablation",
+  "status": "blocked_missing_event_configuration",
+  "gpu_started": false,
+  "observations": [
+    "The supplied GB100 dev_perf.h defines only PMASYS channel and CBLOCK sizes. kern_hwpm_gb100.c consumes those sizes and provides no TLB event configuration.",
+    "Offline NVPW host initialization and GB100 metric enumeration succeeded using temporary official CUPTI packages. Metric names and descriptions in the enumerated tables contain no TLB, translation, page-table or MMU metric.",
+    "These host tables do not prove that the hardware has no TLB counters. A GB100 event selector and its supported target programming/readout sequence remain unavailable.",
+    "CUPTI 13.5.25 host enumeration returned 999 in this pod; direct NVPW host enumeration succeeded. No CUDA context, target collection or workload was launched.",
+    "RawMetricsConfig GetNumMetrics returned zero for all three activity kinds in both packages; those calls do not establish an exhaustive list of physical hardware events.",
+    "The existing fault/access rings and MMU invalidate sequence expose different measurements and cannot supply TLB misses."
+  ],
+  "offline_metric_tables": [
+    {
+      "package_version": "13.5.25",
+      "metrics": {
+        "counter": 3872,
+        "ratio": 234,
+        "throughput": 90
+      },
+      "tlb_or_translation_matches": [],
+      "raw_list": "gb100-nvperf-metrics.tsv",
+      "package": "nvidia-cuda-cupti"
+    },
+    {
+      "package_version": "12.9.79",
+      "metrics": {
+        "counter": 3765,
+        "ratio": 214,
+        "throughput": 72
+      },
+      "tlb_or_translation_matches": [],
+      "raw_list": "gb100-nvperf12-metrics.tsv",
+      "package": "nvidia-cuda-cupti-cu12"
+    }
+  ],
+  "required_input": [
+    "GB100 TLB-miss event identity and selector configuration, with the counted translation level and unit.",
+    "Documented target programming and readout: register or supported firmware interface, instance aggregation, counter width, reset/overflow and required privilege.",
+    "A collection interval tied to the serving request window for each existing rq3-pages off/on arm."
+  ],
+  "runtime_sites": [
+    "os/gpu/device/events.rs:30",
+    "os/gpu/page_tables/mmu.rs:61"
+  ],
+  "vendor_source_sites": [
+    "/workspaces/modelos/sources/nvidia-stock/src/common/inc/swref/published/blackwell/gb100/dev_perf.h:27",
+    "/workspaces/modelos/sources/nvidia-stock/src/nvidia/src/kernel/gpu/hwpm/arch/blackwell/kern_hwpm_gb100.c:26"
+  ],
+  "rq3_plan": {
+    "page_scenes": [
+      "rq3-pages-27b-off-sample20",
+      "rq3-pages-27b-on-sample20",
+      "rq3-pages-flash-off-sample20",
+      "rq3-pages-flash-on-sample20"
+    ],
+    "planned_jobs": 16,
+    "point_caps_s": 832,
+    "hard_bound_s": 900,
+    "changed": false
+  },
+  "raw_evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1140-rq3-tlb-events/evidence",
+  "references": [
+    "https://docs.nvidia.com/cupti/main/main.html#perfworks-metric-api",
+    "https://docs.nvidia.com/cupti/api/group__CUPTI__PROFILER__HOST__API.html",
+    "https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/src/common/inc/swref/published/blackwell/gb100/dev_perf.h"
+  ]
+}
