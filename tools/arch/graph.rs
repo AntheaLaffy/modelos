@@ -234,8 +234,8 @@ fn hybrid_staging(model: &Model<'_, Schema<'_>>) -> Result<StagingLayout> {
         let counts = state.layer_counts();
         let kernels = ((counts[1] as usize * 20 + ((counts[0] as usize) * 24)) + 6);
         let [conv, recurrent] = state.cell_bytes();
-        let clears = (((zero_copies::<()>(0, 0, conv, 4096).count()
-            + zero_copies::<()>(0, 0, recurrent, 4096).count()) * counts[0] as usize)
+        let clears = (((zero_copies(0, 0, conv, 4096).count()
+            + zero_copies(0, 0, recurrent, 4096).count()) * counts[0] as usize)
             * f.batch as usize);
         let [_, vh, _, vd, _] = model.schema().linear_geometry();
         let chunk = model.schema().compiled().unique(modelos_models::qwen3_5::Op::PrefillKkt)?.constants()[3];
@@ -243,16 +243,16 @@ fn hybrid_staging(model: &Model<'_, Schema<'_>>) -> Result<StagingLayout> {
             * u64::from(vh))
             * u64::from(chunk))
             * 2);
-        let resets = zero_copies::<()>(0, 0, matrix, 4096).count();
+        let resets = zero_copies(0, 0, matrix, 4096).count();
         let columns = (f.query_heads as u64 * f.head_dim as u64).max(vh as u64 * vd as u64);
         let tails =
-            (zero_copies::<()>(0, 0, f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS) as u64 * columns * 2, 4096).count()
+            (zero_copies(0, 0, f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS) as u64 * columns * 2, 4096).count()
                 * f.layers as usize);
         let copies = ((((((clears + resets)
             + (counts[0] as usize + counts[1] as usize) * 2)
             + tails)
             + f.batch as usize)
-            + zero_copies::<()>(0, 0, f.batch as u64 * f.hidden as u64 * 2, 4096).count())
+            + zero_copies(0, 0, f.batch as u64 * f.hidden as u64 * 2, 4096).count())
             + 6
             + f.batch as usize);
         StagingLayout::for_launches(bank, kernels, kernels, copies)
@@ -274,7 +274,7 @@ fn hybrid_staging(model: &Model<'_, Schema<'_>>) -> Result<StagingLayout> {
         // Each projection may clear a semaphore plane, and attention may
         // clear its padded tail. Each plane is inside this actual workspace.
         // The other COPYs are metadata, last-hidden gather and sampler reset.
-        let clears = zero_copies::<()>(0, 0, modelos_models::qwen3_5::workspace::Layout::maximum(model.schema())?.bytes(), 4096).count();
+        let clears = zero_copies(0, 0, modelos_models::qwen3_5::workspace::Layout::maximum(model.schema())?.bytes(), 4096).count();
         let copies = ((clears * 6) + 3);
         let draft = StagingLayout::for_launches(bank, kernels, kernels, copies)?;
         let count = ((model.schema().facts().batch as usize) * 2);

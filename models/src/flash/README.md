@@ -69,7 +69,9 @@ bank stride, table stride and Bank rows to the schema; the high address bit mark
 metadata offsets until placement. Resident declarations retain their Image VAs. Getters and checkpoint planning
 read these retained records directly and emit Memory Regions plus opaque workspace sizes. Access
 counter slices use the charged row count and execution bank count as their stride.
-One canonical reset plan and immutable payload are shared across banks.
+One reset plan shares immutable payloads across banks and uses `zero_copies` for
+zero ranges and COPY capacity. State binding fills nonzero declarations after the
+activation owner clears coherent metadata once.
 Reset initializes running state and page maps; append produces Q8/scales and
 pooled rows before their readers, without resetting their full capacity.
 Composition finish borrows the host Mapping retained by activation; its

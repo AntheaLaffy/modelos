@@ -184,7 +184,7 @@ with patch.object(flash_image,'directory',configured):
         // regions. Snapshot storage belongs to Store, outside the runtime frame;
         // payload bytes and device completion remain unexecuted here.
         let state_layout=crate::flash::state::allocation::StateLayout::for_model(&model).unwrap();
-        let state_cpu=unsafe { alloc(state_layout.metadata) };assert!(!state_cpu.is_null());
+        let state_cpu=unsafe { std::alloc::alloc_zeroed(state_layout.metadata) };assert!(!state_cpu.is_null());
         owner.memory.add_range(Tier::Ram,Range {address:state_cpu as u64,bytes:state_layout.metadata.size() as u64}).unwrap();
         let state_object=owner.memory.import(Kind::Program,Tier::Ram,Range {address:state_cpu as u64,bytes:state_layout.metadata.size() as u64}).unwrap();
         let state_host=owner.map_object(state_object,0xb500000000);

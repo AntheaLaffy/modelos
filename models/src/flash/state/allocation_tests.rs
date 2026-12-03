@@ -10,7 +10,7 @@ use modelos_core::{
     model::{Factory as _, Model as _},
 };
 use std::{
-    alloc::{alloc, dealloc},
+    alloc::{alloc_zeroed, dealloc},
     boxed::Box,
     string::ToString,
     vec,
@@ -97,7 +97,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 let activation = admitted(&input);
                 let model = &activation.model;
                 let layout = StateLayout::for_model(&model).unwrap();
-                let pointer = unsafe { alloc(layout.metadata) };
+                let pointer = unsafe { alloc_zeroed(layout.metadata) };
                 assert!(!pointer.is_null());
                 let mut owner = support::Owner::new();
                 let physical = Range {
@@ -116,10 +116,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     unsafe { core::slice::from_raw_parts(pointer.cast(), layout.metadata.size()) };
                 let requested = activation.state_layout().unwrap();
                 assert_eq!(requested.kv_bytes, layout.device.size() as u64);
-                assert_eq!(
-                    (requested.metadata_bytes, requested.metadata_source_bytes),
-                    (layout.metadata_device_bytes, layout.metadata.size() as u64)
-                );
+                assert_eq!((requested.metadata_bytes, requested.metadata_source_bytes), (layout.metadata_device_bytes, layout.metadata.size() as u64));
                 unsafe {
                     activation.initialize_metadata(
                         Some((full(&source), cpu)),
@@ -130,24 +127,11 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 .unwrap();
                 let state = *model.native_state().unwrap();
                 let main = state.shape().qsa_layer(0);
-                assert_eq!(
-                    (
-                        main.context,
-                        main.pool.logical_pages,
-                        main.pool.physical_slots
-                    ),
-                    (u64::from(context), context.div_ceil(4), context.div_ceil(4))
-                );
-                assert_eq!(
-                    state.shape().positional.len(),
-                    state.shape().qsa_layers as usize + usize::from(draft)
-                );
-                assert_eq!(
-                    state.shape().access_region_count().unwrap(),
-                    model.access_count
-                );
-                assert_eq!(
-                    state.shape().checkpoint_regions(13, &mut []).unwrap().0,
+                assert_eq!((main.context, main.pool.logical_pages, main.pool.physical_slots),
+                    (u64::from(context), context.div_ceil(4), context.div_ceil(4)));
+                assert_eq!(state.shape().positional.len(), state.shape().qsa_layers as usize + usize::from(draft));
+                assert_eq!(state.shape().access_region_count().unwrap(), model.access_count);
+                assert_eq!(state.shape().checkpoint_regions(13, &mut []).unwrap().0,
                     state
                         .shape()
                         .checkpoint_regions(u64::from(context), &mut [])
@@ -181,6 +165,12 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     );
                     let copies: Vec<_> = state.reset(selected).collect::<Result<_>>().unwrap();
                     assert_eq!(copies.len(), model.reset_count);
+                    assert!(copies.iter().enumerate().all(|(i, c)|
+                        if c.source == source.virtual_address() + layout.zero.offset { u64::from(c.bytes) <= layout.zero.bytes }
+                        else if source.virtual_address() <= c.source && c.source + u64::from(c.bytes) <= source.virtual_address() + source.bytes() { true }
+                        else {
+                            copies[..i].iter().map(|p| (p.destination + u64::from(p.bytes)).min(c.source + u64::from(c.bytes)).saturating_sub(p.destination.max(c.source))).sum::<u64>() == u64::from(c.bytes)
+                        }));
                     state
                         .shape
                         .visit_access_regions(|_, region| {
@@ -250,7 +240,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
             let activation = admitted(&input);
             let model = &activation.model;
             let layout = StateLayout::for_model(&model).unwrap();
-            let pointer = unsafe { alloc(layout.metadata) };
+            let pointer = unsafe { alloc_zeroed(layout.metadata) };
             assert!(!pointer.is_null());
             let mut owner = support::Owner::new();
             let physical = Range {

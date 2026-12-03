@@ -18,6 +18,7 @@
 //! the stage's named inputs and resolved operands. `stage` evaluates one and
 //! hands each launch to the caller.
 use crate::gpu::{Error, Result};
+use super::CopyOperands;
 
 const MAGIC: [u8; 8] = *b"MOSRCP01";
 const REGISTERS: usize = 384;
@@ -51,7 +52,7 @@ pub enum Step<'a, R = &'a [u8]> {
 
 /// Ordered COPYs from a zero source, then from the initialized destination
 /// prefix. A nonempty clear requires a nonempty source; each COPY fits u32.
-pub fn zero_copies<'a, R>(source: u64, destination: u64, bytes: u64, source_bytes: u64) -> impl Iterator<Item = Step<'a, R>> {
+pub fn zero_copies(source: u64, destination: u64, bytes: u64, source_bytes: u64) -> impl Iterator<Item = CopyOperands> {
     let mut cleared = 0;
     core::iter::from_fn(move || {
         if cleared == bytes {
@@ -59,7 +60,7 @@ pub fn zero_copies<'a, R>(source: u64, destination: u64, bytes: u64, source_byte
         }
         let n = if cleared == 0 { source_bytes } else { cleared }
             .min(bytes - cleared).min(u32::MAX as u64);
-        let copy = Step::Copy {
+        let copy = CopyOperands {
             source: if cleared == 0 { source } else { destination },
             destination: destination + cleared,
             bytes: n as u32,
@@ -357,8 +358,8 @@ impl<'a> Recipe<'a> {
                     let bytes = u64::try_from(args[0]).map_err(|_| Error::Bounds)?;
                     let source_bytes = u64::try_from(args[1]).map_err(|_| Error::Bounds)?;
                     if bytes != 0 && source_bytes == 0 { return Err(Error::Invalid); }
-                    for copy in zero_copies(source, destination, bytes, source_bytes) {
-                        emit(copy)?;
+                    for CopyOperands { source, destination, bytes } in zero_copies(source, destination, bytes, source_bytes) {
+                        emit(Step::Copy { source, destination, bytes })?;
                     }
                 }
                 _ => return Err(Error::Invalid),

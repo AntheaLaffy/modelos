@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Flash architecture metadata. Device modules are opaque original bytes.
 extern crate alloc;
-use modelos_core::{gpu::program::Recipe, model::graph::Graph, Error, Result};
+use modelos_core::{gpu::program::{zero_copies, Recipe}, model::graph::Graph, Error, Result};
 mod prompt;
 /// Flash-owned state schema, live page maps and checkpoint Region planning.
 pub mod state;
@@ -266,10 +266,7 @@ impl<'a> Model<'a> {
             state.shape().visit_access_regions(|_, region| {
                 if (5..=9).contains(&region.role) { return Ok(()); }
                 let (canonical, bytes) = (region.address, region.bytes);
-                for at in (0..bytes).step_by(ZERO_BYTES) {
-                    copies.push(InitSpan { source: Initialization::Zero, offset: canonical + at,
-                        bytes: (bytes - at).min(ZERO_BYTES as u64) });
-                }
+                copies.push(InitSpan { source: Initialization::Zero, offset: canonical, bytes });
                 if region.role == 10 {
                     let pool = state.shape.positional_record(region.layer);
                     let prompt = model.image.part(Part::Prompt)?.ok_or(Error::Invalid)?;
@@ -299,8 +296,10 @@ impl<'a> Model<'a> {
                 }
                 Ok(())
             })?;
-            model.reset_count = model.initialization.len()
-                + usize::from(model.prompt.weights().rotary_table().is_some());
+            model.reset_count = model.initialization.iter().map(|copy| match copy.source {
+                Initialization::Zero => zero_copies(0, 0, copy.bytes, ZERO_BYTES as u64).count(),
+                _ => 1,
+            }).sum::<usize>() + usize::from(model.prompt.weights().rotary_table().is_some_and(|table| !table.is_empty()));
         }
 
         Ok(model)

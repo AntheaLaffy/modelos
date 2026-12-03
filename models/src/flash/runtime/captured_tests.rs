@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory() as d:
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &preparation_map, &mut preparation_cpu) };
         let preparation = crate::activation::preparation::Preparation::new(preparation_map.object(), handoff).unwrap();
         let state_layout = crate::flash::state::allocation::StateLayout::for_model(&model).unwrap();
-        let state_cpu = unsafe { alloc(state_layout.metadata) }; assert!(!state_cpu.is_null());
+        let state_cpu = unsafe { std::alloc::alloc_zeroed(state_layout.metadata) }; assert!(!state_cpu.is_null());
         let state_physical = Range { address:state_cpu as u64, bytes:state_layout.metadata.size() as u64 };
         owner.memory.add_range(Tier::Ram,state_physical).unwrap();
         let state_id = owner.memory.import(Kind::Program,Tier::Ram,state_physical).unwrap();
@@ -100,14 +100,24 @@ with tempfile.TemporaryDirectory() as d:
             if (5..=9).contains(&region.role) { assert!(copy.destination >= region.address + region.bytes || copy.destination + u64::from(copy.bytes) <= region.address); }
             Ok(())
         }).is_ok()));
-        for (copy, raw) in resets.iter().zip(&model.initialization) {
-            assert_eq!((copy.destination, u64::from(copy.bytes)), (raw.offset, raw.bytes));
-            let bytes = unsafe { core::slice::from_raw_parts(state_cpu.add((copy.source - state_source.virtual_address()) as usize), copy.bytes as usize) };
-            match raw.source {
-                modelos_core::image::Initialization::Payload(at) => assert_eq!(bytes, model.image().data(at, raw.bytes).unwrap()),
-                _ => assert!(bytes.iter().all(|&byte| byte == 0)),
+        let mut copies = resets.iter();
+        for raw in &model.initialization {
+            let mut done = 0;
+            while done < raw.bytes {
+                let copy = copies.next().unwrap();
+                assert_eq!(copy.destination, raw.offset + done);
+                assert!(u64::from(copy.bytes) <= raw.bytes - done);
+                if state_source.virtual_address() <= copy.source && copy.source + u64::from(copy.bytes) <= state_source.virtual_address() + state_source.bytes() {
+                    let bytes = unsafe { core::slice::from_raw_parts(state_cpu.add((copy.source - state_source.virtual_address()) as usize), copy.bytes as usize) };
+                    match raw.source {
+                        modelos_core::image::Initialization::Payload(at) => assert_eq!(bytes, model.image().data(at + done, u64::from(copy.bytes)).unwrap()),
+                        _ => assert!(bytes.iter().all(|&byte| byte == 0)),
+                    }
+                } else { assert_eq!(copy.source, raw.offset); assert!(u64::from(copy.bytes) <= done); }
+                done += u64::from(copy.bytes);
             }
         }
+        assert!(copies.next().is_none());
         let mut aliases = Vec::new();
         for tensors in [&model.image().tensors, model.image().controls()] {
             for i in 0..tensors.maps() {

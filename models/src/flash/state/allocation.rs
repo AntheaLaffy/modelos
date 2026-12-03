@@ -3,8 +3,8 @@
 use super::Shape;
 use crate::flash::Model;
 use core::{alloc::Layout, cell::UnsafeCell};
-use modelos_core::gpu::program::CopyOperands;
-use modelos_core::{memory::state::transfer::MappedRange, Error, Result};
+use modelos_core::gpu::program::{zero_copies, CopyOperands};
+use modelos_core::{image::Initialization, memory::state::transfer::MappedRange, Error, Result};
 
 pub(crate) const ZERO_BYTES: usize = 2 << 20;
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -91,7 +91,7 @@ impl StateLayout {
                 model
                     .initialization
                     .iter()
-                    .filter(|c| matches!(c.source, modelos_core::image::Initialization::Payload(_)))
+                    .filter(|c| matches!(c.source, Initialization::Payload(_)))
                     .map(|c| c.bytes)
                     .sum(),
             )?,
@@ -151,7 +151,7 @@ impl StateLayout {
         }
     }
     /// # Safety
-    /// Exclusive charged metadata and fenced source/destination/KV mappings.
+    /// Zeroed exclusive charged metadata and fenced source/destination/KV mappings.
     /// Retain all Objects until every state and Program reader drains. This
     /// constructs declarations; reset COPY completion still precedes publication.
     pub unsafe fn bind_with_rotary<'a>(
@@ -174,7 +174,6 @@ impl StateLayout {
             }
         };
         let p = cpu.as_ptr().cast::<u8>().cast_mut();
-        core::ptr::write_bytes(p, 0, cpu.len());
         let raw = p.add(self.shape.offset as usize);
         core::ptr::copy_nonoverlapping(
             declaration.shape.raw.as_ptr(),
@@ -238,7 +237,7 @@ impl StateLayout {
             let mut at = bank as usize * model.reset_count;
             for copy in &model.initialization {
                 let source = match copy.source {
-                    modelos_core::image::Initialization::Payload(offset) => {
+                    Initialization::Payload(offset) => {
                         if bank == 0 {
                             let data = model.image().data(offset, copy.bytes)?;
                             core::ptr::copy_nonoverlapping(
@@ -253,12 +252,13 @@ impl StateLayout {
                     }
                     _ => source.address() + self.zero.offset,
                 };
-                resets.add(at).write(CopyOperands {
-                    source,
-                    destination: relocate(declaration.bank.select(bank).address(copy.offset)?),
-                    bytes: copy.bytes as u32,
-                });
-                at += 1;
+                let destination = relocate(declaration.bank.select(bank).address(copy.offset)?);
+                let zero = copy.source == Initialization::Zero;
+                for copy in zero_copies(source, destination, if zero { copy.bytes } else { 0 }, self.zero.bytes)
+                    .chain((!zero).then_some(CopyOperands { source, destination, bytes: copy.bytes as u32 })) {
+                    resets.add(at).write(copy);
+                    at += 1;
+                }
             }
             if !rotary.is_empty() {
                 resets.add(at).write(CopyOperands {

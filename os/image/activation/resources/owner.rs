@@ -1786,13 +1786,11 @@ impl<'c> Resources<'c> {
         let mut next = 0;
         let copies = self.copies;
         let mut zero = |destination: u64, bytes: u64| {
-            for copy in crate::gpu::program::zero_copies::<()>(
+            for copy in crate::gpu::program::zero_copies(
                 maps[own + 2].virtual_address(), destination, bytes, ZERO_BYTES,
             ) {
-                if let crate::gpu::program::Step::Copy { source, destination, bytes } = copy {
-                    copies.add(next).write(CopyOperands { source, destination, bytes });
-                    next += 1;
-                }
+                copies.add(next).write(copy);
+                next += 1;
             }
         };
         zero(maps[own + 1].virtual_address(), self.local_bytes);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Prompt tables and ordered head gathers for the common native recorder.
 //! No allocation, scheduling, state ownership, upload or execution loop.
-use modelos_core::gpu::program::{zero_copies, Step};
+use modelos_core::gpu::program::{zero_copies, CopyOperands, Step};
 use crate::qwen::binding::Model;
 use super::{
     image::Schema,
@@ -41,13 +41,13 @@ pub fn gather_head(
         })?;
     }
     let zeros = scratch.get(B::Zeros);
-    for copy in zero_copies(
+    for CopyOperands { source, destination, bytes } in zero_copies(
         zeros.address(),
         target.address() + sequences * row,
         (u64::from(layout.sample_rows()) - sequences) * row,
         zeros.bytes(),
     ) {
-        sink(copy)?;
+        sink(Step::Copy { source, destination, bytes })?;
     }
     Ok(())
 }
