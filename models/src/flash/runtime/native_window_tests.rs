@@ -63,6 +63,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                 let cpu = unsafe { alloc_zeroed(allocation) };
                 assert!(!cpu.is_null());
                 unsafe { layout.initialize(core::slice::from_raw_parts_mut(cpu, layout.host.size())) };
+                assert!(unsafe { core::slice::from_raw_parts(cpu.add(layout.commit_host.offset as usize), layout.commit_host.bytes as usize) }.iter().all(|&byte| byte == 0));
                 unsafe { inputs.initialize_graph(&model, core::slice::from_raw_parts_mut(cpu.add(input_host.offset as usize), input_host.bytes as usize)) }.unwrap();
                 let mut owner = support::Owner::new();
                 let physical = Range {
@@ -84,6 +85,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                 for rows in [1, 1, 3, 3, 8, 8, 3, 1, 8].into_iter().filter(|&n| n <= capacity) {
                     for self_commit in [false, true].into_iter().filter(|&c| !c || rows == 1) {
                         let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
+                        unsafe { cpu.add((layout.commit_host.offset + layout.commit_host.bytes - 4) as usize).cast::<i32>().write(-77); }
                         let window = unsafe {
                             NativeWindowFrame::initialize_rows(
                                 &layout,
@@ -96,22 +98,17 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         }
                         .unwrap();
                         assert_eq!(window.inputs().rows(), rows);
-                        for (graph, arena, head) in [
-                            (window.ple(), window.ple_arena(), false),
-                            (window.head(), window.head_arena(), true),
-                        ] {
-                            let mut offsets = [0; MAX_BUFFERS];
-                            graph.layout(rows, &mut offsets).unwrap();
-                            for index in 0..graph.buffers() {
-                                let buffer = if head { window.head_buffer(index) } else { window.ple_buffer(index) }.unwrap();
-                                assert_eq!(span(buffer), (
-                                    arena.address() + offsets[index as usize],
-                                    graph.buffer_bytes(index, rows).unwrap(),
-                                ));
-                            }
-                            let missing = if head { window.head_buffer(graph.buffers()) } else { window.ple_buffer(graph.buffers()) };
-                            assert!(matches!(missing, Err(Error::Invalid)));
+                        assert_eq!(unsafe { window.commit_cpu.last().unwrap().get().read() }, -77);
+                        let graph = window.ple();
+                        let mut offsets = [0; MAX_BUFFERS];
+                        graph.layout(rows, &mut offsets).unwrap();
+                        for index in 0..graph.buffers() {
+                            assert_eq!(span(window.ple_buffer(index).unwrap()), (
+                                window.ple_arena().address() + offsets[index as usize],
+                                graph.buffer_bytes(index, rows).unwrap(),
+                            ));
                         }
+                        assert!(matches!(window.ple_buffer(graph.buffers()), Err(Error::Invalid)));
                         let residual = window.inputs().residual().unwrap();
                         let mut prior_end = device.virtual_address();
                         let mut prior_host_end = host.virtual_address()
@@ -208,18 +205,15 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             window.head_arena().address() + window.head_arena().bytes()
                                 <= device.virtual_address() + layout.device.size() as u64
                         );
-                        assert_eq!(
-                            window
-                                .head_buffer(arch::decode_head_buffer::IDS)
-                                .unwrap()
-                                .bytes(),
-                            u64::from(rows) * 4
-                        );
                         let readback = window
                             .places(&Base, Stage::Head)
                             .live(0, V::NATIVE_TARGET_IDS)
                             .unwrap();
                         assert_eq!(readback.1, u64::from(rows) * 4);
+                        for row in 0..rows {
+                            let (position, input) = super::super::NativeMtpInput::from_target(&window, row).unwrap();
+                            assert_eq!((position, span(input.token)), (4096 + row, (readback.0 + u64::from(row) * 4, 4)));
+                        }
                         assert!(
                             host.virtual_address() <= readback.0
                                 && readback.0 + readback.1 <= host.virtual_address() + host.bytes()
@@ -266,10 +260,6 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             assert!(matches!(unsafe { window.target_tokens(model.image().description().vocab) },Err(Error::Invalid)));
                         }
                         assert!(matches!(window.layer(layout.layers), Err(Error::Invalid)));
-                        assert!(matches!(
-                            window.head_buffer(MAX_BUFFERS as u32),
-                            Err(Error::Invalid)
-                        ));
                     }
                 }
                 // An internal logical span does not revalidate allocated geometry;

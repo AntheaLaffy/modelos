@@ -180,13 +180,14 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
                 let mut owner = Owner::new();
                 let weights = weights(&model, &mut owner);
                 let residual = owner.map(0xb800000000, 8 * 10240 * 4);
+                let targets = owner.map(0xc000000000, 8 * 4);
                 let graph = Graph::parse(model.architecture(6).unwrap()).unwrap();
                 for rows in 1..=8 {
                     let mut offsets = [0; MAX_BUFFERS];
                     let n = graph.layout(rows, &mut offsets).unwrap();
                     let arena = owner.map(0xa000000000, n);
                     let mut maps: Vec<_> = weights.iter().collect();
-                    maps.extend([&residual, &arena]);
+                    maps.extend([&residual, &arena, &targets]);
                     let slice = Slice {
                         model: &model, registry,
                         maps: &maps,
@@ -201,17 +202,10 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
                             rows,
                             arena.virtual_address(),
                             core::convert::identity,
-                            |op, layer, rows, operands| {
-                                if op == "mapped_i32" {
-                                    assert_eq!(operands[0].value, arena.virtual_address() + offsets[B::IDS as usize]);
-                                    assert_eq!(operands[1].value, 0xc000000000);
-                                    assert_eq!(operands[0].bytes, u64::from(rows) * 4);
-                                    Ok(())
-                                } else { slice.emit(op, layer, rows, operands) }
-                            },
+                            |op, layer, rows, operands| slice.emit(op, layer, rows, operands),
                         )
                         .unwrap(),
-                        6
+                        5
                     );
                     let calls = slice.calls.borrow();
                     assert_eq!(calls.len(), if rows == 1 { 5 } else { 6 });
@@ -237,7 +231,7 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
                         (
                             248320,
                             arena.virtual_address() + offsets[B::LOGITS as usize],
-                            arena.virtual_address() + offsets[B::IDS as usize]
+                            targets.virtual_address()
                         )
                     );
                     assert_eq!(calls.last().unwrap().cluster.unwrap().dimensions, [8, 1, 1]);
@@ -287,6 +281,7 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
                     owner.retire(arena);
                 }
                 owner.retire(residual);
+                owner.retire(targets);
                 for w in weights {
                     owner.retire(w);
                 }

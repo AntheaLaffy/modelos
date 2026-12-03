@@ -186,5 +186,4 @@ pub mod decode_head_buffer {
     pub const SCRATCH: u32 = 3;
     pub const QUANTIZED: u32 = 4;
     pub const LOGITS: u32 = 6;
-    pub const IDS: u32 = 7;
 }

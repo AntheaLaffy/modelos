@@ -6,7 +6,7 @@ use super::{
     native_frame::{append, array},
     NativeInputFrame, NativeLayerFrame, NativeLayerLayout,
 };
-use crate::flash::{arch, native_commit, native_ple, Model};
+use crate::flash::{native_commit, native_ple, Model};
 use core::alloc::Layout;
 use modelos_core::{
     memory::state::transfer::MappedRange,
@@ -38,7 +38,7 @@ impl<'a> NativeWindowLayout<'a> {
         // These are the actual retained frame descriptors, in the same charged
         // RAM Object as their backing. No depth-sized array lives on the stack.
         let frames = append(&mut host, array::<NativeLayerFrame<'_>>(u64::from(layers))?)?;
-        let parsed = append(&mut host, Layout::new::<[[u64; MAX_BUFFERS]; 2]>())?;
+        let parsed = append(&mut host, Layout::new::<[u64; MAX_BUFFERS]>())?;
         let layer_layouts = (0..layers).map(|layer| NativeLayerLayout::new(model, layer, capacity))
             .collect::<Result<super::alloc::vec::Vec<_>>>()?;
         for layout in &layer_layouts {
@@ -140,7 +140,7 @@ pub(crate) struct NativeWindowFrame<'a> {
     layout: &'a NativeWindowLayout<'a>,
     inputs: NativeInputFrame<'a>,
     layers: &'a [NativeLayerFrame<'a>],
-    head: (Graph<'a>, &'a [u64; MAX_BUFFERS]),
+    head: Graph<'a>,
     head_arena: MappedRange<'a>,
     ple: (Graph<'a>, &'a [u64; MAX_BUFFERS]),
     ple_arena: MappedRange<'a>,
@@ -150,7 +150,7 @@ pub(crate) struct NativeWindowFrame<'a> {
     commit_device: MappedRange<'a>,
     self_commit: bool,
     targets: &'a [core::cell::UnsafeCell<i32>],
-    target_host: MappedRange<'a>,
+    pub(super) target_host: MappedRange<'a>,
     acceptance: *const Acceptance<'a>,
     acceptance_host: MappedRange<'a>,
 }
@@ -183,14 +183,12 @@ impl<'a> NativeWindowFrame<'a> {
         let base = cpu.as_mut_ptr();
         let frames = base.add(layout.frames.offset as usize).cast::<NativeLayerFrame<'a>>();
         let graphs = &layout.graphs;
-        let offsets = &mut *base.add(layout.parsed.offset as usize).cast::<[[u64; MAX_BUFFERS]; 2]>();
-        // The retained Program uses these same frames and head/PLE offsets until its shape changes.
+        let offsets = &mut *base.add(layout.parsed.offset as usize).cast::<[u64; MAX_BUFFERS]>();
+        // The retained Program uses these same frames and PLE offsets until its shape changes.
         let last = frames.add(layout.layers as usize - 1);
         if (*last).rows != inputs.rows() || (*last).self_commit != self_commit {
             (*last).rows = 0;
-            for (graph, offsets) in graphs.iter().zip(offsets.iter_mut()) {
-                graph.layout(inputs.rows(), offsets)?;
-            }
+            graphs[0].layout(inputs.rows(), offsets)?;
             for layer in 0..layout.layers {
                 let frame = frames.add(layer as usize);
                 (*frame).layout.graphs[usize::from(self_commit)].layout(inputs.rows(), &mut (*frame).offsets)?;
@@ -203,15 +201,14 @@ impl<'a> NativeWindowFrame<'a> {
         );
         let commit_cpu = words(layout.commit_host);
         let targets = words(layout.target_host);
-        core::ptr::write_bytes(commit_cpu.as_ptr().cast_mut(), 0, commit_cpu.len());
         core::ptr::write_bytes(targets.as_ptr().cast_mut(), 0xff, targets.len());
         Ok(Self {
             layout,
             inputs,
             layers: core::slice::from_raw_parts(frames, layout.layers as usize),
-            head: (graphs[1], &offsets[1]),
+            head: graphs[1],
             head_arena: device.sub(layout.head_device.offset, layout.head_device.bytes),
-            ple: (graphs[0], &offsets[0]),
+            ple: (graphs[0], offsets),
             ple_arena: device.sub(layout.ple_device.offset, layout.ple_device.bytes),
             commit: graphs[2],
             commit_cpu,
@@ -371,13 +368,10 @@ impl<'a> NativeWindowFrame<'a> {
         Ok(self.ple_arena.sub(*self.ple.1.get(index as usize).ok_or(Error::Invalid)?, self.ple.0.buffer_bytes(index, self.inputs.rows())?))
     }
     pub fn head(&self) -> &Graph<'a> {
-        &self.head.0
+        &self.head
     }
     pub fn head_arena(&self) -> MappedRange<'a> {
         self.head_arena
-    }
-    pub fn head_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
-        Ok(self.head_arena.sub(*self.head.1.get(index as usize).ok_or(Error::Invalid)?, self.head.0.buffer_bytes(index, self.inputs.rows())?))
     }
     /// Bind the captured head and Commit to this window's existing readback,
     /// acceptance and MTP frames, within the same recorded Program.
@@ -389,8 +383,6 @@ impl<'a> NativeWindowFrame<'a> {
             .map_err(|_| modelos_core::gpu::Error::Invalid);
         let output = port(model.live().roles.out.va, u64::from(self.inputs.rows()) * 4)?;
         copy_range(output, self.target_host, sequence)?;
-        copy_range(output, self.head_buffer(arch::decode_head_buffer::IDS)
-            .map_err(|_| modelos_core::gpu::Error::Invalid)?, sequence)?;
         if model.live().draft.window != 0 {
             let residual = self.inputs.residual().map_err(|_| modelos_core::gpu::Error::Invalid)?;
             copy_range(port(model.live().draft.window, residual.bytes())?, residual, sequence)?;

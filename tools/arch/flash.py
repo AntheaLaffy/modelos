@@ -257,11 +257,10 @@ def native(g, layer, kind, pooled, block=4, head=None):
         facts = [lr, hc, n, hc * (2 * (lr + hc) + 1), vocab]
         buffers = [row('head_low', 0), row('head_scales', 1), row('head_mixed', 2),
                    row('head_partials', 3), quant('head_q81', n), inter('head_interleaved', n),
-                   row('head_logits', 4), ('head_ids', 4, [ROWS, ONE, ONE])]
+                   row('head_logits', 4)]
         operations = [('native_head_mix', [l(26), b(0), b(1), b(2), b(3)]),
                       *quantize(b(2), 4, n), mmvq(4, 6, role, 1),
-                      ('native_greedy', [b(6), b(7), c(vocab)]),
-                      ('mapped_i32', [b(7), l(71)])]
+                      ('native_greedy', [b(6), l(71), c(vocab)])]
         segment = 5
     names = ([('buffer', i) for i in range(3)] + [('stage', i) for i in range(3)]
              + [('buffer', i) for i in range(3, 5)] + [('stage', i) for i in range(3, 5)]

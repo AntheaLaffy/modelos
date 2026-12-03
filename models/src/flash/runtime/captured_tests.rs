@@ -183,7 +183,7 @@ with tempfile.TemporaryDirectory() as d:
                     let compiled = sequence.finish_template().unwrap();
                     assert!(!compiled.relocations.is_empty());
                     assert!(compiled.recording.kernels > 1000);
-                    assert_eq!(compiled.recording.copies, if rows == 1 { 4 } else { 5 });
+                    assert_eq!(compiled.recording.copies, if rows == 1 { 3 } else { 4 });
                     assert_eq!(template.inputs(), 3);
                     for index in 0..template.inputs() {
                         let (qmd, role, parameter, constants, _) = template.input(index).unwrap();

@@ -24,7 +24,7 @@ its rows, requests and outputs through `Graph::with_facts`.
 `flash.py` declares Flash's buffers, ports and stage selectors as data in the
 same MOSARC01 format. The Image builder writes the records into its directory:
 prompt at index 0, the two hidden-normalization E-9 forms (prefix/full) at 1–4,
-native prelude at 5, head including its output copy at 6, then two connected
+native prelude at 5, head writing the shared target IDs at 6, then two connected
 HC/attention/FFN graphs per layer (without/with solo GDN Commit). A QSA layer
 uses its first record for both modes; its second record is empty. Layer graph
 facts declare combined, injection, Expert input, route IDs, route weights,

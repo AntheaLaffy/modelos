@@ -6,7 +6,7 @@ use super::{
     NativeWindowFrame,
 };
 use crate::flash::{
-    arch, native_qsa,
+    native_qsa,
     vocabulary as V, Model,
 };
 use core::{alloc::Layout, cell::UnsafeCell};
@@ -148,7 +148,7 @@ impl<'a> NativeMtpInput<'a> {
         let residual = window.inputs().residual()?;
         let stride = residual.bytes() / u64::from(rows);
         let residual = residual.sub(u64::from(row) * stride, stride);
-        let token = window.head_buffer(arch::decode_head_buffer::IDS)?.sub(u64::from(row) * 4, 4);
+        let token = window.target_host.sub(u64::from(row) * 4, 4);
         Ok((position, Self { residual, token }))
     }
 }
