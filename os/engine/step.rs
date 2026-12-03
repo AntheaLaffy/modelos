@@ -360,7 +360,7 @@ pub struct Gpu<'a> {
     wait_since: u64,
     /// What the model's disk fills had counted when the Step posted.
     fill_base: (u64, u64),
-    task: Option<ProgramStep<'a>>,
+    pub(super) task: Option<ProgramStep<'a>>,
     pub(crate) training: Option<super::training::Job<'a, 1>>,
     pub(crate) training_result: Option<(Status, u64)>,
     spare: Storage<'a>,
@@ -466,10 +466,17 @@ impl<'a> Gpu<'a> {
             retired,
         )
     }
-    /// Abandon the current Step and placement after a device failure; the
-    /// Image owner retires the device state they held.
+    /// Reset serving state; training keeps its cancelled task and operand
+    /// pins until the original device fence drains.
     pub(crate) fn discard_step(&mut self) {
-        self.end_task();
+        if let Some(job) = self.training.as_mut() {
+            if let Some(task) = self.task.as_mut() { task.cancel(); }
+            else {
+                unsafe { crate::platform::objects::with_memory(|memory| job.release(memory)) }.unwrap();
+                self.training = None;
+                self.training_result = Some((Status::Failed(Error::Engine), 0));
+            }
+        } else { self.end_task(); }
         self.planned_slot = None;
         self.placement = None;
     }
@@ -492,22 +499,28 @@ impl<'a> Gpu<'a> {
     }
     /// Compile and post the owner's current work, consuming its actual planned slot.
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work], policy: &mut crate::engine::policy::loaded::Policy, inputs: &crate::engine::policy::loaded::Inputs) -> Result<()> {
-        // Once an idle owner tries this plan, every early failure must give
-        // back its unposted slot. An outstanding Step can still defer it.
-        let (_, _, reserved) = self.planned_slot.take().unwrap();
         let native = self.native.as_mut().ok_or(Error::State)?;
-        let plan = self.program_planner.as_ref().unwrap().intent();
-        let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
-        rows.copy_from_slice(work);
-        let batch: &'a [Work] = rows;
-        policy.join(&**native, batch, plan, self.table, inputs)?;
         self.serial = next_id(self.serial)?;
-        let step = Step::open_in(self.serial, batch, core::mem::take(&mut self.spare));
-        let mut pool = self.copy_pool;
-        let task = native.seal_program_step(
-            phase, step, (plan, reserved), &mut || worker_copy(&mut pool),
-        )?;
-        self.count = batch.len();
+        let task = if let Some(job) = self.training.as_mut() {
+            let step = Step::open_in(self.serial, &[], core::mem::take(&mut self.spare));
+            let slot = native.program_slots(false).and_then(|slots| slots.reserve()).ok_or(Error::State)?;
+            let mappings = native.training_mappings();
+            self.count = 0;
+            unsafe { job.bind_step(step, slot, native.device_mut(), mappings) }?
+        } else {
+            let (_, _, reserved) = self.planned_slot.take().unwrap();
+            let plan = self.program_planner.as_ref().unwrap().intent();
+            let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
+            rows.copy_from_slice(work);
+            let batch: &'a [Work] = rows;
+            policy.join(&**native, batch, plan, self.table, inputs)?;
+            let step = Step::open_in(self.serial, batch, core::mem::take(&mut self.spare));
+            let mut pool = self.copy_pool;
+            self.count = batch.len();
+            native.seal_program_step(
+                phase, step, (plan, reserved), &mut || worker_copy(&mut pool),
+            )?
+        };
         (self.busy, self.wait_ns, self.wait_since, self.fill_base) =
             (Busy::default(), 0, 0, native.fill());
         let task = self.task.insert(task);
@@ -532,7 +545,14 @@ impl<'a> Gpu<'a> {
             Status::Failed(error) if !proof.was_accepted() => Some(error),
             _ => None,
         };
-        let result = native.retire(proof, output);
+        let result = if let Some(job) = self.training.as_mut() {
+            native.device_mut().clear_prepared()?;
+            if let Some(status) = unsafe { crate::platform::objects::with_memory(|m| job.finish(m, &proof)) }? {
+                self.training_result = Some((status, u64::from(status == Status::Complete)));
+                self.training = None;
+                if status != Status::Complete { Err(Error::Engine) } else { Ok(()) }
+            } else { Ok(()) }
+        } else { native.retire(proof, output) };
         self.end_task();
         refusal.map_or(result, Err)?;
         Ok(true)

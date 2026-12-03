@@ -1454,7 +1454,7 @@ impl<'a> Instance<'a> {
     }
     /// Whether a submitted Step is still outstanding.
     pub fn step_in_flight(&self) -> bool {
-        self.flight.is_some() || self.engine.training_active()
+        self.flight.is_some() || self.engine.task.is_some()
     }
     fn request_ready(&self, request: &Request) -> bool {
         request.ready() && self.engine.native.as_ref().map_or(Ok(None), |native|
@@ -1477,6 +1477,7 @@ impl<'a> Instance<'a> {
     }
     /// Prepare N+1 in its original slot. The posted row copy remains owned by N.
     pub(crate) fn prepare_step(&mut self) -> Result<bool> {
+        if self.engine.training_active() { return Ok(false); }
         if self.kv_placement { return Ok(false) }
         let predecessor = self.flight.is_some();
         if predecessor && self.engine.planned_slot.is_some() { return Ok(true); }
@@ -1537,6 +1538,10 @@ impl<'a> Instance<'a> {
     pub fn submit_step(&mut self, now: u64) -> Result<bool> {
         if self.kv_placement { return Ok(false) }
         if self.step_in_flight() { return Err(Error::State); }
+        if self.engine.training_active() {
+            return self.engine.post_gpu(Phase::Decode, &[], &mut self.loaded, &self.policy_inputs)
+                .map(|()| true).map_err(|error| self.reset(b"ROLE_TRAINING_RESET image=", error));
+        }
         if self.prepare_step()? { self.last_active_ns = now; }
         let Some((_, _, _)) = self.engine.planned_slot.as_ref() else { return Ok(false) };
         let n = self.engine.program_planner.as_ref().unwrap().intent().entries.len();
@@ -1641,6 +1646,10 @@ impl<'a> Instance<'a> {
     /// Poll once, returning None while compute or snapshot copies own this Step.
     /// Only the returned event prefix is written; the remaining slots are untouched.
     pub fn poll_step(&mut self, events: &mut [Option<Event>], now: u64) -> Result<Option<usize>> {
+        if self.engine.training_active() {
+            return self.engine.poll_batch(&mut []).map(|done| done.then_some(0))
+                .map_err(|error| self.reset(b"ROLE_TRAINING_RESET image=", error));
+        }
         if events.len()
             < self
                 .flight
@@ -1915,10 +1924,10 @@ impl<'a> Instance<'a> {
         Ok(())
     }
     pub fn needs_poll(&self) -> bool {
-        // Failed compute retains its Flight and therefore channel occupancy.
-        // Only its existing recovery owner may retire those uncertain fences;
-        // poll_step cannot service that failure.
-        matches!(self.state, InstanceState::Ready | InstanceState::Quiescing)
+        // Training has no Request Flight: its task drains even after reset.
+        // Serving failures remain with their existing recovery owner.
+        (self.engine.training_active() && self.engine.task.is_some())
+            || matches!(self.state, InstanceState::Ready | InstanceState::Quiescing)
             && (self.flight.is_some()
                 || self.requests.iter().flatten().any(|r| {
                     r.restoring.is_some()

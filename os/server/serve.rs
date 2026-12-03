@@ -782,9 +782,12 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
                     engine::training::submit(id, body)?;
                 }
                 let instance = engine::owner::registry::get(id)?;
-                let (active, status, updates) = if let Some(job) = instance.engine.training.as_mut() {
-                    if matches!(route, Route::CancelTraining(_)) { job.cancel(); }
-                    (true, job.status(), job.fenced_updates())
+                let (active, status, updates) = if instance.engine.training_active() {
+                    let status = instance.engine.training_status(matches!(route, Route::CancelTraining(_)))?;
+                    if status == engine::Status::Cancelled && !instance.engine.training_active() {
+                        instance.reset(b"ROLE_TRAINING_RESET image=", Error::Engine);
+                    }
+                    (instance.engine.training_active(), status, 0)
                 } else {
                     let (status, updates) = instance.engine.training_result.ok_or(Error::State)?;
                     (false, status, updates)

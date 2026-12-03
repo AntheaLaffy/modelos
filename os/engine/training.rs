@@ -3,11 +3,11 @@
 //! A Job leases weights, Adam moments and a private gradient scratch object
 //! through forward, backward and optimizer fences. Image retains the mapped
 //! backing between updates; gradient contents have only update lifetime.
-use crate::gpu::execution::{GpuDevice, Submission};
-use crate::memory::{self, Lease, ObjectId, ObjectMemory};
-use crate::model::program::StepTicket;
+use crate::gpu::execution::GpuDevice;
+use crate::memory::{Lease, ObjectId, ObjectMemory};
+use crate::model::program::{bind, CompletedStep, InstalledProgram, ProgramStep, SlotLease};
 use crate::step::{Node, Op, Status, Step};
-use crate::{Error, Result};
+use crate::Result;
 
 /// One equally sized weight/moment/gradient group in the same ObjectMemory.
 #[derive(Clone, Copy, Debug)]
@@ -22,62 +22,32 @@ impl Parameter {
         [self.weight, self.first_moment, self.second_moment, self.gradient]
     }
 }
-/// One update at a time. An abandoned accepted update retains its operand
-/// pins: only the real device fences or recovery permit their release.
+/// An update retains the original parameters through all three Program fences.
+/// Dropping an accepted Job keeps its operand pins until device recovery.
 pub struct Job<'a, const P: usize> {
     parameters: [Parameter; P],
     leases: [[Option<Lease>; 4]; P],
-    ticket: StepTicket<'a, ()>,
-    programs: [Option<Submission<'a>>; 3],
-    phase: usize,
-    active: bool,
-    fenced_updates: u64,
+    programs: core::array::IntoIter<InstalledProgram<'a>, 3>,
 }
 impl<'a, const P: usize> Job<'a, P> {
-    pub fn bind(parameters: [Parameter; P]) -> Self {
-        Self {
-            parameters,
-            leases: core::array::from_fn(|_| core::array::from_fn(|_| None)),
-            ticket: StepTicket::new(Step::new(0, &[], &[]).unwrap(), (), None),
-            programs: [None, None, None], phase: 0,
-            active: false, fenced_updates: 0,
-        }
-    }
-    pub fn active(&self) -> bool { self.active }
-    pub fn fenced_updates(&self) -> u64 { self.fenced_updates }
-    pub fn failed(&self) -> bool { !self.active && self.status() != Status::Complete }
-    pub fn status(&self) -> Status { self.ticket.step.status() }
-    pub fn cancel(&mut self) { self.ticket.cancel(); }
-    /// Pin the Image's original operands for a fresh, globally unique Step.
-    /// Scratch is already mapped and private; no second gradient allocation
-    /// or GPU mapping is invented by admission.
     pub fn begin<const O: usize, const R: usize>(
-        &mut self, memory: &mut ObjectMemory<O, R>, id: u64, programs: [Submission<'a>; 3],
-    ) -> Result<()> {
-        if self.active || self.failed() || id <= self.ticket.step.id() {
-            return Err(Error::State);
-        }
+        parameters: [Parameter; P], programs: [InstalledProgram<'a>; 3],
+        memory: &mut ObjectMemory<O, R>,
+    ) -> Result<Self> {
+        let mut job = Self { parameters,
+            leases: core::array::from_fn(|_| core::array::from_fn(|_| None)),
+            programs: programs.into_iter() };
         for i in 0..P {
-            for (j, object) in self.parameters[i].objects().into_iter().enumerate() {
+            for (j, object) in job.parameters[i].objects().into_iter().enumerate() {
                 match memory.pin(object) {
-                    Ok(lease) => self.leases[i][j] = Some(lease),
-                    Err(error) => {
-                        self.unpin(memory)?;
-                        return Err(error.into());
-                    }
+                    Ok(lease) => job.leases[i][j] = Some(lease),
+                    Err(error) => { job.release(memory)?; return Err(error.into()); }
                 }
             }
         }
-        let nodes = core::array::from_fn::<_, 3, _>(|phase| Node {
-            device: 0, op: Op::Gpu, after: phase as u16,
-        });
-        self.ticket = StepTicket::new(Step::new(id, &nodes, &[]).unwrap(), (), None);
-        self.programs = programs.map(Some);
-        self.phase = 0;
-        self.active = true;
-        Ok(())
+        Ok(job)
     }
-    fn unpin<const O: usize, const R: usize>(&mut self, memory: &mut ObjectMemory<O, R>) -> Result<()> {
+    pub(crate) fn release<const O: usize, const R: usize>(&mut self, memory: &mut ObjectMemory<O, R>) -> Result<()> {
         for row in &mut self.leases {
             for lease in row {
                 if let Some(pin) = lease.take() { memory.unpin(pin)?; }
@@ -85,75 +55,44 @@ impl<'a, const P: usize> Job<'a, P> {
         }
         Ok(())
     }
-    /// Release the update's leases only after all accepted Ops drained.
-    /// A failed/cancelled update closes the Job; its weights may have changed.
-    pub fn finish<const O: usize, const R: usize>(
-        &mut self, memory: &mut ObjectMemory<O, R>,
-    ) -> Result<Status> {
-        if !self.active { return Err(Error::State); }
-        if !self.ticket.step.is_drained() { return Err(memory::Error::Busy.into()); }
-        let status = self.ticket.step.status();
-        self.unpin(memory)?;
-        self.active = false;
-        self.fenced_updates += u64::from(status == Status::Complete);
-        Ok(status)
-    }
-    fn prepare(&mut self, device: &mut GpuDevice<'a, 'a>) -> crate::Result<()> {
-        if let Some(submission) = self.programs[self.phase].take() {
-            if let Err(error) = device.prepare(submission) {
-                self.ticket.step.refuse(error);
-                return Err(error);
-            }
-        }
-        Ok(())
-    }
-    /// One turn of the existing owner pass, using its exclusive original GPU.
-    /// No successor Program is prepared before its predecessor's real fence.
+    /// Bind the next Image Program to the owner's reused Step and charged slot.
     /// # Safety
-    /// Use the SAME exclusive Device for every phase. The Image retains
-    /// initialized commands, outputs and all operands through this Job's drain.
-    /// These are self-contained GPU Programs with their COPY dependencies;
-    /// no unposted CPU peer or owner readback is required between phases.
-    pub unsafe fn poll(&mut self, device: &mut GpuDevice<'a, 'a>) -> crate::Result<bool> {
-        if !self.ticket.step.is_drained() {
-            self.prepare(device)?;
-            unsafe { self.ticket.poll(&mut [device]) }?;
-            if self.ticket.step.completed_node(self.phase as u16).is_ok() {
-                device.clear_prepared()?;
-                self.phase += 1;
-            }
-        }
-        if self.ticket.step.is_drained() {
-            device.clear_prepared()?;
-            Ok(true)
-        } else { Ok(false) }
+    /// This is the original exclusive Device and the Image retains all mappings.
+    pub unsafe fn bind_step(
+        &mut self, mut step: Step<'a>, slot: SlotLease<'a, 'a>,
+        device: &mut GpuDevice<'a, 'a>, mappings: &'a [&'a crate::gpu::page_tables::Mapping],
+    ) -> Result<ProgramStep<'a>> {
+        let program = self.programs.next().unwrap();
+        let bound = bind(&program, slot, None, (&[], &|port| [][port]), &[])?;
+        step.append(Node { device: 0, op: Op::Gpu, after: 0 })?;
+        device.prepare(bound.submission(mappings))?;
+        Ok(bound.prepare_step(step, None))
+    }
+    /// Every phase uses the owner's real completion proof. Only the final
+    /// successful fence, or a drained failure/cancellation, releases operands.
+    pub fn finish<const O: usize, const R: usize>(
+        &mut self, memory: &mut ObjectMemory<O, R>, proof: &CompletedStep<'_>,
+    ) -> Result<Option<Status>> {
+        if proof.succeeded() && self.programs.len() != 0 { return Ok(None); }
+        self.release(memory)?;
+        Ok(Some(proof.status()))
     }
 }
 
-impl<'a> crate::step::Gpu<'a> {
-    pub(crate) fn training_active(&self) -> bool {
-        self.training.as_ref().is_some_and(Job::active)
-    }
-    pub(crate) fn training_queued(&self) -> bool {
-        self.training.as_ref().is_some_and(|job| job.active()
-            && !job.ticket.step.has_posted_work() && !job.ticket.step.is_drained())
-    }
-    pub(crate) fn post_training(&mut self) -> crate::Result<usize> {
-        let job = self.training.as_mut().unwrap();
-        let device = self.native.as_mut().ok_or(crate::Error::State)?.device_mut();
-        job.prepare(device)?;
-        unsafe { job.ticket.post(&mut [device]) }
-    }
-    pub(crate) fn poll_training(&mut self) -> crate::Result<Option<Status>> {
-        if self.training_queued() { return Ok(None); }
-        let Some(job) = self.training.as_mut() else { return Ok(None) };
-        if !unsafe { job.poll(self.native.as_mut().ok_or(crate::Error::State)?.device_mut()) }? {
-            return Ok(None);
+impl crate::step::Gpu<'_> {
+    pub(crate) fn training_active(&self) -> bool { self.training.is_some() }
+    pub(crate) fn training_status(&mut self, cancel: bool) -> Result<Status> {
+        if let Some(task) = self.task.as_mut() {
+            if cancel { task.cancel(); }
+            return Ok(task.step.status());
         }
-        let status = unsafe { crate::platform::objects::with_memory(|memory| job.finish(memory)) }?;
-        self.training_result = Some((status, job.fenced_updates()));
-        self.training = None;
-        Ok(Some(status))
+        if cancel {
+            unsafe { crate::platform::objects::with_memory(|m| self.training.as_mut().unwrap().release(m)) }?;
+            self.training = None;
+            self.training_result = Some((Status::Cancelled, 0));
+            return Ok(Status::Cancelled);
+        }
+        Ok(Status::Ready)
     }
 }
 
@@ -167,7 +106,7 @@ pub(crate) unsafe fn submit(instance: u64, body: &[u8]) -> crate::Result<()> {
     if body.len() != 128 { return Err(E::Invalid); }
     let word = |i: usize| u64::from_le_bytes(body[8*i..8*i+8].try_into().unwrap());
     let instance = crate::engine::owner::registry::get(instance)?;
-    if instance.state() != InstanceState::Ready || instance.holds_requests()
+    if instance.state() != InstanceState::Ready || instance.holds_requests() || instance.engine.training_active()
         || instance.placement_request().is_some()
     { return Err(E::State); }
     let native = instance.engine.native.as_ref().ok_or(E::State)?;
@@ -220,17 +159,18 @@ pub(crate) unsafe fn submit(instance: u64, body: &[u8]) -> crate::Result<()> {
         }
         let physical = object.location.address + offset;
         let release = &*((crate::platform::objects::map_base() + physical) as *const core::cell::UnsafeCell<u32>);
-        *slot = Some(Submission::new(push, release, value, mappings));
+        *slot = Some(InstalledProgram::image(push, release, value));
     }
     instance.flush_prefix()?;
-    let mut job = Job::bind([Parameter {
+    let job = crate::platform::objects::with_memory(|memory| Job::begin([Parameter {
         weight: ids[0], first_moment: ids[1], second_moment: ids[2], gradient: ids[3],
-    }]);
-    let id = crate::model::program::next_id(instance.engine.serial)?;
-    crate::platform::objects::with_memory(|memory| job.begin(memory, id, programs.map(Option::unwrap)))?;
+    }], programs.map(Option::unwrap), memory))?;
     instance.engine.planned_slot = None;
-    instance.engine.serial = id;
     instance.engine.training = Some(job);
     instance.engine.training_result = None;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../tests/core/training_job.rs"]
+mod tests;

@@ -39,10 +39,6 @@ trace = []
 unit-features = ["role-block"]
 
 [[test]]
-name = "training_job"
-path = "../tests/core/training_job.rs"
-
-[[test]]
 name = "gpu_execution"
 path = "../tests/gpu_execution.rs"
 

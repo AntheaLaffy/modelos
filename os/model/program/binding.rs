@@ -9,7 +9,7 @@ use crate::{
             Storage, TemplateStorage,
         },
     },
-    memory::state::transfer::MappedRange,
+    memory::{MemoryRegion, state::transfer::MappedRange},
     model::PreparationSlot,
     Error, Result,
 };
@@ -113,9 +113,24 @@ impl Drop for SlotLease<'_, '_> {
 }
 
 pub struct InstalledProgram<'a> {
-    template: ProgramTemplate<'a>,
+    source: Source<'a>,
     /// CPU source addresses, in bytes for descriptors and words for push data.
     pub commands: (core::ops::Range<usize>, core::ops::Range<usize>),
+}
+
+enum Source<'a> {
+    Template(ProgramTemplate<'a>),
+    Image(MappedRange<'a>, &'a UnsafeCell<u32>, u32),
+}
+impl<'a> InstalledProgram<'a> {
+    /// Import an Image's already linked commands without copying or relocating them.
+    /// # Safety
+    /// The commands, operands and coherent release satisfy `Submission::new`.
+    /// Their Image mappings remain exclusive and live through Step drainage.
+    pub unsafe fn image(push: MemoryRegion<&'a Mapping>, release: &'a UnsafeCell<u32>, value: u32) -> Self {
+        let push = MappedRange::new(push.mapping(), push.address() - push.mapping().virtual_address(), push.bytes());
+        Self { source: Source::Image(push, release, value), commands: (0..0, 0..0) }
+    }
 }
 
 /// Retain the recording in the owner's charged template storage.
@@ -126,7 +141,7 @@ pub fn install<'a>(
 ) -> InstalledProgram<'a> {
     let (bytes, words) = (storage.descriptors.as_ptr() as usize, storage.push_words.as_ptr() as usize / 4);
     InstalledProgram {
-        template: ProgramTemplate::retain(recorded, copies, storage),
+        source: Source::Template(ProgramTemplate::retain(recorded, copies, storage)),
         commands: (bytes..bytes + recorded.descriptors.len(), words..words + recorded.push_words.len()),
     }
 }
@@ -134,7 +149,8 @@ pub fn install<'a>(
 /// Materialize the template in its original slot or in an independently
 /// charged slot supported by its relocation manifest.
 /// # Safety
-/// The owner uses a lease from the same preparation that recorded the template.
+/// The owner uses a lease from the same Image preparation. Imported Image commands
+/// use no writable Storage; templates require their charged recording Storage.
 /// Storage's CPU aliases cover the full charged slot; binding applies the
 /// selected template at offset zero. They are exclusive views of these mapped
 /// regions. The template's private CPU buffers are independent of every
@@ -147,45 +163,47 @@ pub fn install<'a>(
 /// receives the recorded port minus one. Port zero uses this slot's readback.
 /// Worker flags are supplied in the recorder's declared order; their actual
 /// producers, consumers and Mapping owners stay live through Step drainage.
-pub unsafe fn bind<'s, 'a, 'd>(
-    record: &'s InstalledProgram<'_>,
+pub unsafe fn bind<'s, 'a, 'd, 'r: 'd>(
+    record: &InstalledProgram<'r>,
     slot: SlotLease<'s, 'a>,
-    mut storage: Storage<'d>,
+    storage: impl Into<Option<Storage<'d>>>,
     patches: (&[CopyOperands], &impl Fn(usize) -> u64),
     workers: &'d [&'d CoherentFlag<'d>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
-    let areas = slot.storage();
-    let image = slot.slot.image.replace(0);
-    let source = Some((record.commands.0.start, record.commands.1.start));
-    let image = if slot.slot.source.replace(source) == source { image } else { 0 };
-    let recording = record
-        .template
-        .prepare(
-            &mut storage,
-            patches,
-            image & 2 != 0,
-            image & 1 != 0,
-            workers,
-            Some(areas.readback),
-        )
-        .map_err(|_| Error::Invalid)?;
-    slot.slot.image.set(1);
-    Ok(BoundProgram {
-        slot,
-        storage,
-        recording,
-        workers,
-    })
+    let commands = match &record.source {
+        Source::Image(push, release, value) => {
+            slot.slot.source.set(None);
+            slot.slot.image.set(0);
+            Commands::Image(*push, release, *value)
+        },
+        Source::Template(template) => {
+            let mut storage = storage.into().unwrap();
+            let areas = slot.storage();
+            let image = slot.slot.image.replace(0);
+            let source = Some((record.commands.0.start, record.commands.1.start));
+            let image = if slot.slot.source.replace(source) == source { image } else { 0 };
+            let recording = template.prepare(
+                &mut storage, patches, image & 2 != 0, image & 1 != 0,
+                workers, Some(areas.readback),
+            ).map_err(|_| Error::Invalid)?;
+            slot.slot.image.set(1);
+            Commands::Recording(storage, recording)
+        }
+    };
+    Ok(BoundProgram { slot, commands, _workers: workers })
 }
 
-/// Materialized bytes and their unique slot. This borrows the installed
-/// template throughout the next actual Flight.
+/// Materialized commands and their unique slot, retained through the actual Flight.
 #[must_use]
 pub struct BoundProgram<'s, 'a, 'd> {
     pub(super) slot: SlotLease<'s, 'a>,
-    storage: Storage<'d>,
-    recording: Recording,
-    pub(super) workers: &'d [&'d CoherentFlag<'d>],
+    commands: Commands<'d>,
+    _workers: &'d [&'d CoherentFlag<'d>],
+}
+
+enum Commands<'a> {
+    Recording(Storage<'a>, Recording),
+    Image(MappedRange<'a>, &'a UnsafeCell<u32>, u32),
 }
 
 impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
@@ -194,16 +212,17 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// `Submission::new` for this binding. Keep the whole BoundProgram
     /// until the matching Step is drained and its submission cleared.
     pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Submission<'d> {
-        let mut submission = Submission::new(
-            self.storage.push.commands((self.recording.start * 4) as u64, self.recording.words - self.recording.start),
-            self.storage.signal_cpu,
-            self.storage.value,
-            mappings,
-        );
-        if let Some(timing) = self.storage.timing {
-            submission = submission.with_timing(timing);
+        match &self.commands {
+            Commands::Image(push, release, value) => Submission::new(push.commands(0, (push.bytes() / 4) as usize), release, *value, mappings),
+            Commands::Recording(storage, recording) => {
+                let mut submission = Submission::new(
+                    storage.push.commands((recording.start * 4) as u64, recording.words - recording.start),
+                    storage.signal_cpu, storage.value, mappings,
+                );
+                if let Some(timing) = storage.timing { submission = submission.with_timing(timing); }
+                submission
+            }
         }
-        submission
     }
 }
 

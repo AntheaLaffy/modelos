@@ -180,16 +180,17 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         if round == 2 { slot.begin_recording(); storage.descriptor_bytes.fill(0xa5); }
         let bound = unsafe { bind(program, slot, storage,
             (&[operands], &|port| [areas.rows.address() + patch][port]), &[]) }.unwrap();
-        assert_eq!(bound.recording.start, skip);
+        let Commands::Recording(ref commands, ref image) = bound.commands else { unreachable!() };
+        assert_eq!(image.start, skip);
         if skip == 0 {
-            let words = &bound.storage.push_words;
-            let at = ((u64::from(words[5]) << 32 | u64::from(words[6])) - bound.storage.descriptors.address()) as usize;
+            let words = &commands.push_words;
+            let at = ((u64::from(words[5]) << 32 | u64::from(words[6])) - commands.descriptors.address()) as usize;
             let bytes = words[8] as usize;
-            assert_eq!((at, bytes), if [0, 1, 2, 4, 5, 6, 7].contains(&round) { (0, bound.recording.bytes) } else { (0x380, 8) });
+            assert_eq!((at, bytes), if [0, 1, 2, 4, 5, 6, 7].contains(&round) { (0, image.bytes) } else { (0x380, 8) });
             let start = at;
-            device[start..start + bytes].copy_from_slice(&bound.storage.descriptor_bytes[at..at + bytes]);
+            device[start..start + bytes].copy_from_slice(&commands.descriptor_bytes[at..at + bytes]);
         }
-        assert_eq!(&device[..program.commands.0.len()], &bound.storage.descriptor_bytes[..bound.recording.bytes]);
+        assert_eq!(&device[..program.commands.0.len()], &commands.descriptor_bytes[..image.bytes]);
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node { device: 0, op: Op::Gpu, after: 0 }];
         let serial = next_id(0).unwrap();
@@ -209,7 +210,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         assert_eq!(unsafe { step.retirement() }.unwrap().succeeded(), !cancel);
         assert_eq!(slots.first.image.get(), if cancel { 1 } else { 3 });
         gpu.clear_prepared().unwrap();
-        let crate::model::program::ProgramBinding::Native(BoundProgram { slot, storage: returned, .. }) = step.retire().ok().unwrap() else { panic!() };
+        let crate::model::program::ProgramBinding::Native(BoundProgram { slot, commands: Commands::Recording(returned, _), .. }) = step.retire().ok().unwrap() else { unreachable!() };
         drop(slot);
         storage = Storage { descriptors: areas.descriptors, descriptor_source: areas.descriptor_source, push: areas.push,
             descriptor_bytes: unsafe { core::slice::from_raw_parts_mut(descriptor_cpu, 8192) },
@@ -302,8 +303,8 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
     let mut prepared_successor: Option<BoundProgram<'_, '_, '_>> = None;
     for (index, mapping) in [&a, &b].into_iter().enumerate() {
         let (slot, prepared_storage) = match prepared_successor.take() {
-            Some(BoundProgram { slot, storage, .. }) => (slot, Some(storage)),
-            None => (leases[index].take().unwrap(), None),
+            Some(BoundProgram { slot, commands: Commands::Recording(storage, _), .. }) => (slot, Some(storage)),
+            _ => (leases[index].take().unwrap(), None),
         };
         let areas = slot.storage();
         let mut descriptors = Descriptors([0; 8192]);
@@ -325,40 +326,44 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             initialize_context: false,
         } };
         let bound = unsafe { bind(&program, slot, storage, (&[], &|port| [areas.rows.address()][port]), &[]) }.unwrap();
+        let Commands::Recording(ref commands, _) = bound.commands else { unreachable!() };
         if index == 1 {
-            assert!(!bound.storage.descriptor_bytes[..recording.descriptors.len()].windows(8)
+            assert!(!commands.descriptor_bytes[..recording.descriptors.len()].windows(8)
                 .any(|b| b == original.readback.address().to_le_bytes()),
                 "the selected template uses no predecessor output address");
-            assert_eq!(bound.storage.descriptor_bytes[0x3f0], 0x73,
+            assert_eq!(commands.descriptor_bytes[0x3f0], 0x73,
                 "sealing must retain the commands prepared before the predecessor fence");
         }
         let bound = if index == 0 && offsets == (0, 0) {
             // The native constant bank ends at 0x390, before its aligned
             // QMD at 0x400. This padding sentinel affects no command.
-            let BoundProgram { slot, storage, .. } = bound;
+            let BoundProgram { slot, commands: Commands::Recording(storage, _), .. } = bound else { unreachable!() };
             storage.descriptor_bytes[0x3f0] = 0x91;
             drop(slot);
             let slot = slots.reserve().unwrap();
             let rebound = unsafe { bind(&program, slot, storage, (&[], &|port| [areas.rows.address() + 64][port]), &[]) }.unwrap();
-            assert_eq!(&rebound.storage.descriptor_bytes[0x388..0x390], &(areas.rows.address() + 80).to_le_bytes());
-            assert_eq!(rebound.storage.descriptor_bytes[0x3f0], 0x91,
+            let Commands::Recording(ref replay, _) = rebound.commands else { unreachable!() };
+            assert_eq!(&replay.descriptor_bytes[0x388..0x390], &(areas.rows.address() + 80).to_le_bytes());
+            assert_eq!(replay.descriptor_bytes[0x3f0], 0x91,
                 "idle coherent rebind preserves the same materialized commands");
             // A recorder can overwrite a prefix and fail before installing.
             // Returning that lease must force the previous Program to restore.
-            let BoundProgram { slot, storage, .. } = rebound;
+            let BoundProgram { slot, commands: Commands::Recording(storage, _), .. } = rebound else { unreachable!() };
             slot.begin_recording();
             storage.descriptor_bytes[..recording.descriptors.len()].fill(0xa5);
             drop(slot);
             let slot = slots.reserve().unwrap();
             let restored = unsafe { bind(&program, slot, storage, (&[], &|port| [areas.rows.address()][port]), &[]) }.unwrap();
-            assert_eq!(&restored.storage.descriptor_bytes[..recording.descriptors.len()], recording.descriptors);
+            let Commands::Recording(ref restored_commands, _) = restored.commands else { unreachable!() };
+            assert_eq!(&restored_commands.descriptor_bytes[..recording.descriptors.len()], recording.descriptors);
             restored
         } else { bound };
+        let Commands::Recording(ref commands, _) = bound.commands else { unreachable!() };
         assert_eq!(
-            &bound.storage.descriptor_bytes[0x380..0x388],
+            &commands.descriptor_bytes[0x380..0x388],
             &areas.readback.address().to_le_bytes(),
         );
-        assert_eq!(&bound.storage.descriptor_bytes[0x388..0x390], &(areas.rows.address() + 16).to_le_bytes());
+        assert_eq!(&commands.descriptor_bytes[0x388..0x390], &(areas.rows.address() + 16).to_le_bytes());
         let mut gpu = GpuDevice::new(channel_fifo(2).0);
         let mappings = [mapping];
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
@@ -379,13 +384,14 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
             assert!(slots.reserve().is_none());
             let next = leases[1].take().unwrap();
             let next_storage = successor_storage.take().unwrap();
-            let next = unsafe { bind(&program, next, next_storage,
+            let mut next = unsafe { bind(&program, next, next_storage,
                 (&[], &|port| [successor_areas.rows.address()][port]), &[]) }.unwrap();
-            assert_eq!(&next.storage.descriptor_bytes[0x380..0x388],
+            let Commands::Recording(ref mut next_commands, _) = next.commands else { unreachable!() };
+            assert_eq!(&next_commands.descriptor_bytes[0x380..0x388],
                 &successor_areas.readback.address().to_le_bytes());
-            assert_eq!(&next.storage.descriptor_bytes[0x388..0x390],
+            assert_eq!(&next_commands.descriptor_bytes[0x388..0x390],
                 &(successor_areas.rows.address() + 16).to_le_bytes());
-            next.storage.descriptor_bytes[0x3f0] = 0x73;
+            next_commands.descriptor_bytes[0x3f0] = 0x73;
             prepared_successor = Some(next);
             assert_eq!(gpu.channel().count(), 1);
             assert!(unsafe { flight.retirement() }.is_none());
