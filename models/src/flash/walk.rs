@@ -735,7 +735,7 @@ impl<'a> Walk<'a> {
     }
     /// The GPU address of (`layer`, `expert`)'s blob where the pool holds it
     /// in a chunk the GPU maps and keeps it.
-    fn pool_gpu(&self, layer: u32, expert: u32) -> Option<u64> {
+    pub(crate) fn pool_gpu(&self, layer: u32, expert: u32) -> Option<u64> {
         unsafe { &*self.tier }.kept_gpu(layer, expert).map(|gpu| gpu.0)
     }
     /// One PCIe group of the plan's second list: `expert`'s rows, its blob
@@ -980,12 +980,6 @@ impl Walk<'_> {
     /// How many of `experts`, in order, the pool can hold at once.
     pub(crate) fn claimable(&self, layer: u32, experts: &[u32]) -> Result<usize> {
         unsafe { (*self.tier).claimable_prefix(layer, experts) }
-    }
-    /// The GPU address of the k-th blob of the last request.
-    pub(crate) fn filled_gpu(&self, layer: u32, k: usize) -> Result<u64> {
-        let fills = unsafe { &*self.fills };
-        let expert = fills.source.entries[k].load(Ordering::Relaxed);
-        self.pool_gpu(layer, expert).ok_or(Error::State)
     }
     fn walk_step(&mut self, args: u64, rows: Rows) -> Result<()> {
         // `args` is `(round << 16) | step`.

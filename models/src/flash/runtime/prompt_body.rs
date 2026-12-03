@@ -2,8 +2,8 @@
 //! A prompt chunk's every layer as one Program beside the CPU walk and helpers
 //! (docs/design.md §5 B, "Flash expert dependencies"). Each layer's part
 //! publishes its routing readback and expert input on `seq`. The worker, one
-//! Op on the walk's AP, reads the layer's Join and groups, asks for its
-//! missed blobs, writes the PCIe share's operands for the layer's declared
+//! Op on the walk's AP, reads the layer's Join and groups, writes the
+//! kept PCIe sources' operands for the layer's declared
 //! COPY Move and waits for its release, writes the routed groups' table (blob
 //! address, entry range) and raises `flag_a`, then shares CPU Experts; its
 //! `flag` releases the combine. The Program holds one quantize and one grouped
@@ -111,15 +111,6 @@ impl<'a> PromptBody<'a> {
         if gpu > RING {
             return Err(Error::Capacity);
         }
-        // One request holds the PCIe share and as much of the CPU share as
-        // the pool takes beside it.
-        let first = walk.claimable(layer, &sources[..count])?;
-        if first < gpu {
-            return Err(Error::Capacity);
-        }
-        if first != 0 {
-            walk.fill(layer, &sources[..first])?;
-        }
         if self.pcie.get() {
             let list = &mut *self.list.get();
             if gpu != 0 {
@@ -127,7 +118,7 @@ impl<'a> PromptBody<'a> {
                 let ring = c.device(DeviceBuffer::StreamRing).address();
                 for (k, copy) in list[..gpu].iter_mut().enumerate() {
                     *copy = CopyOperands {
-                        source: walk.filled_gpu(layer, k)?,
+                        source: walk.pool_gpu(layer, sources[k]).ok_or(Error::State)?,
                         destination: ring + k as u64 * bytes,
                         bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)?,
                     };
@@ -147,8 +138,8 @@ impl<'a> PromptBody<'a> {
             x: c.host_pointer(HostBuffer::Input).cast(),
             ymiss: c.host_pointer(HostBuffer::Routed).cast(),
         };
-        walk.share(layer, gpu..first, share)?;
-        let mut at = first;
+        // Kept PCIe sources need no fill; CPU reads overlap the GPU groups.
+        let mut at = gpu;
         while at < count {
             let n = walk.claimable(layer, &sources[at..count])?;
             if n == 0 {

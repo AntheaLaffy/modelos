@@ -50,3 +50,35 @@ Host validation on parent `295574133`: all four ordinary/kernel `os`/`models` `c
 ## Device follow-up
 
 改后设备数字：未上设备。The existing hourly device queue receives this change with the original Flash scenario. A trace-enabled diagnostic of that same scenario is needed to record source, COPY, GPU, CPU and wait intervals, and to relate the first prompt round and final head to request timestamps. Device intervals overlap; they must not be summed as disjoint wall-time stages. No additional device job was launched here.
+
+## Follow-up: CPU source reads before GPU group readiness
+
+Source review at `20d7624f4` found another prefill dependency in
+`runtime/prompt_body.rs::step`: before publishing the PCIe COPY or `flag_a`,
+the worker filled a request containing the PCIe Experts and the first batch
+of CPU Experts. Every resident GPU group therefore waited for that CPU
+batch's disk reads too. The request timings above locate the slow first-token
+interval; they do not measure this dependency separately or rank its cost
+against the arithmetic kernels.
+
+The PCIe Experts already have kept, GPU-mapped RAM sources: the policy's
+`at_hand` facts come from `RamTier::kept_gpu`, and the Step retains those
+sources. The worker now reads those same addresses directly, retains the
+declared COPY completion wait, writes the group tables and publishes
+`flag_a` before filling any CPU Experts. CPU batches still use the same
+source reader, claimable capacity and helper board; the combine still waits
+for their final `flag`. The PCIe prefix is removed from source requests,
+along with the single-caller `filled_gpu` lookup. No arithmetic kernel or
+benchmark configuration changes.
+
+This removes a source-level dependency and an owner request when a layer
+has only GPU work. There are no post-change device timings in this report.
+The next established CI batch will check the original output/completion and
+TTFT/TPOT fields; the existing trace request owns stage timing collection.
+
+Host validation: all four ordinary/kernel `os`/`models` test builds and the
+actual `x86_64-unknown-none` release role build passed. The 17 ordinary
+walk/prompt tests match the `20d7624f4` baseline by name and result; the 14
+kernel tests also passed. Production Rust decreased by 15 lines, with no
+net change in test lines. The existing source test now checks the kept GPU
+address without issuing a second source request.

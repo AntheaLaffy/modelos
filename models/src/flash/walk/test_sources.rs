@@ -111,11 +111,11 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     assert_eq!(filler.fills.source.tier.kept_gpu(1, 3), None);
     pool.bind_gpu(alias.virtual_address());
     assert!(eligible());
-    filler.test_serve(1, &[3]);
     assert_eq!(
         filler.fills.source.tier.kept_gpu(1, 3),
         Some((GPU + 512 + u64::from(slot) * (STRIDE + 4096), STRIDE))
     );
+    assert_eq!(filler.fills.source.requested.load(Ordering::Relaxed), 1);
     // Removing a fenced alias hides a kept source immediately.
     pool.bind_gpu(0);
     assert!(!eligible());
