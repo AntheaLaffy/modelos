@@ -609,20 +609,20 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// Each bank group carries its own known prompt or sampled decode input.
     fn mixed(&self) -> bool { true }
-    fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
-        Some(self.native_execution.preparation().slots())
+    fn program_slots(&self) -> &'a os_model::program::BindingSlots<'a> {
+        self.native_execution.preparation().slots()
     }
     fn seal_program_step(
         &mut self,
         _phase: Phase,
         mut step: modelos_core::step::Step<'a>,
-        plan: (modelos_core::engine::policy::batch::BatchIntent<'_>, Option<os_model::program::SlotLease<'a, 'a>>),
+        plan: (modelos_core::engine::policy::batch::BatchIntent<'_>, os_model::program::SlotLease<'a, 'a>),
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
         if self.native.is_some() || self.cpu.is_none() {
             return Err(Error::State);
         }
-        let bound = self.prepare_round(&mut step, plan.0, plan.1.unwrap(), checkout)
+        let bound = self.prepare_round(&mut step, plan.0, plan.1, checkout)
             .inspect_err(|error| {
                 note(b"ROLE_FLASH_PREPARE site=", &[(b"", 1), (b" code=", *error as u64)]);
             })?;

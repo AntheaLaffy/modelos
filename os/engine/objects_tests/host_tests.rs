@@ -13,6 +13,9 @@ use crate::resources::{
     table::Table, Completion, Device, Op, Posted, Producer, Release, Rows, Ticket,
 };
 use crate::step::Node;
+use crate::model::program::{self, BindingSlots, BoundProgram, SlotLease, SlotStorage};
+use crate::memory::state::transfer::MappedRange;
+use crate::gpu::page_tables::Mapping;
 use core::cell::{Cell, RefCell, UnsafeCell};
 
 /// What a test changes while its Instance runs.
@@ -81,29 +84,78 @@ struct Host {
     gpu: GpuDevice<'static, 'static>,
     cpu: HostCpu,
     join: Option<Join>,
+    slots: &'static BindingSlots<'static>,
 }
 /// An idle channel over leaked memory, which the device fences never touch.
 pub(crate) fn channel() -> crate::Channel<'static> {
-    let fifo = Box::leak(Box::new([0u64; 8]));
+    channel_fifo(8).0
+}
+pub(crate) fn channel_fifo(entries: usize) -> (crate::Channel<'static>, *const u64) {
+    let fifo = Box::leak(std::vec![0u64; entries].into_boxed_slice());
     let userd = Box::leak(Box::new([0u32; 36]));
     let bell = Box::leak(Box::new([0u32; 37]));
-    let pending = Box::leak(Box::new([Pending::FREE; 7]));
+    let pending = Box::leak(std::vec![Pending::FREE; entries - 1].into_boxed_slice());
     unsafe {
-        crate::Channel::inherit_engine(
+        (crate::Channel::inherit_engine(
             Aliases {
                 fifo: fifo.as_mut_ptr(),
-                entries: 8,
+                entries: entries as u32,
                 userd: userd.as_mut_ptr(),
                 userd_bytes: 144,
                 doorbell: bell.as_mut_ptr(),
                 doorbell_bytes: 148,
                 token: 7,
             },
-            Table::from_raw_parts(pending.as_mut_ptr(), 7),
+            Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
             crate::gpu::channel::Engine::Compute,
         )
-        .unwrap()
+        .unwrap(), fifo.as_ptr())
     }
+}
+pub(crate) fn areas(map: &Mapping) -> SlotStorage<'_> {
+    let range = |offset, bytes| MappedRange::new(map, offset, bytes);
+    SlotStorage {
+        rows: range(0, 4096),
+        descriptor_source: Some(range(4096, 8192)),
+        descriptors: range(12288, 8192),
+        push: range(20480, 4096),
+        readback: range(24576, 4),
+        signal: range(24580, 4),
+        extra: Some(range(25088, 32)),
+    }
+}
+
+// Retain the real Object, mapping and slot owner for the host Runtime.
+pub(crate) fn slots() -> &'static BindingSlots<'static> {
+    let owner = Box::leak(Box::new(program::test_support::Owner::new()));
+    let mapping = Box::leak(Box::new(owner.map_in(crate::memory::Tier::Ram, 0x500000000, 32768)));
+    Box::leak(Box::new(BindingSlots::new(
+        SlotStorage { descriptor_source: None, ..areas(mapping) }, None,
+    )))
+}
+
+// Only device arithmetic is emulated; tickets own an installed, bound Program.
+pub(crate) fn bound(slot: SlotLease<'static, 'static>) -> BoundProgram<'static, 'static, 'static> {
+    use crate::gpu::{entry::DriverWindows, launch::LocalStorage, program::{RelocationSlot, Storage, TemplateStorage}};
+    let areas = slot.storage();
+    let mut storage = Storage {
+        timing: None, descriptors: areas.descriptors, descriptor_source: areas.descriptor_source,
+        descriptor_bytes: Box::leak(Box::new([0; 8192])), push: areas.push,
+        push_words: Box::leak(Box::new([0; 256])), signal: areas.signal,
+        signal_cpu: Box::leak(Box::new(UnsafeCell::new(0))), value: 1,
+        windows: DriverWindows { shared: 0x5000000000, local: 0x6000000000 },
+        local: LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 },
+        initialize_context: false,
+    };
+    let mut sites = [core::mem::MaybeUninit::uninit(); 8];
+    let mut sequence = storage.record(Some(RelocationSlot::initialize(&mut sites)), &[]);
+    sequence.copy(areas.rows.address(), areas.readback.address(), 4, None).unwrap();
+    let recorded = sequence.finish_template().unwrap();
+    let program = Box::leak(Box::new(program::install(&recorded, &[], TemplateStorage {
+        descriptors: Box::leak(Box::new([0; 8192])), push_words: Box::leak(Box::new([0; 256])),
+        relocations: RelocationSlot::initialize(Box::leak(Box::new([core::mem::MaybeUninit::uninit(); 8]))),
+    })));
+    unsafe { program::bind(program, slot, storage, (&[], &|port| [][port]), &[]) }.unwrap()
 }
 impl Runtime<'static> for Host {
     fn queue_id(&self) -> u32 {
@@ -173,6 +225,7 @@ impl Runtime<'static> for Host {
             },
         }))
     }
+    fn program_slots(&self) -> &'static BindingSlots<'static> { self.slots }
     fn program_capacity(&self) -> (usize, usize) { (1, 1) }
     fn program_facts<'p>(
         &self, phase: Phase, work: &[Work],
@@ -223,7 +276,7 @@ impl Runtime<'static> for Host {
         &mut self,
         phase: Phase,
         mut step: crate::step::Step<'static>,
-        _: (crate::engine::policy::batch::BatchIntent<'_>, Option<crate::model::program::SlotLease<'static, 'static>>),
+        plan: (crate::engine::policy::batch::BatchIntent<'_>, crate::model::program::SlotLease<'static, 'static>),
         _: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'static>>,
     ) -> Result<crate::model::program::ProgramStep<'static>> {
         let batch = step.batch();
@@ -253,8 +306,7 @@ impl Runtime<'static> for Host {
             },
             after: 0,
         })?;
-        step.seal();
-        Ok(crate::model::program::ProgramStep::new(step, None, None))
+        Ok(unsafe { bound(plan.1).prepare_step(step, None) })
     }
     fn retire(
         &mut self,
@@ -324,6 +376,7 @@ pub(crate) fn binding(
             ticket: None,
         },
         join,
+        slots: slots(),
     }));
     Binding::after_retention(host)
 }

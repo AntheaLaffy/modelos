@@ -4,8 +4,9 @@ Defines the OS side of model activation and execution. The executable supplies
 one factory; Image owns allocation, mappings and initialization fences. Models
 retain their typed views inside that same charged context. Engine schedules the
 original compiler/device through an exclusive runtime borrow. Model builders
-seal their complete prepared node list before posting; polling collects
-the actual device completions and retires that same ticket.
+seal their complete prepared node list with a charged SlotLease before posting.
+Each ProgramStep owns its BoundProgram through the actual device completions;
+pure Step callers retain their resources in the generic StepTicket.
 
 The public interface is the root `Factory`/`Model`, followed by
 `Binding`/`Runtime` and the shared Step ports. Layouts describe exact storage, not readiness.

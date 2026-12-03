@@ -238,7 +238,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         step.cancel();
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
-        let bound = step.retire().ok().unwrap().unwrap();
+        let bound = step.retire().ok().unwrap();
         if let Some((_, program)) = programs.iter().find(|(rows, _)| *rows == target_rows) {
             assert_eq!(*program,installed.commands.clone(),"MTP shape {target_rows} was re-recorded");
         } else {
@@ -299,7 +299,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         step.cancel();
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
-        let bound = step.retire().ok().unwrap().unwrap();
+        let bound = step.retire().ok().unwrap();
         assert_eq!(*program_id.get_or_insert(unsafe { &*preparation.cache.get() }.len()), unsafe { &*preparation.cache.get() }.len(),
             "adjacent and separated fresh Request slots share the original shape");
         drop(bound);
@@ -319,7 +319,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     step.cancel();
     unsafe { step.poll(&mut []) }.unwrap();
     assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0]), Err(Error::State));
-    let bound = step.retire().ok().unwrap().unwrap();
+    let bound = step.retire().ok().unwrap();
     drop(bound);
 
     for w in fresh { native.compiler.inputs.release(w).unwrap(); }
@@ -556,7 +556,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
         step.cancel();
         unsafe { step.poll(&mut []) }.unwrap();
         assert_eq!(native.retire_mtp(unsafe { step.retirement() }.unwrap(), &mut [0, 0]), Err(Error::State));
-        let bound = step.retire().ok().unwrap().unwrap();
+        let bound = step.retire().ok().unwrap();
         result.push((unsafe { &*preparation.cache.get() }.len(), descriptors, push));
         drop(bound);
         drop(held);

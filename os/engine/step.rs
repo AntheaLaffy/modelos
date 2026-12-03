@@ -487,7 +487,7 @@ impl<'a> Gpu<'a> {
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work], policy: &mut crate::engine::policy::loaded::Policy, inputs: &crate::engine::policy::loaded::Inputs) -> Result<()> {
         // Once an idle owner tries this plan, every early failure must give
         // back its unposted slot. An outstanding Step can still defer it.
-        let reserved = self.planned_slot.take();
+        let reserved = self.planned_slot.take().unwrap();
         let native = self.native.as_mut().ok_or(Error::State)?;
         let plan = self.program_planner.as_ref().unwrap().intent();
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
@@ -496,9 +496,7 @@ impl<'a> Gpu<'a> {
         }
         let batch: &'a [Work] = rows;
         policy.join(&**native, batch, plan, self.table, inputs)?;
-        self.serial = if reserved.is_some() {
-            next_id(self.serial)?
-        } else { self.serial + 1 };
+        self.serial = next_id(self.serial)?;
         let step = Step::open_in(self.serial, batch, core::mem::take(&mut self.spare));
         let mut pool = self.copy_pool;
         let task = native.seal_program_step(

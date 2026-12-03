@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 use super::*;
+use crate::engine::objects::tests::host::{areas, bound, channel_fifo, slots};
 use crate::gpu::{execution::GpuDevice, program::TemplateStorage};
 use crate::model::program::{
     next_id, test_support, StepTicket,
 };
 use crate::step::{Completion, Op, Posted, Ticket};
-use crate::step::{Node, Status};
+use crate::step::{Node, Producer, Release, Rows, Status};
 use crate::{Device, Work};
 use alloc::rc::Rc;
 use core::{cell::{Cell, UnsafeCell}, mem::MaybeUninit};
@@ -40,7 +41,6 @@ impl Device for Queue<'_> {
         }))
     }
 }
-
 
 #[test]
 fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
@@ -107,24 +107,11 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     assert_eq!(queue.accepts, 1);
 }
 
-fn areas(map: &Mapping) -> SlotStorage<'_> {
-    let range = |offset, bytes| MappedRange::new(map, offset, bytes);
-    SlotStorage {
-        rows: range(0, 4096),
-        descriptor_source: Some(range(4096, 8192)),
-        descriptors: range(12288, 8192),
-        push: range(20480, 4096),
-        readback: range(24576, 4),
-        signal: range(24580, 4),
-        extra: Some(range(25088, 32)),
-    }
-}
-
 #[test]
 fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence() {
     use crate::{
         gpu::{
-            channel::{Aliases, Channel, Pending, Table}, entry::{DriverWindows, Prepared},
+            entry::{DriverWindows, Prepared},
             launch::{ConstantBank, LocalStorage},
             program::{RelocationSlot, Sequence, Storage},
         },
@@ -167,17 +154,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     let programs: alloc::vec::Vec<_> = retained_descriptors.iter_mut().zip(&mut retained_push).zip(&mut retained_sites)
         .map(|((descriptors, push_words), sites)| install(&recorded, &[input],
             TemplateStorage { descriptors, push_words, relocations: RelocationSlot::initialize(sites) })).collect();
-    let mut fifo = [0u64; 2];
-    let mut userd = [0u32; 0x90 / 4];
-    let mut doorbell = [0u32; 0x94 / 4];
-    let mut pending = [Pending::FREE];
-    let channel = unsafe { Channel::inherit_engine(
-        Aliases {
-            fifo: fifo.as_mut_ptr(), entries: 2, userd: userd.as_mut_ptr(), userd_bytes: 0x90,
-            doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 0x94, token: 7,
-        }, Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
-        crate::gpu::channel::Engine::Compute,
-    ) }.unwrap();
+    let (channel, fifo) = channel_fifo(2);
     let mut gpu = GpuDevice::new(channel);
     let mut descriptors = [0; 8192];
     let mut push = [0; 512];
@@ -221,7 +198,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         open.append(nodes[0]).unwrap();
         let mut step = unsafe { bound.prepare_step(open, None) };
         assert_eq!(unsafe { step.post(&mut [&mut gpu]) }, Ok(1));
-        assert_eq!(fifo[round % 2], areas.push.address() + (skip * 4) as u64
+        assert_eq!(unsafe { fifo.add(round % 2).read() }, areas.push.address() + (skip * 4) as u64
             | (((original_words.len() - skip) as u64) << 42) | (1 << 41));
         assert_eq!(slots.first.image.get(), 1, "post does not publish a device range");
         if cancel { step.cancel(); }
@@ -233,7 +210,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         assert_eq!(unsafe { step.retirement() }.unwrap().succeeded(), !cancel);
         assert_eq!(slots.first.image.get(), if cancel { 1 } else { 3 });
         gpu.clear_prepared().unwrap();
-        let BoundProgram { slot, storage: returned, .. } = step.retire().ok().unwrap().unwrap();
+        let BoundProgram { slot, storage: returned, .. } = step.retire().ok().unwrap();
         drop(slot);
         storage = Storage { descriptors: areas.descriptors, descriptor_source: areas.descriptor_source, push: areas.push,
             descriptor_bytes: unsafe { core::slice::from_raw_parts_mut(descriptor_cpu, 8192) },
@@ -249,7 +226,6 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
 fn recording_rebinds_at(offsets: (usize, usize)) {
     use crate::{
         gpu::{
-            channel::{Aliases, Channel, Pending, Table},
             entry::{DriverWindows, Prepared},
             launch::{ConstantBank, LocalStorage},
             program::{RelocationSlot, Sequence},
@@ -386,22 +362,7 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         );
         assert_eq!(&bound.storage.descriptor_bytes[0x388..0x390], &(areas.rows.address() + 16).to_le_bytes());
         assert_eq!(bound.slot.index(), index);
-        let mut fifo = [0u64; 2];
-        let mut userd = [0u32; 0x90 / 4];
-        let mut doorbell = [0u32; 0x94 / 4];
-        let mut pending = [Pending::FREE];
-        let channel = unsafe {
-            Channel::inherit_engine(
-                Aliases {
-                    fifo: fifo.as_mut_ptr(), entries: 2,
-                    userd: userd.as_mut_ptr(), userd_bytes: 0x90,
-                    doorbell: doorbell.as_mut_ptr(), doorbell_bytes: 0x94, token: 7,
-                },
-                Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
-                crate::gpu::channel::Engine::Compute,
-            )
-        }.unwrap();
-        let mut gpu = GpuDevice::new(channel);
+        let mut gpu = GpuDevice::new(channel_fifo(2).0);
         let mappings = [mapping];
         gpu.prepare(unsafe { bound.submission(&mappings) }).unwrap();
         let nodes = [Node {
@@ -442,4 +403,38 @@ fn recording_rebinds_at(offsets: (usize, usize)) {
         drop(flight.retire().ok().unwrap());
     }
     assert_eq!(slots.reserve().unwrap().index(), 0);
+}
+
+#[test]
+fn only_a_completed_program_keeps_its_slot_device_image() {
+    for (gpu_accepts, cancel, fails) in [
+        (false, true, false), (true, true, false),
+        (true, false, true), (true, false, false),
+    ] {
+        let slots = slots();
+        let image = &slots.first.image;
+        let ready = Cell::new(true);
+        let nodes = [
+            Node { device: 0, after: 0, op: Op::Gpu },
+            Node { device: 1, after: 0, op: Op::Cpu {
+                kernel: 1, args: 0, rows: Rows { first: 0, count: 1 },
+                producer: Producer::NONE, release: Release::NONE,
+            } },
+        ];
+        let mut gpu = Queue { ready: &ready, accepts: 0,
+            busy_posts: if gpu_accepts { 0 } else { usize::MAX },
+            result: if fails { Err(Error::Engine) } else { Ok(()) }, ticket: None };
+        let mut cpu = Queue { ready: &ready, accepts: 0, busy_posts: 0,
+            result: Ok(()), ticket: None };
+        let mut devices: [&mut dyn Device; 2] = [&mut gpu, &mut cpu];
+        let mut step = unsafe { bound(slots.reserve().unwrap()).prepare_step(
+            crate::step::Step::new(next_id(0).unwrap(), &nodes, &[]).unwrap(), None) };
+        assert_eq!(unsafe { step.post(&mut devices) }, Ok(1 + usize::from(gpu_accepts)));
+        assert_eq!(image.get(), 1, "a peer acceptance does not complete the Program upload");
+        if cancel { step.cancel(); }
+        unsafe { step.poll(&mut devices) }.unwrap();
+        let done = unsafe { step.retirement() }.unwrap();
+        assert_eq!(done.succeeded(), !cancel && !fails);
+        assert_eq!(image.get(), if done.succeeded() { 3 } else { 1 });
+    }
 }

@@ -1468,8 +1468,7 @@ impl<'a> Instance<'a> {
     /// The accepted Work already holds N's useful counts, freeing this table.
     pub(crate) fn prepare_step(&mut self) -> Result<()> {
         if self.engine.planned_slot.is_some() { return Ok(()); }
-        let slot = self.engine.native.as_ref().and_then(|n| n.program_slots())
-            .and_then(|slots| slots.reserve());
+        let slot = self.engine.native.as_ref().and_then(|n| n.program_slots().reserve());
         if self.flight.is_some() && slot.is_none() { return Ok(()); }
         for (ready, request) in self.ready.iter_mut().zip(self.requests.iter()) {
             *ready = request.filter(|r| !matches!(r.state,

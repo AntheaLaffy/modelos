@@ -179,12 +179,11 @@ pub trait Runtime<'a> {
     ) -> Result<(usize, TokenBudget<'p>)>;
 
     /// The activation's charged slots; accepted work keeps its actual lease.
-    fn program_slots(&self) -> Option<&'a BindingSlots<'a>> { None }
+    fn program_slots(&self) -> &'a BindingSlots<'a>;
 
     /// Seal the prepared Program and its peers in the owner's reusable Step.
     /// Recheck the selected committed inputs before claiming the model's
     /// state writers.
-    /// A slot is absent only for a Step without a retained GPU Program.
     /// On success the Step retains its Program, dependencies and charged slot.
     /// Only the engine launches or polls
     /// it. The model keeps its Work/readback/state owners through `retire`,
@@ -196,7 +195,7 @@ pub trait Runtime<'a> {
         &mut self,
         phase: Phase,
         step: crate::step::Step<'a>,
-        plan: (BatchIntent<'_>, Option<SlotLease<'a, 'a>>),
+        plan: (BatchIntent<'_>, SlotLease<'a, 'a>),
         checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
     ) -> Result<ProgramStep<'a>>;
     /// Complete readback and Commit, or abort after real Step drainage.

@@ -31,19 +31,19 @@ impl<'s: 'd, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         self,
         mut step: Step<'d>,
         output: Option<&'d [UnsafeCell<i64>]>,
-    ) -> StepTicket<'d, Option<Self>> {
+    ) -> StepTicket<'d, Self> {
         step.seal();
         StepTicket {
             step,
             image: Some(&self.slot.slot.image),
-            resources: ManuallyDrop::new(Some(self)),
+            resources: ManuallyDrop::new(self),
             output,
         }
     }
 }
 
 /// One bound compute Program and its declared worker or copy peers.
-pub type ProgramStep<'a> = StepTicket<'a, Option<BoundProgram<'a, 'a, 'a>>>;
+pub type ProgramStep<'a> = StepTicket<'a, BoundProgram<'a, 'a, 'a>>;
 
 /// Reserve a unique Step serial after the owner's last serial.
 pub fn next_id(floor: u64) -> Result<u64> {
@@ -230,56 +230,5 @@ impl<'a> CompletedStep<'a> {
     /// Only successful collection exposes the retained readback in batch order.
     pub fn readback(&self) -> Option<&'a [UnsafeCell<i64>]> {
         self.output
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::step::{Completion, Node, Op, Posted, Producer, Release, Rows, Ticket};
-
-    struct Queue {
-        accepts: bool,
-        result: Result<()>,
-        ticket: Option<Ticket>,
-    }
-    impl Device for Queue {
-        fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
-            if !self.accepts { return Ok(Posted::Busy); }
-            self.ticket = Some(ticket);
-            Ok(Posted::Accepted)
-        }
-        fn poll(&mut self) -> Result<Option<Completion>> {
-            Ok(self.ticket.take().map(|ticket| Completion { ticket, result: self.result, busy_ns: 0 }))
-        }
-    }
-
-    #[test]
-    fn only_a_completed_program_keeps_its_slot_device_image() {
-        for (gpu_accepts, cancel, fails) in [
-            (false, true, false), (true, true, false),
-            (true, false, true), (true, false, false),
-        ] {
-            let image = Cell::new(0);
-            let nodes = [
-                Node { device: 0, after: 0, op: Op::Gpu },
-                Node { device: 1, after: 0, op: Op::Cpu {
-                    kernel: 1, args: 0, rows: Rows { first: 0, count: 1 },
-                    producer: Producer::NONE, release: Release::NONE,
-                } },
-            ];
-            let mut gpu = Queue { accepts: gpu_accepts, result: if fails { Err(Error::Engine) } else { Ok(()) }, ticket: None };
-            let mut cpu = Queue { accepts: true, result: Ok(()), ticket: None };
-            let mut devices: [&mut dyn Device; 2] = [&mut gpu, &mut cpu];
-            let mut step = StepTicket::new(Step::new(next_id(0).unwrap(), &nodes, &[]).unwrap(), (), None);
-            step.image = Some(&image);
-            assert_eq!(unsafe { step.post(&mut devices) }, Ok(1 + usize::from(gpu_accepts)));
-            assert_eq!(image.get(), 0, "a peer acceptance does not complete the Program upload");
-            if cancel { step.cancel(); }
-            unsafe { step.poll(&mut devices) }.unwrap();
-            let done = unsafe { step.retirement() }.unwrap();
-            assert_eq!(done.succeeded(), !cancel && !fails);
-            assert_eq!(image.get(), if done.succeeded() { 3 } else { 0 });
-        }
     }
 }

@@ -313,7 +313,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
                 TokenBudget { round: StepRound::Window, useful_tokens: 1, passes: &limits, batch_slots: 1 }).unwrap();
             let step = Step::open(100 + i as u64, batch);
-            let lease = native.preparation().slots().reserve();
+            let lease = native.preparation().slots().reserve().unwrap();
             let prepared = slot.seal_program_step(modelos_core::Phase::Decode, step,
                 (intent, lease),
                 &mut || { assert_ne!(drafts, 0, "compute-only windows do not borrow COPY"); unsafe { pool.take(false) } }).unwrap();
@@ -459,7 +459,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 passes: &[], batch_slots: 1 }).unwrap();
             let lease = slots.reserve().unwrap();
             let refused = slot.seal_program_step(modelos_core::Phase::Decode,
-                Step::open(93, &[]), (intent, Some(lease)),
+                Step::open(93, &[]), (intent, lease),
                 &mut || panic!("a refusal must not borrow COPY"));
             assert_eq!(refused.err(), Some(Error::State));
             let lease = slots.reserve().unwrap();

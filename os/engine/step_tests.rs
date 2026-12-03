@@ -395,6 +395,7 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         fn mixed(&self) -> bool {
             false
         }
+        fn program_slots(&self) -> &'a crate::model::program::BindingSlots<'a> { panic!("no device work in this fixture") }
         fn program_capacity(&self) -> (usize, usize) { (0, 0) }
         fn program_facts<'p>(
             &self, _: Phase, _: &[Work],
@@ -405,7 +406,7 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         }
         fn seal_program_step(
             &mut self, _: Phase, _: Step<'a>,
-            _: (crate::engine::policy::batch::BatchIntent<'_>, Option<SlotLease<'a, 'a>>),
+            _: (crate::engine::policy::batch::BatchIntent<'_>, SlotLease<'a, 'a>),
             _: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
         ) -> Result<ProgramStep<'a>> {
             panic!("no device work in this fixture")
@@ -634,28 +635,26 @@ fn an_open_step_accepts_prepared_nodes_and_a_device_failure_fails_the_step() {
 
 #[test]
 fn one_ticket_grows_drains_and_reuses_the_gpu_graph_storage() {
-    let mut gpu = Gpu::new();
     let mut step = Step::open(19, &[]);
     step.append(gpu_node()).unwrap();
     step.append(Node { after: 1, ..gpu_node() }).unwrap();
     step.seal();
-    let mut task = ProgramStep::new(step, None, None);
+    let mut task = crate::model::program::StepTicket::new(step, (), None);
     let mut queue = Queue::default();
     unsafe { task.poll(&mut [&mut queue]) }.unwrap();
     assert!(unsafe { task.retirement() }.is_none(), "the prepared successor has not fenced");
     let addresses = (task.step.nodes.as_ptr(), task.step.states.as_ptr());
     unsafe { task.poll(&mut [&mut queue]) }.unwrap();
     assert!(unsafe { task.retirement() }.unwrap().succeeded());
-    gpu.task = Some(task);
-    gpu.end_task();
-    let step = Step::open_in(20, &[], core::mem::take(&mut gpu.spare));
+    let mut spare = task.into_storage();
+    let step = Step::open_in(20, &[], core::mem::take(&mut spare));
     assert_eq!((step.nodes.as_ptr(), step.states.as_ptr()), addresses);
     assert_eq!(step.node_count(), 0);
     assert_eq!(step.complete_prefix, 0);
     let mut step = step;
     step.append(gpu_node()).unwrap();
     step.seal();
-    let mut task = ProgramStep::new(step, None, None);
+    let mut task = crate::model::program::StepTicket::new(step, (), None);
     unsafe { task.post(&mut [&mut queue]) }.unwrap();
     task.cancel();
     assert!(unsafe { task.retirement() }.is_none(), "the accepted Op must fence");
@@ -663,7 +662,6 @@ fn one_ticket_grows_drains_and_reuses_the_gpu_graph_storage() {
     let done = unsafe { task.retirement() }.unwrap();
     assert_eq!(done.status(), Status::Cancelled);
     assert!(done.was_accepted());
-    gpu.task = Some(task);
-    gpu.end_task();
-    assert_eq!((gpu.spare.nodes.as_ptr(), gpu.spare.states.as_ptr()), addresses);
+    let spare = task.into_storage();
+    assert_eq!((spare.nodes.as_ptr(), spare.states.as_ptr()), addresses);
 }

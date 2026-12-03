@@ -31,7 +31,7 @@ impl Gpu<'_> {
             return Err(Error::Engine);
         };
         if self.planned_slot.is_none() {
-            self.planned_slot = native.program_slots().map(|slots| slots.reserve().ok_or(Error::State)).transpose()?;
+            self.planned_slot = Some(native.program_slots().reserve().ok_or(Error::State)?);
         }
         let (demands_per_request, passes) = native.program_capacity();
         let entries = self.capacity;

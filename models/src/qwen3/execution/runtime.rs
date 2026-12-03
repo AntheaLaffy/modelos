@@ -191,8 +191,8 @@ impl<'a> Runtime<'a> for Binding<'a> {
             },
         ))
     }
-    fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
-        Some(self.compiler.stable_preparation.slots())
+    fn program_slots(&self) -> &'a os_model::program::BindingSlots<'a> {
+        self.compiler.stable_preparation.slots()
     }
     fn seal_program_step(
         &mut self,
@@ -200,13 +200,13 @@ impl<'a> Runtime<'a> for Binding<'a> {
         step: modelos_core::step::Step<'a>,
         plan: (
             modelos_core::engine::policy::batch::BatchIntent<'_>,
-            Option<os_model::program::SlotLease<'a, 'a>>,
+            os_model::program::SlotLease<'a, 'a>,
         ),
         _checkout_worker_copy: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::program::ProgramStep<'a>> {
         let batch = step.batch();
         let preparation = self.compiler.stable_preparation;
-        let (intent, slot) = (plan.0, plan.1.unwrap());
+        let (intent, slot) = plan;
         let rounds = match self.compiler.model {
             Source::Hybrid(rounds) => return self.prepare_hybrid_program(rounds, phase, step, (intent, slot)),
             Source::Qwen(rounds) => rounds,
