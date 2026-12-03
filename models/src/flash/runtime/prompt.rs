@@ -151,7 +151,7 @@ impl<'a> FlashSlot<'a> {
             let mut previous = core::array::from_fn(|i| group.work.position.checked_sub(2 - i as u32)
                 .map_or(-1, |at| retained.prompt[at as usize] as i32));
             for row in group.first..group.first + group.rows {
-                let token = if row == group.first { retained.prompt[plan.positions[row as usize] as usize] }
+                let token = if row == group.first { group.work.token }
                     else if plan.lookup.is_some() { plan.tokens[row as usize] } else { retained.drafts[(row - group.first - 1) as usize] };
                 plan.tokens[row as usize] = token;
                 plan.previous[row as usize] = previous;
@@ -346,7 +346,6 @@ impl<'a> FlashSlot<'a> {
             });
             vendor_image = Some((at, unsafe { vendor.select(at as u64 + 1, copied) }?));
         }
-        let mut batches = Vec::new();
         let copies = unsafe { core::slice::from_raw_parts_mut(
             self.composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(),
             self.composition.layout().capacity.div_ceil(64) as usize * 2,
@@ -356,7 +355,6 @@ impl<'a> FlashSlot<'a> {
             for batch in draft.batches.clone() {
                 copies[copy_count..copy_count + 2].copy_from_slice(&unsafe { draft.prepare(batch) });
                 copy_count += 2;
-                if cached.is_none() { batches.push(draft.record(batch, self.model, round.operands)); }
             }
         }
         let copies = &copies[..copy_count];
@@ -364,6 +362,8 @@ impl<'a> FlashSlot<'a> {
             Some(installed)
         } else if vendor_image.is_some_and(|(_, ready)| ready) { None } else {
             slot.begin_recording();
+            let batches: Vec<_> = round.draft.iter().flat_map(|draft| draft.batches.clone()
+                .map(move |batch| draft.record(batch, model, operands))).collect();
             let c = self.composition;
             let registry = self.registry;
             // Recording shares the live group tables; replay binds current row data.

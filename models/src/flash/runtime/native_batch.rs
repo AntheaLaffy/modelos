@@ -66,22 +66,16 @@ impl<'a> FlashSlot<'a> {
             used[bank] = true;
             let first = plan.rows;
             plan.rows += rows;
-            let mut previous = core::array::from_fn(|i| {
-                work.position
-                    .checked_sub(2 - i as u32)
-                    .map_or(-1, |at| r.prompt[at as usize] as i32)
-            });
             for j in 0..if prompt { 0 } else { rows } {
                 let row = (first + j) as usize;
-                let token = if solo && !known && j != 0 {
-                    if lookup.is_none() && self.next_drafts(work).is_some() { 0 } else { lookup.map_or(r.drafts[j as usize - 1], |l| l.tokens[j as usize - 1]) }
-                } else if !known { work.token } else {
-                    r.prompt[(work.position + j) as usize]
-                };
-                plan.tokens[row] = token;
                 plan.positions[row] = work.position + j;
-                plan.previous[row] = previous;
-                previous = [previous[1], token as i32];
+                if known {
+                    plan.tokens[row] = r.prompt[(work.position + j) as usize];
+                    plan.previous[row] = core::array::from_fn(|i| (work.position + j)
+                        .checked_sub(2 - i as u32).map_or(-1, |at| r.prompt[at as usize] as i32));
+                } else if let Some(lookup) = lookup.filter(|_| j != 0) {
+                    plan.tokens[row] = lookup.tokens[j as usize - 1];
+                }
             }
             plan.groups[index] = Some(Group {
                 work,

@@ -171,12 +171,12 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     });
     let solo = slot.native_row_plan(&next, modelos_core::engine::policy::StepRound::Window, 2, 2).unwrap();
     assert_eq!((solo.rows, solo.drafts, solo.lookup), (2, 2, Some(3)));
-    assert_eq!(&solo.tokens[..2], &[105, 201]);
+    assert_eq!(&solo.tokens[..2], &[0, 201]);
     assert_eq!(&solo.positions[..2], &[2, 3]);
-    assert_eq!(&solo.previous[..2], &[[11, 12], [12, 105]]);
+    assert_eq!(&solo.previous[..2], &[[-1; 2]; 2]);
     let slots = slot.native_row_plan(&next, modelos_core::engine::policy::StepRound::Slots, 1, 0).unwrap();
     assert_eq!((slots.rows, slots.drafts, slots.lookup), (1, 0, None));
-    assert_eq!(slots.tokens[0], 105);
+    assert_eq!((slots.tokens[0], slots.previous[0]), (0, [-1; 2]));
     assert_eq!(frame.version(0).unwrap().position, 2);
     // C4 can reduce the policy's lookup proposal independently of useful
     // progress. Preparation consumes that frozen width, without selecting again.
@@ -210,7 +210,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         let prepared = slot.native_row_plan(&next, if sibling_present { modelos_core::engine::policy::StepRound::Slots } else { modelos_core::engine::policy::StepRound::Window },
             passes[0].target_rows, passes.get(1).map_or(0, |p| p.target_rows - target_rows)).unwrap();
         assert_eq!(prepared.rows, target_rows);
-        assert_eq!(&prepared.tokens[..target_rows as usize], &[105, 201, 202, 203][..target_rows as usize]);
+        assert_eq!(&prepared.tokens[..target_rows as usize], &[0, 201, 202, 203][..target_rows as usize]);
         assert_eq!(prepared.lookup, (target_rows > 1).then_some(3));
     }
     // The same planned banked rows carry a decode input and a prompt cell.
@@ -232,7 +232,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     let prepared = slot.native_row_plan(&works_mixed, modelos_core::engine::policy::StepRound::Slots,
         intent.request_passes().next().unwrap()[0].target_rows, 0).unwrap();
     assert_eq!((prepared.groups.iter().flatten().count(), prepared.rows), (2, 2));
-    assert_eq!(&prepared.tokens[..2], &[105, 22]);
+    assert_eq!(&prepared.tokens[..2], &[0, 22]);
     assert_eq!(&prepared.positions[..2], &[2, 1]);
     assert!(!prepared.groups[0].unwrap().known && prepared.groups[1].unwrap().known);
     assert_eq!(prepared.groups.map(|g| g.map(|g| g.bank))[..2], [Some(0), Some(1)]);
