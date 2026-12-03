@@ -195,7 +195,8 @@ impl Wave<'_, '_> {
         let s = &self.scratch;
         let Mixing::GatedDelta(w) = &self.layers[i as usize].mixing else { return Err(Error::Invalid); };
         let v = self.inputs.verification.unwrap();
-        let state = self.stage_state(o)?;
+        let state = o.iter().find(|r| r.kind == modelos_core::model::graph::Operand::STATE);
+        let state = state.map_or(self.state, |r| self.state.sub(r.value - self.state.address(), r.bytes));
         let (conv, recurrent) = self.state_layout.gdn(self.layers[i as usize].state_rank, state);
         self.recipe_stage(b"gdn_projections", i, s, o, &mut |c| sink(c, None))?;
         let start = ports.histories.start;
@@ -222,10 +223,6 @@ impl Wave<'_, '_> {
         })?;
         self.recipe_stage(b"gdn_output", i, s, o, &mut |c| sink(c, None))?;
         Ok(())
-    }
-    fn stage_state(&self, o: &[Resolved]) -> Result<MappedRange<'_>> {
-        let state = o.iter().find(|r| r.kind == modelos_core::model::graph::Operand::STATE);
-        Ok(state.map_or(self.state, |r| self.state.sub(r.value - self.state.address(), r.bytes)))
     }
     fn recipe_stage(&self, name: &[u8], layer: u32, scratch: &Scratch<'_>, o: &[Resolved], sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
         let l = &self.layers[layer as usize];

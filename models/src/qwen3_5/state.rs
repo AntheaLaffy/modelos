@@ -67,11 +67,11 @@ impl Layout {
     /// relative addresses; the owner still fences any physical relocation.
     pub fn for_tokens(schema: &Schema<'_>, tokens: u32) -> Result<Self> {
         let f = schema.facts();
-        let [heads, values, key_dim, value_dim, conv_width] = schema.linear_geometry()?;
-        let slots = schema.state_slots()?;
+        let [heads, values, key_dim, value_dim, conv_width] = schema.linear_geometry();
+        let slots = schema.state_slots();
         let mut gdn = 0;
         let mut attention = 0;
-        for i in 0..schema.layers()? {
+        for i in 0..schema.layers() {
             match schema.layer(i)? {
                 Layer::GatedDelta => gdn += 1,
                 Layer::Attention => attention += 1,
@@ -80,7 +80,7 @@ impl Layout {
         let channels = (2 * (heads as u64 * key_dim as u64)) + (values as u64 * value_dim as u64);
         let conv_cell = (channels * (conv_width as u64 - 1)) * 2;
         let recurrent_cell = ((values as u64 * key_dim as u64) * value_dim as u64) * 4;
-        let columns = schema.mtp().columns()?;
+        let columns = schema.mtp().columns();
         let recurrent_slots = if columns == 0 {
             slots
         } else {

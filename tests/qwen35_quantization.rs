@@ -216,7 +216,7 @@ impl TmaCase {
         let directory = header.bind(&directory).unwrap();
         let schema = modelos_models::qwen3_5::image::Schema::parse(&schema, directory).unwrap();
         let original = recipe::hybrid::original(4, &self.frame)?;
-        let index = (0..schema.templates().unwrap()).find(|&i| {
+        let index = (0..schema.templates()).find(|&i| {
             let (_, kind, raw) = schema.template_record(i).unwrap();
             kind == 4 && recipe::hybrid::original(kind, raw).unwrap().shape == original.shape
         }).unwrap();

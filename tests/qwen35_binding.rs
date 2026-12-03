@@ -123,7 +123,7 @@ fn bind_all() {
         assert_eq!((gdn, full), (48, 16));
         assert!(model.layers().nth(64).is_none());
         assert!(model.tensor(b"missing").is_err());
-        println!("weights_va={weight_va:#x} rotary_va={rotary_va:#x} layers=64 original_templates={}; actual Mapping geometry, EMULATED MMU fences, no data upload/GPU",model.schema().templates().unwrap());
+        println!("weights_va={weight_va:#x} rotary_va={rotary_va:#x} layers=64 original_templates={}; actual Mapping geometry, EMULATED MMU fences, no data upload/GPU",model.schema().templates());
         drop(model);
         owner.retire(weights);
         owner.retire(rotary);
@@ -182,7 +182,7 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
     assert_eq!(
         (
             model.schema().facts().layers,
-            model.schema().count().unwrap(),
+            model.schema().count(),
             model.compiled().count()
         ),
         (64, 2186, kernels)
@@ -246,7 +246,7 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
         .tensor(b"model.layers.4.linear_attn.out_proj.weight")
         .unwrap();
     assert_eq!(coalesced.range().mapping().object(), rotary.object());
-    println!("original_prefill_image views={} programs={} compiled={} templates={} GDNentries=9 materialization=1 new_matrix_shapes=10; SAMEModel/Mapping, EMULATED data/visibility, no GPU",model.schema().count().unwrap(),d.metadata().program_count,table.count(),model.schema().templates().unwrap());
+    println!("original_prefill_image views={} programs={} compiled={} templates={} GDNentries=9 materialization=1 new_matrix_shapes=10; SAMEModel/Mapping, EMULATED data/visibility, no GPU",model.schema().count(),d.metadata().program_count,table.count(),model.schema().templates());
     drop(model);
     owner.retire(weights);
     owner.retire(rotary);
@@ -268,8 +268,8 @@ fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout()
             assert_eq!((mtp.rotary.view().dtype,mtp.rotary.view().shape[..2].to_vec()),(0,vec![262144,64]));
             for w in Weight::ALL{let t=model.tensor(w.name()).unwrap();assert_eq!(t.range().address(),weights_va+t.view().offset-h.weights().offset);assert_eq!(t.range().mapping().object(),weights.object());
                 for rows in [1,16,128,2048]{let p=mtp.descriptor.projection(w,rows).unwrap();assert_eq!([p.columns as u64,p.inner as u64],t.view().shape[..2]);assert!(!d.program(p.program).unwrap().function_only);}}
-            let(_,input)=mtp.descriptor.input(model.schema()).unwrap();assert_eq!((input.hidden,input.vocabulary),(5120,248320));
-            let(_,rope,positions)=mtp.descriptor.rotary(model.schema()).unwrap();assert_eq!((rope.query_heads,rope.kv_heads,rope.head_dim,rope.rotary_dim,positions),(24,4,256,64,262144));
+            let(_,input)=mtp.descriptor.input(model.schema());assert_eq!((input.hidden,input.vocabulary),(5120,248320));
+            let(_,rope,positions)=mtp.descriptor.rotary(model.schema());assert_eq!((rope.query_heads,rope.kv_heads,rope.head_dim,rope.rotary_dim,positions),(24,4,256,64,262144));
             let(_,gdn)=mtp.descriptor.gdn(model.schema()).unwrap();assert_eq!((gdn.key_heads,gdn.value_heads,gdn.state_columns),(16,48,3));
             drop(mtp);drop(model);owner.retire(weights);owner.retire(rotary);
         }

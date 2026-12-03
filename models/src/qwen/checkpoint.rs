@@ -91,10 +91,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             return Err(Error::Invalid);
         }
         let version = match copy {
-            StateCopy::Restore(saved) => {
-                saved.checkpoint().map_err(|_| Error::Invalid)?;
-                saved
-            }
+            StateCopy::Restore(saved) => saved,
             StateCopy::SavePrefix(tokens) if matches!(source, Source::Dense { .. }) => {
                 let n = tokens as usize;
                 if tokens == 0 || u64::from(tokens) > current.position || n > prompt.len() {
@@ -141,7 +138,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             Source::Hybrid {
                 schema, geometry, ..
             } => {
-                let layers = schema.layers()?;
+                let layers = schema.layers();
                 let mtp = geometry.has_mtp();
                 let regions = layers * 2
                     + if mtp {
@@ -214,7 +211,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 first,
                 slot,
             } => {
-                let layers = schema.layers()?;
+                let layers = schema.layers();
                 let main = layers as usize * 2;
                 if index >= main {
                     let head = if self.layout.version.position > 1 {
@@ -311,7 +308,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 ..
             } => {
                 let f = model.facts();
-                let [kh, vh, kd, vd, width] = model.linear_geometry()?;
+                let [kh, vh, kd, vd, width] = model.linear_geometry();
                 let [conv, recurrent] = geometry.cell_bytes();
                 let header_bytes = if geometry.has_mtp() {
                     MTP_HEADER

@@ -83,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let schema = model(Schema::parse(inline.unwrap_or(&data), d))?;
     let mut linear = 0;
     let mut full = 0;
-    for i in 0..model(schema.layers())? {
+    for i in 0..schema.layers() {
         match model(schema.layer(i))? {
             Layer::GatedDelta => linear += 1,
             Layer::Attention => full += 1,
@@ -125,7 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
         linked += 1;
     }
-    println!("native_image_bytes={bytes} views={} programs={} templates={} compiled_records={} inline_bytes={} inline_bank_mismatches={mismatches} gdn_layers={linear} attention_layers={full} state_slots={} linked_modules={linked} callable_functions={} scratch_bytes={}; host metadata/relocation over diagnostic aliases only, no Mapping/upload/activation/GPU/inference",model(schema.count())?,d.metadata().program_count,model(schema.templates())?,schema.compiled().count(),inline.map_or(0,|b|b.len()),model(schema.state_slots())?,functions.len(),layout.scratch_bytes);
+    println!("native_image_bytes={bytes} views={} programs={} templates={} compiled_records={} inline_bytes={} inline_bank_mismatches={mismatches} gdn_layers={linear} attention_layers={full} state_slots={} linked_modules={linked} callable_functions={} scratch_bytes={}; host metadata/relocation over diagnostic aliases only, no Mapping/upload/activation/GPU/inference",schema.count(),d.metadata().program_count,schema.templates(),schema.compiled().count(),inline.map_or(0,|b|b.len()),schema.state_slots(),functions.len(),layout.scratch_bytes);
     Ok(())
 }
 
@@ -142,9 +142,9 @@ fn original_source_schema_checks_every_view_layer_and_shape_template() {
     let d = h.bind(&directory).unwrap();
     let data = std::fs::read(path.join("schema.bin")).unwrap();
     let s = Schema::parse(&data, d).unwrap();
-    assert!(s.count().unwrap() > 0);
-    assert!(s.templates().unwrap() > 0);
-    for i in 0..s.count().unwrap() {
+    assert!(s.count() > 0);
+    assert!(s.templates() > 0);
+    for i in 0..s.count() {
         let view = s.view(i).unwrap();
         let t = d.tensor(i).unwrap();
         assert_eq!((view.offset, view.bytes), (t.offset, t.bytes));
@@ -152,8 +152,8 @@ fn original_source_schema_checks_every_view_layer_and_shape_template() {
     assert!(Schema::parse(&data[..data.len() - 1], d).is_err());
     println!(
         "original model schema views={} layers={} templates={} differences=0; metadata only",
-        s.count().unwrap(),
-        s.layers().unwrap(),
-        s.templates().unwrap()
+        s.count(),
+        s.layers(),
+        s.templates()
     );
 }

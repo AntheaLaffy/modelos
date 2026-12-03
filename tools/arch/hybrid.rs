@@ -103,7 +103,7 @@ impl<'a, 'b> Builder<'a, 'b> {
             entries.push(Entry {name,frame,consts:vec![spec.constants()[1].into(),block[0].into(),shared.into()]});
         }
         let mut templates = vec![];
-        for i in 0..schema.templates().unwrap() {
+        for i in 0..schema.templates() {
             let (program, kind, raw) = schema.template_record(i).unwrap();
             let Original { frame, shape, patches, reset } = original(kind, raw).unwrap();
             let entry = entries.len() as u32;
@@ -188,7 +188,7 @@ impl<'a, 'b> Builder<'a, 'b> {
     fn gate(&self, s: &mut Stage, rows: u32, verification: R) {
         let table = self.schema.compiled();
         let f = self.schema.facts();
-        let vh = self.schema.linear_geometry().unwrap()[1];
+        let vh = self.schema.linear_geometry()[1];
         let (input, weight, output, workspace) = (s.input("Hidden"),s.input("ba"),s.input("GateBa"),s.input("GateWorkspace"));
         let always = s.prog.k(1);
         if rows == 1 {
@@ -212,7 +212,7 @@ impl<'a, 'b> Builder<'a, 'b> {
     }
     fn gdn_projections(&self, rows: u32) -> Stage {
         let mut s = stage("gdn_projections", rows);
-        let f = self.schema.facts(); let [kh,vh,kd,vd,_] = self.schema.linear_geometry().unwrap();
+        let f = self.schema.facts(); let [kh,vh,kd,vd,_] = self.schema.linear_geometry();
         let (hidden,packed) = (s.input("Hidden"),s.input("Packed"));
         self.fp8(&mut s,rows,2*kh*kd+2*vh*vd,f.hidden,MIX,hidden,packed);
         let verify = s.prog.k(1); self.gate(&mut s,rows,verify);
@@ -220,7 +220,7 @@ impl<'a, 'b> Builder<'a, 'b> {
     }
     fn gdn_output(&self, rows: u32) -> Stage {
         let mut s = stage("gdn_output", rows);
-        let f = self.schema.facts(); let [_,vh,_,vd,_] = self.schema.linear_geometry().unwrap();
+        let f = self.schema.facts(); let [_,vh,_,vd,_] = self.schema.linear_geometry();
         let (input,output) = (s.input("Normalized"),s.input("Hidden"));
         self.fp8(&mut s,rows,f.hidden,vh*vd,OUT,input,output);
         s
@@ -228,7 +228,7 @@ impl<'a, 'b> Builder<'a, 'b> {
     fn gdn(&self, rows: u32) -> Stage {
         let mut s = stage("gated_delta", rows);
         let f = self.schema.facts();
-        let [kh,vh,kd,vd,_] = self.schema.linear_geometry().unwrap();
+        let [kh,vh,kd,vd,_] = self.schema.linear_geometry();
         let channels = 2*kh*kd+vh*vd;
         let hidden = s.input("Hidden"); let packed = s.input("Packed");
         self.fp8(&mut s, rows, channels+vh*vd, f.hidden, MIX, hidden, packed);
@@ -309,7 +309,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         let spec = self.schema.compiled().unique(Op::QkRopeGate).unwrap();
         let (_, block, shared) = spec.launch_witness();
         let (key,value) = (s.prog.addk(projection,i64::from(q)*4),s.prog.addk(projection,i64::from(2*q+k)*2));
-        let args = [packed,packed,q,k,q,self.schema.rotary_geometry().unwrap()[0],rows].map(|x| s.prog.k(x.into()));
+        let args = [packed,packed,q,k,q,self.schema.rotary_geometry()[0],rows].map(|x| s.prog.k(x.into()));
         let a = ["Query","Key","Gate","query_norm","key_norm","rotary","positions","axis_map"].map(|n| s.input(n));
         let shape = [rows,spec.constants()[0]+spec.constants()[1],1,block[0],1,1,shared].map(|x| s.prog.k(x.into()));
         let always = s.prog.k(1);
@@ -351,7 +351,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         use modelos_models::qwen3_5::mtp::Weight;
         let mut s = stage("draft", rows);
         let f = self.schema.facts(); let d = self.schema.mtp();
-        let (program, input) = d.input(self.schema).unwrap();
+        let (program, input) = d.input(self.schema);
         let a = ["draft_ids","embedding","mtp.embedding_norm","draft_hidden","mtp.hidden_norm","MtpConcat"].map(|n| s.input(n));
         let half = s.prog.addk(a[5], i64::from(input.hidden)*2); let r = s.prog.k(rows.into()); let always = s.prog.k(1);
         let shape = [rows*2,1,1,input.threads,1,1,input.shared].map(|x| s.prog.k(x.into()));
@@ -362,7 +362,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         self.mtp_projection(&mut s,rows,Weight::Qkv,"mtp.qkv",hidden,packed);
         let q = f.query_heads*f.head_dim; let k = f.kv_heads*f.head_dim; let stride = 2*q+2*k;
         let key = s.prog.addk(packed,i64::from(q)*4); let value = s.prog.addk(packed,i64::from(2*q+k)*2);
-        let (program,rope,_) = d.rotary(self.schema).unwrap();
+        let (program,rope,_) = d.rotary(self.schema);
         let a = ["Query","Key","Gate","query_norm","key_norm","rotary","positions"].map(|n| s.input(n));
         let args = [rope.query_heads,rope.kv_heads,rope.head_dim,rope.rotary_dim].map(|x| s.prog.k(x.into()));
         let shape = [rows,rope.query_heads+rope.kv_heads,1,rope.threads,1,1,rope.shared].map(|x| s.prog.k(x.into()));
@@ -389,7 +389,7 @@ impl<'a, 'b> Builder<'a, 'b> {
             Op::PrefillState, Op::PrefillOutput, Op::PrefillNorm]
             .map(|op| table.unique(op).unwrap());
         let materializer = table.unique(Op::PrefillQkv).unwrap();
-        let [kh,vh,kd,vd,_] = self.schema.linear_geometry().unwrap();
+        let [kh,vh,kd,vd,_] = self.schema.linear_geometry();
         let keys = kh*kd; let values = vh*vd; let channels = 2*keys+values; let packed_width = channels+values;
         let [tokens,sequences,chunks,maximum] = ["prompt.tokens","prompt.sequences","prompt.chunks","prompt.maximum"].map(|n| s.input(n));
         let (hidden,packed) = (s.input("Hidden"),s.input("Packed"));
@@ -457,7 +457,7 @@ impl<'a, 'b> Builder<'a, 'b> {
             // until this round drains. Reset once before any GDN consumes them.
             if rows > 16 {
                 let (matrix, tokens) = (s.input("PromptA"), s.input("prompt.tokens"));
-                let vh = self.schema.linear_geometry().unwrap()[1];
+                let vh = self.schema.linear_geometry()[1];
                 let chunk = self.schema.compiled().unique(Op::PrefillKkt).unwrap().constants()[3];
                 let bytes = s.prog.mulk(tokens, i64::from(vh) * i64::from(chunk) * 2);
                 s.clear(first, matrix, bytes);
@@ -572,7 +572,7 @@ pub(super) fn stages(schema: &Schema<'_>, frames: &mut Vec<Frame>, entries: &mut
 /// temporal row. The Rust caller supplies row identities, never launch arguments.
 pub(super) fn verification(schema: &Schema<'_>, entry: &dyn Fn(&str) -> i64) -> Vec<Stage> {
     let conv = schema.compiled().unique(Op::Convolution).unwrap();
-    let [kh, vh, _, _, _] = schema.linear_geometry().unwrap();
+    let [kh, vh, _, _, _] = schema.linear_geometry();
     let (mtp_program, recurrence) = schema.mtp().gdn(schema).unwrap();
     let mut out = vec![];
     for name in ["gdn_verify_begin","gdn_verify_row","gdn_verify_end","gdn_verify_finish"] {

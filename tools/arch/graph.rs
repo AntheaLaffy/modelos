@@ -237,7 +237,7 @@ fn hybrid_staging(model: &Model<'_, Hybrid<'_>>) -> Result<StagingLayout> {
         let clears = (((zero_copies::<()>(0, 0, conv, 4096).count()
             + zero_copies::<()>(0, 0, recurrent, 4096).count()) * counts[0] as usize)
             * f.batch as usize);
-        let [_, vh, _, vd, _] = model.schema().linear_geometry()?;
+        let [_, vh, _, vd, _] = model.schema().linear_geometry();
         let chunk = model.compiled().unique(modelos_models::qwen3_5::Op::PrefillKkt)?.constants()[3];
         let matrix = (((u64::from(f.rows.min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS))
             * u64::from(vh))

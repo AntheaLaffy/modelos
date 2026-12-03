@@ -227,7 +227,7 @@ impl Layout {
         let i = f.intermediate as u64;
         let q = f.query_heads as u64 * f.head_dim as u64;
         let k = f.kv_heads as u64 * f.head_dim as u64;
-        let [kh, vh, kd, vd, _] = schema.linear_geometry()?.map(u64::from);
+        let [kh, vh, kd, vd, _] = schema.linear_geometry().map(u64::from);
         let v = vh * vd;
         let channels = 2 * (kh * kd) + v;
         let packed = (channels + v).max(2 * q + 2 * k);

@@ -33,7 +33,7 @@ impl Weight {
 #[derive(Clone, Copy)]
 pub struct Descriptor<'a> {
     data: &'a [u8],
-    count: u32,
+    header: [u32; 16],
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Projection {
@@ -59,20 +59,19 @@ impl<'a> Descriptor<'a> {
         {
             return Err(Error::Invalid);
         }
-        let count = word(data, 24)?;
+        let mut header = [0; 16];
+        for (i, value) in header.iter_mut().enumerate() { *value = word(data, 24 + i * 4)?; }
+        let count = header[0];
         if HEADER.checked_add(count as usize * RECORD) != Some(data.len()) {
             return Err(Error::Invalid);
         }
-        Ok(Self { data, count })
-    }
-    fn field(&self, i: usize) -> Result<u32> {
-        word(self.data, 24 + i * 4)
+        Ok(Self { data, header })
     }
     pub fn count(&self) -> u32 {
-        self.count
+        self.header[0]
     }
-    pub fn columns(&self) -> Result<u32> {
-        self.field(14)
+    pub fn columns(&self) -> u32 {
+        self.header[14]
     }
     pub fn get(&self, i: u32) -> Result<Projection> {
         let at = HEADER + i as usize * RECORD;
@@ -106,7 +105,7 @@ impl<'a> Descriptor<'a> {
         } else {
             2
         };
-        for i in 0..self.count {
+        for i in 0..self.count() {
             let p = self.get(i)?;
             if p.weight == weight && p.phase == phase {
                 return Ok(p);
@@ -114,48 +113,48 @@ impl<'a> Descriptor<'a> {
         }
         Err(Error::Missing)
     }
-    pub fn input(&self, schema: &Schema<'_>) -> Result<(u32, super::tensor::MtpInput)> {
+    pub fn input(&self, schema: &Schema<'_>) -> (u32, super::tensor::MtpInput) {
         let f = schema.facts();
-        Ok((
-            self.field(2)?,
+        (
+            self.header[2],
             super::tensor::MtpInput {
                 hidden: f.hidden,
                 vocabulary: f.vocab,
-                threads: self.field(3)?,
-                shared: self.field(4)?,
+                threads: self.header[3],
+                shared: self.header[4],
             },
-        ))
+        )
     }
-    pub fn rotary(&self, schema: &Schema<'_>) -> Result<(u32, super::transform::QkRope, u32)> {
+    pub fn rotary(&self, schema: &Schema<'_>) -> (u32, super::transform::QkRope, u32) {
         let f = schema.facts();
-        Ok((
-            self.field(5)?,
+        (
+            self.header[5],
             super::transform::QkRope {
                 query_heads: f.query_heads,
                 kv_heads: f.kv_heads,
                 head_dim: f.head_dim,
-                rotary_dim: schema.rotary_geometry()?[0],
-                threads: self.field(6)?,
-                shared: self.field(7)?,
+                rotary_dim: schema.rotary_geometry()[0],
+                threads: self.header[6],
+                shared: self.header[7],
             },
-            self.field(8)?,
-        ))
+            self.header[8],
+        )
     }
     pub fn gdn(&self, schema: &Schema<'_>) -> Result<(u32, super::gdn::Mtp)> {
-        let [kh, vh, kd, vd, _] = schema.linear_geometry()?;
+        let [kh, vh, kd, vd, _] = schema.linear_geometry();
         if kd != 128 || vd != 128 {
             return Err(Error::Unsupported);
         }
         Ok((
-            self.field(9)?,
+            self.header[9],
             super::gdn::Mtp {
                 key_heads: kh,
                 value_heads: vh,
-                state_columns: self.columns()?,
-                bias: super::gdn::MtpBias::from_word(self.field(10)?)?,
-                norm_bfloat16: self.field(11)? != 0,
-                scale_bits: self.field(12)?,
-                epsilon_bits: self.field(13)?,
+                state_columns: self.columns(),
+                bias: super::gdn::MtpBias::from_word(self.header[10])?,
+                norm_bfloat16: self.header[11] != 0,
+                scale_bits: self.header[12],
+                epsilon_bits: self.header[13],
             },
         ))
     }

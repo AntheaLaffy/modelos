@@ -89,7 +89,7 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
     let zeros = MappedRange::new(&zero, 0, 4096);
     for (prefill, rows) in [(false, vec![0]), (true, (0..16).collect()), (false, vec![0, 2, 3, 18])] {
         let mut expected = Vec::new();
-        for layer in 0..schema.layers().unwrap() {
+        for layer in 0..schema.layers() {
             if schema.layer(layer).unwrap() == Layer::GatedDelta {
                 let (conv, recurrent) = layout.gdn(layer - layer / 4, state);
                 for (bank, cell) in [
@@ -346,7 +346,7 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
             Ok(())
         }).unwrap();
         let mut expected = Vec::new();
-        for layer in 0..schema.layers().unwrap() {
+        for layer in 0..schema.layers() {
             if schema.layer(layer).unwrap() != modelos_models::qwen3_5::image::Layer::GatedDelta { continue; }
             let (conv, rec) = layout.gdn(layer - layer / 4, state);
             let history = layout.convolution_histories(layer - layer / 4, state);

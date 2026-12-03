@@ -29,7 +29,7 @@ mod support;
 /// that that original producer deliberately leaves unwritten.
 fn verify_kkt_reset(recipe: &Wave<'_, '_>, requests: &[Request]) {
     let chunk = recipe.model.compiled().unique(Op::PrefillKkt).unwrap().constants()[3] as usize;
-    let heads = recipe.model.schema().linear_geometry().unwrap()[1] as usize;
+    let heads = recipe.model.schema().linear_geometry()[1] as usize;
     let a = recipe.scratch.get(B::PromptA);
     let zeros = recipe.scratch.get(B::Zeros);
     let row_bytes = heads * chunk * 2;
@@ -629,7 +629,7 @@ fn exercise(record: bool, whole: bool) {
             );
             assert_eq!(
                 tma_quantizers,
-                if (0..model.schema().templates().unwrap()).any(|i| { let (_,kind,raw) = model.schema().template_record(i).unwrap(); kind == 4 && u32::from_le_bytes(raw[16..20].try_into().unwrap()) == rows }) {
+                if (0..model.schema().templates()).any(|i| { let (_,kind,raw) = model.schema().template_record(i).unwrap(); kind == 4 && u32::from_le_bytes(raw[16..20].try_into().unwrap()) == rows }) {
                     128
                 } else {
                     0
