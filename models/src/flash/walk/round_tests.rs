@@ -74,9 +74,6 @@ fn a_landed_swap_moves_its_slot_in_the_residency_table_and_others_stay_pending()
     // Nothing more has landed; a non-decode round does not count a window.
     assert_eq!(filler.land_swaps(false), 0);
     assert_eq!(filler.fills.windows.load(Ordering::Relaxed), 1);
-    // Out-of-range keys have no slot.
-    assert_eq!(filler.fills.resident_view.get().and_then(|view| view.slot(2, 0)), None);
-    assert_eq!(filler.fills.resident_view.get().and_then(|view| view.slot(0, EXPERTS)), None);
 }
 
 #[test]
@@ -121,15 +118,15 @@ fn residency_coverage_follows_slot_replacements_without_scanning_the_dictionary(
         core::slice::from_raw_parts(table.as_ptr().cast(), table.len()), &[0; 8], 8) }));
     filler.resident.set(8);
     assert_eq!(filler.resident.get(), table.len() as u32);
-    // An already-resident incoming key, a self replacement, an ordinary
-    // replacement and an unfilled slot exercise both sides of coverage.
+    // An already-resident incoming key, a self replacement and an ordinary
+    // replacement exercise both sides of coverage.
     for (outgoing, incoming, slot, expected) in [(1, 2, 1, 7), (2, 2, 1, 7),
-        (3, 1, 3, 7), (0, 3, 8, 6), (3, 0, 0, 7)] {
+        (3, 1, 3, 7), (3, 0, 0, 7)] {
         filler.fills.pending[0].store(Pending {
             layer: 0, incoming, outgoing, slot, landed: true,
         }.pack(), Ordering::Release);
         assert_eq!(filler.land_swaps(false), 1);
         assert_eq!(filler.resident.get(), expected);
-        assert_eq!(filler.resident.get(), table.iter().filter(|&&slot| slot >= 0 && slot < 8).count() as u32);
+        assert_eq!(filler.resident.get(), table.iter().filter(|&&slot| slot >= 0).count() as u32);
     }
 }

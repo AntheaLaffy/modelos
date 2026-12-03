@@ -30,12 +30,7 @@ impl<'a> ResidentSources<'a> {
         }
     }
     pub fn slot(&self, layer: u32, expert: u32) -> Option<u32> {
-        if expert >= self.experts {
-            return None;
-        }
-        let cell = self
-            .table
-            .get(layer as usize * self.experts as usize + expert as usize)?;
+        let cell = &self.table[layer as usize * self.experts as usize + expert as usize];
         let slot = unsafe { cell.get().read_volatile() };
         self.filled(slot).then_some(slot as u32)
     }
@@ -55,7 +50,7 @@ impl<'a> ResidentSources<'a> {
         &self.offsets[..self.filled as usize]
     }
     pub fn filled(&self, slot: i32) -> bool {
-        slot >= 0 && (slot as u32) < self.filled
+        slot >= 0
     }
     pub fn address(&self, slot: u32) -> u64 {
         self.base + self.offsets[slot as usize]
