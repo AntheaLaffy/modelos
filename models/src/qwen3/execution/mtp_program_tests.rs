@@ -114,6 +114,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let input_layout = super::super::InputsLayout::new(model.schema().facts().sequence, model.schema().facts().batch as usize).unwrap();
     let input_map = owner.map_in(Tier::Ram, 0xc000000000, input_layout.bytes as u64);
     let mut input_cpu = vec![0u64; input_layout.bytes.div_ceil(8)];
+    let input_base = input_cpu.as_ptr().cast::<u8>();
     let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&input_map), &mut input_cpu,
         model.schema().facts().sequence, model.schema().facts().batch as usize, &mut pool, &mut owner.memory) }.unwrap();
     let work = Work { handle: modelos_core::Handle { slot: 0 }, request: 1, position: 2, count: 1, token: 100 };
@@ -180,12 +181,11 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         assert_eq!(uploads[4].bytes, (work.position + target_rows) * 4);
         assert!(uploads.iter().map(|c| u64::from(c.bytes)).sum::<u64>() < metadata_layout.bytes());
         std::println!("target_rows={target_rows} metadata_before={} metadata_after={} copies={}", metadata_layout.bytes() + 4096, uploads.iter().map(|c| c.bytes).sum::<u32>(), uploads.len());
-        let index_offset = METADATA * 8 + 2 * ROWS * metadata_layout.draft_bytes();
-        let index_source = areas.readback.address() + index_offset as u64;
+        let index_source = input_map.virtual_address() + (input_layout.ids + request_slot * model.schema().facts().sequence as usize * 4) as u64;
         let pages = copies.iter().find(|c| c.source == index_source).unwrap();
         assert_eq!(pages.bytes, (work.position + target_rows + 1) * 4);
-        let at = base + (areas.readback.address() - preparation_map.virtual_address()) as usize + index_offset;
-        let staged = unsafe { core::slice::from_raw_parts(at as *const u32, pages.bytes as usize / 4) };
+        let at = (index_source - input_map.virtual_address()) as usize;
+        let staged = unsafe { core::slice::from_raw_parts(input_base.add(at).cast::<u32>(), pages.bytes as usize / 4) };
         assert_eq!(staged, &flight.round.assignments[0].slots()[..staged.len()]);
         let bytes = unsafe { core::slice::from_raw_parts((base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,
             areas.descriptor_source.unwrap().bytes() as usize) };

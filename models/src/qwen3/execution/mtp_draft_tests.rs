@@ -52,7 +52,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     let metadata_layout = qwen3_5::metadata::Layout::for_model(model.schema(), 512).unwrap();
     let metadata_map = owner.map_in(Tier::Ram, 0x5000000000, metadata_layout.bytes());
     let cpu: Vec<_> = (0..metadata_layout.bytes() + 64).map(|_| UnsafeCell::new(0xa5u8)).collect();
-    let output = owner.map_in(Tier::Ram, 0x7000000000, u64::from(Flight::readback_cells(metadata_layout.bytes()).unwrap()) * 8);
+    let output = owner.map_in(Tier::Ram, 0x7000000000, u64::from(Flight::readback_cells(metadata_layout.draft_bytes()).unwrap()) * 8);
     let metadata = qwen3_5::metadata::Port::new(metadata_layout, whole(&metadata_map), whole(&state), whole(&state).sub(0, 4096));
     let workspace = owner.map(0x6000000000, qwen3_5::workspace::Layout::maximum(model.schema()).unwrap().bytes());
     let rounds = unsafe { Rounds::after_mapping(
@@ -147,7 +147,7 @@ fn recorded_drafts_replay_accepted_prefixes_and_shift_known_prompt_tokens() {
     let (target, _) = unsafe { rounds.prepare(&batch, &[], &assignments, 1, whole(&output).head((ROWS * 8) as u64), Some(qwen3_5::metadata::Verification { tokens: &[100, 101, 102], previous: &[None] }), None, &cpu, &mut scratch_layout) }.unwrap();
     assert_ne!(target.scratch.get(Buffer::MtpTarget).address(), target.scratch.get(Buffer::Hidden).address());
     drop(target);
-    let output_cells: Vec<_> = (0..Flight::readback_cells(metadata_layout.bytes()).unwrap()).map(|_| UnsafeCell::new(0i64)).collect();
+    let output_cells: Vec<_> = (0..Flight::readback_cells(metadata_layout.draft_bytes()).unwrap()).map(|_| UnsafeCell::new(0i64)).collect();
     for (samples, keep) in [([999, 102, 103], 1), ([101, 999, 103], 2), ([101, 102, 103], 3)] {
         r.work[0] = work;
         r.phase = Phase::Decode;

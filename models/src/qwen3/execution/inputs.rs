@@ -40,7 +40,7 @@ pub struct InputsLayout {
     /// Complete arena bytes, including non-Copy pins and CPU-only scratch.
     pub bytes: usize,
     words: usize,
-    ids: usize,
+    pub(super) ids: usize,
     slots: usize,
     assignments: usize,
     commits: usize,
@@ -75,9 +75,9 @@ impl InputsLayout {
 /// Stable private arena and the one actual Memory reservation source.
 pub struct Inputs<'a> {
     // Retain this arena's MMU-fenced Mapping borrow through its readers.
-    _range: MappedRange<'a>,
+    pub(super) range: MappedRange<'a>,
     cpu: *mut u8,
-    layout: InputsLayout,
+    pub(super) layout: InputsLayout,
     // Reborrow original owner storage only during serialized pool operations.
     pool: *mut KvPool<{ objects::RANGES }>,
     memory: *mut ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>,
@@ -112,7 +112,7 @@ impl<'a> Inputs<'a> {
                 .write(InputSlot::EMPTY);
         }
         Ok(Self {
-            _range: range,
+            range,
             cpu,
             layout,
             pool, memory,
@@ -127,7 +127,7 @@ impl<'a> Inputs<'a> {
         unsafe { &mut *self.cpu.add(self.layout.slots).cast::<InputSlot>().add(i) }
     }
     /// First prompt-bank word of this Request's slot.
-    fn bank(&self, w: Work) -> usize {
+    pub(super) fn bank(&self, w: Work) -> usize {
         w.handle.slot as usize * self.layout.sequence
     }
     fn word_ptr<T>(&self, at: usize) -> *mut T {

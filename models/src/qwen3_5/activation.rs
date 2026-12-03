@@ -82,7 +82,7 @@ impl<'a> Model<'a, Hybrid<'a>> {
         let layout = crate::activation::preparation::preparation_layout(
             shape.staging_layout(bank),
             state.metadata_bytes,
-            crate::qwen3::execution::mtp::Flight::readback_cells(state.metadata_bytes)?,
+            crate::qwen3::execution::mtp::Flight::readback_cells(metadata::Layout::for_model(self.schema(), state.kv_tokens).map_err(invalid)?.draft_bytes())?,
             extra as u64,
         )?;
         Ok(layout)

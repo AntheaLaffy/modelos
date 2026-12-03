@@ -238,8 +238,8 @@ impl Flight<'_> {
         6 + padding + 2 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
             + if geometry.has_mtp() { ROWS + 2 * batch + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) } else { 0 }
     }
-    pub(crate) fn readback_cells(metadata_bytes: u64) -> Result<u32> {
-        u32::try_from(METADATA as u64 + 2 * ROWS as u64 * metadata_bytes.div_ceil(8))
+    pub(crate) fn readback_cells(draft_bytes: usize) -> Result<u32> {
+        u32::try_from(METADATA as u64 + 2 * ROWS as u64 * draft_bytes.div_ceil(8) as u64)
             .map_err(|_| Error::Capacity)
     }
     pub(crate) fn layout(mtp: bool) -> StepStorage {
@@ -443,20 +443,17 @@ impl<'a> Binding<'a> {
             }
             let stride = rounds.metadata.layout.draft_bytes();
             let mut snapshots = 0;
-            let mut index_offset = METADATA * 8 + 2 * ROWS * stride;
             let mut indices_ports = [None; ROWS];
             let mut drafts = core::array::from_fn::<_, ROWS, _>(|_| [None, None]);
             for (i, passes) in intent.request_passes().enumerate() {
                 if round.pass(i, true) {
                     let end = round.work[i].position + round.work[i].count + u32::from(round.pass(i, false));
-                    let indices = readback.sub(index_offset as u64, u64::from(end) * 4);
-                    core::ptr::copy_nonoverlapping(round.assignments[i].slots().as_ptr(),
-                        output.as_ptr().cast::<u8>().cast_mut().add(index_offset).cast::<u32>(), end as usize);
+                    let inputs = &self.compiler.inputs;
+                    let indices = inputs.range.sub((inputs.layout.ids + inputs.bank(round.work[i]) * 4) as u64, u64::from(end) * 4);
                     let operands = CopyOperands { source: indices.address(), destination: target.inputs.tables.indices.address(), bytes: end * 4 };
                     copy_cpu.add(count).write(operands);
                     indices_ports[i] = Some(count);
                     count += 1;
-                    index_offset += end as usize * 4;
                 }
                 for pass in &passes[1..] {
                     let (prime, shape_rows) = (pass.pass == 1, pass.target_rows);
