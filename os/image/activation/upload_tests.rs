@@ -80,14 +80,14 @@ fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
     let command = memory
         .allocate(Kind::Program, Tier::Ram, 4096, 4096)
         .unwrap();
-    let (weights, count) = target_objects(&mut memory, Tier::Vram, targets[0]).unwrap();
+    let (weights, count) = memory::state::kv::reserve_extents(&mut memory, Tier::Vram, Kind::Tensor, targets[0], LARGE).unwrap();
     assert_eq!(count, 2);
     let ids = [weights[0].unwrap(), weights[1].unwrap()];
     assert_eq!(memory.get(ids[0]).unwrap().bytes, largest);
     assert!(ids
         .iter()
         .all(|&id| memory.get(id).unwrap().kind == Kind::Tensor));
-    let (rotary, count) = target_objects(&mut memory, Tier::Vram, targets[1]).unwrap();
+    let (rotary, count) = memory::state::kv::reserve_extents(&mut memory, Tier::Vram, Kind::Tensor, targets[1], LARGE).unwrap();
     assert_eq!(count, 1);
     let rotary = rotary[0].unwrap();
     let managed = Range {

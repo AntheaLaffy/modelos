@@ -52,12 +52,30 @@ impl<Q: BlockQueue> Medium<Q> {
     /// Rotate from the Store that actually last owned THIS medium. Engine
     /// supplies traversal/waiting facts; Memory keeps the one handoff cursor
     /// already carried by its transport, with no registry or second scheduler.
+    /// Registry links define traversal order; IDs only identify entries. A new
+    /// registration may prepend a larger ID while the previous Store keeps a disk
+    /// Snapshot. Include that cursor last after wrapping, regardless of its value.
     pub(crate) fn next_store(
         &self,
-        next: impl FnMut(u64) -> Option<u64>,
-        waiting: impl FnMut(u64) -> bool,
+        mut next: impl FnMut(u64) -> Option<u64>,
+        mut waiting: impl FnMut(u64) -> bool,
     ) -> Option<u64> {
-        next_prefix_store(self.instance, next, waiting)
+        for wrap in [false, true] {
+            if wrap && self.instance == 0 {
+                break;
+            }
+            let mut after = if wrap { 0 } else { self.instance };
+            while let Some(id) = next(after) {
+                after = id;
+                if waiting(id) {
+                    return Some(id);
+                }
+                if wrap && id == self.instance {
+                    break;
+                }
+            }
+        }
+        None
     }
     fn available(&self) -> Result<()> {
         if self.active.is_some() {
@@ -688,31 +706,3 @@ mod detach_tests {
         memory.free(store.owner).unwrap();
     }
 }
-
-/// Registry links define traversal order; IDs only identify entries. A new
-/// registration may prepend a larger ID while the previous Store keeps a disk
-/// Snapshot. Include that cursor last after wrapping, regardless of its value.
-fn next_prefix_store(
-    cursor: u64,
-    mut next: impl FnMut(u64) -> Option<u64>,
-    mut waiting: impl FnMut(u64) -> bool,
-) -> Option<u64> {
-    for wrap in [false, true] {
-        if wrap && cursor == 0 {
-            break;
-        }
-        let mut after = if wrap { 0 } else { cursor };
-        while let Some(id) = next(after) {
-            after = id;
-            if waiting(id) {
-                return Some(id);
-            }
-            if wrap && id == cursor {
-                break;
-            }
-        }
-    }
-    None
-}
-
-

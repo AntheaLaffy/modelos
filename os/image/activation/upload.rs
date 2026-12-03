@@ -27,13 +27,6 @@ use core::{
 
 pub(crate) const MAX_TARGETS: usize = 2 * memory::state::kv::KV_EXTENTS;
 const LARGE: u64 = 2 << 20;
-fn target_objects<const O: usize, const R: usize>(
-    memory: &mut memory::ObjectMemory<O, R>,
-    tier: Tier,
-    bytes: u64,
-) -> memory::Result<([Option<ObjectId>; memory::state::kv::KV_EXTENTS], usize)> {
-    memory::state::kv::reserve_extents(memory, tier, Kind::Tensor, bytes, LARGE)
-}
 /// Intersections of one fenced staging piece with the original target
 /// extents. Both the source and target are pinned by the caller's Move.
 fn target_moves<const O: usize, const R: usize>(
@@ -436,7 +429,9 @@ impl<'c> Upload<'c> {
                     );
                 }
                 let (ids, count) =
-                    objects::with_memory(|memory| target_objects(memory, tier, ask.bytes)).map_err(|_| Error::Capacity)?;
+                    objects::with_memory(|memory| {
+                        memory::state::kv::reserve_extents(memory, tier, Kind::Tensor, ask.bytes, LARGE)
+                    }).map_err(|_| Error::Capacity)?;
                 self.target_counts[i] = count;
                 let mut found = [ids[0].ok_or(Error::State)?; memory::state::kv::KV_EXTENTS];
                 for (j, id) in ids.into_iter().take(count).enumerate() {
